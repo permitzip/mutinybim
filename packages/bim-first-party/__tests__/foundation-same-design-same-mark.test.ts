@@ -23,14 +23,19 @@ const scheduled = (model: ModelState, id: string, name: string, bars?: string): 
 it("takes F5.0 and its bars after they were added to the type", () => {
   let model = pad(level(), "a", 0);
   model = run(model, { type: "set_element_values", elementIds: [typeId(model, "a")], values: { "struct.fnd_bottom_reinf": BARS } });
-  model = pad(model, "b", 4000);
+  model = pad(model, "b", 4000, { values: { "struct.fnd_mark": "F5.0" } });
   expect(typeId(model, "b")).toBe(typeId(model, "a"));
 });
 
-it("takes a F5.0 scheduled by hand, and the base mark when F5.0A is the same size", () => {
+it("can select either same-sized design by schedule mark, never by a loose instance mark", () => {
   let model = scheduled(level(), "variant", "F5.0A", '#5 @ 12" OC EW');
   model = scheduled(model, "base", "F5.0", BARS);
-  expect(typeId(pad(model, "b", 4000), "b")).toBe("base");
+  expect(typeId(pad(model, "b", 4000, { values: { "struct.fnd_mark": "F5.0" } }), "b")).toBe("base");
+  expect(typeId(pad(model, "v", 4000, { values: { "struct.fnd_mark": " f5.0a " } }), "v")).toBe("variant");
+  expect(mark(pad(model, "n", 4000, { values: { mark: "F5.0" } }), "n")).toBe("F5.0B");
+  expect(mark(pad(model, "c", 4000, { values: { "struct.fnd_mark": "F5.0", "struct.fnd_bottom_reinf": "#8" } }), "c")).toBe("F5.0B");
+  const ambiguous = scheduled(model, "duplicate", "F5.0", BARS);
+  expect(mark(pad(ambiguous, "d", 4000, { values: { "struct.fnd_mark": "F5.0" } }), "d")).toBe("F5.0B");
 });
 
 it("ignores a difference of rounding", () => {

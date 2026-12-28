@@ -13,7 +13,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { beginScheduleEdits, buildRowSet, openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
-import { evaluateScheduleV2, fieldProviderRegistry, measureElement, tagLines, type ModelState, type ScheduleDefinitionV2, type TagSpec } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, evaluateScheduleV2, fieldProviderRegistry, measureElement, tagLines, type ModelState, type ScheduleDefinitionV2, type TagSpec } from "@permitzip/bim-kernel";
 import { STRUCTURAL_PACK } from "../src/pack";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import {
@@ -113,6 +113,51 @@ describe("types, not instances, are the rows", () => {
     // A sixth type nobody uses yet is still listed.
     padType(m, "t-new", "F9.0", 9, 18);
     expect(rows(m, PAD_FOOTING_SCHEDULE).result.elementIds).toHaveLength(6);
+  });
+
+  it("a repeated new bar design prints one alternate row with the actual bars", () => {
+    const m = twoLevels("same-reinforced-pad");
+    padType(m, "base", "F5.0", 5, 18, { [K.bottomReinf]: "#6 @ 12 in" });
+    const original = m.head.elements.base;
+    for (const x of [0, 4000]) pad(m, `p${x}`, x, 0, 5 * FT, undefined, { [K.bottomReinf]: "#5 @ 10 in" });
+    const r = rows(m, PAD_FOOTING_SCHEDULE);
+    expect(r.result.elementIds).toHaveLength(2);
+    expect(cells(r, "mark")).toContain("F5.0A");
+    expect(cells(r, "bottom")).toContain("#5 @ 10 in");
+    expect(cells(r, "bottom")).toContain("#6 @ 12 in");
+    const first = m.head.elements.p0;
+    if (first?.kind !== "component" || !first.typeId) throw new Error("No type on first footing");
+    expect(first.typeId).not.toBe("base");
+    expect(m.head.elements.p4000).toMatchObject({ typeId: first.typeId });
+    expect(m.head.elements.base).toEqual(original);
+    m.ok({ type: "create_view", viewId: "pad-list", name: "Pads", viewType: "schedule", props: { discipline: "structure", scheduleV2: PAD_FOOTING_SCHEDULE } });
+    m.ok({ type: "create_sheet", sheetId: "pad-page", number: "S-1", name: "Pads", discipline: "structure" });
+    m.ok({ type: "place_viewport", viewportId: "vp", sheetId: "pad-page", viewId: "pad-list", center: { x: 130, y: 70 } });
+    const svg = sceneToSvg(buildSheetSceneFor(m.head, "pad-page", { projectName: "Pads" })).replace(/\u00a0/g, " ").toUpperCase();
+    for (const cell of ["F5.0A", "#5 @ 10 IN", "#6 @ 12 IN"]) expect(svg).toContain(cell);
+  });
+
+  it("prefers the actual base mark even if a different type has a shorter name", () => {
+    const m = twoLevels("choose-base");
+    padType(m, "special", "X", 5, 18, { [K.bottomReinf]: "#6" });
+    padType(m, "base", "F5.0", 5, 18, { [K.bottomReinf]: "#6" });
+    pad(m, "new", 0, 0, 5 * FT, undefined, { [K.bottomReinf]: "#6" });
+    expect(m.head.elements.new).toMatchObject({ typeId: "base" });
+  });
+
+  it("keeps structured bars distinct from a schedule's overriding literal", () => {
+    const m = twoLevels("structured-bars");
+    const fields = FND_BARS.bottom;
+    const structured = { [fields.bar]: "#5", [fields.spacing]: 250, [fields.layout]: "EW" };
+    makeType(m, "base", "pad", {
+      [K.mark]: "F5.0", [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 18 * IN,
+      ...structured, [K.bottomReinf]: "#8 by hand",
+    });
+    for (const x of [0, 4000]) pad(m, `p${x}`, x, 0, 5 * FT, undefined, structured);
+    const r = rows(m, PAD_FOOTING_SCHEDULE);
+    expect(r.result.elementIds).toHaveLength(2);
+    expect(cells(r, "bottom")).toContain("#5");
+    expect(cells(r, "bottom")).toContain("#8 by hand");
   });
 
   it("the same plan size with another thickness or reinforcement is its own type and row", () => {
@@ -227,18 +272,18 @@ describe("plan marks and the column key follow the type", () => {
     return withModelStatePacks(m.head, () => tagLines(m.head, spec));
   };
 
-  it("follows a type rename, and a pad drawn at that size takes the type", () => {
+  it("follows an explicit type rename without assigning its reinforcement to a new pad of equal size", () => {
     const m = fixture();
     pad(m, "f1", 0, 0, 5 * FT, "t-f5");
     pad(m, "f2", 20 * FT, 0, 5 * FT, "t-f5");
     pad(m, "old", 40 * FT, 0, 5 * FT, undefined, { mark: "F-NE-3" });
     expect(tagOf(m, "f1")).toEqual(["F5.0"]);
-    expect(tagOf(m, "old")).toEqual(["F5.0"]);
+    expect(tagOf(m, "old")).toEqual(["F5.0B"]);
     m.ok({ type: "set_element_values", elementIds: ["t-f5"], values: { [K.mark]: "F5.0X" } });
     expect(tagOf(m, "f1")).toEqual(["F5.0X"]);
     expect(tagOf(m, "f2")).toEqual(["F5.0X"]);
-    // Its own typed mark is not the design: it prints the type's, before and after the rename.
-    expect(foundationDisplayMark(m.head.elements, m.head.elements["old"]!)).toBe("F5.0X");
+    // The existing F5.0 and F5.0A both specify reinforcement. The new pad keeps its own mark.
+    expect(foundationDisplayMark(m.head.elements, m.head.elements["old"]!)).toBe("F5.0B");
   });
 
   it("a copy of an element keeps its type reference, and the element stays itself", () => {

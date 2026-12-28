@@ -222,7 +222,7 @@ export interface FoundationDifference {
 /** Whether the model made this type from a foundation's own size, rather than an engineer choosing it. */
 export const isModelMadeFoundationType = (t: BimElement): boolean => isFoundationType(t) && own(t, FND_KEYS.source) === "model";
 
-/** Everything the model writes on a type it makes from a foundation's own shape (`typeValues`, `proposeFoundationTypes`). */
+/** Only shape fields. Even bars copied from a newly drawn foundation are an authored design to protect. */
 const MODEL_TYPE_KEYS: ReadonlySet<string> = new Set([FND_KEYS.family, FND_KEYS.mark, FND_KEYS.widthMm, FND_KEYS.depthMm, FND_KEYS.penetrationMm, FND_KEYS.source, FND_THICKNESS_KEY, FND_HEIGHT_KEY, FND_SHAPE_KEY, "struct.pile_length_mm"]);
 
 /** A type the model made that still says only the shape: nobody added reinforcement, notes or anything else to it. */

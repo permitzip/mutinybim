@@ -68,15 +68,18 @@ describe("a footing drawn with no type names one", () => {
     expect(marks(m)).toEqual(["F5.0"]);
   });
 
-  it.each(["manual", "design", "model"])("takes a %s type of its plan size and depth, with its reinforcement", (source) => inPack(() => {
+  it.each(["manual", "design", "model"])("size alone cannot assign a %s type's reinforcement", (source) => inPack(() => {
     const m = twoLevels("auto-rebar");
     m.ok({ type: "create_element_type", typeId: "reinforced", name: "Engineered", classId: "struct.foundation_type", forKinds: ["component"], values: {
       [K.family]: "pad", [K.mark]: "F5.0", [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [K.source]: source,
       "struct.footing_thickness_mm": 18 * IN, [K.bottomReinf]: "#6 @ 8 in",
     } });
     pad(m, "new", 5 * FT, { "struct.footing_thickness_mm": 18 * IN });
-    expect(typeOf(m, "new")?.id).toBe("reinforced");
-    pad(m, "deeper", 5 * FT, { "struct.footing_thickness_mm": 24 * IN });
+    const t = typeOf(m, "new");
+    expect(t).not.toBeNull();
+    expect(t?.id).not.toBe("reinforced");
+    expect(t?.values?.[K.bottomReinf]).toBeUndefined();
+    pad(m, "deeper", 5 * FT, { "struct.footing_thickness_mm": 24 * IN, [K.mark]: "F5.0" });
     expect(typeOf(m, "deeper")?.id).not.toBe("reinforced");
     expect(typeOf(m, "deeper")?.values?.[K.bottomReinf]).toBeUndefined();
     draw(m, "explicit", "struct.footing_pad", "footing", { widthMm: 5 * FT, depthMm: 5 * FT }, {}, { typeId: "reinforced" });
