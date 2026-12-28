@@ -43,6 +43,7 @@ export * from "./load-record";
 export * from "./saved-loads";
 export * from "./writeback";
 export * from "./unit-air-record";
+export * from "./annual-comfort";
 export * from "./pack";
 export * from "./climate";
 export * from "./code-limits";

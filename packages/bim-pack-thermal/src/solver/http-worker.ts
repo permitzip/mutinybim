@@ -262,6 +262,7 @@ export class HttpThermalSolver implements ThermalSolver {
         ...(nativeReceipt ? { nativeDesignDayReceipt: nativeReceipt } : {}),
         totals: sumThermalSpaceLoads(parsed.spaces, floorAreaBySpace),
         ...(parsed.hvacSystems.length > 0 ? { hvacSystems: parsed.hvacSystems } : {}),
+        ...(parsed.annualComfort.length ? { annualComfort: parsed.annualComfort } : {}),
         ...(parsed.unitAirStates.length > 0 ? { unitAirStates: parsed.unitAirStates } : {}),
         ...(parsed.ventilation ? { ventilation: parsed.ventilation } : {}),
         ...(parsed.stagedUnits ? { stagedUnits: parsed.stagedUnits } : {}),

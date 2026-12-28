@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { comfortRequests, comfortTables, type ComfortRequest } from "../annual-comfort";
 import { designHumidity } from "../design-air";
 import {
   SITE_ID,
@@ -343,6 +344,7 @@ export interface EpJsonCompileResult {
   readonly buildingNorthAxisDeg: number;
   /** Detailed HVAC topology summary when compiled with `hvacMode: "auto" | "detailed"`. */
   readonly hvacTopology?: HvacTopologySummary;
+  readonly comfortRequests?: readonly ComfortRequest[];
   /** Annual RunPeriod & EPW digest metadata when compiled with `annual`. */
   readonly annualRunPeriod?: AnnualRunPeriodResult["runPeriod"] & { readonly epwDigest?: string };
   /** The site's climate zone and where it came from (see `resolveSiteClimate`). */
@@ -2184,8 +2186,12 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   let jsonText: string;
   let digest: string;
   let annualRunPeriod: (AnnualRunPeriodResult["runPeriod"] & { readonly epwDigest?: string }) | undefined;
+  const annual = opts.annual;
+  const comfort = annual && (annual.beginMonth ?? 1) === 1 && (annual.beginDay ?? 1) === 1 &&
+    (annual.endMonth ?? 12) === 12 && (annual.endDay ?? 31) === 31 ? comfortRequests(model, zoneNameToSpaceId, warnings) : [];
   if (opts.annual) {
-    const appliedAnnual = applyAnnualRunPeriodToEpJson(docWithHvac, opts.annual);
+    const withReports = comfort.length ? mergeEpJsonFragments(docWithHvac, comfortTables(comfort)) : docWithHvac;
+    const appliedAnnual = applyAnnualRunPeriodToEpJson(withReports, opts.annual);
     if (!site.location && appliedAnnual.locationApplied) {
       const index = warnings.indexOf(defaultLocationWarning);
       if (index >= 0) warnings.splice(index, 1);
@@ -2254,6 +2260,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     solarDistribution,
     buildingNorthAxisDeg,
     ...(hvacCompiled ? { hvacTopology: staged?.topology ?? hvacCompiled.summary } : {}),
+    ...(comfort.length ? { comfortRequests: comfort } : {}),
     ...(annualRunPeriod ? { annualRunPeriod } : {}),
     climate,
     defaultDesignDays,
