@@ -1688,6 +1688,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-601",
       "G-011",
       "G-012",
+      "G-019",
       "G-023",
       "G-024",
       "G-025",
@@ -2423,6 +2424,13 @@ describe("createShowcaseDemoModel", () => {
         // Three small imported meshes in a plan and a section, their table and the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MESH FILE");
+      } else if (sh.number === "G-019") {
+        // One small table of every place one decision cites (documents.recordEvidence), plus the note. The two schedule cells disagree.
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const words of ["SUPPORTS", "schedule.clearance = 900 mm", "schedule.clearance = 925 mm", "Clearances!B3", "g19-synthetic-clearance-schedule.csv"]) expect(text).toContain(words);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g019-record-evidence")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-930") {
         // One small table of what a recorded IFC export reported for four chosen records, with the wall's GlobalId, plus the note.
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);

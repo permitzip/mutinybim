@@ -197,6 +197,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.recordOpeningReview`](#documentsrecordopeningreview): Stages a proposed or accepted Storybook review of an existing opening.
 - [`documents.reviewedOpenings`](#documentsreviewedopenings): Reads the accepted opening schedule from the saved input slice.
 - [`documents.reviewClarificationEvidence`](#documentsreviewclarificationevidence): Read a saved question’s explicitly selected clarification stages and linked decisions.
+- [`documents.recordEvidence`](#documentsrecordevidence): List every document anchor one record cites (a decision's inputs in order, then its own evidence; or a question, submittal or other record's evidence), each beside the value it supports (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`).
 - [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
 - [`documents.applyDecisionTemplate`](#documentsapplydecisiontemplate): Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
 - [`documents.exportDecisionTemplate`](#documentsexportdecisiontemplate): Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
@@ -8207,6 +8208,34 @@ export default defineScript({
     const filing = { assetRef: "g19-synthetic-drawing.pdf", digest: "sha256:3aa0540e0bc814c2abc5cba1f3f72d05ce1331b209602f7cffd44862d17d3b35", reading: "direct", locator: { kind: "pdf_page", page: 2 } } as const;
     const stages = [{ stage: "filing" as const, recordId: "opening-width-original", anchor: filing }];
     ctx.report("Clarification review", documents.reviewClarificationEvidence(ctx, { round: "First clarification", questionId: q.id, decisionIds: ["opening-width-original", "opening-width-response"], stages }));
+  },
+});
+```
+
+</details>
+
+## documents.recordEvidence
+
+List every document anchor one record cites (a decision's inputs in order, then its own evidence; or a question, submittal or other record's evidence), each beside the value it supports (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`). Sources that disagree stay on separate rows. Reads the script's model as it is now. Opens no file and checks no bytes. Refuses an unknown or deleted id and an element that is not a record.
+
+```ts
+recordEvidence(ctx: ScriptContext, recordId: string): RecordEvidenceList
+```
+
+Topics: document evidence, citation, source trace, provenance, decision, disagreement, pdf page, worksheet cells
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("det-g019-clearance")) { ctx.report("Sources", "Open the Showcase: sheet G-019 lists this decision."); return; }
+    const cited = documents.recordEvidence(ctx, "det-g019-clearance");
+    ctx.report("Every source the decision cites", cited.rows.map((r) => ({ supports: r.supports, where: r.where, assetRef: r.assetRef, digest: r.digest })));
   },
 });
 ```

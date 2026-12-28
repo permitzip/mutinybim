@@ -6089,6 +6089,13 @@ export default defineScript({
     topics: ["clarification", "RFI", "document evidence", "disagreement", "source trace"],
   },
   {
+    name: "documents.recordEvidence",
+    summary: "List every document anchor one record cites (a decision's inputs in order, then its own evidence; or a question, submittal or other record's evidence), each beside the value it supports (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`). Sources that disagree stay on separate rows. Reads the script's model as it is now. Opens no file and checks no bytes. Refuses an unknown or deleted id and an element that is not a record.",
+    signature: "recordEvidence(ctx: ScriptContext, recordId: string): RecordEvidenceList",
+    example: layout(`    if (!ctx.model.find("det-g019-clearance")) { ctx.report("Sources", "Open the Showcase: sheet G-019 lists this decision."); return; }\n    const cited = documents.recordEvidence(ctx, "det-g019-clearance");\n    ctx.report("Every source the decision cites", cited.rows.map((r) => ({ supports: r.supports, where: r.where, assetRef: r.assetRef, digest: r.digest })));`, '{ kinds: ["determination"] }'),
+    topics: ["document evidence", "citation", "source trace", "provenance", "decision", "disagreement", "pdf page", "worksheet cells"],
+  },
+  {
     name: "documents.recordValidity",
     summary: "Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.",
     signature: "recordValidity(ctx: ScriptContext, recordId: string): Validity | null",

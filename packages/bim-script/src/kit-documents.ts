@@ -355,6 +355,7 @@ import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPo
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
+import { recordEvidenceRows, type RecordEvidenceList } from "@permitzip/bim-kernel";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
@@ -5008,6 +5009,26 @@ export const documents = {
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Open the saved question and its selected decisions before reviewing evidence.");
     return clarificationEvidenceReview(sliceAsModel(slice), spec);
+  },
+  /**
+   * List every document anchor one record cites, in record order, each beside the value it supports
+   * (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`). Sources that disagree
+   * stay on separate rows. Reads the script's model as it is now, so a decision recorded earlier in the same run is
+   * listed. Opens no file and checks no bytes. Refuses an unknown or deleted id and an element that is not a record.
+   */
+  recordEvidence(ctx: ScriptContext, recordId: string): RecordEvidenceList {
+    if (typeof recordId !== "string" || !recordId.trim()) throw new ScriptRunError('Name the record: documents.recordEvidence(ctx, "det-g019-clearance").');
+    return onWorking(ctx, "documents.recordEvidence", (model) => {
+      const slice = sliceOf(ctx);
+      if (!model.elements[recordId] && slice && !slice.complete) {
+        throw new ScriptRunError(`No record "${recordId}" in what this script reads. Check the id, or add its kind (such as "determination") to reads.kinds.`);
+      }
+      try {
+        return recordEvidenceRows(model, recordId);
+      } catch (err) {
+        throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+      }
+    });
   },
   /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
   applyDecisionTemplate(

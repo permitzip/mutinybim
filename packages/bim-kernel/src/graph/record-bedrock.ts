@@ -10,7 +10,8 @@ import type { QuestionDocumentRef } from "../questions/types";
 import { elementsOfKind, recordsOfKinds } from "../store";
 import type { BimElement, ElementId, ModelElementBase, ModelState } from "../types";
 import type { Reliance } from "../validity";
-import { CONTENT_DIGEST_RE, documentEvidenceOf, documentEvidenceSchema, type DocumentEvidenceAnchor } from "./document-evidence";
+import { CONTENT_DIGEST_RE, documentEvidenceOf, documentEvidenceSchema, documentLocatorWords, type DocumentEvidenceAnchor } from "./document-evidence";
+import { valueWords } from "./names";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 import { isRecord, rebuilt, storedField, storedFields, type StoredFields } from "../stored-record";
 
@@ -363,6 +364,75 @@ export function evidenceOfRecord(el: BimElement): readonly DocumentEvidenceAncho
     }
   }
   return out;
+}
+
+/** One place a record cites, beside the value it supports. Lists the anchor only: no file is opened or checked. */
+export interface RecordEvidenceRow {
+  /** 1-based position among the record's citations: its inputs in order, then the record's own evidence. */
+  readonly n: number;
+  /** `input` for a determination input's anchor; `record` for the record's own `evidence` list. */
+  readonly from: "input" | "record";
+  readonly inputKey?: string;
+  /** `key = value unit` of the input, or of the determination for its own evidence. Absent when the record states no value. */
+  readonly supports?: string;
+  readonly assetRef: string;
+  readonly digest: string;
+  readonly reading: DocumentEvidenceAnchor["reading"];
+  /** The place in plain words: `Page 2`, `Clearances!B3`. */
+  readonly where: string;
+  readonly locator: DocumentEvidenceAnchor["locator"];
+}
+
+export interface RecordEvidenceList {
+  readonly recordId: string;
+  readonly kind: string;
+  readonly version: number;
+  readonly status?: string;
+  /** Every citation in record order. The same anchor cited for two values is two rows; nothing is merged or ranked. */
+  readonly rows: readonly RecordEvidenceRow[];
+  /** Stored anchors that no longer read as a document locator, left out of `rows`. */
+  readonly unreadable: number;
+  readonly sourceBytes: "not_opened";
+}
+
+const supportWords = (key: unknown, value: unknown, unit: unknown): string | undefined =>
+  typeof key === "string" && (typeof value === "number" || typeof value === "string" || typeof value === "boolean")
+    ? `${key} = ${valueWords(value, typeof unit === "string" ? unit : undefined)}` : undefined;
+
+/**
+ * Every document anchor one saved record cites, in record order, each beside the value it supports. Two sources
+ * that disagree stay on separate rows. Refuses an id the model doesn't have and an element that is not a record.
+ */
+export function recordEvidenceRows(model: ModelState, recordId: string): RecordEvidenceList {
+  const el = model.elements[recordId];
+  if (!el) throw new Error(`No record "${recordId}" in this model. It may never have existed or may have been deleted.`);
+  const body = payloadOf(el);
+  if (!body) throw new Error(`"${recordId}" is a ${el.kind.replace(/_/g, " ")}, not a record that can cite a document.`);
+  const rows: RecordEvidenceRow[] = [];
+  let unreadable = 0;
+  const push = (raw: unknown, from: RecordEvidenceRow["from"], inputKey: string | undefined, supports: string | undefined) => {
+    const anchor = documentEvidenceOf(raw);
+    if (!anchor) { unreadable += 1; return; }
+    rows.push({
+      n: rows.length + 1, from, ...(inputKey !== undefined ? { inputKey } : {}), ...(supports !== undefined ? { supports } : {}),
+      assetRef: anchor.assetRef, digest: anchor.digest, reading: anchor.reading, where: documentLocatorWords(anchor), locator: anchor.locator,
+    });
+  };
+  if (el.kind === "determination" && Array.isArray(body.inputs)) {
+    for (const input of body.inputs as readonly unknown[]) {
+      if (!isRecord(input) || input.evidence === undefined) continue;
+      push(input.evidence, "input", typeof input.key === "string" ? input.key : undefined, supportWords(input.key, input.value, input.unit));
+    }
+  }
+  if (Array.isArray(body.evidence)) {
+    const own = el.kind === "determination" ? supportWords(body.key, body.value, body.unit) : undefined;
+    for (const raw of body.evidence as readonly unknown[]) push(raw, "record", undefined, own);
+  }
+  return {
+    recordId, kind: el.kind, version: el.version,
+    ...(typeof body.status === "string" ? { status: body.status } : {}),
+    rows, unreadable, sourceBytes: "not_opened",
+  };
 }
 
 /** Reads drawing/sheet references (`QuestionDocumentRef`) when present on a record. */
