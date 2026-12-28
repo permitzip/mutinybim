@@ -79,8 +79,10 @@ export function checkCostReport(input: CostReport, options: CostReportCheckOptio
   }
   const roundingTolerance = money(tolerance.minor, currency);
   const findings: CostReportFinding[] = [];
+  const totals = new Map<string, bigint>();
   const byCategory = new Map<string, CostReportLine[]>();
   for (const row of report.lines) {
+    totals.set(row.category, (totals.get(row.category) ?? 0n) + BigInt(row.amount.minor));
     const rows = byCategory.get(row.category);
     if (rows) rows.push(row);
     else byCategory.set(row.category, [row]);
@@ -115,11 +117,14 @@ export function checkCostReport(input: CostReport, options: CostReportCheckOptio
       if (fields.length) findings.push({ kind: "negative_not_deduction", severity: "error", ...rowOf(row), fields });
     }
     // Only with two or more other rows: a "subtotal" of a single row is just two equal rows.
-    const others = (byCategory.get(row.category) ?? []).filter((other) => other !== row);
-    if (others.length >= 2) {
-      const sumOfMatches = sum(others, currency);
-      if (Math.abs(row.amount.minor - sumOfMatches.minor) <= roundingTolerance.minor) {
-        findings.push({ kind: "possible_subtotal", severity: "warning", ...rowOf(row), matches: others.map((other) => other.sourceLine), sumOfMatches });
+    // Avoid summing and copying a whole category for each line. Only materialize citations on a match.
+    const peers = byCategory.get(row.category);
+    if (peers && peers.length >= 3) {
+      const otherMinor = (totals.get(row.category) ?? 0n) - BigInt(row.amount.minor);
+      const delta = BigInt(row.amount.minor) - otherMinor;
+      if (delta >= -BigInt(roundingTolerance.minor) && delta <= BigInt(roundingTolerance.minor)) {
+        const matches = peers.filter((other) => other !== row).map((other) => other.sourceLine);
+        findings.push({ kind: "possible_subtotal", severity: "warning", ...rowOf(row), matches, sumOfMatches: money(Number(otherMinor), currency) });
       }
     }
   }

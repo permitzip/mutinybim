@@ -107,3 +107,14 @@ it("leaves the report unchanged and reconciliation still reads lines with quanti
   expect(result.overall.netStatus).toBe("match");
   expect(costReportDigest(detail)).not.toBe(costReportDigest(estimate([row("r1", "slab", 7_622_000), row("r2", "credit", -150_000)])));
 });
+
+it("uses decimal half-cent rounding consistently for charges and credits", () => {
+  const lines = [1, -1].map((sign) => row(String(sign), String(sign), 101 * sign,
+    { quantity: 1.005 * sign, unitRate: usd(100), unit: "m", deduction: true }));
+  expect(check(estimate(lines), 0).findings).toEqual([]);
+});
+
+it("checks a large single category without repeatedly adding its rows", () => {
+  const lines = Array.from({ length: 10_000 }, (_, i) => row(String(i), String(i), i + 1));
+  expect(check(estimate(lines), 0).findings).toEqual([]);
+});
