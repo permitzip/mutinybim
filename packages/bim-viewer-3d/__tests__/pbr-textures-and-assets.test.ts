@@ -285,6 +285,37 @@ describe("buildProceduralGlb, glbToDataUri, and VisualAssetManager", () => {
     manager.dispose();
   });
 
+  it("trims unused files after a redraw made entirely of cache hits and keeps reattached meshes", async () => {
+    const manager = new VisualAssetManager(2);
+    const root = new THREE.Group();
+    const uris = [1, 2, 3, 4].map((n) => glbToDataUri(buildProceduralGlb(makeSampleMeshes().map((m) => ({ ...m, name: String(n) })))));
+    const mount = (uri: string) => new Promise<THREE.Group>((resolve) => {
+      const holder = manager.mount(root, "part", { format: "glb", uri }, { position: [0, 0, 0], yawRad: 0 }, () => queueMicrotask(() => resolve(holder)));
+    });
+    const disposed = new Set<number>();
+    const holders: THREE.Group[] = [];
+    for (const [i, uri] of uris.entries()) {
+      const holder = await mount(uri);
+      holder.traverse((o) => {
+        if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).addEventListener("dispose", () => disposed.add(i));
+      });
+      holders.push(holder);
+    }
+    root.clear();
+    root.add(holders[0]!);
+    await mount(uris[1]!);
+    expect(disposed).toEqual(new Set([2, 3]));
+
+    // A later reattachment needs a fresh prototype when the old one was already disposed.
+    const removed = holders[2]!;
+    const oldFrame = removed.children[0];
+    root.add(removed);
+    await manager.file({ format: "glb", uri: uris[2]! });
+    expect(removed.children).toHaveLength(1);
+    expect(removed.children[0]).not.toBe(oldFrame);
+    manager.dispose();
+  });
+
   it("forgets a holder when it is taken off, so redrawing the same file doesn't pile up, and remembers it when put back", async () => {
     const manager = new VisualAssetManager(8);
     const root = new THREE.Group();

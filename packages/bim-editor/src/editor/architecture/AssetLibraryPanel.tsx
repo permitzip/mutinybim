@@ -95,7 +95,7 @@ export interface AssetLibraryPanelProps {
   /** Unit system used to lead dimension readouts (default `'metric'`). */
   readonly unitSystem?: 'metric' | 'imperial'
   /** Called when the user clicks "Attach to Selected" on a visual asset card. */
-  readonly onAttachVisualAsset?: (asset: VisualAssetDef) => void
+  readonly onAttachVisualAsset?: (asset: VisualAssetDef) => void | Promise<void>
   /** Starts placing the part an asset pictures. Shown only on an asset that names its part type. */
   readonly onPlaceVisualAsset?: (asset: VisualAssetDef) => void
   /** Called when the user clicks "Scatter on Site" on a vegetation or context visual asset card. */
@@ -1057,7 +1057,7 @@ export function AssetLibraryPanel({
                             disabled={!canAttachAsset}
                             title={attachHint ?? 'Attach visual asset to selected part'}
                             data-testid={`asset-attach-${asset.id}`}
-                            onClick={() => onAttachVisualAsset?.(asset)}
+                            onClick={() => void onAttachVisualAsset?.(asset)}
                             className="flex-1"
                           >
                             Attach to Selected

@@ -1,5 +1,6 @@
 import type { StackedRunLayout } from "../drawing/stacked-runs";
 import { viewSpotElevationOffsetMm } from "../layout/view-graphics-point";
+import { notingReads, type ElementReads } from "../elements/reads";
 import { elementsOfKind } from "../store";
 import { segmentSpansInOutline } from "../geometry";
 import { modelLevels, viewModelLevel } from "../levels";
@@ -18,7 +19,7 @@ import type { DrawingItem } from "../documents";
 import { addSource } from "../drawing/primitive-source";
 import type { DimensionSpan, Primitive } from "../drawing/sheet";
 import { gridArcOf, gridCurveMiddle } from "../datums/grid-curve";
-import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
+import type { BimElement, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
 import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
 import { isPlaced } from "../placement/types";
 import { querySurfaceElevation } from "../placement/terrain-query";
@@ -45,6 +46,7 @@ import { wallSpan } from "../placement/wall-span";
 import { partTagOutline, type PlanOutline } from "../drawing/part-outline";
 import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
+import { areaFloorMm, ownLevel, planPointHeightMm } from "./plan-point-height";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, linkedHeightMm, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 import { cropIsOn, GRID_MARGIN_MM, viewCrop } from "../view-extents";
@@ -586,8 +588,9 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
 
 /**
  * The height (project mm) a spot on a plan or a detail prints for the element it is tied to: a wall's base at that point,
- * a linked element's own height, else its anchor's. Null when that element has no known height. Undefined when only the
- * ground can say: the element is gone, or an add-on's record of it carries no height.
+ * a column's base, an opening's sill, a room's floor, a linked element's own height, else its anchor's. Null when that
+ * element has no known height. Undefined when only the ground can say: the element is gone, or an add-on's record of it
+ * carries no height. In a plan, a room reads what the plan shows at that point instead (`planPointHeightMm`).
  */
 export function spotHeightMm(model: Pick<ModelState, "elements">, ref: AnchorRef, at: Vec2): number | null | undefined {
   if (parseLinkedElementKey(ref.elementId)) {
@@ -598,10 +601,15 @@ export function spotHeightMm(model: Pick<ModelState, "elements">, ref: AnchorRef
   const anchor = modelAnchor(model, ref);
   if (!el || !anchor || anchor.assumedZ) return undefined;
   if (el.kind === "grid") return null;
-  if (el.kind !== "wall") return anchor.z;
-  const placed = el.placement?.kind === "line" ? model.elements[el.placement.levelId] : undefined;
-  const level = placed?.kind === "level" ? placed : viewModelLevel(model, el.partition?.level);
-  return level ? level.elevationMm + wallSpan(el, at).base : null;
+  if (el.kind === "room" || el.kind === "space") return areaFloorMm(model, el);
+  if (el.kind !== "wall" && el.kind !== "column" && el.kind !== "opening") return anchor.z;
+  const host = el.kind === "opening" ? model.elements[el.hostId] : el;
+  if (!host) return null;
+  const level = ownLevel(model, host);
+  if (!level) return null;
+  if (el.kind === "wall") return level.elevationMm + wallSpan(el, at).base;
+  // An opening's anchor is its middle.
+  return el.kind === "column" ? columnVerticalSpan(model.elements, el, level.elevationMm).baseZMm : anchor.z - el.height / 2;
 }
 
 /**
@@ -1065,15 +1073,21 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
         return [tied && !tied.assumedZ ? tied.z : p0.y];
       }
       const height = ref ? spotHeightMm(model, ref, p0) : undefined;
-      if (height !== undefined) return height === null ? [] : [height];
-      // Only a plan's points are places on the ground.
+      const target = ref ? model.elements[ref.elementId] : undefined;
+      const room = target?.kind === "room" || target?.kind === "space" ? target : undefined;
+      const plan = view?.viewType === "floor_plan" || view?.viewType === "ceiling_plan" ? view : null;
+      if (height !== undefined && !(room && plan)) return height === null ? [] : [height];
+      // Only a plan's points are places on a floor or the ground.
       if (view?.viewType === "detail") return [];
-      const surfaceId = ref?.elementId;
-      const sample =
-        (surfaceId ? querySurfaceElevation(model.elements, p0.x, p0.y, { elementId: surfaceId as ElementId, includeSlope: false }) : null)
-        ?? querySurfaceElevation(model.elements, p0.x, p0.y, { filter: (el) => (el as { role?: unknown }).role === "proposed", includeSlope: false })
+      const tied = target && !room ? querySurfaceElevation(model.elements, p0.x, p0.y, { elementId: target.id, includeSlope: false }) : null;
+      if (tied) return [tied.elevationMm];
+      const here = plan ? planPointHeightMm(model, plan, p0, room) : "ground";
+      // A record with no height of its own isn't on the floor because it is over it.
+      if (here !== "ground") return here === null || (target && !room) ? [] : [here];
+      const ground =
+        querySurfaceElevation(model.elements, p0.x, p0.y, { filter: (el) => (el as { role?: unknown }).role === "proposed", includeSlope: false })
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { includeSlope: false });
-      return sample ? [sample.elevationMm] : [];
+      return ground ? [ground.elevationMm] : [];
     }
     case "spot_coordinate": {
       if (view?.viewType !== "section" && view?.viewType !== "elevation" && view?.viewType !== "detail") return [p0.x, p0.y];
@@ -1933,6 +1947,22 @@ export function tagItemBox(model: Pick<ModelState, "elements">, view: ViewElemen
   const { w, h } = tagHeadLayout(model, spec);
   const rotation = tagRotationDeg(model, view, spec, toPaper);
   return tagBoxForSize(item.id, w, h, toPaper(head), rotation, tagShape(model, spec));
+}
+
+/**
+ * What the words of a view's tags and the ends of its dimensions are worked out from. A tag names one element, but can
+ * print what feeds it, the sheet with its detail or the way its run goes on: records that stand anywhere.
+ */
+export function annotationReads(model: Pick<ModelState, "elements">, view: ViewElement, items: readonly DrawingItem[]): ElementReads {
+  const { elements, reads } = notingReads(model.elements);
+  const noted = { ...model, elements };
+  for (const item of items) {
+    if (item.tag) tagItemBox(noted, view, item, (p) => p);
+    // Ends in a 3D view are found on solid bodies. The view shows every level, so only the elements matter here.
+    else if (item.dim?.anchors3d) for (const { elementId } of item.dim.anchors3d) void (elementId && elements[elementId]);
+    else if (item.dim) dimensionPoints(noted, view, item);
+  }
+  return reads();
 }
 
 /** Outermost crossing of ray `from -> to` with a part's rendered plan symbol outline (model mm); null when none. */
