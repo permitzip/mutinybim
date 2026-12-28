@@ -121,7 +121,7 @@ function DeckDirection({ model, deck, canEdit, onSubmit }: { readonly model: Mod
           onApply={(v) => setProblem(onSubmit({ type: 'set_element_values', elementIds: [deck.id], values: { [key]: v.trim() === '' ? null : v.trim() } }, `Set the ${label.toLowerCase()}`))}
           onClear={() => setProblem(onSubmit({ type: 'set_element_values', elementIds: [deck.id], values: { [key]: null } }, `Clear the ${label.toLowerCase()}`))} />
       ))}
-      <FieldDescription>A deck with no profile, gauge, type or instruction prints no tag.</FieldDescription>
+      <FieldDescription>A roof deck shows a blank line on the plan until you enter its profile, gauge or type.</FieldDescription>
       {problem ? <Alert variant="destructive" role="alert"><AlertDescription>{problem}</AlertDescription></Alert> : null}
     </section>
   )

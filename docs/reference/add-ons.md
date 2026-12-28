@@ -254,7 +254,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 28 |
+| Plan graphics by class | 29 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |

@@ -88,7 +88,7 @@ function studyMembers(st: PadStudy): readonly Command[] {
   const at = { x: st.x0, y: Y0 };
   return [
     { type: "create_element", elementId: st.column, levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: st.typeId, material: "steel", placement: { kind: "point", position: at, rotationDeg: 90 }, size: { widthMm: st.sizeMm, depthMm: st.sizeMm }, topLevelId: "L2", topOffsetMm: -Math.round(4 * IN), values: { mark: `C${st.n}`, "struct.section": st.section, ...(st === W_STUDY ? { "material.id": STRUCTURAL_MATERIAL.steelA992 } : {}) } },
-    { type: "create_element", elementId: st.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -Number(((1.5 + 0.875) * IN).toFixed(6)), size: { widthMm: Math.round(4.5 * FT), depthMm: Math.round(4.5 * FT) }, values: { "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
+    { type: "create_element", elementId: st.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -Number(((1.5 + 0.875) * IN).toFixed(6)), size: { widthMm: Math.round(4.5 * FT), depthMm: Math.round(4.5 * FT) }, values: { mark: `F${st.n}`, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
     { type: "set_element_supports", elementId: st.footing, supports: [st.column] },
   ];
 }

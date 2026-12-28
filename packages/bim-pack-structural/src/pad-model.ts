@@ -424,10 +424,17 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
       const redrawn = { ...ftg, typeId: undefined, size: { x: widthMm, y: depthMm }, values: { ...(ftg.kind === "component" ? ftg.values : {}), "struct.footing_thickness_mm": thicknessMm } } as BimElement;
       const next = foundationCompletion({ elements: { ...scope, ...Object.fromEntries([...(spec.types ?? [])].filter((t) => t.kind === "element_type").map((t) => [t.id, t])) }, added: [] }, redrawn);
       const named = next?.type;
-      if (typeof named === "string") commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId: named });
-      else if (named) {
+      // Only a type that states a drawn size resizes a footing that takes it, and a foundation type made earlier may not.
+      const size_ = { widthMm, depthMm };
+      if (typeof named === "string") {
+        if (resize) {
+          const typeId = spec.newId("pad-size");
+          commands.push({ type: "create_element_type", typeId, name: `${PAD_SIZE_TYPE_PREFIX} ${dimensions(widthMm, depthMm)}`.slice(0, 120), forKinds: ["component"], size: size_ }, { type: "set_element_type", elementIds: [ftg.id], typeId });
+        }
+        commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId: named });
+      } else if (named) {
         const typeId = spec.newId("fnd-type");
-        commands.push({ type: "create_element_type", typeId, name: named.name, forKinds: [...named.forKinds], ...(named.classId ? { classId: named.classId } : {}), values: { ...named.values } });
+        commands.push({ type: "create_element_type", typeId, name: named.name, forKinds: [...named.forKinds], ...(named.classId ? { classId: named.classId } : {}), values: { ...named.values }, size: size_ });
         commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId });
       }
       written.push(`footing ${ftg.id} retyped to ${typeof named === "string" ? "the matching type" : (named?.name ?? "its new type")}`);

@@ -128,7 +128,7 @@ describe("types, not instances, are the rows", () => {
     expect(rows(m, PIER_SCHEDULE).result.elementIds).toHaveLength(1);
     expect(PAD_FOOTING_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "L × B", "THICKNESS", "TOP REINF.", "BOTTOM REINF."]);
     expect(CONTINUOUS_FOOTING_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "WIDTH", "DEPTH", "TOP REINF.", "BOTTOM REINF."]);
-    expect(PIER_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "DIAMETER", "LENGTH / PENETR", "VERT REINF", "HOOP TIES"]);
+    expect(PIER_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "PIER DIAMETER", "PENTR", "VERT REINF", "HOOP TIES"]);
   });
 
   it("per-element area and volume are not columns of the four type schedules", () => {
@@ -227,18 +227,18 @@ describe("plan marks and the column key follow the type", () => {
     return withModelStatePacks(m.head, () => tagLines(m.head, spec));
   };
 
-  it("prints the type mark, follows a rename, and prints a legacy mark until a type is assigned", () => {
+  it("prints the type mark, follows a rename, and a footing with no type prints the mark of its size", () => {
     const m = fixture();
     pad(m, "f1", 0, 0, 5 * FT, "t-f5");
     pad(m, "f2", 20 * FT, 0, 5 * FT, "t-f5");
     pad(m, "old", 40 * FT, 0, 5 * FT, undefined, { mark: "F-NE-3" });
     expect(tagOf(m, "f1")).toEqual(["F5.0"]);
-    expect(tagOf(m, "old")).toEqual(["F-NE-3"]);
+    expect(tagOf(m, "old")).toEqual(["F5.0"]);
     m.ok({ type: "set_element_values", elementIds: ["t-f5"], values: { [K.mark]: "F5.0X" } });
     expect(tagOf(m, "f1")).toEqual(["F5.0X"]);
     expect(tagOf(m, "f2")).toEqual(["F5.0X"]);
-    expect(tagOf(m, "old")).toEqual(["F-NE-3"]);
-    expect(foundationDisplayMark(m.head.elements, m.head.elements["old"]!)).toBe("F-NE-3");
+    // Drawn the same size as f1, it took f1's type and follows it.
+    expect(foundationDisplayMark(m.head.elements, m.head.elements["old"]!)).toBe("F5.0X");
   });
 
   it("a copy of an element keeps its type reference, and the element stays itself", () => {
@@ -293,7 +293,7 @@ describe("concrete quantity summary", () => {
     expect(m3(["p1", "p2"])).toBeCloseTo(2 * pierVol, 6);
     const text = JSON.stringify(r.result);
     expect(text).toContain("PAD FOOTINGS");
-    expect(text).toContain("Piers");
+    expect(text).toContain("PIERS AND PILES");
     expect(text).toContain("PEDESTALS");
     expect(text).toContain("CONTINUOUS FOOTINGS");
     expect(text).not.toContain("SLAB ON GRADE");

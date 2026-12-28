@@ -1,4 +1,4 @@
-import { beamPlanKey, columnPlanKey, foundationPlanKey, slabPlanKey } from "./plan-keys";
+import { beamPlanKey, columnPlanKey, columnStartLevel, foundationPlanKey, slabPlanKey } from "./plan-keys";
 import { rectangularTube } from "./hss-designation";
 import { componentPlanOutline, columnSectionHolePlan, columnSectionPlan, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
@@ -56,6 +56,8 @@ function uprightDeg(rad: number): number {
 export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: "struct.column_steel",
   planKey: columnPlanKey,
+  // A piece above a splice is named on the floor it starts at, however far above that floor and its plan's cut the splice is.
+  onLevels: (el, elements) => { const start = columnStartLevel(elements, el); return start === null ? [] : [start]; },
   label: "Steel column section",
   planGraphics(el, ctx) {
     if (el.kind !== "column") return null;

@@ -2939,14 +2939,17 @@ describe("createShowcaseDemoModel", () => {
       }
       if (sh.number === "S-101") {
         expect(svg).toContain("PAD FOOTING SCHEDULE");
-        expect(svg).toContain("BF5.0");
-        expect(svg).toContain("BF6.0");
-        expect(svg).toContain("C25B");
+        expect(svg).toContain("F5.0");
+        expect(svg).toContain("F6.0");
+        // Columns are called out by section and base plate, never by mark.
+        expect(svg).toContain("W10x33");
+        expect(svg).not.toContain("C25B");
       }
       if (sh.number === "S-102") {
-        expect(svg).toContain("FLOOR DECK (50 PSF LL)");
-        expect(svg).toContain("ROOF DECK (20 PSF LL)");
-        expect(svg).toContain("W18×35");
+        expect(svg).not.toContain("PSF LL)");
+        // The Showcase roof decks are typed concrete today, so they take the concrete note.
+        expect(svg).toContain("CONC SLAB REINF");
+        expect(svg).toContain("W18x35");
       }
       if (sh.number === "S-103") {
         // The Level 2 framing piece-mark plan (#1238): beams and columns tagged with their marks.

@@ -35,9 +35,8 @@ export default defineScript({
     footing("EXAMPLE-FND-CAP", 36, 14, 72, 72, pc.id, "struct.pile_cap");
     // Drawn with no type: it takes a type of its own size (F4.0) in the same edit, so it is never left out of the schedule.
     ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-D", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: level, placement: { kind: "point", position: at(48, 0) }, size: { widthMm: mm(48), depthMm: mm(48) }, values: { "struct.footing_thickness_mm": mm(16) } });
-    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
-    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
+    // No tag to place: a structural plan prints each one's mark over its top elevation by itself.
     ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has three rows for four pads: footing D was drawn with no type and took F4.0." });
-    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+    ctx.label("Define foundation types, and place footings that name them");
   },
 });

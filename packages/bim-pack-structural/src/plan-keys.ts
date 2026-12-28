@@ -4,9 +4,10 @@ import { footingPlanFootprint, footingPlanOutline, footingTopMm, pedestalOutline
 import { columnKeyLines } from "./foundation-annotation";
 import { foundationDisplayMark } from "./foundation-types";
 import { frameSupportsOf, pedestalHeightMm, sectionNameOf } from "./frame";
-import { deckIsDescribed, isBareDeck, slabNoteLines, slabAnnotationStyle, slabCustomNote, slabNoteText, slabToscText, slabTypeMark } from "./slab-types";
+import { isBareDeck, slabNoteLines, slabAnnotationStyle, slabCustomNote, slabNoteText, slabToscText, slabTypeMark } from "./slab-types";
 import { KEY_SIDE_KEY, KEY_SIDES, type KeySide } from "./key-side";
 import { beamCamberInches, camberInchesText, kipsText } from "./tag-fields";
+import { DECK_COMPOSITE_SYMBOL } from "./plan-symbols";
 
 /**
  * The keys a structural plan prints, each read from the model every time and never copied:
@@ -123,7 +124,7 @@ function keyLayout(ctx: PlanGraphicsContext): KeyLayout {
   const hit = byPlan.get(cacheKey);
   if (hit) return hit;
   const here = (el: { readonly placement?: { readonly levelId?: string } }) => !ctx.levelId || el.placement?.levelId === ctx.levelId;
-  const columns = elementsOfKind(ctx.elements, "column").filter((c) => here(c as never));
+  const columns = elementsOfKind(ctx.elements, "column").filter((c) => !ctx.levelId || (columnStartLevel(ctx.elements, c) ?? ctx.levelId) === ctx.levelId);
   const foundations = elementsOfKind(ctx.elements, "component").filter((f) => (f.category === "footing" || f.category === "pile" || f.category === "pedestal") && here(f as never));
   const s = ctx.scale;
   const solids = [
@@ -184,11 +185,26 @@ function continuesFromBelow(ctx: PlanGraphicsContext, el: BimElement): boolean {
   return false;
 }
 
+/**
+ * The level a column starts on, the one plan that names it: the level it is placed on, or the highest one its foot
+ * has reached when it is drawn from a lower level with an offset, as the piece above a splice often is.
+ */
+export function columnStartLevel(els: PlanGraphicsContext["elements"], el: BimElement): string | null {
+  if (el.kind !== "column") return null;
+  const levelId = el.placement && "levelId" in el.placement ? el.placement.levelId : null;
+  const placed = levelId ? els[levelId] : undefined;
+  const foot = frameSupportsOf({ elements: els }).columnById.get(el.id)?.baseZMm;
+  if (placed?.kind !== "level" || foot === undefined) return levelId;
+  let start = placed;
+  for (const l of elementsOfKind(els, "level")) if (l.elevationMm > start.elevationMm && l.elevationMm <= foot + 1) start = l;
+  return start.id;
+}
+
 function columnKeyAt(el: BimElement, ctx: PlanGraphicsContext, side: KeySide): readonly PlanGraphic[] | null {
   if (el.kind !== "column") return null;
   const { section, plate } = columnKeyLines(ctx.elements, el);
   if (!section && !plate) return null;
-  const levelId = el.placement?.kind === "point" ? el.placement.levelId : null;
+  const levelId = columnStartLevel(ctx.elements, el);
   if ((ctx.levelId && levelId && levelId !== ctx.levelId) || continuesFromBelow(ctx, el)) return [];
   const { x: right, y: upward } = SIDE_SIGNS[side];
   const rad = (COLUMN_LEADER_DEG * Math.PI) / 180;
@@ -472,8 +488,7 @@ function deckMarker(c: Vec2, spanDeg: number, s: number): PlanGraphic[] {
 
 /** What a slab's or a deck's note says and how much room it takes. Null when it says nothing. */
 function slabNoteOf(el: Slab, ctx: PlanGraphicsContext) {
-  // A bare deck nobody described has nothing to say.
-  if (el.outline.length < 3 || (isBareDeck(ctx.elements, el) && !deckIsDescribed(ctx.elements, el))) return null;
+  if (el.outline.length < 3) return null;
   const units = unitsOf(ctx);
   const style = slabAnnotationStyle(ctx.elements, el);
   const byMark = style === "mark" ? slabTypeMark(ctx.elements, el) : null;
@@ -531,11 +546,22 @@ function noteLayout(ctx: PlanGraphicsContext): ReadonlyMap<string, NoteSpot> {
   return spots;
 }
 
+/** A composite deck symbol placed on this floor and linked to the slab already notes it, and a second note would say it twice. */
+function hasCompositeSymbol(el: Slab, ctx: PlanGraphicsContext): boolean {
+  const level = ctx.levelId ? ctx.elements[ctx.levelId] : undefined;
+  return elementsOfKind(ctx.elements, "drawing_item").some((item) => {
+    if (item.component?.symbolId !== DECK_COMPOSITE_SYMBOL || item.component.options?.["linkedSlab"] !== el.id) return false;
+    const view = ctx.elements[item.ownerId];
+    return level?.kind === "level" && view?.kind === "view" && view.props?.level === level.name;
+  });
+}
+
 export function slabPlanKey(el: BimElement, ctx: PlanGraphicsContext): readonly PlanGraphic[] | null {
   // A floor is on every plan; only a structural one says what it is made of.
   if (el.kind !== "slab" || el.outline.length < 3 || ctx.discipline !== "structure") return null;
+  if (hasCompositeSymbol(el, ctx)) return [];
   const n = slabNoteOf(el, ctx);
-  if (!n) return [];
+  if (!n) return null;
   const { head, lines, w, headH, boxH, span, markerH } = n;
   const s = ctx.scale;
   const plan = noteLayout(ctx);

@@ -12,7 +12,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, elementsAabb, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, asElementId, classSolidsOf, commandSchema, executeCommand, measureElement, planCommit, planGraphicsContext, planGraphicsOf, withUpgradePolicy, type BimElement, type Changeset, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { activeClassRegistry } from "@permitzip/bim-kernel/registry";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
-import { STRUCTURAL_FIELD_PROVIDER, structuralLoadPath } from "@permitzip/bim-pack-structural";
+import { foundationPlanKey, STRUCTURAL_FIELD_PROVIDER, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { building, defineScript, KIT_ENTRIES, KIT_EXAMPLES, runScript, sliceModel, units } from "../src";
 
 const FT = 304.8;
@@ -115,7 +115,7 @@ describe("polygon footings and join", () => {
       const line = g?.find((x) => x.form === "polyline");
       expect(line).toMatchObject({ closed: true, dash: "hidden" });
       expect(line && "points" in line ? line.points : []).toHaveLength(6);
-      expect(g).toContainEqual(expect.objectContaining({ form: "tag_place", text: expect.stringContaining("FL") }));
+      expect(foundationPlanKey(comp(m, "L"), ctx)).toContainEqual(expect.objectContaining({ form: "tag_place", text: "CF10.0-1.5" }));
     });
 
     it("has schedule fields that describe the polygon", () => {

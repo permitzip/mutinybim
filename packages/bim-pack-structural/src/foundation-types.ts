@@ -219,6 +219,9 @@ export interface FoundationDifference {
   readonly type: string;
 }
 
+/** Whether the model made this type from a foundation's own size, rather than an engineer choosing it. */
+export const isModelMadeFoundationType = (t: BimElement): boolean => isFoundationType(t) && own(t, FND_KEYS.source) === "model";
+
 /** How an instance differs from the type it names: plan size and own values that override the type's. Empty means it matches. */
 export function foundationDifferences(els: Elements, el: BimElement, units: UnitSystem = "imperial"): FoundationDifference[] {
   const t = foundationTypeOf(els, el);

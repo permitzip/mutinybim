@@ -107,17 +107,37 @@ export function slabTypeNotes(els: Elements, slab: BimElement): string | null {
 /** A floor thinner than this with no material is sheathing or a topping, not a slab, mm. */
 const THINNEST_SLAB_MM = 75;
 
+/** Floors that hold no bars, whatever their type lists. */
+const TIMBER = /wood|oak|timber|plywood|osb|clt/i;
+/** Building materials that are a floor themselves, and no finish on a concrete one. */
+const NO_FINISH = /wood|oak|timber|plywood|osb|clt|steel|metal|bronze|alumin|glass|gypsum/i;
+
+const beamMarks = new WeakMap<object, ReadonlySet<string>>();
+/** A slab with a beam's mark is that precast piece's flange (a double tee's, say), not a slab cast in place. */
+function isPieceFlange(els: Elements, slab: Slab): boolean {
+  const mark = text(value(els, slab, "mark"));
+  if (!mark) return false;
+  let marks = beamMarks.get(els);
+  if (!marks) {
+    marks = new Set(elementsOfKind(els, "beam").flatMap((b) => text(b.values?.mark) ?? []));
+    beamMarks.set(els, marks);
+  }
+  return marks.has(mark);
+}
+
 /**
  * Whether a plan note calls the slab concrete: a known solid concrete material; bars the engineer entered, whatever the
- * finish; or no material at all on a floor thick enough to be a slab. Paving, planting, timber and layered assemblies
- * are not. Quantities ask `concreteMaterial`, which takes only a stated material.
+ * finish on top; or a floor thick enough to be a slab with no material, or with only a finish named. Paving, planting,
+ * timber and layered assemblies without bars are not. Quantities ask `concreteMaterial`, which takes only a stated material.
  */
 function notedAsConcrete(els: Elements, slab: Slab): boolean {
+  if (isPieceFlange(els, slab)) return false;
   if (concreteMaterial(els, slab) !== null) return true;
-  if (slab.classId === "struct.roof_deck" || slab.classId === "struct.floor_deck") return false;
-  if (text(value(els, slab, "material.layer_set"))) return false;
-  if (text(value(els, slab, SLAB_TYPE_KEYS.rebarSize))) return true;
-  return text(assignedMaterialId(els, slab)) === null && slab.thickness >= THINNEST_SLAB_MM;
+  if (slab.classId === "struct.roof_deck") return false;
+  const material = text(assignedMaterialId(els, slab));
+  if (text(value(els, slab, SLAB_TYPE_KEYS.rebarSize)) && !(material && TIMBER.test(material))) return true;
+  if (slab.classId === "struct.floor_deck" || text(value(els, slab, "material.layer_set")) || slab.thickness < THINNEST_SLAB_MM) return false;
+  return material === null || (material.startsWith("architecture.") && !NO_FINISH.test(material));
 }
 
 type Box = readonly [minX: number, minY: number, maxX: number, maxY: number];
@@ -187,17 +207,22 @@ export function deckSpanCommand(el: BimElement | undefined, spanDeg: number): Co
   return { type: "set_element_placement", elementId: deck.id, placement: { ...placement, outline: [...placement.outline], ...(placement.holes ? { holes: placement.holes.map((h) => [...h]) } : {}), spanDirectionDeg: spanDeg } } as Command;
 }
 
-/** Whether anything that names the deck was entered: its profile, gauge, type or an instruction. A deck with none has no tag to print. */
-export const deckIsDescribed = (els: Elements, deck: BimElement): boolean => ["profile", "gauge", "type", "instructions"].some((k) => text(value(els, deck, `struct.deck_${k}`)) !== null);
+/** Whether anything that names the deck was entered: its profile, gauge, type or an instruction. */
+const deckIsDescribed = (els: Elements, deck: BimElement): boolean => ["profile", "gauge", "type", "instructions"].some((k) => text(value(els, deck, `struct.deck_${k}`)) !== null);
 
-/** The bare steel deck note, as the plan symbol words it, from what the engineer entered on the deck; `MTL DECK` when nothing was. */
+/**
+ * The bare steel deck note, as the plan symbol words it, from what the engineer entered. A roof deck nobody has described
+ * yet prints a blank where its profile and gauge go; a floor deck, which may be composite, prints nothing until it is.
+ */
 export function deckNoteText(els: Elements, deck: BimElement): string {
   const v = (k: string): string | undefined => text(value(els, deck, `struct.deck_${k}`)) ?? undefined;
-  return bareDeckNote({ profile: v("profile"), gauge: v("gauge"), deckType: v("type"), reference: v("reference"), instructions: v("instructions") });
+  const described = deckIsDescribed(els, deck);
+  if (!described && !(deck.kind === "slab" && deck.classId === "struct.roof_deck")) return "";
+  return bareDeckNote({ profile: described ? v("profile") : NOT_ENTERED, gauge: v("gauge"), deckType: v("type"), reference: v("reference"), instructions: v("instructions") });
 }
 
-/** Where the engineer writes the bars, until they are entered: a note never leaves them out or makes them up. */
-const NO_REINFORCEMENT = "________";
+/** Where the engineer writes the bars or the deck profile, until entered: a note never leaves them out or makes them up. */
+const NOT_ENTERED = "________";
 const SUBGRADE = "THE GEOTECHNICAL REPORT FOR SUBGRADE PREPARATION AND SLAB CONSTRUCTION NOTES. (PROVIDE VAPOR RETARDER PER SPECS IMMEDIATELY BELOW THE SLAB)";
 
 /**
@@ -213,7 +238,7 @@ export function slabNoteText(els: Elements, slab: Slab, units: UnitSystem, style
   if (!notedAsConcrete(els, slab)) return "";
   const grade = slabIsOnGrade(els, slab);
   const thick = slabThicknessText(slab, units);
-  const reinf = slabReinforcementText(els, slab, units, "note") ?? NO_REINFORCEMENT;
+  const reinf = slabReinforcementText(els, slab, units, "note") ?? NOT_ENTERED;
   if (style === "short") return `${thick} ${grade ? "SLAB ON GRADE" : "CONC SLAB"} REINF WITH ${reinf.replace(/\bEW\b/, "EA WAY")}.`;
   const head = `${thick} CONC SLAB REINF WITH ${reinf}`;
   const notes = slabTypeNotes(els, slab);

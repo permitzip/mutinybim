@@ -89,21 +89,21 @@ describe("a footing drawn with no type names one", () => {
     expect(proposeFoundationTypes(m.head.elements)).toEqual([]);
   });
 
-  test("keeps a mark typed on the element as the type's mark, and never writes reinforcement", () => {
+  test("takes its mark from its size, not from one typed on the element, and never writes reinforcement", () => {
     const m = twoLevels("auto-own-mark");
     pad(m, "f1", 5 * FT, { mark: "FV-S2", "struct.footing_thickness_mm": 18 * IN });
     const t = typeOf(m, "f1") as BimElement;
-    expect(foundationMarkOf(t)).toBe("FV-S2");
-    expect(foundationDisplayMark(m.head.elements, el(m, "f1"))).toBe("FV-S2");
+    expect(foundationMarkOf(t)).toBe("F5.0");
+    expect(foundationDisplayMark(m.head.elements, el(m, "f1"))).toBe("F5.0");
     expect((t as { values: Record<string, unknown> }).values[K.topReinf]).toBeUndefined();
     expect((t as { values: Record<string, unknown> }).values[K.bottomReinf]).toBeUndefined();
   });
 
-  test("a mark another type of the schedule already uses is not taken twice", () => {
+  test("two sizes given one mark still read as two sizes", () => {
     const m = twoLevels("auto-dup-mark");
     pad(m, "f1", 5 * FT, { mark: "F1", "struct.footing_thickness_mm": 18 * IN });
     pad(m, "f2", 6 * FT, { mark: "F1", "struct.footing_thickness_mm": 18 * IN });
-    expect(marks(m)).toEqual(["F1", "F6.0"]);
+    expect(marks(m)).toEqual(["F5.0", "F6.0"]);
   });
 
   test("leaves a type the drawing named alone", () => {
@@ -153,14 +153,14 @@ describe("pile caps, pedestals, piers and piles", () => {
     expect(pileType.values[K.penetrationMm]).toBe(40 * FT);
     expect(pileType.values["struct.pile_length_mm"]).toBe(40 * FT);
     expect(rows(m, PIER_SCHEDULE).result.elementIds).toHaveLength(2);
-    expect(PIER_SCHEDULE.name).toBe("PIER AND PILE SCHEDULE");
+    expect(PIER_SCHEDULE.name).toBe("PIER SCHEDULE");
   });
 
   test("the concrete quantity summary counts pile caps and piles in their own rows", () => {
     const m = twoLevels("auto-concrete");
     draw(m, "pc1", "struct.pile_cap", "footing", { widthMm: 7 * FT, depthMm: 7 * FT }, { "struct.footing_thickness_mm": 36 * IN });
     const text = JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).set.values.get("type"));
-    expect(text).toContain("Pile Caps");
+    expect(text).toContain("PILE CAPS");
   });
 });
 
@@ -184,6 +184,6 @@ describe("tagging", () => {
     draw(m, "pl", "struct.pile", "pile", { widthMm: 400, depthMm: 400 }, { "struct.pile_length_mm": 40 * FT });
     const pile = m.head.elements["pl"]!;
     expect(tagStyleCategoryOf(m.head, pile)).toBe("footing");
-    expect(tagLines(m.head, { elementId: "pl", template: "auto", leader: false })).toEqual(["P0"]);
+    expect(tagLines(m.head, { elementId: "pl", template: "auto", leader: false })).toEqual(["P1"]);
   });
 });

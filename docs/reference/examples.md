@@ -651,10 +651,9 @@ export default defineScript({
     footing("EXAMPLE-FND-CAP", 36, 14, 72, 72, pc.id, "struct.pile_cap");
     // Drawn with no type: it takes a type of its own size (F4.0) in the same edit, so it is never left out of the schedule.
     ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-D", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: level, placement: { kind: "point", position: at(48, 0) }, size: { widthMm: mm(48), depthMm: mm(48) }, values: { "struct.footing_thickness_mm": mm(16) } });
-    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
-    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
+    // No tag to place: a structural plan prints each one's mark over its top elevation by itself.
     ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has three rows for four pads: footing D was drawn with no type and took F4.0." });
-    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+    ctx.label("Define foundation types, and place footings that name them");
   },
 });
 ```
@@ -39389,9 +39388,9 @@ export default defineScript({
 });
 ```
 
-## Compact structural annotation: reactions, studs, moment ends, reference TOS
+## Structural keys: reactions, studs, moment ends, reference TOS
 
-Two steel beams and a column on a framing plan set to compact notation with a reference top of steel. G-1 prints W18X35 24 ST C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its mark, section and base plate. Everything printed was entered; nothing is calculated.
+Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.
 
 Run it: `npm run example -- structural-annotation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-annotation.ts`](../../packages/bim-script/examples/structural-annotation.ts).
 
@@ -39399,12 +39398,13 @@ Run it: `npm run example -- structural-annotation`, or paste it to an assistant 
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /**
- * Compact structural annotation on a framing plan: what each beam and column prints, read from values the engineer entered.
+ * Structural keys on a framing plan: what each beam and column prints, read from values the engineer entered.
  *
- * `documents.structuralAnnotation` turns the compact notation on for a plan and places a reference top of steel.
+ * `documents.structuralAnnotation` places a reference top of steel on a plan.
  * `building.annotateBeam` enters what the beam key prints: reactions in kips at the physical start and end, a stud
  * count, a typed grade note, and which ends are moment connections (a filled triangle at that end only).
- * `building.annotateColumn` enters the base plate and a typed grade note; the footing comes from the footing under the column.
+ * `building.annotateColumn` enters the base plate and a typed grade note after it; the footing prints its own key.
+ * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans.
  *
  * Nothing here is calculated. A reaction, stud count or grade note that is not entered prints nothing. A camber of 0
  * stays in the model and prints nothing; a camber above zero prints `C=3/4"`. The top of steel prints as an offset
@@ -39423,13 +39423,14 @@ export default defineScript({
     const col = building.column(ctx, { level, at: p(0, 0), section: "W8X31", mark: "C-1", width: units.in(8), depth: units.in(8), height: units.ft(12) });
     const plan = documents.planView(ctx, { level, name: "Framing plan", scale: 96 });
     documents.structuralAnnotation(ctx, plan, {
-      notation: "compact",
       references: [{ id: "tos-typ", at: p(-6, 10), level, offset: units.in(0), label: "Typical TOS" }],
     });
     building.annotateBeam(ctx, b1, { reactionStart: 15, reactionEnd: 12.5, studs: 24, gradeNote: "65 KSI", startConnection: "moment", endConnection: "moment" });
     building.annotateBeam(ctx, b2, { reactionStart: 8, reactionEnd: 9, endConnection: "moment" });
-    building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"' });
-    ctx.report("Annotated", { beams: [b1, b2], column: col, view: plan });
+    building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"', gradeNote: "65 KSI" });
+    const deck = building.floor(ctx, { level, points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 0 });
+    building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
+    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
     ctx.label("Annotate framing plan");
   },
 });

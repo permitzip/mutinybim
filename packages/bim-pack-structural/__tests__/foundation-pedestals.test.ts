@@ -10,6 +10,7 @@
  * Fails on the code before it: the class, its parameters, body, quantity, plan graphics, fields, schedule and
  * load path did not exist.
  */
+import { foundationPlanKey } from "../src/plan-keys";
 import { DEFAULT_SETTINGS, renderCalcBlock, asElementId, classSolidsOf, executeCommand, measureElement, planGraphicsContext, planGraphicsOf, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/registry";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
@@ -198,11 +199,11 @@ describe("foundation pedestals: quantities and schedules", () => {
 describe("foundation pedestals: plan graphics", () => {
   const ctx = planGraphicsContext(model, { levelId: "L1", scale: 48, discipline: "structure", detail: "medium", drawing: "view" });
 
-  it("draws a solid rectangular outline with its mark and size", () => {
+  it("draws a solid rectangular outline; its mark is in the plan key", () => {
     const g = planGraphicsOf(el("pd1"), ctx);
     expect(g).toContainEqual(expect.objectContaining({ form: "polyline", closed: true }));
     expect(g?.find((x) => x.form === "polyline")).not.toHaveProperty("dash", "hidden");
-    expect(g).toContainEqual(expect.objectContaining({ form: "tag_place", text: expect.stringContaining("PD1") }));
+    expect(foundationPlanKey(el("pd1"), ctx)).toContainEqual(expect.objectContaining({ form: "tag_place", text: "PD1" }));
   });
 
   it("draws a round pedestal as a full circle of its radius", () => {

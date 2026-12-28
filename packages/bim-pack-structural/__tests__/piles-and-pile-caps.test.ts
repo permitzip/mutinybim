@@ -9,6 +9,7 @@
  *
  * Fails on main: neither class, the length parameter nor either body existed.
  */
+import { foundationPlanKey } from "../src/plan-keys";
 import { DEFAULT_SETTINGS, measureElement, takeoffTotals, classSolidsOf, executeCommand, planGraphicsContext, planGraphicsOf, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/registry";
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
@@ -93,9 +94,10 @@ describe("piles and pile caps", () => {
     const ctx = planGraphicsContext(model, { levelId: "L1", scale: 48, discipline: "structure", detail: "medium", drawing: "view" });
     const cap = planGraphicsOf(el("pc-1"), ctx);
     expect(cap).toContainEqual(expect.objectContaining({ form: "polyline", closed: true, dash: "hidden" }));
-    expect(cap).toContainEqual(expect.objectContaining({ form: "tag_place" }));
-    for (const [id, x, y, mark] of [["p-1", 609.6, -609.6, "P0"], ["p-2", -609.6, 609.6, "P1"]] as const) {
-      expect(planGraphicsOf(el(id), ctx)).toMatchObject([{ form: "arc", center: { x, y }, radiusMm: 203.2, sweepDeg: 360 }, { form: "tag_place", text: mark }]);
+    expect(foundationPlanKey(el("pc-1"), ctx)).toContainEqual(expect.objectContaining({ form: "tag_place" }));
+    for (const [id, x, y, mark] of [["p-1", 609.6, -609.6, "P1"], ["p-2", -609.6, 609.6, "P2"]] as const) {
+      expect(planGraphicsOf(el(id), ctx)).toMatchObject([{ form: "arc", center: { x, y }, radiusMm: 203.2, sweepDeg: 360 }]);
+      expect(foundationPlanKey(el(id), ctx)).toContainEqual(expect.objectContaining({ form: "tag_place", text: mark }));
     }
   });
 

@@ -1,3 +1,4 @@
+import { isModelMadeFoundationType } from "@permitzip/bim-pack-structural";
 import { asStair, STAIR_KIND } from "@permitzip/bim-pack-architecture";
 import { scriptAddOnsSchema } from "./script-add-ons";
 import { stairArrivalDependencies } from "./stair-reads";
@@ -815,6 +816,12 @@ function sliceNow(
         const type = "typeId" in o && typeof o.typeId === "string" ? model.elements[o.typeId] : undefined;
         if (type) elements[type.id] ??= type;
       }
+    }
+    // A foundation drawn with only its size carries a type the model made for it. Bring that one, so a join can tell it
+    // from a type an engineer chose; every other type still has to be named in the script's reads.
+    if (el.kind === "component" && el.typeId !== undefined && !elements[el.typeId]) {
+      const type = model.elements[el.typeId];
+      if (type?.kind === "element_type" && isModelMadeFoundationType(type)) elements[type.id] = type;
     }
     // A window can take its sill from its type. Bring only the types used by the wall openings in this slice.
     if ("hostId" in el && "typeId" in el && typeof el.typeId === "string" && !elements[el.typeId]) {
