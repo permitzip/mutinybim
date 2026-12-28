@@ -108,3 +108,53 @@ describe("Floor plan vs RCP hidden-line depth ordering (looking down vs looking 
     expect(rcpMaskIdx).toBeGreaterThan(rcpFirstLineIdx);
   });
 });
+
+describe("double-line rise symbols in hidden-line floor plans", () => {
+  function plan(shape: "round" | "rect", crossing = false) {
+    const m: ModelState = { modelId: "rise", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const duct = { type: "route_run", levelId: "L1", domain: "duct", system: { id: "ea", kind: "exhaust_air", name: "Exhaust air" } } as const;
+    const commands: Command[] = [
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      {
+        ...duct, idPrefix: "rise", elevationMm: 1200, riseStyle: "vertical",
+        size: shape === "round" ? { shape, diameter: 200 } : { shape, width: 200, height: 200 },
+        points: [{ x: 500, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 3000, elevationMm: 2400 }],
+      },
+    ];
+    if (crossing) {
+      commands.push({
+        ...duct, idPrefix: "over", elevationMm: 3000, size: { shape: "rect", width: 500, height: 200 },
+        points: [{ x: 3000, y: 500 }, { x: 3000, y: 5500 }],
+      });
+    }
+    commands.push({
+      type: "create_view", viewId: "floor", name: "Plan", viewType: "floor_plan",
+      crop: { min: { x: 0, y: 0 }, max: { x: 6000, y: 6000 } },
+      props: { level: "Level 1", scale: 48, visualStyle: "hidden_line" },
+    });
+    const { primitives: prims, paper } = buildViewScene(runAll(m, commands), "floor")!.scene;
+    const mask = prims.reduce((last, p, i) => p.kind === "fill" && p.grey === 1 ? i : last, -1);
+    expect(mask).toBeGreaterThanOrEqual(0);
+    // The rise is at the centre of the crop. Count just its interior strokes on top of the masks.
+    const inside = (v: { x: number; y: number }) => Math.max(Math.abs(v.x - paper.x / 2), Math.abs(v.y - paper.y / 2)) <= 100 / 48 + 1e-6;
+    const ink = prims.slice(mask + 1);
+    return {
+      rim: ink.filter(p => p.kind === "circle" && inside(p.at)),
+      strokes: ink.filter(p => p.kind === "line" && p.pen === "thin" && inside(p.a) && inside(p.b) && !p.dash),
+    };
+  }
+
+  it("prints the round rim and both arcs of the S above the connected leg", () => {
+    const { rim, strokes } = plan("round");
+    expect(rim).toHaveLength(1);
+    expect(strokes).toHaveLength(20);
+  });
+
+  it("prints the diagonal and three hatch lines of a rectangular rise", () => {
+    expect(plan("rect").strokes).toHaveLength(4);
+  });
+
+  it("still hides the rise under an unrelated higher duct", () => {
+    expect(plan("round", true)).toEqual({ rim: [], strokes: [] });
+  });
+});

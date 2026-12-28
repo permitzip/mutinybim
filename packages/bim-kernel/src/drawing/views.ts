@@ -114,7 +114,7 @@ import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphi
 import type { SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
 import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
-import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
+import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
@@ -879,6 +879,8 @@ type PlanLine = (a: Vec2, b: Vec2, pen: Pen, dash?: number[], color?: string) =>
 
 /** A model element's linework, held until hidden lines are resolved. */
 interface PendingLine {
+  /** A rise symbol belongs to the fitting but prints at the top of its vertical leg. */
+  readonly riseNear?: number;
   readonly a: Vec2;
   readonly b: Vec2;
   readonly pen: Pen;
@@ -1213,6 +1215,7 @@ function drawPlan(
   if (assumeTagged) for (const id of assumeTagged) taggedHere.add(id);
   const generated = planGeneratedLabels(model, view, taggedHere);
   const pending: PendingLine[] = [];
+  const rises: Array<(index: FaceIndex, top: ReadonlyMap<string, number>) => void> = [];
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
   const labels = planRunLabels(p, takenPartBoxes);
   const pendingRunLabels: { at: Vec2; text: string; size: number; anchor: "start" | "middle" | "end"; tone: Tone; style?: TextDrawStyle; owner: string }[] = [];
@@ -1434,6 +1437,28 @@ function drawPlan(
     };
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
+    const riseSymbol = (el.kind === "run_fitting" || el.kind === "run_segment") && !ceiling && hidesEdges(display.style) ? (symbol: RiseDropSymbolOptions, legId?: string) => {
+      rises.push((index, top) => {
+        const legTop = legId ? top.get(legId) : undefined;
+        const riseNear = Math.max(top.get(el.id) ?? legTop ?? Infinity, legTop ?? -Infinity);
+        // Keep a vector rim unless a nearer face may clip it. In that case send
+        // the rim through the same hidden-line splitter as the interior strokes.
+        const { center: c, radius: r } = symbol;
+        let clipped = false;
+        if (symbol.shape === "round") {
+          index.over({ minU: c.x - r, minV: c.y - r, maxU: c.x + r, maxV: c.y + r }, riseNear, face => {
+            clipped = (top.get(face.owner) ?? -Infinity) > riseNear;
+            return clipped;
+          });
+        }
+        drawing(p, { elementId: el.id });
+        drawRiseDropSymbol({
+          ...symbol,
+          circle: clipped ? undefined : (at, radius, pen) => circleIn(p, at, radius, projectionPen(pen), tone, elementDash),
+          line: (a, b, pen) => pending.push({ a, b, pen: projectionPen(pen), tone, dash: elementDash, owner: el.id, category, riseNear }),
+        });
+      });
+    } : undefined;
     const elGraphicsCtx = look.detailLevel ? { ...graphicsCtx, detail: look.detailLevel } : graphicsCtx;
     if (!isUnderlayBelow && !aboveCut?.(el) && generated.key(el, look)) {
       const key = planKeyOf(el, elGraphicsCtx);
@@ -1657,6 +1682,7 @@ function drawPlan(
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
           clipBounds: { min: p.min, max: p.max },
           fittingIsSingleLine,
+          riseSymbol,
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
           ...(displayOffset ? { displayOffset } : {}),
           ...(endOffs?.start ? { startDisplayOffset: endOffs.start } : {}),
@@ -1681,6 +1707,7 @@ function drawPlan(
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
+          riseSymbol,
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
           ...(displayOffset ? { displayOffset } : {}),
           showInsulation: !runInsulationHidden(view),
@@ -1860,6 +1887,8 @@ function drawPlan(
       if (mark?.kind === "text") p.prims[i] = markBesideMasks(mark, masks);
     }
   }
+  // Run masks must be painted before the rim and interior of a rise.
+  if (!p.noHiddenLines) for (const rise of rises) rise(index, top);
   // Exact local 3D depth along curved/sloped flex runs so a drop collar below an overhead main never pokes above that main.
   const flexNearAt = (el: Extract<BimElement, { kind: "run_segment" }>, u: number, v: number): number => {
     const pts = flexPoints(el);
@@ -1901,7 +1930,7 @@ function drawPlan(
     }
     const ownerEl = model.elements[l.owner];
     const fallbackNear = ownerEl?.kind === "opening" ? floor + ownerEl.height : Infinity;
-    const near = top.get(l.owner) ?? fallbackNear;
+    const near = l.riseNear ?? top.get(l.owner) ?? fallbackNear;
     const isFlexRun = ownerEl?.kind === "run_segment" && Boolean(ownerEl.flex);
     const near0 = isFlexRun ? flexNearAt(ownerEl, l.a.x, l.a.y) : near;
     const near1 = isFlexRun ? flexNearAt(ownerEl, l.b.x, l.b.y) : near;
