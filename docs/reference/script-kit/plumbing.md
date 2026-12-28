@@ -13,6 +13,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.placeAccessory`](#plumbingplaceaccessory): Places a typed inline plumbing/gas accessory on a straight pipe segment (`place_run_accessory` for gas regulators with outlet/drop/vent params, shutoff/ball/gate/check/balancing valves, cleanouts, drip legs, P-traps; or inline `insertPartOnRun` for backflow devices `rpz`/`dcva`/`pvb`) using typed length units for `at` or `fromEnd`.
 - [`plumbing.markOpenEnd`](#plumbingmarkopenend): Marks one end of an indirect waste or condensate pipe as open on purpose (an air gap over a floor sink or a condensate receptor), with an optional reason, so the `open-run-end` check and `checks.openEnds` stop listing it with the ends left open by accident (`clear: true` takes the mark off).
 - [`plumbing.reviewIndirectWaste`](#plumbingreviewindirectwaste): Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor.
+- [`plumbing.reviewCombustionAir`](#plumbingreviewcombustionair): Check whether a room gives its gas appliances enough air to burn.
+- [`plumbing.reviewHotWaterLoop`](#plumbingreviewhotwaterloop): Follow one water heater's hot water through the pipe drawn.
 - [`plumbing.reviewRoofDrainage`](#plumbingreviewroofdrainage): Compare one roof's drains with the roof itself.
 - [`plumbing.proposeCleanouts`](#plumbingproposecleanouts): Proposes the cleanouts the project's code asks for on sanitary and grease waste drains, and inserts them in line when `apply: true`.
 - [`plumbing.moveStack`](#plumbingmovestack): Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name.
@@ -291,6 +293,142 @@ export default defineScript({
       ...outlet, outsideDiameter: units.mm(33.4),
     }));
     ctx.label("Review indirect waste and condensate outlets over floor sinks");
+  },
+});
+```
+
+</details>
+
+## plumbing.reviewCombustionAir
+
+Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.
+
+```ts
+reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
+```
+
+Topics: combustion air opening, confined space, louver free area, mechanical room louver, gas appliance room, ifgc 304, room volume, P-135
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- combustion-air-review
+ * Checks the air a sample gas water heater gets from its room, then from two louvers, and prints the result on a sheet.
+ * The ratios are made up. Take yours from the fuel gas code you use.
+ */
+import { building, defineScript, documents, equipment, plumbing, units, type CombustionAirRule } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const per = units.of("flow_gas_energy", 1, "MBH");
+const RULE: CombustionAirRule = {
+  source: "Example ratios only",
+  roomVolume: { volume: units.of("volume", 20, "ft3"), per },
+  opening: { area: units.of("area", 1, "in2"), per, count: 2 },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-130", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a sample heater room with two louvers and check the combustion air of the gas water heater in it." });
+    const level = building.level(ctx, { name: "Combustion air study", elevation: ft(440), buildingStory: false });
+    const outline = [{ x: ft(0), y: ft(0) }, { x: ft(12), y: ft(0) }, { x: ft(12), y: ft(10) }, { x: ft(0), y: ft(10) }];
+    const walls = building.walls(ctx, { level, height: ft(9), thickness: inch(6), points: outline, closed: true });
+    const space = building.space(ctx, { level, number: "S1", name: "HEATER ROOM", outline, ceilingHeight: ft(9) });
+    equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-tank@1", at: { x: ft(6), y: ft(7) }, mark: "WH-S1" });
+    const louvers = [3, 9].map((x) => building.wallOpening(ctx, { wall: walls.element(1), along: ft(x), width: inch(24), height: inch(18), sill: ft(x === 3 ? 0.5 : 7), mark: x === 3 ? "LV-1" : "LV-2" }));
+
+    const tell = (title: string, openings: readonly string[]) => {
+      const r = plumbing.reviewCombustionAir(ctx, { space, rule: RULE, openings: openings.map((id) => ({ id, freeArea: units.of("area", 220, "in2") })) });
+      ctx.report(title, { status: r.status, byVolume: r.byVolume, byOpenings: r.byOpenings, problems: r.problems.map((p) => p.problem) });
+    };
+    tell("The room on its own", []);
+    tell("With two louvers", louvers);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COMBUSTION AIR" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.combustion_air", { x: mm(20), y: mm(20) }, {
+      subjectId: space, title: "HEATER ROOM: COMBUSTION AIR",
+      options: { source: RULE.source, roomFt3PerMbh: 20, openingIn2PerMbh: 1, openingCount: 2, openings: louvers.map((id) => `${id}:220`).join(", ") },
+    });
+    ctx.label("Combustion air for a gas water heater checked");
+  },
+});
+```
+
+</details>
+
+## plumbing.reviewHotWaterLoop
+
+Follow one water heater's hot water through the pipe drawn. It says whether a return pipe gets back to the heater or to the cold pipe that feeds it, finds the circulating pump and a check valve on the return, and measures the pipe from each outlet back to the nearest moving hot water, with what that pipe holds. Where nothing moves, it measures from the heater. Give maxLength, maxVolume or both, with source, to find the outlets that are too far. No limit is built in. A pump with a check valve inside counts when its check_valve value is true. notChecked lists what it never looks at, such as loop flow and balancing: size the return with plumbing.sizeSystem. Read part, part_type, run_segment, run_fitting, mep_system and load_point. The live sheet block plumbing.hot_water_loop prints it.
+
+```ts
+reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview
+```
+
+Topics: recirculation, hot water return, hot water wait, dead leg, ipc 607.2, circulator, uncirculated branch, pipe volume, P-134
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- hot-water-loop-review
+ * Measures the hot pipe to two sample lavatories, adds a return, measures again, then prints the result on a sheet.
+ * The 25 ft limit is made up. Take yours from the code you use or from the owner.
+ */
+import { building, defineScript, documents, equipment, parts, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const TYPE = "example.loop-heater";
+const LIMIT = { source: "Example limit only", maxLength: ft(25) };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-136", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a sample hot water main with two lavatories, add a return with a pump and a check valve, and measure the pipe to each lavatory." });
+    const level = building.level(ctx, { name: "Hot water loop study", elevation: ft(400), buildingStory: false });
+
+    const body = parts.part("Sample water heater", { category: "mechanical_equipment", type: "Top hot, side return" });
+    body.param("heater_kind", { label: "Heater kind", value: "storage" });
+    body.box({ length: inch(24), width: inch(24), height: inch(60) });
+    body.connector("top", { id: "hw", label: "Hot out", domain: "pipe", systemKind: "domestic_hot_water", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+    body.connector("right", { id: "hwr", label: "Return", domain: "pipe", systemKind: "domestic_hot_water_return", shape: "round", diameter: inch(0.75), flowDirection: "in" });
+    ctx.edit({ type: "save_part_types", label: "Sample water heater", types: [{ typeId: TYPE, definition: body.build() }] });
+    const heater = equipment.place(ctx, { level, type: TYPE, at: { x: ft(0), y: ft(0) }, mark: "WH-L1" });
+
+    const hot = { id: "loop-study-hot", kind: "domestic_hot_water", name: "Hot water (study)" } as const;
+    const back = { id: "loop-study-return", kind: "domestic_hot_water_return", name: "Hot water return (study)" } as const;
+    const main = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: hot, from: heater.connector("hw"), height: ft(9), points: [{ x: ft(0), y: ft(0), height: ft(9) }, { x: ft(50), y: ft(0), height: ft(9) }] });
+    for (const [mark, x] of [["L-L1", 20], ["L-L2", 40]] as const) {
+      const lav = equipment.place(ctx, { level, type: "builtin:plumbing-lavatory@1", at: { x: ft(x), y: ft(6) }, mark });
+      routes.connectInto(ctx, { from: [{ elementId: lav.id, port: "hw" }], into: main.segment(2) });
+    }
+    const tell = (title: string) => {
+      const r = plumbing.reviewHotWaterLoop(ctx, { heater: heater.id, ...LIMIT });
+      ctx.report(title, {
+        loop: r.loop,
+        outlets: r.outlets.map((o) => ({ mark: o.mark, from: o.from, ft: Math.round(units.in_(o.length, "ft") * 10) / 10, gal: Math.round(units.in_(o.volume, "gal") * 100) / 100, status: o.status })),
+        problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("No return");
+
+    const pump = equipment.place(ctx, { level, type: "builtin:plumbing-recirc-pump@1", at: { x: ft(10), y: ft(-5) }, height: ft(9), rotationDeg: 180, mark: "RP-L1" });
+    routes.branch(ctx, { trunk: main.segment(2), level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: back, height: ft(9), points: [{ x: ft(45), y: ft(0) }, { x: ft(45), y: ft(-5) }], to: pump.connector("in") });
+    const home = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: back, from: pump.connector("out"), height: ft(9), points: [{ x: ft(0), y: ft(-5), height: ft(9) }, { x: ft(0), y: ft(-5), height: inch(30) }], to: heater.connector("hwr") });
+    plumbing.placeAccessory(ctx, { segment: home.segment(1), at: ft(4), kind: "check_valve", mark: "CV-L1" });
+    tell("With a return, a pump and a check valve");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HOT WATER LOOP" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.hot_water_loop", { x: mm(20), y: mm(20) }, { subjectId: heater.id, title: "WH-L1: HOT WATER LOOP", options: { source: LIMIT.source, maxLengthFt: 25 } });
+    ctx.label("Hot water return checked, with the pipe to each lavatory");
   },
 });
 ```

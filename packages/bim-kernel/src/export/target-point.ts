@@ -1,3 +1,4 @@
+import { carryAnalysisStatusForProjection } from "../analysis/result-record";
 import { payloadDigest } from "../authorship/canonical";
 import { projectModelForAudience } from "../graph/audience-projection";
 import { defineExtensionPoint } from "../packs/contract";
@@ -156,6 +157,13 @@ export interface ExportedArtifact {
   readonly row: ExportArtifactRow;
 }
 
+/** Preserve the owner's freshness decision before removing private export content. */
+export function projectModelForExport(source: ModelState): ModelState {
+  const projected = projectModelForAudience(source);
+  carryAnalysisStatusForProjection(source, projected);
+  return projected;
+}
+
 /** Write `input.model` with the writer `target` names, inside the model's pack set, and describe it as an artifact row. */
 export function exportTo(target: string, input: ExportTargetInput): ExportedArtifact {
   return withModelStatePacks(input.model, () => {
@@ -164,7 +172,7 @@ export function exportTo(target: string, input: ExportTargetInput): ExportedArti
     if (!def.scopes.includes(input.scope.kind)) throw new ExportTargetError(`${def.label} writes ${def.scopes.join(" or ")}, not one ${input.scope.kind}. Nothing was written.`);
     // A file can leave the model's audience. Apply the projection before any
     // registered writer sees the model, including writers added by other packs.
-    const model = projectModelForAudience(input.model);
+    const model = projectModelForExport(input.model);
     const out = def.write(model === input.model ? input : { ...input, model });
     return describeExport(def, input, out);
   });
