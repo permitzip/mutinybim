@@ -5687,6 +5687,27 @@ export interface TurningSpace {
   /** Elements on the level whose body couldn't be read. While any is listed, nothing is said to fit. */
   readonly unread: readonly string[];
 }
+/** "overcast" (the CIE overcast sky of the daylight factor) or a clear sky with the sun placed from the site's location at a local standard date and time ("2027-03-21T12:00"). */
+export type DaylightSky = "overcast" | { readonly kind: "sunny"; readonly at: string };
+/** What building.daylight studies. rooms: ids or numbers (omitted: every room on level, or in the model; empty: none). Defaults: overcast, 30 in. workplane, 2 ft grid, 1,000 fc sky. threshold is yours: no rating scheme is built in. */
+export interface DaylightStudySpec { readonly rooms?: readonly string[]; readonly level?: string; readonly sky?: DaylightSky; readonly workplane?: Measure; readonly grid?: Measure;
+  readonly outdoorIlluminance?: Measure; readonly threshold?: { readonly daylightFactor: number } | { readonly illuminance: Measure } }
+/** Why a room was not checked. */
+export type DaylightRoomReason = "not_found" | "ambiguous" | "not_a_room" | "other_level" | "plenum" | "no_outline" | "covered_by_space" | "no_workplane" | "no_glazing" | "open_to_sky";
+export interface DaylightGridPoint { readonly at: PlanPoint; readonly illuminance: Measure; readonly daylightFactor: number | null }
+/** One room. meanDf and minDf are fractions (0.02 = 2 %), overcast only; shareAboveThreshold is the share of grid points at or above the threshold, null without one. */
+export interface DaylightRoom { readonly ask: string; readonly roomId: string | null; readonly kind: "space" | "room" | null; readonly number: string; readonly name: string; readonly level: string | null;
+  readonly state: "checked" | "not_checked"; readonly reasons: readonly { readonly code: DaylightRoomReason; readonly message: string }[]; readonly area: Measure | null;
+  readonly glazedWallIds: readonly string[]; readonly roofLight: boolean; readonly meanIlluminance: Measure | null; readonly minIlluminance: Measure | null; readonly maxIlluminance: Measure | null;
+  readonly meanDf: number | null; readonly minDf: number | null; readonly shareAboveThreshold: number | null;
+  readonly grid: { readonly spacing: Measure; readonly height: Measure; readonly elevation: Measure | null; readonly points: readonly DaylightGridPoint[] } }
+/** sky.used is "overcast" when a sunny sky was asked for but the site has no location or the sun is down; notes say which. */
+export interface DaylightStudy {
+  readonly sky: { readonly requested: "overcast" | "sunny"; readonly used: "overcast" | "sunny"; readonly at: string | null;
+    readonly sun: { readonly altitude: Measure; readonly azimuth: Measure; readonly azimuthFromPlanNorth: Measure } | null; readonly outdoorIlluminance: Measure };
+  readonly notes: readonly { readonly code: "no_site_location" | "sun_below_horizon" | "time_zone_assumed"; readonly message: string }[];
+  readonly threshold: { readonly daylightFactor: number } | { readonly illuminance: Measure } | null;
+  readonly rooms: readonly DaylightRoom[]; readonly summary: { readonly checked: number; readonly notChecked: number } }
 /** A zone kept clear (occupied seats, a queue): its convex hull. */
 export interface PathOfTravelKeepOut { readonly outline: readonly PlanPoint[]; readonly label: string }
 /** to: a door's id or mark (reached in its doorway) or a plan point. Band: floorClearance (default 50 mm) up to height (default 2000 mm). */
@@ -9855,6 +9876,33 @@ export interface DrawingScheduleRead {
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
 }
+/** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
+export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }
+export interface PlacePcfLineworkOptions extends PcfLineworkSpec { readonly title: string; readonly id?: string }
+/** A point in millimetres. */
+export interface PcfPointMm { readonly x: number; readonly y: number; readonly z: number }
+export interface PcfPipe {
+  readonly pipeline: string; readonly sourceLine: number;
+  /** Model millimetres (through the underlay's frame when one is given). */
+  readonly start: PcfPointMm; readonly end: PcfPointMm;
+  /** The file's own axes, in millimetres. */
+  readonly sourceMm: { readonly start: PcfPointMm; readonly end: PcfPointMm };
+  /** Nominal bore as written, in units.bore. */
+  readonly bore: number; readonly boreMm: number; readonly lengthMm: number;
+}
+export interface PcfNotRead { readonly kind: string; readonly pipeline: string; readonly line: number; readonly reason: "not-supported" | "malformed-end-point" | "end-point-count" | "zero-length" | "bore-mismatch" }
+export interface PcfLineworkRead {
+  /** sha384: of the text, to tell whether two reads read the same file. */
+  readonly digest: string;
+  readonly units: { readonly coordinates: "MM" | "INCH" | "MM-HUNDREDTHS"; readonly bore: "MM" | "INCH" | "INCH-SIXTEENTH" };
+  readonly frame: "source" | "underlay"; readonly underlayId?: string;
+  readonly pipelines: readonly string[]; readonly pipes: readonly PcfPipe[];
+  /** Records not read, counted by keyword ({ ELBOW: 4, TEE: 1 }), including straight pipes that couldn't be read. */
+  readonly skipped: Readonly<Record<string, number>>;
+  /** The first 300 records not read, each with its line and reason; the rest are counted in notReadOmitted. */
+  readonly notRead: readonly PcfNotRead[]; readonly notReadOmitted: number;
+  readonly opaqueLines: number;
+}
 export interface ReadDrawingTagsSpec { readonly prefixes: readonly string[]; readonly layers?: readonly string[] }
 export interface DrawingTag {
   readonly mark: string; readonly prefix: string; readonly text: string; readonly at: PlanPoint; readonly locatedBy: "tag_text";
@@ -10312,6 +10360,39 @@ export interface TitleBlockDefinitionSpec {
   readonly slots: readonly (TitleBlockGraphicSlotSpec | Record<string, unknown>)[];
 }
 export type TitleBlockDefinitionRef = Record<string, unknown>;
+/** One declared simultaneous-load scenario on a panel's circuits, for electrical.loadScenarios. The assumptions are yours. */
+export interface LoadScenarioSpec {
+  readonly name: string;
+  /** Circuits running together, by id or by the name the schedule prints ("LP-1-1"). */
+  readonly circuits: readonly string[];
+  /** The declared share of their connected load that runs at once, 0 to 1. */
+  readonly coincidence: number;
+  /** A declared extra starting load, in VA or as a power measure. Absent: none declared. */
+  readonly inrushVa?: number | Measure;
+  /** Where the assumptions come from. */
+  readonly basis: string;
+}
+/** One scenario's totals: null totals and the reasons when it is unresolved. */
+export interface LoadScenarioRowResult {
+  readonly name: string; readonly basis: string;
+  readonly circuits: readonly { readonly linkId: string; readonly name: string; readonly connectedVa: number }[];
+  readonly knownConnectedVa: number; readonly connectedVa: number | null; readonly coincidence: number; readonly inrushVa: number | null;
+  readonly simultaneousVa: number | null;
+  /** Equivalent line current at the panel's voltage: not a phase current or a rating. */
+  readonly simultaneousA: number | null;
+  readonly unresolved: readonly string[];
+}
+/** electrical.loadScenarios: totals of declared assumptions, not a code demand calculation. */
+export interface LoadScenariosResult {
+  readonly purpose: "declared_assumptions"; readonly panel: string; readonly panelId: string; readonly system: string;
+  readonly rows: readonly LoadScenarioRowResult[];
+  /** null when a row is unresolved or the top is tied. */
+  readonly largest: string | null;
+  readonly largestCandidates: readonly string[];
+  readonly notes: readonly string[];
+  readonly reviewedModel: { readonly id: string; readonly revision: number };
+}
+export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;
@@ -12334,6 +12415,35 @@ interface ThermalEvidenceQuantity<K extends string, U extends string> {
   readonly unit: U;
 }
 
+export interface SavedNativeDesignDayRun {
+  readonly declaredOrigin: "retained_native_artifact" | "synthetic_fixture";
+  /** Native worker receipt, checked against the three original files. */
+  readonly receipt: unknown;
+  readonly epJsonText: string;
+  readonly nativeCsv: string;
+  readonly nativeErr: string;
+}
+interface DesignDayChange<U extends "W" | "m3/s"> { unit: U; baseline: number; candidate: number; delta: number }
+interface DesignDayMeasurements {
+  calculatedSensible: DesignDayChange<"W">; userSensible: DesignDayChange<"W">;
+  calculatedAirflow: DesignDayChange<"m3/s">; userAirflow: DesignDayChange<"m3/s">;
+  baselineDesignDay: string | null; candidateDesignDay: string | null;
+}
+type DesignDayEvidence = { state: "unresolved"; reason: string } | {
+  state: "artifact_readback"; modelId: string; modelRevision: number; epJsonDigest: string; engineBuild: string;
+  csvDigest: string; receiptDigest: string; observedErrDigest: string; declaredOrigin: "retained_native_artifact" | "synthetic_fixture";
+};
+export interface DesignDayComparison {
+  schema: "native-design-day-comparison/1"; basis: "descriptive_design_day_sensible_only";
+  baseline: DesignDayEvidence; candidate: DesignDayEvidence; status: "compared" | "blocked"; reasons: string[];
+  drift: null | {
+    exactInputBytesChanged: boolean; compilerVersionChanged: boolean; engineBuildChanged: boolean;
+    addedSpaceIds: string[]; removedSpaceIds: string[];
+    groups: { scope: "weather" | "envelope" | "loads" | "schedules" | "other"; baselineDigest: string; candidateDigest: string; changedSections: string[] }[];
+  };
+  rooms: { spaceId: string; baselineZoneName: string; candidateZoneName: string; heating: DesignDayMeasurements; cooling: DesignDayMeasurements }[];
+}
+
 export interface MechanicalDesignDayBasis {
   readonly schema: "thermal-design-day-basis/1";
   readonly method: "energyplus_design_day_zone_sensible_sizing";
@@ -12750,6 +12860,14 @@ export interface CivilYieldStudy {
   readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
 }
+/** Omit featureLineIds for every feature line, or pass [] for none. */
+export interface CivilFeatureLineExchangeSpec { readonly featureLineIds?: readonly string[] }
+/** One feature line as an IFC file states it. curve true: an IfcPolyline (Axis / Curve3D) with these points, z above project zero, a closed line ending on its first point. curve false: named in the file with no placement or curve; reason says why. */
+export type CivilFeatureLineExchangeLine =
+  | { readonly id: string; readonly name: string; readonly role: string; readonly closed: boolean; readonly curve: true;
+      readonly points: readonly { readonly x: Measure; readonly y: Measure; readonly z: Measure }[]; readonly length: Measure; readonly low: Measure; readonly high: Measure }
+  | { readonly id: string; readonly name: string | null; readonly role: string | null; readonly closed: boolean | null; readonly curve: false; readonly reason: string };
+export interface CivilFeatureLineExchange { readonly lines: readonly CivilFeatureLineExchangeLine[]; readonly curves: number; readonly withoutCurve: number }
 export interface CivilSiteZoneSpec {
   readonly id?: string; readonly name: string; readonly purpose: CivilSiteZonePurpose;
   readonly level?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
@@ -14423,6 +14541,8 @@ export interface DesignOptionEnergy {
   readonly siteEuiKbtuPerFt2Yr: number;
   readonly siteEuiKwhPerM2Yr: number;
   readonly annualSiteKwh: number;
+  readonly electricityKwh: number;
+  readonly fuelKwh: number;
   readonly annualEnergyCostUsd: number;
   readonly peakCoolingW: number;
   readonly peakHeatingW: number;
@@ -14460,6 +14580,89 @@ export interface DesignOptionComparison {
   /** Per metric, lowest first; rows not compared on a metric are left out. No blended score. */
   readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
   readonly warnings: readonly string[];
+}
+export type DesignValueColumn = "quantities" | "firstCost" | "annualEnergy" | "annualEnergyCost" | "payback" | "carbon";
+export interface DesignValueEnergyPrice {
+  /** Three capital letters; the same as the book's for a payback. */
+  readonly currency: string;
+  /** Major units per kWh. Needed when a decision changes electricity use. */
+  readonly electricityPerKwh?: number;
+  /** Major units per kWh. Needed when a decision changes fuel use. */
+  readonly fuelPerKwh?: number;
+}
+export interface DesignValueDecisionInput {
+  /** The decision's Storybook record (a determination id). */
+  readonly recordId: string;
+  readonly label?: string;
+  /** "model" (the model as it stands) or a ScenarioOverlay. */
+  readonly from: "model" | ScenarioOverlay;
+  readonly to: "model" | ScenarioOverlay;
+}
+export interface DesignValueSpec {
+  /** One to four decisions. */
+  readonly decisions: readonly DesignValueDecisionInput[];
+  /** Your own price book, read in memory only. Without it first cost and payback are "not compared". */
+  readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Your own energy prices, read in memory only. Without them energy cost and payback are "not compared". */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Passed to thermal.compareScenarios as is. */
+  readonly energy?: CompareScenariosOptions;
+}
+export interface DesignValueNotCompared { readonly column: DesignValueColumn; readonly reason: string }
+export type DesignValueRecord =
+  | { readonly found: true; readonly id: string; readonly title: string; readonly key: string; readonly value: number | string | boolean; readonly status: string }
+  | { readonly found: false; readonly id: string };
+export interface DesignValueFirstCost { readonly sourceId: string; readonly currency: string; readonly fromMinor: number; readonly toMinor: number; readonly deltaMinor: number }
+export interface DesignValueEnergy {
+  readonly fromKwh: number;
+  readonly toKwh: number;
+  /** To less from; negative uses less. */
+  readonly deltaKwh: number;
+  readonly electricityDeltaKwh: number;
+  readonly fuelDeltaKwh: number;
+  readonly fromSource: string;
+  readonly toSource: string;
+}
+export interface DesignValueEnergyCost { readonly currency: string; /** Per year, major units; negative saves. */ readonly delta: number; readonly price: DesignValueEnergyPrice }
+export type DesignValuePayback = { readonly kind: "years"; readonly years: number } | { readonly kind: "no_saving" } | { readonly kind: "no_extra_cost" };
+export interface DesignValueRow {
+  readonly recordId: string;
+  readonly label: string;
+  readonly record: DesignValueRecord;
+  /** "model", or the overlay's scenario id. */
+  readonly from: string;
+  readonly to: string;
+  readonly changedIds: readonly string[];
+  readonly skippedIds: readonly string[];
+  readonly quantities: readonly QuantityDelta[];
+  readonly firstCost?: DesignValueFirstCost;
+  readonly annualEnergy?: DesignValueEnergy;
+  readonly annualEnergyCost?: DesignValueEnergyCost;
+  readonly payback?: DesignValuePayback;
+  readonly notCompared: readonly DesignValueNotCompared[];
+}
+export interface DesignValueTotal<T> { readonly value?: T; readonly leftOut: readonly string[] }
+export interface DesignValueLedger {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly rows: readonly DesignValueRow[];
+  readonly totals: {
+    readonly firstCost: DesignValueTotal<{ readonly currency: string; readonly deltaMinor: number }>;
+    readonly annualEnergy: DesignValueTotal<{ readonly deltaKwh: number }>;
+    readonly annualEnergyCost: DesignValueTotal<{ readonly currency: string; readonly delta: number }>;
+    readonly payback: DesignValueTotal<DesignValuePayback>;
+  };
+  readonly warnings: readonly string[];
+}
+export interface PlaceDesignValueSpec {
+  /** One to four decisions, stored on the block as JSON (at most 400 characters each). */
+  readonly decisions: readonly DesignValueDecisionInput[];
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  /** Stored and printed; refused without showAmounts: true. */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Prints energy cost and payback. Default false. */
+  readonly showAmounts?: boolean;
+  readonly title?: string;
+  readonly id?: string;
 }
 export interface PlaceOptionComparisonSpec {
   /** One to four options, stored on the block as JSON (at most 400 characters each). */
