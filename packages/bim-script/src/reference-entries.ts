@@ -917,6 +917,13 @@ export default defineScript({
     example: kitExampleSource("budget-reconciliation"),
   },
   {
+    name: "cost.checkReport",
+    summary: "Check a supplied budget or estimate's own arithmetic before it is pinned. Lines may carry optional quantity, unit (a bim-units code) and unitRate, and deduction: true. Findings cite each source row: amount_mismatch (quantity × rate against the amount, beyond the tolerance), unit_missing, negative_not_deduction, possible_subtotal (a warning naming the rows it equals) and subtotal_mismatch (printed subtotals passed apart from the lines). Never changes, approves or fixes the report; cost.reconcile is unchanged.",
+    signature: "checkReport(report: CostReport, options: { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }): CostReportCheck",
+    topics: ["estimate", "budget", "bill of quantities", "BOQ", "arithmetic", "quantity times rate", "subtotal", "deduction", "negative line", "check estimate", "G-906"],
+    example: kitExampleSource("estimate-arithmetic"),
+  },
+  {
     name: "cost.reportDigest",
     summary: "Pin a retained structured cost report's canonical JSON on the source side. A digest is not approval. Compare against the separately retained digest, not a new digest of the candidate.",
     signature: "reportDigest(report: CostReport): string",

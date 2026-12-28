@@ -1752,6 +1752,7 @@ describe("createShowcaseDemoModel", () => {
       "G-903",
       "G-904",
       "G-905",
+      "G-906",
       "G-908",
       "G-909",
       "G-910",
@@ -3010,6 +3011,12 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("Remove chilled-water header");
         expect(plainSvg).toContain("-$4,800.00");
         for (const text of ["SLATTED SOFFIT", "WASTE (10%)", "20 slats", "60 m", "6 m", "66 m", "22 pieces", "16 slats", "48 m", "4.8 m", "52.8 m", "18 pieces", "54 m"]) expect(plainSvg).toContain(text);
+      }
+      if (sh.number === "G-906") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        for (const text of ["ESTIMATE ARITHMETIC CHECK", "BOQ!A12:F12", "amount_mismatch", "BOQ!A15:F15", "negative_not_deduction",
+          "BOQ!A23:F23", "possible_subtotal", "matches BOQ!A21:F21, BOQ!A22:F22", "BOQ!F16", "subtotal_mismatch", "material difference"]) expect(plainSvg).toContain(text);
+        expect(plainSvg).not.toMatch(/\$\d/);
       }
       if (sh.number === "G-902") {
         const plainSvg = svg.replace(/\u00a0/g, " ");

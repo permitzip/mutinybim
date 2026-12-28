@@ -2369,6 +2369,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("estimate-arithmetic reports each arithmetic finding by source row without applying anything", async () => {
+    const result = await run("estimate-arithmetic");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
+      status: "findings",
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      findings: [
+        { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
+        { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
+        { kind: "possible_subtotal", severity: "warning", sourceLine: "BOQ!A23:F23" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F16" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F24" },
+      ],
+      subtotals: [
+        { category: "03 Concrete", sourceLine: "BOQ!F16", status: "material_difference" },
+        { category: "05 Metals", sourceLine: "BOQ!F24", status: "material_difference" },
+      ],
+    } }]);
+  }, 120_000);
+
   it("design-option-brief measures existing Showcase outlines without editing", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["design-option-brief"]!, {
       repoRoot: REPO_ROOT, start: freshShowcase("design-option-brief"),

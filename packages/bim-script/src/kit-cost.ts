@@ -7,6 +7,7 @@ import {
   type BidPackageOptions,
   type BidPackageSplit,
   capturePricingBaseline,
+  checkCostReport,
   coatingQuantities,
   compareCostSources,
   convertPinnedAmount,
@@ -22,6 +23,9 @@ import {
   procurementPlanDigest,
   reviewProcurementLedger,
   reviewProcurementScopeSet,
+  type CostReport,
+  type CostReportCheck,
+  type CostReportCheckOptions,
   type PinnedCostReport,
   type PinnedProcurementPlan,
   type ProcurementLedger,
@@ -147,9 +151,15 @@ export type {
   CostLineComparison,
   CostRate,
   CostRateBreakdown,
+  CheckedCostSubtotal,
   CostReconciliation,
   CostReport,
+  CostReportCheck,
+  CostReportCheckOptions,
+  CostReportFinding,
+  CostReportFindingKind,
   CostReportLine,
+  PrintedCostSubtotal,
   CostReportScope,
   CostRollup,
   CostSourceDef,
@@ -907,6 +917,17 @@ export const cost = {
   reportDigest: costReportDigest,
   /** Reconcile an approved budget against a detailed estimate with exact line/category rollups. */
   reconcile: reconcileCostReports,
+  /**
+   * Check a supplied report's own arithmetic before it is pinned: quantity × unit rate against the amount,
+   * units, unmarked negative rows, rows that look like subtotals, and the sheet's printed subtotals. Reports only.
+   */
+  checkReport(report: CostReport, options: CostReportCheckOptions): CostReportCheck {
+    try {
+      return checkCostReport(structuredClone(report), structuredClone(options));
+    } catch (err) {
+      throw new ScriptRunError(`cost.checkReport: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  },
   /** Pin a retained classification map. A digest neither verifies the cited source nor grants eligibility. */
   fundingMapDigest,
   /** Read the saved model ID and revision to retain alongside exact quantity evidence. */
