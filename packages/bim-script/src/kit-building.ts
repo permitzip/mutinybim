@@ -3511,13 +3511,13 @@ export const building = {
    * `barSpacing` are both set the note shows a blank line for it. Takes slabs or slab types; null clears a value.
    */
   annotateSlab(ctx: ScriptContext, slabIds: string | readonly string[], spec: SlabAnnotationSpec): void {
+    assertKnownOptions(spec, SLAB_ANNOTATION_OPTIONS, "annotateSlab");
     const ids = typeof slabIds === "string" ? [slabIds] : [...slabIds];
     if (ids.length === 0) throw new ScriptRunError("building.annotateSlab: name the slabs or slab types to annotate.");
     for (const id of ids) {
       const el = ctx.model.find(id);
-      if (el && el.kind !== "slab" && el.kind !== "element_type") throw new ScriptRunError(`building.annotateSlab: ${id} is a ${el.kind.replace(/_/g, " ")}, not a slab or a slab type.`);
+      if (el && el.kind !== "slab" && (el.kind !== "element_type" || (el.forKinds && !el.forKinds.includes("slab")))) throw new ScriptRunError(`building.annotateSlab: ${id} is a ${el.kind.replace(/_/g, " ")}, not a slab or a slab type.`);
     }
-    assertKnownOptions(spec, SLAB_ANNOTATION_OPTIONS, "annotateSlab");
     const values: Record<string, string | number | null> = {};
     const one = (v: string | null | undefined, key: string, what: string, allowed?: readonly string[]) => {
       if (v === undefined) return;

@@ -1268,6 +1268,9 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.45.0 adds `kernel.element_completion` (`ELEMENT_COMPLETION_POINT`). When drawing an element,
+  an add-on can fill missing values and select or create a compatible type in the same edit.
+  Explicit values and type choices take precedence. Packs using this extension require `^1.45.0`.
 - 1.44.0 (Dec 28 2026), additive: `kernel.part_visual` (`PART_VISUAL_POINT`), a detailed 3D model drawn from
   a placed part's own values. `VisualAssetDef` may name the part type to place (`partTypeId`), the row that
   draws it (`partVisualId`), its `componentType`, its `origin` in words, and whether its sizes are
@@ -1378,6 +1381,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.45.0 adds values and types during element creation.
 - 1.44.0: detailed 3D models drawn at a part's own size.
 - 1.43.0: a black fill for diagram layouts.
 - 1.42.0: bodies set inside other bodies, shown in sections.

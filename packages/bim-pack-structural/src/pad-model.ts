@@ -400,6 +400,8 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     const size = sizeOf(ftg);
     let newSize = size;
     const resize = Math.abs(size.x - widthMm) > 0.5 || Math.abs(size.y - depthMm) > 0.5;
+    const mismatch = resize ? `Footing ${ftg.id} is ${dimensions(size.x, size.y)} and the design is ${dimensions(widthMm, depthMm)}` : "";
+    if (resize && spec.allowFootingResize === false) throw new PadModelError(`${mismatch}; resizing was not allowed.`);
     const scope = typeScope(find, ftg);
     const foundationType = foundationTypeOf(scope, ftg);
     // A type made when the footing was drawn (its values came from the model) is not one an engineer scheduled: a design
@@ -409,13 +411,12 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     if (type) {
       const thickness = statedFootingThicknessMm(scope, ftg);
       if (foundationFamilyOf(type) !== "pad" || resize || thickness === null || Math.abs(thickness - thicknessMm) > 0.001 || foundationDifferences(scope, ftg).length) {
-        throw new PadModelError("Assign a matching pad type in the foundation schedule first. A design cannot resize a shared type or copy its mark.");
+        throw new PadModelError(`${mismatch ? mismatch + ". " : ""}Assign a matching pad type in the foundation schedule first. A design cannot resize a shared type or copy its mark.`);
       }
       scheduled = true;
       written.push("Kept the scheduled pad type and its reinforcement notes. Compare the calculated bars with the schedule.");
     }
     if (resize) {
-      if (spec.allowFootingResize === false) throw new PadModelError(`Footing ${ftg.id} is ${dimensions(size.x, size.y)} and the design is ${dimensions(widthMm, depthMm)}; resizing was not allowed.`);
       const typed = autoType ? "" : sizeType(ftg, PAD_SIZE_TYPE_PREFIX, widthMm, depthMm, "Footing");
       newSize = { x: r1(widthMm), y: r1(depthMm) };
       written.push(`footing ${ftg.id} resized in place to ${dimensions(widthMm, depthMm)} (id, values, anchor, supports and links unchanged${typed})`);

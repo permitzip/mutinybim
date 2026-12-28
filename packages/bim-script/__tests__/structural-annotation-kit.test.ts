@@ -82,6 +82,12 @@ describe("structural annotation in the script kit", () => {
     expect(v["struct.grade_note"]).toBe("65 KSI");
   });
 
+  it("refuses to write a slab annotation onto a beam type", async () => {
+    const made = withUpgradePolicy(() => true, () => executeCommand(empty(), { type: "create_element_type", typeId: "beam-type", name: "B1", forKinds: ["beam"] }));
+    if (!made.ok) throw new Error(made.error.message);
+    expect(await refusal((ctx) => building.annotateSlab(ctx, "beam-type", { tag: "mark" }), made.model)).toMatch(/not a slab or a slab type/);
+  });
+
   it("names a deck and turns it, notes a slab in its short form, sets camber, and turns a key", async () => {
     const m0 = await run((ctx) => {
       const outline = [p(0, 0), p(30, 0), p(30, 20), p(0, 20)];

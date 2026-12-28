@@ -130,7 +130,9 @@ function applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec):
       ...(spec.mark ? { mark: spec.mark } : {}),
       savedAt: spec.savedAt ?? new Date().toISOString(),
       newId: (prefix) => ctx.id(prefix),
-      types: ctx.model.ofKind("element_type"),
+      // Only resizing a model-generated pad needs the catalogue. Keep the
+      // read permission check at that point, including for partial models.
+      get types() { return ctx.model.ofKind("element_type"); },
     }),
   );
   for (const command of plan.commands) ctx.edit(command);
