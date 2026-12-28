@@ -40,8 +40,10 @@ describe.each(['model first', 'drawing first'])('%s', order => {
     expect(setup({ [alias]: 'tagAll' })(keys)).toEqual([expected])
   })
 
-  it('a personal pair cannot leave Trim armed', () => {
-    expect(setup({ TG: 'tag' })('tgr')).toEqual(['tag'])
+  it.each(['TG', 'TT'])('%s cannot leave Trim armed and a fresh TR still works', alias => {
+    const press = setup({ [alias]: 'tag' })
+    expect(press(alias.toLowerCase() + 'r')).toEqual(['tag'])
+    expect(press('tr')).toEqual(['tag', 'TR'])
   })
 
   it('the second key of Trim cannot start a room command', () => {
