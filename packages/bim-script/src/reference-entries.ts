@@ -2771,6 +2771,13 @@ export default defineScript({
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "building.ratedOpenings",
+    summary: "Check every opening in one level's fire-rated walls. It finds the walls with a fire resistance on them or their type, and holds each door and window in them to the rating you give for that wall in rows, with source. No rating is built in. A window or door may be \"not allowed\". It also lists open holes nothing rated fills, a rating that doesn't read as a time (90 with no unit is 90 hours, not minutes), a wall rating with no row, and walls whose openings take more of their length than maxWidthPercent. notChecked lists what it never looks at, such as closers and labels: the Openings add-on checks a door's hardware. Write a window's rating with values: { \"arch.fire_rating\": \"45 min\" }. The live sheet block architecture.rated_openings prints it.",
+    signature: "ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings",
+    topics: ["fire window", "window fire rating", "fire rated glazing", "opening protective", "openings in rated wall", "fire door rating", "unprotected opening", "A-1136"],
+    example: kitExampleSource("rated-openings"),
+  },
+  {
     name: "building.ratings",
     summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
     signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",

@@ -243,6 +243,7 @@ import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
 import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
+import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseSharedOnlySheet } from "./showcase-shared-only";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
@@ -8980,6 +8981,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [roomTrimNote(m)]);
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // A-1136: the openings in Level 1's fire-rated walls, checked.
+  m = runCmds(m, showcaseRatedOpenings());
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.
