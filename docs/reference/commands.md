@@ -220,6 +220,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_pipe_insulation`](#set_pipe_insulation) | add-on |
 | [`set_pipe_sizes`](#set_pipe_sizes) | kernel |
 | [`set_print_black_only`](#set_print_black_only) | kernel |
+| [`set_print_capitals`](#set_print_capitals) | kernel |
 | [`set_project_origin`](#set_project_origin) | kernel |
 | [`set_project_parameters`](#set_project_parameters) | kernel |
 | [`set_project_publication`](#set_project_publication) | kernel |
@@ -1953,6 +1954,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## set_print_black_only
 
 - blackOnly: boolean
+
+## set_print_capitals
+
+- capitals: boolean
 
 ## set_project_origin
 

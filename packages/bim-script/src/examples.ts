@@ -1073,6 +1073,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["quantity change", "what changed", "change summary", "issue", "live block", "calc block", "sheet", "cost.quantityChange", "cost.quantityChangeBlock"],
   },
   {
+    name: "bid-packages",
+    title: "Bid packages by trade, with a coverage check",
+    builds: "Splits the work into five bid packages by CSI code with cost.bidPackages (the Showcase's Building B by default, with CRAH-1 taken out of HVAC): each package's lines and quantities, the lines in no package, elements in two packages and empty packages. Then places the same check on a new sheet G-991 as a live block with cost.bidPackagesBlock and documents.placeCalcBlock. Packages are inputs; nothing is stored and no amounts are read.",
+    topics: ["bid package", "bid packages", "trade", "scope split", "cost code", "csi", "coverage", "gap", "live block", "sheet", "cost.bidPackages", "cost.bidPackagesBlock"],
+  },
+  {
     name: "version-delta",
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",

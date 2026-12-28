@@ -131,7 +131,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "set_group_typical": "property", "set_level_linked_storey": "property", "set_load_allocation_policy": "property",
   "set_model_addon": "property", "set_model_unit_system": "property", "set_parameters": "property",
   "set_part_clearances": "property", "set_part_type": "property", "set_pipe_insulation": "property",
-  "set_print_black_only": "property", "set_project_parameters": "property", "set_project_publication": "property",
+  "set_print_black_only": "property", "set_print_capitals": "property", "set_project_parameters": "property", "set_project_publication": "property",
   "set_question_status": "property", "set_record_notes": "property", "set_requirement_state": "property",
   "set_routing_zone_rules": "property", "set_run_insulation": "property", "set_run_support": "property",
   "set_sheet_properties": "property", "set_site_crs": "property", "set_site_location": "property",
