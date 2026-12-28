@@ -339,9 +339,13 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
+import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
+import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
+export type { PcfLineworkRead, PcfLineworkSpec, PlacePcfLineworkOptions } from "./pcf-reads";
 import { safetyZonesForExport, type SafetyZoneSet } from "./kit-site-zones";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
@@ -1524,6 +1528,8 @@ export interface SheetSpec {
    * name and sheet title), then shrinks to no less than 1.8 mm text. The SVG and the PDF print the same lines at the
    * same size. A value that still does not fit prints cut short with "…", and `documents.proofSheet` reports it as
    * `title_block_overflow`. The sheet's `name` (its printed title) fits the same way.
+   * `page_order: "3"` binds the sheet as page 3 of the set, whatever its number: the sheet browser, the print dialogs
+   * and the printed set list those sheets first, by page, then the rest by number.
    */
   readonly fields?: CreateSheet["fields"];
   /** Discipline id for sidebar grouping (`"architecture"`, `"structure"`, `"mechanical"`, `"electrical"`, `"plumbing"`, `"civil"`, `"general"`, …): the same ids a view takes, and an id this model doesn't know is refused with the closest ones (`"structural"` → `"structure"`). */
@@ -3150,28 +3156,29 @@ export const documents = {
     for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
     return sheetId;
   },
-  /** Return the project elevation of a native run, fitting, part or the base of a wall, and optionally label it. */
+  /** Return the project elevation of a native run, fitting or part, the base of a wall or column, or the sill of an opening (a door's threshold), and optionally label it. */
   spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
     assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
     const { label } = spec;
     if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
     const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
       const el = model.elements[spec.elementId];
-      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part" && el?.kind !== "wall") {
-        throw new ScriptRunError("Expected a run segment, fitting, part or wall in the working model.");
+      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part" && el?.kind !== "wall" && el?.kind !== "column" && el?.kind !== "opening") {
+        throw new ScriptRunError("Expected a run segment, fitting, part, wall, column or opening in the working model.");
       }
-      if (el.kind !== "wall" && model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
+      if (el.kind === "opening" && !model.elements[el.hostId]) throw new ScriptRunError("Spot elevations need the opening's host wall. Include the wall and its level in reads.");
+      if ("levelId" in el && model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
       const hasLine = el.kind === "run_segment" || el.kind === "wall";
       const anchor = spec.anchor ?? (hasLine ? "mid" : "insertion");
-      if (!hasLine && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
+      if (!hasLine && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting, part, column or opening.");
       const ref = { elementId: el.id, anchor };
       const point = modelAnchor(model, ref);
       if (!point) throw new ScriptRunError("The spot elevation anchor is unavailable.");
-      // The height the label prints on a plan: a wall's anchor carries none of its own.
+      // The height the label prints on a plan: a wall's anchor carries none of its own, and a column's or an opening's is its middle.
       const height = spotHeightMm(model, ref, point);
       if (typeof height !== "number") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
       const view = label && viewIn(model, label.view, "Spot elevation view");
-      if (el.kind === "wall" && (view?.viewType === "section" || view?.viewType === "elevation")) throw new ScriptRunError("A wall's spot elevation can be labeled on a plan or a detail, not in a section or elevation. Label it on a plan.");
+      if ((el.kind === "wall" || el.kind === "column" || el.kind === "opening") && (view?.viewType === "section" || view?.viewType === "elevation")) throw new ScriptRunError("A wall's, column's or opening's spot elevation can be labeled on a plan or a detail, not in a section or elevation. Label it on a plan.");
       return { elevation: measure("length", height, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
     });
     if (label && viewId) {
@@ -3508,7 +3515,7 @@ export const documents = {
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
     return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, resolveSheetElement(ctx, model, sheetRef)));
   },
-  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
+  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set: a `page_order` field first, then the sheet number. */
   sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
     return onWorking(ctx, "documents.sheets", (model) =>
       elementsOfKind(model.elements, "sheet")
@@ -6593,6 +6600,41 @@ export const documents = {
       options: read.options,
     });
   },
+  /**
+   * A design value report: each design decision you pick (its Storybook record, and the two states it was
+   * chosen between: `"model"` or a `ScenarioOverlay`) with its first cost change (your own price book), annual
+   * energy change (`thermal.compareScenarios`), annual energy cost change (your own energy price) and simple
+   * payback, all from one model revision. A column that can't be read is `notCompared` with the reason; no
+   * saving is reported as such, never infinite. Totals name the decisions left out. Reads the whole model;
+   * writes nothing and stores no price.
+   */
+  designValue(ctx: ScriptContext, spec: DesignValueSpec): DesignValueLedger {
+    return designValue(ctx, spec);
+  },
+  /** Puts the design value report on a sheet as a live calculation block: decisions stored on the block, read from the model each time it is drawn. Amounts print only with `showAmounts: true`. Returns the block id. */
+  placeDesignValue(ctx: ScriptContext, sheetRef: string, spec: PlaceDesignValueSpec): string {
+    const read = placeDesignValueSpec("documents.placeDesignValue", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, DESIGN_VALUE_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "DESIGN VALUE REPORT",
+      options: read.options,
+    });
+  },
+  /**
+   * Places one meter's measured series on a sheet as a live calculation block against the model's analytical annual
+   * estimate (#2297): each month's predicted, measured, difference and percent, the totals of the months compared,
+   * black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
+   * The readings are stored on the block; the prediction is read from the model each time the sheet is drawn.
+   * A month with no reading is left out and printed as not compared. Compare a run's own results with `thermal.compareMeasured`.
+   */
+  placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string {
+    const read = placeMeasuredEnergySpec("documents.placeMeasuredEnergy", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, MEASURED_ENERGY_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "MEASURED AGAINST PREDICTED ENERGY",
+      options: read.options,
+    });
+  },
   /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`) and optional `graphics` (`null` resets). */
   updateCalcBlock(
     ctx: ScriptContext,
@@ -7352,6 +7394,25 @@ export const documents = {
   /** Read the body of a linked vector schedule by source column boundaries. */
   readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead {
     return onWorking(ctx, "documents.readDrawingSchedule", model => readDrawingSchedule(model, drawingRef, spec));
+  },
+  /**
+   * Reads the straight pipes in a PCF (piping component file) the script
+   * supplies as text, as reference linework in model millimetres (#2388).
+   * Places nothing. Elbows, tees, valves and other records are counted in
+   * `skipped` and listed with their line in `notRead`, never guessed. The
+   * file's coordinate and bore units are reported separately. With `underlay`,
+   * the pipes are placed through that calibrated linked drawing's frame.
+   */
+  pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead {
+    return pcfLinework(ctx, spec);
+  },
+  /** Places a live sheet table of a PCF's straight pipes (`table: { kind: "pcf_linework" }`); it reads the stored text again each time the sheet draws. `at` is paper mm from the sheet's top-left corner. */
+  placePcfLinework(ctx: ScriptContext, sheetRef: string, at: { readonly x: Measure; readonly y: Measure }, opts: PlacePcfLineworkOptions): string {
+    const block = pcfLineworkBlock(ctx, opts);
+    const sheetId = onWorking(ctx, "documents.placePcfLinework", (m) => resolveSheetElement(ctx, m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id("pcf-linework");
+    ctx.edit({ type: "add_field_block", itemId, sheetId, at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") }, textSize: 2.0, block });
+    return itemId;
   },
   /**
    * Reads tags such as `WC-1` or `LAV-2` from a linked drawing's text (a vector

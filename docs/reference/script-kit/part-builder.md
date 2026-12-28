@@ -2103,7 +2103,7 @@ export default defineScript({
 
 ## PartBuilder.energyCodeData
 
-Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them. Capacity, airflows, heating type, SEER2, EER, HSPF2 and COP47 come from `hvacRatings`. The economizer and its high limits can be in both, with the same answer. A high limit on the outdoor air damper section wins over the unit's own. Give only what the submittal states: a value left out is reported as not stated. Fan horsepower is the total of every fan in the system. `energyRecoveryRatioPct: 0` or `exhaustAirCfm: 0` says the unit has none.
+Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them. Capacity, airflows, heating type, SEER2, EER, HSPF2 and COP47 come from `hvacRatings`. The economizer and its high limits can be in both, with the same answer. A high limit on the outdoor air damper section wins over the unit's own. A limit can be set in the unit's sequence of operation instead; the check reads both and doesn't settle one they disagree on. Give only what the submittal states: a value left out is reported as not stated. Fan horsepower is the total of every fan in the system. `energyRecoveryRatioPct: 0` or `exhaustAirCfm: 0` says the unit has none.
 
 ```ts
 energyCodeData(data: EnergyCodeData): PartBuilder
@@ -2129,7 +2129,12 @@ Topics: energy code, product data, submittal, economizer, high limit, relief, de
  *    record, and there is no default edition. See energy-code-local-amendment
  *    for another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input
  *    and whether the product provides it. A missing input is never a pass.
- * 3. The report's tables go on a sheet: provisions by unit, the open items,
+ * 3. An economizer's high limit can be set in the unit's sequence of operation
+ *    instead of on its type. RTU-E3 states its dry bulb limit, and the enthalpy
+ *    limit is a control point, as `sequence.addStarter` writes it. The check
+ *    reads both. If the two places gave one limit different values, the answer
+ *    would be unknown, with both values in the reason.
+ * 4. The report's tables go on a sheet: provisions by unit, the open items,
  *    and the values to type into COMcheck by hand.
  *
  * The 5 ton unit passes 54,000 Btu/h, so it needs an economizer, relief air
@@ -2142,7 +2147,7 @@ Topics: energy code, product data, submittal, economizer, high limit, relief, de
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
-import { building, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
+import { building, controls, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -2159,7 +2164,7 @@ const SIZES: readonly Size[] = [
     mark: "RTU-E3", type: "7.5 ton, all options (synthetic)",
     ratings: { heating: "gas", coolingBtuh: 88_000, heatingBtuh: 120_000, airflowCfm: 3_000, outdoorAirCfm: 290, eer: 11.2, afue: 81 },
     code: {
-      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_dry_bulb", economizerHighLimitF: 65, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
+      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_enthalpy_fixed_dry_bulb", economizerHighLimitF: 75, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
       exhaustAirCfm: 2_700, exhaustDamperMotorized: false, exhaustDamperLeakage: 20, fanMotorHp: 3, fanVolumeControl: "single_zone_variable", fanLowSpeedPct: 60, fanLowPowerPct: 30,
     },
   },
@@ -2173,8 +2178,9 @@ export default defineScript({
   parameters: {
     climate_zone: { type: "text", label: "Climate zone", default: "4A" },
     stories: { type: "number", label: "Stories above grade", default: 1 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy RTU-E3's free cooling stops above, Btu/lb", default: 28 },
   },
-  run(ctx, { climate_zone, stories }) {
+  run(ctx, { climate_zone, stories, enthalpy_limit }) {
     const level = building.level(ctx, { name: "Energy code roof", elevation: ft(14) });
     const marks = SIZES.map((size, i) => {
       const rtu = parts.part("Packaged rooftop unit", { type: size.type, category: "mechanical_equipment" });
@@ -2187,7 +2193,8 @@ export default defineScript({
       }
       const typeId = `example.energy-code-${size.mark.toLowerCase()}`;
       ctx.edit({ type: "save_part_types", label: `${size.mark} type`, types: [{ typeId, definition: rtu.build() }] });
-      equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      const unit = equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      if (size.code?.economizer === "air") controls.addPoints(ctx, { device: unit, points: [{ purpose: "economizer.high_limit_enthalpy", name: "Economizer high limit, outdoor enthalpy", tag: "ECON-HH", type: "AV", units: "Btu/lb", setpoint: String(enthalpy_limit) }] });
       return size.mark;
     });
 
@@ -2195,6 +2202,7 @@ export default defineScript({
     if (!report.ok || !report.tables) throw new Error(report.issues.map((i) => i.message).join(" "));
     ctx.report("Climate zone", report.climateZoneNote);
     ctx.report("Economizer by unit", report.units.map((u) => { const c = u.checks.find((x) => x.id === "economizer"); return { unit: u.label, requirement: c?.requirement, provided: c?.provided, section: c?.section, reason: c?.reason }; }));
+    ctx.report("Economizer high limits", report.units.flatMap((u) => u.checks.filter((c) => c.id === "economizer_high_limit" && c.requirement === "required").map((c) => ({ unit: u.label, provided: c.provided, input: c.input, reason: c.reason }))));
     ctx.report("Open items", report.openItems.map((o) => `${o.unit}: ${o.provision}, ${o.requirement}`));
     ctx.report("Over all units", report.overall.map((o) => `${o.label}: ${o.provided}. ${o.reason}`));
     ctx.report("Not checked", report.notChecked);
