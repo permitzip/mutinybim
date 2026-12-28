@@ -252,10 +252,12 @@ import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
 import { roomTrimNote } from "./showcase-room-trim";
+import { showcaseTrimStock } from "./showcase-trim-stock";
 import { showcaseExpansionTank } from "./showcase-expansion-tank";
 import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
+import { showcaseApplianceVent } from "./showcase-appliance-vent";
 import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
@@ -426,6 +428,7 @@ import { AIR_SCHEMATIC_FIT_GROUP, AIR_SCHEMATIC_FIT_STEPS, AIR_SCHEMATIC_FIT_SYS
 import { CHANGE_HEIGHT_GROUP, CHANGE_HEIGHT_SYSTEM, showcaseChangeHeight, showcaseChangeHeightRuns, showcaseChangeHeightSheet } from "./showcase-change-height";
 import { showcaseConnectorFrameReceptor, showcaseConnectorFrameRuns, showcaseConnectorFrameSheet, showcaseConnectorFrameUnits } from "./showcase-connector-frame";
 import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipment, showcasePartLevelMove, showcasePartLevelSheet } from "./showcase-part-level";
+import { HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN, showcaseHydronicBranches, showcaseHydronicBranchesSheet } from "./showcase-hydronic-branches";
 import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } from "./showcase-unit-drop";
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
@@ -507,7 +510,9 @@ import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
 import { showcasePlantSpreadNote } from "./showcase-plant-spread";
+import { showcaseSlopeTieIn, showcaseSlopeTieInLine } from "./showcase-slope-tie-in";
 import { showcasePlantingLayout } from "./showcase-planting-layout";
+import { showcasePlantingMix } from "./showcase-planting-mix";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
 import { showcasePrinted3dFloors, showcasePrinted3dFloorsSheet } from "./showcase-printed-3d-floors";
@@ -620,6 +625,7 @@ const STANDALONE_AIR_SYSTEMS = [
   // G-465's two round return-air ducts near a beam and a supply duct.
   ...ROUND_CLEARANCE_SYSTEMS,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
+  ...HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // S-604's two trial ducts across a frame bay.
   ...STRUCTURAL_FRAME_PARTS_SYSTEMS,
@@ -8137,8 +8143,9 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_sheet", sheetId: "sheet-c104", number: "C-104", name: "SITE LANDSCAPE PLAN", discipline: "civil", group: "Civil", sortOrder: 53 },
     { type: "place_viewport", viewportId: "vp-civil-landscape", sheetId: "sheet-c104", viewId: "view-civil-landscape", center: { x: 255, y: 245 } },
-    { type: "place_viewport", viewportId: "vp-sched-civil-plants", sheetId: "sheet-c104", viewId: "view-sched-civil-plants", center: { x: 648, y: 165 } },
-    { type: "place_viewport", viewportId: "vp-sched-civil-landscape", sheetId: "sheet-c104", viewId: "view-sched-civil-landscape", center: { x: 648, y: 385 } },
+    // The live schedule grows down from its placed top edge as the later planting beds are seeded.
+    { type: "place_viewport", viewportId: "vp-sched-civil-plants", sheetId: "sheet-c104", viewId: "view-sched-civil-plants", center: { x: 648, y: 100 } },
+    { type: "place_viewport", viewportId: "vp-sched-civil-landscape", sheetId: "sheet-c104", viewId: "view-sched-civil-landscape", center: { x: 648, y: 463 } },
 
     // Sheet C-105: Dedicated Exterior Site Photometric Plan (halftoned civil background + live luminaire & photometric compliance tables)
     {
@@ -8831,7 +8838,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         discipline: "mechanical",
         // The M-215 demo's heat pumps feed their air handlers through mechanical line sets; they stay off the building's schematic.
-        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN, ...CONTROL_POINTS_PART_IDS, ...SEQUENCE_PART_IDS, ...EQUIPMENT_AIR_UNITS] } },
+        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN, ...HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN, ...CONTROL_POINTS_PART_IDS, ...SEQUENCE_PART_IDS, ...EQUIPMENT_AIR_UNITS] } },
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
@@ -9076,12 +9083,16 @@ function buildShowcase(modelId: string): ModelState {
   }]);
 
   m = runCmds(m, [roomTrimNote(m)]);
+  // A-1134: the same office's trim, cut from stock lengths, as a live block.
+  m = runCmds(m, showcaseTrimStock());
   // P-132: the building's own expansion tank, checked against its water heater.
   m = runCmds(m, showcaseExpansionTank());
   // P-131: the east roof's own drain and scupper, checked against the roof.
   m = runCmds(m, showcaseRoofDrainage());
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // P-133: the building's own tankless heater vent, measured.
+  m = runCmds(m, showcaseApplianceVent());
   // P-135: the air room 101 gives its gas water heater.
   m = runCmds(m, showcaseCombustionAir());
   // A-1136: the openings in Level 1's fire-rated walls, checked.
@@ -9318,6 +9329,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayerPackages());
   // A-1152: which catalog record each of those materials is.
   m = runCmds(m, showcaseCatalogMatch());
+  // C-126: a pad sloped out to climbing ground.
+  m = runCmds(m, showcaseSlopeTieIn());
+  m = runCmds(m, showcaseSlopeTieInLine(m));
+  // C-128: one bed planted with three plants by weight.
+  m = runCmds(m, showcasePlantingMix());
   // A-1141: a floor's tile, laid out and counted as a live block.
   m = runCmds(m, showcaseTileLayout());
   // A-1143: countertops, with what holds them and what sits in them.
@@ -9566,6 +9582,9 @@ function buildShowcase(modelId: string): ModelState {
   // M-218: rectangular drops routed straight from a unit's bottom opening into the box below take their width from the openings.
   m = runCmds(m, showcaseUnitDrops());
   m = runCmds(m, showcaseUnitDropSheet(m));
+  // M-224: a hydronic schematic of three unequal coils on one main; each branch prints its own flow.
+  m = runCmds(m, showcaseHydronicBranches());
+  m = runCmds(m, showcaseHydronicBranchesSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));

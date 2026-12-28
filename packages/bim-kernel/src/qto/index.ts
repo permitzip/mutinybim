@@ -6,6 +6,7 @@ export * from "./layer-packages";
 export * from "./catalog-match";
 export * from "./tile-layout";
 export * from "./room-trim";
+export * from "./trim-stock";
 export * from "./room-wall-finishes";
 export * from "./wall-finish-bands";
 export * from "./casework-runs";
