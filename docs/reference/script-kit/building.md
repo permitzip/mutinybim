@@ -3815,7 +3815,7 @@ Counts the furniture and casework placed in the model by mark, name, size and pr
 furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult
 ```
 
-Topics: furniture schedule, casework schedule, furniture list, FF&E, furniture count, missing marks, duplicate furniture, product, reconcile, A-1156
+Topics: furniture schedule, casework schedule, furniture list, FF&E, furniture count, missing marks, duplicate furniture, product, reconcile, A-1158
 
 Search phrases: check the furniture schedule against the model, count the furniture, which furniture has no mark, compare a furniture list with what is placed
 

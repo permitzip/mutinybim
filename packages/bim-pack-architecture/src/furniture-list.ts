@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asElementId, componentBaseMm, componentHeightMm, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, elementTypeValue, isLiveElement, levelOf, pointInOutline, spaceOutlines,
-  type BimElement, type Component, type ElementId, type ModelState, type PartInstance, type Vec2,
+  asElementId, componentBaseMm, componentHeightMm, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, elementTypeValue, isLiveElement, levelOf, spaceAt,
+  type BimElement, type Component, type ElementId, type ModelState, type PartInstance,
 } from "@permitzip/bim-kernel";
 
 /**
@@ -86,8 +86,10 @@ function nameOf(model: ModelState, piece: Piece): string {
 }
 
 export function furnitureList(model: ModelState, options: FurnitureListOptions = {}): FurnitureList | { readonly refused: string } {
-  const spaces = elementsOfKind(model.elements, "space").filter(isLiveElement);
-  const strangers = (options.spaceIds ?? []).filter((id) => !spaces.some((s) => s.id === id));
+  const strangers = (options.spaceIds ?? []).filter((id) => {
+    const room = model.elements[id];
+    return room?.kind !== "space" || !isLiveElement(room);
+  });
   if (strangers.length > 0) return { refused: `${strangers.join(", ")} isn't a room in this model.` };
   const wrong = (options.ids ?? []).filter((id) => { const el = model.elements[id]; return !isPiece(el) && !(el?.kind === "part" && isLiveElement(el)); });
   if (wrong.length > 0) return { refused: `${wrong.join(", ")} isn't furniture, casework or a placed part in this model.` };
@@ -97,14 +99,14 @@ export function furnitureList(model: ModelState, options: FurnitureListOptions =
   if (twice.length > 0) return { refused: `${[...new Set(twice)].join(", ")} is on the list twice. Add the two lines together.` };
   if ((options.expected ?? []).some((l) => !Number.isInteger(l.quantity) || l.quantity < 0)) return { refused: "Give a whole number of pieces on each line of the list." };
 
-  const rooms = spaces.map((space) => ({ space, outlines: spaceOutlines(model.elements, space) as readonly (readonly Vec2[])[] }));
+  const rooms = options.spaceIds && new Set(options.spaceIds);
   const pieces = (options.ids ? [...new Set(options.ids)].map((id) => model.elements[id]) : elementsOfKind(model.elements, "component"))
     .filter((el: BimElement | undefined): el is Piece => isPiece(el) || (options.ids !== undefined && el?.kind === "part"))
     .map((piece) => {
       const levelId = levelOf(model.elements, piece)?.id;
-      return { piece, levelId, room: rooms.find((r) => r.space.levelId === levelId && r.outlines.some((o) => pointInOutline(piece.position, o)))?.space ?? null };
+      return { piece, levelId, room: levelId ? spaceAt(model.elements, levelId, piece.position, isLiveElement) : null };
     })
-    .filter(({ room }) => options.spaceIds === undefined || (room !== null && options.spaceIds.includes(room.id)));
+    .filter(({ room }) => rooms === undefined || (room !== null && rooms.has(room.id)));
 
   type Item = Pick<FurnitureRow, "name" | "category" | "product" | "sizeMm">;
   const expected = options.expected ? new Map(options.expected.map(line => [line.mark.trim(), line.quantity])) : undefined;

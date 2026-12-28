@@ -50,6 +50,14 @@ describe("furnitureList", () => {
     expect(list(model(), { ids: ["c3"] }).rows[0]).toMatchObject({ quantity: 1, rooms: [{ spaceId: null }] });
   });
 
+  it.each([false, true])("counts a chair in the smaller enclosing room with reversed insertion order %s", reverse => {
+    const source = model({ type: "create_space", spaces: [{ spaceId: "N", number: "102", name: "Nook", levelId: "G",
+      outline: [{ x: 500, y: 500 }, { x: 1500, y: 500 }, { x: 1500, y: 1500 }, { x: 500, y: 1500 }] }] });
+    const m = reverse ? { ...source, elements: Object.fromEntries(Object.entries(source.elements).reverse()) } : source;
+    expect(list(m, { spaceIds: ["N"] })).toMatchObject({ quantity: 1, rows: [{ ids: ["c1"], rooms: [{ spaceId: "N", number: "102", quantity: 1 }] }] });
+    expect(list(m, { spaceIds: ["R"] }).quantity).toBe(2);
+  });
+
   it("finds one mark on two pieces, two marks on one piece, and a piece placed twice", () => {
     const m = model(piece("d1", "Desk", 4000, 3000, { mark: "C-1" }), piece("d2", "Desk", 5000, 3000, { mark: "D-2" }), piece("d3", "Desk", 5010, 3010, { mark: "D-2" }));
     const found = said(list(m, { ids: ["c1", "d1", "d2", "d3"] }));

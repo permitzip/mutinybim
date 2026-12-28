@@ -9490,7 +9490,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseGridHeads());
   // A-1104: furniture and casework footprints on an architectural and a plumbing plan of one synthetic room.
   m = runCmds(m, showcaseFurniturePlans());
-  // A-1156: placed furniture against a made-up list.
+  // A-1158: placed furniture against a made-up list.
   m = runCmds(m, showcaseFurnitureList());
   // A-1106: the finish each wall shows office 219, measured with and without openings.
   m = runCmds(m, showcaseWallFinishViews());

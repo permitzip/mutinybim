@@ -2895,7 +2895,7 @@ export default defineScript({
     signature: "furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult",
     example: kitExampleSource("furniture-list"),
     searchPhrases: ["check the furniture schedule against the model", "count the furniture", "which furniture has no mark", "compare a furniture list with what is placed"],
-    topics: ["furniture schedule", "casework schedule", "furniture list", "FF&E", "furniture count", "missing marks", "duplicate furniture", "product", "reconcile", "A-1156"],
+    topics: ["furniture schedule", "casework schedule", "furniture list", "FF&E", "furniture count", "missing marks", "duplicate furniture", "product", "reconcile", "A-1158"],
   },
   {
     name: "building.roomConstraints",
