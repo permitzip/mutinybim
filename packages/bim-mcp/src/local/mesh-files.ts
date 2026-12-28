@@ -30,6 +30,7 @@ function shapesFor(model: MeshModel, requests: readonly ScriptExportRequest[]): 
 export function devServerMeshFiles(modelServer: string, fetchImpl: typeof fetch = fetch) {
   const origin = devServerOrigin(modelServer);
   if (!origin) return undefined;
+  const lifetime = new AbortController();
   const opened = new Map<string, () => void>();
 
   async function get(digest: string, signal: AbortSignal): Promise<Uint8Array | null> {
@@ -41,7 +42,7 @@ export function devServerMeshFiles(modelServer: string, fetchImpl: typeof fetch 
     // The dev server sends exact, uncompressed lengths. Cap the stream as
     // well as its declaration before the kernel verifies the content digest.
     const size = Number(response.headers.get("content-length"));
-    if (!response.ok || !response.body || !Number.isSafeInteger(size) || size <= 0 || size > MESH_FILE_MAX_BYTES) {
+    if (signal.aborted || !response.ok || !response.body || !Number.isSafeInteger(size) || size <= 0 || size > MESH_FILE_MAX_BYTES) {
       await response.body?.cancel();
       return null;
     }
@@ -63,17 +64,19 @@ export function devServerMeshFiles(modelServer: string, fetchImpl: typeof fetch 
 
   return {
     async load(model: MeshModel, requests: readonly ScriptExportRequest[], signal?: AbortSignal) {
+      lifetime.signal.throwIfAborted();
       signal?.throwIfAborted();
       const shapes = shapesFor(model, requests);
       if (!shapes) return { loaded: 0, missing: [] };
       if (!opened.has(model.modelId)) opened.set(model.modelId, meshFileBodies.open(model.modelId));
       const timeout = AbortSignal.timeout(30_000);
-      const limit = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      const result = await loadMeshFiles(shapes, { get: (digest) => get(digest, limit) });
-      signal?.throwIfAborted();
+      const limit = AbortSignal.any(signal ? [signal, lifetime.signal, timeout] : [lifetime.signal, timeout]);
+      const result = await loadMeshFiles(shapes, { get: (digest) => get(digest, limit) }, meshFileBodies, limit);
+      limit.throwIfAborted();
       return result;
     },
     dispose() {
+      lifetime.abort();
       for (const close of opened.values()) close();
       opened.clear();
     },

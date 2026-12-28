@@ -865,9 +865,11 @@ export interface MeshFilesLoaded {
 /**
  * Load every mesh file a model names that this host hasn't yet for that model, from `store`, checked against its digest. A file
  * the store hasn't got, or that doesn't match, is reported missing; the parts it shapes then say their file isn't
- * loaded, and draw nothing rather than a wrong shape.
+ * loaded, and draw nothing rather than a wrong shape. A host can abort a pending load when it closes
+ * the model. Cancellation rejects with the signal reason, even if the store returns bytes afterwards.
  */
-export async function loadMeshFiles(model: Pick<ModelState, "modelId" | "elements">, store: Pick<MeshFileStore, "get">, bodies: MeshFileBodies = meshFileBodies): Promise<MeshFilesLoaded> {
+export async function loadMeshFiles(model: Pick<ModelState, "modelId" | "elements">, store: Pick<MeshFileStore, "get">, bodies: MeshFileBodies = meshFileBodies, signal?: AbortSignal): Promise<MeshFilesLoaded> {
+  signal?.throwIfAborted();
   let loaded = 0;
   const missing: { digest: string; why: string }[] = [];
   for (const digest of meshFileDigestsOf(model.elements)) {
@@ -876,14 +878,17 @@ export async function loadMeshFiles(model: Pick<ModelState, "modelId" | "element
     try {
       bytes = await store.get(digest);
     } catch (err) {
+      signal?.throwIfAborted();
       missing.push({ digest, why: `it couldn't be read (${err instanceof Error ? err.message : String(err)})` });
       continue;
     }
+    signal?.throwIfAborted();
     if (!bytes) {
       missing.push({ digest, why: "the store has no file with this digest" });
       continue;
     }
-    const why = await bodies.addInSlices(model.modelId, digest, bytes, { turn: () => new Promise((resolve) => setTimeout(resolve, 0)), wanted: () => true });
+    const why = await bodies.addInSlices(model.modelId, digest, bytes, { turn: () => new Promise((resolve) => setTimeout(resolve, 0)), wanted: () => !signal?.aborted });
+    signal?.throwIfAborted();
     if (why) missing.push({ digest, why });
     else loaded++;
   }

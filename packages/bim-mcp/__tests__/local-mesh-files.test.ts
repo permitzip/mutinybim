@@ -52,3 +52,44 @@ test("missing, oversized, inconsistent or wrong-digest files never enter the mod
     }
   }
 });
+
+test("closing a host cancels a delayed fetch even when it returns valid bytes after disposal", async () => {
+  const { bytes, digest, model } = fixture();
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const fetchFile = jest.fn(async (..._args: Parameters<typeof fetch>) => {
+    await delayed;
+    return new Response(bytes.slice(), { headers: { "content-length": String(bytes.length) } });
+  });
+  const files = devServerMeshFiles(server, fetchFile);
+  if (!files) throw new Error("Missing local loader");
+  const pending = files.load(model, [request]);
+  expect(fetchFile).toHaveBeenCalledTimes(1);
+  files.dispose();
+  release();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetchFile.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  expect(meshFileBodies.has(model.modelId, digest)).toBe(false);
+  await expect(files.load(model, [request])).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetchFile).toHaveBeenCalledTimes(1);
+});
+
+test("a request deadline fails the export, while a missing shape remains a warning", async () => {
+  const { digest, model } = fixture();
+  const other = { ...model, modelId: "mesh-timeout" };
+  const deadline = new AbortController();
+  const timer = jest.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+  const files = devServerMeshFiles(server, async () => {
+    deadline.abort(new DOMException("Shape read timed out", "TimeoutError"));
+    return new Response(null, { status: 404 });
+  });
+  if (!files) throw new Error("Missing local loader");
+  try {
+    await expect(files.load(other, [request])).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(meshFileBodies.has(other.modelId, digest)).toBe(false);
+    await expect(files.load(other, [request])).resolves.toMatchObject({ loaded: 0, missing: [{ digest }] });
+  } finally {
+    timer.mockRestore();
+    files.dispose();
+  }
+});

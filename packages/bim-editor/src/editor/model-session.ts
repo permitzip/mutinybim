@@ -1887,7 +1887,8 @@ export class ModelSession {
       this.meshFilesOpen?.close()
       this.meshFilesTried.clear()
       const closeModel = kernel.setOpenModel(modelId)
-      this.meshFilesOpen = { modelId, close: () => { closeFiles(); closeModel() } }
+      const lifetime = new AbortController()
+      this.meshFilesOpen = { modelId, signal: lifetime.signal, close: () => { lifetime.abort(); closeFiles(); closeModel() } }
     }
     const opened = this.meshFilesOpen
     const current = () => !this.disposed && this.meshFilesOpen === opened
@@ -1906,7 +1907,7 @@ export class ModelSession {
         return current() ? bytes : null
       },
     }
-    void kernel.loadMeshFiles(model, store).then(
+    void kernel.loadMeshFiles(model, store, kernel.meshFileBodies, opened.signal).then(
       ({ loaded, missing: all }) => {
         if (!current()) return
         const missing = all.filter((m) => asking.has(m.digest))
@@ -1936,7 +1937,7 @@ export class ModelSession {
 
   private readonly meshFilesTried = new Set<string>()
   /** The model this session holds mesh files for, let go when the session ends. */
-  private meshFilesOpen: { readonly modelId: string; readonly close: () => void } | null = null
+  private meshFilesOpen: { readonly modelId: string; readonly signal: AbortSignal; readonly close: () => void } | null = null
 
   private redraw() {
     if (!this.accepted || !this.view) return
