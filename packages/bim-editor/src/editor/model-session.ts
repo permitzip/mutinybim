@@ -13,6 +13,7 @@ import type { AskChange, AskPlace } from '@permitzip/bim-sync/meetings'
 import { askExample } from './meet/ask-example'
 import type { Shown } from './meet/proposed'
 import { WalkLine } from './walk/walk-line'
+import { WalkPeople } from './walk/walk-people'
 import type { CommitOutcome, ConnectionStatus, Presence, SaveState, ScheduleClientPort, ServerMessage, SyncClient } from '@permitzip/bim-sync'
 import type { CategoryView, LoadedReference, ModelViewer3D, Pick, ReferenceItemProperties, ViewerColors, ViewerStats, VisualAssetDecoderConfig } from '@permitzip/bim-viewer-3d'
 import type { EditorHostCapabilities, EditorReferencesPort } from '@permitzip/bim-editor-host'
@@ -782,11 +783,18 @@ export class ModelSession {
     private readonly visualAssetDecoderConfig?: VisualAssetDecoderConfig,
     /** Reads a picture file of the project, for what is painted on its parts. */
     private readonly projectPicture?: (fileId: string, signal: AbortSignal) => Promise<Uint8Array>,
-  ) {}
+    /** Random source for spreading automatic reconnects (injectable in tests). */
+    private readonly reconnectRandom?: () => number,
+  ) {
+    this.walkPeople = references?.walkPeople && new WalkPeople(references.walkPeople)
+  }
+
+  /** The people the host offers to whoever walks. */
+  private readonly walkPeople: WalkPeople | undefined
 
   /** A picture painted on something: one a loaded surface brings with it, or a file of the project. */
   readonly readPicture = async (fileId: string, signal: AbortSignal): Promise<Uint8Array> => {
-    const own = this.kernel?.meshFileBodies.picture(this.meshFilesOpen?.modelId ?? null, fileId)
+    const own = this.kernel?.meshFileBodies.picture(this.meshFilesOpen?.modelId ?? null, fileId) ?? this.walkPeople?.picture(fileId)
     if (own) return own
     if (!this.projectPicture) throw new Error('this app keeps no pictures')
     return this.projectPicture(fileId, signal)
@@ -924,6 +932,7 @@ export class ModelSession {
         console.error('[model-session] a painted picture failed to load', { fileId, why })
         this.events.onActivity(`A picture painted in this model can't be shown (${why}), so the color under it shows instead.`)
       },
+      walkPeople: this.walkPeople,
     })
     if (this.waitingForContent || this.canvasCovered) viewer.setPaused(true)
     return viewer
@@ -1481,6 +1490,8 @@ export class ModelSession {
         onDenied: (reason) => {
           this.halted = true
           this.clearConnectTimer()
+          if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+          this.reconnectTimer = null
           const problem = problemForDenied(reason)
           if (problem.kind !== 'no_model') console.error('[building-model] model server refused live editing', { modelId: authority.modelId, reason })
           this.events.onProblem(problem)
@@ -1695,10 +1706,17 @@ export class ModelSession {
   private scheduleReconnect() {
     if (this.disposed || this.halted) return
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    // Draw across the bounded window, not a wider window clipped after drawing:
+    // clipping after the draw would make many clients retry at the same bound.
+    const min = Math.max(RECONNECT_MIN_MS, this.reconnectMs * 0.75)
+    const max = Math.min(RECONNECT_MAX_MS, this.reconnectMs * 1.25)
+    const draw = this.reconnectRandom?.() ?? Math.random()
+    const unit = Number.isFinite(draw) ? Math.max(0, Math.min(1, draw)) : 0.5
+    const delay = Math.round(min + (max - min) * unit)
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
       void this.openSocket()
-    }, this.reconnectMs)
+    }, delay)
     this.reconnectMs = Math.min(this.reconnectMs * 2, RECONNECT_MAX_MS)
   }
 
@@ -5810,6 +5828,7 @@ export class ModelSession {
     this.container.classList.remove(CLICK_TAKEN_CLASS)
     this.closeLine()
     this.viewer?.dispose()
+    this.walkPeople?.dispose()
     this.meshFilesOpen?.close()
     this.meshFilesOpen = null
   }

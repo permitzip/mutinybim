@@ -174,7 +174,7 @@ beam end.
 | --- | --- | --- |
 | `struct.bearing_length` | precast beams; beams that state no material; steel ends said to be seated | error: a seat shorter than max(3 in., clear span/180), or (non-steel) a gap to the column at it, saying whether that column is beside the end, too low or too high; or a gap between the wood plate under the end and the stud below, naming both. Note: ends between studs on a single plate, or on studs over 16 in. apart |
 | `struct.steel_connectivity` | other steel ends | error: the end misses a support it was meant for, including a column tied to its level that doesn't carry it; warning: rival supports, conflicting material, or a top overlap that stops short of the support axis |
-| `struct.beam_end_unsupported` | all beams | warning: nothing at this end at all, or a wood plate that nothing carries on one side of it |
+| `struct.beam_end_unsupported` | all beams | warning: nothing at this end at all, or a wood plate that nothing carries on one side of it, in every phase or in the one it names; or studs under the plate that overlap, so the load path gives the end to none |
 
 **Material** is read from the class (`struct.beam_steel`, `struct.beam_precast`),
 the section designation (catalogue, or HSS, pipe, C, Z, angle and tapered
@@ -193,7 +193,23 @@ crossing alone:
 - To a girder: the line meets the girder's line at any station, the end is no
   further than the tolerance from the girder's face, and their depths meet (a
   beam bearing on top of a girder counts). Review the connection detail when a beam rests on a support but stops short of its axis. The measured overlap alone establishes no capacity.
-- To a wall, or to the next collinear piece of a split girder.
+- To a wall it runs up to, or to the next collinear piece of a split girder. A
+  wall that the member runs along (a girt or strut in its own wall) is not its
+  end support, so the finding names the nearest column or beam. The wall still
+  counts where the member lies on its top or against its face, where it bears a
+  lintel, or where a link names it.
+- To a column that its solid passes within the tolerance, such as a girt bolted
+  across the outside of its columns. A column that a link names is measured the
+  same way, and two columns in reach are reported as rivals until a link names one.
+- Through parts classed `struct.framing_part`, by contact. The solids must be
+  within 1 mm (about 1/32 in.) at every step, and everything on the way must
+  stand at the same time: a rafter taken down before the post under it goes up
+  carries nothing. A clip up to 24 in. long joins the
+  end to a column, or to a beam anywhere but at that beam's own end. A larger
+  part, such as a rafter in a frame drawn as parts, must lead by contact to a
+  column, footing, pedestal, anchor assembly or floor, or stand on its own level
+  and be at least 4 ft tall. Contact says nothing about bolts, welds or
+  strength: check the connection separately.
 - Two beam ends meeting at a corner hold nothing. A beam's end carries another
   only if the beam continues past it, or that end is said to be free.
 
@@ -205,11 +221,14 @@ Physical against analytical, with 10 in. columns 20 ft apart:
 | 6 in. short of each centre (1 in. off each face) | connected |
 | 12 in. short of one centre (7 in. off the face) | `steel_connectivity` error |
 | on the line, 18 in. above the column tops | `steel_connectivity` error |
+| 4 in. short of the girder's face, with a clip that touches both | connected |
+| the same, with the clip 1/16 in. clear of either | `steel_connectivity` error |
 | parallel, 30 in. to one side | `beam_end_unsupported` warning |
 
 **A beam end on a wood plate** (a level beam laid flat, up to 4 in. thick) is
 followed down to what carries the plate. A stud, wall, slab or beam right under
-the end, or one within 4 ft on each side, is accepted by position. No check here
+the end, or one within 4 ft on each side, is accepted by position. Each phase
+the end stands in is read, and the finding names a phase that leaves it open. No check here
 looks at the plate's bending or crushing, and no code limit is applied: the
 engineer confirms that the plate can span there. A sloped plate, or one that
 stands on parts, isn't followed.
@@ -423,13 +442,19 @@ and criteria records.
   sloped rafter need only meet the plate somewhere across its width. The stud
   must still be under the end in plan, within its own size and 50 mm. It then
   takes the whole reaction.
+- Of several studs near an end on a wood plate, the one right under it takes it
+  all: the stud whose body covers the end's centre line, else the only one under
+  the beam's width. Stored positions are rounded, so it must cover by more than
+  3 mm. Studs that overlap there can't be told apart: none gets the load.
 - An end on a wood plate with no single stud under it is shared between the
   nearest stud on each side by distance, with the plate as a simple span: 4 in.
   from one stud and 8 in. from the other gives them two thirds and one third.
   `startSupport` or `endSupport` is then `{ kind: "plate", id, columns }`, whose
   shares add up to 1. Both studs must carry the plate, be within 4 ft of the end
   and stand together with it. If different phases or separation groups have
-  different pairs, nothing is shared and `problems` says so. The plate's bending
+  different pairs, nothing is shared and `problems` says so. A stud or pair that
+  stands in only one of the end's phases still gets its whole load, and `problems`
+  names the phase with no support. The plate's bending
   and strength are not checked: check that it can carry the load to the studs.
 - Every member on the way down must stand on the next: up to 3 mm apart counts
   as touching, because stored sizes are rounded. A wider gap, such as a missing

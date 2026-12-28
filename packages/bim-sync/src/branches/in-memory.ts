@@ -31,6 +31,7 @@ import { InMemoryCommitStore } from "../store";
 import { SavedInMemoryCommitStore } from "../saved-store";
 import { branchHistory, lazyHistory, storeHistory, type HistoryReader, type MergeFork } from "./history";
 import { computeBranchRebase } from "./rebase";
+import { receivedReader } from "./received";
 import { BranchRefusal, InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
 import { BranchService } from "./service";
 import type { BranchMergeIntoHost } from "./merge-into";
@@ -377,6 +378,12 @@ export class InMemoryBranchHost {
     return { head: () => served.store.head(), history: lineageHistory(chain, (id) => readers.get(id)) };
   }
 
+  /** How many pages, agents and guests are on Main and the copies open here. */
+  async connections(): Promise<number> {
+    const copies = await Promise.all([...this.branches.values()].map((opening) => opening.catch(() => null)));
+    return copies.reduce((sum, copy) => sum + (copy?.hub.connectionCount() ?? 0), this.main.hub.connectionCount());
+  }
+
   /** Main, or a copy that is already open here. It opens nothing. */
   async ifOpen(modelId: string): Promise<ServedModel | null> {
     return modelId === (await this.baseModelId()) ? this.main : (await this.branches.get(modelId)) ?? null;
@@ -500,6 +507,12 @@ export class InMemoryBranchHost {
     });
     const targetHistory = async (lineageId: string) => (lineageId === where().parentId ? parentHistory : (await this.line(lineageId)).history);
     const ownHistory = branchHistory(() => this.registry.baseRevisionOf(modelId) ?? pin, store, parentHistory);
+    const received = receivedReader({
+      baseModelId: base,
+      rows: () => this.registry.rows(base),
+      line: (id) => this.line(id),
+      decided: async (id) => (await this.servedLineage(id)).sequencer.decided(),
+    }, here.lineage.id, () => where().target.lineage.id);
     const service = new BranchService({
       modelId,
       registry: this.registry,
@@ -553,6 +566,7 @@ export class InMemoryBranchHost {
             branchHeadModel,
             mainHistory: await targetHistory(target.lineage.id),
             branchHistory: ownHistory,
+            received,
             upgradePolicy: sequencer.upgradePolicy(),
             ...(target.lineage.parent !== null ? { ontoName: `"${target.lineage.name}"` } : {}),
             ...(fork ? { fork } : {}),
@@ -603,6 +617,8 @@ export class InMemoryBranchHost {
             autoMergedIds: computed.autoMergedIds,
             conflicts: [],
             ...(computed.warnings ? { warnings: computed.warnings } : {}),
+            ...(computed.notDeleted ? { notDeleted: computed.notDeleted } : {}),
+            ...(computed.checkCutShort ? { checkCutShort: true } : {}),
             message: computed.message,
           };
         }),
@@ -611,7 +627,7 @@ export class InMemoryBranchHost {
     // A merge compares with and lands on the line this copy merges into now: its parent, or the line the parent merged into.
     const sides = async (): Promise<MergeSides> => {
       const { target, fork } = where();
-      return { branch: service.current() ?? ref, mainHistory: await targetHistory(target.lineage.id), branchHistory: ownHistory, branchHead: await sequencer.head(), ...(fork ? { fork } : {}) };
+      return { branch: service.current() ?? ref, mainHistory: await targetHistory(target.lineage.id), branchHistory: ownHistory, branchHead: await sequencer.head(), received, ...(fork ? { fork } : {}) };
     };
     const targetSequencer = () => servedOf(where().target.lineage.id).sequencer;
     const merge = typeof source === "function"

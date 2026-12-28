@@ -4,6 +4,7 @@ export * from "./point";
 export { headingNumber } from "./evaluate";
 export * from "./render";
 export * from "./quantity-change";
+export * from "./commissioning-checklist";
 export * from "./install-progress";
 export * from "./bid-packages";
 export * from "./stage-membership";

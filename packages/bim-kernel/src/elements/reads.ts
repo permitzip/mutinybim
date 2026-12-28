@@ -28,6 +28,10 @@ class Notes implements ProxyHandler<Elements> {
 
   constructor(readonly source: Elements) {}
 
+  snapshot(): ElementReads {
+    return { ids: this.ids ?? NONE, kinds: this.kinds ?? NONE, all: this.all, ...(this.hosts ? { hosts: this.hosts } : {}) };
+  }
+
   private note(key: string | symbol): void {
     if (typeof key === "string" && !this.all) (this.ids ??= new Set()).add(key);
   }
@@ -100,7 +104,29 @@ export function notingReads(source: Elements): { readonly elements: Elements; re
   const notes = new Notes(source);
   return {
     elements: new Proxy(source, notes),
-    reads: () => ({ ids: notes.ids ?? NONE, kinds: notes.kinds ?? NONE, all: notes.all, ...(notes.hosts ? { hosts: notes.hosts } : {}) }),
+    reads: () => notes.snapshot(),
+  };
+}
+
+/**
+ * Read related answers in one pass. Helpers keyed by the view build their
+ * kind indexes once. Each call gives only the ids and hosts it asked for,
+ * plus the kinds scanned so far (a cache hit can depend on an earlier scan).
+ * Use for matching direct references within one group, never as independent
+ * invalidation records: for those, use withElementReads.
+ */
+export function directReadsInPass(source: Elements): (work: (elements: Elements) => void) => ElementReads {
+  const notes = new Notes(source);
+  const elements = new Proxy(source, notes);
+  const kinds = new Set<string>();
+  return work => {
+    notes.ids = notes.hosts = notes.kinds = undefined;
+    notes.all = false;
+    work(elements);
+    const read = notes.snapshot();
+    if (read.all) return read;
+    for (const kind of read.kinds) kinds.add(kind);
+    return { ...read, kinds: new Set(kinds) };
   };
 }
 
