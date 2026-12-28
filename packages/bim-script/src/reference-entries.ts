@@ -587,6 +587,13 @@ export default defineScript({
     example: kitExampleSource("layer-packages"),
   },
   {
+    name: "cost.tileLayout",
+    summary: "Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order. Give the tile's length, width and joint, the corner it starts from, and the waste; add angle, rowOffset (50 % for half), perBox, and minCut to count thin cuts. Move start and run it again to lose them. Openings drawn in a slab or floor finish are left out; a room is taken as its whole outline. A slope is measured along the slope. Each cut takes a new tile, so offcuts aren't used again. A slab cut by something hosted on it is refused. To print it on a sheet and have it follow the floor, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.tile_layout\", at, { subjectId: floorId, options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 0, startYMm: 0, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 } }). No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout",
+    topics: ["tile layout", "tile count", "floor tile", "cut tiles", "full tiles", "how many tiles", "tile boxes", "grout joint", "running bond", "offset pattern", "starting point", "sliver cuts", "setting out", "tile takeoff", "A-1141"],
+    example: kitExampleSource("tile-layout"),
+  },
+  {
     name: "cost.versionDelta",
     summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
     signature: "versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta",
