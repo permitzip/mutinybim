@@ -54,9 +54,16 @@ export function showcaseDeleteOpenEndsRuns(): readonly Command[] {
  * with `openEnds: "refuse"` is refused, so it is not sent. Run after `showcaseDeleteOpenEndsRuns`.
  */
 export function showcaseDeleteOpenEnds(model: ModelState): readonly Command[] {
+  const end = { x: X0 + 8 * FT, y: Y0 + 6 * FT };
   return [
     { type: "delete_elements", ids: openEndsExtension(model, OPEN_ENDS_CAPPED), policy: "disconnect", openEnds: "cap" },
     { type: "delete_elements", ids: openEndsExtension(model, OPEN_ENDS_LEFT), policy: "disconnect", openEnds: "leave" },
+    // A separate open branch below B. The water-straight-drop rule reviews its one elbow.
+    {
+      type: "route_run", ...PIPE, idPrefix: "p116-drop",
+      from: { kind: "run_branch", segmentId: `${OPEN_ENDS_LEFT}-s1`, face: "bottom" },
+      points: [end, { ...end, elevationMm: 6 * FT }, { ...end, x: end.x + 3 * FT, elevationMm: 6 * FT }],
+    },
   ];
 }
 
@@ -90,6 +97,7 @@ export function showcaseDeleteOpenEndsSheet(model: ModelState): readonly Command
         { runs: [{ text: "Three 1\" copper cold-water mains on Level 1, each 20 ft long, each with a 10 ft extension routed on from its east end. Removing an extension opens the main's east end." }] },
         { runs: [{ text: "Bottom (A): extension removed with openEnds \"cap\". The main's east end gets the system's cap. Middle (B): removed with openEnds \"leave\". The east end stays open on purpose. Top (C): removal with openEnds \"refuse\" is refused. Nothing is deleted, the refusal names the end it would open, so the extension is still there." }] },
         { runs: [{ text: "routes.deleteRun and routes.removeBranch take the same openEnds. Without it, cascade caps and disconnect leaves open, as before. checks.openEnds lists what stays open. The delete-open-ends script demonstrates the edits." }] },
+        { runs: [{ text: "B also has a branch that drops 3 ft and turns east 3 ft below the main. Run water-straight-drop to review the elbow. Check clearance and supports before moving the tee." }] },
       ],
     },
   ];

@@ -305,7 +305,7 @@ export interface ClashCheckSpec {
   /**
    * Run these rules and no others (their ids, as `checks.rules` lists them). The check then costs
    * what those rules cost, so a code check on a large model fits inside a script run. With no
-   * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused.
+   * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused. Use "water-straight-drop" to review offsets below a domestic water main.
    * Use ["no-host"] for ceiling air terminals and any part whose type's hosting is "ceiling" (a sensor, a light): it finds
    * one with no ceiling, slab or roof at its height, or one above the ceiling. Ceilings are read at the part's centre.
    * Lights and electrical devices whose type has no hosting are counted in `not_checked`.
