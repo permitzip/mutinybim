@@ -1684,8 +1684,16 @@ export function compileHvacTopologyToEpJson(
       assumedByLocation.push(`${rp.part.mark || rp.part.id} (${zoneNames.join(", ")})`);
     }
   };
-  const inScope = (rp: Pick<ResolvedPart, "part">): boolean =>
-    scope.levelId === undefined || rp.part.levelId === undefined || rp.part.levelId === scope.levelId;
+  const inScope = ({ part }: Pick<ResolvedPart, "part">): boolean => {
+    if (scope.levelId === undefined) return true;
+    const placement = placementOf(part);
+    if (placement.state === "placed") return placement.levelId === scope.levelId;
+    // plan_part may store the lowest level even when the assigned room is upstairs.
+    const id = findSpaceContainingPart(model, part, allSpaces, spaceOutlinesBySpaceId, leavesOf);
+    const room = id === undefined ? undefined : model.elements[id];
+    const level = room?.kind === "space" ? room.levelId ?? placement.levelHint : placement.levelHint;
+    return level === scope.levelId;
+  };
   const NO_EXPORTED_TARGET = "its service connections or assigned zones reach no thermal zone in this export. Check missing targets and the selected level";
   const recordUnmapped = (rp: ResolvedPart, kind: HvacTopologyEquipmentSummary["kind"], reason: string, detail: EquipmentDetail = {}): void => {
     // A level can contain only the exhaust side of a served zone. Keep
