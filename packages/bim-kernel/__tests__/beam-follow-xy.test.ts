@@ -85,6 +85,7 @@ it.each(["architecture", "structure"])("cannot pull a %s part directly or throug
   m.ok(instrument);
   m.ok({ ...instrument, partId: "child", mark: "C-1", discipline, host: { kind: "part", elementId: "probe", at: { x: 100, y: 0 }, heightMm: 0 } });
   expect(m.refused(move("beam"))).toMatch(/Detach C-1/);
+  expect(m.refused(move("beam", "child"))).toMatch(/Detach C-1/);
   expect(m.refused(move("probe"))).toMatch(/Detach C-1/);
   expect(m.head.elements.beam).toMatchObject({ start: line.start, end: line.end });
   expect(m.head.elements.probe).toMatchObject({ position: instrument.position });
@@ -101,17 +102,43 @@ it("ignores a one-end change and leaves the part in place when its beam is locke
   expect(m.head.elements.probe).toMatchObject({ position: instrument.position });
 });
 
-it("carries the run between two followers once even along its axis", () => {
+function beamBridge(child = false) {
   const m = frame();
   m.ok({ type: "save_part_types", types: [{ typeId: "pt-end", definition: straightPiece("Mounted end") }] });
   for (const [partId, x] of [["west", 100], ["east", 2100]] as const) {
-    m.ok({ type: "place_part", partId, typeId: "pt-end", levelId: "L1", discipline: "mechanical", position: { x, y: 75 }, host: { ...mount, stationMm: x } });
+    const host = child && partId === "east" ? { kind: "part", elementId: "west", at: { x: 2000, y: 0 }, heightMm: 0 } : { ...mount, stationMm: x };
+    m.ok({ type: "place_part", partId, typeId: "pt-end", levelId: "L1", discipline: "mechanical", position: { x, y: 75 }, host });
   }
   m.ok({
     type: "route_run", idPrefix: "bridge", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 12 * IN },
     elevationMm: 0, system: { id: "sys-sa", kind: "supply_air" }, points: [],
     from: { kind: "part", partId: "west", connectorId: "b" }, to: { kind: "part", partId: "east", connectorId: "a" },
   });
+  return m;
+}
+
+it("carries the run between two followers once even along its axis", () => {
+  const m = beamBridge();
   m.ok({ ...move("beam"), delta: { x: 50, y: 0 } });
   expect(m.head.elements["bridge-s1"]).toMatchObject({ start: { x: 300, y: 75 }, end: { x: 2000, y: 75 } });
+});
+
+it.each([{ ids: ["beam"] }, { ids: ["beam", "east"] }, { ids: ["east", "beam"] }])("carries the duct and mounted child exactly once when selecting $ids", ({ ids }) => {
+  const m = beamBridge(true);
+  const change = m.ok(move(...ids));
+  expect(m.head.elements.west).toMatchObject({ position: { x: 100, y: 125 } });
+  expect(m.head.elements.east).toMatchObject({ position: { x: 2100, y: 125 }, host: { elementId: "west", at: { x: 2000, y: 0 } } });
+  expect(m.head.elements["bridge-s1"]).toMatchObject({ start: { x: 250, y: 125 }, end: { x: 1950, y: 125 } });
+  m.ok({ type: "undo", revision: change.revision });
+  expect(m.head.elements.east).toMatchObject({ position: { x: 2100, y: 75 } });
+  expect(m.head.elements["bridge-s1"]).toMatchObject({ start: { x: 250, y: 75 }, end: { x: 1950, y: 75 } });
+});
+
+it("refuses the entire translation when the mounted child is locked", () => {
+  const m = beamBridge(true);
+  m.ok({ type: "set_element_locks", ids: ["east"], locked: true });
+  expect(m.refused(move("beam"))).toMatch(/lock|issued/i);
+  expect(m.head.elements.beam).toMatchObject({ start: line.start, end: line.end });
+  expect(m.head.elements.west).toMatchObject({ position: { x: 100, y: 75 } });
+  expect(m.head.elements.east).toMatchObject({ position: { x: 2100, y: 75 } });
 });

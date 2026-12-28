@@ -385,11 +385,13 @@ function followPartHosts(base: ModelState, working: Record<string, BimElement>, 
     const carrier = mountCarrier(working[guest.host.elementId], guest.host.kind);
     if (!carrier) continue;
     if (guest.host.kind === "point_component" && !peerReads(PARTS_POINT_COMPONENT_HOST_FEATURE)) refuse("invalid_value", "Moving a mounted point component requires an updated server and clients.", [guest.id]);
-    const frame = partOnPartFrame(model, carrier, guest.host, guest.levelId);
-    if (guest.position.x === frame.position.x && guest.position.y === frame.position.y && guest.rotationDeg === frame.rotationDeg && guest.offsetMm === frame.offsetMm) continue;
+    // A guest translated together with the beam can already be in its final
+    // position. Check its eligibility before skipping that second move.
     if (carrier.host?.kind === "element" && carrier.host.followXY && !canFollowBeam(guest)) {
       refuse("anchored_would_move", `Detach ${guest.mark || guest.id} before moving its beam-mounted host. A building fabric part cannot follow the move.`, [guest.id, carrier.id]);
     }
+    const frame = partOnPartFrame(model, carrier, guest.host, guest.levelId);
+    if (guest.position.x === frame.position.x && guest.position.y === frame.position.y && guest.rotationDeg === frame.rotationDeg && guest.offsetMm === frame.offsetMm) continue;
     if (guest.links && Object.keys(guest.links).length > 0) {
       if (frame.rotationDeg !== guest.rotationDeg) refuse("anchored_would_move", `${guest.mark || guest.id} has runs connected to it; disconnect them before turning ${carrier.mark || carrier.id}, the part it is mounted on`, [guest.id, carrier.id]);
       const delta = { x: round(frame.position.x - guest.position.x), y: round(frame.position.y - guest.position.y), z: round(frame.offsetMm - guest.offsetMm) };

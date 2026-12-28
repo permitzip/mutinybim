@@ -811,7 +811,11 @@ export function partsFollowingBeams(elements: SpatialElements, ids: readonly Ele
       if (guest?.kind === "part" && guest.host?.kind === "element" && guest.host.followXY === true) followers.push(guest);
     }
   }
-  return followers;
+  // The host gate permits one level of part-on-part mounts. Include that
+  // level now so a run between a follower and its child moves as a whole.
+  if (!followers.length) return followers;
+  const mounted = partsHostedOnParts(elements, elements, new Set(followers.map((part) => part.id)));
+  return [...followers, ...mounted];
 }
 
 /** Kinds a part may stand on as a line host: what has a line or path, its stored placement or its flat start and end. */
