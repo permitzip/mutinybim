@@ -24,7 +24,7 @@ export function showcaseExpansionTank(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "THE EXPANSION TANK, CHECKED AGAINST THE WATER HEATER", bold: true }] },
         { runs: [{ text: "The table follows the pipe from ET-1 to WH-1 and adds up the water that heats: the heater and the hot and return pipe drawn from it." }] },
-        { runs: [{ text: "ET-1 has its factory air charge. Set it to the water pressure and the same tank takes more." }] },
+        { runs: [{ text: "ET-1 uses the factory charge. Verify cold static pressure at the tank before matching the charge with the tank empty." }] },
         { runs: [{ text: "50 and 140 °F (10 and 60 °C) and 125 psi (862 kPa) are examples. Use your own." }] },
         { runs: [{ text: "The tank's ratings and the relief valve are not checked." }] },
         { runs: [{ text: "Run the example expansion-tank-review, or call plumbing.reviewExpansionTank(ctx, spec)." }] },

@@ -77,7 +77,7 @@ type Said = { readonly value: number; readonly from: "part" | "type" } | null;
 
 function numberOf(elements: Elements, part: PartInstance, key: string): Said {
   const own = part.values[key];
-  if (typeof own === "number" && Number.isFinite(own)) return { value: own, from: "part" };
+  if (own !== undefined) return typeof own === "number" && Number.isFinite(own) ? { value: own, from: "part" } : null;
   const type = elements[part.typeId];
   const shared = type?.kind === "part_type" ? type.definition.typeValues[key] : undefined;
   return typeof shared === "number" && Number.isFinite(shared) ? { value: shared, from: "type" } : null;
@@ -86,7 +86,7 @@ function numberOf(elements: Elements, part: PartInstance, key: string): Said {
 /** A tankless heater holds next to no water. Any other heater has to say how much. */
 function storageOf(elements: Elements, part: PartInstance): number | null {
   const stated = numberOf(elements, part, "capacity_gal");
-  if (stated) return stated.value;
+  if (stated && stated.value !== 0) return stated.value > 0 ? stated.value : null;
   const type = elements[part.typeId];
   if (type?.kind !== "part_type") return null;
   const kind = part.values.heater_kind ?? type.definition.typeValues.heater_kind;
@@ -218,9 +218,10 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
   const hotF = said.hotF ?? designOf("domestic_hot_water", "waterTempF");
   const fill = said.fillPressurePsi ?? designOf("domestic_cold_water", "supplyPressurePsi");
   const max = said.maxPressurePsi ?? null;
-  const tankGal = numberOf(elements, tank, "volume_gal")?.value ?? null;
+  const volume = numberOf(elements, tank, "volume_gal");
+  const tankGal = volume && volume.value > 0 ? volume.value : null;
   const partCharge = numberOf(elements, tank, "precharge_psi");
-  const charge = said.prechargePsi !== undefined ? { value: said.prechargePsi, from: "call" as const } : partCharge;
+  const charge = said.prechargePsi !== undefined ? { value: said.prechargePsi, from: "call" as const } : partCharge && psi.safeParse(partCharge.value).success ? partCharge : null;
 
   // ---- the tank
   const given = { systemGal: heatedGal, coldF, hotF, fillPsi: fill, maxPsi: max, tankGal };
@@ -234,7 +235,8 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
   const checked = atFill.kind === "checked" ? atFill : null;
   const asCharged = checked && charge ? expansionTankCheck({ ...given, prechargePsi: charge.value }) : null;
   const required = asCharged?.kind === "checked" ? asCharged.requiredGal : null;
-  if (!charge) say("charge_missing", [tank], `${mark} has no air charge (precharge_psi).${fill === null ? "" : ` It should be set to the water pressure, ${press(fill)}.`}`);
+  const assumed = said.fillPressurePsi === undefined && fill !== null;
+  if (!charge) say("charge_missing", [tank], `${mark} needs a valid air charge (precharge_psi) with the tank empty of water.`);
   if (checked && !checked.ok) say("too_small", [tank], `${mark} is ${vol(checked.tankGal)}. ${vol(heatedGal ?? 0)} heated from ${temp(coldF ?? 0)} to ${temp(hotF ?? 0)} grows ${vol(checked.expansionGal, 2)}, and that needs a tank of ${vol(checked.requiredGal)} or more, charged to ${press(fill ?? 0)}.`);
   const enoughAsCharged = asCharged?.kind === "checked" && asCharged.ok;
   if (charge && fill !== null && (Math.abs(charge.value - fill) > CHARGE_SLACK_PSI || (checked?.ok && !enoughAsCharged))) {
@@ -253,7 +255,7 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
         effect = ` Charged like that it needs ${vol(required)} instead of ${vol(checked.requiredGal)}.`;
       }
     }
-    say("charge_not_fill", [tank], `${mark} is charged to ${press(charge.value)}${charge.from === "type" ? " (its library type's figure)" : ""} and the water is at ${press(fill)}. Set the charge to the water pressure.${effect}`);
+    say("charge_not_fill", [tank], `${mark} is charged to ${press(charge.value)}${charge.from === "type" ? " (its library type's figure)" : ""}. ${assumed ? "The calculation assumes a supply of" : "The cold fill is"} ${press(fill)}. Verify cold static pressure at the tank before matching the charge.${effect}`);
   }
   const status = !checked || !charge || heaters.length === 0 || cutOff.length > 0 ? "not_known" : enoughAsCharged ? "enough" : "too_small";
 
@@ -261,7 +263,8 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
     tank: tank.id, mark, tankGal, prechargePsi: charge?.value ?? null, prechargeFrom: charge?.from ?? null,
     heaters: stored, pipes, addedGal, heatedGal, coldF, hotF, fillPressurePsi: fill, maxPressurePsi: max,
     expansionGal: checked?.expansionGal ?? null, requiredGal: checked?.requiredGal ?? null, requiredAsChargedGal: required,
-    status, problems, notChecked: NOT_CHECKED,
+    status, problems,
+    notChecked: assumed ? ["Supply pressure stands in for cold static pressure at the tank. Verify elevation and regulators or enter fillPressurePsi.", ...NOT_CHECKED] : NOT_CHECKED,
   };
 }
 

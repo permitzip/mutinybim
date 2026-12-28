@@ -37,7 +37,7 @@ export function expansionTankSpec(model: ModelState, request: CalcSheetBuildRequ
       ...line("cold", "From", at(r.coldF, temp), tempUnit, "cold water"),
       ...line("hot", "To", at(r.hotF, temp), tempUnit, "stored hot water"),
       ...line("grows", "It grows by", at(r.expansionGal, volume), volumeUnit, "water's density at each"),
-      ...line("fill", "Water pressure, cold", at(r.fillPressurePsi, pressure), pressureUnit, o.fillPressurePsi === undefined ? "cold system's supply pressure" : "as entered"),
+      ...line("fill", "Water pressure, cold", at(r.fillPressurePsi, pressure), pressureUnit, o.fillPressurePsi === undefined ? "assumed from cold supply" : "as entered"),
       ...line("max", "Most pressure allowed", at(r.maxPressurePsi, pressure), pressureUnit, "as entered"),
       ...line("charge", "Tank air charge", at(r.prechargePsi, pressure), pressureUnit, r.prechargeFrom === "type" ? "library type" : r.prechargeFrom === "part" ? "on the tank" : "as entered"),
       ...line("needs", "Needs, charged to the water", at(r.requiredGal, volume), volumeUnit, "smallest tank"),
@@ -47,7 +47,7 @@ export function expansionTankSpec(model: ModelState, request: CalcSheetBuildRequ
     ],
     lookups: [], steps: [], checks: [],
     citations: [
-      { section: "Method", note: "Growth is the water's volume times the ratio of its densities. The tank's air holds absolute pressure times volume constant." },
+      { section: "Method", note: "Growth = cold volume × (cold density / hot density − 1), minimum zero. Air pressure (absolute) times volume is constant." },
       { section: "Not checked", note: r.notChecked.join(" ") },
     ],
     sections: [

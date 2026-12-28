@@ -61,7 +61,7 @@ describe("plumbing.review_expansion_tank", () => {
     expect(r.requiredGal).toBeCloseTo(3.9, 1);
     expect(r.requiredAsChargedGal).toBeCloseTo(5.7, 1);
     expect(r.problems.map((p) => p.problem)).toEqual(["charge_not_fill"]);
-    expect(r.problems[0]?.message).toBe("ET-1 is charged to 40 psi (its library type's figure) and the water is at 65 psi. Set the charge to the water pressure. Charged like that it would need 5.7 gal, and it is 5 gal.");
+    expect(r.problems[0]?.message).toBe("ET-1 is charged to 40 psi (its library type's figure). The cold fill is 65 psi. Verify cold static pressure at the tank before matching the charge. Charged like that it would need 5.7 gal, and it is 5 gal.");
     // Charged to the water, the same tank is enough.
     expect(review(room(), { ...SAID, prechargePsi: 65 })).toMatchObject({ prechargeFrom: "call", status: "enough", problems: [] });
   });
@@ -114,11 +114,30 @@ describe("plumbing.review_expansion_tank", () => {
     expect(review(r, { ...options, addedGal: 0 })).toMatchObject({ status: "enough", problems: [] });
   });
 
+  it.each([
+    ["WH-1", "capacity_gal", 0, "heater_volume_missing"],
+    ["WH-1", "capacity_gal", -40, "heater_volume_missing"],
+    ["ET-1", "volume_gal", 0, "input_missing"],
+    ["ET-1", "precharge_psi", -5, "charge_missing"],
+    ["ET-1", "precharge_psi", "unknown", "charge_missing"],
+  ] as const)("does not substitute type data for invalid %s %s = %s", (id, key, value, problem) => {
+    const r = room();
+    const part = r.head.elements[id];
+    if (part?.kind !== "part") throw new Error(id);
+    r.head = { ...r.head, elements: { ...r.head.elements, [id]: { ...part, values: { ...part.values, [key]: value } } } };
+    expect(review(r)).toMatchObject({ requiredAsChargedGal: null, status: "not_known" });
+    expect(found(r)).toContain(problem);
+  });
+
   it("reads what the systems state, and names what nobody has", () => {
     const stated = room().ok({ type: "set_system_design", systemId: "sys-dcw", design: { pipe: { supplyPressurePsi: 60, waterTempF: 45 } } });
     expect(review(stated, {})).toMatchObject({ coldF: 45, fillPressurePsi: 60, hotF: null, maxPressurePsi: null, requiredGal: null, status: "not_known" });
     expect(review(stated, {}).problems.find((p) => p.problem === "input_missing")?.message).toBe("Can't check ET-1's volume yet: add the stored hot water temperature, the maximum system pressure.");
+    const fallback = review(stated, { maxPressurePsi: 125, hotF: 140 });
+    expect(fallback.notChecked.join(" ")).toContain("elevation and regulators");
+    expect(fallback.problems[0]?.message).toContain("assumes a supply of 60 psi");
     // The call wins.
+    expect(review(stated, SAID).notChecked.join(" ")).not.toContain("elevation and regulators");
     expect(review(stated, SAID)).toMatchObject({ coldF: 50, fillPressurePsi: 65 });
     expect(found(room(), { ...SAID, maxPressurePsi: 60 })).toContain("input_wrong");
   });
@@ -171,8 +190,27 @@ describe("tankAcceptance", () => {
     expect(tankAcceptance(g(80), g(80), g(120))).toBeCloseTo(1 / 3, 9);
     expect(tankAcceptance(g(60), g(80), g(120))).toBeCloseTo(0.75 - 0.5, 9);
     expect(tankAcceptance(g(100), g(80), g(120))).toBeCloseTo(1 / 6, 9);
-    expect(tankAcceptance(g(130), g(80), g(120))).toBeLessThan(0);
+    expect(tankAcceptance(g(130), g(80), g(120))).toBe(0);
   });
+  it("checks the absolute pressure factor independently of the water expansion table", () => {
+    // Amtrol 9017-112 (03/19), p. 2. Its rounded expansion table uses 0.0179 at 150 °F,
+    // giving 9.0 gal with a rounded factor of 2.1. The density calculation gives about 2.015%.
+    const r = expansionTankCheck({ systemGal: 240, coldF: 40, hotF: 150, fillPsi: 60, maxPsi: 125, tankGal: 9 });
+    if (r.kind !== "checked") throw new Error(r.message);
+    expect(r.requiredGal / r.expansionGal).toBeCloseTo((125 + 14.7) / (125 - 60), 3);
+    expect(r.expansionGal).toBeCloseTo(4.84, 2);
+    expect(r.requiredGal).toBeCloseTo(10.39, 2);
+    expect(r.ok).toBe(false);
+  });
+
+  it("never returns negative expansion or certifies invalid input", () => {
+    const base = { systemGal: 100, coldF: 32, hotF: 38, fillPsi: 50, maxPsi: 125, tankGal: 2 };
+    expect(expansionTankCheck(base)).toMatchObject({ kind: "checked", expansionGal: 0, requiredGal: 0 });
+    for (const change of [{ coldF: 31 }, { hotF: 250 }, { fillPsi: -5 }, { prechargePsi: -5 }, { tankGal: 0 }, { systemGal: -10 }, { maxPsi: NaN }, { tankGal: Infinity }]) {
+      expect(expansionTankCheck({ ...base, ...change }).kind).toBe("needs_input");
+    }
+  });
+
   it("leaves the check as it was when no charge is given", () => {
     const base = { systemGal: 50, coldF: 50, hotF: 140, fillPsi: 50, maxPsi: 125, tankGal: 2 };
     expect(expansionTankCheck({ ...base, prechargePsi: 50 })).toEqual(expansionTankCheck(base));
