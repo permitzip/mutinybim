@@ -262,6 +262,8 @@ import { OrbitPointClicks } from './orbit-point'
 import { arrowsBelongTo, nudgeKeyAction, walkKeyAction, WALKING_HINT } from './walk-keys'
 import { PlusHandles, plusHandlesViewFor, type FaceHandle } from './PlusHandles'
 import { useCopyChord } from './copy-chord'
+import { ShortcutDialog } from './ShortcutDialog'
+import { loadAliases, useDrawingShortcuts } from './drawing-shortcuts'
 import { useTrimAlignChords } from './trim-align-chord'
 import { PROPERTIES_DEFAULT_WIDTH_PX, PROPERTIES_SURFACE, ResizableSideRail } from './layout/ResizableSideRail'
 import { isPlaneLockKey, isTurnKey } from './placement-keys'
@@ -3809,6 +3811,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       else setDrawingPick({ openKey, tool: 'select' })
     }
   }, [tool, spacesDrawing, ceilingTool.active, drawingTool, stopSpacesTool, stopCeilingTool, openKey])
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [preferences, setPreferences] = useState<{ owner: string; bindings: ReturnType<typeof loadAliases> } | null>(null)
+  const aliases = useMemo(() => preferences?.owner === userId ? preferences.bindings : loadAliases(userId), [preferences, userId])
+  useDrawingShortcuts(showDrawing && canEdit && !scheduleGridOpen && !shortcutsOpen ? openKey : null, aliases, action => {
+    if (action === 'tagAll') {
+      if (!tagAll || tagAll.disabledReason) return false
+      setDrawingTool('select')
+      tagAll.run()
+    } else {
+      if (!drawingTools.includes(action)) return false
+      setDrawingTool(action)
+    }
+    return true
+  })
   const ribbonInput: Parameters<typeof buildingModelRibbon>[0] = {
     openManageMembers: host.data.modelMembers ? () => setMembersOpen(true) : undefined,
     signOut: onSignOut ? () => {
@@ -3888,6 +3904,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     lastDetailShape,
     draft,
     tagAll,
+    drawingAliases: aliases,
+    openShortcuts: () => setShortcutsOpen(true),
     placeStandardNotes,
     request: onPanelRequest,
     sectionDrawing: drawingSection,
@@ -6545,6 +6563,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           />
         )}
       </ModelFromStore>
+      {shortcutsOpen && <ShortcutDialog key={userId} userId={userId} current={aliases} apply={bindings => setPreferences({ owner: userId, bindings })} close={() => setShortcutsOpen(false)} />}
       {printing && openSheet && (
         <PrintDialog sheet={openSheet} savedRevision={printing.savedRevision} pendingOnSheet={printing.pendingOnSheet} onCancel={() => setPrinting(null)} onPrint={print} />
       )}
