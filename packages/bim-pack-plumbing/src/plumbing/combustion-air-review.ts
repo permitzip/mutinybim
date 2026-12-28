@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementsOfKind, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
+  elementsOfKind, linkProblem, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
   type BimElement, type ElementId, type ModelState, type PartInstance, type PartTypeDefinition, type Space,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
-import { round } from "@permitzip/bim-calc";
+import { combustionConnectors, round } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
 import { isGasFiredPart } from "../lint/plumbing";
@@ -75,12 +75,24 @@ const NOT_CHECKED = [
 const nameOf = (el: BimElement): string => ("mark" in el && typeof el.mark === "string" && el.mark !== "" ? el.mark : el.id);
 
 /** An appliance's combustion air collar, and whether it is piped. Null: it has none and burns the room's air. */
-function ownAir(elements: Elements, part: PartInstance): { readonly piped: boolean } | null {
+function ownAir(model: ModelState, part: PartInstance, reads: Set<string>): { readonly piped: boolean } | null {
+  const { elements } = model;
   const type = elements[part.typeId];
   if (type?.kind !== "part_type") return null;
-  const collars = resolveConnectors(type.definition, part.values).filter((c) => (c.domain === "duct" || c.domain === "pipe")
-    && (c.systemKind === "mechanical.combustion_air" || c.systemKind === "combustion_air" || (["outside_air", "vent", "other"].includes(c.systemKind) && /\b(combustion|intake|burner)\b/i.test(`${c.id.replace(/_/g, " ")} ${c.label}`))));
-  return collars.length === 0 ? null : { piped: collars.some((c) => part.links?.[c.id] !== undefined) };
+  const { air } = combustionConnectors(resolveConnectors(type.definition, part.values));
+  if (air.length === 0) return null;
+  // Use the same joint check as routing. A stale or one-sided reference
+  // must never remove the appliance from the room's air demand.
+  const piped = air.every((id) => {
+    const link = part.links?.[id];
+    if (!link) return false;
+    reads.add(link.elementId);
+    const other = elements[link.elementId];
+    if (other?.kind !== "run_segment" && other?.kind !== "run_fitting") return false;
+    reads.add(other.systemId);
+    return !linkProblem(elements, part, id, model.settings);
+  });
+  return { piped };
 }
 
 /** Something that burns gas. A regulator, meter or trap on the gas pipe has a gas connection too, and burns none. */
@@ -122,7 +134,9 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
       return { refused: `Use a wall opening or a placed louver for ${o.id}.` };
     if (o.el.kind === "part") {
       const type = elements[o.el.typeId];
-      if (type?.kind !== "part_type" || burnsGas(o.el, type.definition)) return { refused: `Use a placed louver for ${o.id}.` };
+      if (type?.kind !== "part_type" || burnsGas(o.el, type.definition) ||
+          !resolveConnectors(type.definition, o.el.values).some((c) => c.domain === "duct" &&
+            ["outside_air", "combustion_air", "mechanical.combustion_air"].includes(c.systemKind))) return { refused: `Use a placed louver for ${o.id}.` };
     }
     if (!Number.isFinite(measureIn(o.freeArea, "mm2"))) return { refused: `Check the free area units for ${o.id}.` };
     counted.add(o.id);
@@ -144,11 +158,12 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
     return part.planned === undefined && type?.kind === "part_type" && burnsGas(part, type.definition) && spaces.some((s) => s.levelId === part.levelId) && spacesAtPoint(elements, part.levelId, part.position).some((s) => inside.has(s.id));
   }).sort((a, b) => nameOf(a).localeCompare(nameOf(b), "en", { numeric: true }) || a.id.localeCompare(b.id));
   for (const outId of leaveOut.keys()) if (!found.some((p) => p.id === outId)) return { refused: `${outId} in leaveOut is not a gas appliance in ${spaces.map(spaceLabel).join(" or ")}.` };
+  const airReads = new Set<string>();
   const appliances = found.map((part): CombustionAirAppliance => {
     const mbh = inputMbh(elements, part);
     const reason = leaveOut.get(part.id) ?? null;
-    const own = reason === null ? ownAir(elements, part) : null;
-    if (own && !own.piped) say("air_pipe_open", [part.id], `Nothing is on ${nameOf(part)}'s combustion air collar, so it is counted as burning the room's air.`);
+    const own = reason === null ? ownAir(model, part, airReads) : null;
+    if (own && !own.piped) say("air_pipe_open", [part.id], `Check the combustion air connection at ${nameOf(part)}. The room calculation includes this appliance until all intake connections can be verified.`);
     return { id: part.id, mark: nameOf(part), input: mbh === null ? null : measure("flow_gas_energy", mbh, "MBH"), air: reason !== null ? "left_out" : own?.piped ? "own_pipe" : "room", reason };
   });
   const burning = appliances.filter((a) => a.air === "room");
@@ -202,7 +217,7 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
       roomVolume: roomM3 === null ? null : measure("volume", round(roomM3, 4), "m3"), neededVolume: neededM3 === null ? null : measure("volume", round(neededM3, 4), "m3"),
       openings: rows.map(({ mm2: _mm2, ...row }) => row), byVolume, byOpenings, status, problems, notChecked: NOT_CHECKED,
     },
-    reads: [...spaces.flatMap((s) => [s.id, ...(s.bounds.kind === "rooms" ? s.bounds.roomIds : []), ...(s.levelId ? [s.levelId] : [])]), ...found.flatMap((p) => [p.id, p.typeId]), ...openings.map((o) => o.id)],
+    reads: [...spaces.flatMap((s) => [s.id, ...(s.bounds.kind === "rooms" ? s.bounds.roomIds : []), ...(s.levelId ? [s.levelId] : [])]), ...found.flatMap((p) => [p.id, p.typeId]), ...airReads, ...openings.flatMap((o) => o.el?.kind === "part" ? [o.id, o.el.typeId] : [o.id])],
   };
 }
 

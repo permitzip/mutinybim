@@ -93,11 +93,18 @@ describe("plumbing.review_combustion_air", () => {
     p.ok({ type: "route_run", idPrefix: "air", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 3 * IN }, elevationMm: 8 * FT, system: { id: "sys-air", kind: "outside_air", name: "Air" }, from: { kind: "part", partId: "WH-2", connectorId: "intake" }, points: [{ x: 9 * FT + 85, y: 5 * FT, elevationMm: 8 * FT }, { x: 9 * FT + 85, y: 9 * FT, elevationMm: 8 * FT }] });
     expect(review(p, byRoom(5))).toMatchObject({ status: "enough", problems: [], appliances: [{ mark: "WH-1", air: "room" }, { mark: "WH-2", air: "own_pipe" }] });
     expect(review(p, byRoom(5), { leaveOut: [{ id: "WH-1", reason: "Being removed" }] })).toMatchObject({ status: "nothing_to_check", problems: [] });
+    const elements = { ...p.head.elements };
+    delete elements[asElementId("air-s1")];
+    p.head = { ...p.head, elements };
+    const broken = review(p, byRoom(5));
+    expect(measureIn(broken.totalInput!, "MBH")).toBeCloseTo(398, 6);
+    expect(broken.problems.map((problem) => problem.problem)).toContain("air_pipe_open");
   });
 
   it("doesn't count a trap on the gas pipe as an appliance", () => {
     const p = new Plant().place("ST-1", "builtin:plumbing-sediment-trap@1", 9);
     expect(review(p, byRoom(5))).toMatchObject({ status: "enough", problems: [], appliances: [{ mark: "WH-1" }] });
+    expect(() => review(p, byOpening(), { openings: [{ id: "ST-1", freeArea: in2(200) }] })).toThrow(/louver/);
   });
 
   it("never says enough when something is missing", () => {
