@@ -66,6 +66,24 @@ describe("egressRoutes", () => {
     for (const p of leg?.points ?? []) expect(p.x > 5240 - 457 && p.x < 10_457 && p.y > 43 && p.y < 1957).toBe(false);
   });
 
+  it("keeps the part of an opening that no other floor holds up", () => {
+    const straight = { name: "Across", stops: ["d1", "far"] };
+    const far = cmd({ type: "create_space", spaces: [{ spaceId: "far", number: "F", name: "", levelId: "U", outline: rect(10_800, 500, 11_800, 1500) }] });
+    const patch = (id: string, outline: ReturnType<typeof rect>) => cmd({ type: "create_element", kind: "slab", elementId: id, levelId: "U", size: { thicknessMm: 200 }, placement: { kind: "area", outline, holes: [] } });
+    const inside = (leg: { readonly points?: readonly { readonly x: number; readonly y: number }[] } | undefined, from = 5240) => (leg?.points ?? []).some((p, i, all) => {
+      const q = all[i - 1] ?? p;
+      return [0, 0.25, 0.5, 0.75, 1].some((t) => { const x = q.x + (p.x - q.x) * t, y = q.y + (p.y - q.y) * t; return x > from && x < 10_000 && y > 500 && y < 1500; });
+    });
+    // A 200 x 200 mm slab over the middle covers the opening's centre, and nothing near x = 9,500.
+    const partial = read(model(far, patch("patch", rect(7520, 900, 7720, 1100))), { routes: [straight] }).routes[0]?.legs[0];
+    expect(partial?.status).toBe("continuous");
+    expect(inside(partial, 9000)).toBe(false);
+    // A floor over all of it closes the opening, so the route may cross.
+    const whole = read(model(far, patch("whole", rect(5240, 500, 10_000, 1500))), { routes: [straight] }).routes[0]?.legs[0];
+    expect(whole?.status).toBe("continuous");
+    expect(inside(whole)).toBe(true);
+  });
+
   it("names what stands in the way", () => {
     const m = model(cabinet("shelf", "U", 4100, 1700, 7800, 300));
     const [route] = read(m).routes;

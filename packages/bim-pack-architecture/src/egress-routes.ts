@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  convexHull2D, doorwayObstructions, findPathsOfTravel, isConvexRing, isLiveElement, levelOf, openingThroat, outlineAreaMm2, outlineCentroid, planHostHoles, planObstaclesInBand, pointInOutline, recordsOfKinds, segmentOutlineDistance, spaceOutlines, standingPoint, unitSystemOf, elementsOfKind,
+  areaConvexPieces, convexHull2D, doorwayObstructions, findPathsOfTravel, isLiveElement, levelOf, openingThroat, outlineAreaMm2, planHostHoles, planObstaclesInBand, recordsOfKinds, segmentOutlineDistance, spaceOutlines, standingPoint, unitSystemOf, elementsOfKind,
   type BimElement, type ElementId, type ModelState, type PathOfTravelPoint, type PlanObstacle, type PlanObstacleRead, type Vec2,
 } from "@permitzip/bim-kernel";
 import { resolvedStair } from "./building-code-geometry";
@@ -138,15 +138,19 @@ function stopFinder(model: ModelState): (ref: string) => Stop | { readonly refus
   };
 }
 
+const OPEN_PIECE_MM2 = 100;
+
 /** What stands on a level, with the holes in its floor that no other floor there covers. */
 function readLevel(model: ModelState, levelId: ElementId): LevelRead {
   const read = planObstaclesInBand(model, levelId, BAND_MM);
   const slabs = elementsOfKind(model.elements, "slab").filter((s) => isLiveElement(s) && s.placement?.kind === "area" && s.placement.levelId === levelId);
   const holes = slabs.flatMap((slab) => planHostHoles(model.elements, slab).flatMap((ring): PlanObstacle[] => {
-    const xs = ring.map((p) => p.x), ys = ring.map((p) => p.y), middle = outlineCentroid(ring);
+    const xs = ring.map((p) => p.x), ys = ring.map((p) => p.y);
     if (Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < HOLE_MM || outlineAreaMm2(ring) <= 0) return [];
-    if (middle && slabs.some((s) => s !== slab && pointInOutline(middle, s.outline) && !planHostHoles(model.elements, s).some((h) => pointInOutline(middle, h)))) return [];
-    return [{ id: slab.id, outline: convexHull2D(ring), grade: isConvexRing(ring) ? "exact" : "outer" }];
+    // Only the floor another slab really holds up closes the opening. What it leaves open stays an obstacle.
+    const supported = slabs.filter((s) => s !== slab).flatMap((s) => areaConvexPieces(s.outline, planHostHoles(model.elements, s)));
+    const open = supported.length === 0 ? [ring] : areaConvexPieces(ring, supported);
+    return open.filter((piece) => outlineAreaMm2(piece) > OPEN_PIECE_MM2).map((piece): PlanObstacle => ({ id: slab.id, outline: convexHull2D(piece), grade: "exact" }));
   }));
   return { read, obstacles: [...read.obstacles, ...holes] };
 }
