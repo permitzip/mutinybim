@@ -164,6 +164,7 @@ spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
 tagsMaskLeader = annotation:tag_mask_leader
+tagsSlabStyles = annotation:tag_slab_styles
 tagsSlopeArrow = annotation:tag_slope_arrow
 tagsStructuralStyles = annotation:tag_structural_styles
 typicalsMirror = typicals:mirror
@@ -222,6 +223,7 @@ annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
 annotation:tag_mask_leader
+annotation:tag_slab_styles
 annotation:tag_slope_arrow
 annotation:tag_structural_styles
 annotation:text_styles
@@ -411,6 +413,7 @@ annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
 annotation:tag_mask_leader
+annotation:tag_slab_styles
 annotation:tag_slope_arrow
 annotation:tag_structural_styles
 annotation:text_styles

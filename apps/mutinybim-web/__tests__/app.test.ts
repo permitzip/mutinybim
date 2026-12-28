@@ -1691,6 +1691,7 @@ test("the theme choice is kept in the account and drawn on every page", async ()
   const page = await (await fetch(`${base}/settings`, { headers: { cookie } })).text();
   expect(page).toContain('data-mutiny-scheme="dark"');
   expect(page).toContain("--mutiny-surface");
+  expect(page).toContain('href="/connect">Connect it to your models</a>');
   const json = await fetch(`${base}/settings/scheme`, { method: "POST", headers: { origin: base, cookie, "content-type": "application/json" }, body: JSON.stringify({ scheme: "light" }) });
   expect(json.status).toBe(204);
   expect((await app?.db.userByEmail("sam@example.com"))?.color_scheme).toBe("light");

@@ -82,15 +82,15 @@ export default defineScript({
 
 ## markups.list
 
-Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Use reads: { all: true } for frames that depend on model geometry, including uncropped plans and sections. Partial reads omit uncertain matches and retain the marks. Ordinary uncropped details need all drawing items. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
+Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Set includePaperPoints to true for paperPointsMm, all stored points in drawing order (up to 500 per stroke), even outside viewports. Use reads: { all: true } for frames that depend on model geometry, including uncropped plans and sections. Partial reads omit uncertain matches and retain the marks. Ordinary uncropped details need all drawing items. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
 
 ```ts
-list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all" }): readonly SheetMarkupSummary[]
+list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all"; includePaperPoints?: boolean }): readonly SheetMarkupSummary[]
 ```
 
 Topics: markups, redlines, list markups, model coordinates, review
 
-Search phrases: markup kind, revision status, proposed revisions, revision summary
+Search phrases: markup paper coordinates, markup stroke points, redline endpoints, markup kind, revision status, proposed revisions, revision summary
 
 <details><summary>Example script</summary>
 
@@ -102,9 +102,9 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });
-    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];
+    const marks = sheet ? markups.list(ctx, sheet.sheetId, { includePaperPoints: true }) : [];
     ctx.report("Review on the first marked sheet", marks.map(m => ({
-      id: m.id, kind: m.markupKind, status: m.status, note: m.note,
+      id: m.id, kind: m.markupKind, status: m.status, note: m.note, startMm: m.paperPointsMm?.[0],
       change: m.revision?.summary, changeStatus: m.revisionStatus,
     })));
   },
