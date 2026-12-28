@@ -2959,6 +2959,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
   },
   {
+    name: "ifc-import-checks",
+    title: "Check that objects brought in from an IFC file kept their class, storey and system",
+    builds: "Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
+  },
+  {
     name: "casework-runs",
     title: "Measure cabinet runs, with gaps and corners",
     builds: "Three 600 mm base cabinets as one 1,800 mm run, a fourth after a 50 mm gap, uppers as their own run, a return round a corner, and a run turned 30 degrees.",

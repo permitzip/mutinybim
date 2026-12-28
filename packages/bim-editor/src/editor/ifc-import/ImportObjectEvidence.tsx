@@ -10,14 +10,14 @@ const PAGE_SIZE = 8
 const OUTCOME = { converted: 'Converted', linked: 'Still linked', unreadable: 'Unreadable' } as const
 type EvidenceRow = ImportObjectEvidenceView['rows'][number]
 type ConvertedRow = Extract<EvidenceRow, { outcome: 'converted' }>
-type FieldCheck = NonNullable<ConvertedRow['fieldChecks'] | ConvertedRow['openingGeometryChecks']>[number]
+type FieldCheck = NonNullable<ConvertedRow['fieldChecks'] | ConvertedRow['openingGeometryChecks'] | ConvertedRow['objectChecks']>[number]
 const FIELD_OUTCOME = { preserved: 'Preserved', changed: 'Changed', unread: 'Unread', 'not-carried': 'Not carried' } as const
 const formatNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6, useGrouping: false })
 
 function fieldValue(value: FieldCheck['sourceValue'], whenMissing: string): string {
   if (value === null) return whenMissing
   if (value.kind === 'boolean') return value.value ? 'Yes' : 'No'
-  if (value.kind === 'global-id') return value.value
+  if (value.kind === 'global-id' || value.kind === 'ifc-entity') return value.value
   if (value.kind === 'angle') return `${formatNumber.format(value.value)}°`
   return `${formatNumber.format(value.value)} ${value.unit}`
 }
@@ -148,7 +148,7 @@ export function ImportObjectEvidence({ evidence, focus }: { readonly evidence: I
               {focus && ambiguous && <p className="text-xs text-(--mutiny-muted)">This GlobalId describes more than one object. No object will be selected.</p>}
               {focus && !ambiguous && selected.outcome === 'converted' && !target &&
                 <p className="text-xs text-(--mutiny-muted)">This report doesn&apos;t pin an exact proposal object for selection.</p>}
-              {selected.outcome === 'converted' && <FieldChecks fields={[...(selected.fieldChecks ?? []), ...(selected.openingGeometryChecks ?? [])]} />}
+              {selected.outcome === 'converted' && <FieldChecks fields={[...(selected.objectChecks ?? []), ...(selected.fieldChecks ?? []), ...(selected.openingGeometryChecks ?? [])]} />}
             </div>
           )}
         </div>

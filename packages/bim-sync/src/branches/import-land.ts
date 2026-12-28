@@ -3,6 +3,8 @@ import {
   IMPORT_RETRIES,
   canStoreDiscipline,
   checkImportFields,
+  checkImportObjects,
+  isObjectCheckProbe,
   disciplineLabel,
   elementValues,
   importChunks,
@@ -247,11 +249,11 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     input.onProgress?.({ landed, total: plan.records.length, branch });
   }
   const report = withDropped(plan, dropped, lostLinks, needing);
-  let branchElements: ModelState["elements"] | undefined;
+  let branchHead: ModelState | undefined;
   if (landed > 0 && (plan.fieldProbes || input.source.duplicateSourceIds)) {
     try {
       const head = await sequencer.head();
-      if (head.modelId === branch.modelId && head.revision === landedRevision) branchElements = head.elements;
+      if (head.modelId === branch.modelId && head.revision === landedRevision) branchHead = head;
     } catch (error) {
       // The import succeeded. Only the optional field comparison can't be made.
       console.warn("[bim-sync/import-land] couldn't read the finished branch for field checks", { modelId: branch.modelId, error });
@@ -264,6 +266,7 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
   }
   const ambiguous = new Set(input.source.duplicateSourceIds ?? []);
   const seen = new Set<string>();
+  const branchElements = branchHead?.elements;
   for (const element of branchElements ? elementValues(branchElements) : []) {
     if (("deleted" in element && element.deleted) || !("provenance" in element) || element.provenance?.source !== input.source.id) continue;
     const id = element.provenance.ifcGlobalId;
@@ -273,7 +276,7 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
   }
   const landing = branchElements && landedRevision !== undefined && input.source.duplicateSourceIds
     ? { modelId: branch.modelId, revision: landedRevision, ambiguous } : undefined;
-  return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing], true, branchElements, landing), revisions, landed };
+  return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing], true, branchHead, landing), revisions, landed };
 }
 
 export type ImportPreview =
@@ -308,7 +311,7 @@ export async function previewImport(input: Omit<ImportLandInput, "branchName" | 
 
 /** Only finished runs have a receipt. A refused record no longer has a native element in the proposal. */
 function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refused: readonly (readonly ImportSetAside[])[], landed: boolean,
-  branchElements?: ModelState["elements"], landing?: { readonly modelId: string; readonly revision: number; readonly ambiguous: ReadonlySet<string> }): IfcImportReport {
+  branchHead?: ModelState, landing?: { readonly modelId: string; readonly revision: number; readonly ambiguous: ReadonlySet<string> }): IfcImportReport {
   if (!plan.objectEvidence) return report;
   const candidates = new Set(plan.objectEvidence.rows.flatMap((row) => row.outcome === "converted" ? [row.elementId] : []));
   const reasonOf = new Map<ElementId, string>();
@@ -324,14 +327,19 @@ function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refuse
       const reason = reasonOf.get(row.elementId);
       if (reason !== undefined) recordImportObjectEvidence(linked, row, { outcome: "linked", reason });
       else if (landed) {
-        const probes = plan.fieldProbes?.get(row.elementId);
+        const all = plan.fieldProbes?.get(row.elementId);
+        const branchElements = branchHead?.elements;
         const element = branchElements?.[row.elementId];
+        const objects = all?.filter(isObjectCheckProbe);
+        const probes = all?.filter((p) => !isObjectCheckProbe(p));
         const openingGeometry = probes?.filter((p) => p.kind === "opening-bottom" || p.kind === "opening-width-axis");
         const fields = openingGeometry?.length ? probes?.filter((p) => p.kind !== "opening-bottom" && p.kind !== "opening-width-axis") : probes;
-        const fieldChecks = fields ? checkImportFields(fields, element, branchElements) : undefined;
+        const fieldChecks = fields?.length ? checkImportFields(fields, element, branchElements) : undefined;
         const openingGeometryChecks = openingGeometry?.length ? checkImportFields(openingGeometry, element, branchElements) : undefined;
+        // An ambiguous source id names more than one landed record: its relationships can't be attributed to this one.
+        const objectChecks = branchHead && objects?.length && !landing?.ambiguous.has(row.sourceId) ? checkImportObjects(objects, element, branchHead) : undefined;
         rows.push({ ...row, ...(landing?.ambiguous.has(row.sourceId) ? { ambiguousSource: true as const } : {}),
-          ...(fieldChecks ? { fieldChecks } : {}), ...(openingGeometryChecks ? { openingGeometryChecks } : {}) });
+          ...(fieldChecks ? { fieldChecks } : {}), ...(openingGeometryChecks ? { openingGeometryChecks } : {}), ...(objectChecks ? { objectChecks } : {}) });
       }
     }
   }

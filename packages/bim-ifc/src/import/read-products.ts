@@ -643,10 +643,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   };
   const container = new Map<number, number>();
   const containedContainerIds = new Set<number>();
+  /** Object evidence only: each product's explicit containments, so one stated twice (or once in a malformed list) stays unread. */
+  const containments = opts.collectObjectEvidence ? new Map<number, number | null>() : undefined;
   for (const r of all("IFCRELCONTAINEDINSPATIALSTRUCTURE")) {
     const target = refs(r.args[5])[0] ?? -1;
     if (target >= 0) containedContainerIds.add(target);
-    for (const child of refs(r.args[4])) container.set(child, target);
+    const exact = r.args[5]?.kind === "ref" && r.args[4]?.kind === "list" && r.args[4].items.every((item) => item.kind === "ref");
+    for (const child of refs(r.args[4])) {
+      container.set(child, target);
+      containments?.set(child, exact && !containments.has(child) ? target : null);
+    }
   }
   const { storeys, spatialLevelIds: storeyIds } = collectSpatialLevels(file, all, world, containedContainerIds, (storey) => {
     // Compare the file's own placement before the host transform. An unresolved frame cannot establish an offset.
@@ -661,6 +667,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   // for a facility component and a structural member in a building storey.
   const facilityKinds = new Set<string>([...FACILITY_ROOT_STEP_TYPES, ...FACILITY_PART_STEP_TYPES]);
   const facilityLevels = new Set(storeys.filter((s) => s.facilityKind && facilityKinds.has(s.facilityKind)).map((s) => s.sourceId));
+  /** Object evidence only: a storey GlobalId that names exactly one storey in the file. */
+  const storeyGuids = new Map<string, number>();
+  if (containments) for (const s of storeys) storeyGuids.set(s.sourceId, (storeyGuids.get(s.sourceId) ?? 0) + 1);
+  /** The storey of one explicit containment of this very product, never one reached through a parent or a space. */
+  const verifiedStoreyOf = (id: number): string | undefined => {
+    const target = containments?.get(id);
+    if (target == null || !storeyIds.has(target)) return undefined;
+    const value = gid(target);
+    return isIfcGuid(value) && storeyGuids.get(value) === 1 ? value : undefined;
+  };
   const storeyOf = (id: number): string | null => {
     let at = container.get(id) ?? parent.get(id);
     for (let i = 0; i < 10 && at !== undefined; i++) {
@@ -772,8 +788,25 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   const systemGroups = new Set<string>();
   /** What the file assigns to each group, by GlobalId, each once, in the file's order (a set, so a group of every product in the file is still read in one pass). */
   const membersOf = new Map<number, Set<string>>();
+  /** Object evidence only: each product's direct distribution-system assignment; a second one, or an unresolved group, makes it unread. */
+  const systemAssignments = opts.collectObjectEvidence ? new Map<number, string | null>() : undefined;
+  const systemGuids = new Map<string, number>();
+  if (systemAssignments) for (const type of SYSTEM_GROUPS) for (const g of all(type)) {
+    const id = globalIdOf(g);
+    if (id) systemGuids.set(id, (systemGuids.get(id) ?? 0) + 1);
+  }
   for (const r of all("IFCRELASSIGNSTOGROUP")) {
     const g = refs(r.args[6])[0];
+    if (systemAssignments) {
+      const target = g === undefined ? undefined : file.entities.get(g);
+      // A plain group (a Revit model group) is not a system. A dangling target might have been one.
+      if (!target || SYSTEM_GROUPS.has(target.type)) {
+        const guid = target ? globalIdOf(target) : null;
+        const exact = r.args[6]?.kind === "ref" && r.args[4]?.kind === "list" && r.args[4].items.every((item) => item.kind === "ref")
+          && isIfcGuid(guid) && systemGuids.get(guid) === 1 ? guid : null;
+        for (const o of refs(r.args[4])) systemAssignments.set(o, systemAssignments.has(o) ? null : exact);
+      }
+    }
     if (g === undefined) continue;
     const id = gid(g);
     if (!id) continue;
@@ -1788,6 +1821,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const measuredOpeningPlacement = measuresOpeningPositions && (entity === "IfcDoor" || entity === "IfcWindow" || general.includes("IfcDoor") || general.includes("IfcWindow"))
       && local;
     const measuredOpeningBody = measuredOpeningPlacement && geo.readsRectangularBody(e.args[6]);
+    const measuredSlabBody = measuresOpeningPositions && (entity === "IfcSlab" || general.includes("IfcSlab")) && local && geo.readsPrismaticBody(e.args[6]);
+    const verifiedStoreyId = verifiedStoreyOf(e.id);
+    const verifiedSystemId = systemAssignments?.get(e.id) ?? undefined;
     const openings = openingsIn.get(e.id) ?? 0;
     const typeSets = type ? typeValues(type) : null;
     const ownSets = valueSets(psetsOf.get(e.id) ?? []);
@@ -1976,6 +2012,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
       ...(measuredOpeningPlacement ? { measuredOpeningPlacement: true } : {}),
       ...(measuredOpeningBody ? { measuredOpeningBody: true } : {}),
+      ...(measuredSlabBody ? { measuredSlabBody: true } : {}),
+      ...(verifiedStoreyId ? { verifiedStoreyId } : {}),
+      ...(verifiedSystemId ? { verifiedSystemId } : {}),
       ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
       ...(featuresIn.has(e.id) ? { features: featuresIn.get(e.id) } : {}),

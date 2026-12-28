@@ -8085,6 +8085,14 @@ export default defineScript({
     topics: ["classification", "cost code", "CSI", "MasterFormat", "UniFormat", "ifc", "export", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "qto", "estimating"],
   },
   {
+    name: "ifc.importChecks",
+    summary: "Whether an element brought in from an IFC file kept what the file says of it. Pass what the file states (`{ entity, storeyId, systemId, slabBottomMm, slabThicknessMm }`; leave out anything it doesn't say unambiguously). Returns `{ elementId, ifcGlobalId, checks }`, each check `{ field, label, status, file, landed, sourceField }` with status `preserved`, `changed`, `unread` or `not_carried`. Class is checked against the landed class's registered IFC entity; storey only against a level made from that storey (a level matched by name or height carries none); system for a pipe or duct run or fitting; bottom and thickness for a flat slab. Compares one record, not a whole file. Read the level (`levels: true`) and a run's system.",
+    signature: "importChecks(ctx: ScriptContext, elementId: string, file: IfcImportFileReads): IfcImportChecksRead",
+    example: kitExampleSource("ifc-import-checks"),
+    searchPhrases: ["did the import keep the IFC class", "check the storey of an imported object", "is the imported duct still in its system", "import report object checks", "slab bottom after IFC import"],
+    topics: ["ifc", "import", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcBuildingStorey", "IfcDistributionSystem", "round trip"],
+  },
+  {
     name: "ifc.roomBody",
     summary: "A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to. A room brought in from an IFC file keeps both from its space's body (extrusion depth, and where it sits relative to its storey); `heightMm` is null for a room that states none, which an export sweeps to the next storey.",
     signature: "roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead",
