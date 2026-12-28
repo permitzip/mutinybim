@@ -7,7 +7,7 @@ import { z } from "zod";
 import { CIVIL_PACK_ID } from "./ids";
 import { duplicateTinFootprint, overlappingTinFaces } from "./tin-face-footprints";
 import { cutFillAlong, gradedMesh, gradeRoad, ROAD_GROUND_HEIGHTS, roadStationSpacing, type GradedRoad, type GradedSection, type GradedSide } from "./road-ground";
-import { alignmentPath, ROAD_STRIP_KIND, roadStrips } from "./roads";
+import { alignmentPath, ROAD_STRIP_KIND, roadStrips } from "./road-strips";
 import { civilStationText } from "./stationing";
 import { decodeGradingRecord, GRADING_SURFACE_KIND, gradingSurfaceRecord, type GradingSurface } from "./surfaces";
 
@@ -130,7 +130,7 @@ export function roadGroundReport(model: ModelState, input: z.output<typeof askIn
       const why = whyStale(model, s.element, s.from);
       return { surfaceId: s.element.id, name: nameOf(model.elements, s.element.id), fits: why === null, message: why ?? "Fits the road and ground as they are now." };
     }),
-    notChecked: ROAD_GROUND_NOT_CHECKED,
+    notChecked: graded.endsAtJunction ? [...ROAD_GROUND_NOT_CHECKED, "A junction's mouth and corners. Cut and fill stop where this road's lanes do."] : ROAD_GROUND_NOT_CHECKED,
   };
 }
 
