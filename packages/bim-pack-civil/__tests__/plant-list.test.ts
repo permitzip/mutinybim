@@ -91,6 +91,29 @@ describe("the plant list block", () => {
   const spec = (options: Record<string, unknown>) => plantListSheetSpec(model(), { options });
   const refused = (options: Record<string, unknown>) => { const s = spec(options); return "refused" in s ? s.refused : ""; };
 
+  it("watches planned plants but counts only their real positions after placement", () => {
+    bindModelPacks("plant-placement", CIVIL_SET);
+    const empty: ModelState = { modelId: "plant-placement", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    let m = commit(empty, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    for (const partId of ["p1", "p2"]) {
+      m = commit(m, { type: "plan_part", partId, typeId: GRASS_TYPE, partType: builtinPartType(GRASS_TYPE)?.definition, levelHint: "L1", mark: "MC", discipline: "civil" });
+      m = commit(m, { type: "set_element_class", elementIds: [partId], classId: "civil.plant" });
+      m = commit(m, { type: "set_element_values", elementIds: [partId], values: GRASS });
+    }
+    m = commit(m, { type: "create_sheet", sheetId: "s", number: "C-1", name: "PLANTS", discipline: "civil" });
+    m = commit(m, { type: "add_field_block", itemId: "b", sheetId: "s", at: { x: 20, y: 20 }, block: { template: "Plants", calc: { template: PLANT_LIST_SHEET_ID, options: {} } } });
+    const block = () => plantListSheetSpec(m, { options: {} });
+    expect(read(m)).toEqual({ quantity: 0, rows: [], problems: [] });
+    expect(block()).toMatchObject({ inputs: [{ bind: { value: 0 } }, { bind: { value: 0 } }] });
+    for (const [partId, x] of [["p1", 1000], ["p2", 2000]] as const) {
+      const before = m;
+      m = commit(m, { type: "place_planned_part", partId, levelId: "L1", position: { x, y: 1000 } });
+      expect(withModelStatePacks(m, () => findImpactedSheets(before, m)).map(row => row.sheetId)).toContain("s");
+    }
+    expect(read(m)).toMatchObject({ quantity: 2, rows: [{ key: "MC", plantIds: ["p1", "p2"] }], problems: [] });
+    expect(block()).toMatchObject({ inputs: [{ bind: { value: 2 } }, { bind: { value: 0 } }] });
+  });
+
   it("prints zero, missing and unexpected quantities consistently", () => {
     const messages = (expected: string) => {
       const block = spec({ expected });

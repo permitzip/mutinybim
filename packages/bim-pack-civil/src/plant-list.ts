@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, isLiveElement, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, outlineAreaMm2, pointInOutline, unitSystemOf, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
+import { asElementId, isLiveElement, isPlaced, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, outlineAreaMm2, pointInOutline, unitSystemOf, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
@@ -92,7 +92,7 @@ export function plantList(model: Pick<ModelState, "elements">, options: PlantLis
   if (unknown.length > 0) return { refused: `${unknown.join(", ")} isn't a landscape bed or a groundcover area.` };
   const bedOf = (p: PartInstance): Bed | null =>
     beds.find((b) => (b.levelId === undefined || b.levelId === p.levelId) && pointInOutline(p.position, b.outline) && !b.holes.some((h) => pointInOutline(p.position, h))) ?? null;
-  const placed = elementsOfKind(model.elements, "part").filter(isPlant).map((plant) => ({ plant, bed: bedOf(plant) }))
+  const placed = elementsOfKind(model.elements, "part").filter(plant => isPlant(plant) && isPlaced(plant)).map((plant) => ({ plant, bed: bedOf(plant) }))
     .filter(({ bed }) => options.bedIds === undefined || (bed !== null && options.bedIds.includes(bed.id)));
 
   const entries = options.expected ? Object.entries(options.expected) : undefined;
@@ -199,7 +199,7 @@ export const PLANT_LIST_SHEET: CalcSheetTemplateRow = {
   label: "Plant list",
   discipline: "civil",
   build: (model, request) => plantListSheetSpec(model, request),
-  // A plant or bed added later has no id to watch yet.
+  // Watch planned plants too. Placing one keeps its ID and changes the sheet.
   additionalReads: () => (el: BimElement) => isPlant(el) || isBed(el),
 };
 
