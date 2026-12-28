@@ -5,6 +5,7 @@ import type { PackCommandDef, PackReadDef, PackReadScope, RuleDef } from "@permi
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { CIVIL_PACK_ID } from "./ids";
+import { duplicateTinFootprint, overlappingTinFaces } from "./tin-face-footprints";
 import { cutFillAlong, gradedMesh, gradeRoad, ROAD_GROUND_HEIGHTS, type GradedRoad, type GradedSection, type GradedSide } from "./road-ground";
 import { alignmentPath, ROAD_STRIP_KIND, roadStrips } from "./roads";
 import { civilStationText } from "./stationing";
@@ -62,7 +63,7 @@ export interface RoadGroundReport {
   readonly cutM3: number | null;
   readonly fillM3: number | null;
   /** Stretches left out, by station, and why. */
-  readonly notCompared: readonly { readonly fromStationMm: number; readonly toStationMm: number; readonly why: "no_ground" | "no_landing"; readonly message: string }[];
+  readonly notCompared: readonly { readonly fromStationMm: number; readonly toStationMm: number; readonly why: "no_ground" | "no_landing" | "folded"; readonly message: string }[];
   /** Graded surfaces built from this road, and whether each still fits it. */
   readonly surfaces: readonly { readonly surfaceId: string; readonly name: string; readonly fits: boolean; readonly message: string }[];
   readonly notChecked: readonly string[];
@@ -100,7 +101,19 @@ export function roadGroundReport(model: ModelState, input: z.output<typeof askIn
   const graded = gradeRoad(model, input, true);
   if ("refused" in graded) return graded;
   const units = unitSystemOf(model);
-  const notCompared = stretches(graded, units);
+  const notCompared = [...stretches(graded, units)];
+  // Keep the measured sections even if the surface folds between them. The
+  // quantity read must validate the same triangles as the grading command.
+  if (notCompared.length === 0) {
+    const mesh = gradedMesh(graded, units);
+    let problem: string | null;
+    if ("refused" in mesh) problem = mesh.refused;
+    else {
+      const plan = mesh.points.map(p => ({ easting: p.x / 1000, northing: p.y / 1000 }));
+      problem = duplicateTinFootprint(plan, mesh.faces) ?? overlappingTinFaces(plan, mesh.faces);
+    }
+    if (problem) notCompared.push({ fromStationMm: graded.road.fromMm, toStationMm: graded.road.toMm, why: "folded", message: problem });
+  }
   const volume = notCompared.length === 0 ? cutFillAlong(graded) : null;
   const listed = (s: GradedSection): boolean => {
     const mm = s.station.stationMm;

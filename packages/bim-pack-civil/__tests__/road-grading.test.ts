@@ -54,6 +54,18 @@ describe("a road against the ground", () => {
   // Flat ground at 0, road at -1 m, 0.2 m thick: 1.2 m deep, 7 m wide, and 2.4 m of slope each side.
   const cutting = model("rg-cut", LEVEL, ground(0, 0, 0, 0), line(STRAIGHT, [[0, -1]]), road(), GRADE);
 
+  function checkUnmeasured(m: ModelState, slopes: typeof SLOPES | undefined, why: string) {
+    const read = withModelStatePacks(m, () => CIVIL_ROAD_GROUND_READ.run(m, { roadId: "mill", groundId: "eg", slopes }, WHOLE_MODEL_READ_SCOPE));
+    expect(read).toMatchObject({ cutM3: null, fillM3: null, notCompared: [expect.objectContaining({ why })] });
+    const options = { ground: "eg", ...(slopes ? { cutRun: slopes.cutRun, fillRun: slopes.fillRun, maxDistance: slopes.maxDistanceMm } : {}) };
+    const block = withModelStatePacks(m, () => ROAD_GROUND_SHEET.build(m, { subjectId: asElementId("cl"), options: options as never }));
+    if ("refused" in block) throw new Error(block.refused);
+    const rows = block.sections?.flatMap(s => s.rows) ?? [];
+    expect(rows).toContainEqual(["Cut", "not known"]);
+    expect(rows).toContainEqual(["Fill", "not known"]);
+    expect(rows.some(row => String(row[0]).startsWith("STA ") && String(row[3]).includes("m²"))).toBe(true);
+  }
+
   it("cuts a level road into level ground", () => {
     const r = report(cutting);
     expect(r.stations.map((s) => s.station)).toHaveLength(11);
@@ -113,6 +125,8 @@ describe("a road against the ground", () => {
     const m = model("rg-off", LEVEL, ground(0, 0, 0, 0, 60), line(STRAIGHT, [[0, -1]]), road());
     const r = report(m);
     expect(r).toMatchObject({ cutM3: null, fillM3: null, notCompared: [{ toStationMm: 100 * M, why: "no_ground" }] });
+    expect(refusal(m, { ...GRADE, slopes: undefined })).toContain("doesn't reach across the section");
+    checkUnmeasured(m, undefined, "no_ground");
     // The ground stops at 60 m, and volumes are worked on sections under 1 m apart.
     expect(Math.abs((r.notCompared[0]?.fromStationMm ?? 0) - 60.5 * M)).toBeLessThan(500);
     expect(r.notCompared[0]?.message).toBe("From STA 0+060.833 m to STA 0+100.000 m, the ground surface doesn't reach across the section.");
@@ -128,6 +142,7 @@ describe("a road against the ground", () => {
     expect(refusal(cutting, { ...GRADE, surfaceId: "x", groundId: "lvl" })).toContain("There's no grading surface lvl");
     const tight = model("rg-tight", LEVEL, ground(0, 0, 0, 0), line([{ x: 0, y: 0 }, { x: 60 * M, y: 0, radiusMm: 15 * M }, { x: 60 * M, y: 60 * M }], [[0, -8]]), road());
     expect(refusal(tight, GRADE)).toContain("fold over each other near STA 0+045");
+    checkUnmeasured(tight, SLOPES, "folded");
     const bare = model("rg-bare", LEVEL, ground(0, 0, 0, 0), line(STRAIGHT), road([{ use: "lane", widthMm: 3500 }]));
     expect(refusal(bare, GRADE)).toContain("a depth, or grade to the finished top");
     expect(refusal(bare, { ...GRADE, at: "finish" })).toBe("");

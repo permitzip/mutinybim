@@ -14321,7 +14321,7 @@ export interface RoadGroundReport {
   /** Null when any of the road can't be compared. */
   readonly cutM3: number | null;
   readonly fillM3: number | null;
-  readonly notCompared: readonly { readonly fromStationMm: number; readonly toStationMm: number; readonly why: "no_ground" | "no_landing"; readonly message: string }[];
+  readonly notCompared: readonly { readonly fromStationMm: number; readonly toStationMm: number; readonly why: "no_ground" | "no_landing" | "folded"; readonly message: string }[];
   /** Surfaces graded from this road, and whether each still fits the road and ground. */
   readonly surfaces: readonly { readonly surfaceId: string; readonly name: string; readonly fits: boolean; readonly message: string }[];
   readonly notChecked: readonly string[];
