@@ -419,3 +419,40 @@ it("refuses an ambiguous host or unreadable frame before writing any wall or sho
     expect(output.kind === "edits" ? output.batches : []).toEqual([]);
   }
 });
+
+it("does not follow a retained wall back to a wall demolished before the door was built", async () => {
+  const walls: string[] = [];
+  const { model } = await exec(metric(), layout((ctx, level) => {
+    const frame = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-26" });
+    const y = frame.wallCenter;
+    for (const [i, id] of ["host", "retained", "old"].entries()) {
+      walls.push(building.wall(ctx, { id, level, from: { x: mm(i * 3000), y }, to: { x: mm((i + 1) * 3000), y }, thickness: mm(124), height: mm(3000) }));
+    }
+    const left = building.wall(ctx, { id: "left", level, from: { x: mm(-3000), y }, to: { x: mm(0), y }, thickness: mm(124), height: mm(3000) });
+    walls.push(left);
+    equipment.place(ctx, { id: "door", level, type: frame.opening, mark: "HM-26", at: { x: mm(1500), y: mm(0) } });
+  }));
+  const [hostId, retainedId, oldId, leftId] = walls;
+  if (!hostId || !retainedId || !oldId || !leftId) throw new Error("Expected four wall ids");
+  const retained = model.elements[retainedId], old = model.elements[oldId];
+  if (retained?.kind !== "wall" || old?.kind !== "wall") throw new Error("Missing walls");
+  const elements = {
+    ...model.elements,
+    [retainedId]: { ...retained, phaseCreated: "phase-existing" },
+    [oldId]: { ...old, phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
+  };
+  const query = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      ctx.report("Joined walls", building.hollowMetalFrameWalls(ctx, "door").joinedIds);
+    },
+  });
+  const { output } = await exec({ ...model, elements }, query);
+  expect(output.report).toEqual([{ label: "Joined walls", value: [leftId, hostId, retainedId].sort() }]);
+
+  // A retained host and door can see both ends, but the left and old walls never stand together.
+  const host = model.elements[hostId], door = model.elements["door"];
+  if (host?.kind !== "wall" || door?.kind !== "part") throw new Error("Missing host or door");
+  const both = { ...elements, [hostId]: { ...host, phaseCreated: "phase-existing" }, door: { ...door, phaseCreated: "phase-existing" } };
+  await expect(exec({ ...model, elements: both }, query)).rejects.toThrow(/different construction phases/);
+});
