@@ -2893,6 +2893,14 @@ export default defineScript({
     example: kitExampleSource("countertop"),
   },
   {
+    name: "building.furnitureList",
+    summary: "Counts the furniture and casework placed in the model by mark, name, size and product, with their ids and rooms, and says what doesn't add up. problems names pieces with no mark or product, pieces in no room, one mark on different pieces, two marks on the same piece, and two pieces on one spot. Give `expected`, the lines of a supplier's or owner's list, to find counts and products that differ and lines on one side only. Give `schedule`, a schedule view's id, to find placed pieces it leaves out. Product is the manufacturer and model on the piece or its type. A blank stays blank and is never guessed. `rooms` or `ids` narrow it, and ids can name placed library parts, which aren't counted otherwise. It checks and edits nothing: print the schedule itself with documents.schedule and classes: [\"arch.component\"]. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.furniture_list\", at, { options: { spaceIds, expected: \"T-1 = 1; C-1 = 4 = Sample Co. C100\" } }). Set reads: { all: true }.",
+    signature: "furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult",
+    example: kitExampleSource("furniture-list"),
+    searchPhrases: ["check the furniture schedule against the model", "count the furniture", "which furniture has no mark", "compare a furniture list with what is placed"],
+    topics: ["furniture schedule", "casework schedule", "furniture list", "FF&E", "furniture count", "missing marks", "duplicate furniture", "product", "reconcile", "A-1158"],
+  },
+  {
     name: "building.compartment",
     summary: "Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it. Returns the zone's id. It picks no room for you and sets no rating. Make the rooms with building.spaceInWalls so their walls can be checked. Read it back with building.compartmentReport. To change its rooms later, give edit_zone addSpaceIds or removeSpaceIds.",
     signature: "compartment(ctx: ScriptContext, spec: CompartmentSpec): string",

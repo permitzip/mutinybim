@@ -137,6 +137,7 @@ building.footingStep :: footingStep(ctx: ScriptContext, spec: { readonly level: 
 building.foundationType :: foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string }
 building.foundationsOf :: foundationsOf(ctx: ScriptContext, element: string): readonly string[]
 building.furniture :: furniture(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly height?: Measure; readonly baseOffset?: Measure; readonly category?: "furniture" | "casework"; readonly rotationDeg?: number; readonly label?: string; readonly typeId?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
+building.furnitureList :: furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult
 building.glazingDividers :: glazingDividers(ctx: ScriptContext, doorId: string): GlazingDividers
 building.grid :: grid(ctx: ScriptContext, spec: GridSpec): string
 building.gridIntersection :: gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }
