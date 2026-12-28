@@ -4,6 +4,7 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { PLANT_LIST_OPTIONS, type CivilPlantList, type CivilPlantListSpec } from "./civil-plant-list";
 import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, type SlopeTieIn } from "./civil-slope-tie-in";
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
@@ -11,7 +12,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
-import { drawAlignment, layRoad, reportRoad, type AlignmentSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
+import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
 import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
 /**
@@ -220,6 +221,13 @@ const BUCKET_POINT_OPTIONS = knownOptionKeys<PlanPoint>({ x: true, y: true });
 const STORM_LAYOUT_OPTIONS = knownOptionKeys<CivilStormLayoutSpec>({ name: true, level: true, idPrefix: true, structures: true, pipes: true });
 const STORM_STRUCTURE_OPTIONS = knownOptionKeys<CivilStormLayoutSpec["structures"][number]>({ name: true, kind: true, x: true, y: true, rim: true, width: true, length: true, sump: true, orificeDiameter: true });
 const STORM_PIPE_OPTIONS = knownOptionKeys<CivilStormLayoutSpec["pipes"][number]>({ name: true, from: true, to: true, diameter: true, startInvert: true, endInvert: true });
+const FIRE_FLOW_OPTIONS = knownOptionKeys<CivilFireFlowSpec>({ areaFt2: true, constructionType: true, constructionFactor: true, sprinklerReductionPct: true, minFireFlowGpm: true });
+const UTILITY_USE_OPTIONS = knownOptionKeys<CivilUtilityDemandUseSpec>({ label: true, useType: true, areaFt2: true, occupancyCount: true, rateGpdPerUnit: true, sanitaryReturnFraction: true });
+const UTILITY_DEMAND_OPTIONS = knownOptionKeys<CivilUtilityDemandSpec>({ uses: true, readModelSpaces: true, defaultModelUseType: true, waterPeakDayFactor: true, waterPeakHourFactor: true, sanitaryPeakingFactor: true });
+const PRESSURE_HYDRAULICS_OPTIONS = knownOptionKeys<CivilPressureHydraulicsSpec>({
+  length: true, diameter: true, flowGpm: true, hazenWilliamsC: true, material: true, inletPressurePsi: true, elevationChange: true, fitting: true,
+  testPressurePsi: true, soilBearingPsf: true, safetyFactor: true, coverDepth: true, soilUnitWeightPcf: true, soilFrictionAngleDeg: true,
+});
 const GROUNDCOVER_OPTIONS = knownOptionKeys<CivilGroundcoverSpec>({ level: true, points: true, holes: true, depth: true, top: true, species: true, mark: true, id: true });
 
 /** The Civil add-on's landscape library ids (`landscape-library.ts`). Stored in models: never renamed. */
@@ -717,14 +725,12 @@ export interface CivilUtilityDemandUseSpec {
   readonly useType:
     | "office"
     | "warehouse"
+    | "industrial_flex"
     | "retail"
     | "restaurant"
     | "assembly"
-    | "school"
-    | "hotel"
-    | "medical"
     | "residential"
-    | "industrial";
+    | "medical";
   readonly areaFt2: number;
   readonly occupancyCount?: number;
   readonly rateGpdPerUnit?: number;
@@ -1611,6 +1617,19 @@ export const civil = {
     return reportRoad(ctx, spec);
   },
 
+  /** A road's cut and fill against a grading surface, at each station and in all, with its side slopes if you give them. Edits nothing. */
+  roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport {
+    return compareRoadWithGround(ctx, spec);
+  },
+
+  /**
+   * Makes a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out
+   * to the ground. It remembers its road and ground, and a model check says when it no longer fits them. Returns its id.
+   */
+  gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string {
+    return gradeRoadSurface(ctx, spec);
+  },
+
   /**
    * Site yield study: the most gross floor area, net area, units and stalls the parcel's zoning envelope allows,
    * with every step and its source. The buildable footprint is the setback zone drawn inside the parcel. Storeys fit
@@ -1840,6 +1859,7 @@ export const civil = {
 
   /** Computes ISO / IFC Appendix B required fire flow, duration, and storage volume (`civil.fire_flow`). */
   fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult {
+    assertKnownOptions(spec, FIRE_FLOW_OPTIONS, "civil.fireFlow");
     return ctx.calc({
       calc: "civil.fire_flow",
       inputs: {
@@ -1854,21 +1874,22 @@ export const civil = {
 
   /** Computes potable water average/peak-day/peak-hour and sanitary average/peak GPD demand (`civil.utility_demand`). */
   utilityDemand(ctx: ScriptContext, spec: CivilUtilityDemandSpec): RunResult {
+    assertKnownOptions(spec, UTILITY_DEMAND_OPTIONS, "civil.utilityDemand");
+    const uses = spec.uses === undefined ? undefined : spec.uses.map((u) => {
+      assertKnownOptions(u, UTILITY_USE_OPTIONS, "civil.utilityDemand use");
+      return {
+        ...(u.label !== undefined ? { label: u.label } : {}),
+        use_type: u.useType,
+        area_ft2: u.areaFt2,
+        ...(u.occupancyCount !== undefined ? { occupancy_count: u.occupancyCount } : {}),
+        ...(u.rateGpdPerUnit !== undefined ? { rate_gpd_per_unit: u.rateGpdPerUnit } : {}),
+        ...(u.sanitaryReturnFraction !== undefined ? { sanitary_return_fraction: u.sanitaryReturnFraction } : {}),
+      };
+    });
     return ctx.calc({
       calc: "civil.utility_demand",
       inputs: {
-        ...(spec.uses !== undefined
-          ? {
-              uses: spec.uses.map((u) => ({
-                ...(u.label !== undefined ? { label: u.label } : {}),
-                use_type: u.useType,
-                area_ft2: u.areaFt2,
-                ...(u.occupancyCount !== undefined ? { occupancy_count: u.occupancyCount } : {}),
-                ...(u.rateGpdPerUnit !== undefined ? { rate_gpd_per_unit: u.rateGpdPerUnit } : {}),
-                ...(u.sanitaryReturnFraction !== undefined ? { sanitary_return_fraction: u.sanitaryReturnFraction } : {}),
-              })),
-            }
-          : {}),
+        ...(uses !== undefined ? { uses } : {}),
         ...(spec.readModelSpaces !== undefined ? { read_model_spaces: spec.readModelSpaces } : {}),
         ...(spec.defaultModelUseType !== undefined ? { default_model_use_type: spec.defaultModelUseType } : {}),
         ...(spec.waterPeakDayFactor !== undefined ? { water_peak_day_factor: spec.waterPeakDayFactor } : {}),
@@ -1880,6 +1901,7 @@ export const civil = {
 
   /** Computes Hazen-Williams pressurized main head loss, velocity, residual pressure, and AWWA M41 thrust restraint (`civil.pressure_hydraulics`). */
   pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult {
+    assertKnownOptions(spec, PRESSURE_HYDRAULICS_OPTIONS, "civil.pressureHydraulics");
     return ctx.calc({
       calc: "civil.pressure_hydraulics",
       inputs: {
@@ -2130,6 +2152,15 @@ export const civil = {
    */
   plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart {
     return placePlant(ctx, "civil.plant", spec);
+  },
+
+  /**
+   * Count the placed plants by key, species and size, with the plants and beds behind each count, and list what is
+   * missing, doubled or different from `expected`. Changes nothing. Needs every part, zone and slab in the reads.
+   */
+  plantList(ctx: ScriptContext, spec: CivilPlantListSpec = {}): CivilPlantList {
+    assertKnownOptions(spec, PLANT_LIST_OPTIONS, "civil.plantList");
+    return ctx.read<CivilPlantList>("civil.plant_list", { ...(spec.beds ? { bedIds: spec.beds } : {}), ...(spec.expected ? { expected: spec.expected } : {}) });
   },
 
   /**

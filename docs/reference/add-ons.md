@@ -200,7 +200,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 11 |
+| Calculation sheets | 12 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 20 |
@@ -237,7 +237,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 25 |
 | Built-in part types | 83 |
 | Calculation sheets | 31 |
-| Calculations | 48 |
+| Calculations | 49 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -281,19 +281,19 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 6 |
+| Calculation sheets | 8 |
 | Calculations | 17 |
-| Commands | 11 |
+| Commands | 12 |
 | Element classes | 51 |
 | Element kinds | 6 |
 | Existing conditions | 2 |
 | Field providers | 1 |
 | Form schedules | 4 |
-| Lint rules | 28 |
+| Lint rules | 29 |
 | Materials | 38 |
 | Measure rules | 4 |
 | Network adapters | 1 |
-| Pack reads | 21 |
+| Pack reads | 23 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 1 |
