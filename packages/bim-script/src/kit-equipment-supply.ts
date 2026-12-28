@@ -15,14 +15,15 @@ const keys = knownOptionKeys<EquipmentSupplySpec>({ sourceId: true, equipmentId:
 // Only the projection of the electrical.supply_path witness this comparison uses.
 // The electrical pack remains the single owner of connectivity and scope checks.
 type Step =
-  | { readonly kind: "service_link"; readonly linkId: string; readonly fromPartId: string; readonly toPartId: string }
-  | { readonly kind: "host_supply"; readonly hostPartId: string; readonly partId: string };
+  | { readonly kind: "service_link"; readonly linkId: string; readonly fromPartId: string; readonly sourcePort: string; readonly toPartId: string; readonly memberPort: string }
+  | { readonly kind: "host_supply"; readonly hostPartId: string; readonly partId: string; readonly memberPort: string };
 type Path =
   | { readonly loadId: string; readonly status: "connected"; readonly steps: readonly Step[] }
   | { readonly loadId: string; readonly status: "not_supplied" | "unassessed"; readonly stoppedAt: string; readonly reason: string };
-type Paths = { readonly sourceId: string; readonly revision: number; readonly scope: "complete" | "incomplete"; readonly rows: readonly Path[] };
+type Paths = { readonly modelId: string; readonly sourceId: string; readonly revision: number; readonly scope: "complete" | "incomplete"; readonly rows: readonly Path[] };
 
 export interface EquipmentSupplyReview {
+  readonly modelId: string;
   readonly sourceId: string;
   readonly revision: number;
   readonly scope: Paths["scope"];
@@ -70,11 +71,11 @@ export function reviewEquipmentSupply(ctx: ScriptContext, spec: EquipmentSupplyS
   const circuits = onWorking(ctx, "electrical.reviewEquipmentSupply", model => [...linkIds].map(linkId => {
     const link = model.elements[linkId];
     if (link?.kind !== "service_link") throw new ScriptRunError("The supply witness refers to a missing circuit.");
-    return { linkId, sourceId: link.source.elementId, positions: link.source.positions ?? [],
+    return { linkId, sourceId: link.source.elementId, positions: [...(link.source.positions ?? [])],
       ...(link.description ? { description: link.description } : {}) };
   }));
   return {
-    sourceId, revision: result.revision, scope: result.scope, equipment, circuits,
+    modelId: result.modelId, sourceId, revision: result.revision, scope: result.scope, equipment, circuits,
     candidates: others.map(path => ({ path, relation: relation(path) })),
     guidance: "Only the equipment path establishes modeled supply from this source. A candidate circuit, tag or description cannot substitute for it. Check actual equipment identity, alternate sources and ratings before editing.",
   };

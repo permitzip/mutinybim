@@ -1,6 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { runScript, sliceModel } from "../src";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { defineScript, electrical, runScript, sliceModel } from "../src";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import example from "../examples/equipment-supply-review";
@@ -39,4 +40,35 @@ it("preserves incomplete coverage without guessing or exposing extra circuit det
     scope: "incomplete", equipment: { status: "unassessed" },
     candidates: [{ relation: "unassessed" }, { relation: "unassessed" }], circuits: [],
   } }] });
+});
+
+it("on Showcase traces the LP-1 inline switch separately from the convenience outlet", async () => {
+  const model = createShowcaseDemoModel();
+  const slice = sliceModel(model, example.manifest.reads, [], SERVER_FEATURES);
+  const result = await runScript(example, { slice, values: {}, scriptHash: "sha256:equipment-showcase" });
+  expect(result).toMatchObject({ kind: "edits", steps: 0, report: [{ value: {
+    modelId: model.modelId, revision: model.revision,
+    equipment: { status: "connected", steps: [{ linkId: "ckt-lp-ef1" }, { linkId: "ckt-disc-ef1" }] },
+    candidates: [{ relation: "on_equipment_path" }, { relation: "separate_path" }],
+    circuits: [{ linkId: "ckt-lp-ef1", positions: [7] }, { linkId: "ckt-disc-ef1" }, { linkId: "ckt-lp-rec", positions: [3] }],
+  } }] });
+});
+
+it("does not lend the working model's circuit positions to the script", async () => {
+  const b = new Building();
+  b.place("lp-1", "switchboard", { panel_name: "LP-1" });
+  for (const id of ["ef-1", "rec-105"]) b.place(id, "mech3", { voltage: 460, load_va: 9000 });
+  b.ok({ type: "create_service_link", linkId: "motor", sourceId: "lp-1", positions: [1, 3, 5], members: [{ elementId: "ef-1" }] });
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const args = { sourceId: "lp-1", equipmentId: "ef-1", candidateIds: ["rec-105"] };
+      const result = electrical.reviewEquipmentSupply(ctx, args);
+      Reflect.set(result.circuits[0]!.positions, "0", 99);
+      ctx.report("fresh", electrical.reviewEquipmentSupply(ctx, args).circuits[0]!.positions);
+    },
+  });
+  const slice = sliceModel(b.head, script.manifest.reads, [], SERVER_FEATURES);
+  const answer = await runScript(script, { slice, values: {}, scriptHash: "sha256:equipment-snapshot" });
+  expect(answer.report).toMatchObject([{ value: [1, 3, 5] }]);
 });
