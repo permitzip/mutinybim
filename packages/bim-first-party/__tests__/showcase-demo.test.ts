@@ -2365,9 +2365,9 @@ describe("createShowcaseDemoModel", () => {
         for (const mark of ["CP-1", "CP-2"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m318-panels")).toBe(true);
       } else if (sh.number === "M-319") {
-        // Three charts of a recorded run and its results in tables.
+        // Three charts of a recorded run and its results in tables, with a trial of the unit on night setpoints.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const words of ["RTU-81: MINUTES IN EACH MODE", "RTU-81: ROOM HUMIDITY", "Hot gas reheat, stage 2", "Stage 2, shortest run"]) expect(printed).toContain(words);
+        for (const words of ["RTU-81: MINUTES IN EACH MODE", "RTU-81: ROOM HUMIDITY", "Hot gas reheat, stage 2", "Stage 2, shortest run", "Hours above 60% RH, whole day", "Hours above 60% RH, occupied hours", "TRIAL ONLY: ROOM EMPTY"]) expect(printed).toContain(words);
         expect(printed).not.toContain("OUT OF DATE");
       } else if (sh.number === "M-406") {
         // A fan, a fabric duct with every outlet drawn, and its schedule. The duct appears in both.
