@@ -1,6 +1,7 @@
 import { modelSpaceLocator, serviceLabel, withModelSpaceParts, type BimElement, type ElementId, type SpaceLocator } from "@permitzip/bim-kernel";
 import { qty, to, type Quantity } from "@permitzip/bim-units";
 import { lookupTable } from "@permitzip/bim-kernel/policy";
+import { HOODED_WORDS, UNHOODED_WORDS } from "../heat-gain/hood-labels";
 import { KITCHEN_HEAT_TABLE_SLOT, kitchenHeatOfPart, kitchenHeatOfSpace, kitchenHeatRows, kitchenHeatTableScope, type KitchenHeatSources } from "../heat-gain/kitchen";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -67,9 +68,6 @@ export function spaceHeatGainNeed(elements: Elements, spaceId: ElementId, source
     partIds: [...heat.lines.map((l) => l.partId), ...heat.missing.map((m) => m.partId)],
   };
 }
-
-const HOODED_WORDS: ReadonlySet<string> = new Set(["hooded", "under hood", "under a hood"]);
-const UNHOODED_WORDS: ReadonlySet<string> = new Set(["unhooded", "not hooded", "no hood"]);
 
 /**
  * A pasted equipment row's Heat gain cell, before it is a part: the row's first
