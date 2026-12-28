@@ -300,6 +300,7 @@ parts:connector_values
 parts:datum_frames
 parts:direct_joins
 parts:extended_connectors
+parts:extended_geometry
 parts:formula_inverse_trig_1
 parts:hung_hosting_1
 parts:ifc_measured_geometry_1
@@ -492,6 +493,7 @@ parts:connector_values
 parts:datum_frames
 parts:direct_joins
 parts:extended_connectors
+parts:extended_geometry
 parts:formula_inverse_trig_1
 parts:hung_hosting_1
 parts:ifc_measured_geometry_1
