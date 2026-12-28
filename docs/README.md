@@ -24,8 +24,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
   games are for, and the rules they share
 - [Scripting](SCRIPTING.md) and the [script reference](reference/README.md)
 - [Residential wood structures](RESIDENTIAL-WOOD.md): a wood house from framing to
-  lumber list, and what is refused. Its [coverage](RESIDENTIAL-WOOD-COVERAGE.md)
-  has a row for each capability
+  lumber list, and what is refused
 - [Structural visual library](STRUCTURAL-VISUAL-ASSETS.md): detailed 3D framing,
   hardware, steel and foundation pieces, and what they don't tell a check
 - [Decisions: structural visual library](structural-decisions/visual-assets.md)
