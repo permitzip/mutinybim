@@ -2137,7 +2137,7 @@ function assertLoadAnchor(anchor: TemplateLoadAnchorSpec): void {
   if (typeof anchor.kind !== "string" || !Object.hasOwn(LOAD_ANCHOR_OPTIONS, anchor.kind)) {
     // A misspelt `kind` is named like any other option.
     assertKnownOptions(anchor, new Set(Object.values(LOAD_ANCHOR_OPTIONS).flatMap((keys) => [...keys])), label);
-    throw new ScriptRunError(`building.placeTemplateLoads: an anchor's kind must be one of ${Object.keys(LOAD_ANCHOR_OPTIONS).join(", ")}; got ${JSON.stringify(anchor.kind)}.`);
+    throw new ScriptRunError(`building.placeTemplateLoads: an anchor's kind must be one of ${Object.keys(LOAD_ANCHOR_OPTIONS).join(", ")}; got ${typeof anchor.kind === "string" ? JSON.stringify(anchor.kind) : "something other than text"}.`);
   }
   assertKnownOptions(anchor, LOAD_ANCHOR_OPTIONS[anchor.kind], label);
 }
@@ -5445,13 +5445,12 @@ export const building = {
    */
   placeTemplateLoads(ctx: ScriptContext, spec: PlaceTemplateLoadsSpec): PlaceTemplateLoadsResult {
     assertKnownOptions(spec, PLACE_LOADS_OPTIONS, "placeTemplateLoads");
-    const instances = spec.instances;
     // Every instance's options are checked before the first edit, so a misspelt one leaves the loads before it alone.
-    const anchors = instances.map((inst) => {
+    const instances = spec.instances.map((inst) => {
       assertKnownOptions(inst, LOAD_INSTANCE_OPTIONS, "placeTemplateLoads instance");
       const anchor = inst.anchor;
       if (anchor) assertLoadAnchor(anchor);
-      return anchor;
+      return { inst, anchor };
     });
     if (instances.length === 0) throw new ScriptRunError("building.placeTemplateLoads requires at least one instance.");
     const toKernelAnchor = (anchor: TemplateLoadAnchorSpec | undefined): LoadAnchor => {
@@ -5464,7 +5463,7 @@ export const building = {
     };
     const toCreate: Array<Record<string, unknown>> = [];
     const ids: string[] = [];
-    for (const [index, inst] of instances.entries()) {
+    for (const { inst, anchor } of instances) {
       const id = inst.id ?? ctx.id("lp-tpl");
       ids.push(id);
       const existing = onWorkingIfAny(ctx, (model) => model.elements[id]?.kind === "load_point") === true;
@@ -5484,7 +5483,7 @@ export const building = {
       } else {
         toCreate.push({
           id,
-          anchor: toKernelAnchor(anchors[index]),
+          anchor: toKernelAnchor(anchor),
           templateKey: spec.template,
           ...(inst.service ? { service: inst.service } : {}),
           ...(count ? { basis: "count", count } : {}),

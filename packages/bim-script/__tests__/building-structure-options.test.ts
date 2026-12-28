@@ -121,15 +121,28 @@ it("a misspelt option late in a batch of loads leaves the loads before it alone"
   expect(outputs).toEqual([expect.objectContaining({ mark: "original" })]);
 });
 
-it("a load anchor whose kind is a list is refused before an existing load changes", async () => {
+it("a load anchor whose kind isn't text is refused before an existing load changes", async () => {
   const outputs: unknown[] = [];
   await run((ctx) => {
     template(ctx);
     building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", mark: "original" }] });
-    expect(() => building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", mark: "changed", anchor: { kind: ["none"] } as never }] })).toThrow('got ["none"]');
+    for (const kind of [["none"], 1n, undefined]) {
+      expect(() => building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", mark: "changed", anchor: { kind } as never }] })).toThrow("got something other than text");
+    }
     outputs.push(ctx.model.find("u1"));
   }, {});
   expect(outputs).toEqual([expect.objectContaining({ mark: "original" })]);
+});
+
+it("a list of loads is read once, so each load keeps its own anchor", async () => {
+  const outputs: unknown[] = [];
+  await run((ctx) => {
+    template(ctx);
+    const rows = [{ id: "u1", anchor: { kind: "point", level, at: at(1, 1) } }, { id: "u2", anchor: { kind: "point", level, at: at(9, 9) } }];
+    const instances = Object.defineProperty([], 0, { enumerable: true, get: () => rows.shift() });
+    outputs.push(building.placeTemplateLoads(ctx, { template: "UNIT", instances }).ids, ctx.model.find("u1"));
+  }, {});
+  expect(outputs).toEqual([["u1"], expect.objectContaining({ anchor: expect.objectContaining({ position: { x: 304.8, y: 304.8 } }) })]);
 });
 
 it("a preset ceiling grid refuses the spacing it would not use", async () => {
