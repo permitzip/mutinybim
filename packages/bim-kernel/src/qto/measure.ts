@@ -1,11 +1,11 @@
 import { elementClass } from "../categories/element";
 import { beamDepthScale } from "../elements/beam-depth";
-import { statedBeamDimensions } from "../elements/read";
+import { elementPlacementOf, statedBeamDimensions } from "../elements/read";
 import { elementTypeValue } from "../elements/types";
 import { elementsOfKind } from "../store";
 import { activePackSet } from "../packs/scope";
 import { packSetReadsRecorded, type PackSet } from "../packs/set";
-import { lineLengthsMm, polygonAreaAndCentroid, profileAreaMm2 } from "../placement/geometric-math";
+import { lineLengthsMm, pathLength, polygonAreaAndCentroid, profileAreaMm2 } from "../placement/geometric-math";
 import { measuredPlanRings } from "../placement/plan-rings";
 import { slabSlopeGradient } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
@@ -103,11 +103,12 @@ const WALL_RULE: MeasureRuleDef = {
   reads: (el, elements) => [...hostedIds(elements, el.id)],
   measure(el, elements) {
     if (el.kind !== "wall") return {};
-    const length = planLength(el.start, el.end);
+    const path = el.placement?.kind === "path" ? elementPlacementOf(elements, el)?.placement : undefined;
+    const length = path?.kind === "path" ? pathLength(path) / MM_PER_M : planLength(el.start, el.end);
     const out: Record<string, number> = { "qto.length": length, "qto.count": 1 };
     const gross = wallFaceAreaM2(el, length);
     if (gross !== null) {
-      const net = netWallFaceM2(el, hostVoidsOf(elements, el.id), gross);
+      const net = netWallFaceM2(el, hostVoidsOf(elements, el.id), gross, length * MM_PER_M);
       out["qto.area_gross"] = gross;
       out["qto.area_net"] = net;
       const t = num(el.thickness);

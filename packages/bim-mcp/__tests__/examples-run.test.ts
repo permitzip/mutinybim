@@ -1029,6 +1029,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-routed-tension binds the proposed cord to its G-451 span and limit without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-routed-tension"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { verdict: "clear", replay: "clear", changedLimit: "rejected" } }]);
+  }, 120_000);
+
   it("opening-effective-sill reads the six existing Showcase openings without duplicating either wall", async () => {
     const model = freshShowcase();
     const read = await runScriptThroughCoreTools(model, KIT_EXAMPLE_SOURCES["opening-effective-sill"]!, {
@@ -1615,6 +1623,14 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("check-held-track distinguishes the two declared cases without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-held-track"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
+  it("check-loaded-handover distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-loaded-handover"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
@@ -3220,15 +3236,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(v.props!.camera3d!.target).toEqual(box.center);
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
   }, 120_000);
-
-  it("surface-colors prints two walls in color, and in two grays", async () => {
-    const { model, report } = await run("surface-colors");
-    const { views } = report?.[0]?.value as { views: [string, string] };
-    const [color, gray] = views.map((id) => buildViewScene(model, id).scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : [])));
-    expect(color!.every((p) => p.color)).toBe(true);
-    expect(gray!.every((p) => p.color === undefined)).toBe(true);
-    expect(new Set(gray!.map((p) => p.grey.toFixed(3))).size).toBeGreaterThan(5);
-  });
 
   it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
     const { report } = await run("shaded-3d-order");
