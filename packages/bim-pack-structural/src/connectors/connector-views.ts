@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import type { PlayValuesRow } from "@permitzip/bim-pack/runtime";
+import { CONNECTOR_CATALOG_CLASS } from "./connector-catalog";
 import { CONNECTOR_CLASS, CONNECTORS_DRAWN_KEY, readDrawnConnectors } from "./connector-settings";
 import { connectorPlacements, connectorSetOf, type PlacedPoint } from "./connectors-from-model";
 
@@ -62,6 +63,9 @@ export const CONNECTOR_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     return out;
   },
 };
+
+/** A catalog is a record: it stands on a level and draws nothing. */
+export const CONNECTOR_CATALOG_PLAN_GRAPHICS: ClassPlanGraphicsRow = { classId: CONNECTOR_CATALOG_CLASS, label: "Connector catalog", planGraphics: () => [] };
 
 /** A guest gets the boxes: no product, rating, load or source. */
 export const CONNECTOR_PLAY_VALUES: PlayValuesRow = {

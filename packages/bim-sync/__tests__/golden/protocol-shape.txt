@@ -49,6 +49,7 @@ elementsCreate = elements:create
 elementsCreateLongValues = elements:create_long_values
 elementsCreatePolyline = elements:create_polyline
 elementsLinkedCopy = elements:linked_copy
+exactBatchCopyGeneration = commands:exact-batch-copy-generation
 exactBatchRevision = commands:exact-batch-revision
 findingsLedger = findings:ledger
 gatesRecords = gates:records
@@ -227,6 +228,7 @@ annotation:text_styles
 annotation:view_title_style
 beams:depth_square
 blocks:calc
+commands:exact-batch-copy-generation
 commands:exact-batch-revision
 construction:install_status
 construction:stages
@@ -415,6 +417,7 @@ annotation:view_title_style
 beams:depth_square
 blocks:calc
 branches:state_broadcast
+commands:exact-batch-copy-generation
 commands:exact-batch-revision
 construction:install_status
 construction:stages

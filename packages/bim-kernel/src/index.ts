@@ -73,6 +73,7 @@ export * from "./documents/metrics-package";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
+export { phaseMembership } from "./schedules/phase";
 export * from "./schedules/definition";
 export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter } from "./schedules/filter-list";
 // The schedule engine is on `@permitzip/bim-kernel/schedules` (round 13): schedules open on demand, so the first download leaves it out.
@@ -331,6 +332,7 @@ export * from "./drawing/record-set";
 export * from "./drawing/phase-readiness";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
+export { csvCells, csvLine, csvList, csvListItems, csvPlain, csvTable } from "./csv-cells";
 export * as fieldProviderSupport from "./fields/providers/support";
 export * as formScheduleSupport from "./schedules/forms/support";
 export * as outlineGeometry from "./propose/perimeter";

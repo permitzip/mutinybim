@@ -13,8 +13,10 @@ import { LAYOUT_POINTS_FORM } from "./layout-points-form";
 import { STARTER_TRACE_FORM } from "./building-starters";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { CONSTRUCTABILITY_SHEET } from "./constructability-sheet";
+import { CURTAIN_WALL_PANELS_SHEET } from "./curtain-wall-panel-sheet";
 import { GROUPED_FINDINGS_SHEET } from "./grouped-findings-sheet";
 import { LAYER_PACKAGES_SHEET } from "./layer-packages-sheet";
+import { RATED_OPENINGS_SHEET } from "./rated-openings-sheet";
 import { ROOM_FINISHES_SHEET } from "./finish-schedule-sheet";
 import { OPTION_VS_BASE_SHEET } from "./option-vs-base-sheet";
 import { ROOM_LAYOUT_SHEET } from "./room-layout-sheet";
@@ -100,7 +102,7 @@ export const ARCHITECTURE_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(MATERIAL_LAYER_SET_POINT, ARCHITECTURE_LAYER_SETS),
   contribute(USABLE_SOURCE_POINT, [ARCHITECTURE_USABLES]),
   contribute(PLAY_VALUES_POINT, [ARCHITECTURE_PLAY_VALUES]),
-  contribute(CALC_SHEET_POINT, [CONSTRUCTABILITY_SHEET, GROUPED_FINDINGS_SHEET, LAYER_PACKAGES_SHEET, OPTION_VS_BASE_SHEET, RATING_SWAP_SHEET, ROOM_FINISHES_SHEET, ROOM_LAYOUT_SHEET]),
+  contribute(CALC_SHEET_POINT, [CONSTRUCTABILITY_SHEET, CURTAIN_WALL_PANELS_SHEET, GROUPED_FINDINGS_SHEET, LAYER_PACKAGES_SHEET, OPTION_VS_BASE_SHEET, RATED_OPENINGS_SHEET, RATING_SWAP_SHEET, ROOM_FINISHES_SHEET, ROOM_LAYOUT_SHEET]),
 ];
 
 export const ARCHITECTURE_PACK: Pack = definePack(ARCHITECTURE_MANIFEST, ARCHITECTURE_CONTRIBUTIONS);
