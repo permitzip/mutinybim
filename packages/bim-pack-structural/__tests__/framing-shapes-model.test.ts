@@ -91,6 +91,14 @@ describe("an opening with an angled edge", () => {
     expect(r.members.some((m) => m.key.startsWith("hole1-edge"))).toBe(false);
   });
 
+  it("bears a point load only where the angled header is, not on the void beside it", async () => {
+    const load = (x: number, y: number) => floor(RECT, { ...sizes, openings: { hole1: { follow: true } } }, [hole], (ctx) => transfer(ctx, { framing: ["FF"], floorLoads: { dead: { psf: 10, source: "test: stated" } }, addedLoads: [{ id: "unit", on: "FF", case: "dead", lb: 480, point: at(x, y), source: "test: stated" }] }));
+    const errors = (m: ModelState) => pathOf(m).findings.filter((f) => f.code === "added-load" && f.severity === "error");
+    // The edge is at x = 72 where y = 72, and the header lies behind it. 8 in. into the hole is on nothing.
+    expect(errors(await load(71.2, 72))).toEqual([]);
+    expect(errors(await load(80, 72)).map((f) => f.message).join(" ")).toMatch(/is on no member of FF/);
+  });
+
   it("gets a header along the edge and short joists to it, and carries every pound to the walls", async () => {
     const m = await floor(RECT, { ...sizes, openings: { hole1: { follow: true } } }, [hole], (ctx) => transfer(ctx, { framing: ["FF"], floorLoads: { dead: { psf: 10, source: "test: stated" } } }));
     const r = floorOf(m);
