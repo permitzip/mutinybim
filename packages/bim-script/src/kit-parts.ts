@@ -100,6 +100,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { fpDeviceType, type FpDeviceKind } from "@permitzip/bim-library";
 import {
   COOLING_TABLE_SOURCE_PARAM,
   DEHUMIDIFICATION_SETPOINT_PARAM,
@@ -3069,6 +3070,10 @@ export interface RegisteredSystemKind {
 const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, economizer: true, economizerHighLimitF: true, economizerHighLimitBtuLb: true, damperActuators: true, relief: true, filterMerv: true, coolingStages: true, reheat: true, heat: true, smokeDetectors: true, connectors: true });
 
 export const parts = {
+  /** Declare a single-inlet FP outlet, leaving any missing rating unknown. */
+  fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition {
+    return fpDeviceType(base, kind, k, pressure);
+  },
   previewParameterDefinitions,
   /**
    * How a walker's hand will take hold of a part when they use it from there:

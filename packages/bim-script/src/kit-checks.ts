@@ -78,6 +78,8 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
+import { routedTension } from "./kit-routed-tension";
+export type { RoutedTensionFixture } from "@permitzip/bim-moves";
 import { heldTrack, loadedHandover, drivenMotion, move, uses } from "./kit-move";
 export type { HeldTrackCheck, LoadedHandoverCheck } from "./kit-move";
 export type { LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture } from "@permitzip/bim-moves";
@@ -1572,6 +1574,7 @@ export const checks = {
       return checkOpenSpaceBoundaries(model, spec);
     });
   },
+  routedTension,
   uses,
   /** Attach the current sprinkler evidence tag to every dependent code note. */
   sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {

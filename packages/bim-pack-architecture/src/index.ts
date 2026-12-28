@@ -15,6 +15,8 @@ export { planEaveDrain, type EaveDrainSpec, type EaveDrainResult } from "./eave-
 export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulation";
 export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, DOOR_LANDING_SIDE_RULE, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
 export { CONSTRUCTABILITY_SHEET, CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "./constructability-sheet";
+export { CURTAIN_WALL_PANELS_SHEET, CURTAIN_WALL_PANELS_SHEET_ID, curtainWallPanelSheetSpec } from "./curtain-wall-panel-sheet";
+export { curtainWallPanels, type CurtainWallBars, type CurtainWallPanel, type CurtainWallPanels, type CurtainWallPanelSize, type CurtainWallPanelsProblem } from "./curtain-wall-panels";
 export { GROUPED_FINDINGS_SHEET, GROUPED_FINDINGS_SHEET_ID, groupedFindingsSheetSpec } from "./grouped-findings-sheet";
 export { LAYER_PACKAGES_SHEET, LAYER_PACKAGES_SHEET_ID, layerPackagesSheetSpec } from "./layer-packages-sheet";
 export { OPTION_VS_BASE_SHEET, OPTION_VS_BASE_SHEET_ID, OPTION_VS_BASE_KEYS, optionVsBaseSheetOptions, optionVsBaseSheetSpec, type OptionVsBaseOption } from "./option-vs-base-sheet";

@@ -187,7 +187,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
-  hasLeafSizes, isCurtainWall, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
+  hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
@@ -240,7 +240,7 @@ import { placeValueRefusal } from "./place-values";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
-export type { GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
+export type { CurtainWallPanels, GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
 
 export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
@@ -1802,6 +1802,19 @@ const PEDESTAL_OPTIONS = knownOptionKeys<Parameters<typeof building.pedestal>[1]
 const FURNITURE_OPTIONS = knownOptionKeys<Parameters<typeof building.furniture>[1]>({ level: true, at: true, width: true, depth: true, height: true, baseOffset: true, category: true, rotationDeg: true, label: true, typeId: true, values: true, id: true });
 const STEM_WALL_OPTIONS = knownOptionKeys<StemWallSpec>({ footing: true, thickness: true, height: true, topElevation: true, align: true, offset: true, from: true, to: true, associative: true, kind: true, mark: true, fc: true, reinforcementNotes: true, label: true, id: true });
 const STEM_WALL_RUN_OPTIONS = knownOptionKeys<StemWallRunSpec>({ footings: true, closed: true, thickness: true, height: true, topElevation: true, align: true, offset: true, associative: true, kind: true, mark: true, fc: true, reinforcementNotes: true, label: true, id: true });
+/** The glass a storefront's frame holds, for `building.curtainWallPanels`. */
+export interface CurtainWallPanelsSpec {
+  /** How far the glass runs into the frame at each edge, from the frame's maker. Left out, only clear sizes are given. */
+  readonly glassBite?: Measure;
+}
+const CURTAIN_WALL_PANELS_OPTIONS = knownOptionKeys<CurtainWallPanelsSpec>({ glassBite: true });
+const CURTAIN_WALL_PANELS_REFUSED: Record<CurtainWallPanelsProblem, string> = {
+  not_a_curtain_wall: "is not a storefront or curtain wall. Make one with building.curtainWall.",
+  sloped_or_stepped: "has a base or top that slopes or steps, so its panes are not all rectangles.",
+  no_layout: "is too short to frame.",
+  overlapping_glass: "has panes that would overlap with this glass bite. Check the bite or omit it for clear sizes only.",
+  opening_not_known: "has a door or window whose size or place isn't known.",
+};
 const CURTAIN_WALL_OPTIONS = knownOptionKeys<Parameters<typeof building.curtainWall>[1]>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true, mullionMaterial: true, glazingMaterial: true, mullions: true });
 /** Rough cut dimensions include the jambs and head. */
 export interface CasedOpeningSpec extends OpeningSpec {
@@ -3833,6 +3846,24 @@ export const building = {
       return mullionValuesOf(spec, unitSystemOf(model));
     });
     if (elementIds.length > 0 && Object.keys(values).length > 0) editElementValues(ctx, elementIds, values);
+  },
+  /**
+   * The panes of one storefront by size, and its bars: each pane's clear width and height between the bars, how many
+   * there are of each size and where, and the length of uprights and rails. Give `glassBite` for the glass sizes too.
+   * It reads the layout every view draws. Lengths are mm and areas m². Edits nothing. Needs the complete model.
+   */
+  curtainWallPanels(ctx: ScriptContext, wallId: string, spec: CurtainWallPanelsSpec = {}): CurtainWallPanels {
+    const helper = "building.curtainWallPanels";
+    assertKnownOptions(spec, CURTAIN_WALL_PANELS_OPTIONS, helper);
+    const bite = spec.glassBite === undefined ? undefined : mm(spec.glassBite, "Glass bite");
+    if (bite !== undefined && !(bite >= 0 && bite <= 100)) throw new ScriptRunError(`${helper}: glassBite must be from 0 to 100 mm at each edge.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const wall = model.elements[wallId];
+      if (!wall) throw new ScriptRunError(`${helper}: no element "${wallId}" in the model.`);
+      const found = curtainWallPanels(model.elements, wall, bite === undefined ? {} : { glassBiteMm: bite });
+      if ("problem" in found) throw new ScriptRunError(`${helper}: "${wallId}" ${CURTAIN_WALL_PANELS_REFUSED[found.problem]}`);
+      return found;
+    });
   },
   /** Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. */
   moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void {
