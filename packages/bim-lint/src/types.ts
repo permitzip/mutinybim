@@ -32,6 +32,8 @@ export interface LinkedRef {
 export interface Finding {
   /** Stable: the rule, the sorted element ids and linked GlobalIds, then the subject when there is one. Acceptances suppress by it. */
   readonly id: string;
+  /** The exact key written before oversized group leads were marked, when different. */
+  readonly previousGroupId?: string;
   readonly rule: string;
   readonly severity: Severity;
   /** Ours, sorted. */

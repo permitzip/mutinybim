@@ -61,6 +61,7 @@ import {
   SPACE_GAIN_PARAM,
   designHumidity,
   selectionBasisParam,
+  compareNativeDesignDayRuns,
   thermalLoadBag,
   roomLoadIsSaved,
   thermalLoadTargets,
@@ -2997,6 +2998,9 @@ export const mechanical = {
     });
     return itemId;
   },
+
+  /** Compare two retained runs without dispatching a solver or changing the model. */
+  compareNativeDesignDayRuns,
 
   /** Inspect what would be sent from this script's model slice, without running a solver. */
   thermalDesignDayBasis(ctx: ScriptContext): MechanicalDesignDayBasis {

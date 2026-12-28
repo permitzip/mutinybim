@@ -1476,6 +1476,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - untilGate?: string
 - untilStage?: string
 - at?: string
+- elementIds?: string[]
 
 ## record_issued_artifact
 
@@ -2200,7 +2201,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - id: string
 - framingId: string
 - openingId: string | null
-- member: "header"|"stud"|"floor_member"|"roof_member"|"path_member"
+- member: "header"|"stud"|"floor_member"|"roof_member"|"path_member"|"sloped_member"
 - memberKey?: string
 - input: object
 - savedAt: string
