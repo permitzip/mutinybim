@@ -69,6 +69,31 @@ export interface ExportTargetOutput {
   readonly recordEvidence?: ExportRecordEvidence;
 }
 
+/** How many products of one class the file holds, and how many of them carry a property set or a quantity set of their own. */
+export interface ExportClassCoverage {
+  readonly elements: number;
+  readonly withPropertySet: number;
+  readonly withQuantitySet: number;
+}
+
+/**
+ * What a writer would put in its file, said without the file (`report` on a writer): the same summary, warnings,
+ * counts and skipped kinds as `write` gives, plus what only the report carries.
+ */
+export interface ExportTargetReportOutput {
+  readonly summary: string;
+  readonly warnings: readonly string[];
+  readonly counts?: Readonly<Record<string, number>>;
+  readonly byEntity?: Readonly<Record<string, number>>;
+  readonly skipped?: readonly ExportSkippedKind[];
+  /** The file's schema or version, when the format has one ("IFC4X3_ADD2"). */
+  readonly schema?: string;
+  /** Plain words about what the writer leaves out by design, which isn't a warning. */
+  readonly notes?: readonly string[];
+  /** By the file's own class names: products written, and how many carry their own property and quantity sets. */
+  readonly coverage?: Readonly<Record<string, ExportClassCoverage>>;
+}
+
 export interface ExportTargetDef<Out extends ExportTargetOutput = ExportTargetOutput> {
   /** Bare for a built-in writer ("ifc"), `<pack>.<name>` for an add-on's. */
   readonly id: string;
@@ -82,6 +107,11 @@ export interface ExportTargetDef<Out extends ExportTargetOutput = ExportTargetOu
    * The writer must still validate the saved records when it builds the file. */
   checkSelection?(input: Pick<ExportTargetInput, "model" | "scope">): void;
   write(input: ExportTargetInput): Out;
+  /**
+   * Optional: what `write` would put in the file for the same input, without the bytes. It must agree with `write`
+   * (same counts, warnings and skipped kinds). A script reads it through `exportReportOf`; nothing is stored.
+   */
+  report?(input: ExportTargetInput): ExportTargetReportOutput;
 }
 
 /** What a host stores beside the bytes: which writer, what was written, from which revision, and the digest. */
@@ -137,6 +167,7 @@ export function exportTargetRowProblems(items: readonly ExportTargetDef[]): stri
     if (!/^[a-z]+\/[A-Za-z0-9.+-]+$/.test(d.mediaType)) out.push(`export format ${d.id}: "${d.mediaType}" isn't a media type`);
     if (d.scopes.length === 0) out.push(`export format ${d.id} writes no scope`);
     if (typeof d.write !== "function") out.push(`export format ${d.id} needs a write function`);
+    if (d.report !== undefined && typeof d.report !== "function") out.push(`export format ${d.id}: its report must be a function`);
   }
   return out;
 }
@@ -175,6 +206,48 @@ export function exportTo(target: string, input: ExportTargetInput): ExportedArti
     const model = projectModelForExport(input.model);
     const out = def.write(model === input.model ? input : { ...input, model });
     return describeExport(def, input, out);
+  });
+}
+
+/** What a writer would write, as `exportReportOf` gives it: which writer, from which revision and scope, and its report. */
+export interface ExportReportRow extends ExportTargetReportOutput {
+  readonly target: string;
+  readonly targetLabel: string;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly scope: ExportScope;
+  readonly counts: Readonly<Record<string, number>>;
+}
+
+/**
+ * What the writer `target` names would write for `input`, with no file: the same writer lookup, scope check and
+ * outside-reader projection as `exportTo`. Refuses in words when there is no such writer, it can't write the scope,
+ * or it offers no report.
+ */
+export function exportReportOf(target: string, input: ExportTargetInput): ExportReportRow {
+  return withModelStatePacks(input.model, () => {
+    const def = exportTargets().find((d) => d.id === target);
+    if (!def) throw new ExportTargetError(`No writer for "${target}" on this model (it writes ${exportTargets().map((d) => d.label).join(", ") || "nothing yet"}), so there is nothing to report.`);
+    if (!def.scopes.includes(input.scope.kind)) throw new ExportTargetError(`${def.label} writes ${def.scopes.join(" or ")}, not one ${input.scope.kind}, so there is nothing to report.`);
+    if (typeof def.report !== "function") throw new ExportTargetError(`The ${def.label} writer here doesn't say what it would write without writing the file.`);
+    // The report must describe the file a person would get, so it sees the same projection the writer does.
+    const model = projectModelForExport(input.model);
+    const out = def.report(model === input.model ? input : { ...input, model });
+    return {
+      target: def.id,
+      targetLabel: def.label,
+      modelId: input.model.modelId,
+      revision: input.model.revision,
+      scope: input.scope,
+      summary: out.summary,
+      warnings: out.warnings,
+      counts: out.counts ?? {},
+      ...(out.byEntity ? { byEntity: out.byEntity } : {}),
+      ...(out.skipped ? { skipped: out.skipped } : {}),
+      ...(out.schema !== undefined ? { schema: out.schema } : {}),
+      ...(out.notes ? { notes: out.notes } : {}),
+      ...(out.coverage ? { coverage: out.coverage } : {}),
+    };
   });
 }
 

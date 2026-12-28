@@ -17169,6 +17169,21 @@ export type ImportDecision =
   | { readonly kind: "pipe_size"; readonly product: string; readonly nominalMm: number; readonly outsideMm: number; readonly drawnMm: number };
 /** What a person chose for an imported element, as ifc.importChoices reads it. Empty choices: it came in as the file says. */
 export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
+/** One IFC class in ifc.exportReport's coverage: products written as that class, and how many carry a property set or a quantity set of their own (not their type's). */
+export interface ExportClassCoverage { readonly elements: number; readonly withPropertySet: number; readonly withQuantitySet: number }
+/** What an IFC export of the whole model would write, as ifc.exportReport reads it from the writer: no file is written. */
+export interface IfcExportReportRead {
+  readonly revision: number; readonly schema: string; readonly summary: string;
+  /** The export answer's counts: elements, openings, storeys, spaces, zones, systems, types, propertySets, quantitySets… */
+  readonly counts: Readonly<Record<string, number>>;
+  /** What the file holds by IFC entity name ("IfcWall": 12). */
+  readonly byEntity: Readonly<Record<string, number>>;
+  /** What stays out of the file, by kind, and why. */
+  readonly skipped: readonly { readonly kind: string; readonly label: string; readonly count: number; readonly reason: string }[];
+  readonly coverage: Readonly<Record<string, ExportClassCoverage>>;
+  /** The writer's own words, unchanged. */
+  readonly warnings: readonly string[]; readonly notes: readonly string[];
+}
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
 /** One classification code as building.classification reads it: as saved, whose it is, and what an IFC export writes (list name and edition, code title only when a loaded list holds it). */

@@ -63,6 +63,51 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
   return [...records.values()];
 }
 
+type IfcWriteResult = ReturnType<typeof exportIfc> | ReturnType<typeof exportIfc4Architecture>;
+
+/** Runs the writer for one target input, refusing in the target's words; `write` and `report` share it, so they can't disagree. */
+function writeForTarget(input: ExportTargetInput): { readonly result: IfcWriteResult; readonly summary: string; readonly skipped: ReturnType<typeof skippedKinds> } {
+  const records = selectedRecords(input);
+  const opts = {
+    model: input.model,
+    project: input.project,
+    timeStamp: input.timeStamp,
+    ...(input.fileName !== undefined ? { fileName: input.fileName } : {}),
+    ...(input.author !== undefined ? { author: input.author } : {}),
+    ...(input.organization !== undefined ? { organization: input.organization } : {}),
+    ...(input.options?.recordEvidenceIds !== undefined ? { recordEvidenceIds: exportRecordEvidenceIds(input.options.recordEvidenceIds) } : {}),
+  };
+  const schema = input.options?.schema;
+  if (schema !== undefined && schema !== IFC4_ARCHITECTURE_SCHEMA && schema !== IFC_SCHEMA) {
+    throw new ExportTargetError("IFC schema must be IFC4 or IFC4X3_ADD2.");
+  }
+  if (schema === IFC4_ARCHITECTURE_SCHEMA && records) throw new ExportTargetError("IFC4 requires the whole model.");
+  let result: IfcWriteResult;
+  try {
+    result = schema === IFC4_ARCHITECTURE_SCHEMA ? exportIfc4Architecture(opts) : records ? exportIfcSelection(opts, records) : exportIfc(opts);
+  } catch (error) {
+    if (error instanceof Ifc4ArchitectureRefusal) throw new ExportTargetError(error.message);
+    if (error instanceof IfcSelectionIdentityError) throw new ExportTargetError(`${error.message} Check the whole export report. Nothing was written.`);
+    if (error instanceof IfcSelectionShapeError) throw new ExportTargetError(`IFC could not write "${error.elementId}": it has no shape to write. Fix or redraw it, then export again. Nothing was written.`);
+    throw error;
+  }
+  const c = result.report.counts;
+  const missed = records?.filter((el) => !Object.hasOwn(result.report.globalIds, el.id)).map((el) => el.id) ?? [];
+  if (missed.length > 0) {
+    throw new ExportTargetError(`IFC could not write ${missed.map((id) => `"${id}"`).join(", ")}. Nothing was written.`);
+  }
+  const chosen = records ? records.length - c.storeys : 0;
+  const extra = c.elements - chosen;
+  const summary = records
+    ? `${chosen} chosen product${chosen === 1 ? "" : "s"}${extra > 0 ? ` and ${extra} covering${extra === 1 ? "" : "s"} they carry` : ""} on ${c.storeys} storey${c.storeys === 1 ? "" : "s"}, with the site`
+    : `${c.elements} elements on ${c.storeys} storeys, ${c.spaces} spaces, ${c.zones} zones and ${c.systems} systems`;
+  return {
+    result,
+    summary: `${summary}${result.report.warnings.length > 0 ? `; ${result.report.warnings.length} things to look at` : ""}`,
+    skipped: skippedKinds(result.report.skipped),
+  };
+}
+
 export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
   id: "ifc",
   label: "IFC",
@@ -71,50 +116,32 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
   scopes: ["model", "elements"],
   checkSelection(input) { selectedRecords(input); },
   write: (input) => {
-    const records = selectedRecords(input);
-    const opts = {
-      model: input.model,
-      project: input.project,
-      timeStamp: input.timeStamp,
-      ...(input.fileName !== undefined ? { fileName: input.fileName } : {}),
-      ...(input.author !== undefined ? { author: input.author } : {}),
-      ...(input.organization !== undefined ? { organization: input.organization } : {}),
-      ...(input.options?.recordEvidenceIds !== undefined ? { recordEvidenceIds: exportRecordEvidenceIds(input.options.recordEvidenceIds) } : {}),
-    };
-    const schema = input.options?.schema;
-    if (schema !== undefined && schema !== IFC4_ARCHITECTURE_SCHEMA && schema !== IFC_SCHEMA) {
-      throw new ExportTargetError("IFC schema must be IFC4 or IFC4X3_ADD2.");
-    }
-    if (schema === IFC4_ARCHITECTURE_SCHEMA && records) throw new ExportTargetError("IFC4 requires the whole model.");
-    let result: ReturnType<typeof exportIfc> | ReturnType<typeof exportIfc4Architecture>;
-    try {
-      result = schema === IFC4_ARCHITECTURE_SCHEMA ? exportIfc4Architecture(opts) : records ? exportIfcSelection(opts, records) : exportIfc(opts);
-    } catch (error) {
-      if (error instanceof Ifc4ArchitectureRefusal) throw new ExportTargetError(error.message);
-      if (error instanceof IfcSelectionIdentityError) throw new ExportTargetError(`${error.message} Check the whole export report. Nothing was written.`);
-      if (error instanceof IfcSelectionShapeError) throw new ExportTargetError(`IFC could not write "${error.elementId}": it has no shape to write. Fix or redraw it, then export again. Nothing was written.`);
-      throw error;
-    }
-    const c = result.report.counts;
-    const missed = records?.filter((el) => !Object.hasOwn(result.report.globalIds, el.id)).map((el) => el.id) ?? [];
-    if (missed.length > 0) {
-      throw new ExportTargetError(`IFC could not write ${missed.map((id) => `"${id}"`).join(", ")}. Nothing was written.`);
-    }
-    const chosen = records ? records.length - c.storeys : 0;
-    const extra = c.elements - chosen;
-    const summary = records
-      ? `${chosen} chosen product${chosen === 1 ? "" : "s"}${extra > 0 ? ` and ${extra} covering${extra === 1 ? "" : "s"} they carry` : ""} on ${c.storeys} storey${c.storeys === 1 ? "" : "s"}, with the site`
-      : `${c.elements} elements on ${c.storeys} storeys, ${c.spaces} spaces, ${c.zones} zones and ${c.systems} systems`;
+    const { result, summary, skipped } = writeForTarget(input);
     return {
       bytes: result.bytes,
       fileName: input.fileName ?? `${input.project.number ?? input.project.name}.ifc`,
-      summary: `${summary}${result.report.warnings.length > 0 ? `; ${result.report.warnings.length} things to look at` : ""}`,
+      summary,
       warnings: result.report.warnings,
-      counts: { ...c },
+      counts: { ...result.report.counts },
       byEntity: { ...result.report.byEntity },
-      skipped: skippedKinds(result.report.skipped),
+      skipped,
       report: result.report,
       ...(result.report.recordEvidence ? { recordEvidence: result.report.recordEvidence } : {}),
+    };
+  },
+  // The same writer run as `write`, with the bytes dropped: its counts, warnings and skipped kinds are the file's.
+  report: (input) => {
+    const { result, summary, skipped } = writeForTarget(input);
+    const r = result.report;
+    return {
+      summary,
+      warnings: r.warnings,
+      counts: { ...r.counts },
+      byEntity: { ...r.byEntity },
+      skipped,
+      schema: r.schema,
+      notes: r.notes ?? [],
+      coverage: r.coverage,
     };
   },
 };

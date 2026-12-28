@@ -251,9 +251,22 @@ export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
    * profile stops at any warning): sets kept from imported files.
    */
   readonly notes?: readonly string[];
+  /**
+   * By IFC class, sorted: each building element written as a product of that class, and how many of them carry a
+   * property set or a quantity set of their own. Sets on the element's type aren't counted. Elements whose writer
+   * failed are not in it.
+   */
+  readonly coverage: Readonly<Record<string, IfcClassCoverage>>;
   /** The GlobalId each exported model record got, by its id. */
   readonly globalIds: Readonly<Record<string, string>>;
   readonly recordEvidence?: ExportRecordEvidence;
+}
+
+/** One IFC class in `IfcExportReport.coverage`. */
+export interface IfcClassCoverage {
+  readonly elements: number;
+  readonly withPropertySet: number;
+  readonly withQuantitySet: number;
 }
 
 export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
@@ -1213,6 +1226,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const staleSizes: { readonly id: string; readonly names: readonly string[] }[] = [];
   /** Sets kept from imported files that a profile with no room for them left out. */
   let keptSetsOutOfProfile = 0;
+  /** Each building element written as a product, by id: its class, and whether it got property and quantity sets of its own. */
+  const ownSets = new Map<string, { entity: string; psets: boolean; qtos: boolean }>();
   // Properties attach after the object exists; collected here and written per object.
   // Spaces, zones and systems outside the products map can also carry codes.
   // Keep their native owner together with its handle until the guarded writer succeeds.
@@ -1274,6 +1289,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         }
       }
       if (sizes.length > 0) staleSizes.push({ id: element.id, names: sizes });
+    }
+    if (element && entity !== undefined) {
+      const had = ownSets.get(key);
+      ownSets.set(key, { entity, psets: (had?.psets ?? false) || bag.propertySetCount > 0, qtos: (had?.qtos ?? false) || bag.quantitySetCount > 0 });
     }
     if (bag.empty) return [];
     const written = writeSets(g, units, bag, (name) => guids.derived(`set:${key}:${name}`));
@@ -3342,6 +3361,16 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   for (const [id, reason] of shapelessInsulation) {
     if (guids.byRecord[id] !== undefined) warn(`${id}: its fitting insulation is in the file with its thickness but no shape: ${reason}.`);
   }
+  // Only elements still in the file: a writer that failed took its GlobalId back with it.
+  const coverageOf: Record<string, { elements: number; withPropertySet: number; withQuantitySet: number }> = {};
+  for (const [id, own] of ownSets) {
+    if (leftOut.has(id) || !Object.hasOwn(guids.byRecord, id)) continue;
+    const row = (coverageOf[own.entity] ??= { elements: 0, withPropertySet: 0, withQuantitySet: 0 });
+    row.elements += 1;
+    if (own.psets) row.withPropertySet += 1;
+    if (own.qtos) row.withQuantitySet += 1;
+  }
+  const coverage = Object.fromEntries(Object.entries(coverageOf).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   const header = {
     description: [schema === IFC4_ARCHITECTURE_SCHEMA ? "MutinyBIM bounded IFC4 subset" : "ViewDefinition [ReferenceView]"],
     implementationLevel: "2;1",
@@ -3360,7 +3389,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     text,
     bytes: new TextEncoder().encode(text),
     report: {
-      schema, counts, byEntity, skipped, warnings, globalIds: guids.byRecord,
+      schema, counts, byEntity, skipped, warnings, coverage, globalIds: guids.byRecord,
       ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
       ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
     },

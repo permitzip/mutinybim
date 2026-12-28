@@ -1774,6 +1774,7 @@ describe("createShowcaseDemoModel", () => {
       "G-928",
       "G-930",
       "G-931",
+      "G-932",
       "G-933",
       "G-935",
       "G-937",
@@ -2432,6 +2433,14 @@ describe("createShowcaseDemoModel", () => {
         const wall = RECORDED_IFC_RECORD_EVIDENCE.rows[0];
         expect(wall?.state === "checked" && text.includes(wall.globalId)).toBe(true);
         expect(text).toContain(`at revision ${RECORDED_IFC_RECORD_EVIDENCE.revision}, project ${RECORDED_IFC_RECORD_EVIDENCE.project.id}`);
+      } else if (sh.number === "G-932") {
+        // One table of IFC export coverage by class, recorded from ifc.exportReport, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("HAS A QUANTITY SET OF ITS OWN");
+        expect(text).toContain("IfcWall");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g932-ifc-export-coverage")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-931") {
         // One table of the partitions' face area, waste and boards, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
