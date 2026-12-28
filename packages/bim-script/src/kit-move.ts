@@ -211,8 +211,13 @@ export type LoadedHandoverCheck =
 
 export async function loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }> {
   const { proveLoadedHandover, checkLoadedHandoverForRequest } = await import("@permitzip/bim-moves");
+  // A witness getter could change the declaration between proof and replay.
+  const field = replay && Object.getOwnPropertyDescriptor(replay, "witness");
+  if (replay !== undefined && (!field || !Object.hasOwn(field, "value"))) {
+    return { witness: null, check: { accepted: false, reason: "shape" } };
+  }
   const current = proveLoadedHandover(input);
-  const witness = replay === undefined ? current : replay.witness;
+  const witness: unknown = field ? field.value : current;
   const checked = checkLoadedHandoverForRequest(witness, input);
   if (!checked.accepted) return { witness: null, check: { accepted: false, reason: checked.reason } };
   const { verdict, stop } = current.result;

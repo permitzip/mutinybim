@@ -41,3 +41,23 @@ it("finds loadedHandover and rejects a stale receipt", async () => {
   expect(result.check).toMatchObject({ accepted: true, verdict: "met" });
   expect((await checks.loadedHandover({ ...input, loadN: [110, 110] }, { witness: result.witness })).check).toMatchObject({ accepted: false });
 });
+
+it("rejects a loadedHandover replay getter without letting it change the load", async () => {
+  const input = {
+    domain: [0, 2], loadN: [100, 100],
+    holders: [{ id: "forks", engages: [0, 0], releases: [2, 2], capacityN: [100, 100] }],
+  } satisfies LoadHandoverInput;
+  const heavy = { ...input, loadN: [200, 200] } satisfies LoadHandoverInput;
+  const short = await checks.loadedHandover(heavy);
+  expect(short.check).toMatchObject({ accepted: true, verdict: "short", stop: "drop" });
+  expect(await checks.loadedHandover(heavy, { witness: short.witness })).toEqual(short);
+
+  const replay = {
+    get witness() {
+      input.loadN = heavy.loadN;
+      return short.witness;
+    },
+  };
+  expect(await checks.loadedHandover(input, replay)).toEqual({ witness: null, check: { accepted: false, reason: "shape" } });
+  expect(input.loadN).toEqual([100, 100]);
+});
