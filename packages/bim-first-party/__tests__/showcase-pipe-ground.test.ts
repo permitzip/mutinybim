@@ -6,6 +6,8 @@
  * and last stations, and bands of ground, crown and invert with NO GROUND where the surface has no face.
  */
 import { buildSheetSceneFor, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { OUTER_DIAMETER_KEY } from "@permitzip/bim-pack/runtime";
+import { utilityGroundProfile } from "@permitzip/bim-pack-civil";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
   PIPE_GROUND_NOTE, PIPE_GROUND_PIPE, PIPE_GROUND_SHEET, PIPE_GROUND_SURFACE, PIPE_GROUND_VIEW, pipeGroundRead,
@@ -47,6 +49,27 @@ describe("Showcase C-303: pipe under sampled ground", () => {
     const ground = profile.bands?.find((b) => b.label === "GROUND");
     expect(ground?.values.filter((v) => v.text === "NO GROUND").map((v) => v.stationMm)).toEqual(pipe.coverage.missingStationsMm.map(Math.round));
     expect(model.elements[PIPE_GROUND_PIPE]).toMatchObject({ kind: "run_segment", domain: "pipe" });
+  });
+
+  it("hides both the distant terrain and the pipe outside the demonstration", () => {
+    const groupId = "group-c303-pipe-ground";
+    expect(model.elements[groupId]).toMatchObject({ kind: "organization", entry: { type: "group", defaultVisibility: "hide" } });
+    expect(model.elements[PIPE_GROUND_PIPE]).toMatchObject({ groupId });
+    expect(model.elements[PIPE_GROUND_SURFACE]).toMatchObject({ groupId });
+  });
+
+  it("does not substitute a drainage product for an unlisted pressure pipe", () => {
+    const pipe = model.elements[PIPE_GROUND_PIPE];
+    if (pipe?.kind !== "run_segment" || pipe.size.shape !== "pipe") throw new Error("C-303 pipe missing");
+    const sample = (values: Record<string, number>) => {
+      const pressure = { ...pipe, size: { ...pipe.size, materialId: "civil.pvc_c900" }, values };
+      const changed = { ...model, elements: { ...model.elements, [pipe.id]: pressure } };
+      return utilityGroundProfile(changed, { surfaceId: PIPE_GROUND_SURFACE, segmentIds: [pipe.id], spacingMm: 1500 }).segments[0];
+    };
+    expect(sample({})).toMatchObject({ state: "not_read", reason: "outer_diameter_unknown" });
+    expect(sample({ [OUTER_DIAMETER_KEY]: 230 })).toMatchObject({
+      state: "read", diameterBasis: "recorded_outer_diameter", outerDiameterMm: 230,
+    });
   });
 
   it("prints the sheet with the profile, the gap and the note", () => {

@@ -74,7 +74,7 @@ export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
   const covers = pipe.samples.flatMap((s) => (s.coverMm === null ? [] : [s.coverMm]));
   return [
     { type: "create_group", groupId, name: "C-303 Pipe Under Sampled Ground", description: "A sanitary pipe under a terrain with a gap; shown only on C-303.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", ids, groupId },
+    { type: "assign_elements_to_group", ids: [...ids, PIPE_GROUND_SURFACE], groupId },
     {
       type: "create_view",
       viewId: PIPE_GROUND_VIEW,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pipeDims, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { pipeDims, pipeSpec, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { END_INVERT_KEY, evaluateRunCoverDepth, OUTER_DIAMETER_KEY, START_INVERT_KEY, type PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { GRADING_SURFACE_KIND, gradingSurfaceQuery } from "./surfaces";
@@ -90,6 +90,9 @@ function outerDiameter(segment: RunSegment): { mm: number; basis: "recorded_oute
     return finite(recorded) && recorded > 0 ? { mm: recorded, basis: "recorded_outer_diameter" } : null;
   }
   if (segment.size.shape !== "pipe") return null;
+  // A built-in fallback can draw the pipe, but cannot establish the named product's crown.
+  const { materialId, material, spec } = segment.size;
+  if (!pipeSpec(materialId ?? material, spec)) return null;
   const dims = pipeDims(segment.size);
   return dims.listed && finite(dims.odMm) && dims.odMm > 0 ? { mm: dims.odMm, basis: "pipe_table" } : null;
 }
