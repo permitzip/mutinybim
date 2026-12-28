@@ -323,6 +323,7 @@ checks.riskReport :: riskReport(ctx: ScriptContext, spec?: RiskReportSpec): Risk
 checks.routedTension :: routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
 checks.routingZones :: routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport
 checks.rules :: rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]
+checks.scissorLift :: scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>
 checks.servicesIn :: servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
 checks.setRoutingZoneRules :: setRoutingZoneRules(ctx: ScriptContext, rules: readonly RoutingZoneRule[]): SetRoutingZoneRulesResult
 checks.sprinklered :: sprinklered(ctx: ScriptContext, notes?: readonly string[]): SprinkleredReport
@@ -569,6 +570,7 @@ documents.linkCad :: linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): str
 documents.linkRecords :: linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string
 documents.linkedDetails :: linkedDetails(ctx: ScriptContext, elementId: string): readonly LinkedDetailRef[]
 documents.listStandardNoteSets :: listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[]
+documents.longLeadTimelineSchedule :: longLeadTimelineSchedule(ctx: ScriptContext, input: { longLeadOver: { weeks: number }; families?: string[]; name?: string; id?: string }): string
 documents.mapConstructionActivities :: mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
 documents.measureDesignOption :: measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence
 documents.metricsPackage :: metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage
@@ -1017,6 +1019,7 @@ schedule.assignElements :: assignElements(ctx: ScriptContext, stageId: string | 
 schedule.billOfMaterials :: billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials
 schedule.editStage :: editStage(ctx: ScriptContext, stageId: string, patch: EditScheduleStagePatch): void
 schedule.installStatus :: installStatus(ctx: ScriptContext, elementIds: readonly string[], options?: { on?: string }): InstallStatusRead
+schedule.longLeadTimeline :: longLeadTimeline(ctx: ScriptContext, options: LongLeadTimelineReadOptions): LongLeadTimeline
 schedule.playback :: playback(ctx: ScriptContext, on: string): SchedulePlayback
 schedule.previewCascadeShift :: previewCascadeShift(ctx: ScriptContext, stageId: string, deltaDays: number): CascadeShiftPreview
 schedule.progress :: progress(ctx: ScriptContext, options: ScheduleProgressOptions): InstallProgress

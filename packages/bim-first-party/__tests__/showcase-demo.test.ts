@@ -1676,6 +1676,7 @@ describe("createShowcaseDemoModel", () => {
       "E-106",
       "E-152",
       "E-153",
+      "E-154",
       "E-170",
       "E-201",
       "E-202",
@@ -2737,6 +2738,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "E-154") {
+        // One live schedule: the long-lead timeline, two dated rows (showcase-long-lead-timeline.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e154-long-lead-timeline")).toBe(true);
       } else if (sh.number === "E-170") {
         // One live block: LP-1's declared load scenarios, totals worked out as it draws (showcase-load-scenarios.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -3198,6 +3203,14 @@ describe("createShowcaseDemoModel", () => {
         expect(unknown?.pockets[0]).toMatchObject({ classification: "not-proven", unknownReasons: [expect.stringContaining("unknown rim")] });
         expect(svg).toContain("PONDING");
         expect(svg).toContain("NO MODELLED POCKET");
+        const shared = yards.find(p => p.surfaceId === "gs-c110-shared")?.result;
+        expect(shared?.pockets).toHaveLength(1);
+        expect(shared?.pockets[0]).toMatchObject({
+          classification: "intended-basin", basinId: "c110-basin-a", coveringBasinIds: ["c110-basin-a", "c110-basin-b"],
+        });
+        expect(shared?.pockets[0]?.volumeMm3).toBeCloseTo(area * 900 / 3, 0);
+        expect(svg.replace(/\u00a0/g, " ")).toContain("Covering basins: c110-basin-a, c110-basin-b");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
         expect(svg).toContain("NOT PROVEN");
       }
       if (sh.number === "C-108") {

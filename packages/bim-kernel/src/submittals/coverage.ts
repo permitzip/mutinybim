@@ -169,7 +169,7 @@ function categoryOf(elements: Elements, el: BimElement): string | null {
 }
 
 function stateOf(s: SubmittalElement, item: SubmittalItem | undefined): SubmittalReviewState {
-  return item?.review?.state ?? s.submittal.review.state;
+  return item ? item.review?.state ?? "pending" : s.submittal.review.state;
 }
 
 function basisOf(s: SubmittalElement, item: SubmittalItem): DesignBasisRef {
@@ -177,7 +177,7 @@ function basisOf(s: SubmittalElement, item: SubmittalItem): DesignBasisRef {
 }
 
 function supersededTargets(s: SubmittalElement): string[] {
-  return (s.submittal.links ?? []).filter((l) => l.relation === "supersedes" && l.target.kind === SUBMITTAL_KIND).map((l) => l.target.id);
+  return (s.submittal.links ?? []).filter((l) => l.relation === "supersedes" && l.target.kind === SUBMITTAL_KIND && !l.target.lineageId).map((l) => l.target.id);
 }
 
 function revisionOrder(a: SubmittalElement, b: SubmittalElement): number {
@@ -206,7 +206,11 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
   for (const el of Object.values(elements)) {
     if ("deleted" in el && el.deleted === true) continue;
     const typeId = typeIdOf(el);
-    if (typeId) byType.set(typeId, [...(byType.get(typeId) ?? []), el.id]);
+    if (typeId) {
+      const list = byType.get(typeId);
+      if (list) list.push(el.id);
+      else byType.set(typeId, [el.id]);
+    }
     let wanted = categories.size > 0 && categories.has(categoryOf(elements, el) ?? "");
     if (!wanted && registry) {
       const cls = elementClass(elements, el, registry);
@@ -228,16 +232,17 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
   for (const s of all) {
     for (const target of supersededTargets(s)) {
       if (target === s.id || !byId.has(target)) continue;
-      laterOf.set(target, [...(laterOf.get(target) ?? []), s]);
+      const successors = laterOf.get(target);
+      if (successors) successors.push(s);
+      else laterOf.set(target, [s]);
     }
   }
   const descendants = (id: string): SubmittalElement[] => {
     const seen = new Set<string>([id]);
     const out: SubmittalElement[] = [];
     const queue = [...(laterOf.get(id) ?? [])];
-    while (queue.length > 0) {
-      const next = queue.shift();
-      if (!next || seen.has(next.id)) continue;
+    for (const next of queue) {
+      if (seen.has(next.id)) continue;
       seen.add(next.id);
       out.push(next);
       queue.push(...(laterOf.get(next.id) ?? []));
@@ -257,28 +262,32 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
     for (const item of s.submittal.items) {
       const names = basisOf(s, item);
       const lastState = stateOf(s, item);
-      const els = new Set(names.elementIds ?? []);
-      const types = new Set(names.typeIds ?? []);
-      const reqs = new Set(names.requirementRefs ?? []);
-      let exact = false;
-      let loose: SubmittalResubmittalToCheck | null = null;
+      // Match the most specific basis. Replacing one reference cannot retire its siblings.
+      const key = names.elementIds?.length ? "elementIds" : names.typeIds?.length ? "typeIds" : "requirementRefs";
+      const remaining = new Set(names[key] ?? []);
+      const originalCount = remaining.size;
       for (const l of later) {
         for (const j of l.submittal.items) {
-          const b = basisOf(l, j);
-          const to = { submittalId: s.id as string, fromRevision: s.submittal.revision, itemId: item.id, laterSubmittalId: l.id as string, toRevision: l.submittal.revision, laterItemId: j.id };
-          if (els.size > 0) exact ||= (b.elementIds ?? []).some((e) => els.has(e));
-          else if (types.size > 0) { if ((b.typeIds ?? []).some((t) => types.has(t))) loose ??= { ...to, matchedBy: "type" }; }
-          else if ((b.requirementRefs ?? []).some((r) => reqs.has(r))) loose ??= { ...to, matchedBy: "requirement" };
+          let matched = false;
+          for (const ref of basisOf(l, j)[key] ?? []) {
+            if (remaining.delete(ref)) matched = true;
+          }
+          if (matched && key !== "elementIds" && SENT_BACK.has(lastState)) {
+            resubmittalsToCheck.push({
+              submittalId: s.id, fromRevision: s.submittal.revision, itemId: item.id,
+              laterSubmittalId: l.id, toRevision: l.submittal.revision, laterItemId: j.id,
+              matchedBy: key === "typeIds" ? "type" : "requirement",
+            });
+          }
         }
+        if (!remaining.size) break;
       }
-      if (exact) continue;
-      if (loose) {
-        if (SENT_BACK.has(lastState)) resubmittalsToCheck.push(loose);
-        continue;
-      }
-      kept.push(item);
+      if (originalCount && !remaining.size) continue;
+      const partial = remaining.size !== originalCount;
+      const residual = partial ? { ...names, [key]: [...remaining] } : names;
+      kept.push(partial ? { ...item, offeredFor: residual } : item);
       const newest = later[later.length - 1];
-      if (SENT_BACK.has(lastState)) droppedOnResubmittal.push({ submittalId: s.id, fromRevision: s.submittal.revision, itemId: item.id, label: item.label, lastState, laterSubmittalIds: later.map((l) => l.id as string), toRevision: newest?.submittal.revision ?? "", names });
+      if (SENT_BACK.has(lastState)) droppedOnResubmittal.push({ submittalId: s.id, fromRevision: s.submittal.revision, itemId: item.id, label: item.label, lastState, laterSubmittalIds: later.map((l) => l.id as string), toRevision: newest?.submittal.revision ?? "", names: residual });
     }
     liveItems.set(s.id, kept);
   }
@@ -350,7 +359,8 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
       const el = elements[elementId];
       const typeId = el ? typeIdOf(el) : null;
       return entry({ elementId }, labelOf(el, elementId), [elementId], (b) =>
-        (b.elementIds ?? []).some((e) => e === elementId) ? "element" : typeId !== null && (b.typeIds ?? []).some((t) => t === typeId) ? "type" : null);
+        b.elementIds?.length ? (b.elementIds.includes(elementId) ? "element" : null)
+          : typeId !== null && b.typeIds?.includes(typeId) ? "type" : null);
     }),
     ...scopeRequirements.map((requirementRef) => entry({ requirementRef }, requirementRef, [], (b) => ((b.requirementRefs ?? []).includes(requirementRef) ? "requirement" : null))),
   ];

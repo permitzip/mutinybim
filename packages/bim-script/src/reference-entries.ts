@@ -321,6 +321,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("bill-of-materials"),
   },
   {
+    name: "schedule.longLeadTimeline",
+    summary: "Long-lead timeline: each long-lead type (its lead time stored with parts.setLeadTime, with its source, over longLeadOver) against the 4D construction stage that first needs it. needBy is the planned start of the earliest dated stage holding one of its parts; orderBy is needBy less the lead time in calendar weeks. A type in no stage, or only in stages with no planned start, gets no dates and undated says why. With on (YYYY-MM-DD) each dated row says daysToOrder and late; the clock is never read. Reads part, part_type, submittal and construction_stage.",
+    signature: "longLeadTimeline(ctx: ScriptContext, options: LongLeadTimelineReadOptions): LongLeadTimeline",
+    topics: ["long lead", "lead time", "order by", "need by", "procurement", "4D", "construction stage", "timeline", "bill of materials", "schedule"],
+    example: kitExampleSource("long-lead-timeline"),
+  },
+  {
+    name: "documents.longLeadTimelineSchedule",
+    summary: "Create a live long-lead timeline schedule view: one row per long-lead type and 4D stage with the lead time and its source, the stage, NEED BY (the stage's planned start) and ORDER BY (that date less the lead time), earliest order-by first. Parts with no stage date print first with those cells empty. Prints the same dates as schedule.longLeadTimeline. Returns the view id.",
+    signature: "longLeadTimelineSchedule(ctx: ScriptContext, input: { longLeadOver: { weeks: number }; families?: string[]; name?: string; id?: string }): string",
+    topics: ["long lead", "order by", "need by", "schedule", "4D", "construction stage", "procurement"],
+    example: kitExampleSource("long-lead-timeline"),
+  },
+  {
     name: "documents.spoolSheets",
     summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.",
     signature: "spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets",
@@ -4448,6 +4462,13 @@ export default defineScript({
     topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"],
   },
   {
+    name: "checks.scissorLift",
+    summary: "Check a declared symmetric scissor lift over the entire angle interval. Give 1 to 8 identical stages, angles in radians above horizontal (strictly increasing from above 0 to at most 89 degrees), and lengths in metres. Deck rectangles are local to the platform, obstacle rectangles are in the fixed x-z section. Supply both lists empty for a ram-only check. Pass { witness } to replay against the declaration. An accepted check can still be blocked or not_proven. This does not check the model, arm sweep, forces, or equipment capacity.",
+    signature: "scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-scissor-lift"),
+    topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
+  },
+  {
     name: "checks.drivenMotion",
     summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
     signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
@@ -5980,7 +6001,7 @@ export default defineScript({
     name: "documents.submittalCoverage",
     summary: "Which products and requirements have a submittal (#2303). scope says what should be submitted: typeIds, elementIds, categories (part categories such as mechanical_equipment), classes, requirementRefs, or any mix; nothing is inferred from a specification. Each entry is covered when a current submittal or item names it (the type, one of its elements, or the requirement key), whatever its review says: the review states are listed beside it, and approved is a separate flag. An approved substitution alone reads covered: \"divergence\". A requirement is met only by a submittal naming the key itself. Also lists notInDesign (items naming ids the model doesn't have, or nothing in scope), notReviewed (pending items with their submittal and revision; records carry no dates, so no age), and droppedOnResubmittal: items sent back (revise_and_resubmit, rejected) on a revision that no later revision has. Revisions are separate records: the newer one supersedes the older through documents.linkRecords with relation \"supersedes\". Items match across revisions by the earlier item's most specific reference (elements, then types, then requirements); a match on a shared type or requirement alone lands in resubmittalsToCheck. Totals: inScope, submitted, approved, open, notSubmitted. Reads only; it never sets a review state. Set reads: { all: true }.",
     signature: "submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage",
-    example: kitExampleSource("submittal-coverage"),
+    example: layout(`    const coverage = documents.submittalCoverage(ctx, { scope: { categories: ["mechanical_equipment"] } });\n    ctx.report("Mechanical submittals", coverage.totals);`, "{ all: true }"),
     searchPhrases: ["which products have no submittal", "check the submittal log against the design", "submittal coverage", "which submittal items are still pending", "what did the resubmittal leave out"],
     topics: ["submittal", "submittal log", "submittal register", "coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"],
   },

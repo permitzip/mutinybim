@@ -39,6 +39,35 @@ const review = (m: ModelState, submittalId: string, itemId: string, state: strin
 const supersede = (m: ModelState, later: string, earlier: string) => run(m, { type: "link_records", recordId: later, link: { target: { kind: "submittal", id: earlier }, relation: "supersedes" } });
 
 describe("submittal coverage (#2303)", () => {
+  it("keeps pending and explicit item reviews independent of package approval", () => {
+    let m = add(typed("coverage-package"), "S", [{ id: "a", label: "Grille" }], { typeIds: ["GR-1"] });
+    m = run(m, { type: "review_submittal", submittalId: "S", state: "approved" }, REVIEWER);
+    const read = () => submittalCoverage(m.elements, { typeIds: ["GR-1"] });
+    expect(read().notReviewed).toMatchObject([{ itemId: "a" }]);
+    expect(read().entries[0]?.approved).toBe(false);
+    m = review(m, "S", "a", "rejected");
+    expect(read().entries[0]?.submittals).toMatchObject([{ state: "rejected" }]);
+    expect(read().notReviewed).toEqual([]);
+  });
+
+  it("keeps the missing half of a returned line when its sibling is resent", () => {
+    let m = add(typed("coverage-partial"), "S1", [{ id: "a", label: "Both" }], { typeIds: ["GR-1"], elementIds: ["W-12", "W-13"] });
+    m = review(m, "S1", "a", "revise_and_resubmit");
+    m = add(m, "S2", [{ id: "b", label: "Only A" }], { typeIds: ["GR-1"], elementIds: ["W-12"] }, "1");
+    m = supersede(m, "S2", "S1");
+    const result = submittalCoverage(m.elements, { elementIds: ["W-12", "W-13"] });
+    expect(result.droppedOnResubmittal).toMatchObject([{ names: { elementIds: ["W-13"] } }]);
+    expect(result.notReviewed).toMatchObject([{ itemId: "b" }]);
+    expect(result.entries.map((row) => row.submittals.map((item) => item.itemId))).toEqual([["b"], ["a"]]);
+  });
+
+  it("does not supersede a local record through a different project with the same id", () => {
+    let m = add(typed("coverage-foreign"), "S1", [{ id: "a", label: "First" }], { elementIds: ["W-12"] });
+    m = add(m, "S2", [{ id: "b", label: "Second" }], { elementIds: ["W-12"] }, "1");
+    m = run(m, { type: "link_records", recordId: "S2", link: { target: { kind: "submittal", id: "S1", lineageId: "other" }, relation: "supersedes" } });
+    expect(submittalCoverage(m.elements, { elementIds: ["W-12"] }).supersededIds).toEqual([]);
+  });
+
   it("lists a type with a submittal, one without, one covered only by a substitution, and the totals", () => {
     let m = typed("cov-a");
     m = add(m, "SUB-1", [{ id: "1", label: "Grille data", offeredFor: { typeIds: ["GR-1"] } }], { typeIds: ["GR-1"] });
