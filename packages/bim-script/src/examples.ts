@@ -1859,6 +1859,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["review pinned civil site constraints", "civil", "site constraints", "parcel", "phase", "access", "drainage", "utility cover", "datum", "evidence"],
   },
   {
+    name: "utility-ground-profile",
+    title: "Ground along a pipe, drawn as a profile",
+    builds: "Imports a sloped TIN with a 2 m strip missing and lays an 8\" sanitary pipe under it. Reads ground, crown and invert at 1 m stations with civil.utilityGroundProfile, then draws a profile view whose ground line breaks at the gap and whose data band prints NO GROUND there.",
+    topics: ["civil.utilityGroundProfile", "documents.profileView", "pipe profile", "ground along a pipe", "terrain stations", "invert", "crown", "cover", "terrain gap", "sanitary"],
+  },
+  {
     name: "terrain-wall-contact",
     title: "Check terrain against an exterior wall",
     builds: "Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.",

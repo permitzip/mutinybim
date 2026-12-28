@@ -1002,6 +1002,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   }, 120_000);
 
+  it("utility-ground-profile reads ground at 1 m stations, two in the terrain gap, and draws the ground line in two pieces", async () => {
+    const result = await run("utility-ground-profile");
+    const view = ofKind(result.model, "view").find((v) => v.kind === "view" && v.viewType === "profile");
+    if (view?.kind !== "view" || !view.props?.profile) throw new Error("Expected a profile view");
+    expect(view.props.profile.series?.map((s) => s.points.length)).toEqual([4, 4]);
+    expect(view.props.profile.bands?.[0]?.values.filter((v) => v.text === "NO GROUND").map((v) => v.stationMm)).toEqual([4000, 5000]);
+    expect(result.report).toContainEqual({
+      label: "Ground along the pipe",
+      value: expect.objectContaining({ invertBasis: "pipe_geometry", groundPieces: 2, coverage: { requested: 10, known: 8, missingStationsMm: [4000, 5000] } }),
+    });
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

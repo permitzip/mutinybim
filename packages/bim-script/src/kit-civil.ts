@@ -878,6 +878,60 @@ const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBound
 /** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
 export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }
 
+/** What `civil.utilityGroundProfile` samples: one grading surface above 1 to 16 straight pipes. */
+export interface CivilUtilityGroundProfileSpec {
+  /** The grading surface's id (`gs-…`). No other surface is used, even where this one has a gap. */
+  readonly surface: string;
+  /** Straight pipe run segment ids, 1 to 16, each once. */
+  readonly segments: readonly string[];
+  /** Most distance between stations (50 mm to 100 m). A bare number is mm. Stations fall evenly, both ends included. */
+  readonly spacing: Measure | number;
+  /** A stated vertical uncertainty of the ground, either side. Absent: unknown, not zero, and no cover range is given. */
+  readonly verticalUncertainty?: Measure | number;
+}
+
+/** One sampled station. Elevations are model elevations in mm. */
+export interface CivilGroundProfileStation {
+  readonly stationMm: number;
+  readonly pointMm: { readonly x: number; readonly y: number };
+  /** Null where the surface has no face. */
+  readonly groundMm: number | null;
+  readonly crownMm: number;
+  readonly invertMm: number;
+  /** Ground minus crown at this station only, or null without ground. */
+  readonly coverMm: number | null;
+  readonly coverRangeMm: { readonly low: number; readonly high: number } | null;
+}
+
+export type CivilGroundProfileSegment =
+  | {
+      readonly id: string;
+      readonly state: "not_read";
+      readonly reason: "not_found" | "not_a_straight_pipe" | "no_level" | "outer_diameter_unknown" | "half_recorded_inverts" | "no_plan_length";
+      readonly message: string;
+    }
+  | {
+      readonly id: string;
+      readonly state: "read";
+      readonly lengthMm: number;
+      readonly outerDiameterMm: number;
+      readonly diameterBasis: "recorded_outer_diameter" | "pipe_table";
+      readonly invertBasis: "recorded_inverts" | "pipe_geometry";
+      readonly samples: readonly CivilGroundProfileStation[];
+      readonly coverage: { readonly requested: number; readonly known: number; readonly missingStationsMm: readonly number[] };
+    };
+
+const GROUND_PROFILE_OPTIONS = knownOptionKeys<CivilUtilityGroundProfileSpec>({ surface: true, segments: true, spacing: true, verticalUncertainty: true });
+
+export interface CivilUtilityGroundProfile {
+  readonly surfaceId: string;
+  readonly spacingMm: number;
+  readonly verticalUncertaintyMm: number | null;
+  readonly segments: readonly CivilGroundProfileSegment[];
+  /** Sampled stations are not continuous ground and not a minimum-cover decision. */
+  readonly note: string;
+}
+
 type SiteRuleBasis = { readonly id: string; readonly basis: string };
 export type CivilSiteConstraint = SiteRuleBasis & (
   | { readonly kind: "elevation"; readonly surface: CivilSiteEvidencePin; readonly at: { readonly x: Measure; readonly y: Measure }; readonly minimum: Measure; readonly maximum: Measure }
@@ -1584,6 +1638,22 @@ export const civil = {
   /** Reads pipe cover depths and 3D utility crossing clearances (`civil.site_diagnostics`). */
   siteDiagnostics(ctx: ScriptContext, options: { readonly surfaceId?: string } = {}): unknown {
     return ctx.read("civil.site_diagnostics", options);
+  },
+
+  /**
+   * Ground, crown and invert at even stations along chosen straight pipes, from one grading surface
+   * (`civil.utility_ground_profile`). Recorded inverts at both ends win over the pipe's geometry. A pipe with one
+   * recorded invert, an unknown outside diameter or no level is listed as not read, with the reason. Ground is null
+   * where the surface has no face. Feed the stations to `documents.profileView`. Samples are not a minimum-cover check.
+   */
+  utilityGroundProfile(ctx: ScriptContext, spec: CivilUtilityGroundProfileSpec): CivilUtilityGroundProfile {
+    assertKnownOptions(spec, GROUND_PROFILE_OPTIONS, "civil.utilityGroundProfile");
+    return ctx.read("civil.utility_ground_profile", {
+      surfaceId: spec.surface,
+      segmentIds: [...spec.segments],
+      spacingMm: lengthMm(spec.spacing, "Station spacing"),
+      ...(spec.verticalUncertainty === undefined ? {} : { verticalUncertaintyMm: lengthMm(spec.verticalUncertainty, "Vertical uncertainty") }),
+    });
   },
 
   /** Capture exact native-record ids and SHA-256 pins in input order. Missing or omitted slice records return null. */

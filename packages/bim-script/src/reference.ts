@@ -14005,6 +14005,33 @@ export type CivilSiteZonePurpose =
   | "civil.esc_lod" | "civil.esc_stockpile" | "civil.esc_seeding_zone" | "civil.landscape_bed";
 /** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
 export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }
+/** What civil.utilityGroundProfile samples: one grading surface above 1 to 16 straight pipes, at most 512 stations. */
+export interface CivilUtilityGroundProfileSpec {
+  readonly surface: string;
+  readonly segments: readonly string[];
+  /** Most distance between stations, 50 mm to 100 m; a bare number is mm. Stations fall evenly, both ends included. */
+  readonly spacing: Measure | number;
+  /** Stated vertical uncertainty of the ground, either side. Absent: unknown, and no cover range is given. */
+  readonly verticalUncertainty?: Measure | number;
+}
+/** One station. Elevations in mm; ground and cover are null where the surface has no face. */
+export interface CivilGroundProfileStation {
+  readonly stationMm: number; readonly pointMm: { readonly x: number; readonly y: number };
+  readonly groundMm: number | null; readonly crownMm: number; readonly invertMm: number;
+  readonly coverMm: number | null; readonly coverRangeMm: { readonly low: number; readonly high: number } | null;
+}
+export type CivilGroundProfileSegment =
+  | { readonly id: string; readonly state: "not_read"; readonly reason: "not_found" | "not_a_straight_pipe" | "no_level" | "outer_diameter_unknown" | "half_recorded_inverts" | "no_plan_length"; readonly message: string }
+  | { readonly id: string; readonly state: "read"; readonly lengthMm: number; readonly outerDiameterMm: number;
+      readonly diameterBasis: "recorded_outer_diameter" | "pipe_table"; readonly invertBasis: "recorded_inverts" | "pipe_geometry";
+      readonly samples: readonly CivilGroundProfileStation[];
+      readonly coverage: { readonly requested: number; readonly known: number; readonly missingStationsMm: readonly number[] } };
+export interface CivilUtilityGroundProfile {
+  readonly surfaceId: string; readonly spacingMm: number; readonly verticalUncertaintyMm: number | null;
+  readonly segments: readonly CivilGroundProfileSegment[];
+  /** Sampled stations are not continuous ground and not a minimum-cover decision. */
+  readonly note: string;
+}
 
 type SiteRuleBasis = { readonly id: string; readonly basis: string };
 export type CivilSiteConstraint = SiteRuleBasis & (
