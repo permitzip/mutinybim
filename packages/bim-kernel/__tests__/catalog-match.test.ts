@@ -34,6 +34,16 @@ describe("matchCatalogs", () => {
     expect(digest({ ...LIST, records: LIST.records.map((r) => (r.id === "GB-16" ? { ...r, name: "Board 15" } : r)) })).not.toBe(digest(LIST));
   });
 
+  it("refuses an id, revision or record a procurement plan could not cite, and says which was given", () => {
+    const run = (catalog: ProductCatalog, record = "GB-16") => () => matchCatalogs([BOARD], [catalog], [pick({ record, revision: catalog.revision })]);
+    expect(run({ ...LIST, records: [{ id: "GB-16 ", fits: [BOARD] }] }, "GB-16 ")).toThrow('sample-list: the record id "GB-16 " can\'t be cited');
+    expect(run({ ...LIST, records: [{ id: "GB\n16", fits: [BOARD] }] })).toThrow(/record id "GB\\n16"/);
+    expect(run({ ...LIST, records: [{ id: "G".repeat(241), fits: [BOARD] }] })).toThrow(/can't be cited/);
+    expect(run({ ...LIST, id: " sample-list" })).toThrow('The catalog id " sample-list" can\'t be cited');
+    expect(run({ ...LIST, revision: "2026-A\t" })).toThrow(/the revision "2026-A\\t" can't be cited/);
+    expect(run({ ...LIST, records: [{ id: "G".repeat(240), fits: [BOARD] }] }, "G".repeat(240))()).toMatchObject({ complete: true });
+  });
+
   it("gives a citation a procurement plan takes", () => {
     const source = matchCatalogs([BOARD], [LIST], [pick()]).matches[0]?.record?.citation;
     if (!source) throw new Error("not matched");

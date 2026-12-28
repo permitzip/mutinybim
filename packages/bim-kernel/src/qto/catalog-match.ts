@@ -5,6 +5,7 @@
  */
 import { canonicalBytes } from "../authorship/canonical";
 import { sha384Digest } from "../authorship/sha384";
+import { procurementLabel } from "../cost/procurement-label";
 
 export interface ProductRecord {
   /** The product's own number in that catalog. */
@@ -74,10 +75,17 @@ export function matchCatalogs(components: readonly string[], catalogs: readonly 
   };
   once(catalogs.map((c) => c.id), "given as a catalog");
   once(picks.map((p) => p.component), "picked for");
+  // A citation is read by procurement, which takes only these labels. Say which value, as given, is the trouble.
+  const label = (value: string, what: string): void => {
+    if (!procurementLabel.safeParse(value).success) throw new RangeError(`${what} ${JSON.stringify(value)} can't be cited: use 1 to 240 characters, with no space at either end and no control characters.`);
+  };
   for (const c of catalogs) {
     said(c.id, "A catalog's id");
+    label(c.id, "The catalog id");
     said(c.revision, `${c.id}: the revision`);
+    label(c.revision, `${c.id}: the revision`);
     said(c.source, `${c.id}: the source`);
+    for (const r of c.records) label(r.id, `${c.id}: the record id`);
     once(c.records.map((r) => r.id), `in ${c.id}`);
   }
   const books = new Map(catalogs.map((c) => [c.id, { catalog: c, records: new Map(c.records.map((r) => [r.id, r])), digest: sha384Digest(canonicalBytes(c)) }]));
