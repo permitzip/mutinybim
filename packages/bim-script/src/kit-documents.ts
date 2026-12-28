@@ -313,11 +313,13 @@ import {
   scheduleAggregation,
   storedScheduleFields,
   stageScheduleCsvFill,
+  SCHEDULE_CSV_MAX_COLUMNS,
   ScheduleCsvError,
   type ScheduleCsvFillSpec,
   type ScheduleCsvReceipt,
   type ActivityStageMap,
-  type ColumnValues,
+  beginScheduleEdits,
+  scheduleCellAt,
   type NativeStageDateRebaseReview,
   type RowSet,
   type ScheduleReads,
@@ -2480,19 +2482,6 @@ function refuseScheduleCategory(category: unknown): void {
   throw new ScriptRunError(`documents.schedule ${what}${instead} category takes: ${SCHEDULE_CATEGORIES.join(", ")}.`);
 }
 
-function cellAt(values: ColumnValues | undefined, i: number): number | string | boolean | null {
-  if (!values) return null;
-  if (values.type === "quantity") {
-    const v = values.values[i];
-    return v === undefined || Number.isNaN(v) ? null : v;
-  }
-  if (values.type === "boolean") {
-    const v = values.values[i] ?? -1;
-    return v === -1 ? null : v === 1;
-  }
-  return values.values[i] ?? null;
-}
-
 function rowsOut(
   name: string,
   set: RowSet,
@@ -2532,7 +2521,7 @@ function rowsOut(
         displayEntries.push([c.id, SCHEDULE_VARIES_TEXT]);
         continue;
       }
-      const raw = cellAt(set.values.get(c.id), i);
+      const raw = scheduleCellAt(set.values.get(c.id), i);
       cellsEntries.push([c.id, rawDifferences?.has(c.id) ? SCHEDULE_VARIES_TEXT : unitMode === "display" ? scheduleColumnDisplayValue(c, colDef, profile, raw) : raw]);
       displayEntries.push([c.id, formatSchedulePaperCell(c, colDef, profile, raw)]);
     }
@@ -2568,6 +2557,19 @@ function rowsOut(
   };
 }
 
+// A writer can accept a cell's shape but refuse its stored value at edit time.
+// If the script catches that refusal, keep neither queued nor working edits.
+function applyScheduleCells(ctx: ScriptContext, commands: readonly Command[]): void {
+  if (!commands.length) return;
+  withWorkingEdits(ctx, "documents.editScheduleCells", () => {
+    for (const command of commands) ctx.edit(command);
+  });
+}
+
+const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, match: true, columns: true, apply: true });
+const CSV_MATCH_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["match"]>({ csv: true, column: true });
+const CSV_COLUMN_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["columns"][number]>({ csv: true, column: true, unit: true, unitFrom: true });
+
 /**
  * Pasted CSV text into a schedule's own editable columns (documents.editScheduleCells with
  * `{ csv, match, columns, apply }`): every line gets a status, and only the chosen lines that
@@ -2575,6 +2577,12 @@ function rowsOut(
  * The text is read strictly and never evaluated.
  */
 function scheduleCellsFromCsv(ctx: ScriptContext, schedule: string, spec: ScheduleCsvFillSpec): ScheduleCellEditResult {
+  if (!spec || typeof spec !== "object") throw new ScriptRunError("Give a list of cell edits or a CSV fill.");
+  assertKnownOptions(spec, CSV_FILL_OPTIONS, "documents.editScheduleCells CSV");
+  if (spec.match && typeof spec.match === "object") assertKnownOptions(spec.match, CSV_MATCH_OPTIONS, "documents.editScheduleCells match");
+  if (isReadonlyArray(spec.columns) && spec.columns.length <= SCHEDULE_CSV_MAX_COLUMNS) for (const map of spec.columns) {
+    if (map && typeof map === "object") assertKnownOptions(map, CSV_COLUMN_OPTIONS, "documents.editScheduleCells column");
+  }
   const staged = onWorking(ctx, "documents.editScheduleCells", (model) => {
     const view = viewIn(model, schedule, "schedule view");
     if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
@@ -2587,7 +2595,7 @@ function scheduleCellsFromCsv(ctx: ScriptContext, schedule: string, spec: Schedu
       throw error;
     }
   });
-  for (const cmd of staged.commands) ctx.edit(cmd);
+  applyScheduleCells(ctx, staged.commands);
   return { edited: staged.receipt.counts.applied, affectedElementIds: staged.affectedElementIds, scopes: staged.commands.length ? ["instance"] : [], confirm: [], csv: staged.receipt };
 }
 
@@ -4567,7 +4575,7 @@ export const documents = {
    * left alone, and only the listed lines write. `result.csv` has every line's status.
    */
   editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[] | ScheduleCsvFillSpec): ScheduleCellEditResult {
-    if (!Array.isArray(edits)) return scheduleCellsFromCsv(ctx, schedule, edits as ScheduleCsvFillSpec);
+    if (!isReadonlyArray(edits)) return scheduleCellsFromCsv(ctx, schedule, edits);
     if (edits.length === 0) throw new ScriptRunError("editScheduleCells requires at least one cell edit.");
     const planned = onWorking(ctx, "documents.editScheduleCells", (model) => {
       const view = viewIn(model, schedule, "schedule view");
@@ -4581,11 +4589,13 @@ export const documents = {
       const affected = new Set<string>();
       const scopes = new Set<"instance" | "type">();
       const confirm: string[] = [];
+      const planCell = beginScheduleEdits(session);
       for (const e of edits) {
+        if (!e || typeof e.row !== "string" || typeof e.column !== "string" || e.value === undefined) throw new ScriptRunError("Each schedule cell edit needs a row key, a column and a value.");
         const col = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
         if (!col) throw new ScriptRunError(`No column "${e.column}" in schedule "${view.name}".`);
         const raw = typeof e.value === "object" && e.value !== null && "value" in e.value ? e.value.value : e.value;
-        const plan = session.planEdit({ rowKey: e.row, columnId: col.id, value: raw });
+        const plan = planCell({ rowKey: e.row, columnId: col.id, value: raw });
         if (!plan.ok) throw new ScriptRunError(plan.reason);
         commands.push(...plan.commands);
         for (const id of plan.affectedElementIds) affected.add(id);
@@ -4594,7 +4604,7 @@ export const documents = {
       }
       return { commands, affectedElementIds: [...affected], scopes: [...scopes], confirm };
     });
-    for (const cmd of planned.commands) ctx.edit(cmd);
+    applyScheduleCells(ctx, planned.commands);
     return { edited: edits.length, affectedElementIds: planned.affectedElementIds, scopes: planned.scopes, confirm: planned.confirm };
   },
   /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */

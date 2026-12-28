@@ -24,7 +24,7 @@ async function setup(): Promise<ModelState> {
     run(ctx) {
       const level = building.level(ctx, { id: "level", name: "Ground", elevation: units.mm(0) });
       const box = parts.part("Supplied box", { type: "Standard", category: "generic" });
-      box.instanceParam("run_length", { label: "Run length", kind: "length" });
+      box.instanceParam("run_length", { label: "Run length", kind: "length", min: 0 });
       box.instanceParam("count_each", { label: "Count", kind: "number" });
       box.instanceParam("note", { label: "Note", kind: "text" });
       box.param("rating", { label: "Rating", value: 5, unit: "kw" });
@@ -177,4 +177,82 @@ it("stops, in words, on a mapping or a CSV it cannot read", async () => {
   expect((await stage(model, { ...SPEC, columns: [{ csv: "Length", column: "run_length", unit: "m", unitFrom: "Unit" }] })).error).toMatch(/not both/);
   expect((await stage(model, { ...SPEC, csv: 'Mark,Note\nB-1,"open\n' })).error).toMatch(/never closes/);
   expect((await stage(model, { ...SPEC, csv: "x".repeat(256 * 1024 + 1) })).error).toMatch(/larger than 256 KB/);
+});
+
+it("requires an exact key and reports the prior value of a deliberately blank cell", async () => {
+  const csv = 'Mark,Length,Unit,Note\n" B-1",2,m,wrong part\nB-2,3,m," "\n"  ",4,m,no mark\n';
+  const { done, after, error } = await stage(model, { ...SPEC, csv, apply: [2, 3, 4] });
+  expect(error).toBeUndefined();
+  expect(line(done?.csv?.lines, 2)).toMatchObject({ key: " B-1", status: "no_row" });
+  expect(line(done?.csv?.lines, 3)?.cells[1]).toMatchObject({ supplied: " ", status: "blank", priorValue: "original" });
+  expect(line(done?.csv?.lines, 4)?.status).toBe("blank_key");
+  expect(values(after, "p1")).toEqual(values(model, "p1"));
+  expect(values(after, "p2")).toEqual({ ...values(model, "p2"), run_length: 3000 });
+});
+
+it("never reads part of a number from the unit column or infers a missing length unit", async () => {
+  const csv = "Mark,Length,Unit,Note\nB-1,2,1/2 in,no write\nB-2,1e3/2,,no write\nB-3,2 1/2,in,valid fraction\n";
+  const { done, after, error } = await stage(model, { ...SPEC, csv, apply: [2, 3, 4] });
+  expect(error).toBeUndefined();
+  expect(done?.csv?.lines.map((l) => l.status)).toEqual(["invalid", "invalid", "applied"]);
+  expect(values(after, "p1")).toEqual(values(model, "p1"));
+  expect(values(after, "p2")).toEqual(values(model, "p2"));
+  expect(values(after, "p3").run_length).toBeCloseTo(63.5, 6);
+});
+
+it("refuses unknown CSV fill options, including nested match and value maps", async () => {
+  const spec = { ...SPEC, applyAll: true };
+  const match = { ...SPEC.match, ignoreCase: true };
+  const note = { ...SPEC.columns[1]!, untiFrom: "Unit" };
+  expect((await stage(model, spec)).error).toMatch(/applyAll/);
+  expect((await stage(model, { ...SPEC, match })).error).toMatch(/ignoreCase/);
+  expect((await stage(model, { ...SPEC, columns: [note] })).error).toMatch(/untiFrom/);
+});
+
+it("keeps explicit typed edits available with the schedule writer's type and instance scopes", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { kinds: ["part", "part_type", "view"] }, parameters: {},
+    run(ctx) {
+      const row = documents.scheduleRows(ctx, "sched").rows.find((r) => r.element === "p1");
+      if (!row) throw new Error("Missing B-1");
+      ctx.report("Edited", documents.editScheduleCells(ctx, "sched", [
+        { row: row.key, column: "rating", value: 9000 },
+        { row: row.key, column: "note", value: "B-1 only" },
+      ]));
+    },
+  });
+  const result = await execute(model, script);
+  if (result.kind !== "edits") throw new Error("Expected a typed edit");
+  expect(result.report?.[0]?.value).toMatchObject({ edited: 2, scopes: ["type", "instance"], confirm: [expect.stringMatching(/Changes all 6 parts/)] });
+  let after: ModelState | undefined;
+  const checked = checkScriptOutput(model, result, { ...actorScope, onAfterEdits(m) { after = m; } });
+  expect(checked.ok).toBe(true);
+  expect(values(after, "p1").note).toBe("B-1 only");
+  expect(values(after, "p2").note).toBe("original");
+  expect(after?.elements[TYPE]).toMatchObject({ definition: { typeValues: { rating: 9 } } });
+});
+
+it("restores the whole fill if a script catches a later parameter refusal", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { kinds: ["part", "part_type", "view"] }, parameters: {},
+    run(ctx) {
+      let caught = false;
+      try {
+        documents.editScheduleCells(ctx, "sched", {
+          csv: "Mark,Note,Length\nB-1,first accepted,1\nB-2,before refusal,-2",
+          match: SPEC.match,
+          columns: [{ csv: "Note", column: "note" }, { csv: "Length", column: "run_length", unit: "m" }],
+          apply: [2, 3],
+        });
+      } catch {
+        caught = true;
+      }
+      const rows = documents.scheduleRows(ctx, "sched").rows.filter((r) => r.element === "p1" || r.element === "p2");
+      ctx.report("After refusal", { caught, notes: rows.map((r) => r.cells.note), lengths: rows.map((r) => r.cells.run_length) });
+    },
+  });
+  const result = await execute(model, script);
+  if (result.kind !== "edits") throw new Error("Expected a report");
+  expect(result.report?.[0]?.value).toEqual({ caught: true, notes: ["original", "original"], lengths: [null, null] });
+  expect(result.batches).toEqual([]);
 });

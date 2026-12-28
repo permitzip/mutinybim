@@ -535,7 +535,7 @@ documents.dimension :: dimension(ctx: ScriptContext, spec: { view: string; from:
 documents.drawDesignOptionPair :: drawDesignOptionPair(ctx: ScriptContext, input: { readonly brief: DesignOptionBrief; readonly base: DesignOptionEvidence; readonly left: DesignOptionEvidence; readonly right: DesignOptionEvidence; readonly titles: readonly [string, string]; readonly number: string }): string | null
 documents.duplicateView :: duplicateView(ctx: ScriptContext, viewId: string, name: string, id?: string): string
 documents.editSchedule :: editSchedule(ctx: ScriptContext, viewId: string, steps: ScheduleEditStep[]): void
-documents.editScheduleCells :: editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult
+documents.editScheduleCells :: editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[] | ScheduleCsvFillSpec): ScheduleCellEditResult
 documents.editStaticTable :: editStaticTable(ctx: ScriptContext, table: string, spec: { update?: readonly { row: number | Record<string, string | number | boolean | null>; values: Record<string, string | number | boolean | null> }[]; remove?: readonly (number | Record<string, string | number | boolean | null>)[]; add?: readonly Record<string, string | number | boolean | null>[]; at?: number; rows?: readonly Record<string, string | number | boolean | null>[] }): { viewId: string; rows: number; updated: number; removed: number; added: number }
 documents.editUnderlay :: editUnderlay(ctx: ScriptContext, underlayRef: string, patch: EditCadUnderlayPatch): void
 documents.elevationView :: elevationView(ctx: ScriptContext, spec: VerticalViewSpec): string

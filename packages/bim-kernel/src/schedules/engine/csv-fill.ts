@@ -1,6 +1,9 @@
-import { parseMeasure, UnitError, type Kind } from "@permitzip/bim-units";
+import { utf8Bytes } from "@permitzip/bim-authorship";
+import { findUnit, isBareMeasure, parseMeasure, UnitError, type Kind } from "@permitzip/bim-units";
 import type { Command } from "../../commands";
-import type { CellValue, ColumnValues, RowSetColumn } from "./types";
+import { isReadonlyArray } from "../../is-readonly-array";
+import { cellAt } from "./column-values";
+import type { CellValue, RowSetColumn } from "./types";
 import type { ScheduleSession } from "./session";
 
 /**
@@ -42,18 +45,6 @@ const fail = (message: string): never => {
   throw new ScheduleCsvError(message);
 };
 
-function utf8Bytes(text: string): number {
-  let n = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
-}
-
 /**
  * Strict RFC 4180 reading: comma separated, a value may be quoted (a doubled
  * quote inside is one quote), CRLF or LF line ends. A quote inside an unquoted
@@ -63,7 +54,7 @@ function utf8Bytes(text: string): number {
  */
 export function parseScheduleCsv(text: string): readonly ScheduleCsvRow[] {
   if (typeof text !== "string") fail("Give the CSV as text.");
-  if (text.length > SCHEDULE_CSV_MAX_BYTES || utf8Bytes(text) > SCHEDULE_CSV_MAX_BYTES) fail(`The CSV is larger than ${SCHEDULE_CSV_MAX_BYTES / 1024} KB. Split it and fill the schedule in parts.`);
+  if (text.length > SCHEDULE_CSV_MAX_BYTES || utf8Bytes(text).length > SCHEDULE_CSV_MAX_BYTES) fail(`The CSV is larger than ${SCHEDULE_CSV_MAX_BYTES / 1024} KB. Split it and fill the schedule in parts.`);
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const rows: ScheduleCsvRow[] = [];
   let fields: string[] = [];
@@ -90,7 +81,7 @@ export function parseScheduleCsv(text: string): readonly ScheduleCsvRow[] {
   for (let i = 0; i < source.length; i++) {
     const ch = source.charAt(i);
     const code = ch.charCodeAt(0);
-    if ((code < 0x20 && ch !== "\t" && ch !== "\n" && ch !== "\r") || code === 0x7f) fail(`Line ${line} has a control character (code ${code}). The CSV must be plain text.`);
+    if ((code < 0x20 && ch !== "\t" && ch !== "\n" && ch !== "\r") || (code >= 0x7f && code <= 0x9f)) fail(`Line ${line} has a control character (code ${code}). The CSV must be plain text.`);
     if (quoted) {
       if (ch === '"') {
         if (source[i + 1] === '"') { field += '"'; i++; continue; }
@@ -195,28 +186,16 @@ export interface ScheduleCsvFill {
 
 /** Kinds a bare number is complete for. Every other quantity needs a unit. */
 const UNITLESS: ReadonlySet<Kind> = new Set<Kind>(["dimensionless", "count"]);
-const BARE_NUMBER = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const PLAIN_NUMBER = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$|^[+-]?\.\d+$/;
-
-function cellOf(values: ColumnValues | undefined, i: number): CellValue {
-  if (!values) return null;
-  if (values.type === "quantity") {
-    const v = values.values[i];
-    return v === undefined || Number.isNaN(v) ? null : v;
-  }
-  if (values.type === "boolean") {
-    const v = values.values[i];
-    return v === 1 ? true : v === 0 ? false : null;
-  }
-  return values.values[i] ?? null;
-}
 
 /** One supplied value for one column, or why not. Never evaluates anything. */
 function readValue(text: string, unit: string | null, column: RowSetColumn): number | string | boolean | { readonly reason: string } {
   if (column.valueType === "quantity") {
     const kind = column.quantityKind ?? "dimensionless";
-    // No letters or marks: a number (or a fraction) that names no unit of its own.
-    const bare = /\d/.test(text) && (BARE_NUMBER.test(text) || /^[\d\s.,/+-]+$/.test(text));
+    // A supplied unit must be a unit by itself. Appending "1/2 in" to "2"
+    // would otherwise silently change the number to two and a half inches.
+    if (unit && !findUnit(unit, kind)) return { reason: `${unit} isn't a unit for ${column.heading}.` };
+    const bare = isBareMeasure(text, kind);
     if (!bare && unit) return { reason: `${text} names its own unit and the line gives ${unit} too. Give the unit once.` };
     if (bare && !unit && !UNITLESS.has(kind)) return { reason: `Say which unit ${column.heading} is in (unit or unitFrom). A bare number is not assumed.` };
     try {
@@ -253,9 +232,9 @@ function readValue(text: string, unit: string | null, column: RowSetColumn): num
 export function stageScheduleCsvFill(session: ScheduleSession, spec: ScheduleCsvFillSpec): ScheduleCsvFill {
   if (!spec || typeof spec !== "object") fail("Give the CSV fill as { csv, match, columns, apply }.");
   if (!spec.match || typeof spec.match.csv !== "string" || typeof spec.match.column !== "string") fail("Say which CSV heading holds the key and which schedule column it must equal: match: { csv, column }.");
-  if (!Array.isArray(spec.columns) || spec.columns.length === 0) fail("Map at least one CSV heading to a schedule column (columns).");
+  if (!isReadonlyArray(spec.columns) || spec.columns.length === 0) fail("Map at least one CSV heading to a schedule column (columns).");
   if (spec.columns.length > SCHEDULE_CSV_MAX_COLUMNS) fail(`Map at most ${SCHEDULE_CSV_MAX_COLUMNS} columns.`);
-  if (!Array.isArray(spec.apply) || spec.apply.some((n) => !Number.isInteger(n))) fail("List the lines to write by their line number in the file (apply: [2, 3]). The heading is line 1.");
+  if (!isReadonlyArray(spec.apply) || spec.apply.length > SCHEDULE_CSV_MAX_LINES || spec.apply.some((n) => !Number.isInteger(n))) fail("List the lines to write by their line number in the file (apply: [2, 3]). The heading is line 1.");
   const parsed = parseScheduleCsv(spec.csv);
   const [head, ...data] = parsed;
   const headings = (head ?? fail("The CSV is empty. Its first line should be its headings.")).fields.map((h) => h.trim());
@@ -278,7 +257,7 @@ export function stageScheduleCsvFill(session: ScheduleSession, spec: ScheduleCsv
   const keyColumn = columnOf(spec.match.column);
   if (keyColumn.valueType !== "text" && keyColumn.valueType !== "choice") fail(`Match lines on a text column such as a mark; "${keyColumn.heading}" holds ${keyColumn.valueType} values.`);
   const mapped = new Set<string>();
-  const maps = spec.columns.map((m) => {
+  const maps = Array.from(spec.columns, (m) => {
     if (!m || typeof m !== "object") return fail("Each column map is { csv, column }.");
     const column = columnOf(m.column);
     if (column.id === keyColumn.id) fail(`"${m.column}" is the column lines are matched by. It is not written.`);
@@ -292,27 +271,31 @@ export function stageScheduleCsvFill(session: ScheduleSession, spec: ScheduleCsv
     return { map: m, column, valueAt: at(m.csv), unitAt: m.unitFrom !== undefined ? at(m.unitFrom) : null };
   });
   const chosen = new Set(spec.apply);
-  for (const n of chosen) if (!data.some((r) => r.line === n)) fail(`Line ${n} is not a data line of the CSV (the heading is line 1).`);
+  const dataLines = new Set(data.map((r) => r.line));
+  for (const n of chosen) if (!dataLines.has(n)) fail(`Line ${n} is not a data line of the CSV (the heading is line 1).`);
 
   const keyCount = new Map<string, number>();
   for (const r of data) {
-    const key = (r.fields[keyAt] ?? "").trim();
-    if (key) keyCount.set(key, (keyCount.get(key) ?? 0) + 1);
+    const key = r.fields[keyAt] ?? "";
+    if (key.trim()) keyCount.set(key, (keyCount.get(key) ?? 0) + 1);
   }
-  const rowsByKey = new Map<string, number[]>();
+  // Only retain requested keys. Count duplicates in place so a repeated
+  // schedule value never copies a growing array once per row.
+  const rowsByKey = new Map<string, { index: number; count: number }>();
   const keyValues = set.values.get(keyColumn.id);
   set.rowKeys.forEach((_, i) => {
-    const v = cellOf(keyValues, i);
-    if (v === null || v === "") return;
-    const text = String(v).trim();
-    rowsByKey.set(text, [...(rowsByKey.get(text) ?? []), i]);
+    const v = cellAt(keyValues, i);
+    if (typeof v !== "string" || !keyCount.has(v)) return;
+    const found = rowsByKey.get(v);
+    if (found) found.count++;
+    else rowsByKey.set(v, { index: i, count: 1 });
   });
 
   const lines: ScheduleCsvLine[] = [];
   const commands: Command[] = [];
   const affected = new Set<string>();
   for (const r of data) {
-    const key = (r.fields[keyAt] ?? "").trim();
+    const key = r.fields[keyAt] ?? "";
     const supplied = maps.map(({ map, column, valueAt, unitAt }) => {
       const text = r.fields[valueAt] ?? "";
       const unit = unitAt === null ? (map.unit?.trim() ?? null) : ((r.fields[unitAt] ?? "").trim() || null);
@@ -323,28 +306,29 @@ export function stageScheduleCsvFill(session: ScheduleSession, spec: ScheduleCsv
       continue;
     }
     const match = ((): { status: ScheduleCsvLineStatus; index?: number; reason?: string } => {
-      if (!key) return { status: "blank_key", reason: `No ${spec.match.csv} on this line.` };
+      if (!key.trim()) return { status: "blank_key", reason: `No ${spec.match.csv} on this line.` };
       if ((keyCount.get(key) ?? 0) > 1) return { status: "duplicate_key", reason: `${key} is on more than one line of the CSV, so neither line writes.` };
-      const found = rowsByKey.get(key) ?? [];
-      if (found.length === 0) return { status: "no_row", reason: `No schedule row has ${keyColumn.heading} ${key}.` };
-      if (found.length > 1) return { status: "several_rows", reason: `${found.length} schedule rows have ${keyColumn.heading} ${key}. A CSV line goes to exactly one.` };
-      return { status: chosen.has(r.line) ? "applied" : "not_selected", index: found[0] };
+      const found = rowsByKey.get(key);
+      if (!found) return { status: "no_row", reason: `No schedule row has ${keyColumn.heading} ${key}.` };
+      if (found.count > 1) return { status: "several_rows", reason: `${found.count} schedule rows have ${keyColumn.heading} ${key}. A CSV line goes to exactly one.` };
+      return { status: chosen.has(r.line) ? "applied" : "not_selected", index: found.index };
     })();
     const rowKey = match.index === undefined ? undefined : set.rowKeys[match.index];
     const lineCommands: Command[] = [];
     const lineAffected: string[] = [];
     // Matched lines are read whether chosen or not, so a person sees a bad value before choosing it.
     const cells = supplied.map((cell, n): ScheduleCsvCell => {
-      if (cell.supplied.trim() === "") return { ...cell, status: "blank" };
-      if (rowKey === undefined || match.index === undefined) return { ...cell, status: "applies" };
+      const text = cell.supplied.trim();
+      if (rowKey === undefined || match.index === undefined) return { ...cell, status: text ? "applies" : "blank" };
       const column = maps[n]?.column;
       if (!column) return { ...cell, status: "invalid" };
-      const reviewed = { ...cell, priorValue: cellOf(set.values.get(column.id), match.index) };
-      const value = readValue(cell.supplied.trim(), cell.unit, column);
+      const reviewed = { ...cell, priorValue: cellAt(set.values.get(column.id), match.index) };
+      if (!text) return { ...reviewed, status: "blank" };
+      const value = readValue(text, cell.unit, column);
       if (typeof value === "object") return { ...reviewed, status: "invalid", reason: value.reason };
       const plan = session.planEdit({ rowKey, columnId: column.id, value });
       if (!plan.ok) return { ...reviewed, value, status: "invalid", reason: plan.reason };
-      if (plan.scope !== "instance" || plan.confirm || plan.affectedElementIds.length > 1) {
+      if (plan.scope !== "instance" || plan.confirm || plan.affectedElementIds.length !== 1 || plan.affectedElementIds[0] !== set.elementIds[match.index]) {
         return { ...reviewed, value, status: "invalid", reason: "This write changes more than this row's one element (a type or a grouped row). Edit it with typed cell edits instead." };
       }
       lineCommands.push(...plan.commands);

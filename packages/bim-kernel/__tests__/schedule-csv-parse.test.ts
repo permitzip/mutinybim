@@ -36,6 +36,7 @@ describe("parseScheduleCsv", () => {
   it("refuses control characters", () => {
     expect(() => parseScheduleCsv("a,b\nx,\u0000")).toThrow(/control character/);
     expect(() => parseScheduleCsv("a,b\nx,\u001b[31m")).toThrow(/control character/);
+    expect(() => parseScheduleCsv("a,b\nx,\u0085")).toThrow(/control character/);
   });
 
   it("refuses text over 256 KB, too many lines, too many values or a very long value", () => {
@@ -45,4 +46,9 @@ describe("parseScheduleCsv", () => {
     expect(() => parseScheduleCsv(Array.from({ length: SCHEDULE_CSV_MAX_COLUMNS + 1 }, () => "x").join(","))).toThrow(/more than 200 values/);
     expect(() => parseScheduleCsv(`a\n${"x".repeat(4001)}`)).toThrow(/longer than 4000 characters/);
   });
+});
+
+it("enforces the UTF-8 cap even when an unpaired surrogate precedes a multibyte character", () => {
+  const oversized = ["a", ...Array.from({ length: 24 }, () => "\ud800界".repeat(1900))].join("\n");
+  expect(() => parseScheduleCsv(oversized)).toThrow(/larger than 256 KB/);
 });
