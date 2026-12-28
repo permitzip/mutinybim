@@ -124,6 +124,7 @@ import { mechanicalConnect, mechanicalSourcesFor } from "./connect/terminals";
 import { AIR_TREE } from "./connections/tree";
 import { translateAir } from "./connections/translate";
 import { MECHANICAL_FIELD_PROVIDER } from "./fields/mechanical";
+import { CLEARANCE_FIELD_PROVIDER } from "./fields/clearance";
 import { CONTROL_POINT_CLASS, CONTROL_POINT_KIND_ROW, CONTROL_POINT_PARAMETER_SET, CREATE_CONTROL_POINTS_COMMAND } from "./controls/points";
 import { CONTROL_POINT_FIELD_PROVIDER } from "./controls/fields";
 import { controlPointRules } from "./controls/lint";
@@ -180,6 +181,7 @@ const ADAPTER: NetworkAdapterItem = { surfaces: SURFACES, id: "mechanical", adap
 const FIELDS: readonly FieldProviderRow[] = [
   { id: "mechanical", provider: MECHANICAL_FIELD_PROVIDER, rank: 40 },
   { id: "ventilation", provider: VENTILATION_FIELD_PROVIDER, rank: 80 },
+  { id: "mechanical.clearance", provider: CLEARANCE_FIELD_PROVIDER, rank: 85 },
   { id: "mechanical.control_points", provider: CONTROL_POINT_FIELD_PROVIDER, rank: 90 },
   { id: "mechanical.sequence", provider: SEQUENCE_FIELD_PROVIDER, rank: 91 },
 ];

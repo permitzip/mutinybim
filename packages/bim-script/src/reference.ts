@@ -783,7 +783,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.suggestServiceRoutes",
-    summary: "Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from. Both ends stay on what they join. It tries permitted holes through the members' middles, the bay beside, a truss's open web and under the framing, builds each on a copy with the kernel's own route command, and reads the copy: the framing by structural.serviceContacts, the clearance you state to every other body near, the model's clash rules and its routing zones. A drain keeps falling between its two ends, at its system's least slope or more. Clear routes come back ranked by length, then bends, then holes; the nearest misses say what stops them, and none_found says why. It never moves structure or another trade's element, and changes nothing. A run with a branch, a riser or a flexible run is unsupported. Needs reads: { all: true }.",
+    summary: "Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from. Both ends stay on what they join. It tries permitted holes through the members' middles, the bay beside, a truss's open web and under the framing, builds each on a copy with the kernel's own route command, and reads the copy: the framing by structural.serviceContacts, the clearance you state to every other body near, the model's clash rules and its routing zones. A drain keeps falling between its two ends, at its system's least slope or more. Clear routes come back ranked by length, then bends, then holes; the nearest misses say what stops them, and none_found says why. It never moves structure or another trade's element, and changes nothing. A run with a branch, a riser or a flexible run is unsupported. A round pipe's clearance is held to its curve, not the 12 corners it is measured on: a route whose corners clear and whose curve may not is \"may be too close\", with both gaps. Needs reads: { all: true }.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "route", "reroute", "suggest", "alternative", "drain", "slope", "bend", "routing"],
     signature: "suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions",
     example: kitExampleSource("wood-service-coordination"),
@@ -9085,6 +9085,23 @@ export type SavedSliderStatus =
   | { readonly state: "unresolved"; readonly childId: string; readonly problem: SavedSliderProblem }
   | { readonly state: "aligned" | "needs-realignment"; readonly childId: string; readonly attachment: StraightSliderAttachment;
       readonly resolution: Extract<SliderResolution, { state: "resolved" }>; readonly expected: SliderPlacement; readonly actual: SliderPlacement };
+export interface SectionalDuctCheck {
+  readonly search: "quick" | "detailed";
+  readonly evidence: "none" | "height_bound" | "axial_bound" | "point" | "interval";
+  readonly hypotheticalRaiseMm: number;
+  readonly doorId: string;
+  readonly ductId: string;
+  readonly revision: number;
+  readonly scope: string;
+  readonly state: "blocked" | "separated" | "not_proven";
+  readonly envelope: { continuous: true; panelTopBoundMm: number; ductBottomMm: number; verticalGapLowerBoundMm: number } | null;
+  readonly axialGapLowerBoundMm?: number;
+  readonly reason: string;
+  readonly phasesChecked: number;
+  readonly phasesTotal: number;
+  readonly unresolvedPhases: readonly number[];
+  readonly contact: { phase: number; panel: string; travelBand: readonly [number, number] } | null;
+}
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
@@ -13551,6 +13568,33 @@ export interface CaseworkRuns {
 }
 
 export type LayerSpace = "solid" | "framed" | "cavity";
+/** A board, box or roll a layer is bought in. What one covers and the waste are yours. */
+export interface LayerProductSpec {
+  readonly materialId: string;
+  /** Only layers this thick. Needed when one material comes in two thicknesses. */
+  readonly thickness?: Measure;
+  /** The area one covers, or its width and length. */
+  readonly covers: Measure | { readonly width: Measure; readonly length: Measure };
+  /** Added to the measured area, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+}
+export interface LayerPackagesSpec {
+  readonly products: readonly LayerProductSpec[];
+  /** Only these elements. Left out: every wall, slab and roof. */
+  readonly elementIds?: readonly string[];
+}
+/** Areas are m2, net of openings, with every layer counted: board on both faces is two layers. */
+export interface LayerPackageTakeoff {
+  readonly packages: readonly {
+    readonly materialId: string; readonly material: string | null; readonly thicknessMm: number; readonly coversM2: number;
+    readonly areaM2: number; readonly wasteM2: number; readonly count: number; readonly spareM2: number; readonly elementIds: readonly string[];
+  }[];
+  /** Products no measured element has a layer of. */
+  readonly unused: readonly { readonly materialId: string; readonly thicknessMm?: number; readonly coversM2: number; readonly wasteRatio: number }[];
+  /** Layers measured that no product covers, framing and air gaps left out. */
+  readonly unordered: readonly { readonly materialId: string; readonly material: string | null; readonly function: string | null; readonly thicknessMm: number; readonly kind: string; readonly areaM2: number }[];
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: "not_found" | "not_layered" | "no_layer_set" | "unknown_layer_set" | "no_area" | "no_thickness" }[];
+}
 export interface LayerTakeoffLine {
   readonly materialId: string;
   /** The material's name, or null when the model has no such material. */

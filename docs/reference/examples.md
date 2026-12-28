@@ -16485,14 +16485,14 @@ export default defineScript({
 
 ## High-lift sectional door clearance
 
-A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.
+A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
 
 Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
 
 ```ts
 /**
- * A generic high-lift sectional door with a supply duct passing the overhead
- * track. Its bare body clears the track body by 70 mm and intrudes 200 mm into the
+ * A generic high-lift sectional door with a supply duct between the overhead
+ * tracks. Its 2860 mm length clears each rail by 70 mm and intrudes 200 mm into the
  * headroom zone. The clearances are synthetic planning values, not manufacturer data.
  *
  * Run it with `npm run example -- sectional-door`.
@@ -16537,13 +16537,39 @@ export default defineScript({
       height: units.mm(3289),
       insulation: null,
       points: [
-        { x: units.mm(204300), y: units.mm(101000) },
-        { x: units.mm(207700), y: units.mm(101000) },
+        { x: units.mm(204570), y: units.mm(101000) },
+        { x: units.mm(207430), y: units.mm(101000) },
       ],
     });
     ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
     ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
     ctx.label("High-lift sectional door clearances");
+  },
+});
+```
+
+## The Garage · moving door panels
+
+Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.
+
+Run it: `npm run example -- the-garage --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/the-garage.ts`](../../packages/bim-script/examples/the-garage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Open Showcase A-109. Compare a hypothetical 300 mm rise without editing the duct.
+import { defineScript, units, workcells } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const result = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("The Garage · OH-1 against its supply duct", { ...result });
+    if (result.state === "blocked") {
+      const raised = await workcells.checkSectionalDuct(ctx, result.doorId, result.ductId, units.mm(300));
+      ctx.report("What if the duct rose 300 mm? No edits made", { ...raised });
+    }
   },
 });
 ```
@@ -19930,6 +19956,60 @@ export default defineScript({
 });
 ```
 
+## A round duct near the clearance, read as a range
+
+Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.
+
+Run it: `npm run example -- round-clearance-range`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/round-clearance-range.ts`](../../packages/bim-script/examples/round-clearance-range.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A round duct near the clearance, read as a range.
+ *
+ * The clash check measures a round duct or pipe on 12 corners that sit on its
+ * curve. Between the corners the flat sides fall short of the curve, by up to
+ * 3.4 % of the radius, so a gap measured on them is the most the real gap can
+ * be. This draws a 12 in. round return-air duct beside the bottom corner of a
+ * 20 x 12 in. supply duct, set off at 45 degrees with a real gap of
+ * `gap_mm` (22 mm by default, under the 1 in. clearance between services).
+ * The corners measure more than 1 in., and the check still reports the pair:
+ * "may be too close", with the least the gap can be and the gap on the corners.
+ * Set `gap_mm` to 26 and it passes. routes.suggestConduit and
+ * structural.suggestServiceRoutes hold a route to the least gap in the same way.
+ *
+ * Run it: `npm run example -- round-clearance-range`. On the Showcase, sheet
+ * G-465 prints the same reading for two ducts, live.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+/** A point in mm from a corner well away from anything else on the model. */
+const at = (x: number, y: number) => ({ x: mm(-91_440 + x), y: mm(-91_440 + y) });
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: { gap_mm: { type: "number", label: "Real gap from the round duct to the supply duct's corner, mm", default: 22, min: 5, max: 60 } },
+  notes: { publicNote: "Draw a round duct just inside the clearance of a supply duct's corner and read the soft clash check's range." },
+  run(ctx, { gap_mm }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const supply = { width: 20 * 25.4, height: 12 * 25.4, centre: 8 * 304.8 };
+    const round = 12 * 25.4;
+    // The round duct's centre stands off the corner by the same across and down.
+    const off = (gap_mm + round / 2) / Math.SQRT2;
+    const run = (id: string, kind: string, size: ReturnType<typeof routes.rect>, y: number, z: number) =>
+      routes.along(ctx, { level, domain: "duct", size, system: { id, kind, name: id }, height: mm(z), points: [{ ...at(0, y), height: mm(z) }, { ...at(16 * 304.8, y), height: mm(z) }] });
+    run("Range example supply", "supply_air", routes.rect(mm(supply.width), mm(supply.height)), 0, supply.centre);
+    const ra = run("Range example return", "return_air", routes.round(mm(round)), supply.width / 2 + off, supply.centre - supply.height / 2 - off);
+
+    const soft = checks.clashes(ctx, { types: ["soft"], ids: [ra.segment(1)], involving: true, scope: "all" });
+    ctx.report("Soft clash check", soft.length ? soft.map((f) => ({ rule: f.rule, severity: f.severity, message: f.message })) : "No finding: the real gap clears 1 in.");
+    ctx.label(soft.length ? `Reported as a range at a ${gap_mm} mm real gap` : `Clear at a ${gap_mm} mm real gap`);
+  },
+});
+```
+
 ## Duct bank and conduit
 
 A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.
@@ -20347,6 +20427,72 @@ export default defineScript({
       { report: budget, digest: cost.reportDigest(budget) });
     ctx.report("Funding scope review", { counts: result.counts, declaredEstimateTotals: result.declaredEstimateTotals,
       exactBudget: result.budgetComparison?.overall, receiptId: result.receiptId });
+  },
+});
+```
+
+## Count boards for a room's walls
+
+A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.
+
+Run it: `npm run example -- layer-packages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/layer-packages.ts`](../../packages/bim-script/examples/layer-packages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- layer-packages
+ * Counts the boards for a small framed room, puts the count on a sheet as a live block, then widens the door.
+ * The 4 x 8 ft board and the waste are examples. Use your product's size and your own allowance.
+ */
+import { building, cost, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const BOARD = "architecture.gypsum_partition";
+const WOOL = "project.sample_wool_board";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1149", maxLength: 20 } },
+  run(ctx, params) {
+    const { mm } = units;
+    ctx.note({ publicNote: "Build a sample room and count the boards its walls take on a new sheet." });
+    rendering.defineMaterial(ctx, { id: WOOL, name: "Sample wool board", category: "insulation", color: "#d8cfae" });
+    rendering.defineLayerSet(ctx, {
+      id: "project.sample_boarded_wall", name: "Sample boarded wall",
+      layers: [
+        { material: BOARD, thickness: mm(16), function: "finish" },
+        { material: WOOL, thickness: mm(100), function: "insulation" },
+        { material: BOARD, thickness: mm(16), function: "finish" },
+      ],
+    });
+    const level = building.level(ctx, { name: "Board count level", elevation: units.m(100) });
+    const p = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+    const corners = [p(0, 0), p(6, 0), p(6, 4), p(0, 4)];
+    const walls = corners.map((from, i) => building.wall(ctx, {
+      level, from, to: corners[(i + 1) % 4] ?? from, thickness: mm(132), height: mm(3000), values: { "material.layer_set": "project.sample_boarded_wall" },
+    }));
+    const door = building.door(ctx, { wall: walls[0] ?? "", along: units.m(3), width: mm(900), height: mm(2100) });
+
+    // Use the same unrounded coverage for the takeoff and the live block.
+    const covers = units.of("area", 4 * 8, "ft2");
+    const tell = (title: string) => {
+      const t = cost.layerPackages(ctx, {
+        elementIds: walls,
+        products: [{ materialId: BOARD, covers, waste: units.of("ratio", 10, "%") }],
+      });
+      ctx.report(title, { boards: t.packages.map((x) => ({ count: x.count, netM2: x.areaM2, wasteM2: x.wasteM2 })), noProduct: t.unordered.map((l) => l.material), notMeasured: t.notMeasured });
+    };
+    tell("With a 900 mm door");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BOARDS BY LAYER" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.layer_packages", { x: mm(20), y: mm(20) }, {
+      title: "SAMPLE ROOM: BOARDS", options: { products: `${BOARD}, ${units.in_(covers, "m2")}, 10`, elementIds: walls.join(", ") },
+    });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.resizeOpening(ctx, door, { width: mm(2400) });
+    tell("With a 2400 mm door");
+    ctx.label("Boards for a sample room");
   },
 });
 ```
