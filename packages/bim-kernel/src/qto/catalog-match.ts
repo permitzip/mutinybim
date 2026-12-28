@@ -6,6 +6,19 @@
 import { canonicalBytes } from "../authorship/canonical";
 import { sha384Digest } from "../authorship/sha384";
 import { procurementLabel } from "../cost/procurement-label";
+import type { LayerTakeoffLine } from "./layer-takeoff";
+
+/** Framing needs a product pick, but only solid layers contribute net material area. */
+export function catalogLayerMaterials(lines: readonly LayerTakeoffLine[]) {
+  const materials = new Map<string, { name: string | null; areaM2: number | null }>();
+  for (const line of lines) {
+    if (line.space === "cavity") continue;
+    const previous = materials.get(line.materialId)?.areaM2 ?? null;
+    const areaM2 = line.space === "solid" ? (previous ?? 0) + line.areaM2 : previous;
+    materials.set(line.materialId, { name: line.material, areaM2 });
+  }
+  return materials;
+}
 
 export interface ProductRecord {
   /** The product's own number in that catalog. */

@@ -32,6 +32,23 @@ describe("the catalog block", () => {
     expect(rows(spec({ picks: "project.board = B-1; project.tile = B-2" }), 1).map((r) => r[1])).toEqual(["B-2 is picked for project.tile, which none of these elements has."]);
   });
 
+  it("lists framed materials without a solid area and leaves air gaps out", () => {
+    const wall = model({ type: "save_catalog_entry", entry: { type: "material_layer_set", id: "project.set", name: "Set", layers: [
+      { materialId: "project.wool", thicknessMm: 120, studSpace: true },
+      { materialId: "project.tile", thicknessMm: 30, function: "air_gap" },
+    ] } });
+    const records = "W-1 | Wool | project.wool";
+    const open = spec({ records, picks: "" }, wall);
+    const picked = spec({ records, picks: "project.wool = W-1" }, wall);
+    expect(rows(open)).toEqual([["wool", "-", "-", "To choose"]]);
+    expect(rows(picked)).toEqual([["wool", "-", "W-1, Wool", "Chosen"]]);
+    expect(rows(picked, 1)).toEqual([]);
+    for (const [sheet, count] of [[open, 1], [picked, 0]] as const) {
+      if ("refused" in sheet) throw new Error(sheet.refused);
+      expect(sheet.inputs.find((input) => input.key === "open")?.bind).toMatchObject({ value: count });
+    }
+  });
+
   it("redraws its sheet and asks again when the wall gets another layer", () => {
     const after = model(set("project.board", "project.wool", "project.tile"));
     expect(findImpactedSheets(model(), after).map((x) => x.sheetId)).toContain("s");

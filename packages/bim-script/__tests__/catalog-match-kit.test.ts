@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { cost, defineScript, runScript, sliceModel, type CatalogMatchSpec, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
+import { building, cost, defineScript, rendering, runScript, sliceModel, units, type CatalogMatchSpec, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { searchReference } from "../src/reference";
 import example from "../examples/catalog-match";
@@ -26,6 +26,26 @@ describe("cost.catalogMatch", () => {
     expect(reports.map((r) => r.map((x) => x.status))).toEqual([["to_choose", "missing"], ["chosen", "missing"], ["revision_changed", "missing"]]);
     // 5 × 3 m of board on both faces.
     expect(reports[1]?.[0]).toMatchObject({ areaM2: 30, record: "GB-16" });
+  });
+
+  it("requires a pick for framing without counting its space as solid material", async () => {
+    const out = await run(defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const { m, mm } = units;
+        const component = "project.studs";
+        rendering.defineMaterial(ctx, { id: component, name: "Studs", category: "framing", color: "#aaaaaa" });
+        rendering.defineLayerSet(ctx, { id: "project.frame", name: "Frame", layers: [{ material: component, thickness: mm(150), studSpace: true }] });
+        const level = building.level(ctx, { name: "Ground", elevation: m(0) });
+        const wall = building.wall(ctx, { level, from: { x: m(0), y: m(0) }, to: { x: m(5), y: m(0) }, thickness: mm(150), height: m(3), values: { "material.layer_set": "project.frame" } });
+        const spec = { elementIds: [wall], catalogs: [{ ...catalog, records: [{ id: "S-1", fits: [component] }] }] };
+        ctx.report("Open", cost.catalogMatch(ctx, spec));
+        ctx.report("Picked", cost.catalogMatch(ctx, { ...spec, picks: [{ component, catalog: catalog.id, record: "S-1", revision: catalog.revision }] }));
+      },
+    }));
+    const stud = { component: "project.studs", name: "Studs", areaM2: null };
+    expect(out.report?.[0]?.value).toMatchObject({ complete: false, notMeasured: [], matches: [{ ...stud, status: "to_choose" }] });
+    expect(out.report?.[1]?.value).toMatchObject({ complete: true, unusedPicks: [], matches: [{ ...stud, status: "chosen" }] });
   });
 
   it("matches a paint recipe's products, which are in no layer", async () => {

@@ -15083,7 +15083,7 @@ export interface CatalogMatchSpec {
   readonly components?: readonly string[];
 }
 
-/** areaM2 is the net area of that material's layers, or null for one from components. */
+/** areaM2 sums solid layers only. It is null for framing alone or a component without a layer. */
 export interface CatalogComponentMatch extends CatalogMatch {
   readonly name: string | null;
   readonly areaM2: number | null;

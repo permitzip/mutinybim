@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, hostedIds, layerSetOf, layerTakeoff, matchCatalogs, projectLayerSetRecordId, projectMaterialRecordId, unitSystemOf, type CatalogMatch, type CatalogMatchStatus, type CatalogPick, type ProductRecord, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, hostedIds, layerSetOf, catalogLayerMaterials, layerTakeoff, matchCatalogs, projectLayerSetRecordId, projectMaterialRecordId, unitSystemOf, type CatalogMatch, type CatalogMatchStatus, type CatalogPick, type ProductRecord, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { measure, measureIn } from "@permitzip/bim-units";
 
@@ -52,8 +52,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
   const elementIds = [...new Set([...(request.subjectId ? [String(request.subjectId)] : []), ...(typeof o.elementIds === "string" ? fields(o.elementIds, ",").filter((x) => x !== "") : [])])];
   if (elementIds.length === 0) return { refused: "Place this block on a wall, slab or roof, or name them in elementIds." };
   const { lines, notMeasured } = layerTakeoff(model.elements, { elementIds });
-  const areas = new Map<string, { name: string | null; areaM2: number }>();
-  for (const l of lines) if (l.space === "solid") areas.set(l.materialId, { name: l.material, areaM2: (areas.get(l.materialId)?.areaM2 ?? 0) + l.areaM2 });
+  const areas = catalogLayerMaterials(lines);
   let report: ReturnType<typeof matchCatalogs>;
   try {
     report = matchCatalogs([...areas.keys()], [read], read.picks);
@@ -61,7 +60,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
     return { refused: error instanceof Error ? error.message : String(error) };
   }
 
-  const area = (m2: number): string => (unitSystemOf(model) === "imperial" ? `${measureIn(measure("area", m2, "m2"), "ft2").toFixed(1)} sq ft` : `${m2.toFixed(2)} m²`);
+  const area = (m2: number | null): string => m2 === null ? "-" : (unitSystemOf(model) === "imperial" ? `${measureIn(measure("area", m2, "m2"), "ft2").toFixed(1)} sq ft` : `${m2.toFixed(2)} m²`);
   const nameOf = (id: string): string => areas.get(id)?.name ?? id;
   const open = report.matches.filter((m) => m.status !== "chosen");
   const problems = [
@@ -91,7 +90,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
       { section: "Picks", note: "Made by a person. Nothing is picked for you, even when one record fits. No prices." },
     ],
     sections: [
-      { title: "Materials", headers: ["Material", "Net area", "Record", "Result"], rows: report.matches.map((m) => [nameOf(m.component), area(areas.get(m.component)?.areaM2 ?? 0), record(m), CATALOG_STATUS_WORDS[m.status]]) },
+      { title: "Materials", headers: ["Material", "Net area", "Record", "Result"], rows: report.matches.map((m) => [nameOf(m.component), area(areas.get(m.component)?.areaM2 ?? null), record(m), CATALOG_STATUS_WORDS[m.status]]) },
       ...(open.some((m) => m.candidates.length > 0) ? [{ title: "Records that fit", headers: ["Material", "Record", "Name"], rows: open.flatMap((m) => m.candidates.map((c) => [nameOf(m.component), c.record, c.name ?? "-"])) }] : []),
       ...(problems.length > 0 ? [{ title: "Problems", headers: ["No.", "What"], rows: problems.map((w, i) => [String(i + 1), w]) }] : []),
     ],

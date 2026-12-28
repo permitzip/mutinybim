@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { layerTakeoff, matchCatalogs, type CatalogMatch, type CatalogPick, type ProductCatalog } from "@permitzip/bim-kernel";
+import { catalogLayerMaterials, layerTakeoff, matchCatalogs, type CatalogMatch, type CatalogPick, type ProductCatalog } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking } from "./working";
@@ -15,7 +15,7 @@ export interface CatalogMatchSpec {
   readonly components?: readonly string[];
 }
 
-/** `areaM2` is the net area of that material's layers, or null for one from `components`. */
+/** `areaM2` sums solid layers only. It is null for framing alone or a component without a layer. */
 export interface CatalogComponentMatch extends CatalogMatch {
   readonly name: string | null;
   readonly areaM2: number | null;
@@ -62,8 +62,7 @@ export function readCatalogMatch(ctx: ScriptContext, spec: CatalogMatchSpec): Ca
   need(isTexts(spec.elementIds) && isTexts(spec.components), "elementIds and components must be lists of ids.");
   return onCompleteWorking(ctx, HELPER, (model) => {
     const { lines, notMeasured } = spec.elementIds?.length === 0 ? { lines: [], notMeasured: [] } : layerTakeoff(model.elements, spec.elementIds ? { elementIds: spec.elementIds } : {});
-    const areas = new Map<string, { name: string | null; areaM2: number }>();
-    for (const l of lines) if (l.space === "solid") areas.set(l.materialId, { name: l.material, areaM2: (areas.get(l.materialId)?.areaM2 ?? 0) + l.areaM2 });
+    const areas = catalogLayerMaterials(lines);
     try {
       const report = matchCatalogs([...areas.keys(), ...(spec.components ?? [])], spec.catalogs, spec.picks ?? []);
       return {
