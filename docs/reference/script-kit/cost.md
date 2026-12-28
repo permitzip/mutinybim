@@ -25,6 +25,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.caseworkRuns`](#costcaseworkruns): Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order.
 - [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
 - [`cost.layerPackages`](#costlayerpackages): Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab.
+- [`cost.tileLayout`](#costtilelayout): Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order.
 - [`cost.versionDelta`](#costversiondelta): The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set).
 - [`cost.quantityChange`](#costquantitychange): The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds).
 - [`cost.quantityChangeBlock`](#costquantitychangeblock): A live quantity change table for a sheet (Showcase G-935).
@@ -32,6 +33,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.bidPackagesBlock`](#costbidpackagesblock): A live bid package coverage table for a sheet (Showcase G-990).
 - [`cost.roofEdges`](#costroofedges): Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings.
 - [`cost.roomTrim`](#costroomtrim): Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces.
+- [`cost.trimStock`](#costtrimstock): Work out which lengths of baseboard and crown to buy and what to cut from each.
 - [`cost.repeatingAssembly`](#costrepeatingassembly): Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings.
 - [`cost.roomWallFinishes`](#costroomwallfinishes): Measure the finish each wall shows a room, and how much of it: per room and wall face, the side of the wall the room is on, its material and which assignment it came from, height and what set it, gross area, openings and net area, in m².
 - [`cost.wallFinishBands`](#costwallfinishbands): Measure finishes that cover only some heights of a wall, such as a tile wainscot, a splashback or a shower surround, and check them against a height you state. bands: [{ id, materialId, from?, to, spaceIds?, faces? }], heights above the room's floor.
@@ -1052,6 +1054,64 @@ export default defineScript({
 
 </details>
 
+## cost.tileLayout
+
+Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order. Give the tile's length, width and joint, the corner it starts from, and the waste; add angle, rowOffset (50 % for half), perBox, and minCut to count thin cuts. Move start and run it again to lose them. Openings drawn in a slab or floor finish are left out; a room is taken as its whole outline. A slope is measured along the slope. Each cut takes a new tile, so offcuts aren't used again. A slab cut by something hosted on it is refused. To print it on a sheet and have it follow the floor, place the live block: documents.placeCalcBlock(ctx, sheet, "architecture.tile_layout", at, { subjectId: floorId, options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 0, startYMm: 0, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 } }). No prices. Set reads: { all: true }. Edits nothing.
+
+```ts
+tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout
+```
+
+Topics: tile layout, tile count, floor tile, cut tiles, full tiles, how many tiles, tile boxes, grout joint, running bond, offset pattern, starting point, sliver cuts, setting out, tile takeoff, A-1141
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- tile-layout
+ * Lays 600 x 300 mm tile on a small floor with a shaft, moves the starting point to lose the thin cuts, and puts the
+ * layout on a sheet as a live block. The tile, joint, waste and box size are examples. Use your product's.
+ */
+import { building, cost, defineScript, documents, units, type TileLayoutSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1142", maxLength: 20 } },
+  run(ctx, params) {
+    const { mm, m } = units;
+    ctx.note({ publicNote: "Build a sample floor, lay tile on it two ways and put the better one on a new sheet." });
+    const p = (x: number, y: number) => ({ x: m(x), y: m(y) });
+    const level = building.level(ctx, { name: "Tile layout level", elevation: m(110) });
+    const floor = building.floor(ctx, {
+      level, points: [p(0, 0), p(4.86, 0), p(4.86, 3.12), p(0, 3.12)], thickness: mm(150),
+      holes: [[p(3, 1.8), p(3.6, 1.8), p(3.6, 2.4), p(3, 2.4)]],
+    });
+    const tile = {
+      target: floor, tile: { length: mm(597), width: mm(297), joint: mm(3) }, rowOffset: units.of("ratio", 50, "%"),
+      waste: units.of("ratio", 10, "%"), perBox: 8, minCut: mm(75),
+    };
+    const tell = (title: string, start: TileLayoutSpec["start"]) => {
+      const t = cost.tileLayout(ctx, { ...tile, start });
+      ctx.report(title, { whole: t.full, cut: t.cut, smallestCutMm: t.smallestCutMm, narrowCuts: t.narrowCuts, order: t.order, boxes: t.boxes });
+    };
+    tell("Starting in the corner", p(0, 0));
+    // 60 mm is left at the far edges. Starting half of that plus half a tile in puts an even cut at both sides.
+    tell("Starting further in", { x: mm(130), y: mm(210) });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TILE LAYOUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.tile_layout", { x: mm(20), y: mm(20) }, {
+      title: "SAMPLE FLOOR: TILE", subjectId: floor,
+      options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 130, startYMm: 210, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 },
+    });
+    ctx.label("Tile layout for a sample floor");
+  },
+});
+```
+
+</details>
+
 ## cost.versionDelta
 
 The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.
@@ -1496,6 +1556,74 @@ export default defineScript({
       separationLines: r.virtualMm,
     })));
     ctx.report("Not measured", takeoff.notMeasured);
+  },
+});
+```
+
+</details>
+
+## cost.trimStock
+
+Work out which lengths of baseboard and crown to buy and what to cut from each. It takes the unbroken stretches cost.roomTrim measures, from a corner or opening to the next, and fits them into your stockLengths. plan.least applies to those cuts. Other joint positions may use less stock. Walls in one straight line share a piece. kerf is what a saw cut takes out. allowance is added to every piece for mitres. Both are yours; nothing is assumed. A stretch longer than every stock length is listed in tooLong and left out of buy, unless shortestJoined lets it be joined from pieces at least that long. complete is false when a room wasn't read, an edge wasn't measured (issues) or a stretch is too long, so check it before ordering. Name whole rooms, not a room and its parts. To print it on a sheet and have it follow the rooms, place the live block: documents.placeCalcBlock(ctx, sheet, "architecture.trim_stock", at, { subjectId: spaceId, options: { baseboardHeightMm: 100, stockMm: "2400, 4800", kerfMm: 3 } }), which also takes spaceIds with commas between, crownTopMm, crownHeightMm, allowanceMm and shortestJoinedMm. No prices. Set reads: { all: true }. Edits nothing.
+
+```ts
+trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff
+```
+
+Topics: trim cut list, baseboard order, crown molding order, skirting lengths, stock length, cutting plan, saw kerf, offcut, waste, mitre allowance, trim joints, millwork order, A-1134
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- trim-stock
+ * Fits a room's baseboard and crown into lengths you can buy, puts the list on a sheet as a live block, then widens
+ * the door. The stock lengths, saw cut and allowance are examples. Use your supplier's lengths and your own saw.
+ */
+import { building, cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+const STOCK_MM = [2400, 3600, 4800, 6000];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1145", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample office and list its trim to buy and cut on a new sheet." });
+    const level = building.level(ctx, { name: "Trim stock level", elevation: units.m(100) });
+    const walls = building.walls(ctx, {
+      level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+      points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+    });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+    building.opening(ctx, { wall: walls.element(3), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+    const room = building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" });
+
+    const tell = (title: string) => {
+      const t = cost.trimStock(ctx, {
+        spaceIds: [room], baseboardHeight: units.mm(100), crown: { top: units.mm(2700), height: units.mm(90) },
+        stockLengths: STOCK_MM.map((x) => units.mm(x)), kerf: units.mm(3), allowance: units.mm(20),
+      });
+      ctx.report(title, { complete: t.complete, trim: t.lines.map((l) => ({
+        trim: l.trim,
+        buy: l.buy.map((b) => `${b.count} at ${b.stockMm} mm`),
+        cut: l.plan.sticks.map((s) => `${s.stockMm}: ${s.pieces.map((p) => `${p.key} ${Math.round(p.lengthMm)}`).join(", ")}`),
+        leastForTheseCuts: l.plan.least,
+      })) });
+    };
+    tell("With a 900 mm door");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TRIM TO BUY AND CUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.trim_stock", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: room, title: "OFFICE 101: TRIM TO BUY AND CUT",
+      options: { baseboardHeightMm: 100, crownTopMm: 2700, crownHeightMm: 90, stockMm: STOCK_MM.join(", "), kerfMm: 3, allowanceMm: 20 },
+    });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.resizeOpening(ctx, door, { width: units.mm(1800) });
+    tell("With an 1800 mm door");
+    ctx.label("Office trim to buy and cut");
   },
 });
 ```

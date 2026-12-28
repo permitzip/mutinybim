@@ -853,13 +853,14 @@ export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): Par
   if (!def.model && def.geometry.length === 0) issues.push({ field: "geometry", message: "The part has no shape: add geometry or a model" });
   if (!def.model && def.symbol.length === 0) issues.push({ field: "symbol", message: "The part has no plan symbol" });
   if (def.model?.planDisplay === "symbol" && def.symbol.length === 0 && !(isSolidProgramModel(def.model) && def.model.symbols.some((s) => s.view === "plan"))) issues.push({ field: "symbol", message: "Plans show only the symbol, but the part has no symbol lines" });
-  if (def.model && issues.length === 0) issues.push(...modelIssues(def, units));
+  const poses = def.model && isPartModel3(def.model) ? typePoses(def, def.model, units) : null;
+  if (def.model && issues.length === 0) issues.push(...modelIssues(def, units, poses));
   issues.push(...supportIssues(def));
   issues.push(...clearanceZoneIssues(def.clearances));
   issues.push(...partPositionIssues(def.positions));
   issues.push(...positionMotionIssues(def, issues.length === 0, units));
-  issues.push(...interactionIssues(def, issues.length === 0, units));
-  issues.push(...partBehaviorIssues(def, behaviorSubject(def, issues.length === 0, units)));
+  issues.push(...interactionIssues(def, issues.length === 0 ? poses : null));
+  issues.push(...partBehaviorIssues(def, behaviorSubject(def, issues.length === 0, units, poses)));
   for (const f of def.tagFields) {
     if (f !== "mark" && f !== "type_mark" && f !== "type_name" && !names.has(f)) issues.push({ field: f, message: `Tag field ${f} is not a parameter` });
   }
@@ -977,15 +978,14 @@ function positionMotionIssues(def: PartTypeDefinition, pose: boolean, units: Uni
 /**
  * What a type's interactions say about its parameters and bodies. Each state
  * must be one a placed part can stand in and reach by its joints alone, so
- * using a part in a walk never redraws its solid. With `pose` (the type has
+ * using a part in a walk never redraws its solid. With `poses` (the type has
  * no other issue) the part is also posed at each state.
  */
-function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSystem | undefined): PartIssue[] {
+function interactionIssues(def: PartTypeDefinition, poses: TypePoses | null): PartIssue[] {
   const issues: PartIssue[] = [];
   if (!def.interactions) return issues;
   const model = def.model && isPartModel3(def.model) ? def.model : null;
   const bodies = new Set(model ? [GROUND_BODY, ...model.bodies.map((b) => b.id)] : []);
-  const problem = model && pose ? poseProblem(def, model, units) : null;
   const seen = new Set<string>();
   const moved = new Set(def.interactions.flatMap((i) => i.moves ?? []));
   for (const i of def.interactions) {
@@ -1026,44 +1026,49 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
       continue;
     }
     for (const s of i.states ?? []) {
-      issues.push(...jointPoseIssues(def, s.values, `${at}.states`, `${i.name}, ${s.name}`, problem));
+      issues.push(...jointPoseIssues(def, s.values, `${at}.states`, `${i.name}, ${s.name}`, poses));
     }
   }
   return issues;
 }
 
-/** Why the part can't stand at values that only move its joints, asked again and again: its solids are read once, on the first. */
-function poseProblem(def: PartTypeDefinition, model: PartModel3, units: UnitSystem | undefined): (values: Readonly<Record<string, ParamValue>>) => string | undefined {
+/** Scoped to one validation of one definition. Default solids can be posed at every
+ * joint setting, while explicit size rows and shape-changing positions get their own solve. */
+function typePoses(def: PartTypeDefinition, model: PartModel3, units: UnitSystem | undefined) {
   let prepared: ReturnType<typeof preparePartModel3> | undefined;
-  return (values) => {
-    prepared ??= preparePartModel3(model, (d) => resolveDim(def, {}, d), { units });
-    return posePreparedPartModel3(prepared, (d) => resolveDim(def, values, d), { units }, false).issues[0]?.message;
+  let initial: ReturnType<typeof posePreparedPartModel3> | undefined;
+  const defaults = (d: Dim) => resolveDim(def, {}, d);
+  const solids = () => prepared ??= preparePartModel3(model, defaults, { units });
+  return {
+    atRest: () => initial ??= posePreparedPartModel3(solids(), defaults, { units }),
+    problem: (values: Readonly<Record<string, ParamValue>>) =>
+      posePreparedPartModel3(solids(), (d) => resolveDim(def, values, d), { units }, false).issues[0]?.message,
   };
 }
+type TypePoses = ReturnType<typeof typePoses>;
 
-/** Whether a placed part can stand at these values, and get there by its joints alone. `at` says which pose this is; `problem` is null when the type has other issues to fix first. */
-function jointPoseIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, field: string, at: string, problem: ReturnType<typeof poseProblem> | null): PartIssue[] {
+/** Whether a placed part can stand at these values, and get there by its joints alone. `at` says which pose this is; `poses` is null when the type has other issues to fix first. */
+function jointPoseIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, field: string, at: string, poses: TypePoses | null): PartIssue[] {
   const named = Object.keys(values);
   const redraws = named.find((name) => modelShapeParams(def).has(name));
   if (redraws !== undefined) return [{ field, message: `${at}: ${redraws} changes a body's drawn shape rather than only moving its joints; a state sets joint parameters` }];
   const bad = instanceValueIssues(def, values).filter((issue) => named.includes(issue.field));
   if (bad.length > 0) return bad.map((issue) => ({ field, message: `${at}: ${issue.message}` }));
-  const why = problem?.(values);
+  const why = poses?.problem(values);
   return why ? [{ field, message: `${at}: the part can't be put there: ${why}` }] : [];
 }
 
-/** The part type as its behaviours' checks ask about it. `pose` as for `interactionIssues`. */
-function behaviorSubject(def: PartTypeDefinition, pose: boolean, units: UnitSystem | undefined): PartBehaviorSubject {
+/** The part type as its behaviours' checks ask about it. Skip geometry if the definition already has issues. */
+function behaviorSubject(def: PartTypeDefinition, pose: boolean, units: UnitSystem | undefined, poses: TypePoses | null): PartBehaviorSubject {
   const model = def.model && isPartModel3(def.model) ? def.model : null;
-  const problem = model && pose ? poseProblem(def, model, units) : null;
   return {
     definition: def,
     moves: model !== null,
     redraws: (param) => modelShapeParams(def).has(param),
-    standsAt: (values, field, what) => jointPoseIssues(def, values, field, what, problem),
+    standsAt: (values, field, what) => jointPoseIssues(def, values, field, what, pose ? poses : null),
     spanMm: () => {
       if (!pose || !def.model) return null;
-      const bounds = resolvePartModel(def.model, (d) => resolveDim(def, {}, d), { units }).featureBounds;
+      const bounds = (poses?.atRest() ?? resolvePartModel(def.model, (d) => resolveDim(def, {}, d), { units })).featureBounds;
       return Math.max(0, ...[0, 1, 2].map((k) => Math.max(...bounds.map((b) => b.max[k] ?? 0)) - Math.min(...bounds.map((b) => b.min[k] ?? 0))));
     },
     length: (mm) => lengthText(mm, units),
@@ -1475,7 +1480,7 @@ function formulaCycle(def: PartTypeDefinition, start: string): string[] | null {
  * values when the table is empty): sketches solve, profiles close, features
  * have depth, formulas evaluate.
  */
-function modelIssues(def: PartTypeDefinition, units: UnitSystem | undefined): PartIssue[] {
+function modelIssues(def: PartTypeDefinition, units: UnitSystem | undefined, poses: TypePoses | null): PartIssue[] {
   const model = def.model;
   if (!model) return [];
   const issues: PartIssue[] = [];
@@ -1501,7 +1506,7 @@ function modelIssues(def: PartTypeDefinition, units: UnitSystem | undefined): Pa
     }
     if (!rowOk) continue;
     const sized: PartTypeDefinition = { ...def, typeValues: { ...def.typeValues, ...row.values } };
-    const resolved = resolvePartModel(model, (d) => resolveDim(sized, {}, d), { units });
+    const resolved = poses && !model.types.length ? poses.atRest() : resolvePartModel(model, (d) => resolveDim(sized, {}, d), { units });
     for (const issue of resolved.issues) issues.push({ field: issue.field, message: `${label}${issue.message}` });
   }
   return issues;

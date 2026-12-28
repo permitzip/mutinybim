@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.setLeadTime`](#partssetleadtime): Store a lead time on a part type in the model: weeks from order to delivery, where the figure came from (required: a lead time with no source is refused), and optionally its basis rung.
 - [`parts.previewTypeReload`](#partspreviewtypereload): Review one explicitly selected instance before replacing its current project part type with a supplied native library definition.
 - [`parts.typeChangeImpact`](#partstypechangeimpact): Before changing a part type's values (`set_parameters` with `scope: "type"`): every placed part of the type, with each parameter and connector flow, voltage or size that part would read differently, and the parts that would read the same.
+- [`parts.fpDeviceType`](#partsfpdevicetype): Declare a pipe accessory with a single fire protection load inlet.
 - [`parts.part`](#partspart): Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components.
 - [`parts.unitAirPath`](#partsunitairpath): A packaged rooftop unit's or air handler's air path, for `parts.part(name, { …, assembly: parts.unitAirPath({ … }) })`: outdoor air hood and damper, return air and damper, relief (`barometric` or `powered`), economizer mixing box, filter (`filterMerv`), supply fan before or after the coil (`fan: "blow_through" | "draw_through"`), DX coil, `reheat` coil (`hot_gas` or `electric`), `heat` (`electric` or `gas`) and `smokeDetectors` (`supply`, `return`). `damperActuators` is `linked` (one motor on both economizer dampers) or `separate`; left out, no motor is drawn and the drawing says it isn't stated. `coolingStages` is the number of compressor stages. `economizerHighLimitF` and `economizerHighLimitBtuLb` are the outdoor conditions the economizer closes above; the energy export and the sequence of operation both read them. `connectors` names the unit's supply and return duct connectors (default `sa`, `ra`), and its `outdoor` and `relief` ones when it has them: the coil load needs the outdoor air connector. `mechanical.createSchematicView` with kind `hvac_system_schematic` draws the cutaway from it; `mechanical.selectUnit` with `saveToUnit` adds numbered air states and airflows.
 - [`parts.paint`](#partspaint): Changes how a part type already in the model looks, whoever made it and however its shape was drawn: repaint it, add a badge, put a picture on it, give an avatar other clothes.
@@ -391,6 +392,54 @@ export default defineScript({
     equipment.place(ctx, { level, type: "demo.uh-a", mark: "H2", at: { x: units.m(8), y: units.m(2) } });
     const impact = parts.typeChangeImpact(ctx, { typeId: "demo.uh-a", values: { airflow: 600 } });
     ctx.report("Heaters the change reaches", impact.changed.map((p) => p.mark));
+  },
+});
+```
+
+</details>
+
+## parts.fpDeviceType
+
+Declare a pipe accessory with a single fire protection load inlet. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.
+
+```ts
+fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition
+```
+
+Topics: fire protection, sprinkler, fp_minimum_demand, K factor, minimum pressure, outlet demand
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Place a synthetic wet-system outlet and its live minimum-demand schedule. */
+import { building, defineScript, documents, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "view", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Synthetic sprinkler rating for a single outlet. No system balancing or design approval." });
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const system = { id: "ex-fp-wet", name: "Wet sample", kind: "fire_protection_wet" } as const;
+    const outlet = parts.part("Example sprinkler", { category: "pipe_accessory", type: "Declared outlet" });
+    outlet.cylinder({ diameter: units.mm(40), height: units.mm(50) });
+    outlet.connectorAt({
+      id: "inlet", label: "Inlet", domain: "pipe", systemKind: system.kind, shape: "round", diameter: units.in(1),
+      at: [units.mm(0), units.mm(0), units.mm(50)], facing: [-1, 0, 0], flowDirection: "in", role: "load",
+    });
+    const partType = parts.fpDeviceType(outlet.build(), "sprinkler",
+      units.of("k_factor", 80, "L/min/bar^0.5"), units.of("pressure", 0.5, "bar"));
+    ctx.edit({ type: "place_part", partId: "EX-FP-1", mark: "EX-FP-1", typeId: "ex-fp-type", partType,
+      levelId, position: { x: 305000, y: 260000 }, offsetMm: 2450, discipline: "fire_protection" });
+    ctx.edit({ type: "route_run", idPrefix: "ex-fp", levelId, domain: "pipe", system,
+      size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" },
+      elevationMm: 2500, points: [{ x: 301000, y: 260000 }, { x: 305000, y: 260000 }] });
+    ctx.edit({ type: "connect_runs", a: { elementId: "ex-fp-s1", port: "end" }, b: { elementId: "EX-FP-1", port: "inlet" } });
+    const view = documents.formSchedule(ctx, { kind: "fp_minimum_demand", element: system.id });
+    const sheet = documents.sheet(ctx, { number: "FP-901", name: "Outlet minimum sample", discipline: "fire_protection" });
+    documents.place(ctx, sheet, view, { x: units.mm(400), y: units.mm(290) });
   },
 });
 ```

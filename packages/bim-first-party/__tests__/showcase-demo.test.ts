@@ -32,7 +32,7 @@ import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport, circuitServing, circuitTextMismatch } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
-import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
+import { pipeSystemReport, plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { SHOWCASE_LOAD_PATH_WARNINGS } from "./showcase-precast-weights";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
@@ -405,6 +405,29 @@ describe("createShowcaseDemoModel", () => {
     }
     const tap = model.elements["detail-path-1-f3"];
     expect(tap?.kind === "run_fitting" && tap.host?.segmentId).toBe("detail-trunk-s1");
+  });
+
+  it("compares two independent study valves with an ordinary water service on P-001", () => {
+    const viewport = model.elements["vp-p001-study-valves"];
+    expect(viewport).toMatchObject({ kind: "viewport", sheetId: "sheet-p001", viewId: "view-p001-study-valves" });
+    const riser = model.elements["view-plumb-riser-water"];
+    const plan = buildViewScene(model, "view-p001-study-valves").scene;
+    for (const sheet of [model, showcaseInUnits(model, "metric")]) {
+      const proof = sheetProof(sheet, "sheet-p001", { projectName: "MutinyBIM Showcase" });
+      expect(proof.counts).toMatchObject({ collision: 0, note_overhang: 0, viewport_overhang: 0, viewport_overlap: 0 });
+    }
+    for (const id of ["ordinary", "open", "closed"]) {
+      const system = `sys-p001-valve-${id}`;
+      expect(riser?.kind === "view" && riser.props?.diagram?.hints?.hidden).toContain(system);
+      expect(plan.tags.map((t) => t.elementId)).toContain(`p001-valve-${id}-s1`);
+      const report = pipeSystemReport(model, system);
+      if (id === "ordinary") {
+        expect(report).toMatchObject({ kind: "water", totalFixtureUnits: 100, peakGpm: 16.6 });
+      } else {
+        expect(model.elements[`p001-valve-${id}-valve`]).toMatchObject({ params: { valve_state: id } });
+        expect(report).toMatchObject({ kind: "not_calculated", reason: expect.stringContaining("study valve position") });
+      }
+    }
   });
 
   it("shows on P-001 a short branch continued into its main with one shortest piece and a tee", () => {
@@ -1577,8 +1600,13 @@ describe("createShowcaseDemoModel", () => {
       "A-1115",
       "A-1116",
       "A-1131",
+      "A-1132",
+      "A-1134",
       "A-1135",
+      "A-1136",
       "A-1137",
+      "A-1141",
+      "A-1143",
       "A-1260",
       "A-151",
       "A-201",
@@ -1621,6 +1649,7 @@ describe("createShowcaseDemoModel", () => {
       "C-124",
       "C-121",
       "C-123",
+      "C-128",
       "C-301",
       "C-302",
       "E-001",
@@ -1641,6 +1670,7 @@ describe("createShowcaseDemoModel", () => {
       "E-207",
       "E-208",
       "E-209",
+      "FP-601",
       "G-011",
       "G-012",
       "G-023",
@@ -1838,6 +1868,10 @@ describe("createShowcaseDemoModel", () => {
       "P-118",
       "P-119",
       "P-131",
+      "P-132",
+      "P-133",
+      "P-134",
+      "P-135",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1905,6 +1939,7 @@ describe("createShowcaseDemoModel", () => {
       "S-623",
       "S-624",
       "S-625",
+      "S-620",
       "S-621",
       "S-626",
       "S-627",
@@ -1932,6 +1967,10 @@ describe("createShowcaseDemoModel", () => {
       "S-649",
       "S-650",
       "S-651",
+      "S-652",
+      "S-653",
+      "S-654",
+      "S-655",
       "S-656",
       "S-660",
       doorHoleSheet,
@@ -1967,7 +2006,11 @@ describe("createShowcaseDemoModel", () => {
 
     for (const sh of sheets) {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
-      if (sh.number === "G-059") {
+      if (sh.number === "FP-601") {
+        const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
+        expect(labels).toEqual(expect.arrayContaining(["FP601-1", "14.82", "Unrated", "N/A"]));
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "G-059") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["LOAD-01", "D-01", "B-01", "G-01"]) expect(plan).toContain(mark);
         expect(plan).toContain("Inspect decision");
