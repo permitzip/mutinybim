@@ -68,3 +68,18 @@ test("a wall that stays put still lands without the part moved along it", () => 
   expect(deps.get(SINK)).toContain(WALL);
   expect(deps.get(WALL) ?? []).not.toContain(SINK);
 });
+
+test("a moved wall waits for a part the branch took off it, and the part doesn't wait for the wall", () => {
+  const main = shop().head;
+  const wall = { ...element(main, WALL), start: { x: 125, y: 0 } } as BimElement;
+  const { host: _host, ...loose } = element(main, SINK) as BimElement & { host?: unknown };
+  const targetOf = (id: ElementId) => main.elements[id] ?? null;
+  for (const taken of [null, loose as BimElement]) {
+    const clean = mergeDependencies(new Map<ElementId, BimElement | null>([[WALL, wall], [SINK, taken]]), { connectionsOf: () => [], targetOf });
+    const held = mergeDependencies(new Map([[WALL, wall]]), { connectionsOf: () => [], targetOf, conflicted: new Map([[SINK, taken]]) });
+    for (const deps of [clean, held]) {
+      expect(deps.get(WALL)).toEqual([SINK]);
+      expect(deps.get(SINK) ?? []).not.toContain(WALL);
+    }
+  }
+});

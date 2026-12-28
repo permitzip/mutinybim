@@ -12752,7 +12752,9 @@ Run it: `npm run example -- ladder-and-trips`, or paste it to an assistant conne
  *
  * The ladder's type says that it leans: carry it to the wall, look up at the
  * edge and press E to stand it there, then walk into it to climb. The bag and
- * the motor go one in each hand, on a second trip.
+ * the motor go one in each hand by their handles, on a second trip. The bag's
+ * type says where its handle is and that it is flat, so the fingers close on
+ * its sides. The motor's says nothing, and its handle is found by its shape.
  *
  * It asks both questions without a walk too: does the ladder get someone up
  * there, and how many trips is it.
@@ -12779,13 +12781,22 @@ function box(name: string, [long, deep, high]: readonly [number, number, number]
   return made;
 }
 
+/** A box with a handle over the middle of it. */
+function withHandle(name: string, size: readonly [number, number, number], color: string): PartBuilder {
+  const made = box(name, size, color), half = size[0] * 0.3, top = size[2];
+  for (const [i, x] of [-half, half].entries()) made.box({ length: mm(20), width: mm(20), height: mm(70) }, { x: mm(x), base: mm(top), id: `post_${i}`, material: "#24272b" });
+  return made.box({ length: mm(2 * half + 20), width: mm(34), height: mm(18) }, { base: mm(top + 70), id: "handle", material: "#24272b" });
+}
+
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Made a roof to get a tool bag and a fan motor up to, two ladders and a game of doing it." },
   reads: { levels: true, kinds: ["slab"] },
   parameters: { roofFt: { type: "number", default: 12, min: 8, max: 20, label: "Roof height, ft" } },
   run(ctx, { roofFt }) {
-    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: box("Tool bag", [450, 230, 260], "#8a5a2b"), motor: box("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
+    // The middle of the handle, the side the palm goes on, the way it runs, and its section: 34 mm wide and 18 mm deep.
+    const bagType = withHandle("Tool bag", [450, 230, 260], "#8a5a2b").interaction({ id: "carry", name: "Handle", trigger: "carry", grip: { kind: "bar", at: [mm(0), mm(0), mm(339)], out: [0, 0, 1], along: [1, 0, 0], thickness: mm(34), depth: mm(18) } });
+    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: bagType, motor: withHandle("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.trips-${name}`, definition: part.build() })) });
 
     // North of the floors already here, so it never lands in a building.
@@ -13649,7 +13660,8 @@ function character(file: SkinFileRead) {
       motions: { still: "Rest", walk: "Walk" },
       head: "Head",
       eyeHeight: mm(620),
-      hands: { hand: "#35543f", sleeve: "#2f4d3c" },
+      // Its wearer sees bare hands and arms in its own green. A `sleeve` would cover the arms.
+      hands: { hand: "#35543f", finish: "skin" },
     })
     .build();
 }
@@ -38696,6 +38708,94 @@ export default defineScript({
 });
 ```
 
+## Steel cast in concrete, in a section
+
+A footing with bars, a tie and a base plate's anchor rods in it, cut at 3/4 in. to the foot: what the cut goes through prints solid over the concrete's fill, embeddedBeyond outlines the rest past the cut, and tags point at both. The same cut at 1/4 in. stays plain.
+
+Run it: `npm run example -- steel-in-concrete-section`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-in-concrete-section.ts`](../../packages/bim-script/examples/steel-in-concrete-section.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Show the steel cast in a footing in a 3/4 in. section.
+ *
+ * A section fills the concrete it cuts in one gray. Steel cast in it draws
+ * over that fill when the model knows it is embedded: bars
+ * (`building.rebarMat`), base plates with anchor rods (`anchorage.assembly`)
+ * and parts classed `struct.cast_in_part` with `equipment.setClass` (a tie, a
+ * hairpin, an embedded plate, wire mesh).
+ *
+ * - What the cut goes through draws solid, with nothing to turn on.
+ * - `documents.setView(ctx, section, { embeddedBeyond: true })` also outlines
+ *   what runs on past the cut inside the concrete, as far as the section looks.
+ *
+ * Both draw at medium or fine detail and 1:32 (3/8" = 1'-0") or larger, so a
+ * 1/4 in. building section isn't filled with bar ends. Hiding the class,
+ * the Structure category or the element in a view hides it there too.
+ *
+ * The same cut prints three times: at 3/4 in. with the outlines, at 3/4 in.
+ * without them, and at 1/4 in. Every size is typed here. Nothing is designed
+ * or checked against a load or a code.
+ *
+ * Run it: `npm run example -- steel-in-concrete-section`.
+ */
+import { anchorage, building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+/** Far from anything else in the model. */
+const at = (xIn: number, yIn: number) => ({ x: ft(-700 + xIn / 12), y: ft(-300 + yIn / 12) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "One footing with bars, a tie and anchor rods in it, cut at 3/4 in. and at 1/4 in." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const footing = building.footing(ctx, { level, at: at(0, 0), width: inch(36), depth: inch(36), thickness: inch(24), mark: "F1" });
+    const bars = building.rebarMat(ctx, { level, at: at(0, 0), xLength: inch(30), yLength: inch(30), xCount: 3, yCount: 3, spacing: inch(12), diameter: inch(0.5), lower: "y", bottomCenter: inch(-21), clearGap: inch(0), mark: "FB" });
+    const plate = anchorage.assembly(ctx, {
+      level, at: at(0, 0), support: footing,
+      plate: { width: inch(16), depth: inch(12), thickness: inch(1), holeDiameter: inch(1), mark: "BP1" },
+      rods: { diameter: inch(0.75), length: inch(18), embedment: inch(12), mark: "AR1", pattern: { nx: 2, ny: 2, spacingX: inch(10), spacingY: inch(6) } },
+    });
+
+    // A tie drawn as a part. Its class says it is cast in the concrete; without it the footing's fill covers it.
+    const tie = parts.part("Tie", { type: "12 x 14 in.", category: "generic", hosting: "free" });
+    for (const y of [-5.75, 5.75]) tie.box({ length: inch(0.5), width: inch(0.5), height: inch(14) }, { y: inch(y) });
+    for (const base of [0, 13.5]) tie.box({ length: inch(0.5), width: inch(11), height: inch(0.5) }, { base: inch(base) });
+    ctx.edit({ type: "save_part_types", label: "Tie", types: [{ typeId: "example.tie", definition: tie.build() }] });
+    const placed = equipment.place(ctx, { level, type: "example.tie", at: at(0, 0), height: inch(-17), mark: "T1" });
+    equipment.setClass(ctx, { parts: placed, classId: "struct.cast_in_part" });
+
+    // South to north through the plate's east rods, looking west past the tie and one set of bars.
+    const sheet = documents.sheet(ctx, { number: "S-953", name: "Steel cast in a footing" });
+    const section = (name: string, scale: number, embeddedBeyond: boolean, x: number) => {
+      const view = documents.sectionView(ctx, {
+        name, from: at(5, -30), to: at(5, 36), direction: 1, depth: ft(1.5), scale, discipline: "structure",
+        crop: { from: { x: ft(0), y: ft(-2.5) }, to: { x: ft(5.5), y: ft(1) } },
+      });
+      documents.setView(ctx, view, { detailLevel: "medium", embeddedBeyond, categoryOverrides: { "struct.cast_in_part": { halftone: false } } });
+      documents.place(ctx, sheet, view, { x: mm(x), y: mm(300) });
+      return view;
+    };
+    const detail = section("Footing detail, steel past the cut outlined", 16, true, 150);
+    section("Footing detail, cut steel only", 16, false, 380);
+    section("The same cut in a building section", 48, true, 560);
+
+    // Leaders end on the steel itself, cut or past the cut.
+    const label = (element: string, x: number, y: number) => documents.tag(ctx, { view: detail, element, template: "mark", at: { x: ft(x), y: ft(y) } });
+    label(plate, 4.4, 0.6);
+    label(placed.id, 4.6, -0.8);
+    const cutBar = bars[2];
+    if (cutBar) label(cutBar, 4.6, -1.5);
+
+    ctx.report("Steel in the section", { embeddedBeyond: documents.viewSettings(ctx, detail).embeddedBeyond, bars: bars.length, plate: plate, tie: placed.id });
+    ctx.label("One footing cut at 3/4 in. with its steel, and at 1/4 in.");
+  },
+});
+```
+
 ## Hide a level in one elevation
 
 Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.
@@ -41705,7 +41805,7 @@ export default defineScript({
 
 ## Steel analytical connectivity
 
-Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder.
+Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder. A second beam is held by clips classed struct.framing_part: an end is reported while its clip stands 1/16 in. off the beam, and not once the clip touches both.
 
 Run it: `npm run example -- steel-connectivity-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-connectivity-check.ts`](../../packages/bim-script/examples/steel-connectivity-check.ts).
 
@@ -41719,6 +41819,13 @@ Run it: `npm run example -- steel-connectivity-check`, or paste it to an assista
  * The filler beam first stops 9 in. short of one girder. The structure check
  * reports it under `struct.steel_connectivity`, not as a short precast seat.
  * The script runs it to the girder and checks again.
+ *
+ * A second beam, SB-3, stops 4 in. short of both girders and is held by clips.
+ * The check follows an end through parts classed `struct.framing_part`
+ * (`equipment.setClass`) by contact: each clip must touch the beam and the
+ * girder. The first clip stands 1/16 in. off the beam, so that end is still
+ * reported until the clip is moved against it. Read `part` and `part_type`, or
+ * the check can't see the clips.
  *
  * Statements a model can make when geometry isn't enough, as beam values:
  * - `struct.end_condition_start` / `_end`: "seated" (measure the seat with
@@ -41740,7 +41847,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type", "part", "part_type"] },
   parameters: {},
-  notes: { publicNote: "Check a conceptual steel bay's connectivity, then run the short filler beam to its girder." },
+  notes: { publicNote: "Check a conceptual steel bay's connectivity, then run the short filler beam to its girder and move a clip against the beam it holds." },
   run(ctx) {
     // Far from anything else, so it also runs on a model that already has a building (the Showcase).
     const X = 700, Y = 0;
@@ -41760,6 +41867,17 @@ export default defineScript({
       // A cantilever past SC-4, said to be free at its tip.
       steel("SB-2", [20.5, 12], [24, 12], { "struct.end_condition_end": "free" }),
     ];
+    // Held 4 in. clear of each girder by a clip: 6 in. long, from the girder's face and along the beam's side.
+    const clipped = steel("SB-3", [14, 7 / 12], [14, 12 - 7 / 12]);
+    const plate = parts.part("Beam clip", { type: "3/8 x 9 in. plate", category: "generic", hosting: "free" });
+    plate.box({ length: inch(3 / 8), width: inch(6), height: inch(9) });
+    const clipType = ctx.id("beam-clip");
+    ctx.edit({ type: "save_part_types", label: "Beam clip", types: [{ typeId: clipType, definition: plate.build() }] });
+    const clip = (mark: string, y: number, gapIn: number) =>
+      equipment.place(ctx, { level: l2, type: clipType, at: at(14 + (3 + 3 / 16 + gapIn) / 12, y), height: inch(-12), mark });
+    const loose = clip("CL-1", 6 / 12, 1 / 16), tight = clip("CL-2", 12 - 6 / 12, 0);
+    equipment.setClass(ctx, { parts: [loose.id, tight.id], classId: "struct.framing_part" });
+    members.push(clipped);
     let filler = steel("SB-1", [7, 4 / 12], [7, 11]);
 
     const structure = () => checks.clashReport(ctx, { ids: [...members, filler], types: ["structure"], detail: "full" });
@@ -41775,8 +41893,9 @@ export default defineScript({
       ruleParams: { "struct.beam_end_unsupported": { candidate_part_ids: [candidate.id] } } });
     ctx.report("Review the candidate separately", review.map((f) => [f.severity, f.message]));
 
-    ctx.edit({ type: "delete_elements", ids: [filler, candidate.id], policy: "disconnect" });
+    ctx.edit({ type: "delete_elements", ids: [filler, candidate.id, loose.id], policy: "disconnect" });
     filler = steel("SB-1A", [7, 4 / 12], [7, 12 - 4 / 12]);
+    equipment.setClass(ctx, { parts: [clip("CL-1A", 6 / 12, 0).id], classId: "struct.framing_part" });
     ctx.report("After: structure against structure", structure());
     ctx.label("Check steel connectivity");
   },
