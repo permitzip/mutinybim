@@ -9,7 +9,7 @@
  */
 import { asElementId, builtinPartType, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { expansionTankCheck, expansionTankSpec, reviewExpansionTank, tankAcceptance, type ExpansionTankReview } from "../src";
+import { expansionTankCheck, expansionTankSpec, reviewExpansionTank, reviewHotWaterLoop, tankAcceptance, type ExpansionTankReview } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -94,6 +94,57 @@ describe("plumbing.review_expansion_tank", () => {
     // The 100 ft of 1.985 in ID copper alone adds 16.08 gal, plus the short tie-in.
     expect(review(hot).heatedGal).toBeGreaterThan(before + 16);
     expect(review(hot).heatedGal).toBeLessThan(before + 21);
+  });
+
+  it("counts a closed return through a pump on two return systems, once, but no unrelated pipe", () => {
+    const r = room().ok({
+      type: "route_run", idPrefix: "hw", levelId: "L1", domain: "pipe", size: copper(2), system: DHW,
+      from: { kind: "part", partId: "WH-1", connectorId: "hw" },
+      points: [{ x: 32 * FT - 100, y: 20 * FT }, { x: 132 * FT - 100, y: 20 * FT }],
+    });
+    const main = r.head.elements["hw-s2"];
+    if (main?.kind !== "run_segment") throw new Error("expected the hot main");
+    const z = main.start.z;
+    const options = { ...SAID, prechargePsi: 65 };
+    const before = review(r, options);
+    expect(before.status).toBe("enough");
+    const back = { id: "sys-return", kind: "domestic_hot_water_return", name: "Return" };
+    r.part("RP-1", "recirc-pump", 12, 0, 560 / FT);
+    r.ok({
+      type: "route_run", idPrefix: "back", levelId: "L1", domain: "pipe", size: copper(2), system: back,
+      from: { kind: "run_branch", segmentId: main.id }, to: { kind: "part", partId: "RP-1", connectorId: "in" },
+      points: [
+        { x: 120 * FT, y: 20 * FT, elevationMm: z }, { x: 120 * FT, y: 30 * FT, elevationMm: z },
+        { x: 8 * FT, y: 30 * FT, elevationMm: z }, { x: 8 * FT, y: 0, elevationMm: z }, { x: 8 * FT, y: 0, elevationMm: 560 },
+      ],
+    });
+    // The return already branches from the heater's hot supply, even before the pump discharge is connected.
+    expect(review(r, options).heatedGal).toBeGreaterThan(before.heatedGal! + 24);
+    r.ok({
+      type: "route_run", idPrefix: "feed", levelId: "L1", domain: "pipe", size: copper(2), system: { ...back, id: "sys-feed", name: "After pump" },
+      from: { kind: "part", partId: "RP-1", connectorId: "out" }, to: { kind: "part", partId: "WH-1", connectorId: "hwr" },
+      points: [{ x: 20 * FT, y: 0, elevationMm: 560 }],
+    });
+    const loop = reviewHotWaterLoop(r.head, { heater: "WH-1" });
+    expect(loop).toMatchObject({ loop: "complete", returnBranches: 1 });
+    const full = review(r, options);
+    // Type L copper, 1.985 in ID. Exclude the 8 in pump body and the 431 mm between the heater centre and its return tapping.
+    const returnGal = (10 + 112 + 30 + 24 - 8 / 12 + (560 - z - 431) / FT) * 12 * Math.PI * (1.985 / 2) ** 2 / 231;
+    expect(full.heatedGal).toBeCloseTo(before.heatedGal! + returnGal, 3);
+    expect(full.pipes).toHaveLength(3);
+    expect(full.status).toBe("too_small");
+    for (const system of [back, { ...DHW, id: "other-hot" }]) {
+      r.ok({
+        type: "route_run", idPrefix: "unused-" + system.id, levelId: "L1", domain: "pipe", size: copper(2), system, elevationMm: 9 * FT,
+        points: [{ x: 40 * FT, y: 88 * FT }, { x: 140 * FT, y: 88 * FT }],
+      });
+    }
+    expect(review(r, options)).toEqual(full);
+    const spec = expansionTankSpec(r.head, { subjectId: asElementId("ET-1"), options });
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.reads).toEqual(expect.arrayContaining(["RP-1", "sys-return", "sys-feed", "back-s1", "back-s2", "back-s3", "back-s4"]));
+    expect(spec.reads).not.toContain("unused-sys-return-s1");
+    expect(spec.reads).not.toContain("other-hot");
   });
 
   it("explains a shortage at the actual charge even within the pressure tolerance", () => {

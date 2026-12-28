@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { resolveConnectors, runNeighbours, unitSystemOf, type BimElement, type ElementId, type ModelState, type PartInstance, type RunSegment } from "@permitzip/bim-kernel";
+import { pipePositionOn, resolveConnectors, runNeighbours, runNodeElementId, segmentAxisLengthMm, unitSystemOf, type BimElement, type ElementId, type ModelState, type PartInstance, type RunSegment } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { round } from "@permitzip/bim-calc";
 import { measure, measureIn } from "@permitzip/bim-units";
@@ -93,17 +93,11 @@ function storageOf(elements: Elements, part: PartInstance): number | null {
   return (typeof kind === "string" && /tankless/i.test(kind)) || /\b(tankless|instantaneous)\b/i.test(`${type.definition.familyName} ${type.definition.typeName}`) ? 0 : null;
 }
 
-interface Reached { readonly parts: Map<string, PartInstance>; readonly runs: Set<string> }
+interface Reached { readonly parts: Map<string, PartInstance>; readonly runs: Set<string>; readonly systems: Set<string> }
 
 /** How far along a pipe `id` meets it, mm from its start. */
 function meetsAt(elements: Elements, pipe: RunSegment, id: string): number {
-  const { start, end } = pipe;
-  const [dx, dy, dz] = [end.x - start.x, end.y - start.y, end.z - start.z];
-  const length = Math.hypot(dx, dy, dz);
-  const other = elements[id];
-  // A takeoff or an inline valve is placed on the pipe's axis.
-  if (other?.kind === "run_fitting" && other.host?.segmentId === pipe.id && length > 0) return ((other.position.x - start.x) * dx + (other.position.y - start.y) * dy + (other.position.z - start.z) * dz) / length;
-  return pipe.links.start?.elementId === id ? 0 : length;
+  return pipePositionOn(elements, pipe, id, segmentAxisLengthMm(pipe));
 }
 
 /**
@@ -113,12 +107,13 @@ function meetsAt(elements: Elements, pipe: RunSegment, id: string): number {
 function reach(elements: Elements, tank: PartInstance, past: boolean): Reached {
   const parts = new Map<string, PartInstance>([[tank.id, tank]]);
   const runs = new Set<string>();
+  const systems = new Set<string>();
   const queue: { readonly id: string; readonly piece: number }[] = [];
   const seen = new Set<string>();
   const isShut = (id: string): boolean => { const f = elements[id]; return f?.kind === "run_fitting" && f.host !== undefined && isCheckOrClosingFitting(elements, f); };
   const pieceOf = (pipe: RunSegment, id: string): number => { const at = meetsAt(elements, pipe, id); return past ? 0 : pipe.branches.filter((b) => isShut(b) && meetsAt(elements, pipe, b) < at).length; };
   const enter = (node: string, from: string): void => {
-    const id = node.split("#")[0] ?? node;
+    const id = runNodeElementId(node);
     const el = elements[id];
     const piece = el?.kind === "run_segment" ? pieceOf(el, from) : 0;
     if (seen.has(`${id}|${piece}`)) return;
@@ -132,7 +127,7 @@ function reach(elements: Elements, tank: PartInstance, past: boolean): Reached {
   };
   seen.add(`${tank.id}|0`);
   through(tank);
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+  for (const next of queue) {
     const el = elements[next.id];
     if (el?.kind === "part") {
       parts.set(el.id, el);
@@ -143,30 +138,19 @@ function reach(elements: Elements, tank: PartInstance, past: boolean): Reached {
       const system = elements[el.systemId];
       if (system?.kind !== "mep_system" || !POTABLE_KINDS.has(system.systemKind)) continue;
       runs.add(el.id);
+      systems.add(system.id);
       if (el.kind === "run_fitting" && !past && isCheckOrClosingFitting(elements, el)) continue;
-      for (const n of runNeighbours(elements, el.id)) if (el.kind !== "run_segment" || pieceOf(el, n.split("#")[0] ?? n) === next.piece) enter(n, el.id);
+      // A return tees off the hot supply under its own system ID. Only follow potable services.
+      for (const n of runNeighbours(elements, el.id, { acrossSystems: true })) {
+        if (el.kind !== "run_segment" || pieceOf(el, runNodeElementId(n)) === next.piece) enter(n, el.id);
+      }
     }
   }
-  return { parts, runs };
+  return { parts, runs, systems };
 }
 
 function heatersIn(elements: Elements, reached: Reached): PartInstance[] {
   return [...reached.parts.values()].filter((p) => { const t = elements[p.typeId]; return t?.kind === "part_type" && isWaterHeaterPart(elements, p, t.definition); });
-}
-
-/** The hot and return systems piped to these heaters. */
-function hotSystems(elements: Elements, heaters: readonly PartInstance[]): string[] {
-  const out = new Set<string>();
-  for (const heater of heaters) {
-    const type = elements[heater.typeId];
-    if (type?.kind !== "part_type") continue;
-    for (const c of resolveConnectors(type.definition, heater.values)) for (const n of c.domain === "pipe" ? runNeighbours(elements, `${heater.id}#${c.id}`) : []) {
-      const run = elements[n.split("#")[0] ?? n];
-      const system = run?.kind === "run_segment" || run?.kind === "run_fitting" ? elements[run.systemId] : undefined;
-      if (system?.kind === "mep_system" && (system.systemKind === "domestic_hot_water" || system.systemKind === "domestic_hot_water_return")) out.add(system.id);
-    }
-  }
-  return [...out].sort();
 }
 
 const nameOf = (el: BimElement): string => ("mark" in el && typeof el.mark === "string" && el.mark !== "" ? el.mark : el.id);
@@ -204,14 +188,17 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
   const stored = heaters.map((h) => ({ id: h.id, mark: nameOf(h), storageGal: storageOf(elements, h) }));
   const unknown = heaters.filter((_, i) => stored[i]?.storageGal === null);
   if (unknown.length > 0) say("heater_volume_missing", unknown, `${names(unknown)}: add the storage volume (capacity_gal).`);
-  const hot = hotSystems(elements, heaters);
+  // The inlet side of a recirculation pump can have a different system ID from its outlet at the heater.
+  const hot = [...far.systems].filter((id) => {
+    const s = elements[id];
+    return s?.kind === "mep_system" && (s.systemKind === "domestic_hot_water" || s.systemKind === "domestic_hot_water_return");
+  }).sort();
   const pipes = hot.map((systemId) => { const s = elements[systemId]; return { systemId, name: s?.kind === "mep_system" ? s.name : systemId, gal: drawnPipeVolumeGal(elements, systemId, far.runs) }; });
   const heatedGal = heaters.length === 0 || unknown.length > 0 ? null : stored.reduce((t, h) => t + (h.storageGal ?? 0), 0) + pipes.reduce((t, p) => t + p.gal, 0) + addedGal;
 
   // ---- what the systems state, unless the call does
   const designOf = (kind: string, key: "waterTempF" | "supplyPressurePsi"): number | null => {
-    const ids = new Set([...far.runs].map((id) => { const r = elements[id]; return r?.kind === "run_segment" || r?.kind === "run_fitting" ? r.systemId : ""; }));
-    const stated = [...ids, ...hot].flatMap((id) => { const s = elements[id]; const v = s?.kind === "mep_system" && s.systemKind === kind ? s.design?.pipe?.[key] : undefined; return v === undefined ? [] : [v]; });
+    const stated = [...far.systems].flatMap((id) => { const s = elements[id]; const v = s?.kind === "mep_system" && s.systemKind === kind ? s.design?.pipe?.[key] : undefined; return v === undefined ? [] : [v]; });
     return stated.length === 0 ? null : key === "waterTempF" && kind === "domestic_cold_water" ? Math.min(...stated) : Math.max(...stated);
   };
   const coldF = said.coldF ?? designOf("domestic_cold_water", "waterTempF");
@@ -274,8 +261,7 @@ export function expansionTankReads(model: ModelState, review: ExpansionTankRevie
   const tank = elements[review.tank];
   if (tank?.kind !== "part") return [];
   const far = reach(elements, tank, true);
-  const out = new Set<string>([...far.runs, ...review.pipes.map((p) => p.systemId)]);
+  const out = new Set<string>([...far.runs, ...far.systems]);
   for (const part of far.parts.values()) { out.add(part.id); out.add(part.typeId); }
-  for (const id of far.runs) { const r = elements[id]; if (r?.kind === "run_segment" || r?.kind === "run_fitting") out.add(r.systemId); }
   return [...out].filter((id) => elements[id] !== undefined) as ElementId[];
 }
