@@ -4,6 +4,7 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, type SlopeTieIn } from "./civil-slope-tie-in";
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -1325,6 +1326,31 @@ export const civil = {
       ...(levelId !== undefined ? { levelId } : {}),
     } as unknown as Command);
     return id;
+  },
+
+  /**
+   * Runs cut and fill slopes out from a graded edge to a surface and says where each one lands, how far out, and which
+   * never land. `draw: true` also draws the daylight line. It changes no surface: build one from the edge and the
+   * daylight line with `buildGradingSurface`, then compare it with the ground with `earthwork`.
+   */
+  slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn {
+    assertKnownOptions(spec, SLOPE_TIE_IN_OPTIONS, "civil.slopeTieIn");
+    const found = ctx.read<SlopeTieIn>("civil.slope_tie_in", {
+      lineId: spec.line, surfaceId: spec.surface, side: spec.side, cutRun: spec.cutSlope, fillRun: spec.fillSlope,
+      maxDistanceMm: lengthMm(spec.maxDistance, "Maximum distance"), ...(spec.spacing !== undefined ? { everyMm: lengthMm(spec.spacing, "Spacing") } : {}),
+    });
+    const result = { ...found, createdIds: [] };
+    if (!spec.draw) return result;
+    const stop = found.problems.find((p) => p.problem === "slopes_cross" || p.problem === "line_out_of_date");
+    if (stop) throw new ScriptRunError(`civil.slopeTieIn: no daylight line was drawn. ${stop.message}`);
+    if (found.drawnIds.length > 0) return result;
+    if (found.runs.length === 0) throw new ScriptRunError("civil.slopeTieIn: no daylight line was drawn, because no two slopes next to each other land.");
+    const name = spec.name ?? `${found.lineName} daylight`;
+    const createdIds = found.runs.map((run, i) => civil.featureLine(ctx, {
+      id: ctx.id("daylight"), name: found.runs.length > 1 ? `${name} ${i + 1}` : name, role: "daylight", closed: run.closed, parentFeatureLineId: found.lineId, targetSurfaceId: found.surfaceId,
+      vertices: run.points.map((p) => ({ x: measure("length", p.x, "mm"), y: measure("length", p.y, "mm"), elevation: measure("length", p.z, "mm") })), ...(spec.level !== undefined ? { level: spec.level } : {}),
+    }));
+    return { ...result, createdIds };
   },
 
   /** Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with optional topsoil strip, shrink/swell factors, subgrade strata, and phase/zone breakdowns. */
