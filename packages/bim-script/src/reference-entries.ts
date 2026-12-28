@@ -388,6 +388,7 @@ export default defineScript({
     summary: "Paint for the wall faces rooms show, from the model. Give finish recipes: each has an id, a revision, the source of its figures, the materialId it paints and its products in order (primer, then topcoat), each with coats, coverage, waste and containerVolume. Each face takes the recipe for the material it shows, so the two sides of a wall can differ; faces: [{ wallId, side?, spaceId?, recipeId? }] picks single faces, or gives one a recipe by name. Returns rows (room, wall side, gross, openings, net, recipe) and products (volume before waste, waste, required, and containers rounded up once over every room and recipe that uses the product). Nothing is assumed: a row with a gap (material_not_told, no_recipe, net_area_not_known, shown_by_two_rooms) is left out of the paint, a product with a figure missing isn't worked, and complete is then false. A room and its own part are not counted twice: name the rooms to read. Outside faces have no room, so they are listed in facesNotFound. Set reads: { all: true }. Edits nothing.",
     signature: "wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff",
     topics: ["paint takeoff", "paint a wall", "wall paint", "primer and topcoat", "finish recipe", "paint schedule", "how much paint for a room", "wall face", "accent wall", "coverage", "coats", "paint cans", "A-1116"],
+    searchPhrases: ["count paint cans", "how many cans", "paint quantity", "wall coating area", "primer volume"],
     example: kitExampleSource("wall-paint"),
   },
   {

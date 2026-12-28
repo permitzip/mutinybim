@@ -2641,7 +2641,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "wall-paint",
     title: "Take off paint for wall faces from finish recipes",
     builds: "Draws a washroom and an office either side of one wall, green on one face and white on the other, and works out primer and topcoat for every face, with one primer order over both colors. Gives the wall behind the desk an accent color by name, then adds a window there and shows that the first takeoff is stale at that wall. Coverage and waste are example inputs. With showcase set to true, measures office 219 on Showcase A-1116 instead and draws nothing.",
-    topics: ["paint", "primer", "topcoat", "recipe", "accent wall", "wall finish", "containers", "stale", "quantity takeoff", "A-1116"],
+    topics: ["paint", "paint cans", "primer", "topcoat", "recipe", "accent wall", "wall finish", "containers", "stale", "quantity takeoff", "A-1116"],
   },
   {
     name: "roof-edges",

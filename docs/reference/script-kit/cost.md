@@ -497,6 +497,8 @@ wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff
 
 Topics: paint takeoff, paint a wall, wall paint, primer and topcoat, finish recipe, paint schedule, how much paint for a room, wall face, accent wall, coverage, coats, paint cans, A-1116
 
+Search phrases: count paint cans, how many cans, paint quantity, wall coating area, primer volume
+
 <details><summary>Example script</summary>
 
 ```ts

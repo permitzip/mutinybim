@@ -21,6 +21,15 @@ const painting = (spec: unknown, reads: ScriptDefinition["manifest"]["reads"] = 
   defineScript({ kind: "layout", reads, parameters: {}, run(ctx) { ctx.report("t", cost.wallPaint(ctx, spec as WallPaintOptions)); } });
 
 describe("cost.wallPaint", () => {
+  it.each(["count paint cans", "how many cans", "paint quantity", "wall coating area", "primer volume"])("finds the takeoff in the first three results for %s", (query) => {
+    expect(searchReference(query, 3).map((hit) => hit.name)).toContain("cost.wallPaint");
+  });
+
+  it("keeps measured coating areas and saved takeoff checks discoverable", () => {
+    expect(searchReference("paint quantity", 3).map((hit) => hit.name)).toContain("cost.coatingQuantities");
+    expect(searchReference("stale paint quantity", 3).map((hit) => hit.name)).toContain("cost.wallPaintReview");
+  });
+
   it.each(["wall paint", "primer and topcoat", "accent wall"])("is found by %s", (query) => {
     expect(searchReference(query, 5).map((h) => h.name)).toContain("cost.wallPaint");
   });
