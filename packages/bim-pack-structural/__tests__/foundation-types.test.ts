@@ -227,18 +227,18 @@ describe("plan marks and the column key follow the type", () => {
     return withModelStatePacks(m.head, () => tagLines(m.head, spec));
   };
 
-  it("follows an explicit type rename without assigning its reinforcement to a new pad of equal size", () => {
+  it("follows a type rename, and a pad drawn at that size takes the type", () => {
     const m = fixture();
     pad(m, "f1", 0, 0, 5 * FT, "t-f5");
     pad(m, "f2", 20 * FT, 0, 5 * FT, "t-f5");
     pad(m, "old", 40 * FT, 0, 5 * FT, undefined, { mark: "F-NE-3" });
     expect(tagOf(m, "f1")).toEqual(["F5.0"]);
-    expect(tagOf(m, "old")).toEqual(["F5.0B"]);
+    expect(tagOf(m, "old")).toEqual(["F5.0"]);
     m.ok({ type: "set_element_values", elementIds: ["t-f5"], values: { [K.mark]: "F5.0X" } });
     expect(tagOf(m, "f1")).toEqual(["F5.0X"]);
     expect(tagOf(m, "f2")).toEqual(["F5.0X"]);
-    // The existing F5.0 and F5.0A both specify reinforcement. The new pad keeps its own mark.
-    expect(foundationDisplayMark(m.head.elements, m.head.elements["old"]!)).toBe("F5.0B");
+    // Its own typed mark is not the design: it prints the type's, before and after the rename.
+    expect(foundationDisplayMark(m.head.elements, m.head.elements["old"]!)).toBe("F5.0X");
   });
 
   it("a copy of an element keeps its type reference, and the element stays itself", () => {

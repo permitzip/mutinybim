@@ -1,7 +1,7 @@
 import { elementsOfKind, type BimElement, type Command, type ElementCompletion, type ElementCompletionContext, type ElementCompletionRow, type ParamValue } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { footingThicknessMm, pileLengthMm, statedFootingThicknessMm } from "./bodies";
-import { FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationMarkBase, foundationMarkOf, isFoundationType, isUntouchedModelFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
+import { FND_BARS, FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationFamilyOf, foundationMarkBase, foundationMarkOf, isFoundationType, isUntouchedModelFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
 import { footingPlanSize } from "./footing-outline";
 
 /**
@@ -67,18 +67,29 @@ function typeValues(shape: FoundationShape, mark: string, el: BimElement, els: E
   return values;
 }
 
-/** Reuse only the shape the drawing would create. Two equally sized foundations
- * can have different bars, loads or notes. Those require an explicit type choice. */
+const sameMm = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 1);
+const stateKey = (shape: FoundationShape): string => (shape.isPile ? FND_KEYS.penetrationMm : shape.family === "pedestal" || shape.family === "pier" ? FND_HEIGHT_KEY : FND_THICKNESS_KEY);
+const REINFORCEMENT_KEYS: readonly string[] = [FND_KEYS.topReinf, FND_KEYS.bottomReinf, FND_KEYS.vertReinf, FND_KEYS.ties, ...Object.values(FND_BARS).flatMap((bars) => Object.values(bars))];
+
+/**
+ * One mark is one design: family, plan size, thickness or height, and reinforcement. A drawn foundation of a type's size
+ * takes that type and its bars, whoever wrote it. It is a different design only when it states bars of its own that the
+ * type does not. Where several types fit (F5.0, F5.0A), the base mark is taken; the others are chosen by hand.
+ */
 function matchingType(types: readonly BimElement[], shape: FoundationShape, el: BimElement, elements: Elements): string | null {
-  const expected = typeValues(shape, "", el, elements);
-  const keys = Object.keys(expected);
-  for (const t of types) {
-    if (!isFoundationType(t) || !isUntouchedModelFoundationType(t) || !foundationMarkOf(t)) continue;
-    if (t.forKinds && !t.forKinds.includes(el.kind)) continue;
-    if (Object.keys(t.values ?? {}).length !== keys.length) continue;
-    if (keys.every((key) => key === FND_KEYS.mark || own(t, key) === expected[key])) return t.id;
-  }
-  return null;
+  const roundness = shape.family === "pier" && !shape.isPile ? elementTypeValue(elements, el, FND_SHAPE_KEY) : undefined;
+  const fits = types.flatMap((t) => {
+    const mark = foundationMarkOf(t);
+    if (!isFoundationType(t) || !mark || foundationFamilyOf(t) !== shape.family) return [];
+    if (t.forKinds && !t.forKinds.includes(el.kind)) return [];
+    const stated = (key: string): number | null => num(own(t, key));
+    if (!sameMm(stated(FND_KEYS.widthMm), shape.widthMm) || !sameMm(stated(FND_KEYS.depthMm), shape.depthMm) || !sameMm(stated(stateKey(shape)), shape.stateMm)) return [];
+    if (typeof roundness === "string" && own(t, FND_SHAPE_KEY) !== roundness) return [];
+    if (REINFORCEMENT_KEYS.some((key) => (own(el, key) ?? "") !== "" && own(el, key) !== own(t, key))) return [];
+    return [{ id: t.id, mark }];
+  });
+  fits.sort((a, b) => a.mark.length - b.mark.length || a.mark.localeCompare(b.mark, "en", { numeric: true }));
+  return fits[0]?.id ?? null;
 }
 
 const familyOfPrefix: Readonly<Record<"pad" | "continuous", string>> = { pad: "F", continuous: "CF" };
