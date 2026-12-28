@@ -5,7 +5,7 @@ import { finish, guard, refuse, type ExecuteResult, type IntentPredicate } from 
 import { CEILINGS_NOT_YET, ceilingsWritable } from "../ceilings/feature";
 import type { Ceiling } from "../ceilings/types";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
-import { knownOpenValue } from "../elements/read";
+import { elementPlacementOf, knownOpenValue } from "../elements/read";
 import { packParameterByKey } from "../fields/pack-parameters";
 import { pathPieces } from "../placement/geometric-math";
 import { peerReads } from "../elements/feature";
@@ -385,7 +385,10 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
   if (walls.length > 0) {
     for (const other of elementsOfKind(model.elements, "wall")) {
       if (inSet.has(other.id)) continue;
-      const on = copySourceLevelId(model.elements, other);
+      // Older walls name their level in the partition and have no stored placement.
+      const on = other.placement
+        ? copySourceLevelId(model.elements, other)
+        : elementPlacementOf(model.elements, other)?.placement.levelId;
       const target = on && targetLevels.get(on);
       if (!target) continue;
       // Compare the actual straight runs once per target wall. An arc's chord is not a wall.

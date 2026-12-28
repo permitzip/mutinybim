@@ -166,6 +166,19 @@ describe("copy_to_levels walls and openings (#2325)", () => {
     expect(run(beside, copyCmd(["w-1a-north"])).elements["w-2a-north"]).toBeDefined();
   });
 
+  it("checks a legacy target wall by its partition level when no placement was saved", () => {
+    const upstairs = run(floor(), {
+      type: "create_element", elementId: "older", kind: "wall", levelId: "L2",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } },
+    } as Command);
+    const partition = { level: "Level 2", zone: "", discipline: "architecture" };
+    const legacy = patched(upstairs, "older", { placement: undefined, partition });
+    const command = copyCmd(["w-1a-north"]);
+    expect(refused(legacy, command)).toMatch(/older is already on wall w-1a-north's line on Level 2/);
+    const stale = patched(upstairs, "older", { partition: { ...partition, level: "Level 1" } });
+    expect(refused(stale, command)).toMatch(/line on Level 2/);
+  });
+
   it("checks the straight pieces of a target path, never its chord", () => {
     const start = { x: 0, y: 0 }, end = { x: 6000, y: 0 };
     const m = run(floor(), { type: "create_element", elementId: "other", kind: "wall", levelId: "L2", placement: { kind: "line", start, end } } as Command);
