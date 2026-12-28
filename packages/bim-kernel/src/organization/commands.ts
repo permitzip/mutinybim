@@ -62,7 +62,7 @@ import { ORG_FIELDS, organizationFieldValue } from "./fields";
 import { DRAFTING_CAD_STANDARDS_FEATURE } from "../annotation/detailing";
 import { GRAPHIC_PEN_NAMES, GRAPHIC_TONES, HATCH_PATTERNS, LINE_PATTERNS, graphicStyleBindingProblem, graphicStyleNeedsCadStandards, graphicStyleProblem, referencesToGraphicStyle, referencesToGraphicStyleSet } from "./graphic-style-rules";
 import { keepFallbackLine, unresolvableTagStyleFields } from "../annotation/tag-types";
-import { DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, TAG_STYLE_ARROWS, TAG_STYLE_CATEGORIES_B16, TAG_STYLE_CATEGORIES_STRUCTURAL, TYPICALS_MIRROR_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE, type TypicalCopy, type TypicalSpec } from "./model";
+import { DOCUMENTS_PRINT_CAPITALS_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, TAG_STYLE_ARROWS, TAG_STYLE_CATEGORIES_B16, TAG_STYLE_CATEGORIES_STRUCTURAL, TYPICALS_MIRROR_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE, type TypicalCopy, type TypicalSpec } from "./model";
 import { ORGANIZATION_SETUP_FEATURE, addonSetupId, disciplineSetupId, modelSetupHostPacks, setupProblems, setupWithFirm, setupWithSwitch } from "./setup";
 import { peerReads } from "../elements/feature";
 import { lockOf } from "../elements/read";
@@ -349,6 +349,8 @@ export const organizationCommandSchemas = [
   z.object({ type: z.literal("clear_group_typical"), groupId: id }),
   /** How many typical types the contract covers; more is a warning (STATUS decision 15). */
   z.object({ type: z.literal("set_typical_cap"), cap: z.number().int().min(1).max(MAX_TYPICAL_COPIES) }),
+  /** Draw and measure lettering in capitals while retaining the original text. */
+  z.object({ type: z.literal("set_print_capitals"), capitals: z.boolean() }),
   /** The project's sheets print black only (true) or in colour (false). */
   z.object({ type: z.literal("set_print_black_only"), blackOnly: z.boolean() }),
   /** Lock or unlock individual model elements against edits (move, parameter edit, delete). */
@@ -494,14 +496,16 @@ class Edit {
     const kept = stored?.type === "settings" ? stored : null;
     // Every stored setting is kept; only the ones named change.
     const cap = kept?.typicalCap !== undefined ? { typicalCap: kept.typicalCap } : {};
+    const letters = kept?.printCapitals === true ? { printCapitals: true as const } : {};
     const black = kept?.printBlackOnly === true ? { printBlackOnly: true as const } : {};
     const lockedEls = kept?.lockedElementIds && kept.lockedElementIds.length > 0 ? { lockedElementIds: kept.lockedElementIds } : {};
     const lockedCats = kept?.lockedCategories && kept.lockedCategories.length > 0 ? { lockedCategories: kept.lockedCategories } : {};
-    const merged: OrganizationSettingsEntry = { type: "settings", activeGroupId: this.org.activeGroupId, activePhaseId: this.org.activePhaseId, ...cap, ...black, ...lockedEls, ...lockedCats, ...change };
+    const merged: OrganizationSettingsEntry = { type: "settings", activeGroupId: this.org.activeGroupId, activePhaseId: this.org.activePhaseId, ...cap, ...black, ...letters, ...lockedEls, ...lockedCats, ...change };
     // Defaults are omitted rather than stored as false/empty.
-    const { printBlackOnly: blackNow, lockedElementIds: idsNow, lockedCategories: catsNow, ...rest } = merged;
+    const { printCapitals, printBlackOnly: blackNow, lockedElementIds: idsNow, lockedCategories: catsNow, ...rest } = merged;
     const next: OrganizationSettingsEntry = {
       ...rest,
+      ...(printCapitals ? { printCapitals: true as const } : {}),
       ...(blackNow ? { printBlackOnly: true as const } : {}),
       ...(idsNow && idsNow.length > 0 ? { lockedElementIds: idsNow } : {}),
       ...(catsNow && catsNow.length > 0 ? { lockedCategories: catsNow } : {}),
@@ -715,6 +719,12 @@ export function executeOrganizationCommand(model: ModelState, command: Organizat
         const { typical: _gone, ...rest } = g.entry;
         edit.putEntry(g.id, rest);
         return edit.done([`"${g.entry.name}" is no longer a typical: its copies are gone and its loads count once`]);
+      }
+      case "set_print_capitals": {
+        if (!peerReads(DOCUMENTS_PRINT_CAPITALS_FEATURE)) refuse("invalid_value", "Update the model server before changing drawing lettering", []);
+        if (org.printCapitals === command.capitals) return edit.done(["Drawing lettering is unchanged"]);
+        edit.setSettings({ printCapitals: command.capitals });
+        return edit.done([command.capitals ? "Sheets now print in capitals. Check wrapping and fit before issue." : "Sheets now use the original lettering"]);
       }
       case "set_print_black_only": {
         if (!peerReads(DOCUMENTS_PRINT_BLACK_ONLY_FEATURE)) refuse("invalid_value", "Black-only printing can't be saved yet: the model server this model is open on is an older version. Try again once the server is updated", []);
