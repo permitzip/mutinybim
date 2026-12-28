@@ -66,6 +66,8 @@ export { SLOPE_ZONE_KEY_PREFIX, MAX_SLOPE_ZONES, type RoofSlopeZone } from "./ro
 export { CREATION_ONLY_VALUES, creationOnlyValueRefusal } from "./creation-only";
 export { RATED_OPENINGS_SHEET, RATED_OPENINGS_SHEET_ID, ratedOpeningsSheetSpec } from "./rated-openings-sheet";
 export { ratedOpenings, type RatedOpening, type RatedOpeningKind, type RatedOpenings, type RatedOpeningsProblem, type RatedOpeningsRow, type RatedOpeningsRule, type RatedWall } from "./rated-openings";
+export { ROOM_FINISHES_SHEET, ROOM_FINISHES_SHEET_ID, roomFinishesSheetSpec } from "./finish-schedule-sheet";
+export { roomFinishSchedule, type RoomCeilingFinish, type RoomFinish, type RoomFinishProblem, type RoomFinishProblemKind, type RoomFinishRow, type RoomFinishSchedule } from "./finish-schedule";
 export { ARCHITECTURE_RATINGS, FIRE_RESISTANCE_RATING, SMOKE_BARRIER_RATING, ACOUSTIC_RATING, stcClass, FIRE_RESISTANCE_KEY, DOOR_FIRE_RATING_KEY, ratingHours } from "./ratings";
 // Plain data for host screens (tab ids, labels, slots); a host imports `ADDON_UI` under its own name.
 export { ARCHITECTURE_FIELD_PROVIDER } from "./fields";
