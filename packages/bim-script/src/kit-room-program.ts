@@ -266,6 +266,7 @@ function unmeasurable(space: Extract<BimElement, { kind: "space" }>): RoomProgra
 /** The brief's targets are this read's input, not a second store of requirements in the model. */
 export function compareRoomProgram(spec: RoomProgramSpec, find: (id: string) => BimElement | undefined): RoomProgramComparison {
   const name = requireText(spec?.name, "the program name", 120);
+  const targets: readonly RoomProgramTarget[] = spec.targets;
   if (!Array.isArray(spec.targets) || spec.targets.length < 1 || spec.targets.length > MAX_TARGETS) {
     throw new ScriptRunError(`building.roomProgramComparison: give 1 to ${MAX_TARGETS} use targets at a time.`);
   }
@@ -273,7 +274,7 @@ export function compareRoomProgram(spec: RoomProgramSpec, find: (id: string) => 
     throw new ScriptRunError(`building.roomProgramComparison: give up to ${MAX_SPACES} space IDs to compare.`);
   }
   const byUse = new Map<string, ProgramRowDraft>();
-  for (const target of spec.targets) {
+  for (const target of targets) {
     const use = {
       libraryId: requireText(target?.use?.libraryId, "a target's space-use library ID", 200),
       useId: requireText(target?.use?.useId, "a target's space-use ID", 200),
