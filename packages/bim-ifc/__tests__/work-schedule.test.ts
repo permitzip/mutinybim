@@ -24,8 +24,8 @@ const STAGES: readonly BimElement[] = [
   stage("st-later", { name: "Fit-out (unscheduled)", order: 5 }),
 ];
 
-/** Which stage each element is built in: three products, and a view (no product in the file). */
-const MEMBERS: Readonly<Record<string, string>> = { "wall-1": "st-walls", "duct-1": "st-mep", "fryer-1": "st-power", "panel-p1": "st-power", "view-1": "st-later" };
+/** Which stage each element is built in: four products, a room and a view (no product in the file). */
+const MEMBERS: Readonly<Record<string, string>> = { "room-101": "st-walls", "wall-1": "st-walls", "duct-1": "st-mep", "fryer-1": "st-power", "panel-p1": "st-power", "view-1": "st-later" };
 
 function model(): ModelState {
   const m = syntheticModel(STAGES);
@@ -132,6 +132,20 @@ describe("construction stages as an IFC work schedule", () => {
     expect(out.report.workSchedule?.linksLeftOut).toEqual([{ stageId: "st-power", predecessorId: "st-gone", why: "its predecessor is not a construction stage in the file" }]);
   });
 
+  it("retains direction and distinct lags and isolates a damaged link list", () => {
+    const link = { predecessorId: "b", type: "SS" };
+    const input = syntheticModel([
+      stage("a", { name: "A", order: 1, dependencies: [link, { ...link, lagDays: 0 }, { ...link, lagDays: 2 }] }),
+      stage("b", { name: "B", order: 2, dependencies: [{ predecessorId: "a", type: "SS" }] }),
+      stage("c", { name: "C", order: 3, dependencies: {} }),
+    ]);
+    const result = exportIfc({ model: input, project, timeStamp: TIME_STAMP, include4d: true });
+    const rows = [...entitiesOf(result.text).values()].filter((e) => e.type === "IFCRELSEQUENCE");
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows.map((e) => e.attrs[0])).size).toBe(3);
+    expect(result.report.workSchedule).toMatchObject({ tasks: 3, sequences: 3, linksLeftOut: [{ stageId: "c", why: "its dependencies are not a list" }] });
+  });
+
   it("assigns the products built in each stage, the members 4D playback shows", () => {
     const assigned = new Map<string, string[]>();
     for (const rel of byType("IFCRELASSIGNSTOPROCESS")) {
@@ -146,11 +160,11 @@ describe("construction stages as an IFC work schedule", () => {
       else expect(assigned.get(s.id)).toEqual(products);
     }
     // The view in "st-later" is no product, so no task names it.
-    expect(out.report.workSchedule).toMatchObject({ assignments: 4, membersNotInFile: 1 });
+    expect(out.report.workSchedule).toMatchObject({ assignments: 5, membersNotInFile: 1 });
   });
 
   it("counts what it wrote, and the counts match the file", () => {
-    expect(out.report.workSchedule).toMatchObject({ workSchedules: 1, tasks: 5, milestones: 1, sequences: 4, assignments: 4 });
+    expect(out.report.workSchedule).toMatchObject({ workSchedules: 1, tasks: 5, milestones: 1, sequences: 4, assignments: 5 });
     expect(out.report.byEntity).toMatchObject({ IfcWorkSchedule: 1, IfcTask: 5, IfcRelSequence: 4, IfcRelAssignsToProcess: 3 });
     expect(out.report.globalIds["st-walls"]).toBe(taskOf("st-walls").attrs[0]);
     // Nothing outside the schedule changes.
@@ -172,8 +186,8 @@ describe("through the IFC format point", () => {
   const m = model();
   it("adds the counts, a sentence and the stages to look at", () => {
     const res = exportTo("ifc", { model: m, project, timeStamp: TIME_STAMP, scope: { kind: "model" }, options: { include4d: true } });
-    expect(res.row.counts).toMatchObject({ workSchedules: 1, tasks: 5, milestones: 1, taskSequences: 4, taskAssignments: 4 });
-    expect(res.row.summary).toContain("a work schedule of 5 tasks (1 milestone), 4 links and 4 assigned products");
+    expect(res.row.counts).toMatchObject({ workSchedules: 1, tasks: 5, milestones: 1, taskSequences: 4, taskAssignments: 5 });
+    expect(res.row.summary).toContain("a work schedule of 5 tasks (1 milestone), 4 links and 5 assigned products");
     expect(res.row.warnings).toEqual(expect.arrayContaining([
       expect.stringMatching(/^st-later: construction stage "Fit-out \(unscheduled\)" is written as a task with no task time because it has no planned dates/),
       expect.stringMatching(/^st-power: its link to "st-gone" is left out/),

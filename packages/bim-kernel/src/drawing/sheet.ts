@@ -13,7 +13,7 @@ import type { DrawingItem } from "../documents";
 import { headlineKindValue, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import type { PlanGraphic } from "../registry/kind-row-faces";
-import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
+import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf, planKeyOf } from "./plan-graphics";
 import { PartLabelIndex, drawPartSymbol, drawRunFitting, drawRunSegment, partPlanOutline, type UnresolvedPartMark } from "./runs";
 
 /** Paper-space drawing primitives, in millimetres, origin top-left, y down. */
@@ -505,6 +505,8 @@ export function buildSheetScene(model: ModelState, def: SheetDefinition): SheetS
     }
   }
   for (const el of elementValues(model.elements)) {
+    const key = planKeyOf(el, graphicsCtx);
+    if (key) drawSheetGraphics(el, key, def.scale, prims, tags, toPaper);
     const graphics = planGraphicsOf(el, graphicsCtx);
     if (graphics) {
       drawSheetGraphics(el, graphics, def.scale, prims, tags, toPaper);

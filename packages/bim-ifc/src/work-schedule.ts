@@ -7,7 +7,7 @@
  * same members (each element's stored stage), never a guess. A stage with no usable dates is still a task, with no
  * task time, and the report names it. Baseline dates, progress and split segments wait for later steps.
  */
-import { constructionStages, isPlannedDate, stageMembersOf, type BimElement, type ConstructionStageElement, type StageDependencyType } from "@permitzip/bim-kernel";
+import { constructionStages, isPlannedDate, isReadonlyArray, stageMembersOf, type BimElement, type ConstructionStageElement, type StageDependencyType } from "@permitzip/bim-kernel";
 import { str255 } from "./labels";
 import { $, bool, en, list, str, typed, type StepGraph, type StepRef, type StepValue } from "./step";
 
@@ -164,9 +164,14 @@ export function writeWorkSchedule(elements: Readonly<Record<string, BimElement>>
     const successor = tasks.get(stage.id);
     if (!successor) continue;
     const seen = new Set<string>();
-    for (const dep of stage.stage.dependencies ?? []) {
+    const dependencies = stage.stage.dependencies;
+    if (dependencies !== undefined && !isReadonlyArray(dependencies)) {
+      linksLeftOut.push({ stageId: stage.id, predecessorId: "", why: "its dependencies are not a list" });
+      continue;
+    }
+    for (const dep of dependencies ?? []) {
       const predecessorId = typeof dep?.predecessorId === "string" ? dep.predecessorId : "";
-      const sequence = Object.hasOwn(IFC_SEQUENCE_TYPE, dep?.type) ? IFC_SEQUENCE_TYPE[dep.type] : undefined;
+      const sequence = typeof dep?.type === "string" && Object.hasOwn(IFC_SEQUENCE_TYPE, dep.type) ? IFC_SEQUENCE_TYPE[dep.type] : undefined;
       const predecessor = tasks.get(predecessorId);
       if (!sequence) {
         linksLeftOut.push({ stageId: stage.id, predecessorId, why: `its type "${String(dep?.type)}" is not FS, SS, FF or SF` });
@@ -176,13 +181,18 @@ export function writeWorkSchedule(elements: Readonly<Record<string, BimElement>>
         linksLeftOut.push({ stageId: stage.id, predecessorId, why: predecessorId === stage.id ? "it links the stage to itself" : "its predecessor is not a construction stage in the file" });
         continue;
       }
-      const key = `${predecessorId}|${dep.type}`;
+      const lagDays = dep.lagDays === undefined ? 0 : dep.lagDays;
+      if (!Number.isInteger(lagDays) || Math.abs(lagDays) > 3650) {
+        linksLeftOut.push({ stageId: stage.id, predecessorId, why: "its lag is not a whole number of days from -3650 to 3650" });
+        continue;
+      }
+      // Relationship GUIDs normally sort their inputs. A sequence has direction.
+      const key = JSON.stringify([predecessor.guid, successor.guid, dep.type, lagDays]);
       if (seen.has(key)) continue;
       seen.add(key);
-      const lagDays = typeof dep.lagDays === "number" && Number.isFinite(dep.lagDays) ? Math.round(dep.lagDays) : 0;
       // IfcLagTime: Name, DataOrigin, UserDefinedDataOrigin, LagValue (an IfcDuration here), DurationType.
       const lag = g.add("IFCLAGTIME", [$, $, $, typed("IFCDURATION", str(isoDays(lagDays))), en("ELAPSEDTIME")]);
-      g.add("IFCRELSEQUENCE", [str(guids.rel("IfcRelSequence", [predecessor.guid, successor.guid, dep.type])), $, $, $, predecessor.ref, successor.ref, lag, en(sequence), $]);
+      g.add("IFCRELSEQUENCE", [str(guids.rel("IfcRelSequence", [key])), $, $, $, predecessor.ref, successor.ref, lag, en(sequence), $]);
       sink.tally("IfcRelSequence");
       sequences++;
     }
