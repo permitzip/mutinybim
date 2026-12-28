@@ -269,6 +269,21 @@ describe("the building area of a site plan", () => {
     });
   });
 
+  it("keeps a ramp edge's height when its low corner survives only in the placement", () => {
+    const m = build(slab("site-slab-curb", [3000, 600], [3500, 1100]));
+    const curb = m.elements["site-slab-curb"];
+    if (curb?.kind !== "slab" || curb.placement?.kind !== "area") throw new Error("Missing curb");
+    const placement = { ...curb.placement, slope: { directionDeg: 315, rise: 0.1 } };
+    const damaged = curb.outline.slice();
+    delete damaged[3];
+    for (const outline of [curb.outline, damaged]) {
+      const model = { ...m, elements: { ...m.elements, [curb.id]: { ...curb, outline, placement } } };
+      const path = withPackSet(SET, () => evaluateSweptPath(model, { centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 30, yFt: 0 }] }));
+      // At (3500, 600) the step is 70.7 mm. Dropping the low corner halves it below the 50.8 mm limit.
+      expect(path.conflicts).toMatchObject([{ obstacleId: curb.id, raisedMm: 70.7 }]);
+    }
+  });
+
   it("does not use a damaged higher slab to mask a measured curb in a truck path", () => {
     const curb = slab("site-slab-curb", [3000, 600], [4000, 1100], { offsetMm: 150 });
     const path = (m: ModelState) => withPackSet(SET, () => evaluateSweptPath(m, { centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 30, yFt: 0 }] }));

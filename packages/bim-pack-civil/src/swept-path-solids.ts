@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  clipPolygonToConvex, convexHull2D, elementsOfKind, elementValues, modelLevels, organizationOf, phaseDemolishedOf, phasesCoexist, recordsOfKinds, resolveLevelRef, slabTopAt,
+  clipPolygonToConvex, convexHull2D, elementsOfKind, elementValues, inspectPlanRings, modelLevels, organizationOf, phaseDemolishedOf, phasesCoexist, recordsOfKinds, resolveLevelRef, slabIsSloped, slabTopAt,
   type BimElement, type ModelState, type Slab, type Vec2,
 } from "@permitzip/bim-kernel";
 import { elementShape, verticalSpan, type Aabb, type Convex } from "@permitzip/bim-pack/runtime";
@@ -101,7 +101,10 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
       const slab = withSoundCorners(stored);
       // Only edges between two stored corners: dropping a corner must not draw a new edge across the gap.
       const edges = Array.isArray(stored.outline) ? edgesOf(stored.outline).filter((edge) => edge.every(hasCoordinates)) : [];
-      return { slab, top: topOf(slab), edges, damaged: slab !== stored };
+      // A ramp's low corner sets the entire plane, even when only the placement retained it.
+      const rings = slab !== stored && slabIsSloped(stored) ? inspectPlanRings(stored) : null;
+      const plane = rings ? { ...stored, outline: rings.outline } : slab;
+      return { slab, top: topOf(plane), edges, damaged: slab !== stored };
     });
   const surfaces = [...recordsOfKinds(model.elements, [GRADING_SURFACE_KIND])]
     .sort((a, b) => Number(isProposed(b)) - Number(isProposed(a)))
