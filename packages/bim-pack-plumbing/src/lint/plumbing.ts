@@ -634,12 +634,21 @@ function isPrvFitting(els: Elements, fit: RunFitting): boolean {
   return rf?.family.pipe?.accessory === "prv" || /\bprv\b/i.test(fit.family ?? "");
 }
 
-export function isCheckOrClosingFitting(els: Elements, fit: RunFitting): boolean {
+function isCheckOrClosingFitting(els: Elements, fit: RunFitting): boolean {
   if (isPrvFitting(els, fit) || fit.family === "pipe.valve.check") return true;
   return /\b(check|prv|backflow|rpz|dcva)\b/i.test(fit.family ?? "");
 }
 
-export function isClosingDevicePart(els: Elements, part: PartInstance): boolean {
+/** A closed supply or pressure reducer alone does not establish a check on a return. */
+export function hasCheckValve(els: Elements, part: PartInstance): boolean {
+  const def = partDef(els, part);
+  if (!def) return false;
+  const declared = readParam(def, part, "check_valve");
+  if (declared !== undefined) return declared === true;
+  return def.category === "pipe_accessory" && [def.familyName, def.typeName].some((name) => /^(?:swing |spring |lift |double )?check[- ]?valve\b/i.test(name));
+}
+
+function isClosingDevicePart(els: Elements, part: PartInstance): boolean {
   if (backflowDeviceKindOf(els, part) !== null || isPrvPart(els, part)) return true;
   const def = partDef(els, part);
   if (!def) return false;

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  lengthText, partConnector, pipeDims, resolveConnectors, runNeighbours, runNodeElementId, segmentAxisLengthMm, unitSystemOf,
+  lengthText, partConnector, pipeDims, pipePositionOn, pipeRoutesTo, resolveConnectors, runNeighbours, runNodeElementId, segmentAxisLengthMm, unitSystemOf,
   type BimElement, type ElementId, type ModelState, type RunSegment,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { round } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
-import { isCheckOrClosingFitting, isClosingDevicePart, isWaterHeaterPart } from "../lint/plumbing";
+import { hasCheckValve, isWaterHeaterPart } from "../lint/plumbing";
 import { isRecircPumpPart } from "../routing/pipe/hydraulics";
 
 /**
@@ -82,15 +82,7 @@ const serviceOf = (elements: Elements, el: BimElement): string | null => {
 
 /** How far along a pipe `other` meets it, mm from its start. */
 function meetsAt(elements: Elements, pipe: RunSegment, other: string): number {
-  const length = segmentAxisLengthMm(pipe);
-  const el = elements[other];
-  if (el?.kind === "run_fitting" && el.host?.segmentId === pipe.id) {
-    const [dx, dy, dz] = [pipe.end.x - pipe.start.x, pipe.end.y - pipe.start.y, pipe.end.z - pipe.start.z];
-    const square = dx * dx + dy * dy + dz * dz;
-    const t = square === 0 ? 0 : ((el.position.x - pipe.start.x) * dx + (el.position.y - pipe.start.y) * dy + (el.position.z - pipe.start.z) * dz) / square;
-    return Math.min(1, Math.max(0, t)) * length;
-  }
-  return pipe.links.start?.elementId === other ? 0 : length;
+  return pipePositionOn(elements, pipe, other, segmentAxisLengthMm(pipe));
 }
 
 /** One place water gets to: a part's connector, a fitting, a load point, or a spot on a pipe. */
@@ -150,26 +142,6 @@ function hotFrom(elements: Elements, from: readonly string[]): { readonly spots:
   return { spots, taps: [...taps.values()] };
 }
 
-/** Everything on the return pipe from `start`, and whether it gets back to the heater or the cold pipe. */
-function returnFrom(elements: Elements, start: string, heater: string): { readonly nodes: Set<string>; readonly arrives: boolean } {
-  const nodes = new Set<string>([start]);
-  const queue = [start];
-  let arrives = false;
-  for (const node of queue) {
-    for (const next of nextTo(elements, node)) {
-      const el = elements[runNodeElementId(next)];
-      if (!el || nodes.has(next)) continue;
-      if (el.id === heater) { arrives = true; continue; }
-      const service = serviceOf(elements, el);
-      if (service === COLD) { arrives = true; continue; }
-      if (service !== null && service !== RETURN) continue;
-      nodes.add(next);
-      queue.push(next);
-    }
-  }
-  return { nodes, arrives };
-}
-
 function review(model: ModelState, input: unknown, scope?: PackReadScope): { readonly result: HotWaterLoopReview; readonly reads: readonly string[] } | { readonly refused: string } {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { refused: "Name the heater. maxLength is a length and maxVolume a volume, both above 0, and source says where they come from." };
@@ -195,29 +167,68 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
   if (!piped) say("not_connected", [heater.id], `No hot water pipe is on ${mark}.`);
 
   // ---- the return
-  const pieces: { readonly nodes: Set<string>; readonly arrives: boolean }[] = [];
-  const back = taps.map((tap) => {
-    let piece = pieces.find((p) => p.nodes.has(tap.into));
-    if (!piece) pieces.push(piece = returnFrom(elements, tap.into, heater.id));
-    return { ...tap, piece };
-  });
-  const live = back.filter((t) => t.piece.arrives);
-  const dead = back.filter((t) => !t.piece.arrives);
+  const { visited, toward } = pipeRoutesTo(
+    taps.map((tap) => tap.into),
+    (node) => nextTo(elements, node).filter((next) => {
+      const el = elements[runNodeElementId(next)];
+      if (!el) return false;
+      const service = serviceOf(elements, el);
+      return service === null || service === RETURN || service === COLD;
+    }),
+    (node) => {
+      const el = elements[runNodeElementId(node)];
+      return !!el && (el.id === heater.id || serviceOf(elements, el) === COLD);
+    },
+  );
+  const live = taps.filter((t) => toward.has(t.into));
+  const dead = taps.filter((t) => !toward.has(t.into));
   const moving = new Set<Spot>();
   const loopNodes = new Set<string>();
   let loopMm = 0;
   for (const tap of live) for (let s: Spot | null = tap.spot; s && !moving.has(s); s = s.parent) { moving.add(s); loopNodes.add(s.node); loopMm += s.mm - (s.parent?.mm ?? 0); }
-  for (const piece of pieces) if (piece.arrives) for (const node of piece.nodes) {
-    loopNodes.add(node);
-    const el = elements[runNodeElementId(node)];
-    if (el?.kind === "run_segment") loopMm += segmentAxisLengthMm(el);
+  const returning = new Set<string>();
+  // All paths using the same segment leave it at the same point. Their
+  // intervals therefore overlap, including takeoffs part way along a trunk.
+  const spans = new Map<string, { start: number; end: number }>();
+  for (const tap of live) {
+    let previous = tap.spot.node;
+    let node = tap.into;
+    for (let next = toward.get(node); next !== undefined; next = toward.get(node)) {
+      const el = elements[runNodeElementId(node)];
+      if (el?.kind === "run_segment") {
+        const a = meetsAt(elements, el, previous);
+        const b = meetsAt(elements, el, next);
+        const span = spans.get(el.id);
+        spans.set(el.id, { start: Math.min(a, b, span?.start ?? a), end: Math.max(a, b, span?.end ?? b) });
+      }
+      // Include a new entry point on this pipe before stopping at the shared trunk.
+      if (returning.has(node)) break;
+      returning.add(node);
+      loopNodes.add(node);
+      previous = node;
+      node = next;
+    }
   }
-  const onLoop = [...new Set([...loopNodes].map(runNodeElementId))].flatMap((x) => (elements[x] ? [elements[x]] : [])).flatMap((el) => [el, ...(el.kind === "run_segment" ? el.branches.flatMap((b) => { const f = elements[b]; return f?.kind === "run_fitting" && f.ports.length === 0 ? [f] : []; }) : [])]);
-  const returnIds = new Set(pieces.filter((p) => p.arrives).flatMap((p) => [...p.nodes].map(runNodeElementId)));
-  const onReturn = onLoop.filter((el) => returnIds.has(el.id) || (el.kind === "run_fitting" && el.host !== undefined && returnIds.has(el.host.segmentId)));
-  const ids = (els: readonly BimElement[], keep: (el: BimElement) => boolean): string[] => [...new Set(els.filter(keep).map((el) => el.id))].sort();
-  const pumps = ids(onLoop, (el) => el.kind === "part" && isRecircPumpPart(elements, el));
-  const checkValves = ids(onReturn, (el) => (el.kind === "run_fitting" ? el.ports.length === 0 && isCheckOrClosingFitting(elements, el) && !/prv/i.test(el.family ?? "") : el.kind === "part" && isClosingDevicePart(elements, el)));
+  const checkIds = new Set<string>();
+  for (const [id, span] of spans) {
+    loopMm += span.end - span.start;
+    const pipe = elements[id];
+    if (pipe?.kind !== "run_segment") continue;
+    for (const branch of pipe.branches) {
+      const fit = elements[branch];
+      if (fit?.kind !== "run_fitting" || fit.ports.length || fit.family !== "pipe.valve.check" || fit.host?.segmentId !== id) continue;
+      if (fit.host.s >= span.start && fit.host.s <= span.end) checkIds.add(fit.id);
+    }
+  }
+  const pumpIds = new Set<string>();
+  for (const node of loopNodes) {
+    const el = elements[runNodeElementId(node)];
+    if (el?.kind !== "part") continue;
+    if (isRecircPumpPart(elements, el)) pumpIds.add(el.id);
+    if (returning.has(node) && hasCheckValve(elements, el)) checkIds.add(el.id);
+  }
+  const pumps = [...pumpIds].sort();
+  const checkValves = [...checkIds].sort();
 
   if (dead.length > 0) say("return_open", dead.map((t) => runNodeElementId(t.into)), `${dead.length === 1 ? "A return pipe leaves" : `${dead.length} return pipes leave`} ${mark}'s hot water and never ${dead.length === 1 ? "gets" : "get"} back to the heater, so nothing moves in ${dead.length === 1 ? "it" : "them"}.`);
   if (live.length > 0) {
@@ -250,7 +261,7 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
   }
 
   const reads = new Set<string>([heater.id, heater.typeId]);
-  for (const node of [...[...spots.values()].map((s) => s.node), ...pieces.flatMap((p) => [...p.nodes])]) {
+  for (const node of [...[...spots.values()].map((s) => s.node), ...visited]) {
     const el = elements[runNodeElementId(node)];
     if (!el) continue;
     reads.add(el.id);

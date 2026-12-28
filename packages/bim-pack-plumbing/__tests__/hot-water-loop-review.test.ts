@@ -97,13 +97,52 @@ describe("plumbing.review_hot_water_loop", () => {
     expect(r.problems.map((p) => p.problem)).toEqual(["no_pump", "no_check_valve"]);
   });
 
-  it("finds the pump, wherever it is on the loop, and the check valve on the return", () => {
-    const pump = builtinPartType("builtin:plumbing-recirc-pump@1")!.definition;
+  it("leaves a ten-foot dead spur and its check valve out of the return, but watches it for changes", () => {
+    const h = new House().back();
+    h.ok({ type: "route_run", idPrefix: "spur", levelId: "L1", domain: "pipe", size: pipe(0.75), system: BACK, elevationMm: TOP,
+      from: { kind: "run_branch", segmentId: "back-s2" },
+      points: [{ x: 20 * FT, y: -4 * FT, elevationMm: TOP }, { x: 20 * FT, y: -14 * FT, elevationMm: TOP }] });
+    h.ok({ type: "place_run_accessory", accessoryId: "spur-check", segmentId: "spur-s1", atMm: 4 * FT, family: "pipe.valve.check" });
+    const r = review(h);
+    expect(measureIn(r.loopLength, "mm")).toBeCloseTo(27624.4, 1);
+    expect(r.checkValves).toEqual([]);
+    expect(found(h)).toContain("no_check_valve");
+    const block = hotWaterLoopSpec(h.head, { subjectId: asElementId("WH-1"), options: {} });
+    if ("refused" in block) throw new Error(block.refused);
+    expect(block.reads).toEqual(expect.arrayContaining(["spur-s1", "spur-check"]));
+  });
+
+  it("counts a shared return trunk and the moving part of the supply once", () => {
+    const h = new House().back();
+    h.ok({ type: "route_run", idPrefix: "second", levelId: "L1", domain: "pipe", size: pipe(0.75), system: BACK, elevationMm: TOP,
+      from: { kind: "run_branch", segmentId: "main-s2" }, to: { kind: "run_branch", segmentId: "back-s2" },
+      points: [{ x: 25 * FT, y: 0, elevationMm: TOP }, { x: 25 * FT, y: -4 * FT, elevationMm: TOP }] });
+    const r = review(h);
+    expect(r.returnBranches).toBe(2);
+    expect(measureIn(r.loopLength, "mm")).toBeCloseTo(27624.4 + 4 * FT, 1);
+  });
+
+  function withDevice(pump: PartTypeDefinition): House {
     const h = new House();
-    h.ok({ type: "place_part", partId: "RP-1", typeId: "builtin:plumbing-recirc-pump@1", partType: pump, levelId: "L1", position: { x: 10 * FT, y: -4 * FT }, offsetMm: TOP, rotationDeg: 180, mark: "RP-1" });
+    h.ok({ type: "place_part", partId: "RP-1", typeId: "test-loop-device", partType: pump, levelId: "L1", position: { x: 10 * FT, y: -4 * FT }, offsetMm: TOP, rotationDeg: 180, mark: "RP-1" });
     h.ok({ type: "route_run", idPrefix: "a", levelId: "L1", domain: "pipe", size: pipe(0.75), system: BACK, elevationMm: TOP, from: { kind: "run_branch", segmentId: "main-s2" }, points: [{ x: 35 * FT, y: 0, elevationMm: TOP }, { x: 35 * FT, y: -4 * FT, elevationMm: TOP }], to: { kind: "part", partId: "RP-1", connectorId: "in" } });
     expect(review(h)).toMatchObject({ loop: "open", problems: [{ problem: "return_open" }] });
     h.ok({ type: "route_run", idPrefix: "b", levelId: "L1", domain: "pipe", size: pipe(0.75), system: BACK, elevationMm: TOP, from: { kind: "part", partId: "RP-1", connectorId: "out" }, points: [{ x: 0, y: -4 * FT, elevationMm: TOP }, { x: 0, y: -4 * FT, elevationMm: 500 }], to: { kind: "part", partId: "WH-1", connectorId: "hwr" } });
+    return h;
+  }
+
+  it.each(["prv", "closed_system", "check_valve"])("requires an explicit check on the inline device (%s)", (flag) => {
+    const pump = builtinPartType("builtin:plumbing-recirc-pump@1")!.definition;
+    const h = withDevice({ ...pump,
+      typeParams: [...pump.typeParams, { name: flag, label: flag, kind: "boolean" }],
+      typeValues: { ...pump.typeValues, [flag]: true },
+    });
+    expect(review(h).checkValves).toEqual(flag === "check_valve" ? ["RP-1"] : []);
+    expect(found(h).includes("no_check_valve")).toBe(flag !== "check_valve");
+  });
+
+  it("finds the pump, wherever it is on the loop, and the check valve on the return", () => {
+    const h = withDevice(builtinPartType("builtin:plumbing-recirc-pump@1")!.definition);
     expect(review(h)).toMatchObject({ loop: "complete", pumps: ["RP-1"], problems: [{ problem: "no_check_valve" }] });
     h.ok({ type: "place_run_accessory", accessoryId: "CV-1", segmentId: "b-s1", atMm: 4 * FT, family: "pipe.valve.check" });
     expect(review(h)).toMatchObject({ checkValves: ["CV-1"], problems: [] });
