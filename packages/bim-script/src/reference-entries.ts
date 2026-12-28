@@ -2915,6 +2915,14 @@ export default defineScript({
     example: kitExampleSource("fire-compartments"),
   },
   {
+    name: "building.sunHours",
+    summary: "Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid. The sun comes from the site's own location, time zone and true north, and it refuses when the site has no location (set it with building.setSiteLocation). Walls, columns, slabs, ceilings and roofs in the model cast shade, and sun through a window counts and is also given on its own. Each place gets its hours, the least and most over an area, and the times it is in the sun. from and to narrow the count, such as 09:00 to 15:00. Clock times are standard time, with no daylight saving. The sun's place is within about half a degree. notCounted says what casts no shade here: trees, ground, neighbours, linked models, furniture and stairs, and a pitched roof is taken as flat. It is a clear day's geometry. For light inside a room under a sky use building.daylight, and for heat use the thermal tools. It is no test against a planning or solar access rule: compare the hours with the rule you have. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.sun_hours\", at, { options: { date: \"2027-12-21\", over: slabId } }). Set reads: { all: true }.",
+    signature: "sunHours(ctx: ScriptContext, spec: SunHoursSpec): SunHoursResult",
+    example: kitExampleSource("sun-hours"),
+    searchPhrases: ["how many hours of sun does the terrace get", "is this spot in shadow at noon", "shadow study", "which side of the building is shaded"],
+    topics: ["sun hours", "direct sun", "shadow study", "shade", "solar access", "solar study", "terrace", "courtyard", "overshadowing", "sun path", "A-1160"],
+  },
+  {
     name: "building.roomConstraints",
     summary: "One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now. A keepOut zone is shaped like a building.pathOfTravel keepOut. Read it before placing anything, and again after, to show the person nothing new stands in a keep-clear zone. `unread` lists elements on the level whose body could not be read; `complete` is false while any is, or while a body is read as a hull larger than it is. Knows no code and judges nothing. Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult",
@@ -8150,7 +8158,7 @@ export default defineScript({
   },
   {
     name: "rendering.solarPosition",
-    summary: "Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.",
+    summary: "Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North. With no site location it uses Richmond, Virginia, so set the location first for a real project. For shade and hours of sun use building.sunHours.",
     signature: "solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition",
     example: layout(`    const sun = rendering.solarPosition(ctx, { localTimeHours: 16.5, month: 6, day: 21 });\n    ctx.report("sun", { alt: sun.altitudeDeg, az: sun.azimuthTrueDeg, sunset: sun.sunsetHour });`, "{}"),
     topics: ["rendering", "solar", "sun", "atmosphere", "time of day", "ephemeris", "shadows", "golden hour"],

@@ -345,6 +345,7 @@ import { showcaseTileLayout } from "./showcase-tile-layout";
 import { showcaseCountertops } from "./showcase-countertop";
 import { showcaseCompartments } from "./showcase-compartments";
 import { showcaseFurnitureList } from "./showcase-furniture-list";
+import { showcaseSunHours } from "./showcase-sun-hours";
 import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showcase-project-materials";
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
@@ -9506,6 +9507,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFurniturePlans());
   // A-1158: placed furniture against a made-up list.
   m = runCmds(m, showcaseFurnitureList());
+  // A-1160: direct sun in and around the A-1104 room.
+  m = runCmds(m, showcaseSunHours());
   // A-1106: the finish each wall shows office 219, measured with and without openings.
   m = runCmds(m, showcaseWallFinishViews());
   m = runCmds(m, showcaseWallFinishNote(m));

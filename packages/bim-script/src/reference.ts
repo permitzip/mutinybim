@@ -15167,6 +15167,64 @@ export interface FurnitureListResult {
   }[];
 }
 
+/** One place to count direct sun at: a point on a level, or a slab, room or outlined zone. */
+export interface SunPlaceOptions {
+  readonly name?: string;
+  /** A point in plan, with level. Give this or over. */
+  readonly at?: PlanPoint;
+  readonly level?: string;
+  /** The id of a slab, a room or a zone with its own outline. */
+  readonly over?: string;
+  /** Above the level, or above the slab. Default 0. */
+  readonly height?: Measure;
+}
+
+export interface SunHoursSpec {
+  /** The day, such as "2027-06-21". */
+  readonly date: string;
+  readonly places: readonly SunPlaceOptions[];
+  /** Count only between these times, such as "09:00" and "15:00". Standard time: there is no daylight saving. */
+  readonly from?: string;
+  readonly to?: string;
+  /** Default 10. */
+  readonly stepMinutes?: number;
+  /** Spacing of the points over an area. Default 1 m. */
+  readonly grid?: Measure;
+}
+
+export interface SunHoursPlace {
+  readonly name: string;
+  /** The slab, room or zone. Null for a point. */
+  readonly over: string | null;
+  /** The mean over an area, or a point's own. */
+  readonly hours: number;
+  /** The part of hours that came through glass. */
+  readonly throughGlassHours: number;
+  readonly minHours: number;
+  readonly maxHours: number;
+  /** When any of it is in the sun, in clock hours: 13.5 is 13:30. */
+  readonly periods: readonly { readonly from: number; readonly to: number }[];
+  /** Plan points in mm, with the hours each one gets. */
+  readonly points: readonly { readonly x: number; readonly y: number; readonly hours: number }[];
+}
+
+export interface SunHoursResult {
+  readonly date: string;
+  readonly site: {
+    readonly latitudeDeg: number; readonly longitudeDeg: number; readonly timeZoneOffsetHours: number;
+    /** True when the site states no time zone and it was worked out from the longitude. */
+    readonly timeZoneAssumed: boolean;
+    readonly trueNorthDeg: number;
+  };
+  /** Hours the sun is above the horizon, between from and to. */
+  readonly possibleHours: number;
+  /** The sun on each clock hour it is up. Azimuth is clockwise from true north. */
+  readonly sun: readonly { readonly hour: number; readonly altitudeDeg: number; readonly azimuthDeg: number }[];
+  readonly places: readonly SunHoursPlace[];
+  /** What casts no shade in this count, in words. */
+  readonly notCounted: readonly string[];
+}
+
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
