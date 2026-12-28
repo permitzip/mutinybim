@@ -7,7 +7,7 @@ const UP = "view-a1150-upper", DOWN = "view-a1150-lower";
 /** The main building's ways out, named by hand. Widths are examples, and the two ground surfaces are set aside because they lie under the floor. */
 export const EGRESS_ROUTE_OPTIONS = {
   routes: "Conference: 201 > stair-main > D107; Studio front: 104 > D104 > D107; Studio side: 104 > D104 > D105",
-  widthMm: 863.6, doorWidthMm: 812.8, setAside: "gs-existing-grade, gs-c126-ground, s618-undisturbed",
+  widthMm: 863.6, doorWidthMm: 812.8, setAside: "gs-existing-grade, gs-c126-ground, gs-c131-ground, s618-undisturbed",
 };
 
 export function showcaseEgressRoutes(): readonly Command[] {
