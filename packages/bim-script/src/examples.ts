@@ -2663,6 +2663,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["perpendicular tag", "straight leader", "equipment tag", "face normal", "documents.moveTag"],
   },
   {
+    name: "structural-sheet-set",
+    title: "Structural sheet set in reading order",
+    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.",
+    topics: ["structural", "sheet set", "drawing set", "sheet order", "general notes", "framing plan", "structural details", "overall 3D view"],
+  },
+  {
     name: "structural-tag-styles",
     title: "Structural tag styles: beam section and camber",
     builds: "Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset \"Beam size and camber\", and tags both beams with it. The cambered beam reads W14X22 C=3/4\"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.",

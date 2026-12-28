@@ -171,7 +171,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById, structureOnlyCategoryOverrides } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { publicationMetadataShowcaseCommands } from "./publication-metadata-showcase";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
@@ -4676,6 +4676,18 @@ function buildShowcase(modelId: string): ModelState {
     // The steel framing schedule: precast members (ramp, precast bay) carry no steel grade and print on their own sheets.
     { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), EXCLUDE_FRAMING_STUDIES, { path: "grade", op: "present" }] } } },
 
+    // S-002: the structure by itself, second in a structural set after the general notes (structural.sheetSet).
+    {
+      type: "create_3d_view", viewId: "view-struct-only-3d", name: "3D Structural View", projection: "orthographic", lookFrom: "south_west",
+      fit: { region: { min: { x: Math.round(-5 * FT), y: Math.round(-5 * FT), z: Math.round(-3 * FT) }, max: { x: W_ALL + Math.round(5 * FT), y: D_ALL + Math.round(5 * FT), z: Math.round(28 * FT) } } },
+    },
+    { type: "set_view_properties", viewId: "view-struct-only-3d", props: {
+      discipline: "structure", categoryOverrides: structureOnlyCategoryOverrides(),
+      // The ground slab, its apron and the site paving are slabs, not structure.
+      hiddenElementIds: ["slab-l1-main", "slab-l1-apron", ...["asphalt-south", "asphalt-west", "asphalt-east", "concrete-walk", "mulch-island-w", "mulch-island-e", "mulch-buffer-n"].map((id) => `site-slab-${id}`)],
+    } },
+    { type: "create_sheet", sheetId: "sheet-s002", number: "S-002", name: "OVERALL 3D VIEW", discipline: "structure", group: "Structural", sortOrder: 350.5 },
+    { type: "place_viewport", viewportId: "vp-struct-only-3d", sheetId: "sheet-s002", viewId: "view-struct-only-3d", center: { x: 402, y: 286 } },
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
     { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },

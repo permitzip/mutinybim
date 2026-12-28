@@ -52,6 +52,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.sheetSet",
+    summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans from the foundation to the roof (S-1xx), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan per segment, `levels` picks the levels that get plans. A sheet whose number is taken is left as it is. It creates the sheets and places the 3D view; plan views and details are yours to add. In that 3D view a wall shows only when classed as a structural wall; a slab shows only when it is in the structure discipline, decided when the view is made. Declare `reads: { levels: true, kinds: [\"view\", \"sheet\", \"viewport\", \"slab\"] }`.",
+    topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
+    signature: "sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult",
+    example: kitExampleSource("structural-sheet-set"),
+  },
+  {
     name: "structural.equipmentMass",
     summary: "Read the effective operating mass of one modeled part using the structural frame's parameter rules. Read both part and part_type. Missing inputs or an invalid mass return null. Confirm which extras are already included before using this as the base for equipmentWeight.",
     topics: ["structural", "equipment", "operating mass", "base weight", "RTU", "instance"],
@@ -3117,6 +3124,20 @@ export interface StructuralLoadCriteriaLevel {
     readonly buildingStory: boolean | null;
   };
   readonly values: Readonly<Record<StructuralLoadCriterionKey, StructuralLoadCriterionValue>>;
+}
+export interface StructuralSheetSetSpec {
+  /** Detail series: "concrete", "cmu", "cfs", "steel", "wood". Steel, CMU and CFS when left out. */
+  readonly materials?: readonly ("concrete" | "cmu" | "cfs" | "steel" | "wood")[];
+  /** Plan segments, such as ["Area A", "Area B"]. */
+  readonly areas?: readonly string[];
+  readonly generalNotesSheets?: number;
+  /** The levels that get plans, by id or name. Every level when left out. */
+  readonly levels?: readonly string[];
+}
+export interface StructuralSheetSetResult {
+  /** In reading order. \`created\` is false where a sheet already had that number. */
+  readonly sheets: readonly { readonly number: string; readonly name: string; readonly kind: "general_notes" | "overall_3d" | "plan" | "elevations" | "details"; readonly levelId?: string; readonly sheetId: string; readonly created: boolean }[];
+  readonly view3dId: string | null;
 }
 export interface StructuralLoadCriteriaReadResult {
   readonly recordStatus: "saved" | "not_saved"; readonly appliedToAnalysis: false; readonly message: string;
