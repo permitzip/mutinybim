@@ -67,10 +67,10 @@ function doorway({ deg = 0, exterior = false, side = 1 as 1 | -1 } = {}) {
 }
 
 const config = { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" as const };
-function check(model: ModelState): Finding[] {
+function check(model: ModelState, settings = config): Finding[] {
   const engine = new LintEngine();
   engine.build(model);
-  return engine.check({ config, onlyRules: DOOR_CLEARANCE_RULES });
+  return engine.check({ config: settings, onlyRules: DOOR_CLEARANCE_RULES });
 }
 const on = (found: readonly Finding[], id: string) => found.filter((f) => f.elementIds.includes(id));
 
@@ -153,6 +153,28 @@ describe("a part inside the wall's thickness at a door", () => {
   // An anchor plate and rods left where a jamb was before the door moved: inside the wall, 180 mm into the doorway.
   const anchor: readonly Box[] = [[[-277, 0, 5], [76, 120, 10]], [[-277, 35, 25], [16, 16, 50]], [[-277, -35, 25], [16, 16, 50]]];
   const leaf: Box = [[0, 0, 1070], [900, 44, 2120]];
+
+  it.each([700, 1100])("flags a loose bar at %i mm, including above the hardware limit", (height) => {
+    const d = doorway({ exterior: true });
+    const bar: Box = [[0, 0, height], [800, 20, 100]];
+    expect(check(run(d.model, [d.loose("bar", [bar])]))).toEqual([expect.objectContaining({ rule: EXTERIOR_DOOR_LANDING_RULE })]);
+    if (height === 1100) expect(check(run(d.model, [d.mounted("bar", [bar])]))).toEqual([]);
+  });
+
+  it.each([1, -1] as const)("checks a thin plate straddling the wall face away from the swing (%i)", (side) => {
+    const d = doorway({ exterior: true, side });
+    const plate: Box = [[0, -side * HALF, 400], [800, 8, 100]];
+    expect(check(run(d.model, [d.loose("plate", [plate])]))).toEqual([expect.objectContaining({ rule: EXTERIOR_DOOR_LANDING_RULE })]);
+  });
+
+  it.each([1, -1])("keeps a quarter-inch side strip and ignores a touch at its outer edge (%i)", (side) => {
+    const d = doorway({ exterior: true });
+    const settings = { ...config, rule_overrides: { [DOOR_LANDING_SIDE_RULE]: { params: { width_allowance_in: 0.25 } } } };
+    const plate = (gap: number): Box => [[side * (DOOR.width / 2 + gap + 10), -HALF - 300, 400], [20, 50, 100]];
+    const found = check(run(d.model, [d.loose("in", [plate(0)]), d.loose("out", [plate(0.25 * IN)])]), settings);
+    expect(on(found, "in")).toEqual([expect.objectContaining({ rule: DOOR_LANDING_SIDE_RULE, severity: "info" })]);
+    expect(on(found, "out")).toEqual([]);
+  });
 
   it("is an error at an exterior door when it stands in the doorway", () => {
     for (const side of [1, -1] as const) {

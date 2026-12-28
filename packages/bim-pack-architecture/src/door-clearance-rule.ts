@@ -92,7 +92,7 @@ const FIT_MM = 0.5;
 const EXTERIOR_NAME = /\b(?:exterior|external)\b/i;
 
 type Zone =
-  | { readonly kind: "landing" | "beside"; readonly poly: readonly Vec2[]; readonly centre: Vec2; readonly n: Vec2; readonly face: number }
+  | { readonly kind: "landing" | "beside"; readonly innerEdge?: 1 | 3; readonly poly: readonly Vec2[]; readonly centre: Vec2; readonly n: Vec2; readonly face: number }
   | { readonly kind: "doorway"; readonly poly: readonly Vec2[] }
   | { readonly kind: "swing"; readonly sweep: DoorLeafSweep };
 
@@ -207,7 +207,7 @@ function landings(centre: Vec2, u: Vec2, face: number, widthMm: number, depthMm:
   const half = widthMm / 2;
   return ([1, -1] as const).flatMap((side): Zone[] => {
     const n = { x: -u.y * side, y: u.x * side };
-    const zone = (kind: "landing" | "beside", a0: number, a1: number): Zone => ({ kind, poly: rect(centre, u, n, a0, a1, face, face + depthMm), centre, n, face });
+    const zone = (kind: "landing" | "beside", a0: number, a1: number): Zone => ({ kind, ...(kind === "beside" ? { innerEdge: a1 === -half ? 1 as const : 3 as const } : {}), poly: rect(centre, u, n, a0, a1, face, face + depthMm), centre, n, face });
     return [zone("landing", -half, half), ...(allowanceMm > 0 ? [zone("beside", -half - allowanceMm, -half), zone("beside", half, half + allowanceMm)] : [])];
   });
 }
@@ -366,7 +366,7 @@ function area(poly: readonly Vec2[]): number {
 }
 
 /** The part of a convex outline more than a touch inside the convex landing (counter-clockwise or not), or null. */
-function inLanding(outline: readonly Vec2[], landing: readonly Vec2[], touchMm = TOUCH_MM): Vec2[] | null {
+function inLanding(outline: readonly Vec2[], landing: readonly Vec2[], zone?: Exclude<Zone, { kind: "swing" }>): Vec2[] | null {
   const ccw = landing.reduce((s, a, i) => {
     const b = landing[(i + 1) % landing.length] as Vec2;
     return s + (a.x * b.y - b.x * a.y);
@@ -378,7 +378,10 @@ function inLanding(outline: readonly Vec2[], landing: readonly Vec2[], touchMm =
     const e = sub(b, a);
     const l = Math.hypot(e.x, e.y) || 1;
     const n = { x: (-e.y * ccw) / l, y: (e.x * ccw) / l };
-    poly = clip1(poly, add(a, mul(n, touchMm)), n);
+    // rect walks near, right, far, left. Inset only exposed boundaries. Insetting
+    // both rectangles along a shared face would erase narrow plates at that seam.
+    const shared = zone?.kind === "doorway" ? i === 0 || i === 2 : i === 0 || i === zone?.innerEdge;
+    poly = clip1(poly, zone && !shared ? add(a, mul(n, TOUCH_MM)) : a, n);
   }
   return poly.length >= 3 && area(poly) > 1 ? poly : null;
 }
@@ -594,7 +597,7 @@ function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
         inLandings = beyond.filter((piece) => !isLeafTrim(piece, doorway));
       } else maybeHardware = beyond.length === 0;
       // A frame at the jambs and head is no obstruction, nor is a leaf or sill placed at this door.
-      inDoorway = mountedAtDoor(el, doorway.door) ? [] : beyond;
+      inDoorway = mountedAtDoor(el, doorway.door) ? [] : pieces;
     }
     if (pieces.length === 0) continue;
     const solids = { swing: pieces, landing: inLandings, doorway: inDoorway };
@@ -623,7 +626,7 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
     const protrudes = bottomMm !== null && bottomMm >= d.baseMm + PROTRUSION_BOTTOM_MM;
     const inZone = (o: readonly Vec2[], z: Zone): boolean => {
       if (z.kind === "swing") return inSweep(o, z.sweep);
-      const part = inLanding(o, z.poly);
+      const part = inLanding(o, z.poly, z);
       if (!part) return false;
       if (z.kind === "doorway") return true;
       return !protrudes || Math.max(...part.map((p) => dot(sub(p, z.centre), z.n) - z.face)) > PROTRUSION_MM;
@@ -652,7 +655,7 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
 /** How far outside the door's width the outlines stand, in one strip beside the landing. */
 function outsideMm(outlines: readonly Vec2[][], z: LandingZone, halfWidthMm: number): number {
   let nearest = Infinity;
-  for (const o of outlines) for (const p of inLanding(o, z.poly, 0) ?? []) nearest = Math.min(nearest, Math.abs(dot(sub(p, z.centre), { x: z.n.y, y: -z.n.x })) - halfWidthMm);
+  for (const o of outlines) for (const p of inLanding(o, z.poly) ?? []) nearest = Math.min(nearest, Math.abs(dot(sub(p, z.centre), { x: z.n.y, y: -z.n.x })) - halfWidthMm);
   return Math.max(0, nearest);
 }
 
@@ -688,7 +691,7 @@ function wallAcrossLanding(ctx: RuleContext, el: BimElement, { d, singleLanding 
 
 const ASSUMED_HINT = "The model doesn't say which building code applies, so the 2021 IBC's landing was assumed. Record it in Model settings > Codes, or set this rule's code_basis.";
 
-const BESIDE_HINT = "A landing need only be as wide as the door, so nothing has to move. Check the room for the frame, trim and hardware, or set width_allowance_in to 0 to stop these notes.";
+const BESIDE_HINT = "This item is outside the screened landing width. Verify other required clearances. Check the room for the frame, trim and hardware, or set width_allowance_in to 0 to stop these notes.";
 
 const HARDWARE_HINT = "If it is this door's own hardware, turn on opening_accessory in its part type and mount it on the wall face at this door. Otherwise move it out of the door's swing and landing.";
 
