@@ -55,6 +55,36 @@ describe("layerPackageTakeoff", () => {
     expect(take(m, [product({ thicknessMm: 13 }), product({ thicknessMm: 15.875 })]).packages.map((p) => p.areaM2.toFixed(2))).toEqual(["58.11", "58.11"]);
   });
 
+  it("orders 12.7 and 13 mm separately when each layer matches one product", () => {
+    const m = room([{ ...layers[0]!, thicknessMm: 12.7 }, { ...layers[1]!, thicknessMm: 106.3 }, { ...layers[2]!, thicknessMm: 13 }]);
+    expect(() => take(m, [product()])).toThrow(/more than one thickness/);
+    const thin = product({ thicknessMm: 12.7 });
+    const thick = product({ thicknessMm: 13 });
+    for (const order of [[thin, thick], [thick, thin]]) {
+      const t = take(m, order);
+      expect(t.packages.map((p) => p.thicknessMm)).toEqual(order.map((p) => p.thicknessMm));
+      expect(t.packages.map((p) => p.count)).toEqual([23, 23]);
+      expect(t.unused).toEqual([]);
+      expect(t.unordered.map((l) => l.materialId)).toEqual(["project.wool"]);
+    }
+  });
+
+  it("checks the whole thickness range when the middle thickness comes first", () => {
+    const m = room([
+      { ...layers[0]!, thicknessMm: 12.85 },
+      { materialId: BOARD, thicknessMm: 12.7, function: "insulation" },
+      { materialId: BOARD, thicknessMm: 13, function: "insulation" },
+      { ...layers[1]!, thicknessMm: 93.45 },
+    ]);
+    expect(() => take(m, [product()])).toThrow(/more than one thickness/);
+  });
+
+  it("refuses a measured layer in the overlap of two products", () => {
+    const m = room([{ ...layers[0]!, thicknessMm: 12.85 }, { ...layers[1]!, thicknessMm: 119.15 }]);
+    expect(() => take(m, [product({ thicknessMm: 12.7 }), product({ thicknessMm: 13 })])).toThrow(/a layer that matches more than one product/);
+    expect(() => take(m, [product({ thicknessMm: 12.85 }), product({ thicknessMm: 12.85 })])).toThrow(/listed twice/);
+  });
+
   it("refuses inputs it can't count with", () => {
     const m = room();
     expect(() => take(m, [])).toThrow(/at least one product/);

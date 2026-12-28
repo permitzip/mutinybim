@@ -60,11 +60,13 @@ export function layerPackageTakeoff(elements: Readonly<Record<string, BimElement
     if (!(Number.isFinite(p.coversM2) && p.coversM2 > 0)) throw new RangeError(`${p.materialId}: what one covers must be an area above 0.`);
     if (!(Number.isFinite(p.wasteRatio) && p.wasteRatio >= 0 && p.wasteRatio <= 10)) throw new RangeError(`${p.materialId}: waste must be 0 to 1000 %.`);
     if (p.thicknessMm !== undefined && !(Number.isFinite(p.thicknessMm) && p.thicknessMm > 0)) throw new RangeError(`${p.materialId}: the thickness must be more than 0.`);
-    const again = products.slice(0, i).some((q) => q.materialId === p.materialId && (q.thicknessMm === undefined || p.thicknessMm === undefined || Math.abs(q.thicknessMm - p.thicknessMm) <= 2 * SAME_THICKNESS_MM));
+    const again = products.slice(0, i).some((q) => q.materialId === p.materialId && (q.thicknessMm === undefined || p.thicknessMm === undefined || q.thicknessMm === p.thicknessMm));
     if (again) throw new RangeError(`${p.materialId} is listed twice for the same thickness, so its area would be ordered twice.`);
   });
   const { lines, notMeasured } = layerTakeoff(elements, elementIds ? { elementIds } : {});
 
+  // Two tolerance ranges may overlap without any measured layer falling in both.
+  const claimed = new Set<LayerTakeoffLine>();
   const packages: LayerPackages[] = [];
   const unused: LayerProduct[] = [];
   for (const p of products) {
@@ -74,7 +76,15 @@ export function layerPackageTakeoff(elements: Readonly<Record<string, BimElement
       unused.push(p);
       continue;
     }
-    if (mine.some((l) => Math.abs(l.thicknessMm - first.thicknessMm) > SAME_THICKNESS_MM)) {
+    let thinnest = first.thicknessMm;
+    let thickest = first.thicknessMm;
+    for (const line of mine) {
+      if (claimed.has(line)) throw new RangeError(`${p.materialId} has a layer that matches more than one product. Check the product thicknesses.`);
+      claimed.add(line);
+      thinnest = Math.min(thinnest, line.thicknessMm);
+      thickest = Math.max(thickest, line.thicknessMm);
+    }
+    if (thickest - thinnest > SAME_THICKNESS_MM) {
       throw new RangeError(`${p.materialId} is used in more than one thickness here. List each as its own product, with its thickness. The layer takeoff shows them.`);
     }
     const areaM2 = mine.reduce((sum, l) => sum + l.areaM2, 0);
@@ -88,7 +98,7 @@ export function layerPackageTakeoff(elements: Readonly<Record<string, BimElement
   }
   return {
     packages, unused, notMeasured,
-    unordered: lines.filter((l) => l.space === "solid" && !products.some((p) => matches(p, l)))
+    unordered: lines.filter((l) => l.space === "solid" && !claimed.has(l))
       .map(({ materialId, material, function: use, thicknessMm, kind, areaM2 }) => ({ materialId, material, function: use, thicknessMm, kind, areaM2 })),
   };
 }

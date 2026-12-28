@@ -845,10 +845,12 @@ export default defineScript({
     }));
     const door = building.door(ctx, { wall: walls[0] ?? "", along: units.m(3), width: mm(900), height: mm(2100) });
 
+    // Use the same unrounded coverage for the takeoff and the live block.
+    const covers = units.of("area", 4 * 8, "ft2");
     const tell = (title: string) => {
       const t = cost.layerPackages(ctx, {
         elementIds: walls,
-        products: [{ materialId: BOARD, covers: { width: units.ft(4), length: units.ft(8) }, waste: units.of("ratio", 10, "%") }],
+        products: [{ materialId: BOARD, covers, waste: units.of("ratio", 10, "%") }],
       });
       ctx.report(title, { boards: t.packages.map((x) => ({ count: x.count, netM2: x.areaM2, wasteM2: x.wasteM2 })), noProduct: t.unordered.map((l) => l.material), notMeasured: t.notMeasured });
     };
@@ -856,7 +858,7 @@ export default defineScript({
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "BOARDS BY LAYER" });
     documents.placeCalcBlock(ctx, sheet, "architecture.layer_packages", { x: mm(20), y: mm(20) }, {
-      title: "SAMPLE ROOM: BOARDS", options: { products: `${BOARD}, 2.973, 10`, elementIds: walls.join(", ") },
+      title: "SAMPLE ROOM: BOARDS", options: { products: `${BOARD}, ${units.in_(covers, "m2")}, 10`, elementIds: walls.join(", ") },
     });
 
     // The block on the sheet follows this. Nothing on it is typed again.

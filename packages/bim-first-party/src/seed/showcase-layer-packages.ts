@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command } from "@permitzip/bim-kernel";
 import { LAYER_PACKAGES_SHEET_ID } from "@permitzip/bim-pack-architecture";
+import { measure, measureIn } from "@permitzip/bim-units";
 import { PAVILION_GROUP, placed } from "./showcase-project-materials";
 
 export const LAYER_PACKAGES_SHOWCASE_SHEET = "sheet-a1135";
@@ -9,7 +10,8 @@ const PLAN = "view-a1135-plan";
 /** The A-501 pavilion's walls, roof and tiled terrace. */
 export const LAYER_PACKAGES_ELEMENTS = ["a501-wall-s", "a501-wall-e", "a501-wall-n", "a501-wall-w", "a501-roof", "a501-terrace"];
 /** 4 × 8 ft boards, and a box of tile. The sizes and waste are examples, and the sheet says so. */
-const PRODUCTS = "architecture.gypsum_partition, 2.973, 10; project.xps_ci, 2.973, 8; project.cement_tile, 0.8, 12";
+const BOARD_M2 = measureIn(measure("area", 4 * 8, "ft2"), "m2");
+const PRODUCTS = `architecture.gypsum_partition, ${BOARD_M2}, 10; project.xps_ci, ${BOARD_M2}, 8; project.cement_tile, 0.8, 12`;
 
 /** A-1135: the pavilion's boards and tile, counted from its layers. Only a plan and the sheet are added. */
 export function showcaseLayerPackages(): readonly Command[] {
