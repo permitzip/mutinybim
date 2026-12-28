@@ -40,6 +40,29 @@ describe("tileLayout", () => {
     expect(off.surfaceM2).toBeCloseTo(7.2 - 0.36, 9);
   });
 
+  it("orders each separate strip where an opening crosses a tile, keeping each end notch whole", () => {
+    const face = { outline: rect(900, 300), holes: [rect(400, 100, 250, 100)] };
+    const out = tileLayout(face, tile({ minCutMm: 125, perBox: 3 }));
+    expect(out).toMatchObject({ full: 0, cut: 4, needed: 4, order: 4, boxes: 2, smallestCutMm: 100, narrowCuts: 2 });
+    expect(out.cuts).toEqual([
+      { lengthMm: 300, widthMm: 300, rectangle: false, count: 2 },
+      { lengthMm: 300, widthMm: 100, rectangle: true, count: 2 },
+    ]);
+    expect(out.tileM2).toBeCloseTo(0.23, 9);
+    // Turn the grid so both strips lie in the same horizontal band of the area decomposition.
+    const turned = tileLayout(face, tile({ angleDeg: 90, minCutMm: 125, perBox: 3 }));
+    expect(turned).toMatchObject({ cut: 4, boxes: 2, narrowCuts: 2 });
+    expect(turned.cuts).toContainEqual({ lengthMm: 100, widthMm: 300, rectangle: true, count: 2 });
+  });
+
+  it("separates cuts touching only at points and joins both arms of a connected notch", () => {
+    const diamond = [{ x: 300, y: 150 }, { x: 450, y: 50 }, { x: 600, y: 150 }, { x: 450, y: 250 }];
+    const out = tileLayout({ outline: rect(900, 300), holes: [diamond] }, tile());
+    expect(out).toMatchObject({ full: 2, cut: 2, cuts: [{ lengthMm: 300, widthMm: 150, rectangle: false, count: 2 }] });
+    const inset = diamond.map((p) => ({ ...p, x: p.x === 300 ? 301 : p.x }));
+    expect(tileLayout({ outline: rect(900, 300), holes: [inset] }, tile())).toMatchObject({ full: 2, cut: 1 });
+  });
+
   it("counts a small interior opening and a one-millimetre edge trim as cuts", () => {
     const holed = tileLayout({ outline: rect(300, 300), holes: [rect(10, 10, 40, 40)] }, tile());
     expect(holed).toMatchObject({ full: 0, cut: 1, cuts: [{ lengthMm: 300, widthMm: 300, rectangle: false }] });

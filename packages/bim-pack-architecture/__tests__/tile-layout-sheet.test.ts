@@ -34,6 +34,20 @@ describe("the tile layout block", () => {
     expect(s.sections?.[1]?.rows.map((r) => r[3])).toEqual(["10", "8", "1"]);
   });
 
+  it("lists the two strips and two notched ends on a floor crossed by an opening", () => {
+    const m = twoLevels("tile-layout-split");
+    const hole = rect(400, 100).map((p) => ({ x: p.x + 250, y: p.y + 100 }));
+    m.ok({ type: "create_element", kind: "slab", elementId: "f", levelId: "L1",
+      placement: { kind: "area", outline: rect(900, 300), holes: [hole] }, size: { thicknessMm: 150 } });
+    const s = tileLayoutSheetSpec({ ...m.head, settings: { ...m.head.settings, unitSystem: "metric" } }, {
+      subjectId: asElementId("f"), options: { ...OPTIONS, wastePct: 0, perBox: 3, minCutMm: 125 },
+    });
+    if ("refused" in s) throw new Error(s.refused);
+    expect(s.inputs.map((i) => i.bind)).toEqual([{ from: "typed", value: 4 }, { from: "typed", value: 2 }]);
+    expect(Object.fromEntries(s.sections?.[0]?.rows ?? [])).toMatchObject({ "Cut tiles": "4", "Smallest cut side": "100 mm", "Cuts under 125 mm": "2" });
+    expect(s.sections?.[1]?.rows).toEqual([["300 mm", "300 mm", "Notched or angled", "2"], ["300 mm", "100 mm", "Straight", "2"]]);
+  });
+
   it("redraws its sheet when its own floor changes, and not for another floor", () => {
     const impacted = (after: ReturnType<typeof model>) => findImpactedSheets(model(), after).map((x) => x.sheetId);
     expect(impacted(model({ width: 3400 }))).toContain("s");

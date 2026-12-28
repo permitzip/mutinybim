@@ -4,7 +4,7 @@
  * size, joint and allowance is the caller's: nothing here knows a product.
  */
 import { areaRingsProblem } from "../placement/area-holes";
-import { areaConvexPieces, convexIntersection, signedPolygonArea } from "../placement/area-pieces";
+import { areaConvexPieces, connectedAreaPieces, convexIntersection, signedPolygonArea } from "../placement/area-pieces";
 import { slabMaterialProblem } from "../surfaces/floor-junction-clearance";
 import type { BimElement, Vec2 } from "../types";
 import { wholePackages } from "./whole-packages";
@@ -137,33 +137,34 @@ export function tileLayout(face: Omit<TileFace, "from">, pattern: TilePattern): 
     for (let i = Math.floor((all.x0 - shift) / stepX); i * stepX + shift < all.x1; i++) {
       const x0 = i * stepX + shift, x1 = x0 + length;
       const tile = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-      let area = 0;
-      const seen: Vec2[] = [];
+      const fragments: { ring: readonly Vec2[]; area: number }[] = [];
       for (const p of inRow) {
         if (p.box.x1 <= x0 || p.box.x0 >= x1) continue;
-        const shared = convexIntersection(p.ring, tile);
-        const a = Math.abs(signedPolygonArea(shared));
-        if (a === 0) continue;
-        area += a;
-        seen.push(...shared);
+        const ring = convexIntersection(p.ring, tile);
+        const area = Math.abs(signedPolygonArea(ring));
+        if (area > 0) fragments.push({ ring, area });
       }
-      if (seen.length === 0) continue;
-      const b = boxOf(seen), along = b.x1 - b.x0, across = b.y1 - b.y0;
-      if (Math.min(along, across) < SAME_MM) continue;
-      laidMm2 += area;
-      // Round the two sides independently. A small hole still needs cutting
-      // even when its area is less than half a millimetre along a whole edge.
-      const rectangle = along * across - area <= SAME_MM ** 2;
-      if (rectangle && length - along < SAME_MM && width - across < SAME_MM) {
-        full++;
-        continue;
+      // An opening can separate two cuts inside a single grid cell.
+      for (const group of connectedAreaPieces(fragments)) {
+        const area = group.reduce((sum, part) => sum + part.area, 0);
+        const b = boxOf(group.length === 1 && group[0] ? group[0].ring : group.flatMap((part) => part.ring));
+        const along = b.x1 - b.x0, across = b.y1 - b.y0;
+        if (Math.min(along, across) < SAME_MM) continue;
+        laidMm2 += area;
+        // Round the two sides independently. A small hole still needs cutting
+        // even when its area is less than half a millimetre along a whole edge.
+        const rectangle = along * across - area <= SAME_MM ** 2;
+        if (rectangle && length - along < SAME_MM && width - across < SAME_MM) {
+          full++;
+          continue;
+        }
+        cut++;
+        smallest = Math.min(smallest, along, across);
+        if (minCutMm !== undefined && Math.min(along, across) < minCutMm - 1e-6) narrow++;
+        const size = { lengthMm: Math.round(along), widthMm: Math.round(across), rectangle };
+        const key = `${size.lengthMm}|${size.widthMm}|${size.rectangle}`;
+        cuts.set(key, { ...size, count: (cuts.get(key)?.count ?? 0) + 1 });
       }
-      cut++;
-      smallest = Math.min(smallest, along, across);
-      if (minCutMm !== undefined && Math.min(along, across) < minCutMm - 1e-6) narrow++;
-      const size = { lengthMm: Math.round(along), widthMm: Math.round(across), rectangle };
-      const key = `${size.lengthMm}|${size.widthMm}|${size.rectangle}`;
-      cuts.set(key, { ...size, count: (cuts.get(key)?.count ?? 0) + 1 });
     }
   }
   const needed = full + cut, order = wholePackages(needed * (1 + wasteRatio));
