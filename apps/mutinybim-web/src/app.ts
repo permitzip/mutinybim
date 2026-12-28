@@ -3278,14 +3278,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   ): ReturnType<AttachModel> {
     let entry: LiveModelConnection | null = null;
     const seesPrivateNotes = () => entry?.access === "owner";
+    // A view or edit grant does not include internal notes. Apply the same
+    // rule to a complete welcome before the hub slices it into opaque text.
+    const readable = (data: string) => timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes()));
     let conn: HubConnection = {
       id: randomUUID(),
+      filterBeforeSplit: readable,
       send(data: string) {
         if (entry?.active === false) return;
-        // Existing view and edit grants do not distinguish internal staff from
-        // outside reviewers. Until a grant explicitly names an internal team,
-        // only the model owner receives private note fields on this transport.
-        endpoint.send(timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes())));
+        endpoint.send(readable(data));
       },
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
       yieldAfterWalkJoin: endpoint.yieldAfterWalkJoin,

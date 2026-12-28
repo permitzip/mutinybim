@@ -43,6 +43,7 @@ import type { LineageStore } from "../lineages/service";
 export interface BranchCaller {
   readonly actorId: string;
   readonly canWrite: boolean;
+  readonly canManage?: boolean;
   /** Round 11 (W11): the caller's rights per copy; with it, lists show only copies they can read and closing a copy needs edit on it. */
   readonly lineage?: PrincipalLineage;
   /** Current access for a second write after landing, or null if the caller has gone away. */
@@ -616,7 +617,7 @@ export class BranchService {
     }
     const actor = { id: who.actorId, name: who.actorId, kind: who.actorId.startsWith("agent:") ? ("agent" as const) : ("human" as const) };
     const label = `Merge ${msg.includeIds ? "selection from Rev " + computed.sourceHead + " of " : ""}"${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
-    const landed = await host.land({ target, source, actor, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId, ...followed)) ? MERGE_INTO_STALE : null) });
+    const landed = await host.land({ target, source, actor, managerRequired: who.canManage === false, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId, ...followed)) ? MERGE_INTO_STALE : null) });
     if (!landed.ok) throw new BranchRefusal(landed.message);
     // The target is already durable. Never report a refused merge if only the optional close failed.
     let sourceClosed = false;
