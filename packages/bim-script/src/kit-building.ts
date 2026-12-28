@@ -224,6 +224,8 @@ import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternative
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll, unreadLinksWords } from "./slice";
+import { readEgressRoutes, type EgressRoutesSpec } from "./kit-egress-routes";
+import type { EgressReport } from "@permitzip/bim-pack-architecture";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
@@ -2359,6 +2361,10 @@ export const building = {
       });
     }
     return command.spaceId;
+  },
+  /** Walks ways out that you name stop by stop, stairs included, and measures each or says what is in the way. Edits nothing. */
+  egressRoutes(ctx: ScriptContext, spec: EgressRoutesSpec): EgressReport {
+    return readEgressRoutes(ctx, spec);
   },
   /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
   wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
