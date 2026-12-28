@@ -32,6 +32,7 @@ function printed(ratings: readonly (string | undefined)[]): unknown[] {
 describe("door schedule RATING column (#1775)", () => {
   it("reads a rating typed the way the schedule prints it", () => {
     expect(RATING?.read).toBeDefined();
+    expect(printed(["44 3/4 min", "44.99 min", "29 min"])).toEqual(["44.75-minute", "44.99-minute", "29-minute"]);
     expect(printed(["60 min", "1 h", "1-hour", "2-hour", "90-minute", "1 1/2 hr", "3/4 hr", "1-1/2 hr", "45 min"]))
       .toEqual(["1-hour", "1-hour", "1-hour", "2-hour", "1.5-hour", "1.5-hour", "45-minute", "1.5-hour", "45-minute"]);
   });

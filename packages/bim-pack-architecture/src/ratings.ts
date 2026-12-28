@@ -51,7 +51,7 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   read(el, elements) {
     return fireResistanceOf(el, elements)?.hours ?? null;
   },
-  format: (h) => (h < 1 ? `${Math.round(h * 60)}-minute` : `${h}-hour`),
+  format: (h) => (h < 1 ? `${Number((h * 60).toPrecision(15))}-minute` : `${h}-hour`),
 };
 
 const NOT_RATED = /^(?:-|nr|n\/a|na|none|no|(?:un|non[- ]?|not )rated|0+(?:\.0+)?(?:\s*(?:min(?:utes?)?|h(?:rs?|ours?)?))?)$/i;
