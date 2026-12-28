@@ -97,6 +97,7 @@ import {
   type ScriptVersionDelta,
   type ScriptStageAt,
   type SelfClashReport,
+  MAX_SLICE_UNREAD_LINKS,
   MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
@@ -131,6 +132,7 @@ import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelAccess, ModelArgs, ScriptAnalysisResult, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { confirmedExportModel, exportSourceArgs, describeScriptExports, exportedFileFields, exportsAfterSave, partLibraryExportModel, scriptExportManifest, writeScriptExports } from "./deferred-export";
 import { exportScopeIssue } from "./export-files";
+import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { replayedResult, type ReplayAllowed } from "./apply-ledger";
 import { BRANCH_ARG, PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
@@ -141,9 +143,10 @@ import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, gr
 import { savedEarlier } from "./saved-earlier";
 import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -1062,6 +1065,7 @@ async function scriptReadSlice(
 }
 
 const MAX_SLICE_LINKED_SOURCES = 32;
+const labelsOf = (unread: readonly { readonly label: string }[] = []): readonly string[] => unread.map((link) => link.label);
 const MAX_SLICE_LINKED_ELEMENTS = 20_000;
 // A render option such as { linkedModels: false } does not read ctx.model.linkedModels().
 const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedModels(?!\s*:)|linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt|thermalShellFromLink)\b|\bchecks\s*\.\s*(?:clashes|clashReport|doorClearance|buildingCode)\b/;
@@ -1215,6 +1219,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     let hostLinkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
     let linkedIncomplete = false;
+    let linkedUnread: readonly string[] = [];
     let linkedSamples: ModelSlice["linkedSamples"];
     let verifyLinks: (() => Promise<boolean>) | undefined;
     let noLinks = false;
@@ -1236,6 +1241,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           currentRevisions = fetched.currentRevisions;
+          linkedUnread = labelsOf(fetched.unread);
           noLinks = fetched.registrationEmpty === true && fetched.sources.length === 0 && fetched.note === null;
           if (noLinks && !pins) verifyLinks = fetched.verify;
           if (fetched.sources.length > 0) {
@@ -1254,7 +1260,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           }
           // Nothing read and a note why, or more read than a script can hold.
           linkedIncomplete = fetched.sources.length === 0 ? fetched.note !== null && fetched.registrationEmpty !== true
-            : linkedSliceCoverage(fetched.sources, linkedSources) !== undefined;
+            : linkedUnread.length > 0 || linkedSliceCoverage(fetched.sources, linkedSources) !== undefined;
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           linkedNote = `Linked surface loading failed (${reason}); ctx.model.linked* queries saw 0 linked elements.`;
@@ -1281,7 +1287,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     }
     if (pins && !verifyLinks) {
       // Only a host that admitted the caller says what the registration is now.
-      if (!currentRevisions) throw new ScriptToolRefusal("Unable to verify all linked revisions on this copy. Check access and read the current host revisions on Main.", "linked_revisions_unverified");
+      if (!currentRevisions) throw new ScriptToolRefusal(`Unable to verify all linked revisions on this copy. ${linkedUnread.length ? `${linkedNote} Pins need every linked model read.` : linkedNote === LINKED_READS_BUSY ? linkedNote : "Check access and read the current host revisions on Main."}`, "linked_revisions_unverified");
       throw new ScriptToolRefusal(currentRevisions.length
         ? `The linked models changed since reads.linkedRevisions was read. Main now registers ${revisionWords(currentRevisions)}. Preview again with reads.linkedRevisions set to exactly that, or with reads: { linked: true } to read what is current.`
         : "Main registers no linked model now. Remove reads.linkedRevisions and preview again.", "stale_linked_revisions");
@@ -1298,6 +1304,8 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       : undefined;
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
+    const issuedAgain = script.reads.issuedAgain && helpers.issuedAgain
+      ? await helpers.issuedAgain(head.modelId) : undefined;
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
     const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
@@ -1309,6 +1317,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
+        ...(issuedAgain ? { issuedAgain } : {}),
         ...(undo ? { undo } : {}),
         ...(versionDelta ? { versionDelta } : {}),
         ...(stageAt ? { stageAt } : {}),
@@ -1319,6 +1328,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
         ...(linkedIncomplete ? { linkedIncomplete: true as const } : {}),
+        ...(linkedUnread.length ? { linkedUnread: linkedUnread.slice(0, MAX_SLICE_UNREAD_LINKS) } : {}),
         ...(noLinks ? { moveLinkInventoryComplete: true as const } : {}),
         ...(linkedSamples ? { linkedSamples } : {}),
         ...(pointClouds ? { pointClouds } : {}),
@@ -1627,6 +1637,7 @@ async function checkRun(
   let placement: PlacementReport | undefined;
   let clashLinkedSources: readonly LinkedSurfaceSource[] | undefined;
   let clashLinkedNote: string | undefined;
+  let clashUnread = run.slice.linkedUnread;
   const resolveClashLinkedSources = async (): Promise<readonly LinkedSurfaceSource[]> => {
     if (!clashOptions || clashOptions.includeLinked === false) return [];
     if (clashLinkedSources !== undefined) return clashLinkedSources;
@@ -1642,6 +1653,7 @@ async function checkRun(
     try {
       const fetched = await readLinked(helpers, clashContext.extra, clashContext.projectId, run.head.modelId);
       clashLinkedSources = fetched.sources;
+      clashUnread = labelsOf(fetched.unread);
       if (fetched.note) {
         clashLinkedNote = fetched.note;
       }
@@ -1681,7 +1693,7 @@ async function checkRun(
                 before = surfaces.before ?? before;
               }
               const linkedForClashes = await resolveClashLinkedSources();
-              return oneClashCheckAtATime(() => inTurns(clashReportSteps(model, clashOptions, touchedIds, before, linkedForClashes), signal));
+              return oneClashCheckAtATime(() => inTurns(clashReportSteps(model, { ...clashOptions, linkedUnread: clashUnread }, touchedIds, before, linkedForClashes), signal));
             };
           },
         }
@@ -1710,7 +1722,7 @@ async function checkRun(
       model = (await run.readSurfaces(run.head, elementValues(run.head.elements), { includeSlabSubjects: false, reportLevel: clashOptions.level })).model;
     }
     const linkedForClashes = await resolveClashLinkedSources();
-    clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, clashOptions, [], run.head, linkedForClashes), signal));
+    clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, { ...clashOptions, linkedUnread: clashUnread }, [], run.head, linkedForClashes), signal));
   }
   const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase)));
   if ("refused" in change) return change;
@@ -2948,14 +2960,15 @@ function analysesAfterSave(
     }
     try {
       const savedModel = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
-      const rawResults = await helpers.runAnalyses({
+      const { runAnalyses } = helpers;
+      const rawResults = await duringAnalyses(() => runAnalyses({
         extra,
         projectId: args.project_id,
         modelId: args.model_id,
         model: savedModel,
         requests,
         dryRun: false,
-      });
+      }));
       const { results } = await applyAnalysisWritebacks({
         helpers,
         server,
@@ -3943,14 +3956,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             try {
               // bim_run_script is READ_ONLY_TOOL: always run external analyses in dryRun mode
               // and never mutate the saved model here. Writeback lands only via bim_apply_output.
-              const rawResults = await helpers.runAnalyses({
+              const { runAnalyses } = helpers;
+              const rawResults = await duringAnalyses(() => runAnalyses({
                 extra,
                 projectId: args.project_id,
                 modelId: effectiveModelId,
                 model: run.head,
                 requests: analysisRequests,
                 dryRun: true,
-              });
+              }));
               analysisResults = rawResults.map((res, idx) => {
                 const req = analysisRequests[idx];
                 if (res.status === "completed" && req?.writeback === true) {
@@ -4394,7 +4408,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         "Success returns the revision and a fresh readback comparison. On revision_requested, revise and preview again. " +
         "On pending, retry identical args to read the result. After a server restart, check the model first. " +
         "Outside clients must pass output and provenance and set approval to ask_every_time.",
-      inputSchema: {
+      inputSchema: acceptingText({
         ...target,
         ...BRANCH_ARG,
         ...area,
@@ -4416,7 +4430,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         steps: z.number().int().min(0),
         changes: z.object({ creates: z.number().int().min(0), edits: z.number().int().min(0), deletes: z.number().int().min(0) }),
         approval: z.enum(["session_allowed", "ask_every_time"]),
-      },
+      }),
     },
     async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
@@ -4874,14 +4888,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }, exports, undefined, pin, args.output_hash, analyses);
           const declined = await gate(helpers, server, extra, baseProposal, unattempted, freshness(run.head, normArgs));
           if (declined) return declined;
-          const rawResults = await helpers.runAnalyses({
+          const { runAnalyses } = helpers;
+          const rawResults = await duringAnalyses(() => runAnalyses({
             extra,
             projectId: normArgs.project_id,
             modelId: normArgs.model_id,
             model: run.head,
             requests: analyses,
             dryRun: false,
-          });
+          }));
           const applied = await applyAnalysisWritebacks({
             helpers,
             server,
@@ -5143,7 +5158,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "After the person approves, pass apply_with.args from bim_run_script. For inline scripts, fill in save_as. " +
         "The server reruns the script and saves only the previewed part types and script version to the firm library. If status is partly_saved, check each part's result. On stale_preview, preview again.",
-      inputSchema: {
+      inputSchema: acceptingText({
         project_id: target.project_id,
         model_id: target.model_id.optional(),
         ...BRANCH_ARG,
@@ -5153,7 +5168,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         output_hash: hashArg,
         parts: z.array(z.object({ type_id: z.string().min(1).max(200), name: z.string().max(400), connectors: z.number().int().min(0) })).min(1).max(200),
         save_as: z.object({ key: z.string().min(1).max(120), name: z.string().min(1).max(120), version: z.string().min(1).max(40) }).optional(),
-      },
+      }),
     },
     async (args, extra) => {
       try {

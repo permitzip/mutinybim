@@ -39,7 +39,7 @@ PartBuilder.preserveInstanceParams :: preserveInstanceParams(existing: Pick<Part
 PartBuilder.revolve :: revolve(profile: Profile, spec: { on?: View; at?: Length; axis: [[Length, Length], [Length, Length]]; angle?: number; startAngle?: number } & BodyOptions): PartBuilder
 PartBuilder.rides :: rides(spec: { body?: string; piece?: string; stays?: true }): PartBuilder
 PartBuilder.skin :: skin(spec: { patches: readonly { rings: readonly ({ points: readonly (readonly [Length, Length, Length])[]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean } | { at: readonly [Length, Length, Length]; radius: Length; across?: Length; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean })[]; around?: number; sheet?: boolean; ends?: "open" | "closed" | "first" | "last" | "joined"; holes?: readonly { rings?: readonly [from: number, to: number]; points?: readonly [from: number, to: number] }[]; material?: string; materials?: readonly { material: string; rings?: readonly [from: number, to: number]; points?: readonly [from: number, to: number] }[] }[]; follow?: readonly string[]; regions?: readonly { body: string; at: readonly [Length, Length, Length]; radius: Length | readonly [Length, Length, Length]; strength?: number }[]; smooth?: number; bothSides?: boolean; material?: string; show?: readonly DetailLevel[]; id?: string }): PartBuilder
-PartBuilder.skinFigure :: skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; hands?: { hand: string; sleeve?: string }; holds?: PartAvatarSpec["holds"]; layers?: PartAvatarSpec["layers"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
+PartBuilder.skinFigure :: skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; hands?: { hand: string; sleeve?: string; finish?: "skin" | "glove" }; holds?: PartAvatarSpec["holds"]; layers?: PartAvatarSpec["layers"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
 PartBuilder.skinFile :: skinFile(file: SkinFileRead, spec: { bodies: Record<string, string>; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
 PartBuilder.still :: still(): PartBuilder
 PartBuilder.sweep :: sweep(profile: Profile, path: SweepPath, opts?: BodyOptions): PartBuilder
@@ -193,6 +193,7 @@ building.roofOpening :: roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): 
 building.roofType :: roofType(ctx: ScriptContext, spec: RoofTypeSpec): string
 building.room :: room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string
 building.roomAssemblyProvenance :: roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport
+building.roomConstraints :: roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
@@ -461,6 +462,8 @@ documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec,
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
 documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
+documents.commissioningChecklist :: commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
+documents.commissioningChecklistBlock :: commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
 documents.compareUnderlayLinework :: compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison
 documents.componentCatalogDigest :: componentCatalogDigest(catalog: ComponentCatalog): string
 documents.componentFootprints :: componentFootprints(ctx: ScriptContext, viewId: string, spec: ComponentFootprintsSpec): void
@@ -505,6 +508,7 @@ documents.inspectSheetLayout :: inspectSheetLayout(ctx: ScriptContext, sheetRef:
 documents.installSequence :: installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence
 documents.installSheet :: installSheet(ctx: ScriptContext, spec: InstallSheetSpec): InstallSheetResult
 documents.issueVariantPlan :: issueVariantPlan(ctx: ScriptContext, selection: IssueVariantSelection): IssueVariantPlan
+documents.issuedAgain :: issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null
 documents.issuedDeliverableReceipt :: issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt
 documents.keynote :: keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void
 documents.keynoteList :: keynoteList(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts: KeynoteListOptions & { readonly keyScope?: "visible" | "visible_defined" | "all_defined"; readonly keyBadge?: "box" | "hex" | "circle" | "plain"; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean; readonly graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number } }): string
@@ -714,6 +718,7 @@ games.save :: save(ctx: ScriptContext, spec: GameSpec): string
 games.serviceCall :: serviceCall(ctx: ScriptContext, spec: ServiceCallSpec): Promise<ServiceCall>
 games.simulate :: simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly gentle?: boolean; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation
 games.trips :: trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer
+ifc.fittingInsulation :: fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
 ifc.holes :: holes(ctx: ScriptContext, hostId: string): IfcHolesRead
 ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]
@@ -1308,6 +1313,7 @@ set_3d_crop_box (kernel)
 set_3d_view_camera (kernel)
 set_active_group (kernel)
 set_active_phase (kernel)
+set_beam_depth (kernel)
 set_branch_approvals (kernel)
 set_classification (kernel)
 set_construction_stage (kernel)

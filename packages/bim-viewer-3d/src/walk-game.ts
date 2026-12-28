@@ -556,14 +556,14 @@ export class WalkGameRun {
       this.change(this.game);
       for (const { partId, name } of held) if (!this.host.elements()[partId]) this.say(`${name} is no longer visible in the model.`, null, 4);
     }
-    const mine = new Map((this.seat === null ? [] : this.play?.allCarriedBy(this.seat) ?? []).map((held) => [held.partId, held.name]));
+    const mine = new Map((this.seat === null ? [] : this.play?.allCarriedBy(this.seat) ?? []).map((held) => [held.partId, held]));
     for (const [id, before] of this.carried) {
       const away = before.away();
-      const name = mine.get(id), inHand = name !== undefined;
+      const held = mine.get(id), name = held?.name, inHand = held !== undefined;
       const next = away || inHand ? new CarriedPart(this.drawing, id) : null;
       if (next?.drawn()) {
         if (away) next.follow(before, this.group);
-        else next.lift(this.group, this.pose?.yaw ?? 0);
+        else next.lift(this.group, this.pose?.yaw ?? 0, (held?.hands ?? 0) > 1);
         this.carried.set(id, next);
       } else if (next && inHand) {
         // Keep the round intact. An undo can restore the drawing and its grip on the next redraw.
@@ -694,7 +694,7 @@ export class WalkGameRun {
         this.lit = true;
         return;
       case "pick":
-        this.thing(effect.partId).lift(this.group, this.yawOf(effect.role));
+        this.thing(effect.partId).lift(this.group, this.yawOf(effect.role), this.play?.allCarriedBy(effect.role).some(({ partId, hands }) => partId === effect.partId && hands > 1));
         this.lean();
         if (effect.role === this.seat && this.thing(effect.partId).lean) this.say(`Look up at a wall or an edge to stand ${this.play?.carriedBy(effect.role)?.name ?? "it"} against it.`, null, 6);
         return;
