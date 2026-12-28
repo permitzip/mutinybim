@@ -526,6 +526,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
   { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
+  { name: "check-moment-balance", title: "Check a spring against a deck opening moment", builds: "Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.", topics: ["moment balance", "spring", "checks.momentBalance", "G-446"] },
   { name: "check-loaded-handover", title: "Check a crate handover between two supports", fixture: "showcase", builds: "On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.", topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
@@ -1091,6 +1092,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["compare declared grid and island source paths", "power variants", "grid", "island", "source path", "pinned source"],
   },
   {
+    name: "fire-evidence",
+    title: "Fire evidence for a handoff",
+    builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
+    fixture: "showcase",
+    topics: ["fire evidence handoff for rated assemblies", "fire resistance", "assembly evidence", "missing evidence", "source pin"],
+  },
+  {
     name: "power-scenario",
     title: "Power scenario",
     builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
@@ -1181,6 +1189,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bulk group review",
     builds: "Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.",
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
+  },
+  {
+    name: "bulk-phase-review",
+    title: "Bulk phase review",
+    builds: "Draws three walls and previews Built in and then Demolished in for them and a level, without applying either. Each record left out has a row with its reason: locked, already set, out of phase order, or a level that has no phase.",
+    topics: ["phase", "built in", "demolished in", "selection", "bulk edit", "lock", "phase order"],
   },
   {
     name: "zone-ceiling-evidence",
@@ -2452,6 +2466,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard", "muster point", "assembly point", "level boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "survey basis", "civil.safetyZones", "civil.markSafetyZone", "C-120"],
   },
   {
+    name: "site-safety-zone-series",
+    title: "Site safety zones period by period over the 4D schedule",
+    fixture: "showcase",
+    builds: "Steps through the 4D schedule and lists, period by period, the construction stages planned on site and the site safety zones in force (a zone with its own window, or one that follows a stage's planned dates), then writes the GeoJSON zone file for the period that holds a chosen day, in the saved survey system (C-129 on Showcase). A model with no survey basis gets the periods and what to set, with no file.",
+    topics: ["site safety", "safety zones", "4d", "4d schedule", "construction stage", "series", "period", "time window", "crane swing", "excavation", "worker tracking", "geofence", "geojson", "site-zones-geojson", "civil.safetyZoneSeries", "site_safety.stage", "C-129"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",
@@ -2490,6 +2511,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check records made it into an IFC file",
     builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
     topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
+  },
+  {
+    name: "ifc-work-schedule",
+    title: "Construction stages in an IFC file as a work schedule",
+    builds: "Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.",
+    topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "construction stages", "gantt", "contractor", "sequence"],
   },
   {
     name: "fixture-symbols",

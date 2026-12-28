@@ -1658,6 +1658,7 @@ describe("createShowcaseDemoModel", () => {
       "C-111",
       "C-112",
       "C-114",
+      "C-116",
       "C-118",
       "C-120",
       "C-124",
@@ -1665,6 +1666,7 @@ describe("createShowcaseDemoModel", () => {
       "C-123",
       "C-126",
       "C-128",
+      "C-129",
       "C-131",
       "C-133",
       "C-301",
@@ -1740,6 +1742,7 @@ describe("createShowcaseDemoModel", () => {
       "G-466",
       "G-467",
       "G-468",
+      "G-469",
       "G-700",
       "G-704",
       "G-705",
@@ -1788,6 +1791,7 @@ describe("createShowcaseDemoModel", () => {
       "G-939",
       "G-940",
       "G-941",
+      "G-942",
       "G-945",
       "G-946",
       "G-950",
@@ -2260,6 +2264,11 @@ describe("createShowcaseDemoModel", () => {
         // A supplier's CSV pasted into a schedule. showcase-csv-fill.test.ts checks what each line wrote.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["CSV SCHEDULE EDITS", "SCHEDULE CELLS FROM A PASTED CSV", "CSV-1", "NO ROW WITH THIS MARK"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-469") {
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+        // Built in and Demolished in reviewed on the Group assignment review walls and Level 1; phase-field-review.test.ts covers each status.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+        for (const text of ["BULK PHASE REVIEW", "1 OF 4 WOULD CHANGE", "ALREADY SET", "LOCKED", "PHASE ORDER", "NO PHASE", "Not applied."]) expect(svg).toContain(text);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
         const svg = sceneToSvg(scene);
@@ -2867,6 +2876,11 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-129") {
+        // One live table: the C-120 zones period by period over the 4D schedule (showcase-site-safety-series.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c129-site-safety-series")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-063") {
         // Two live tables: the G-0 sheets, its own row among them, and the plans by discipline (showcase-drawing-index-g063.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -2890,6 +2904,15 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Room area by use");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g033-charts")).toBe(true);
+      } else if (sh.number === "C-116") {
+        // This sheet contains one schedule. Verify all the tasks and both directions of lag.
+        const cells = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        expect(cells.filter((v) => v === "Task")).toHaveLength(9);
+        expect(cells.filter((v) => v === "Milestone")).toHaveLength(2);
+        for (const label of ["IFC WORK SCHEDULE", "esc-stage-1 FS +5 d", "stage-campus-b-shell FS -14 d", "stage-g908-phase-2", "224"]) {
+          expect(cells).toContain(label);
+        }
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-114") {
         // A few street lines on their own, with their names and credit (showcase-street-reference-c114.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2905,6 +2928,13 @@ describe("createShowcaseDemoModel", () => {
         // A small piping plan and its schematic: each coil's own flow on its box, its supply and its return.
         const printed = [...sceneToSvg(scene).replace(/\u00a0/g, " ").matchAll(/(\d+ GPM)</g)].map((m) => m[1]).sort();
         expect(printed).toEqual(["15 GPM", "15 GPM", "15 GPM", "30 GPM", "30 GPM", "30 GPM", "5 GPM", "5 GPM", "5 GPM", "50 GPM"]);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-942") {
+        // The linked fire basis page and the fire evidence table, read on the saved model (showcase-fire-evidence.test.ts).
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        for (const text of ["FIRE EVIDENCE BY ASSEMBLY", "W-R1", "unverified"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-engineering-handoffs")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

@@ -7,9 +7,11 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
+- [`checks.assemblyFireEvidence`](#checksassemblyfireevidence): Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join).
 - [`checks.heldTrack`](#checksheldtrack): Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn.
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.scissorLift`](#checksscissorlift): Check a declared symmetric scissor lift over the entire angle interval.
+- [`checks.momentBalance`](#checksmomentbalance): Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
@@ -103,6 +105,56 @@ export default defineScript({
       documents.sheet(ctx, { id: sheetId, number: "G-165", name: "STATION 0 CODE REVIEW", discipline: "general" });
       ctx.edit({ type: "create_text_note", itemId, ownerId: sheetId, at: { x: 41, y: 58 }, width: 650, paragraphs });
     }
+  },
+});
+```
+
+</details>
+
+## checks.assemblyFireEvidence
+
+Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.
+
+```ts
+assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport
+```
+
+Topics: fire resistance, fire rating evidence, assembly evidence, engineering handoff, reaction to fire, fire separation, missing evidence, source pin
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Fire evidence for a handoff to a fire engineer (Showcase sheet G-942). Read-only: nothing is edited, so there is
+ * nothing to approve. Each row keeps apart what the model says, what a pinned source says and what is still missing.
+ */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    ids: ["w-l2-para-e", "type-wall-concrete", "roof-east-flat", "type-roof-flat-concrete", "slab-l2-main", "type-slab-oak",
+      "underlay-g942-fire-basis", "underlay-g942-fire-basis-rev-b"],
+  },
+  parameters: {},
+  run(ctx) {
+    // The linked page's saved digest. A pin is checked against it; the file itself is not opened.
+    const page = "underlay-g942-fire-basis", digest = "sha256:" + "4f1c".repeat(16);
+    const hour = { kind: "resistance" as const, duration: units.of("time", 60, "min"), criteria: "Example standard fire test" };
+    const report = checks.assemblyFireEvidence(ctx, { rows: [
+      { id: "W-1", role: "wall", participants: ["w-l2-para-e"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-1" } },
+        declaration: { fire: hour, assemblyReference: "Listed design EX-W60" },
+        // This listing pin names an earlier issue of the page, so it reads as stale.
+        evidence: [{ source: { underlayId: page, digest: "sha256:" + "9b2e".repeat(16), locator: "Listing EX-W60" },
+          coverage: "assembly", assemblyReference: "Listed design EX-W60", performanceKind: "resistance" }] },
+      { id: "W-R1", role: "assembly_join", participants: ["w-l2-para-e", "roof-east-flat"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-R1" } } },
+      { id: "F-2", role: "floor", participants: ["slab-l2-main"],
+        requirement: { fire: hour, basis: { underlayId: "underlay-g942-fire-basis-rev-b", digest, locator: "Fire basis rev B, row F-2" } } },
+    ] });
+    ctx.report("Fire evidence by assembly", report.rows.map((r) => ({ id: r.id, state: r.state, missing: r.missing })));
+    ctx.report("Full fire evidence report", report);
   },
 });
 ```
@@ -229,6 +281,48 @@ export default defineScript({
       const { witness } = await checks.scissorLift(input);
       const { check } = await checks.scissorLift(input, { witness });
       ctx.report(label, check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+</details>
+
+## checks.momentBalance
+
+Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges. Use radians for nonnegative deck and relative lip angles, with their sum at most 72 degrees. Use metres, newtons, newton metres, and newton metres per radian. Pass { witness } to replay. A clear result applies only to this static margin and does not establish stability, actuator capacity or safety.
+
+```ts
+momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>
+```
+
+Topics: moment balance, deck hinge, torsion spring, checks.momentBalance, G-446
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Static moment at a hinged deck. The lip is held at a declared relative angle. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare opening moment margins for a hinged deck with a spring." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const angle = units.in_(units.of("angle", 60, "deg"), "rad");
+    for (const limitNm of [5, 6]) {
+      // Isolate the spring by declaring no external load. Its stiffness is 100 N·m per radian.
+      const input = {
+        deckAngleRad: [angle, angle], lipAngleRad: [0, 0], lipDirection: "up",
+        deckLengthM: 1, deckComM: 0.5, lipComM: 0.2, payloadOffsetM: 0.75,
+        deckWeightN: [0, 0], lipWeightN: [0, 0], payloadN: [0, 0],
+        preloadNm: [110, 110], stiffnessNmPerRad: [100, 100], resistanceNm: [0, 0], limitNm, maxDepth: 5,
+      } as const;
+      const { witness } = await checks.momentBalance(input);
+      const { check } = await checks.momentBalance(input, { witness });
+      ctx.report("Margin of " + limitNm + " N.m", check.status === "ok" ? check.verdict : check.reason);
     }
   },
 });

@@ -13759,6 +13759,40 @@ export default defineScript({
 });
 ```
 
+## Check a spring against a deck opening moment
+
+Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.
+
+Run it: `npm run example -- check-moment-balance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-moment-balance.ts`](../../packages/bim-script/examples/check-moment-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Static moment at a hinged deck. The lip is held at a declared relative angle. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare opening moment margins for a hinged deck with a spring." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const angle = units.in_(units.of("angle", 60, "deg"), "rad");
+    for (const limitNm of [5, 6]) {
+      // Isolate the spring by declaring no external load. Its stiffness is 100 N·m per radian.
+      const input = {
+        deckAngleRad: [angle, angle], lipAngleRad: [0, 0], lipDirection: "up",
+        deckLengthM: 1, deckComM: 0.5, lipComM: 0.2, payloadOffsetM: 0.75,
+        deckWeightN: [0, 0], lipWeightN: [0, 0], payloadN: [0, 0],
+        preloadNm: [110, 110], stiffnessNmPerRad: [100, 100], resistanceNm: [0, 0], limitNm, maxDepth: 5,
+      } as const;
+      const { witness } = await checks.momentBalance(input);
+      const { check } = await checks.momentBalance(input, { witness });
+      ctx.report("Margin of " + limitNm + " N.m", check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Check a crate handover between two supports
 
 On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.
@@ -22816,6 +22850,48 @@ export default defineScript({
 });
 ```
 
+## Fire evidence for a handoff
+
+Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.
+
+Run it: `npm run example -- fire-evidence --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/fire-evidence.ts`](../../packages/bim-script/examples/fire-evidence.ts).
+
+```ts
+/**
+ * Fire evidence for a handoff to a fire engineer (Showcase sheet G-942). Read-only: nothing is edited, so there is
+ * nothing to approve. Each row keeps apart what the model says, what a pinned source says and what is still missing.
+ */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    ids: ["w-l2-para-e", "type-wall-concrete", "roof-east-flat", "type-roof-flat-concrete", "slab-l2-main", "type-slab-oak",
+      "underlay-g942-fire-basis", "underlay-g942-fire-basis-rev-b"],
+  },
+  parameters: {},
+  run(ctx) {
+    // The linked page's saved digest. A pin is checked against it; the file itself is not opened.
+    const page = "underlay-g942-fire-basis", digest = "sha256:" + "4f1c".repeat(16);
+    const hour = { kind: "resistance" as const, duration: units.of("time", 60, "min"), criteria: "Example standard fire test" };
+    const report = checks.assemblyFireEvidence(ctx, { rows: [
+      { id: "W-1", role: "wall", participants: ["w-l2-para-e"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-1" } },
+        declaration: { fire: hour, assemblyReference: "Listed design EX-W60" },
+        // This listing pin names an earlier issue of the page, so it reads as stale.
+        evidence: [{ source: { underlayId: page, digest: "sha256:" + "9b2e".repeat(16), locator: "Listing EX-W60" },
+          coverage: "assembly", assemblyReference: "Listed design EX-W60", performanceKind: "resistance" }] },
+      { id: "W-R1", role: "assembly_join", participants: ["w-l2-para-e", "roof-east-flat"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-R1" } } },
+      { id: "F-2", role: "floor", participants: ["slab-l2-main"],
+        requirement: { fire: hour, basis: { underlayId: "underlay-g942-fire-basis-rev-b", digest, locator: "Fire basis rev B, row F-2" } } },
+    ] });
+    ctx.report("Fire evidence by assembly", report.rows.map((r) => ({ id: r.id, state: r.state, missing: r.missing })));
+    ctx.report("Full fire evidence report", report);
+  },
+});
+```
+
 ## Power scenario
 
 Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.
@@ -23767,6 +23843,56 @@ export default defineScript({
       throw new Error("The review should allow one of four: one is locked, one is already there, and a level does not take a group.");
     }
     ctx.report("Group assignment, not applied", review);
+  },
+});
+```
+
+## Bulk phase review
+
+Draws three walls and previews Built in and then Demolished in for them and a level, without applying either. Each record left out has a row with its reason: locked, already set, out of phase order, or a level that has no phase.
+
+Run it: `npm run example -- bulk-phase-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bulk-phase-review.ts`](../../packages/bim-script/examples/bulk-phase-review.ts).
+
+```ts
+/** Preview Built in and Demolished in for a mixed selection, one field at a time, with a reason for every record left out. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review Built in and Demolished in for selected walls");
+    ctx.note({ publicNote: "Preview phase changes on a mixed selection: eligible, locked, already set, out of phase order, and a level that has no phase." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(220_000, y), to: at(224_000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("sample-phase-eligible", 0);
+    const locked = wall("sample-phase-locked", 1800);
+    const already = wall("sample-phase-already", 3600);
+    ctx.edit({ type: "create_phase", phaseId: "sample-phase-clearing", name: "Sample clearing", after: "phase-existing" });
+    ctx.edit({ type: "create_group", groupId: "sample-phase-held", name: "Sample phase held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "sample-phase-held", ids: [locked] });
+    ctx.edit({ type: "set_element_phases", ids: [eligible, locked], phaseCreated: "phase-existing" });
+    ctx.edit({ type: "set_element_phases", ids: [already], phaseCreated: "sample-phase-clearing" });
+    ctx.edit({ type: "lock_group", groupId: "sample-phase-held", locked: true });
+    const ids = [eligible, locked, already, level];
+
+    // Built in: the wall already in the phase and the level are left out, each with its reason.
+    const built = building.creationPhaseReview(ctx, { ids, phase: "sample-phase-clearing" });
+    if (!built.ok || built.command?.ids.join() !== eligible || built.locked !== 1 || built.unchanged !== 1 || built.unavailable !== 1) {
+      throw new Error("The Built in review should allow only the eligible wall.");
+    }
+    ctx.report("Built in, not applied", built);
+
+    // Demolished in "Existing": the wall built later can't be demolished before it exists.
+    const demolished = building.demolitionPhaseReview(ctx, { ids, phase: "phase-existing" });
+    if (!demolished.ok || demolished.command?.ids.join() !== eligible || demolished.phaseOrder !== 1 || demolished.locked !== 1) {
+      throw new Error("The Demolished in review should leave out the locked wall and the wall built in a later phase.");
+    }
+    ctx.report("Demolished in, not applied", demolished);
+    // After the person reviews it: if (built.command) ctx.edit(built.command);
   },
 });
 ```
@@ -42639,7 +42765,7 @@ Run it: `npm run example -- site-safety-zones --showcase`, or paste it to an ass
  *
  * A zone, space or slab is a site safety zone when its value
  * `site_safety.zone` says which kind (civil.markSafetyZone sets it, with an
- * optional time window). Each zone carries its floor range: an outline zone's
+ * optional time window or a construction stage to follow). Each zone carries its floor range: an outline zone's
  * own bottom and top, otherwise its level's floor up to the next storey.
  *
  * The coordinates are easting and northing in the saved projected coordinate
@@ -42655,7 +42781,7 @@ import { civil, defineScript, documents } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab"] },
+  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] },
   parameters: {},
   run(ctx) {
     const zones = civil.safetyZones(ctx);
@@ -42675,6 +42801,72 @@ export default defineScript({
     }
     ctx.report("Survey basis", `${zones.basis} (${zones.unit})`);
     documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-safety-zones.geojson", label: "Site safety zones (GeoJSON)" });
+  },
+});
+```
+
+## Site safety zones period by period over the 4D schedule
+
+Steps through the 4D schedule and lists, period by period, the construction stages planned on site and the site safety zones in force (a zone with its own window, or one that follows a stage's planned dates), then writes the GeoJSON zone file for the period that holds a chosen day, in the saved survey system (C-129 on Showcase). A model with no survey basis gets the periods and what to set, with no file.
+
+Run it: `npm run example -- site-safety-zone-series --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-safety-zone-series.ts`](../../packages/bim-script/examples/site-safety-zone-series.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Site safety zones period by period over the 4D schedule, for a tracking
+ * system that loads one zone file per period. On Showcase, sheet C-129 lists
+ * the same periods.
+ *
+ * A zone is in force for its own window (`site_safety.from` / `to`) or while
+ * the construction stage it follows is planned on site (`site_safety.stage`,
+ * set with civil.markSafetyZone({ ids, kind, stage })). A new period starts
+ * each day a zone's window opens or a stage is planned to start, and the day
+ * after one closes or finishes. Each period names the stages on site and the
+ * zones in force.
+ *
+ * The script reports every period, then writes the zone file for the period
+ * that holds `on`: GeoJSON in the saved projected coordinate system, as the
+ * site-safety-zones example writes it, with each zone's window and the stage
+ * it follows. A model with no saved survey basis gets the periods and a
+ * sentence saying what to set, and no file.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- site-safety-zone-series --showcase`.
+ */
+import { civil, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] },
+  parameters: {
+    on: { type: "text", label: "Day whose zone file to write (YYYY-MM-DD)", default: "2026-05-01", maxLength: 10 },
+  },
+  run(ctx, { on }) {
+    // Validate the calendar day before comparing it with period boundaries.
+    // A bounded read also finds permanent zones on a site with no dated work.
+    const selected = civil.safetyZoneSeries(ctx, { from: on, to: on }).periods[0];
+    const series = civil.safetyZoneSeries(ctx);
+    const periods = series.periods.length || !selected?.items.length
+      ? series.periods
+      : [{ ...selected, from: null, until: null }];
+    ctx.report("Site safety zones by period", periods.map((p) => ({
+      from: p.from ?? "start", until: p.until ?? "on",
+      stages: p.stages.map((s) => s.name),
+      zones: p.items.map((z) => z.name),
+    })));
+    if (series.zones.skipped.length) ctx.report("Not exported", series.zones.skipped);
+    const period = periods.find((p) => (p.from === null || p.from <= on) && (p.until === null || on <= p.until));
+    if (!period || period.items.length === 0) {
+      ctx.report("Zone file", `No zone is in force on ${on}.`);
+      return;
+    }
+    ctx.report(`In force on ${on}`, period.items.map((z) => ({ zone: z.name, kind: z.kind, window: z.window ? `${z.window.from ?? "..."} to ${z.window.to ?? "..."}` : "always", stage: z.stage?.name ?? null })));
+    if (series.zones.basisProblem) {
+      ctx.report("Zone file", series.zones.basisProblem);
+      return;
+    }
+    documents.exportModel(ctx, { format: "site-zones-geojson", zones: period, fileName: `site-safety-zones-${period.from ?? "start"}.geojson`, label: `Site safety zones from ${period.from ?? "the start"} (GeoJSON)` });
   },
 });
 ```
@@ -43055,6 +43247,61 @@ export default defineScript({
     // Exact saved IDs, not labels or marks. An ID nothing has comes back not_found.
     documents.exportModel(ctx, { format: "ifc", fileName: "record-evidence.ifc", recordEvidenceIds: [...ids, "no-such-record"] });
     ctx.report("IFC record evidence", { requested: [...ids, "no-such-record"] });
+  },
+});
+```
+
+## Construction stages in an IFC file as a work schedule
+
+Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.
+
+Run it: `npm run example -- ifc-work-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-work-schedule.ts`](../../packages/bim-script/examples/ifc-work-schedule.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Send the 4D schedule out with the model: an IFC 4.3 file with the
+ * construction stages as a work schedule.
+ *
+ * With `include4d: true` the export writes one IfcWorkSchedule, an IfcTask
+ * per stage (a milestone is a task with IsMilestone true, on its start date)
+ * with its planned start, finish and duration, each stage link as an
+ * IfcRelSequence (FS, SS, FF or SF, with its lag in calendar days) and the
+ * elements built in each stage through IfcRelAssignsToProcess. A contractor's
+ * 4D tool, or anyone who opens the file, gets the sequence with the building.
+ *
+ * The answer's `exported_files[0].metadata.counts` adds `tasks`,
+ * `milestones`, `taskSequences` and `taskAssignments`; `by_entity` counts the
+ * same IFC entities, so a reader can check the file. A stage with no planned
+ * dates is still a task, with no task time, and `warnings` names it. Baseline
+ * dates, progress and split segments are not written yet.
+ *
+ * This script only reads: it lists the stages, then exports the saved
+ * revision. On Showcase, sheet C-116 shows what the export wrote.
+ * Run it: `npm run example -- ifc-work-schedule --showcase`.
+ */
+import { defineScript, documents, schedule } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const stages = schedule.stages(ctx);
+    if (stages.length === 0) {
+      ctx.report("IFC work schedule", "Add a construction stage with schedule.addStage to try this example.");
+      return;
+    }
+    const undated = stages.filter((s) => !s.plannedStart || (s.kind !== "milestone" && !s.plannedFinish));
+    ctx.report("IFC work schedule", {
+      stages: stages.length,
+      milestones: stages.filter((s) => s.kind === "milestone").length,
+      links: stages.reduce((n, s) => n + s.dependencies.length, 0),
+      assignedElements: stages.reduce((n, s) => n + s.elementCount, 0),
+      // Written as tasks with no task time; the export's warnings name them too.
+      undated: undated.map((s) => s.id),
+    });
+    documents.exportModel(ctx, { format: "ifc", include4d: true, fileName: "model-4d.ifc" });
   },
 });
 ```
