@@ -20,6 +20,8 @@ import {
   commandSchema,
   compareElementRemovals,
   compareRegisters,
+  layoutBasisOf,
+  layoutPointToSite,
   repeatingAssemblyTakeoff,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
@@ -78,6 +80,7 @@ import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
 import { showcaseAssetRegister } from "./showcase-asset-register";
 import { showcaseCommissioningSheet } from "./showcase-commissioning";
 import { showcaseInstallProgress } from "./showcase-install-progress";
+import { showcaseSpoolSheets } from "./showcase-spool-sheets";
 import { showcaseBidPackagesSheet } from "./showcase-bid-packages";
 import { showcaseInstallSheet } from "./showcase-install-sheet";
 import { showcasePcfLineworkSheet } from "./showcase-pcf-linework";
@@ -250,6 +253,7 @@ import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
+import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
 import { showcaseStructuralReinforcement } from "./showcase-structural-reinforcement";
@@ -287,6 +291,7 @@ import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
 import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEngineeringSheets } from "./showcase-wood-engineering";
+import { showcaseStructuralVisuals } from "./showcase-structural-visuals";
 import { showcaseComplexFraming, showcaseComplexFramingSheets } from "./showcase-complex-framing";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
@@ -463,6 +468,7 @@ import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
 import { showcaseCoatingSheet } from "./showcase-coating-quantities";
 import { showcaseWallPaintSheet } from "./showcase-wall-paint";
+import { showcaseWallBandsSheet } from "./showcase-wall-finish-bands";
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackIsometrics, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
@@ -660,6 +666,42 @@ function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
     cur = { ...res.model, revision: (cur.revision + 1) as Revision };
   }
   return cur;
+}
+
+/** G-938 uses a separate supported model. The campus and its pitched reducer need IFC 4.3. */
+export function ifc4ServiceStudy(): ModelState {
+  return runCmds({ modelId: "g938-survey", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "deck", name: "Service deck", elevationMm: 3200 },
+    { type: "set_true_north", angleDeg: 90 },
+    { type: "set_project_origin", mode: "move_point", position: { x: 2000, y: 1000, z: 500 } },
+    { type: "set_project_origin", mode: "relocate_project", shared: { northSouth: 456000, eastWest: 123000, elevation: 7000 } },
+    { type: "set_site_crs", crs: { crsCode: "LOCAL:SYNTHETIC", linearUnit: "m", gridScaleFactor: 1 } },
+    { type: "route_run", domain: "duct", levelId: "deck", idPrefix: "g938-air", elevationMm: 1000,
+      system: { id: "g938-system", kind: "supply_air", name: "Supply air" },
+      size: { shape: "rect", width: 200, height: 100 }, points: [{ x: 0, y: 0 }, { x: 2400, y: 0 }] },
+  ]);
+}
+
+/** Compare the two IFC port placements with survey control, outside the campus quantities. */
+export function ifc4ServiceNote(study: ModelState): Command {
+  const frame = layoutBasisOf(study);
+  const duct = study.elements["g938-air-s1"];
+  if ("problem" in frame || duct?.kind !== "run_segment") throw new Error("Missing G-938 survey or duct");
+  const deck = study.elements[duct.levelId];
+  if (deck?.kind !== "level") throw new Error("Missing G-938 service deck");
+  const ports = [duct.start, duct.end].map((p) => {
+    const v = layoutPointToSite(frame.basis, { ...p, z: deck.elevationMm + p.z });
+    return [v.easting, v.northing, v.elevation].map((n) => n.toFixed(3)).join(" / ");
+  });
+  return {
+    type: "create_text_note", itemId: "note-g938-ifc4-services", ownerId: "sheet-g938-ifc-pitched-reducer",
+    at: { x: 19, y: 207 }, width: 290, textSize: 2.6,
+    paragraphs: [
+      { runs: [{ text: "IFC4 HANDOFF   |   SUPPLY DUCT   |   SURVEY CHECK (E / N / ELEVATION, m)", bold: true }] },
+      { runs: [{ text: `IfcDuctSegment   |   IfcDistributionPort 1: ${ports[0]}   |   Port 2: ${ports[1]}` }] },
+      { runs: [{ text: "The two port locations use the service study's metre grid. Run ifc-interchange-services-site on a blank model for the IFC4 file with the full offset, water and storm lines, and terrain. The campus reducer above uses IFC 4.3." }] },
+    ],
+  };
 }
 
 /** Keep the G-901 pattern study out of the campus estimate and schedules. */
@@ -9023,6 +9065,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRoofDrainage());
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // A-1137: the finishes of the building's own rooms.
+  m = runCmds(m, showcaseFinishSchedule());
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.
@@ -9110,6 +9154,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStructuralFrameParts());
   // S-606: prefabricated wood trusses from their shop drawings: a framed bay, their schedule and each named shape.
   m = runCmds(m, showcaseWoodTrusses());
+  // S-660: the structural visual library: a framed slice of a house placed from its pieces, and one of every piece.
+  m = runCmds(m, showcaseStructuralVisuals());
   // S-607: wood wall framing derived from a room's walls: studs, plates, headers, corners and an opening override.
   m = runCmds(m, showcaseWallFraming());
   // S-608: a window header designed and a wall's studs checked from the framing, saved beside it, the header size applied.
@@ -10307,6 +10353,7 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-938 (#2332): a straight reducer laid along a pitched drain into a manhole's level inlet comes back from IFC as a native reducer.
   m = showcaseIfcPitchedReducer(m);
   m = runCmds(m, showcaseIfcPitchedReducerSheet(m));
+  m = runCmds(m, [ifc4ServiceNote(ifc4ServiceStudy())]);
   // Sheet G-939: a wrapped conical takeoff's insulation in the IFC file, a closed shell on a bare trunk and a named reason on a wrapped one (#2332).
   m = runCmds(m, showcaseIfcTapInsulationRuns());
   m = runCmds(m, showcaseIfcTapInsulationSheet(m));
@@ -10338,6 +10385,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCoatingSheet(m));
   // Sheet A-1116: primer and topcoat for the walls of office 219, from its measured faces and an example recipe.
   m = runCmds(m, showcaseWallPaintSheet(m));
+  // Sheet A-1131: a tile wainscot on the break room side of office 219, against a height the project states.
+  m = runCmds(m, showcaseWallBandsSheet(m));
   m = runCmds(m, showcaseTurningSpace(m));
   // E-203: compare a one-door scenario against the schedule without narrowing the building-wide check.
   const egressGrid = { gridSpacingFt: 2, workplaneHeightIn: 0 };
@@ -10515,6 +10564,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSiteSafetyZones(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
+  // M-620 to M-622 (#2293): the data hall supply header in prefab spools, one live sheet per spool with its cut list.
+  m = runCmds(m, showcaseSpoolSheets(m));
   // G-990 (#2284): Building B split into five bid packages by CSI code, with a live coverage check (one gap on purpose).
   m = runCmds(m, showcaseBidPackagesSheet(m));
   // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.

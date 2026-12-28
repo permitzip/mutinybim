@@ -66,9 +66,11 @@ export default defineScript({
 
     // Show the intermediate clash in this working copy. The complete edit remains one undo.
     const connected = walls.filter((wall) => joinedIds.includes(wall.id));
+    ctx.history.begin();
     ctx.edit({ type: "set_element_thickness", elementIds: [host.id], thicknessMm: inMm(thickness) });
     const says = () => checks.clashes(ctx, { ids: [part.id], involving: true, scope: "all" }).map(({ message }) => message);
     const wallOnly = says();
+    ctx.history.undo(); // Determine frame ownership at the original wall thickness.
 
     // Use the same planner as Walk, so a second frame is never stranded on a joined wall.
     const affected = [host, ...connected.filter((wall) => wall.id !== host.id)].flatMap((wall) =>
