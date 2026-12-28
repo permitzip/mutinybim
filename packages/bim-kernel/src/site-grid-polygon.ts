@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-import { siteMapConversion, siteOf, SITE_ID, type SiteFrame, type SiteLinearUnit } from "./site";
-import { selfIntersects } from "./spaces/space-geometry";
+import { siteOf, SITE_ID, SITE_LINEAR_UNITS, type SiteFrame, type SiteLinearUnit } from "./site";
+import { projectedUnitMm } from "./site-context-ingestion";
+import { layoutPointFromSite } from "./datums/layout-points";
+import { simpleRingSignedAreaMm2 } from "./placement/area-holes";
 import type { Vec2 } from "./types";
 
 /**
  * One polygon from a GeoJSON or WKT file in the site's projected grid, placed
- * in the model through the saved site frame. It is the inverse of the
- * `IfcMapConversion` an IFC export writes (`siteMapConversion`): the file's
- * eastings and northings, less the grid position of the internal origin,
- * divided by the grid scale factor, turned back by true north.
+ * in the model through the same survey basis as layout points and site-zone
+ * GeoJSON. The grid factor applies to offsets from the project base point.
  *
  * The text is untrusted: the reader is strict and bounded. It reads one
  * polygon with one ring and no holes, in the CRS the saved site uses. It
@@ -23,9 +23,6 @@ export const SITE_GRID_POLYGON_MAX_VERTICES = 1000;
 export class SiteGridPolygonRefusal extends Error {
   override readonly name = "SiteGridPolygonRefusal";
 }
-
-/** Millimetres per one of the site CRS's linear units. */
-const MM_PER_UNIT: Readonly<Record<SiteLinearUnit, number>> = { m: 1000, ft: 304.8, ftUS: 1_200_000 / 3937 };
 
 export interface SiteGridPolygonOptions {
   /** The file's name. Its ending says the format: `.geojson`, `.json` or `.wkt`. */
@@ -74,12 +71,15 @@ export function epsgCodeOf(name: unknown): string | null {
   return code ? `EPSG:${code}` : null;
 }
 
-/** The model plan point at a grid position (mm in the site CRS): the inverse of `siteMapConversion`. */
+/** The model plan point at a survey grid position (mm in the site CRS). */
 export function gridToModel(site: SiteFrame, grid: { readonly easting: number; readonly northing: number }): Vec2 {
-  const map = siteMapConversion(site);
-  const dx = (grid.easting - map.eastings * 1000) / map.scale;
-  const dy = (grid.northing - map.northings * 1000) / map.scale;
-  return { x: map.xAxisAbscissa * dx + map.xAxisOrdinate * dy, y: -map.xAxisOrdinate * dx + map.xAxisAbscissa * dy };
+  // layoutPointFromSite takes positions in the stated unit. The input here
+  // has already been converted from file units to millimetres.
+  const { x, y } = layoutPointFromSite(
+    { ...site, linearUnit: "m", gridScaleFactor: site.crs?.gridScaleFactor ?? 1 },
+    { easting: grid.easting / 1000, northing: grid.northing / 1000, elevation: 0 },
+  );
+  return { x, y };
 }
 
 const isPosition = (value: unknown): value is readonly [number, number] =>
@@ -94,20 +94,35 @@ function geojsonRing(text: string): { readonly ring: Ring; readonly crs: string 
   }
   if (doc === null || typeof doc !== "object" || Array.isArray(doc)) return refuse("The file must be one GeoJSON object.");
   const root = doc as { readonly type?: unknown; readonly crs?: unknown; readonly features?: unknown };
-  let crs: string | null = null;
-  if (root.crs !== undefined) {
-    const named = root.crs as { readonly type?: unknown; readonly properties?: { readonly name?: unknown } } | null;
-    crs = named?.type === "name" ? epsgCodeOf(named.properties?.name) : null;
-    if (crs === null) refuse("The file's crs member doesn't name an EPSG code.");
+  function namedCrs(value: unknown): string {
+    const named = value as { readonly type?: unknown; readonly properties?: { readonly name?: unknown } } | null;
+    const code = named?.type === "name" ? epsgCodeOf(named.properties?.name) : null;
+    return code ?? refuse("The file's crs member doesn't name an EPSG code.");
   }
-  const geometries: unknown[] =
-    root.type === "FeatureCollection" ? (Array.isArray(root.features) ? root.features : refuse("The FeatureCollection has no features list."))
-      .map((f) => (f !== null && typeof f === "object" ? (f as { readonly geometry?: unknown }).geometry : undefined))
-      : root.type === "Feature" ? [(root as { readonly geometry?: unknown }).geometry]
-        : root.type === "Polygon" ? [root]
-          : refuse("Give one Polygon, one Feature or a FeatureCollection with one feature.");
-  if (geometries.length !== 1) refuse(`The file holds ${geometries.length} features. This reads one parcel.`);
-  const geometry = geometries[0] as { readonly type?: unknown; readonly coordinates?: unknown } | null | undefined;
+  const crs = root.crs === undefined ? null : namedCrs(root.crs);
+  function checkChild(value: unknown): void {
+    if (value && typeof value === "object" && "crs" in value && namedCrs(value.crs) !== crs) {
+      refuse("The GeoJSON gives conflicting CRS names for the feature or its geometry.");
+    }
+  }
+  let feature: unknown = root;
+  if (root.type === "FeatureCollection") {
+    if (!Array.isArray(root.features)) refuse("The FeatureCollection has no features list.");
+    if (root.features.length !== 1) refuse(`The file holds ${root.features.length} features. This reads one parcel.`);
+    feature = root.features[0];
+    checkChild(feature);
+  } else if (root.type !== "Polygon" && root.type !== "Feature") {
+    refuse("Give one Polygon, one Feature or a FeatureCollection with one feature.");
+  }
+  let shape: unknown = root;
+  if (root.type !== "Polygon") {
+    if (!feature || typeof feature !== "object" || !("type" in feature) || feature.type !== "Feature" || !("geometry" in feature)) {
+      refuse("Give one Feature with one Polygon geometry.");
+    }
+    shape = feature.geometry;
+    checkChild(shape);
+  }
+  const geometry = shape as { readonly type?: unknown; readonly coordinates?: unknown } | null;
   if (!geometry || geometry.type !== "Polygon") return refuse("The parcel must be one Polygon (not a MultiPolygon, line or point).");
   const rings = geometry.coordinates;
   if (!Array.isArray(rings) || rings.length === 0) refuse("The Polygon has no ring.");
@@ -187,11 +202,18 @@ export function readSiteGridPolygon(
   if (siteCode !== declared) {
     refuse(`The saved site's CRS is ${crs?.crsCode ?? "not set"}, not ${declared}. This read doesn't reproject: set the site's CRS, or export the file in the site's CRS.`);
   }
+  // The saved survey basis supplies the projection. Reject common geographic
+  // and geocentric references even when a site incorrectly gives them a unit.
+  if (["EPSG:4326", "EPSG:4979", "EPSG:4978", "EPSG:4269", "EPSG:4267", "EPSG:4258"].includes(declared)) {
+    refuse(`${declared} isn't a projected grid. Export the parcel in the site's projected CRS.`);
+  }
   const linearUnit = crs?.linearUnit;
-  const perUnit = linearUnit !== undefined ? MM_PER_UNIT[linearUnit] : undefined;
-  if (linearUnit === undefined || perUnit === undefined) return refuse("Set the site CRS's linear unit before reading coordinates in it.");
-  const map = siteMapConversion(site);
-  if (!Object.values(map).every(Number.isFinite) || !(map.scale > 0)) refuse("The saved site frame needs a finite base point, true north and a positive grid scale.");
+  if (!linearUnit || !SITE_LINEAR_UNITS.includes(linearUnit)) return refuse("Set the site CRS's linear unit before reading coordinates in it.");
+  const perUnit = projectedUnitMm(linearUnit);
+  const scale = crs?.gridScaleFactor ?? 1;
+  if (![site.basePoint?.x, site.basePoint?.y, site.basePointShared?.eastWest, site.basePointShared?.northSouth, site.trueNorthDeg, scale].every(Number.isFinite) || !(scale > 0)) {
+    refuse("The saved site frame needs a finite base point, true north and a positive grid scale.");
+  }
 
   let ring: Ring;
   if (format === "geojson") {
@@ -216,24 +238,26 @@ export function readSiteGridPolygon(
   });
   if (points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) refuse("A corner falls outside the usable coordinate range.");
   if (new Set(points.map(({ x, y }) => `${x},${y}`)).size !== points.length) refuse("The ring repeats a corner.");
-  if (selfIntersects(points)) refuse("The ring crosses itself.");
-
-  let twice = 0;
+  // A corner can touch a distant edge without crossing it. Check both the
+  // original grid and the rounded outline that a zone would actually keep.
+  const area = simpleRingSignedAreaMm2(points);
+  if (area === null || simpleRingSignedAreaMm2(grid.map(({ easting: x, northing: y }) => ({ x, y }))) === null) {
+    refuse("The ring crosses itself, touches itself or has no area.");
+  }
+  if (Math.abs(area) < 1) refuse("The ring has no area.");
   let perimeter = 0;
-  const o = points[0] ?? { x: 0, y: 0 };
   points.forEach((a, i) => {
     const b = points[(i + 1) % points.length] ?? a;
-    twice += (a.x - o.x) * (b.y - o.y) - (b.x - o.x) * (a.y - o.y);
     perimeter += Math.hypot(b.x - a.x, b.y - a.y);
   });
-  if (!Number.isFinite(twice) || !Number.isFinite(perimeter)) refuse("The outline is too large to measure.");
-  if (Math.abs(twice) / 2 < 1) refuse("The ring has no area.");
+  if (!Number.isFinite(perimeter)) refuse("The outline is too large to measure.");
 
   let comparison: SiteGridPolygon["comparison"];
   if (options.compareZoneId !== undefined) {
-    const zone = model.elements[options.compareZoneId] as { readonly kind: string; readonly bounds?: { readonly kind: string; readonly outline?: readonly Vec2[] } } | undefined;
-    const outline = zone?.kind === "zone" && zone.bounds?.kind === "outline" ? zone.bounds.outline : undefined;
+    const zone = model.elements[options.compareZoneId] as { readonly kind: string; readonly deleted?: boolean; readonly bounds?: { readonly kind: string; readonly outline?: readonly Vec2[] } } | undefined;
+    const outline = zone?.kind === "zone" && !zone.deleted && zone.bounds?.kind === "outline" ? zone.bounds.outline : undefined;
     if (!outline || outline.length < 3) return refuse(`${options.compareZoneId} isn't an outlined zone in this model.`);
+    if (simpleRingSignedAreaMm2(outline) === null) refuse("The comparison zone needs a simple, finite outline.");
     const toleranceMm = options.toleranceMm ?? 10;
     if (!Number.isFinite(toleranceMm) || toleranceMm <= 0) refuse("Choose a positive tolerance in millimetres.");
     const maxGapMm = round(outlineCornerGap(points, outline));
@@ -244,9 +268,9 @@ export function readSiteGridPolygon(
     format,
     crsCode: declared,
     linearUnit,
-    gridScaleFactor: map.scale,
+    gridScaleFactor: scale,
     vertices: points.length,
-    areaM2: round(Math.abs(twice) / 2 / 1e6),
+    areaM2: round(Math.abs(area) / 1e6),
     perimeterM: round(perimeter / 1000),
     grid: grid.map((g) => ({ easting: round(g.easting), northing: round(g.northing) })),
     model: points,

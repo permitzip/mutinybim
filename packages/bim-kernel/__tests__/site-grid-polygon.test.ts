@@ -2,11 +2,11 @@
  * @jest-environment node
  *
  * One polygon from a GeoJSON or WKT file in the site's projected grid, placed
- * through the saved site frame: the inverse of the IfcMapConversion an IFC
- * export writes. The file text is untrusted, so every malformed or
+ * through the saved site frame used by field layout and site zones. The file text is untrusted, so every malformed or
  * out-of-scope file is refused with a plain reason.
  */
 import { DEFAULT_SITE, epsgCodeOf, gridToModel, outlineCornerGap, readSiteGridPolygon, siteMapConversion, SITE_GRID_POLYGON_MAX_BYTES, SITE_GRID_POLYGON_MAX_VERTICES, type SiteFrame, type Vec2 } from "../src";
+import { writeSiteZonesGeoJson } from "../src/formats";
 
 /** US survey feet in millimetres. */
 const FTUS = 1_200_000 / 3937;
@@ -26,7 +26,7 @@ function siteModel(over: Partial<SiteFrame> = {}, crs: Partial<NonNullable<SiteF
   return { elements: { site } as Record<string, { readonly kind: string }> };
 }
 
-/** Model points to grid positions in ftUS, the way an IFC export's IfcMapConversion places them. */
+/** Map-conversion cross-check for a project with its base point at the internal origin. */
 function toGridFt(site: SiteFrame, p: Vec2): readonly [number, number] {
   const m = siteMapConversion(site);
   const e = m.eastings + m.scale * (m.xAxisAbscissa * p.x - m.xAxisOrdinate * p.y) / 1000;
@@ -47,7 +47,7 @@ describe("readSiteGridPolygon", () => {
   const site = model.elements.site as unknown as SiteFrame;
   const ring = PARCEL.map((p) => toGridFt(site, p));
 
-  it("undoes the export's map conversion: grid positions land back on the model corners", () => {
+  it("recovers the model corners when the base point is the internal origin", () => {
     for (const p of PARCEL) {
       const [e, n] = toGridFt(site, p);
       const back = gridToModel(site, { easting: e * FTUS, northing: n * FTUS });
@@ -131,5 +131,60 @@ describe("readSiteGridPolygon", () => {
     expect(read(geojson(many))).toThrow(/more than 1000 corners/);
     expect(read(" ".repeat(SITE_GRID_POLYGON_MAX_BYTES) + wkt(ring), "p.wkt")).toThrow(/larger than 1 MiB/);
     expect(read("é".repeat(SITE_GRID_POLYGON_MAX_BYTES / 2 + 1), "p.wkt")).toThrow(/larger than 1 MiB/);
+  });
+});
+
+describe("survey files use the same base point as field layout and site zone exports", () => {
+  const basePoint = { x: 120_000, y: -90_000, z: 2500 };
+  const frame = {
+    basePoint, trueNorthDeg: 90,
+    basePointShared: { eastWest: 500_000_000, northSouth: 5_400_000_000, elevation: 50_000 },
+  };
+  const crs = { crsCode: "EPSG:25832", linearUnit: "m", gridScaleFactor: 0.9996 } as const;
+  const model = siteModel(frame, crs);
+  const file = { fileName: "lot.geojson", crsCode: crs.crsCode };
+  // Positive model X runs north and positive Y west. Grid lengths 9.996 m
+  // and 4.998 m give ground lengths 10 m and 5 m, from the fixed base point.
+  const positions = [[500000, 5400000], [500000, 5400009.996], [499995.002, 5400009.996], [499995.002, 5400000]] as const;
+  const expected = [{ x: 120000, y: -90000 }, { x: 130000, y: -90000 }, { x: 130000, y: -85000 }, { x: 120000, y: -85000 }];
+
+  it("anchors both file types and the exported zone at the surveyed point even with rotation and grid scale", () => {
+    const exported = writeSiteZonesGeoJson({ ...frame, ...crs, surveyPoint: DEFAULT_SITE.surveyPoint }, [{
+      id: "lot", name: "Lot", kind: "restricted", levelId: "L1", levelName: "Level 1",
+      polygons: [expected], bottomMm: 0, topMm: null, sourceIds: ["lot"],
+    }], { name: "Lot" });
+    for (const text of [wkt(positions), geojson(positions, crs.crsCode), exported.text]) {
+      expect(readSiteGridPolygon(model, text, { ...file, fileName: text.startsWith("POLYGON") ? "lot.wkt" : file.fileName }))
+        .toMatchObject({ model: expected, areaM2: 50, perimeterM: 30 });
+    }
+  });
+
+  it("distinguishes international feet and US survey feet over long baselines", () => {
+    for (const [unit, code, distance] of [["ft", "EPSG:2222", 304800], ["ftUS", "EPSG:2283", 304800.61]] as const) {
+      const site = siteModel({ basePointShared: DEFAULT_SITE.basePointShared, trueNorthDeg: 0 }, { crsCode: code, linearUnit: unit, gridScaleFactor: 1 });
+      expect(readSiteGridPolygon(site, wkt([[0, 0], [1000, 0], [0, 1]]), { fileName: "lot.wkt", crsCode: code }).model[1]?.x).toBeCloseTo(distance, 3);
+    }
+  });
+
+  it("refuses a conflicting CRS at either nested GeoJSON level or a non-Feature in the collection", () => {
+    const wrong = { type: "name", properties: { name: "EPSG:4326" } };
+    const doc = JSON.parse(geojson(positions, crs.crsCode)) as { features: [{ type: string; geometry: object }] };
+    const feature = doc.features[0];
+    const read = (item: object) => () => readSiteGridPolygon(model, JSON.stringify({ ...doc, features: [item] }), file);
+    expect(read({ ...feature, crs: wrong })).toThrow(/CRS|EPSG/);
+    expect(read({ ...feature, geometry: { ...feature.geometry, crs: wrong } })).toThrow(/CRS|EPSG/);
+    expect(read({ ...feature, type: "LineString" })).toThrow(/Feature/);
+  });
+
+  it("never reads known longitude and latitude as a projected grid, even with matching metadata", () => {
+    const code = "EPSG:4326";
+    const site = siteModel(frame, { ...crs, crsCode: code });
+    expect(() => readSiteGridPolygon(site, geojson([[-79, 38], [-79, 39], [-78, 39]], code), { ...file, crsCode: code })).toThrow(/projected/);
+  });
+
+  it("refuses a boundary that doubles back or touches an earlier edge", () => {
+    const read = (text: string) => () => readSiteGridPolygon(model, text, { ...file, fileName: "a.wkt" });
+    expect(read("POLYGON ((0 0,10 0,5 0,5 10,0 10,0 0))")).toThrow(/touches|crosses/);
+    expect(read("POLYGON ((0 0,10 0,10 10,5 0,0 10,0 0))")).toThrow(/touches|crosses/);
   });
 });
