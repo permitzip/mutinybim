@@ -351,7 +351,12 @@ function economizerFacts(
   const limit = (key: "highLimitF" | "highLimitBtuLb", name: string, l: SettledControl): Sourced<number> | undefined => {
     if (isGiven(name)) return read.given(name);
     if (l.own && "invalid" in l.own) issues.push(`${name} isn't a setting the economizer can have`);
-    if (l.problem !== null) issues.push(`${unitControlDef(l.id)?.label ?? l.id} in its sequence of operation ${l.problem}`);
+    if (l.problem !== null) {
+      const why = `${unitControlDef(l.id)?.label ?? l.id} in its sequence of operation ${l.problem}`;
+      issues.push(why);
+      unsettled[key] = `${why}. Correct the sequence setting`;
+      return undefined;
+    }
     if (l.disagree) return differs(key, `${closes(l)}, and its own data says ${controlText(l.id, l.disagree.own)}`);
     return l.used ? { value: controlNumber(l.id, l.used.value), from: l.used.source === "sequence" ? "its sequence of operation" : l.used.from } : undefined;
   };

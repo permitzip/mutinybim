@@ -722,6 +722,22 @@ describe("economizer limits set in the unit's sequence of operation", () => {
     expect(run(ENTHALPY, [F("75"), BTU_LB("28")]).limit.provided).toBe("yes");
   });
 
+  it("leaves conflicting settings unconfirmed regardless of point order", () => {
+    for (const points of [[F("65"), F("70")], [F("70"), F("65")]]) {
+      expect(run(FIXED, points).limit).toMatchObject({ provided: "unknown", reason: expect.stringMatching(/65 °F.*70 °F/) });
+      expect(run({ ...FIXED, economizer_high_limit_f: 65 }, points).limit.provided).toBe("unknown");
+      expect(run(FIXED, points, { given: { "RTU-1": { economizer_high_limit_f: 65 } } }).limit.provided).toBe("yes");
+    }
+    expect(run(FIXED, [F("65"), F("65.0")]).limit.provided).toBe("yes");
+  });
+
+  it("rejects zero economizer limits on the unit and in the sequence alike", () => {
+    expect(run(FIXED, [F("0")]).limit.provided).toBe("unknown");
+    const dry = { ...ENTHALPY, economizer_high_limit_f: 75 };
+    expect(run(dry, [BTU_LB("0")]).limit.provided).toBe("unknown");
+    expect(run({ ...dry, economizer_high_limit_btu_lb: 0 }, []).limit.provided).toBe("unknown");
+  });
+
   it("names both values when the unit's data and its sequence disagree, and uses neither", () => {
     // Either value alone would pass.
     const r = run({ ...FIXED, economizer_high_limit_f: 65 }, [F("60")]);

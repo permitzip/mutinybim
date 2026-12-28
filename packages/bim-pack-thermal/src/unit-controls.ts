@@ -102,6 +102,9 @@ export function controlProblem(id: UnitControlId, value: Measure): string | null
   if (!d) return `"${id}" isn't a unit control setting`;
   if (value.kind !== d.kind) return "is another kind of quantity";
   const n = settled(measureIn(value, d.unit));
+  if ((id === "economizer.high_limit" || id === "economizer.high_limit_enthalpy") && n <= 0) {
+    return `must be greater than 0 ${d.kind === "specific_enthalpy" ? "Btu/lb" : "°F"}`;
+  }
   // A relative humidity of 0 or 100 % can't be reached, so it never calls or never releases.
   const inside = d.kind === "ratio" ? n > d.min && n < d.max : n >= d.min && n <= d.max;
   return Number.isFinite(n) && inside ? null : `must be ${d.min} to ${d.max.toLocaleString("en-US")}${d.kind === "ratio" ? "% RH" : d.kind === "time" ? " s" : d.kind === "specific_enthalpy" ? " Btu/lb" : " °F"}`;
