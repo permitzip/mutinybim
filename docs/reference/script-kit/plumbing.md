@@ -13,6 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.placeAccessory`](#plumbingplaceaccessory): Places a typed inline plumbing/gas accessory on a straight pipe segment (`place_run_accessory` for gas regulators with outlet/drop/vent params, shutoff/ball/gate/check/balancing valves, cleanouts, drip legs, P-traps; or inline `insertPartOnRun` for backflow devices `rpz`/`dcva`/`pvb`) using typed length units for `at` or `fromEnd`.
 - [`plumbing.markOpenEnd`](#plumbingmarkopenend): Marks one end of an indirect waste or condensate pipe as open on purpose (an air gap over a floor sink or a condensate receptor), with an optional reason, so the `open-run-end` check and `checks.openEnds` stop listing it with the ends left open by accident (`clear: true` takes the mark off).
 - [`plumbing.reviewIndirectWaste`](#plumbingreviewindirectwaste): Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor.
+- [`plumbing.reviewCombustionAir`](#plumbingreviewcombustionair): Check whether a room gives its gas appliances enough air to burn.
 - [`plumbing.reviewHotWaterLoop`](#plumbingreviewhotwaterloop): Follow one water heater's hot water through the pipe drawn.
 - [`plumbing.reviewRoofDrainage`](#plumbingreviewroofdrainage): Compare one roof's drains with the roof itself.
 - [`plumbing.proposeCleanouts`](#plumbingproposecleanouts): Proposes the cleanouts the project's code asks for on sanitary and grease waste drains, and inserts them in line when `apply: true`.
@@ -292,6 +293,68 @@ export default defineScript({
       ...outlet, outsideDiameter: units.mm(33.4),
     }));
     ctx.label("Review indirect waste and condensate outlets over floor sinks");
+  },
+});
+```
+
+</details>
+
+## plumbing.reviewCombustionAir
+
+Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.
+
+```ts
+reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
+```
+
+Topics: combustion air opening, confined space, louver free area, mechanical room louver, gas appliance room, ifgc 304, room volume, P-135
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- combustion-air-review
+ * Checks the air a sample gas water heater gets from its room, then from two louvers, and prints the result on a sheet.
+ * The ratios are made up. Take yours from the fuel gas code you use.
+ */
+import { building, defineScript, documents, equipment, plumbing, units, type CombustionAirRule } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const per = units.of("flow_gas_energy", 1, "MBH");
+const RULE: CombustionAirRule = {
+  source: "Example ratios only",
+  roomVolume: { volume: units.of("volume", 20, "ft3"), per },
+  opening: { area: units.of("area", 1, "in2"), per, count: 2 },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-130", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a sample heater room with two louvers and check the combustion air of the gas water heater in it." });
+    const level = building.level(ctx, { name: "Combustion air study", elevation: ft(440), buildingStory: false });
+    const outline = [{ x: ft(0), y: ft(0) }, { x: ft(12), y: ft(0) }, { x: ft(12), y: ft(10) }, { x: ft(0), y: ft(10) }];
+    const walls = building.walls(ctx, { level, height: ft(9), thickness: inch(6), points: outline, closed: true });
+    const space = building.space(ctx, { level, number: "S1", name: "HEATER ROOM", outline, ceilingHeight: ft(9) });
+    equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-tank@1", at: { x: ft(6), y: ft(7) }, mark: "WH-S1" });
+    const louvers = [3, 9].map((x) => building.wallOpening(ctx, { wall: walls.element(1), along: ft(x), width: inch(24), height: inch(18), sill: ft(x === 3 ? 0.5 : 7), mark: x === 3 ? "LV-1" : "LV-2" }));
+
+    const tell = (title: string, openings: readonly string[]) => {
+      const r = plumbing.reviewCombustionAir(ctx, { space, rule: RULE, openings: openings.map((id) => ({ id, freeArea: units.of("area", 220, "in2") })) });
+      ctx.report(title, { status: r.status, byVolume: r.byVolume, byOpenings: r.byOpenings, problems: r.problems.map((p) => p.problem) });
+    };
+    tell("The room on its own", []);
+    tell("With two louvers", louvers);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COMBUSTION AIR" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.combustion_air", { x: mm(20), y: mm(20) }, {
+      subjectId: space, title: "HEATER ROOM: COMBUSTION AIR",
+      options: { source: RULE.source, roomFt3PerMbh: 20, openingIn2PerMbh: 1, openingCount: 2, openings: louvers.map((id) => `${id}:220`).join(", ") },
+    });
+    ctx.label("Combustion air for a gas water heater checked");
   },
 });
 ```

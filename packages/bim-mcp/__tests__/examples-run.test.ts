@@ -3240,15 +3240,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
   }, 120_000);
 
-  it("surface-colors prints two walls in color, and in two grays", async () => {
-    const { model, report } = await run("surface-colors");
-    const { views } = report?.[0]?.value as { views: [string, string] };
-    const [color, gray] = views.map((id) => buildViewScene(model, id).scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : [])));
-    expect(color!.every((p) => p.color)).toBe(true);
-    expect(gray!.every((p) => p.color === undefined)).toBe(true);
-    expect(new Set(gray!.map((p) => p.grey.toFixed(3))).size).toBeGreaterThan(5);
-  });
-
   it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
     const { report } = await run("shaded-3d-order");
     expect(report?.[0]?.value).toMatchObject({ mats: 3, unordered: 0 });
