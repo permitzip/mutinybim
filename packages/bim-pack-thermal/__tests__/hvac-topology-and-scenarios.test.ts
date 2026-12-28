@@ -1282,6 +1282,17 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
       coolingW: 18000, sensibleHeatRatio: 0.62, lowSpeedFraction: 0.65, reheatLimitW: 8100,
       recoveryFraction: 0.4, heatPumpW: 12000, heatingCop: 3, heatingBelowC: 15, compressorLockoutC: -7, trimW: 18000,
     };
+    // The same two linked rooms need terminal flows for a full or scoped export.
+    // The separate single-zone units below retain their 0.6 m³/s fallback.
+    const shared = withAddedElements(withoutExistingHvac(base), [
+      makePartType("shared-type", { familyName: "Dedicated outdoor air system", typeName: "DOAS with hot gas reheat", category: "mechanical_equipment", connectors: supplyAir }),
+      makePart("shared", "shared-type", levelId, "Shared OA", { x: 0, y: 0 }),
+      makeMechLink("link-shared", "shared", zones.map(z => z.spaceId), "Outdoor air"),
+    ]);
+    expect(zones).toHaveLength(2);
+    for (const scope of [zones, zones.slice(0, 1), zones.slice(1)]) {
+      expect(() => compileHvacTopologyToEpJson(shared, scope, { doasControls: { shared: selection } })).toThrow(/diffuser flow/);
+    }
     const options = { doasControls: { "oa-0": selection, "oa-1": { ...selection, dewPointC: 10 } } };
     const { objects, warnings } = compileHvacTopologyToEpJson(model, zones, options);
     const rows = (key: string) => Object.values(objects[key] ?? {});

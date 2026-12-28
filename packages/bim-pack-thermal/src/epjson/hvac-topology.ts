@@ -1344,6 +1344,8 @@ export function compileHvacTopologyToEpJson(
     readonly byZone: ReadonlySet<ElementId>;
     /** Rooms it reaches by a link, a terminal box or a diffuser. */
     readonly direct: ReadonlySet<ElementId>;
+    /** The full service path reaches rooms absent from this export. */
+    readonly hasExcludedRooms: boolean;
     /** Includes supply terminals outside the export scope. */
     readonly reachesSupplyDiffuser: boolean;
     /** Supply diffusers in the exported rooms, by space. */
@@ -1360,6 +1362,15 @@ export function compileHvacTopologyToEpJson(
     if (cached) return cached;
     const byZone = new Set<ElementId>();
     const direct = new Set<ElementId>();
+    let hasExcludedRooms = false;
+    const includeRoom = (id: ElementId, group: Set<ElementId>) => {
+      if (!zoneBySpaceId.has(id)) {
+        hasExcludedRooms = true;
+        return false;
+      }
+      group.add(id);
+      return true;
+    };
     const terminalCfm = new Map<ElementId, number>();
     const terminalCfmMissing = new Set<ElementId>();
     const diffusers = new Map<ElementId, Set<ElementId>>();
@@ -1371,8 +1382,7 @@ export function compileHvacTopologyToEpJson(
       if (!sp) return;
       const supply = childRp.kind === "air_terminal" && hasSupply(childRp);
       if (supply) reachesSupplyDiffuser = true;
-      if (!zoneBySpaceId.has(sp)) return;
-      direct.add(sp);
+      if (!includeRoom(sp, direct)) return;
       if (!supply) return;
       diffusers.set(sp, (diffusers.get(sp) ?? new Set<ElementId>()).add(childRp.part.id));
       const cfm = readNum(childRp.part.values.airflow) ?? readNum(paramValue(childRp.def, childRp.part.values, "airflow"));
@@ -1383,7 +1393,7 @@ export function compileHvacTopologyToEpJson(
     // 1. Explicit Zone.servedBy
     for (const z of zonesServedByPart(rp.part.id)) {
       for (const sid of zoneSpacesOf(zoneSpaceIds(z))) {
-        if (zoneBySpaceId.has(sid)) byZone.add(sid);
+        includeRoom(sid, byZone);
       }
     }
     // 2. Logical air/zone-serving ServiceLink members (direct spaces, zones, VAV boxes, terminals, or cascaded AHUs)
@@ -1398,11 +1408,11 @@ export function compileHvacTopologyToEpJson(
         if (!el) continue;
         if (el.kind === "space") {
           for (const sid of zoneSpacesOf([el.id])) {
-            if (zoneBySpaceId.has(sid)) direct.add(sid);
+            includeRoom(sid, direct);
           }
         } else if (el.kind === "zone") {
           for (const sid of zoneSpacesOf(zoneSpaceIds(el))) {
-            if (zoneBySpaceId.has(sid)) byZone.add(sid);
+            includeRoom(sid, byZone);
           }
         } else if (el.kind === "part") {
           const childRp = resolvedParts.get(el.id);
@@ -1436,7 +1446,7 @@ export function compileHvacTopologyToEpJson(
       }
     }
     for (const sp of terminalCfmMissing) terminalCfm.delete(sp);
-    const reach: UnitReach = { byZone, direct, reachesSupplyDiffuser, diffusers, linked, terminalCfm };
+    const reach: UnitReach = { byZone, direct, hasExcludedRooms, reachesSupplyDiffuser, diffusers, linked, terminalCfm };
     reachCache.set(rp.part.id, reach);
     return reach;
   };
@@ -3242,7 +3252,9 @@ export function compileHvacTopologyToEpJson(
     if (control) {
       for (const z of servedZones) {
         const cfm = terminalCfm.get(z.spaceId);
-        const flow = cfm === undefined && servedZones.length === 1 ? control.airflowM3s : (cfm ?? 0) * CFM_TO_M3S;
+        // A scope filter must never move the omitted rooms' airflow to the visible one.
+        const singleRoom = servedZones.length === 1 && !reachOf(rp).hasExcludedRooms;
+        const flow = cfm === undefined && singleRoom ? control.airflowM3s : (cfm ?? 0) * CFM_TO_M3S;
         if (!(flow > 0)) throw new Error(`${loopName}: specify each room's DOAS diffuser flow.`);
         fixedFlows.set(z.spaceId, flow);
       }
