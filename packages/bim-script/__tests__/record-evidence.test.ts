@@ -45,9 +45,28 @@ it("refuses a missing id, a blank id, and an id outside what the script reads, w
   const cases: [ScriptReads, string, string][] = [
     [{ all: true }, "no-such-record", 'No record "no-such-record"'],
     [{ kinds: ["wall"] }, "det-a", 'add its kind (such as "determination") to reads.kinds'],
+    [{ kinds: ["wall"] }, "constructor", "add its kind"],
     [{ all: true }, " ", "Name the record"],
   ];
   for (const [reads, id, words] of cases) {
     await expect(run(saved(DECISION), reads, (ctx) => { documents.recordEvidence(ctx, id); })).rejects.toThrow(words);
+  }
+});
+
+it("lists project evidence without returning notes belonging to either party", async () => {
+  const model = saved({ ...DECISION, privateNotes: [
+    { partyId: "alpha", text: "Owner-only note" }, { partyId: "beta", text: "Consultant-only note" },
+  ] });
+  const script = defineScript({
+    kind: "layout", reads: { kinds: ["determination"] }, parameters: {},
+    run(ctx) { ctx.report("evidence", documents.recordEvidence(ctx, "det-a")); },
+  });
+  for (const includePrivateNotes of [true, false]) {
+    const slice = sliceModel(model, script.manifest.reads, [], FEATURES, {}, { includePrivateNotes });
+    expect(JSON.stringify(slice.elements).includes("Owner-only note")).toBe(includePrivateNotes);
+    const out = await runScript(script, { slice, values: {}, scriptHash: "evidence-privacy" });
+    expect(out.report?.[0]?.value).toMatchObject({ rows: [{ where: "Page 2" }], sourceBytes: "not_opened" });
+    expect(JSON.stringify(out.report)).not.toMatch(/privateNote|Owner-only|Consultant-only|alpha|beta/);
+    expect(out.steps).toBe(0);
   }
 });

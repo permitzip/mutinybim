@@ -2,7 +2,7 @@
 /**
  * List every page and cell one decision cites, beside the value each supports.
  *
- * Records a synthetic clearance decision once (the same one Showcase sheet G-019 lists) with three cited inputs: a
+ * Records a synthetic clearance decision once (like the one Showcase sheet G-019 lists) with three cited inputs: a
  * region on page 2 of a drawing, and two schedule cells that disagree (900 mm in B2, 925 mm in B3). Then
  * `documents.recordEvidence` lists the citations in record order. Each keeps its own row: nothing is merged and
  * nothing picks which source is right. It opens no file. Run it again and it records nothing, only lists.
@@ -36,6 +36,7 @@ export default defineScript({
           { key: "schedule.clearance", value: 900, unit: "mm", evidence: cell("B2") },
           { key: "schedule.clearance", value: 925, unit: "mm", evidence: cell("B3") },
         ],
+        evidence: [{ ...drawing, reading: "direct", locator: { kind: "pdf_page", page: 2 } }],
         reasoning: "Synthetic example: took the dimension read on the drawing and kept both schedule cells, which disagree, as separate inputs.",
         decidedBy: "Example script", confidence: "medium",
       });

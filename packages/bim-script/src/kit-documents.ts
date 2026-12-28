@@ -5020,7 +5020,7 @@ export const documents = {
     if (typeof recordId !== "string" || !recordId.trim()) throw new ScriptRunError('Name the record: documents.recordEvidence(ctx, "det-g019-clearance").');
     return onWorking(ctx, "documents.recordEvidence", (model) => {
       const slice = sliceOf(ctx);
-      if (!model.elements[recordId] && slice && !slice.complete) {
+      if (!Object.hasOwn(model.elements, recordId) && slice && (!slice.complete || slice.areaOnly)) {
         throw new ScriptRunError(`No record "${recordId}" in what this script reads. Check the id, or add its kind (such as "determination") to reads.kinds.`);
       }
       try {
