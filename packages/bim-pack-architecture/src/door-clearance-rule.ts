@@ -380,7 +380,9 @@ function inLanding(outline: readonly Vec2[], landing: readonly Vec2[], zone?: Ex
     const n = { x: (-e.y * ccw) / l, y: (e.x * ccw) / l };
     // rect walks near, right, far, left. Inset only exposed boundaries. Insetting
     // both rectangles along a shared face would erase narrow plates at that seam.
-    const shared = zone?.kind === "doorway" ? i === 0 || i === 2 : i === 0 || i === zone?.innerEdge;
+    // The jamb strip shares its inner edge with the landing. Its back is
+    // solid wall, so framing flush with that face still gets touch tolerance.
+    const shared = zone?.kind === "doorway" ? i === 0 || i === 2 : zone?.kind === "beside" ? i === zone.innerEdge : i === 0;
     poly = clip1(poly, zone && !shared ? add(a, mul(n, TOUCH_MM)) : a, n);
   }
   return poly.length >= 3 && area(poly) > 1 ? poly : null;

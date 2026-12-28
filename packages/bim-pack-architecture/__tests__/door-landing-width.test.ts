@@ -63,6 +63,11 @@ describe("the width of a door's landing", () => {
     expect(check([60, 180, -31, -27, 36, 40])).toEqual(error("landing"));
   });
 
+  it("allows rounding at the solid wall beside a jamb but catches a real projection", () => {
+    expect(check([140, 200, -5.01, 0, 0, 2.5])).toEqual([]);
+    expect(check([140, 200, -5.25, 0, 0, 2.5])).toEqual(NOTE('2"'));
+  });
+
   it("says nothing past the allowance, or at all when it is 0, and never makes the strip an error", () => {
     expect(check(sill(142, 200))).toEqual([]);
     expect(check(sill(140, 200), { allowanceIn: 0 })).toEqual([]);

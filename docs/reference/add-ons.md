@@ -21,7 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
-| Calculation sheets | 1 |
+| Calculation sheets | 2 |
 | Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -36,7 +36,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |
-| Form schedules | 10 |
+| Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
 | Lint rules | 20 |
@@ -44,7 +44,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 24 |
+| Pack reads | 25 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -122,7 +122,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculation sheets | 1 |
+| Calculation sheets | 2 |
 | Calculations | 24 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
@@ -278,7 +278,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 1 |
+| Calculation sheets | 2 |
 | Calculations | 17 |
 | Commands | 8 |
 | Element classes | 48 |
@@ -290,7 +290,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 3 |
 | Network adapters | 1 |
-| Pack reads | 16 |
+| Pack reads | 17 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
