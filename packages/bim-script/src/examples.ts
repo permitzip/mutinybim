@@ -772,6 +772,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["assistant selection", "selection_context", "project switch", "attached IDs"],
   },
   {
+    name: "assistant-desk-layout",
+    title: "Desks in an open office, laid out round the room's constraints",
+    builds: "A 12 m by 9 m office with an inswing and an outswing door, a window and a column. Reads the room's constraints (building.roomConstraints): outline, doors with their leaf swings and clear paths, windows, what stands on the floor and the keep-clear zones. Places 1500 x 750 mm desks with chair zones on a grid with 1100 mm aisles round them, then checks the result for the preview: a 36 in. route from every seat to a door (building.pathOfTravel), no new desk in a keep-clear zone, and the doors' clear floor (checks.doorClearance). A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "desk layout", "open office", "workstations", "room constraints", "keep clear", "door swing", "clear path", "aisle", "path of travel", "furniture layout", "space planning"],
+  },
+  {
     name: "audience-issue-review",
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
@@ -2314,6 +2320,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["cutFill", "cut fill", "section material", "layer hatch", "wall section", "detail", "poche", "wall layers", "slab layers", "roof layers", "insulation hatch", "concrete hatch"],
   },
   {
+    name: "steel-in-concrete-section",
+    title: "Steel cast in concrete, in a section",
+    builds: "A footing with bars, a tie and a base plate's anchor rods in it, cut at 3/4 in. to the foot: what the cut goes through prints solid over the concrete's fill, embeddedBeyond outlines the rest past the cut, and tags point at both. The same cut at 1/4 in. stays plain.",
+    topics: ["embeddedBeyond", "embedded steel", "struct.cast_in_part", "cast-in", "rebar in section", "anchor rods in footing", "tie", "hairpin", "footing detail", "concrete section", "steel hidden by concrete", "poche"],
+  },
+  {
     name: "hide-levels",
     title: "Hide a level in one elevation",
     builds: "Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.",
@@ -2924,8 +2936,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
-    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
-    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "enthalpy limit", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "M-616", "M-319"],
+    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "enthalpy limit", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "occupied hours", "operating schedule", "night off", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",
