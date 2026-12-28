@@ -1,7 +1,8 @@
 import { typicalOfGroup, type BimElement } from "@permitzip/bim-kernel";
 import { ExportTargetError, exportRecordEvidenceIds, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
 import { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal } from "./schema-ifc4-architecture";
-import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, exportIfcSelection, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
+import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, exportIfcSelection, ifcSelectionIdentityClash, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
+import type { IfcWorkScheduleReport } from "./work-schedule";
 import { readIfcSource } from "./import";
 import { BCF_EXPORT_TARGET } from "./bcf";
 
@@ -66,7 +67,7 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
 type IfcWriteResult = ReturnType<typeof exportIfc> | ReturnType<typeof exportIfc4Architecture>;
 
 /** Runs the writer for one target input, refusing in the target's words; `write` and `report` share it, so they can't disagree. */
-function writeForTarget(input: ExportTargetInput): { readonly result: IfcWriteResult; readonly summary: string; readonly skipped: ReturnType<typeof skippedKinds> } {
+function writeForTarget(input: ExportTargetInput) {
   const records = selectedRecords(input);
   const opts = {
     model: input.model,
@@ -76,8 +77,12 @@ function writeForTarget(input: ExportTargetInput): { readonly result: IfcWriteRe
     ...(input.author !== undefined ? { author: input.author } : {}),
     ...(input.organization !== undefined ? { organization: input.organization } : {}),
     ...(input.options?.recordEvidenceIds !== undefined ? { recordEvidenceIds: exportRecordEvidenceIds(input.options.recordEvidenceIds) } : {}),
+    ...(input.options?.include4d === true ? { include4d: true } : {}),
   };
   const schema = input.options?.schema;
+  if (input.options?.include4d === true && (schema === IFC4_ARCHITECTURE_SCHEMA || records)) {
+    throw new ExportTargetError("The construction stages (include4d) are written in a whole-model IFC4X3_ADD2 export only. Nothing was written.");
+  }
   if (schema !== undefined && schema !== IFC4_ARCHITECTURE_SCHEMA && schema !== IFC_SCHEMA) {
     throw new ExportTargetError("IFC schema must be IFC4 or IFC4X3_ADD2.");
   }
@@ -101,10 +106,15 @@ function writeForTarget(input: ExportTargetInput): { readonly result: IfcWriteRe
   const summary = records
     ? `${chosen} chosen product${chosen === 1 ? "" : "s"}${extra > 0 ? ` and ${extra} covering${extra === 1 ? "" : "s"} they carry` : ""} on ${c.storeys} storey${c.storeys === 1 ? "" : "s"}, with the site`
     : `${c.elements} elements on ${c.storeys} storeys, ${c.spaces} spaces, ${c.zones} zones and ${c.systems} systems`;
+  const ws = "workSchedule" in result.report ? result.report.workSchedule : undefined;
+  const fourD = ws ? workScheduleWords(ws) : null;
+  const warnings = fourD ? [...result.report.warnings, ...fourD.warnings] : result.report.warnings;
   return {
     result,
-    summary: `${summary}${result.report.warnings.length > 0 ? `; ${result.report.warnings.length} things to look at` : ""}`,
     skipped: skippedKinds(result.report.skipped),
+    summary: `${summary}${fourD ? `; ${fourD.summary}` : ""}${warnings.length > 0 ? `; ${warnings.length} things to look at` : ""}`,
+    warnings,
+    counts: { ...c, ...(ws ? { workSchedules: ws.workSchedules, tasks: ws.tasks, milestones: ws.milestones, taskSequences: ws.sequences, taskAssignments: ws.assignments } : {}) },
   };
 }
 
@@ -114,15 +124,26 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
   extension: ".ifc",
   mediaType: "application/x-step",
   scopes: ["model", "elements"],
-  checkSelection(input) { selectedRecords(input); },
+  checkSelection(input) {
+    const records = selectedRecords(input);
+    // Generated GlobalIds come from the project, so a clash with an imported ID can be seen only once the host says
+    // which project it writes under. The writer still refuses one this missed (#2786).
+    if (!records || !input.project) return;
+    // The writer never reads a clock; no ID depends on the stamp.
+    const clash = ifcSelectionIdentityClash({ model: input.model, project: { id: input.project.id, name: "" }, timeStamp: "1970-01-01T00:00:00Z" }, records);
+    if (!clash) return;
+    throw new ExportTargetError(clash.holderId
+      ? `IFC can't write "${clash.elementId}": the GlobalId it would get, ${clash.globalId}, already belongs to "${clash.holderId}". Nothing was written.`
+      : `IFC can't write "${clash.elementId}": the whole IFC export could not assign it a GlobalId. Check the whole export report. Nothing was written.`);
+  },
   write: (input) => {
-    const { result, summary, skipped } = writeForTarget(input);
+    const { result, summary, skipped, warnings, counts } = writeForTarget(input);
     return {
       bytes: result.bytes,
       fileName: input.fileName ?? `${input.project.number ?? input.project.name}.ifc`,
       summary,
-      warnings: result.report.warnings,
-      counts: { ...result.report.counts },
+      warnings,
+      counts,
       byEntity: { ...result.report.byEntity },
       skipped,
       report: result.report,
@@ -131,12 +152,12 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
   },
   // The same writer run as `write`, with the bytes dropped: its counts, warnings and skipped kinds are the file's.
   report: (input) => {
-    const { result, summary, skipped } = writeForTarget(input);
+    const { result, summary, skipped, warnings, counts } = writeForTarget(input);
     const r = result.report;
     return {
       summary,
-      warnings: r.warnings,
-      counts: { ...r.counts },
+      warnings,
+      counts,
       byEntity: { ...r.byEntity },
       skipped,
       schema: r.schema,
@@ -145,6 +166,20 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
     };
   },
 };
+
+/** The work schedule in a sentence, and each stage or link it could not write in full as a thing to look at. */
+function workScheduleWords(ws: IfcWorkScheduleReport): { readonly summary: string; readonly warnings: readonly string[] } {
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  const summary = ws.workSchedules === 0
+    ? "no construction stages to write as a work schedule"
+    : `a work schedule of ${n(ws.tasks, "task")} (${n(ws.milestones, "milestone")}), ${n(ws.sequences, "link")} and ${n(ws.assignments, "assigned product")}`;
+  const warnings = [
+    ...ws.undated.map((t) => `${t.stageId}: construction stage "${t.name}" is written as a task with no task time because ${t.why}. Give it planned dates, then export again.`),
+    ...ws.linksLeftOut.map((l) => `${l.stageId}: its link to "${l.predecessorId}" is left out of the work schedule because ${l.why}.`),
+    ...(ws.membersNotInFile > 0 ? [`${n(ws.membersNotInFile, "element")} assigned to a construction stage ${ws.membersNotInFile === 1 ? "is" : "are"} not a product in this file, so no task names ${ws.membersNotInFile === 1 ? "it" : "them"}.`] : []),
+  ];
+  return { summary, warnings };
+}
 
 registerBuiltinImportSource(IFC_IMPORT_SOURCE);
 registerBuiltinExportTarget(IFC_EXPORT_TARGET);
