@@ -49,6 +49,13 @@ describe("wood truss fabrication handoff", () => {
     expect(errors({ ...s, plates })).toMatch(/does not cover its joint/);
     expect(errors({ ...s, plates: s.plates.slice(1) })).toMatch(/No near plate/);
   });
+  it("rejects a plate centred on a joint when it misses the cut member", () => {
+    const s = sample();
+    const pieces = s.pieces.map((p) => p.member === "TC1" ? { ...p, start_inset_in: 2 } : p);
+    const plates = s.plates.map((p) => p.joint === "A" ? { ...p, width_in: 0.5, height_in: 0.5, angle_deg: 35 } : p);
+    expect(errors({ ...s, pieces, plates })).toMatch(/no gross overlap with cut member TC1/);
+    expect(woodTrussFabricationCsv({ ...s, pieces, plates })).toHaveProperty("refused");
+  });
   it("requires every member and every joint and bearing check", () => {
     const s = sample();
     expect(errors({ ...s, pieces: s.pieces.slice(1) })).toMatch(/No cut layout/);

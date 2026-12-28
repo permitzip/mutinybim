@@ -61,6 +61,44 @@ export interface WoodTrussFabricationResult {
 
 const round = (n: number): number => Math.round(n * 1_000_000) / 1_000_000;
 const digestOf = (value: unknown): string => `sha256:${sha256HexOf(canonicalize(value))}`;
+interface Point { readonly x: number; readonly y: number }
+
+/** The same cut outline is used for the drawing and the plate contact check. */
+function cutOutline(c: TrussCutRow, from: Point, to: Point): readonly Point[] {
+  const l = Math.hypot(to.x - from.x, to.y - from.y);
+  const ux = (to.x - from.x) / l, uy = (to.y - from.y) / l;
+  const point = (y: number, end: boolean): Point => {
+    const s = end ? l - c.endInsetIn + y * Math.tan(c.endAngleDeg * Math.PI / 180) : c.startInsetIn + y * Math.tan(c.startAngleDeg * Math.PI / 180);
+    return { x: from.x + ux * s - uy * y, y: from.y + uy * s + ux * y };
+  };
+  const h = c.depthIn / 2;
+  return [point(-h, false), point(-h, true), point(h, true), point(h, false)];
+}
+
+/** Gross overlap of the cut member and the plate outline. This does not
+ * establish net tooth area, edge distances or a plate's resistance. */
+function plateOverlap(outline: readonly Point[], centre: Point, width: number, height: number, angle: number): number {
+  const rad = angle * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+  let polygon = outline.map((p) => ({ x: (p.x - centre.x) * c + (p.y - centre.y) * s, y: -(p.x - centre.x) * s + (p.y - centre.y) * c }));
+  for (const [axis, limit, sign] of [["x", width / 2, 1], ["x", -width / 2, -1], ["y", height / 2, 1], ["y", -height / 2, -1]] as const) {
+    const clipped: Point[] = [];
+    for (let k = 0; k < polygon.length; k++) {
+      const a = polygon[k], b = polygon[(k + 1) % polygon.length];
+      if (!a || !b) continue;
+      const da = sign * (a[axis] - limit), db = sign * (b[axis] - limit);
+      if (da <= 0) clipped.push(a);
+      if ((da <= 0) !== (db <= 0)) {
+        const t = da / (da - db);
+        clipped.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+      }
+    }
+    polygon = clipped;
+  }
+  return Math.abs(polygon.reduce((sum, a, k) => {
+    const b = polygon[(k + 1) % polygon.length];
+    return b ? sum + a.x * b.y - a.y * b.x : sum;
+  }, 0)) / 2;
+}
 
 /**
  * Straight, single-ply sawn members only. The cut line at transverse offset
@@ -128,6 +166,7 @@ function fabrication(i: z.output<typeof woodTrussFabricationInputSchema>): Worke
   }
   for (const m of a.members) if (!seen.has(m.id)) open.push(`No cut layout for ${m.id}.`);
   const faces = new Set<string>();
+  const cutByMember = new Map(cuts.map((c) => [c.member, c]));
   for (const p of i.plates) {
     const key = `${p.joint}/${p.face}`;
     if (!joints.has(p.joint)) open.push(`Plate at unknown joint ${p.joint}.`);
@@ -137,6 +176,14 @@ function fabrication(i: z.output<typeof woodTrussFabricationInputSchema>): Worke
     const x = -p.dx_in * Math.cos(rad) - p.dy_in * Math.sin(rad);
     const y = p.dx_in * Math.sin(rad) - p.dy_in * Math.cos(rad);
     if (Math.abs(x) > p.width_in / 2 + 1e-6 || Math.abs(y) > p.height_in / 2 + 1e-6) open.push(`${key}: the plate does not cover its joint.`);
+    const joint = joints.get(p.joint);
+    if (joint) for (const m of a.members.filter((member) => member.joints.includes(p.joint))) {
+      const cut = cutByMember.get(m.id), from = cut && joints.get(cut.from), to = cut && joints.get(cut.to);
+      if (!cut || !from || !to) continue;
+      const outline = cutOutline(cut, { x: from.x_in, y: from.y_in }, { x: to.x_in, y: to.y_in });
+      const overlap = plateOverlap(outline, { x: joint.x_in + p.dx_in, y: joint.y_in + p.dy_in }, p.width_in, p.height_in, p.angle_deg);
+      if (overlap <= 1e-6) open.push(`${key}: the plate has no gross overlap with cut member ${m.id}.`);
+    }
   }
   for (const j of a.joints) for (const face of ["near", "far"]) {
     if (!faces.has(`${j.id}/${face}`)) open.push(`No ${face} plate at ${j.id}; this workflow requires a plate on both faces.`);
@@ -222,7 +269,6 @@ const cell = (v: string | number): string => {
 const csv = (rows: readonly (readonly (string | number)[])[]): string => rows.map((r) => r.map(cell).join(",")).join("\n");
 
 const xml = (s: string): string => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-interface Point { readonly x: number; readonly y: number }
 /** A dimensioned planar layout in inches. The cut lines follow the same local
  * axes as the stock calculation. Plate outlines are their stated positions. */
 function drawingOf(result: WoodTrussFabricationResult, input: z.output<typeof woodTrussAnalysisInputSchema>): string {
@@ -231,14 +277,7 @@ function drawingOf(result: WoodTrussFabricationResult, input: z.output<typeof wo
   for (const c of result.cuts) {
     const from = joints.get(c.from), to = joints.get(c.to);
     if (!from || !to) continue;
-    const l = Math.hypot(to.x - from.x, to.y - from.y);
-    const ux = (to.x - from.x) / l, uy = (to.y - from.y) / l;
-    const point = (y: number, end: boolean): Point => {
-      const s = end ? l - c.endInsetIn + y * Math.tan(c.endAngleDeg * Math.PI / 180) : c.startInsetIn + y * Math.tan(c.startAngleDeg * Math.PI / 180);
-      return { x: from.x + ux * s - uy * y, y: from.y + uy * s + ux * y };
-    };
-    const h = c.depthIn / 2;
-    shapes.push({ points: [point(-h, false), point(-h, true), point(h, true), point(h, false)], label: c.member, plate: false });
+    shapes.push({ points: cutOutline(c, from, to), label: c.member, plate: false });
   }
   for (const p of result.plates) {
     const j = joints.get(p.joint);
