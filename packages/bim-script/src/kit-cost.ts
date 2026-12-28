@@ -59,6 +59,14 @@ import {
   type ReaderParty,
   type RoomWallFinishTakeoff,
   type TakeoffTotal,
+  wallPaintReview,
+  wallPaintTakeoff,
+  type FinishRecipe,
+  type FinishRecipeProduct,
+  type WallPaintFace,
+  type WallPaintOptions,
+  type WallPaintReview,
+  type WallPaintTakeoff,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
@@ -160,6 +168,18 @@ export type {
   RoomWallFinishes,
   RoomWallFinishTakeoff,
   TakeoffTotal,
+  FinishRecipe,
+  FinishRecipeProduct,
+  PaintProductLine,
+  PaintProductUse,
+  RecipeField,
+  WallPaintFace,
+  WallPaintGap,
+  WallPaintOptions,
+  WallPaintReview,
+  WallPaintRow,
+  WallPaintRowChange,
+  WallPaintTakeoff,
 } from "@permitzip/bim-kernel";
 export type { MoneyAmount } from "@permitzip/bim-units";
 export type {
@@ -275,6 +295,12 @@ const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top:
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
 
 const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
+/** Array.isArray without its narrowing to any[]. */
+const isList = (value: unknown): boolean => Array.isArray(value);
+const WALL_PAINT_OPTIONS = knownOptionKeys<WallPaintOptions>({ recipes: true, spaceIds: true, faces: true });
+const WALL_PAINT_FACE = knownOptionKeys<WallPaintFace>({ wallId: true, side: true, spaceId: true, recipeId: true });
+const FINISH_RECIPE = knownOptionKeys<FinishRecipe>({ id: true, revision: true, source: true, materialId: true, products: true });
+const FINISH_RECIPE_PRODUCT = knownOptionKeys<FinishRecipeProduct>({ product: true, coats: true, coverage: true, waste: true, containerVolume: true });
 const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
@@ -363,6 +389,40 @@ export const cost = {
     assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
     if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
     return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
+  /**
+   * Paint for the wall faces rooms show: each face's net area, the recipe it takes, and the volume and whole containers
+   * of every product, rounded once over all the faces that use it. Choose rooms, single faces, or neither for all. A face
+   * nothing covers, or that can't be measured, is a row with a `gap` and is left out of the paint. Reads only. Needs the
+   * complete model.
+   */
+  wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff {
+    const helper = "cost.wallPaint";
+    if (spec === null || typeof spec !== "object" || isList(spec)) throw new ScriptRunError(`${helper}(ctx, { recipes }) takes the finish recipes to paint with.`);
+    assertKnownOptions(spec, WALL_PAINT_OPTIONS, helper);
+    if (spec.spaceIds !== undefined && !isList(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
+    for (const face of isList(spec.faces) ? (spec.faces ?? []) : []) if (face && typeof face === "object") assertKnownOptions(face, WALL_PAINT_FACE, `${helper} faces`);
+    for (const recipe of isList(spec.recipes) ? spec.recipes : []) {
+      if (!recipe || typeof recipe !== "object") continue;
+      assertKnownOptions(recipe, FINISH_RECIPE, `${helper} recipes`);
+      // A misspelt figure must not read as one the recipe leaves out.
+      for (const product of isList(recipe.products) ? recipe.products : []) if (product && typeof product === "object") assertKnownOptions(product, FINISH_RECIPE_PRODUCT, `${helper} products`);
+    }
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return wallPaintTakeoff(model, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /** Whether a saved `cost.wallPaint` result still holds against one worked now, and which faces and recipes changed. Needs no model. */
+  wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview {
+    try {
+      return wallPaintReview(saved, now);
+    } catch (error) {
+      throw new ScriptRunError(`cost.wallPaintReview: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {

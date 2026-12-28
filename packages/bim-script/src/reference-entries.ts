@@ -425,6 +425,21 @@ export default defineScript({
     example: kitExampleSource("coating-quantities"),
   },
   {
+    name: "cost.wallPaint",
+    summary: "Paint for the wall faces rooms show, from the model. Give finish recipes: each has an id, a revision, the source of its figures, the materialId it paints and its products in order (primer, then topcoat), each with coats, coverage, waste and containerVolume. Each face takes the recipe for the material it shows, so the two sides of a wall can differ; faces: [{ wallId, side?, spaceId?, recipeId? }] picks single faces, or gives one a recipe by name. Returns rows (room, wall side, gross, openings, net, recipe) and products (volume before waste, waste, required, and containers rounded up once over every room and recipe that uses the product). Nothing is assumed: a row with a gap (material_not_told, no_recipe, net_area_not_known, shown_by_two_rooms) is left out of the paint, a product with a figure missing isn't worked, and complete is then false. A room and its own part are not counted twice: name the rooms to read. Outside faces have no room, so they are listed in facesNotFound. Set reads: { all: true }. Edits nothing.",
+    signature: "wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff",
+    topics: ["paint takeoff", "paint a wall", "wall paint", "primer and topcoat", "finish recipe", "paint schedule", "how much paint for a room", "wall face", "accent wall", "coverage", "coats", "paint cans", "A-1116"],
+    searchPhrases: ["count paint cans", "how many cans", "paint quantity", "wall coating area", "primer volume"],
+    example: kitExampleSource("wall-paint"),
+  },
+  {
+    name: "cost.wallPaintReview",
+    summary: "Check a saved cost.wallPaint result against one worked now with the same options. status is current, or stale once a wall, opening, finish, room or recipe behind it changed; rows then name the faces with their net area before and now, and recipes the ones whose figures differ, even where the revision was not moved on. A saved result edited by hand is refused. Needs no model.",
+    signature: "wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview",
+    topics: ["stale paint quantity", "paint out of date", "saved takeoff", "finish changed", "recheck paint"],
+    example: kitExampleSource("wall-paint"),
+  },
+  {
     name: "cost.convertCurrency",
     summary: "Preserve an approved native amount beside a pinned currency view. The quote is in major units, with one rounding into the target minor unit.",
     signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
@@ -2213,6 +2228,14 @@ export default defineScript({
     topics: ["floor", "slab", "roof deck", "floor deck", "span direction", "holes", "stairwell", "material", "structure", "sloped floor", "ramp", "parking ramp", "slope", "topping"],
   },
   {
+    name: "building.stackFloors",
+    summary: "A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top. Reports storeys, height and gross area against an optional target and, given envelope { parcel, controls }, the fit in the parcel's zoning envelope (civil.massingFit: setbacks, height, coverage, FAR). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses an outline that crosses itself, an inset too deep for the outline and a group that already holds anything. Run each option on its own branch to compare them.",
+    signature: "stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption",
+    example: kitExampleSource("massing-podium-tower"),
+    topics: ["massing", "massing option", "stack floors", "storeys", "floor-to-floor", "podium", "tower", "setback inset", "bar", "L shape", "target area", "zoning envelope", "design options", "test fit"],
+    searchPhrases: ["massing option", "stack floors from an outline", "podium and tower massing", "generate massing in the zoning envelope", "test fit massing"],
+  },
+  {
     name: "building.readCampusFootprints",
     summary: "Read two to six explicitly selected, flat rectangular native slabs at a common datum. Returns a scoped synthetic handoff and never infers building ownership from a level name.",
     signature: "readCampusFootprints(ctx: ScriptContext, input: CampusFootprintReview): CampusFootprintReviewResult",
@@ -2413,8 +2436,22 @@ export default defineScript({
     topics: ["hollow metal", "hollow metal frame", "hollow metal door", "pressed steel frame", "steel door frame", "door frame", "frame shop drawing", "door shop drawing", "throat", "jamb depth", "rabbet", "soffit", "flat blank", "flat pattern", "bend allowance", "k-factor", "brake", "sheet metal", "cut list", "hinge prep", "strike prep", "hardware prep", "mortise lock prep", "anchor", "welded frame", "handing", "LHR", "RHR"],
   },
   {
+    name: "building.hollowMetalFrameInputs",
+    summary: "Read the saved inputs of a hollow metal opening by its part type id, including the id. Keep part_type in reads.kinds. Returns null for a missing, unreadable or custom frame that building.hollowMetalFrame cannot reproduce. A frame with depth or throat set does not size itself from the wall.",
+    signature: "hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null",
+    example: layout(`    const frame = building.hollowMetalFrame(ctx, { mark: "HM-1" });\n    const saved = building.hollowMetalFrameInputs(ctx, frame.opening);\n    if (saved) ctx.report("Hand", saved.hand);`, '{ levels: true, kinds: ["part_type", "part"] }'),
+    topics: ["hollow metal", "frame inputs", "handing", "jamb depth", "change a frame"],
+  },
+  {
+    name: "building.hollowMetalFrameWalls",
+    summary: "Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner. A unique host also returns same-thickness walls connected at vertically overlapping endpoints. An ambiguous host returns all candidates and no joined ids. Read only; requires reads: { all: true }.",
+    signature: "hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }",
+    example: layout(`    ctx.report("Frame hosts", building.hollowMetalFrameWalls(ctx, "door-id"));`, "{ all: true }"),
+    topics: ["hollow metal", "frame host", "wall thickness", "joined walls"],
+  },
+  {
     name: "building.hollowMetalWallChange",
-    summary: "Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.",
+    summary: "Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Each frame includes before and after dimensions, pieces and prep positions. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.",
     signature: "hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]",
     example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });\n    const frame = building.hollowMetalFrame(ctx, { mark: "HM-CHANGE", wall: units.mm(124) });\n    const wall = building.wall(ctx, { level, from: { x: units.mm(-1500), y: frame.wallCenter }, to: { x: units.mm(1500), y: frame.wallCenter }, thickness: units.mm(124), height: units.mm(2700) });\n    building.wallOpening(ctx, { wall, along: units.mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: units.mm(0) });\n    equipment.place(ctx, { level, type: frame.opening, mark: "HM-CHANGE", at: { x: units.mm(0), y: units.mm(0) } });\n    const changed = building.hollowMetalWallChange(ctx, wall, units.mm(190));\n    ctx.report("New blank widths in mm", changed.map((f) => units.in_(f.afterBlankWidth, "mm")));`, "{ all: true }"),
     topics: ["change wall thickness", "hollow metal", "door frame", "shop drawing", "cut list", "blank width", "resize frame", "jamb depth"],
@@ -2731,6 +2768,13 @@ export default defineScript({
     example: kitExampleSource("path-of-travel"),
     searchPhrases: ["route from every seat to the exit", "can everyone get out when the room is full", "egress path past the furniture", "travel distance to the exit door", "is there a 36 inch route to each table", "server path through the dining room", "accessible route width between tables", "narrowest point on the way out"],
     topics: ["path of travel", "egress", "exit access", "travel distance", "common path", "accessible route", "wheelchair", "aisle", "aisle accessway", "clear width", "circulation", "pedestrian flow", "occupied seating", "restaurant", "dining room", "furniture layout", "door clear width", "pinch point", "exit", "route", "life safety"],
+  },
+  {
+    name: "building.pathOfTravelInPhases",
+    summary: "Check fixed plan endpoints and the same width at selected construction checkpoints in saved phase order. Each is after demolition with temporary work still standing, independent of view filters. Reports clear, exact blocked origin, or not_proven with the first non-clear phase, unread bodies and the native path result. A grid search that finds no route is not proof of blockage; moved endpoints never count clear. One level only. No continuous intra-phase, terrain, grade or accessibility determination. Requires reads: { all: true }. Read-only.",
+    signature: "pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult",
+    example: layout(`    ctx.report("Checkpoints", building.pathOfTravelInPhases(ctx, { level: "L1", phaseIds: ["phase-existing", "phase-new"], from: { at: { x: units.mm(0), y: units.mm(0) } }, to: { at: { x: units.mm(2000), y: units.mm(0) } }, width: units.mm(800), area: { min: { x: units.mm(-600), y: units.mm(-1000) }, max: { x: units.mm(2600), y: units.mm(1000) } } }));`, "{ all: true }"),
+    topics: ["construction phases", "temporary crossing", "route", "path of travel", "clear width"],
   },
   {
     name: "building.daylight",
@@ -4558,7 +4602,7 @@ export default defineScript({
     summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). For one combined PDF in list order use `scope: { sheets: [\"M-201\", \"M-101\"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model or chosen slabs and run segments (`scope: { elements: [...] }`, see campus-ifc), not one level. An IFC 4.3 file (`format: \"ifc\"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
-    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "DWG sheet", "DXF sheet", "CAD export", "CAD ZIP", "paper space", "editable dimensions", "DWG viewport", "DXF layout", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out", "bcf", "bcf 3.0", "questions", "record evidence", "globalid", "recordEvidenceIds", "ifc-record-evidence"],
+    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "DWG sheet", "DXF sheet", "CAD export", "CAD ZIP", "paper space", "editable dimensions", "DWG viewport", "DXF layout", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out", "bcf", "bcf 3.0", "questions", "record evidence", "globalid", "recordEvidenceIds", "ifc-record-evidence", "IFC manhole", "storm structures", "ifc-storm-parts"],
     searchPhrases: ["DWG with images", "DXF with images", "DWG with PDF", "DXF with PDF", "CAD with attachments", "export CAD layers", "drawing zip", "package a drawing", "send a DXF", "sheet with pictures", "DWG references"],
   },
   {
@@ -4583,6 +4627,24 @@ export default defineScript({
     ctx.report("BCF topics", topics.map((t) => ({ topic: t.title, status: t.topicStatus, comments: t.comments.length, viewpoint: t.viewpoint?.viewName ?? t.viewpointProblem })));
     if (topics.length) documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf" });`, '{ all: true }'),
     topics: ["bcf", "bcf 3.0", "bcfzip", "bcf export", "issues", "coordination issues", "rfi export", "questions export", "topics", "viewpoint", "comments", "solibri", "navisworks", "bimcollab", "revizto", "trimble connect", "ifc globalid", "documents.bcfTopics", "G-980"],
+  },
+  {
+    name: "documents.previewBcfImport",
+    summary: "Read a BCF 3.0 file back and preview what it would do, changing nothing. Pass the file's bytes, its base64 or a data: URI with base64 (at most 8 MB). Each topic maps to an existing question by GUID (the one an earlier import stored, or the one the bcf export gave it) or becomes a new question on the elements its IFC GlobalIds match, by the IFC export's GlobalId rules. GlobalIds no element has are named in unmatchedGlobalIds; one two elements claim is named and used for neither. Comments already in a thread are named, not repeated. A status the file changed is reported in differences, never applied. A topic with no matched element can't become a question and says why. Damaged entries, unsafe paths, DTDs, bad GUIDs and dates are listed in problems. projectId names the project the exports used (default: the model id). Read all. Apply with documents.applyBcfImport. See bcf-import and G-982.",
+    signature: "previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string }): BcfImportPlan",
+    example: layout(`    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
+    const plan = documents.previewBcfImport(ctx, bcf);
+    ctx.report("BCF import", plan.topics.map((t) => ({ topic: t.title, action: t.action, question: t.question?.number ?? "new", unmatched: t.unmatchedGlobalIds, why: t.why })));`, '{ all: true }'),
+    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "bcfzip", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "solibri", "navisworks", "bimcollab", "revizto", "documents.previewBcfImport", "G-982"],
+  },
+  {
+    name: "documents.applyBcfImport",
+    summary: "Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date. A matched question's text, status and subjects are never changed. topics limits it to some topic GUIDs; an empty or unknown list is refused. Returns the plan, the topics created, the replies queued and the topics left with why. Read all. See bcf-import.",
+    signature: "applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string; topics?: readonly string[] }): BcfImportApplied",
+    example: layout(`    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
+    const applied = documents.applyBcfImport(ctx, bcf);
+    ctx.report("BCF import", { created: applied.created, replies: applied.replies, left: applied.left });`, '{ all: true }'),
+    topics: ["bcf import", "apply bcf", "import bcf topics", "bcf replies", "bcf comments", "new questions from bcf", "documents.applyBcfImport", "G-982"],
   },
   {
     name: "documents.underlays",
@@ -7193,6 +7255,22 @@ export default defineScript({
     searchPhrases: ["put the yield study on a sheet", "live yield table", "site yield sheet"],
   },
   {
+    name: "civil.massingFit",
+    summary: "Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap. Each breach says by how much and where (floor outside the setbacks as plan pieces, by storey). A slab with use struct.roof* is the roof: it sets the top and is not floor area. A control not stated leaves its check open (envelope unknown, unless another check fails); a slab that can't be measured is named, not dropped. Needs every slab and zone in the script's reads. Writes nothing.",
+    signature: "massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit",
+    example: kitExampleSource("massing-l"),
+    topics: ["civil", "massing fit", "massing option", "zoning envelope", "setbacks", "height cap", "lot coverage", "far", "breach", "target area", "C-121"],
+    searchPhrases: ["massing fit zoning envelope", "does my massing fit the zoning", "check massing against setbacks height far"],
+  },
+  {
+    name: "civil.placeMassingFit",
+    summary: "Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them. The block stores the group, the parcel and the stated controls, never the figures, so moving, adding or deleting a floor, editing the parcel or setback zone, or an undo, shows the next time the sheet draws or prints. Returns the block's id.",
+    signature: "placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string",
+    example: kitExampleSource("massing-l"),
+    topics: ["civil", "massing fit", "live sheet", "calculation block", "massing options sheet", "C-121"],
+    searchPhrases: ["put the massing fit on a sheet", "live massing table"],
+  },
+  {
     name: "civil.featureLineExchange",
     summary: "Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none. It reads the same face the export writes from, so the answer and the file agree point for point. A point counts only when its height is stated: an elevation, a grade from the point before, a height between two stated ones, or a surface that reaches it. A line with a point the plan only fills in to draw it, a point set on a missing surface, or fewer than two distinct points has no curve, and the reason names the point. Omit featureLineIds for every feature line (read civil.feature_line in reads.kinds, no level or zone filter), or pass [] for none; a named id not in the model comes back without a curve, saying so. Writes nothing.",
     signature: "featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange",
@@ -7609,6 +7687,14 @@ export default defineScript({
     example: kitExampleSource("ifc-tap-insulation"),
     searchPhrases: ["why has this fitting's insulation no shape in the IFC file", "insulation shell on a conical tap", "fitting insulation missing from the IFC export", "does the IFC export draw the duct wrap around a tap", "IfcCovering insulation with no body"],
     topics: ["ifc", "export", "insulation", "duct wrap", "liner", "IfcCovering", "covering", "conical tap", "tap", "takeoff", "elbow", "fitting insulation", "round trip", "G-939"],
+  },
+  {
+    name: "ifc.flex",
+    summary: "A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. Null for a rigid run. Read-only.",
+    signature: "flex(ctx: ScriptContext, runId: string): IfcFlexRead | null",
+    example: kitExampleSource("ifc-flex"),
+    searchPhrases: ["flex duct from the IFC file", "did the flex duct come back as flex", "imported flex duct path", "points along a flex duct", "flex duct round trip", "IFC axis of a flexible duct"],
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "IfcDuctSegment", "axis", "centreline", "curve", "round trip", "duct"],
   },
   {
     name: "ifc.profileRun",

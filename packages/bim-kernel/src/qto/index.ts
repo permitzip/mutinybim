@@ -16,6 +16,7 @@ export * from "./takeoff";
 export * from "./design-metrics";
 export * from "./handoff";
 export * from "./coating-quantities";
+export * from "./wall-paint-takeoff";
 export * from "./fields";
 export * from "./feature";
 export * from "../classification/registry";
