@@ -42,7 +42,16 @@ describe("a part type with more than 64 solids on a model server", () => {
     geometry: Array.from({ length: count }, (_, i) => ({ kind: "box" as const, center: [i * 20, 0, 0], size: [10, 10, 10] })),
   });
 
-  async function openModel() {
+  /** More parameters than one save accepts, as edits to a stored part can add up to. */
+  const crowded = (): PartTypeDefinition => {
+    const params = (name: string) => Array.from({ length: 81 }, (_, i) => ({ name: `${name}_${i}`, label: `Note ${i}`, kind: "text" as const }));
+    return { ...solids(1), typeParams: [...solids(1).typeParams, ...params("type_note")], instanceParams: params("note") };
+  };
+
+  // A newer version may have saved a category or a mounting this one doesn't know. Neither is a reason to refuse.
+  const newer = () => ({ ...solids(2), category: "struct.connection_plate", hosting: "roof_curb" });
+
+  async function openModel(definitions: { base: unknown; ours: unknown; theirs: unknown } = { base: solids(65), ours: crowded(), theirs: newer() }) {
     const store = new InMemoryCommitStore(createDemoModel("many-solids"));
     const hub = new SyncHub(await Sequencer.start(store), {
       merge: async ({ requestId }) => ({
@@ -51,8 +60,7 @@ describe("a part type with more than 64 solids on a model server", () => {
           branchId: "branch", branchName: "Branch", baseRevision: 1, branchHead: 2, mainHead: 2, parts: [], alreadyOnMain: 0,
           conflicts: [{
             elementId: kernel.asElementId("the-type"), elementKind: "part_type", words: "The part changed on both sides.",
-            // A newer version may have saved a category or a mounting this one doesn't know. Neither is a reason to refuse.
-            fields: [{ path: "definition", base: solids(65), ours: solids(1), theirs: { ...solids(2), category: "struct.connection_plate", hosting: "roof_curb" } }],
+            fields: [{ path: "definition", ...definitions }],
           }],
         },
       }),
@@ -152,6 +160,20 @@ describe("a part type with more than 64 solids on a model server", () => {
     });
     expect(await older.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/reload/i) });
     expect(older.messages.some(m => m.type === "merge_preview_result")).toBe(false);
+  });
+
+  it.each([
+    ["an IFC source that doesn't say whether its geometry was measured", { source: { kind: "ifc", entity: "IfcRailing", typeName: "Rail" } }],
+    ["a drawing in a format this version doesn't know", { model: { ...exampleFloorDrain().model, schema: 4 } }],
+  ])("refuses a preview with %s, on a current page and on an older one", async (_, damage) => {
+    const whole = await openModel({ base: exampleFloorDrain(), ours: exampleFloorDrain(), theirs: exampleFloorDrain() });
+    expect(await (await whole.join("avery")).preview()).toMatchObject({ type: "merge_preview_result" });
+
+    const { join } = await openModel({ base: exampleFloorDrain(), ours: exampleFloorDrain(), theirs: { ...exampleFloorDrain(), ...damage } });
+    for (const page of [await join("avery"), await join("older", kernel.PARTS_IFC_MEASURED_GEOMETRY_FEATURE)]) {
+      expect(await page.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/unreadable part definition/) });
+      expect(page.messages.some(m => m.type === "merge_preview_result")).toBe(false);
+    }
   });
 
   it("still refuses while an older page is open, and never sends that page a part it can't read", async () => {

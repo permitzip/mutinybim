@@ -5,7 +5,7 @@
  * keeps its 30 degree slope; BR-1's pieces turn with it; the sheet holds a
  * plan and two sections, with no lint finding and no overlap with the rest.
  */
-import { buildSheetSceneFor, buildViewScene, elementsAabb, placedGeometry, sheetProof, validateModel, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, elementsAabb, LEGACY_PART_GEOMETRY_LIMIT, placedGeometry, sheetProof, validateModel, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { LintEngine, DEFAULT_LINT_CONFIG } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed";
 import { RAILING_PIECES_RAMP_SECTION_VIEW, RAILING_PIECES_SHEET, RAILING_PIECES_X0, RAILING_PIECES_Y0 } from "../src/seed/showcase-railing-pieces";
@@ -60,6 +60,7 @@ it("cuts RR-1's two rails 31 ft from the point it was placed by, with its next p
 it("holds the plan, the sections and the note on G-910, its labels clear", () => {
   const scene = JSON.stringify(buildSheetSceneFor(model, RAILING_PIECES_SHEET, { projectName: "Showcase" }));
   for (const text of ["G-910", "RAILINGS OF MANY PIECES"]) expect(scene).toContain(text);
+  expect(JSON.stringify(model.elements["note-g910-basis"])).toContain(`PIECES FIT IN ${LEGACY_PART_GEOMETRY_LIMIT} SIMPLE SOLIDS`);
   expect(sheetProof(model, RAILING_PIECES_SHEET, { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
 });
 
