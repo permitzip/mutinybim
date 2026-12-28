@@ -189,6 +189,18 @@ function meetsPart(working: Readonly<Record<string, BimElement>>, seg: RunSegmen
   return link ? working[link.elementId]?.kind === "part" : false;
 }
 
+/** Resolve the held side before grading, while the original fall still exists. */
+export function pipeSlopeDownstream(
+  elements: Readonly<Record<string, BimElement>>,
+  seg: RunSegment,
+  flow?: "toward_end" | "toward_start",
+): "start" | "end" {
+  if (flow !== undefined) return flow === "toward_end" ? "end" : "start";
+  const fallsToEnd = seg.start.z - seg.end.z;
+  if (Math.abs(fallsToEnd) > 0.1) return fallsToEnd > 0 ? "end" : "start";
+  return meetsTrunk(elements, seg, "start") || meetsPart(elements, seg, "end") ? "start" : "end";
+}
+
 function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slope" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const seg = requireKind(reader.get(asElementId(cmd.segmentId)), "run_segment");
@@ -218,10 +230,7 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   if (serviceOf(system.systemKind) === "water" || serviceOf(system.systemKind) === "gas") {
     if (cmd.inPerFt === undefined) refuse("invalid_value", `${system.name} isn't a drain; give the slope you want`, [seg.id]);
   }
-  // Which way it drains.
-  const fallsToEnd = seg.start.z - seg.end.z;
-  const flow = cmd.flow ?? (Math.abs(fallsToEnd) > 0.1 ? (fallsToEnd > 0 ? "toward_end" : "toward_start") : meetsTrunk(working, seg, "start") || meetsPart(working, seg, "end") ? "toward_start" : "toward_end");
-  const downstream: "start" | "end" = flow === "toward_end" ? "end" : "start";
+  const downstream = pipeSlopeDownstream(working, seg, cmd.flow);
   const upstream: "start" | "end" = downstream === "end" ? "start" : "end";
   const keep = cmd.keep ?? (meetsTrunk(working, seg, downstream) || meetsPart(working, seg, downstream) ? "downstream" : "upstream");
   const fixedEnd = keep === "downstream" ? downstream : upstream;

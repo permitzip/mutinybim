@@ -58,10 +58,12 @@ export interface MergePreview {
   /** Branch changes Main already has the same way (nothing to do). */
   readonly alreadyOnMain: number;
   /**
-   * Records the branch made and deleted that Main (or the parent it merges into) still has, with no landing of the
-   * branch's own to explain them. The merge leaves them. Absent when there are none, and from older servers.
+   * Records the branch made and deleted that Main (or the parent it merges into) still has, where the history doesn't
+   * show it got them from the branch. The merge leaves them. Absent when there are none, and from older servers.
    */
   readonly notDeleted?: readonly RecordNotDeleted[];
+  /** Work that came through other branches was followed through a limited number of them, and more were left. */
+  readonly checkCutShort?: boolean;
   /** Summary of changed `ModelSettings` keys on the branch (present when the branch changes model settings). */
   readonly settingsChange?: {
     readonly changedKeys: readonly string[];

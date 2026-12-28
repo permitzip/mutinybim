@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { partGeometryForChecks } from "@permitzip/bim-editor/contracts/bim/part-geometry";
-import { branchAcceptsEdits, branchModelId, openRebaseChild, MODEL_SETTINGS_MERGE_ID, parseBranchModelId, type BranchRef, type MergeConflict } from "@permitzip/bim-kernel";
+import { branchAcceptsEdits, branchModelId, openRebaseChild, MODEL_SETTINGS_MERGE_ID, parseBranchModelId, type BranchRef, type MergeConflict, type RecordNotDeleted } from "@permitzip/bim-kernel";
 import { MERGE_INTO_MAIN_SCRIPT_ERROR, mergeProposalChecksAsync, type MergeProposalChecks, type ScriptPullRequest, type ScriptBranchMergeIntoResolution, type ScriptBranchRebaseResolution, type SliceBranchInfo, type SliceBranchProposal } from "@permitzip/bim-script";
 import type { AgentSession, BranchMergeIntoResult } from "@permitzip/bim-sync";
 import { NO_AREA } from "./area";
@@ -40,6 +40,9 @@ export type AgentBranchResult =
       readonly autoMergedIds: readonly string[];
       /** Records kept as the branch stores them, each with the problem it already had. */
       readonly warnings?: readonly { readonly elementIds: readonly string[]; readonly words: string }[];
+      /** Records the branch had deleted that are back, since nothing proves the other line got them from it. */
+      readonly notDeleted?: readonly RecordNotDeleted[];
+      readonly checkCutShort?: boolean;
       readonly message: string;
     }
   | {
@@ -174,7 +177,7 @@ export interface BranchProposalPlan {
 }
 export type BranchProposalPlanResult =
   // Findings describe the preview. Keep them out of the plan that binds approval.
-  | { readonly status: "planned"; readonly plan: BranchProposalPlan; readonly checkResults?: ScriptPullRequest["checks"] }
+  | { readonly status: "planned"; readonly plan: BranchProposalPlan; readonly checkResults?: ScriptPullRequest["checks"]; readonly left?: Pick<ScriptPullRequest, "notDeleted" | "notDeletedCount" | "checkCutShort"> }
   | { readonly status: "refused"; readonly message: string };
 
 /** A merge proposal a host keeps: the branch's proposal as scripts read it, and which branch it is. */
@@ -617,6 +620,8 @@ export async function rebaseBranchSession(input: {
     mainHead: reply.mainHead,
     autoMergedIds: reply.autoMergedIds,
     ...(reply.warnings && reply.warnings.length > 0 ? { warnings: reply.warnings } : {}),
+    ...(reply.notDeleted && reply.notDeleted.length > 0 ? { notDeleted: reply.notDeleted } : {}),
+    ...(reply.checkCutShort ? { checkCutShort: true } : {}),
     message: `${reply.message}${note}`,
   };
 }
