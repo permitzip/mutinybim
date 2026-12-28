@@ -335,7 +335,7 @@ export const cost = {
    */
   tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout {
     const helper = "cost.tileLayout";
-    assertKnownOptions(spec, TILE_LAYOUT_OPTIONS, helper);
+    if (spec) assertKnownOptions(spec, TILE_LAYOUT_OPTIONS, helper);
     if (!spec?.tile || !spec.start || !spec.waste || typeof spec.target !== "string") throw new ScriptRunError(`${helper} needs target, tile, start and waste.`);
     assertKnownOptions(spec.tile, TILE_OPTIONS, `${helper}.tile`);
     const inUnit = (m: Measure, unit: "mm" | "1", what: string): number => {
