@@ -2201,9 +2201,13 @@ function buildShowcase(modelId: string): ModelState {
         } },
         { typeId: "showcase-hinge-stop-type", definition: {
           familyName: "Showcase Hinge Stop", typeName: "600 x 300 x 1200", category: "generic",
-          typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          typeParams: [], typeValues: {}, connectors: [],
+          instanceParams: [
+            { name: "symbol_width", label: "Plan symbol width", kind: "length", unit: "mm", default: 600, min: 100, max: 1800 },
+            { name: "symbol_depth", label: "Plan symbol depth", kind: "length", unit: "mm", default: 300, min: 100, max: 1800 },
+          ],
           geometry: [{ kind: "box", center: [0, 0, 600], size: [600, 300, 1200] }],
-          symbol: [{ kind: "rect", center: [0, 0], size: [600, 300] }],
+          symbol: [{ kind: "rect", center: [0, 0], size: [{ param: "symbol_width" }, { param: "symbol_depth" }] }],
           tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "showcase-1" },
         } },
         ...[rg, eg, swb, hpnl, xfmr, lpnl, discFused, discNf30, rec, gfci, quad, floorRec, floorQuad, nema620, twistLock, hardwired, sw1, sw3, swD, occ, exit, linearPendant, exitCombo, waterMeter, rpz, expTank, recircPump, floorCo, vtr, roofDrain, manhole, gasMeter, gasReg, sedimentTrap, whGasTankless, condNeutralizer].map((t) => ({
