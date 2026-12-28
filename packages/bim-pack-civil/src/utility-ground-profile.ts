@@ -162,7 +162,11 @@ export function utilityGroundProfile(model: ModelState, input: unknown): Utility
     // Walk the kernel's ordered, disjoint spans once. Keep station count and chainage unchanged.
     const spans = surfaceProfileAlong([ground], segment.start, segment.end, "first") ?? [];
     let cursor = 0;
-    function continuous(from: number, to: number): boolean {
+    function continuous(index: number, to: number): boolean {
+      if (index === 0) return true;
+      const previous = evaluated.samples[index - 1];
+      if (!previous) return false;
+      let from = previous.stationMm;
       const epsilonMm = 1e-6; // same seam tolerance as the terrain profile
       while (from < to - epsilonMm) {
         const span = spans[cursor];
@@ -175,7 +179,7 @@ export function utilityGroundProfile(model: ModelState, input: unknown): Utility
     }
     const samples = evaluated.samples.map((row, i): GroundProfileStation => ({
       stationMm: round(row.stationMm),
-      ...(i > 0 && !continuous(evaluated.samples[i - 1]!.stationMm, row.stationMm) ? { breakBefore: true as const } : {}),
+      ...(!continuous(i, row.stationMm) ? { breakBefore: true as const } : {}),
       pointMm: { x: round(row.pointMm.x), y: round(row.pointMm.y) },
       groundMm: row.surfaceElevationMm === null ? null : round(row.surfaceElevationMm),
       crownMm: round(row.crownElevationMm),
