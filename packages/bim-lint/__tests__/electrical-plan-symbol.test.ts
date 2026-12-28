@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { buildSheetSceneFor, buildViewScene, builtinPartType, refreshBuiltinPartTypes, withUpgradePolicy, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, placedSymbol, builtinPartType, refreshBuiltinPartTypes, withUpgradePolicy, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { mergeProposalChecks } from "../src";
 import { config, engineFor, Model } from "./fixtures";
 
@@ -122,4 +122,20 @@ it("keeps real floor boxes, GFI labels and unrelated geometry out of wall symbol
   expect(hits(place({ ...wallOutlet, symbol: [ring, ...blades, { ...frame, units: "model" }] }))).toEqual([]);
   expect(hits(place({ ...wallOutlet, symbol: [ring, ...blades, { ...frame, center: [4, 2] }] }))).toEqual([]);
   expect(hits(place({ ...wallOutlet, symbol: [{ ...ring, detailLevels: ["fine"] }, ...blades, { ...frame, detailLevels: ["coarse"] }] }))).toEqual([]);
+});
+
+it("checks the actual mounted plan marks, including rotated side-on placements", () => {
+  const partType = { ...wallOutlet, symbol: [frame, ring, ...blades] };
+  for (const mount of ["on_side", "turned_over"] as const) {
+    const m = new Model();
+    withUpgradePolicy(() => true, () => m.ok({
+      type: "place_part", partId: "device", typeId: "custom", partType,
+      levelId: "lvl-1", position: { x: 1000, y: 1000 }, offsetMm: 1500, mount, rotationDeg: 45,
+    }));
+    const type = m.head.elements.custom, device = m.head.elements.device;
+    if (type?.kind !== "part_type" || device?.kind !== "part") throw new Error("Expected a placed device");
+    const marks = placedSymbol(type, device);
+    expect(marks.some(s => s.kind === "circle")).toBe(mount !== "on_side");
+    expect(hits(m)).toHaveLength(mount === "on_side" ? 0 : 1);
+  }
 });

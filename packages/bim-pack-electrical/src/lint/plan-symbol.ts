@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  DETAIL_LEVELS, elementSymbolId, isSolidProgramModel, length, resolveSymbol, symbolById,
+  DETAIL_LEVELS, elementSymbolId, isSolidProgramModel, length, placedSymbol, symbolById,
   type ModelState, type PartInstance, type PartTypeElement, type ResolvedSymbol, type Vec2,
 } from "@permitzip/bim-kernel";
 import { distributionKindOf } from "../connections/systems";
@@ -65,7 +65,8 @@ export function planSymbolConcern(type: PartTypeElement, part: PartInstance, ele
   const override = elementSymbolId(elements, part);
   if (override && symbolById(override)) return null;
 
-  const direct = resolveSymbol(def, part.values);
+  // A side-on mount replaces the drawn symbol with its projected outline.
+  const direct = placedSymbol(type, part);
   for (const level of DETAIL_LEVELS) {
     const marks = direct.filter(s => !s.detailLevels || s.detailLevels.includes(level));
     if (wallDevice && boxedOutlet(marks)) {
