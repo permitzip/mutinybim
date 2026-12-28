@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   asElementId, extractSpaceAnalyticalBoundaries, isUnfilledOpening, outlineProblem, spaceAreaM2,
-  type AnalyticalSurface, type BimElement, type ModelState, type SpaceAnalyticalBoundaries,
+  sharedSpaceBoundaries, type BimElement, type ModelState, type SpaceAnalyticalBoundaries,
 } from "@permitzip/bim-kernel";
 import { measure, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -63,44 +63,12 @@ const ADJACENCY_KINDS = ["level", "space", "wall", "opening", "space_separator",
 const WALK_THROUGH_MAX_SILL_MM = 25;
 const WALK_THROUGH_MIN_HEIGHT_MM = 1_800;
 
-/** The faces of `from` that lie on a wall or room separator with `to` on the other side. */
-function facing(from: SpaceAnalyticalBoundaries, to: string): readonly AnalyticalSurface[] {
-  return from.surfaces.filter((s) => {
-    if (s.category !== "interior_wall" && s.category !== "air_wall") return false;
-    const adj = s.adjacency;
-    return (adj.kind === "surface" || adj.kind === "air_boundary") && adj.adjacentSpaceId === to;
-  });
-}
-
-function adjacencyOf(pair: SpaceAdjacencyPair, a: SpaceAnalyticalBoundaries, b: SpaceAnalyticalBoundaries): SpaceAdjacencyResult {
-  const fromA = facing(a, pair.b), fromB = facing(b, pair.a);
-  const faces = [...fromA, ...fromB];
-  const walls = faces.filter((f) => f.category === "interior_wall");
-  const wallIds = [...new Set(walls.flatMap((f) => (f.sourceElementId ? [String(f.sourceElementId)] : [])))].sort();
-  const separator = faces.some((f) => f.category === "air_wall");
-  // A wall face can run past the room on the other side and carry the doors of its neighbours too. When both
-  // rooms have a face on the shared wall, an opening counts only if it is in both, so a door into a third room
-  // along the same wall is never taken as a link between these two.
-  // Group by wall before intersecting. An empty face is evidence that none of the
-  // neighbouring openings reach this room. A missing reverse face is a different case.
-  const byWall = (list: readonly AnalyticalSurface[]) => {
-    const groups = new Map<AnalyticalSurface["sourceElementId"], AnalyticalSurface[]>();
-    for (const face of list) {
-      if (face.category !== "interior_wall") continue;
-      const group = groups.get(face.sourceElementId) ?? [];
-      group.push(face);
-      groups.set(face.sourceElementId, group);
-    }
-    return groups;
-  };
-  const sideA = byWall(fromA), sideB = byWall(fromB);
-  const shared = [...new Set([...sideA.keys(), ...sideB.keys()])].flatMap((wall) => {
-    const onA = sideA.get(wall)?.flatMap((f) => f.subSurfaces);
-    const onB = sideB.get(wall)?.flatMap((f) => f.subSurfaces);
-    if (!onA || !onB) return onA ?? onB ?? [];
-    const inB = new Set(onB.map((sub) => sub.elementId));
-    return onA.filter((sub) => inB.has(sub.elementId));
-  });
+function adjacencyOf(pair: SpaceAdjacencyPair, a: SpaceAnalyticalBoundaries, b: SpaceAnalyticalBoundaries, model: ModelState): SpaceAdjacencyResult {
+  const faces = sharedSpaceBoundaries(model.elements, a, b);
+  const walls = faces.filter((f) => f.kind === "wall");
+  const wallIds = [...new Set(walls.map((f) => String(f.hostId)))].sort();
+  const separator = faces.some((f) => f.kind === "space_separator");
+  const shared = walls.flatMap((f) => f.openings);
   const access = new Map<string, SpaceAdjacencyAccess>();
   const other = new Set<string>();
   for (const sub of shared) {
@@ -114,7 +82,7 @@ function adjacencyOf(pair: SpaceAdjacencyPair, a: SpaceAnalyticalBoundaries, b: 
   const doors = [...access.values()].sort((x, y) => x.elementId.localeCompare(y.elementId));
   const boundary: SpaceAdjacencyResult["boundary"] = separator ? "separator" : walls.length ? "wall" : "none";
   const connected = separator || doors.length > 0;
-  const sharedWallArea = measure("area", fromA.filter((f) => f.category === "interior_wall").reduce((sum, f) => sum + f.grossAreaM2, 0), "m2");
+  const sharedWallArea = measure("area", walls.reduce((sum, f) => sum + f.areaM2, 0), "m2");
   const names = `${pair.a} and ${pair.b}`;
   let outcome: SpaceAdjacencyResult["outcome"];
   let blocker: string | undefined;
@@ -172,7 +140,7 @@ export function spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacenc
     const results = pairs.map((p) => {
       const a = bounds.get(p.a), b = bounds.get(p.b);
       if (!a || !b) throw new ScriptRunError(`building.spaceAdjacency: no boundaries for ${p.a} or ${p.b}.`);
-      return adjacencyOf(p, a, b);
+      return adjacencyOf(p, a, b, model);
     });
     const count = (relation: SpaceAdjacencyRelation, outcome: SpaceAdjacencyResult["outcome"]) =>
       results.filter((r) => r.relation === relation && r.outcome === outcome).length;

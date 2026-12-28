@@ -105,3 +105,34 @@ it("refuses a room whose old rectangle remains after the boundary opens", async 
   expect(await check([pair], ALL_KINDS, open)).toMatchObject({ status: "not_checked", missing: ["A"] });
   expect(await check([pair])).toMatchObject({ status: "checked", pairs: [{ connected: true }] });
 });
+
+it("matches split rooms on both sides by physical overlap and the door's actual location", async () => {
+  const a = model.elements.A;
+  if (a?.kind !== "space") throw new Error("Expected A");
+  const room = (id: string, left: number, right: number, start: number, end: number) => ({
+    ...a, id: asElementId(id), number: id, name: id, levelId: asElementId("L1"),
+    bounds: { kind: "outline" as const, outline: [{ x: left, y: start }, { x: right, y: start }, { x: right, y: end }, { x: left, y: end }] },
+  });
+  const level = model.elements.L1;
+  if (!level) throw new Error("Expected L1");
+  const rooms: ModelState = { ...model, elements: { L1: level,
+    A: room("A", 0, 3000, 0, 6000), D: room("D", 0, 3000, 6000, 12000),
+    C: room("C", 3000, 6000, 0, 2000), B: room("B", 3000, 6000, 2000, 12000),
+  } };
+  const pairs = [{ a: "A", b: "B", relation: "required" }, { a: "B", b: "A", relation: "required" },
+    { a: "A", b: "C", relation: "required" }] as const;
+  expect(await check(pairs, ALL_KINDS, rooms)).toMatchObject({ pairs: pairs.map(() => ({ boundary: "none", connected: false })) });
+  const levelId = asElementId("L1");
+  const wall = withUpgradePolicy(() => true, () => executeCommand(rooms, { type: "create_elements", idPrefix: "split", levelId, kind: "wall",
+    points: [{ x: 3000, y: 0 }, { x: 3000, y: 12000 }], closed: false, size: { thicknessMm: 100, heightMm: 3000 } }));
+  if (!wall.ok) throw new Error(wall.error.message);
+  for (const s of [1000, 4000]) {
+    const door = withUpgradePolicy(() => true, () => executeCommand(wall.model, { type: "create_hosted", elementId: asElementId("door"), kind: "opening",
+      openingType: "door", hostId: asElementId("split-1"), s, side: 1, size: { widthMm: 900, heightMm: 2100 } }));
+    if (!door.ok) throw new Error(door.error.message);
+    expect(await check(pairs, ALL_KINDS, door.model)).toMatchObject({ pairs: [
+      { boundary: "wall", connected: s === 4000 }, { boundary: "wall", connected: s === 4000 },
+      { boundary: "wall", connected: s === 1000 },
+    ] });
+  }
+});
