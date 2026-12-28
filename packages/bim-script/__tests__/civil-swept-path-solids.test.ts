@@ -164,6 +164,10 @@ test("a removed pavement cannot hide a curb on a new path or at completion", asy
   expect((await sweep(log, route)).errors.map((e) => e.elementIds)).toEqual([["curb"]]);
   expect((await sweep(log)).errors.map((e) => e.elementIds)).toEqual([["curb"]]);
   await script(log, { all: true }, (ctx) => building.setPhases(ctx, ["drive"], { created: "Existing" }));
+  // The drive spans both phases. Only the new curb stands after demolition.
+  expect((await sweep(log, route)).errors.map((e) => e.elementIds)).toEqual([["curb"]]);
+  // Replacing the old pavement before the new curb opens restores support.
+  await script(log, { all: true }, (ctx) => paving(ctx, "replacement", -20, 80, { baseOffset: ft(2) }));
   expect((await sweep(log, route)).status).toBe("PASS");
 });
 
@@ -178,6 +182,8 @@ test.each([false, true])("a grading surface removed before the drive cannot hide
   log.head = { ...log.head, elements: { ...log.head.elements, gs: surface } };
   expect((await sweep(log, route)).status).toBe("PASS");
   await script(log, { all: true }, (ctx) => building.setPhases(ctx, ["gs"], { created: "Existing", demolished: "New construction" }));
+  expect((await sweep(log, route)).errors.map((e) => e.elementIds)).toContainEqual(["curb"]);
+  await script(log, { all: true }, (ctx) => building.setPhases(ctx, ["drive"], { created: "Existing" }));
   expect((await sweep(log, route)).errors.map((e) => e.elementIds)).toContainEqual(["curb"]);
 });
 
