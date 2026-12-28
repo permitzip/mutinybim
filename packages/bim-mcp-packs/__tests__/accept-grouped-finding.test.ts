@@ -86,6 +86,21 @@ describe("a sheet whose id is too long to go in the finding's id", () => {
     expect(lookupCurrentFinding(engine, model, DEFAULT_LINT_CONFIG, finding.id, NO_TIME)).toMatchObject({ status: "found", finding: { id: finding.id } });
   });
 
+  it("recognises a saved pre-marker acceptance only for the original membership", async () => {
+    // The exact key written by #3295 for this sheet and twelve notes.
+    const previous = "labels-collide-on-sheet:a0|a1|a2|a3|a4|a5|a6|a7|a8|a9|b0|b1||||||||||||||||||||||||||||#group:13:6bb66d7b5e5f7defb6a297f0ac5695cfddba63a8a77de4fba53d70f3761456cb";
+    const store = memoryLintStores();
+    await store.accept({}, "p", "m", { findingId: previous, rule: finding.rule, reason: "The notes are to be moved" });
+    const accepted = await store.acceptedIds({}, "p", "m");
+    const reopened = crowded(SHEET, [...Array.from({ length: 10 }, (_, i) => `a${i}`), "b0", "b1"]);
+    const changed = crowded(SHEET, [...Array.from({ length: 10 }, (_, i) => `a${i}`), "b0", "b2"]);
+    const visible = (check: LintEngine) => check.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, accepted }).filter((f) => f.rule === finding.rule);
+    expect(visible(reopened.engine)).toEqual([]);
+    expect(visible(changed.engine)).toHaveLength(1);
+    expect(lookupCurrentFinding(reopened.engine, reopened.model, DEFAULT_LINT_CONFIG, previous, NO_TIME)).toMatchObject({ status: "found" });
+    expect(lookupCurrentFinding(changed.engine, changed.model, DEFAULT_LINT_CONFIG, previous)).toEqual({ status: "missing" });
+  });
+
   it("the stored decision names the sheet from the elements accepted with it", async () => {
     const row = await memoryLintStores().accept({}, "p", "m", { findingId: finding.id, rule: finding.rule, reason: "The notes are to be moved", elementIds: finding.elementIds });
     const read = dispositionFromLintAcceptance(row);

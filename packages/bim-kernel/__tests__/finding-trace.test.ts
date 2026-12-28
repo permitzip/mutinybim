@@ -12,6 +12,7 @@
  */
 import { asElementId, blockFieldChoices, asRevision, DEFAULT_SETTINGS, executeCommand, renderFieldBlock, withUpgradePolicy, type BimElement, type Command, type FindingRef, type ModelState } from "../src";
 import { coordinationTraceWithFindings, decisionReach, findingIdSubjects, findingTrace, namesWord } from "../src/findings/api";
+import { dispositionRecord } from "../src/findings/record";
 import { readSignedDispositions, signedDispositionsSection } from "../src/findings/signed";
 import { RECORD_FIELD_PATHS } from "../src/fields/records";
 
@@ -250,6 +251,32 @@ describe("the elements stored with a decision", () => {
     const m = run(base(), [decide()]);
     expect(findingTrace(m, { elementIds: ["col-a"] }).entries).toEqual([]);
     expect(findingTrace(m).entries).toMatchObject([{ findingId: GROUP, subjects: [] }]);
+  });
+
+  it("takes stored subjects only from the decision in force on the requested copy", () => {
+    const original = base();
+    const saved = (lineageId: string, element: string, revision: number) => {
+      const row = dispositionRecord({
+        findingId: GROUP, sourceVersion: "1", action: "accepted_known", reason: "Check the note",
+        by: { provider: "unsigned", subject: "k-example", kind: "person" }, at: "2026-11-04T15:00:00.000Z",
+        scope: { lineageId }, elementIds: [element],
+      });
+      return { ...row, authoredRev: { disposition: revision } };
+    };
+    const other = saved("other", "col-a", 3);
+    const main = saved("main", "col-b", 5);
+    const alone = { ...original, elements: { ...original.elements, [other.id]: other } };
+    const both = { ...alone, elements: { ...alone.elements, [main.id]: main } };
+    const onMain = { sources: [], elementIds: ["col-a"] };
+    expect(findingTrace(alone, onMain).entries).toEqual([]);
+    expect(findingTrace(both, onMain).entries).toEqual([]);
+    expect(findingTrace(both, { sources: [] }).entries).toMatchObject([{ subjects: ["col-b"], decision: { lineageId: "main" } }]);
+    expect(findingTrace(both, { ...onMain, lineage: { lineageId: "other" } }).entries).toMatchObject([{ subjects: ["col-a"] }]);
+    const child = (forkRevision: number) => findingTrace(both, {
+      sources: [], elementIds: ["col-b"], lineage: { lineageId: "child", ancestors: [{ lineageId: "main", forkRevision }] },
+    }).entries;
+    expect(child(4)).toEqual([]);
+    expect(child(5)).toMatchObject([{ subjects: ["col-b"], decision: { inherited: true } }]);
   });
 
   it("are signed with it and read back", () => {
