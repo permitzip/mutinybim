@@ -4,7 +4,7 @@ import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from 
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
-import { partsOf, POOL_KIND, POOL_PART_KIND, poolOf, poolOfPart, poolPartMeasures, readPoolPart, waterElevationMm, type PoolPartUse } from "./pools";
+import { livePoolPart, partsOf, POOL_KIND, POOL_PART_KIND, poolOf, poolOfPart, poolPartMeasures, readPoolPart, waterElevationMm, type PoolPartUse } from "./pools";
 
 export interface PoolPartRow {
   readonly elementId: string; readonly name: string; readonly part: PoolPartUse;
@@ -40,7 +40,10 @@ export function poolReport(model: Pick<ModelState, "elements">, poolId: string):
   const waterMm = waterElevationMm(elements, pool);
   const problems: PoolReport["problems"][number][] = [];
   if (waterMm === null) problems.push({ problem: "no_level", elementIds: [poolId], message: `${pool.name} is on level ${pool.levelId}, which isn't in the model.` });
-  const stored = hostedIds(elements, poolId).flatMap((h) => { const part = readPoolPart(elements[h]); return part ? [part] : []; });
+  const stored = hostedIds(elements, poolId).flatMap((h) => {
+    const part = livePoolPart(elements[h]);
+    return part ? [part] : [];
+  });
   const parts = partsOf(pool).flatMap((want): PoolPartRow[] => {
     const part = stored.find((p) => p.part === want.part && p.feature === want.feature), m = poolPartMeasures(found, want);
     if (!part || !m || !poolOfPart(elements, part)) {

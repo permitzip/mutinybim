@@ -70,10 +70,13 @@ type Elements = Readonly<Record<string, BimElement>>;
 export const readPool = (record: object | undefined): Pool | null => storedPool.safeParse(record).data ?? null;
 export const readPoolPart = (record: object | undefined): PoolPart | null => storedPart.safeParse(record).data ?? null;
 
+// Keep the stored record readable for replacement and dependency tracking.
+export const livePoolPart = (el: BimElement | undefined): PoolPart | null => isLiveElement(el) ? readPoolPart(el) : null;
+
 const solved = new WeakMap<object, { readonly pool: Pool; readonly shape: PoolShape } | null>();
 /** A stored pool and its shape, worked out once for each change to it. */
 export function poolOf(el: BimElement | undefined): { readonly pool: Pool; readonly shape: PoolShape } | null {
-  if (!el || String(el.kind) !== POOL_KIND) return null;
+  if (!isLiveElement(el) || String(el.kind) !== POOL_KIND) return null;
   const known = solved.get(el);
   if (known !== undefined) return known;
   const pool = readPool(el), shape = pool && solvePool(pool);
@@ -83,7 +86,7 @@ export function poolOf(el: BimElement | undefined): { readonly pool: Pool; reado
 }
 /** The pool a part belongs to, when it still has that part. */
 export function poolOfPart(elements: Elements, part: PoolPart): { readonly pool: Pool; readonly shape: PoolShape } | null {
-  const host = elements[part.hostId], found = host && isLiveElement(host) ? poolOf(host) : null;
+  const found = poolOf(elements[part.hostId]);
   return found && partsOf(found.pool).some((p) => p.part === part.part && p.feature === part.feature) ? found : null;
 }
 
@@ -110,7 +113,7 @@ const blocksOf = (shape: PoolShape, part: PoolPart): readonly PoolBlock[] => {
 /** Height of a pool's water above project zero, or null when its level is gone. */
 export function waterElevationMm(elements: Elements, pool: Pick<Pool, "levelId" | "copingTopMm" | "waterBelowMm">): number | null {
   const level = elements[pool.levelId];
-  return level?.kind === "level" ? level.elevationMm + pool.copingTopMm - pool.waterBelowMm : null;
+  return isLiveElement(level) && level.kind === "level" ? level.elevationMm + pool.copingTopMm - pool.waterBelowMm : null;
 }
 
 function bodyOf(blocks: readonly PoolBlock[], shape: PoolShape, waterMm: number | null): KindSolidShape | null {
@@ -239,7 +242,7 @@ export const POOL_CUT_GRAPHICS: readonly ClassPlanGraphicsRow[] = [
   {
     classId: POOL_CLASS.step, label: "Pool steps", planGraphics: () => null,
     cutGraphics: (el, ctx) => {
-      const part = readPoolPart(el), found = part && poolOfPart(ctx.elements, part), waterMm = found && waterElevationMm(ctx.elements, found.pool);
+      const part = livePoolPart(el), found = part && poolOfPart(ctx.elements, part), waterMm = found && waterElevationMm(ctx.elements, found.pool);
       if (!part || !found || waterMm === null) return null;
       return cutsThrough(blocksOf(found.shape, part), found.shape, waterMm, ctx).map((c) => ({ graphic: { form: "polyline", closed: true, pen: "medium", fill: STEP_FILL, points: [{ x: c.u0, y: c.low[0] }, { x: c.u1, y: c.low[1] }, { x: c.u1, y: c.top[1] }, { x: c.u0, y: c.top[0] }] } }));
     },
@@ -296,7 +299,7 @@ export const POOL_PART_KIND_ROW: ElementKindItem = {
   upgrade: { newForOlderPeers: true },
   play: {
     fields: [],
-    shape: (el, ctx) => { const part = readPoolPart(el); return part && poolOfPart(ctx.elements, part) ? { levelId: part.levelId, hostId: part.hostId, part: part.part, feature: part.feature } : null; },
+    shape: (el, ctx) => { const part = livePoolPart(el); return part && poolOfPart(ctx.elements, part) ? { levelId: part.levelId, hostId: part.hostId, part: part.part, feature: part.feature } : null; },
     blank: { name: "Pool part" },
   },
   shape: {
@@ -307,12 +310,12 @@ export const POOL_PART_KIND_ROW: ElementKindItem = {
   tagText: (el) => readPoolPart(el)?.name ?? null,
   ifcPredefinedType: (el) => { const part = readPoolPart(el)?.part; return part === "floor_finish" || part === "wall_finish" ? { entity: "IfcCovering", predefinedType: part === "floor_finish" ? "FLOORING" : "CLADDING" } : null; },
   solid: (el, ctx) => {
-    const part = readPoolPart(el), found = part && poolOfPart(ctx.elements, part);
+    const part = livePoolPart(el), found = part && poolOfPart(ctx.elements, part);
     return found && part ? bodyOf(blocksOf(found.shape, part), found.shape, waterElevationMm(ctx.elements, found.pool)) : null;
   },
   planGraphics: (el, ctx) => {
     if (ctx.lookingUp) return [];
-    const part = readPoolPart(el), found = part && poolOfPart(ctx.elements, part);
+    const part = livePoolPart(el), found = part && poolOfPart(ctx.elements, part);
     if (!part || !found) return null;
     const { shape } = found, ring = (points: readonly Vec2[], pen: "thin" | "medium"): PlanGraphic => ({ form: "polyline", points: points.map((p) => ({ x: p.x + shape.origin.x, y: p.y + shape.origin.y })), closed: true, pen });
     if (part.part === "feature") return (shape.featureRects[part.feature ?? -1] ?? []).map((t) => ring(t.outline, "thin"));
@@ -349,6 +352,7 @@ export const POOL_MEASURE_RULES: readonly MeasureRuleDef[] = [
       { key: "qto.count", kind: "count", unit: "ea", from: "one per pool", label: "Count" },
     ],
     measure(el): Readonly<Record<string, number>> {
+      if (!isLiveElement(el)) return {};
       const q = poolOf(el)?.shape.quantities;
       return { ...(q ? { "qto.volume": q.waterVolumeMm3 / 1e9, "qto.area": q.waterAreaMm2 / 1e6 } : {}), "qto.count": 1 };
     },
@@ -365,6 +369,7 @@ export const POOL_MEASURE_RULES: readonly MeasureRuleDef[] = [
       { key: "qto.count", kind: "count", unit: "ea", from: "one per part", label: "Count" },
     ],
     measure(el, elements): Readonly<Record<string, number>> {
+      if (!isLiveElement(el)) return {};
       const part = readPoolPart(el), found = part && poolOfPart(elements, part), m = found && part && poolPartMeasures(found, part);
       return { ...(m ? { "qto.area": m.areaM2, "qto.volume": m.volumeM3, ...(m.lengthM !== undefined ? { "qto.length": m.lengthM } : {}) } : {}), "qto.count": 1 };
     },
@@ -443,7 +448,7 @@ export const LAYOUT_POOL_COMMAND: PackCommandDef = { type: LAYOUT_POOL, schema: 
 
 /** Every live pool, by id. */
 export const poolsIn = (elements: Elements): readonly { readonly pool: Pool; readonly shape: PoolShape }[] =>
-  recordsOfKinds(elements, [POOL_KIND]).flatMap((el) => { const found = isLiveElement(el) ? poolOf(el) : null; return found ? [found] : []; }).sort((a, b) => a.pool.id.localeCompare(b.pool.id));
+  recordsOfKinds(elements, [POOL_KIND]).flatMap((el) => { const found = poolOf(el); return found ? [found] : []; }).sort((a, b) => a.pool.id.localeCompare(b.pool.id));
 
 export const POOL_PART_LEFT_RULE = "civil.pool_part_left_over";
 /** A part whose pool was deleted has no body, so nothing else would show it is still counted. */
@@ -457,7 +462,7 @@ export const POOL_LINT_RULES: readonly RuleDef[] = [{
   kinds: [POOL_PART_KIND],
   reads: [POOL_PART_KIND, POOL_KIND, "level"],
   run(ctx, el) {
-    const part = readPoolPart(el);
+    const part = livePoolPart(el);
     if (!part || poolOfPart(ctx.model.elements, part)) return;
     const level = ctx.model.elements[part.levelId], z = level?.kind === "level" ? to(qty("length", level.elevationMm, "mm"), "ft") : 0;
     ctx.emit({ rule: POOL_PART_LEFT_RULE, severity: "error", elementIds: [el.id], at: { level: ctx.levelNameOf(el), x_ft: 0, y_ft: 0, z_ft: z }, message: `${part.name} belongs to a pool that isn't in the model, so it isn't drawn. Delete it.` });

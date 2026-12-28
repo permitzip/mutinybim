@@ -214,6 +214,43 @@ describe("a pool in the model", () => {
     expect(CIVIL_POOL_REPORT_READ.run(laid, { poolId: "nope" }, WHOLE_MODEL_READ_SCOPE)).toEqual({ refused: "There's no pool nope." });
   });
 
+  it("leaves a soft-deleted deck out of quantities, geometry and the sheet until restored", () => {
+    const deck = laid.elements[asElementId("pool-deck")]!;
+    const hidden = { ...deck, deleted: true };
+    const cut = { ...laid, elements: { ...laid.elements, [deck.id]: hidden } };
+    const r = report(cut);
+    expect(r.problems).toMatchObject([{ problem: "part_missing", message: expect.stringContaining("Deck was deleted") }]);
+    expect(r.parts.map((p) => p.elementId)).toEqual(PARTS.filter((id) => id !== deck.id));
+    expect(r.waterVolumeM3).toBeCloseTo(VOLUME, 9);
+    expect(quantities(cut, deck.id)).toEqual({});
+    expect(bodyOf(cut, deck.id)).toBeNull();
+    withModelStatePacks(cut, () => {
+      const request = { template: POOL_SHEET_ID, subjectId: asElementId("pool") } as never;
+      const spec = POOL_SHEET.build(cut, request);
+      if ("refused" in spec) throw new Error(spec.refused);
+      expect(spec.sections?.find((s) => s.title === "Parts")?.rows).toHaveLength(4);
+      expect(spec.reads).not.toContain(deck.id);
+      const watches = POOL_SHEET.additionalReads!(cut, request) as (el: unknown) => boolean;
+      expect(watches(hidden)).toBe(true);
+    });
+    const restored = { ...cut, elements: { ...cut.elements, [deck.id]: deck } };
+    expect(report(restored)).toEqual(report(laid));
+    expect(quantities(restored, deck.id)["qto.count"]).toBe(1);
+  });
+
+  it("refuses a soft-deleted pool and reports a missing elevation when its level is deleted", () => {
+    const missing = (id: string) => {
+      const el = laid.elements[asElementId(id)]!;
+      const hidden = { ...el, deleted: true };
+      return { ...laid, elements: { ...laid.elements, [el.id]: hidden } };
+    };
+    const gone = missing("pool");
+    expect(CIVIL_POOL_REPORT_READ.run(gone, { poolId: "pool" }, WHOLE_MODEL_READ_SCOPE)).toEqual({ refused: "There's no pool pool." });
+    expect(quantities(gone, "pool")).toEqual({});
+    expect(bodyOf(gone, "pool-deck")).toBeNull();
+    expect(report(missing("lvl"))).toMatchObject({ waterElevationMm: null, problems: [{ problem: "no_level" }] });
+  });
+
   it("goes with its parts, and a part left behind is a model check", () => {
     const gone = commit(laid, { type: "delete_elements", ids: ["pool"], policy: "cascade" });
     expect(Object.keys(gone.elements).filter((id) => id.startsWith("pool"))).toEqual([]);
