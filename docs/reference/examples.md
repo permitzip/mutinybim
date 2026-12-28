@@ -24359,10 +24359,10 @@ export default defineScript({
     const prefix = `${number} r${revision}`;
     // The rooms are what is reviewed: their labels stay; tags, part marks and run labels are left off.
     const plan = documents.planView(ctx, {
-      level: level.id, name: `${prefix} ${level.name}`, scale: 48, crop: { from: at(-6, -5), to: at(62, 34) },
+      level: level.id, discipline: "architecture", name: `${prefix} ${level.name}`, scale: 48, crop: { from: at(-6, -5), to: at(62, 34) },
       hideDeviceMarks: true, showClearanceLabels: false, hideDrafting: ["callouts", "part_marks", "run_labels", "explicit_tags"],
     });
-    const south = documents.elevationView(ctx, { name: `${prefix} South`, referencingView: plan, from: at(-6, -8), to: at(62, -8), depth: ft(45), scale: 96, crop: { from: at(0, -1), to: at(68, 31) } });
+    const south = documents.elevationView(ctx, { discipline: "architecture", name: `${prefix} South`, referencingView: plan, from: at(-6, -8), to: at(62, -8), depth: ft(45), scale: 96, crop: { from: at(0, -1), to: at(68, 31) } });
     // A section drawing can project into a parallel elevation with its own fixed dimensions.
     // Leave those drawings on their source views. The review elevation shows the live model.
     const drawings = documents.underlays(ctx).filter((u) => u.hostKind === "view_plane").map((u) => u.id);
@@ -24370,7 +24370,7 @@ export default defineScript({
     const rooms = ctx.model.ofKind("space").filter(({ id, levelId }) => levelId === level.id && review.ids.includes(id));
     // Fitted to the reviewed rooms; a model without them shows all of itself.
     const model = documents.view3d(ctx, { name: `${prefix} 3D`, lookFrom: "south_east", projection: "orthographic", ...(rooms.length ? { fitElements: rooms.map(({ id }) => id) } : {}), showCropBox: false });
-    documents.setView(ctx, model, { visualStyle: "hidden_line" });
+    documents.setView(ctx, model, { discipline: "architecture", visualStyle: "hidden_line" });
     // Only the reviewed rooms, by their numbers in this model. With none here, every room on the reviewed level.
     const numbers = rooms.flatMap(({ number }) => (number ? [number] : []));
     const areas = documents.schedule(ctx, {

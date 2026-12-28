@@ -122,6 +122,9 @@ function printed(model: ModelState, number: string) {
   if (!sheet) throw new Error(`Missing sheet ${number}`);
   const views = elements.flatMap((e) => e.kind === "viewport" && e.sheetId === sheet.id ? [model.elements[e.viewId]] : []);
   expect(views.map((v) => v?.kind === "view" && v.viewType).sort()).toEqual(["elevation", "floor_plan", "schedule", "three_d"]);
+  for (const view of views) {
+    if (view?.kind === "view" && view.viewType !== "schedule") expect(view.props?.discipline).toBe("architecture");
+  }
   const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Options" })).replace(/\u00a0/g, " ");
   return { views, svg };
 }
