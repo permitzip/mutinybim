@@ -3,7 +3,7 @@
 import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type ModelState } from "../src";
 import {
   SITE_ZONES_GEOJSON_TARGET, SITE_ZONE_FROM_KEY, SITE_ZONE_KEY, SITE_ZONE_STAGE_KEY, SITE_ZONE_TO_KEY,
-  readSiteZones, readSiteZonesGeoJson, siteZoneInForce, siteZoneSeries,
+  readSiteZones, readSiteZonesGeoJson, siteZoneInForce, siteZoneSeries, siteZoneWindowProblems,
 } from "../src/formats";
 
 /**
@@ -141,5 +141,30 @@ describe("siteZoneSeries", () => {
       mark(["z"], "hazard"),
     ]);
     expect(siteZoneSeries(m, readSiteZones(m).features)).toEqual([]);
+  });
+
+  it("exports a one-day stage as a single inclusive calendar day", () => {
+    const model = run(site(), [
+      { type: "edit_construction_stage", stageId: "st-steel", plannedFinish: "2027-02-01" },
+      { type: "set_site_crs", crs: { crsCode: "EPSG:25832", crsLabel: "ETRS89 / UTM zone 32N", horizontalDatum: "ETRS89", verticalDatum: "DHHN2016", linearUnit: "m", gridScaleFactor: 0.9996 } },
+      { type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 500_000_000, northSouth: 5_400_000_000, elevation: 42_000 } },
+    ]);
+    const zones = readSiteZones(model).features;
+    const crane = zones.find((f) => f.id === "z-crane")!;
+    expect(["2027-01-31", "2027-02-01", "2027-02-02"].map((day) => siteZoneInForce(crane, day))).toEqual([false, true, false]);
+    const when = siteZoneSeries(model, zones).filter((p) => p.featureIds.includes(crane.id));
+    expect(when).toEqual([expect.objectContaining({ from: "2027-02-01", until: "2027-02-01" })]);
+    const out = SITE_ZONES_GEOJSON_TARGET.write({ model, project: { id: "z", name: "Z" }, timeStamp: "2027-01-01T00:00:00Z", scope: { kind: "model" }, options: { zones } }) as { bytes: Uint8Array };
+    const back = readSiteZonesGeoJson(new TextDecoder().decode(out.bytes));
+    expect(back.features.find((f) => f.id === crane.id)?.properties).toMatchObject({ from: "2027-02-01", to: "2027-02-01", stage_id: "st-steel" });
+    expect(siteZoneWindowProblems({ from: "2027-02-01T08:00Z", to: "2027-02-01T08:00Z" })).toHaveLength(1);
+  });
+
+  it("keeps zones in force up to an end date before the first planned change", () => {
+    const m = site();
+    const { features } = readSiteZones(m);
+    expect(siteZoneSeries(m, features, { to: "2027-01-03" })).toEqual([
+      { from: null, until: "2027-01-03", stages: [], featureIds: ["z-muster", "level-boundary:L1"] },
+    ]);
   });
 });

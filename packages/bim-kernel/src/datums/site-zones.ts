@@ -127,7 +127,12 @@ export function siteZoneWindowProblems(w: { readonly from?: unknown; readonly to
   const ok = (v: unknown) => typeof v === "string" && DATE_RE.test(v) && isoDateOf(v.slice(0, 10)) !== null && Number.isFinite(Date.parse(v));
   if (w.from !== undefined && !ok(w.from)) out.push(`its window start ${JSON.stringify(w.from)} isn't an ISO 8601 date (2027-03-01 or 2027-03-01T07:00Z)`);
   if (w.to !== undefined && !ok(w.to)) out.push(`its window end ${JSON.stringify(w.to)} isn't an ISO 8601 date (2027-03-01 or 2027-03-01T07:00Z)`);
-  if (!out.length && typeof w.from === "string" && typeof w.to === "string" && Date.parse(w.to) <= Date.parse(w.from)) out.push(`its window ends (${w.to}) before it starts (${w.from})`);
+  if (!out.length && typeof w.from === "string" && typeof w.to === "string") {
+    // Both endpoints are inclusive for calendar days. Equal timestamps,
+    // however, still describe an empty interval.
+    const oneDay = w.from === w.to && isPlannedDate(w.from);
+    if (!oneDay && Date.parse(w.to) <= Date.parse(w.from)) out.push(`its window ends (${w.to}) before it starts (${w.from})`);
+  }
   return out;
 }
 
@@ -475,7 +480,7 @@ export function siteZoneSeries(model: Pick<ModelState, "elements">, features: re
   }
   const starts = [...points].filter((d) => (range.from === undefined || d > range.from) && (range.to === undefined || d <= range.to)).sort();
   const opening = range.from ?? null;
-  if (opening === null && starts.length === 0) return [];
+  if (opening === null && starts.length === 0 && range.to === undefined) return [];
   const periodStarts: (string | null)[] = [opening, ...starts];
   const out: SiteZonePeriod[] = [];
   for (const [i, from] of periodStarts.entries()) {
