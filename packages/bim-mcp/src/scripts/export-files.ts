@@ -285,6 +285,7 @@ export async function exportScriptRequests(
     ...(req.fileName !== undefined ? { fileName: req.fileName } : {}),
     options: {
       ...(req.schema !== undefined ? { schema: req.schema } : {}),
+      ...(req.include4d === true ? { include4d: true } : {}),
       ...(req.recordEvidenceIds !== undefined ? { recordEvidenceIds: req.recordEvidenceIds } : {}),
       ...(req.detail !== undefined ? { detail: req.detail } : {}),
       ...(req.centerAtOrigin !== undefined ? { centerAtOrigin: req.centerAtOrigin } : {}),

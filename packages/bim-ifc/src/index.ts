@@ -16,6 +16,7 @@ export { serializeStep, stepReal, stepString, StepGraph, type StepEntity, type S
 export { measureOf, type IfcMeasure } from "./units";
 export { GeometryReader, IfcReadCancelled, boundsOf, hostFrame, importIfc, lengthScale, readIfcSource, schemaEntity, type Frame, type IfcImportInput, type IfcReadOptions } from "./import";
 export { IFC_EXPORT_TARGET, IFC_IMPORT_SOURCE, type IfcTargetOutput } from "./formats";
+export { IFC_SEQUENCE_TYPE, type IfcLinkLeftOut, type IfcUndatedTask, type IfcWorkScheduleReport } from "./work-schedule";
 export { BCF_EXPORT_TARGET, BCF_EXTENSIONS_FILE, BCF_VERSION_FILE, writeBcf, type BcfTargetOutput, type BcfWriteInput, type BcfWriteResult, type BcfWrittenTopic } from "./bcf";
 export { crc32, readStoredZip, storedZip, type StoredZipEntry } from "./stored-zip";
 export { scoreIfcExport, type IfcExportScore, type IfcKindCount, type IfcScoreFinding, type IfcScoreFindingKind, type ScoreIfcExportOptions } from "./export-score";
