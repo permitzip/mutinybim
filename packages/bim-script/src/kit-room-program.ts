@@ -81,10 +81,26 @@ function adjacencyOf(pair: SpaceAdjacencyPair, a: SpaceAnalyticalBoundaries, b: 
   // A wall face can run past the room on the other side and carry the doors of its neighbours too. When both
   // rooms have a face on the shared wall, an opening counts only if it is in both, so a door into a third room
   // along the same wall is never taken as a link between these two.
-  const subsOn = (list: readonly AnalyticalSurface[]) => list.filter((f) => f.category === "interior_wall").flatMap((f) => f.subSurfaces);
-  const onA = subsOn(fromA), onB = subsOn(fromB);
-  const inB = new Set(onB.map((sub) => String(sub.elementId)));
-  const shared = onA.length && onB.length ? onA.filter((sub) => inB.has(String(sub.elementId))) : [...onA, ...onB];
+  // Group by wall before intersecting. An empty face is evidence that none of the
+  // neighbouring openings reach this room. A missing reverse face is a different case.
+  const byWall = (list: readonly AnalyticalSurface[]) => {
+    const groups = new Map<AnalyticalSurface["sourceElementId"], AnalyticalSurface[]>();
+    for (const face of list) {
+      if (face.category !== "interior_wall") continue;
+      const group = groups.get(face.sourceElementId) ?? [];
+      group.push(face);
+      groups.set(face.sourceElementId, group);
+    }
+    return groups;
+  };
+  const sideA = byWall(fromA), sideB = byWall(fromB);
+  const shared = [...new Set([...sideA.keys(), ...sideB.keys()])].flatMap((wall) => {
+    const onA = sideA.get(wall)?.flatMap((f) => f.subSurfaces);
+    const onB = sideB.get(wall)?.flatMap((f) => f.subSurfaces);
+    if (!onA || !onB) return onA ?? onB ?? [];
+    const inB = new Set(onB.map((sub) => sub.elementId));
+    return onA.filter((sub) => inB.has(sub.elementId));
+  });
   const access = new Map<string, SpaceAdjacencyAccess>();
   const other = new Set<string>();
   for (const sub of shared) {
@@ -146,7 +162,9 @@ export function spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacenc
     const bounds = new Map<string, SpaceAnalyticalBoundaries>();
     const missing: string[] = [];
     for (const id of [...new Set(pairs.flatMap((p) => [p.a, p.b]))].sort()) {
-      const b = extractSpaceAnalyticalBoundaries(model, asElementId(id));
+      const space = model.elements[id];
+      const b = space?.kind === "space" && unmeasurable(space) === null
+        ? extractSpaceAnalyticalBoundaries(model, asElementId(id)) : null;
       if (b) bounds.set(id, b);
       else missing.push(id);
     }
@@ -242,7 +260,7 @@ function unmeasurable(space: Extract<BimElement, { kind: "space" }>): RoomProgra
   if (!space.levelId || b.kind === "none" || (b.kind === "bounded" && space.levelId !== b.levelId)) return "unplaced";
   if (b.kind === "rooms") return "unsupported_bounds";
   if (b.kind === "bounded" && b.open) return "open_boundary";
-  return null;
+  return outlineProblem(b.outline) === null ? null : "invalid_outline";
 }
 
 /** The brief's targets are this read's input, not a second store of requirements in the model. */
@@ -293,7 +311,7 @@ export function compareRoomProgram(spec: RoomProgramSpec, find: (id: string) => 
     const why = unmeasurable(actual);
     // The schedule's area helper reads this space's own outline. A space with an open or aggregate
     // boundary is refused above, so a stale outline or a sum of rooms is never counted.
-    const m2 = why === null && actual.bounds.kind !== "none" && actual.bounds.kind !== "rooms" && outlineProblem(actual.bounds.outline) === null ? spaceAreaM2(EMPTY, actual) : null;
+    const m2 = why === null ? spaceAreaM2(EMPTY, actual) : null;
     if (why !== null || m2 === null || !Number.isFinite(m2) || m2 <= 0) {
       row.unchecked++;
       evidence.push({ spaceId, status: "not_checked", use, reason: why ?? "invalid_outline" });

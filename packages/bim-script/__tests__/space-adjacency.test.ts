@@ -29,7 +29,7 @@ function seed(): ModelState {
 const model = seed();
 const ALL_KINDS = ["level", "space", "wall", "opening", "space_separator", "ceiling", "slab", "roof"];
 
-async function check(pairs: readonly SpaceAdjacencyPair[], kinds: string[] = ALL_KINDS): Promise<SpaceAdjacencyReport> {
+async function check(pairs: readonly SpaceAdjacencyPair[], kinds: string[] = ALL_KINDS, input: ModelState = model): Promise<SpaceAdjacencyReport> {
   const script = defineScript({
     kind: "layout",
     reads: { kinds: kinds as never, levels: true },
@@ -38,7 +38,7 @@ async function check(pairs: readonly SpaceAdjacencyPair[], kinds: string[] = ALL
       ctx.report("Adjacency", building.spaceAdjacency(ctx, pairs));
     },
   });
-  const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, []), values: {}, scriptHash: "adjacency" });
+  const output = await runScript(script, { slice: sliceModel(input, script.manifest.reads, []), values: {}, scriptHash: "adjacency" });
   if (output.kind !== "edits") throw new Error(JSON.stringify(output));
   expect(output.batches).toEqual([]);
   return output.report?.[0]?.value as SpaceAdjacencyReport;
@@ -93,4 +93,15 @@ it("refuses malformed pairs", async () => {
   await expect(check([{ a: "A", b: "A", relation: "required" }])).rejects.toThrow("paired with itself");
   await expect(check([{ a: "A", b: "B", relation: "nice" as never }])).rejects.toThrow("must be \"required\"");
   await expect(check([])).rejects.toThrow("1 to 64 pairs");
+});
+
+it("refuses a room whose old rectangle remains after the boundary opens", async () => {
+  const a = model.elements.A;
+  if (a?.kind !== "space" || a.bounds.kind !== "bounded") throw new Error("Expected wall-bounded A.");
+  const open = { ...model, elements: { ...model.elements,
+    A: { ...a, bounds: { ...a.bounds, boundary: [], open: { near: { x: 0, y: 0 } } } },
+  } };
+  const pair = { a: "A", b: "B", relation: "required" } as const;
+  expect(await check([pair], ALL_KINDS, open)).toMatchObject({ status: "not_checked", missing: ["A"] });
+  expect(await check([pair])).toMatchObject({ status: "checked", pairs: [{ connected: true }] });
 });

@@ -47,6 +47,23 @@ describe("Showcase A-1165 room program check", () => {
     for (const words of ["through door d-104", "they share wall w-l1-wet, but no door or opening crosses it", "through door d-106", "violated, through door d-102"]) expect(note).toContain(words);
   });
 
+  it("does not route 101 through restroom door d-103 when its own door is removed", async () => {
+    const elements = { ...model.elements };
+    // Keep only the neighbour's door. A duct or pipe opening on the first face would
+    // also make that face's opening list nonempty and hide the false connection.
+    for (const el of Object.values(elements)) {
+      if (el.kind === "opening" && el.hostId === "w-l1-core" && el.id !== "d-103") delete elements[el.id];
+    }
+    expect(elements["d-103"]?.kind).toBe("opening");
+    const { adjacency } = await read({ ...model, elements });
+    if (adjacency.status !== "checked") throw new Error(adjacency.reason);
+    expect(adjacency.prohibitedViolated).toBe(0);
+    expect(adjacency.pairs[3]).toMatchObject({
+      a: "sp-101", b: "sp-103", boundary: "wall", wallIds: ["w-l1-core"],
+      outcome: "met", connected: false, access: [],
+    });
+  });
+
   it("states what the program read finds: offices and storage as asked, one public toilet short", async () => {
     const { program } = await read(model);
     expect(program).toMatchObject({
