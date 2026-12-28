@@ -114,6 +114,8 @@ export interface RoomKeepOut {
   readonly label: string;
   /** Convex, counter-clockwise. */
   readonly outline: readonly Vec2[];
+  /** A part clearance's own vertical extent, above the model's origin. Door zones have none: they are kept clear across the band read. */
+  readonly zMm?: { readonly bottom: number; readonly top: number };
   /** Bodies in the band that stand in it, by id (the door's own wall and the part itself are not counted). */
   readonly standing: readonly string[];
 }
@@ -348,7 +350,7 @@ export function roomConstraints(model: ModelState, query: RoomConstraintsQuery):
       if (outline.length < 3 || rings.reduce((s, r) => s + overlapMm2(r, outline), 0) <= TOUCH_MM2) continue;
       keepOut.push({
         id: `part-clearance:${part.id}:${z.id}`, source: "part_clearance", of: part.id, label: `${roomConstraintName(model, part.id)} ${z.name}`.trim(),
-        outline, standing: standingIn(outline, new Set([part.id])),
+        outline, zMm: { bottom: z.bottomMm, top: z.topMm }, standing: standingIn(outline, new Set([part.id])),
       });
     }
   }

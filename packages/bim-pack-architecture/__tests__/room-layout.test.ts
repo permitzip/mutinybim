@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { findImpactedSheets, partDefinition, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checkRoomLayout, ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID, type LayoutPiece, type RoomLayoutCheck } from "../src";
 
@@ -37,6 +37,29 @@ function check(...args: Parameters<typeof checkRoomLayout>): RoomLayoutCheck {
 const kinds = (out: RoomLayoutCheck) => out.pieces.map((p) => [p.id, p.status, p.clashes.map((c) => `${c.kind}:${c.with}`)]);
 
 describe("checkRoomLayout", () => {
+  it("counts floor where two room outlines overlap once, so an overhang past both is not cancelled", () => {
+    // Two 3 m deep rooms, x 0-3000 and 2000-4000 (a 1000 mm strip shared). The 1600 x 800 desk at (3500, 1500) runs to x = 4300.
+    const base = office();
+    const ring = (x1: number, x2: number) => [{ x: x1, y: 100 }, { x: x2, y: 100 }, { x: x2, y: 3100 }, { x: x1, y: 3100 }];
+    const rooms = { ...base.elements, A: { kind: "room", id: "A", outline: ring(100, 3000), levelId: "G" }, B: { kind: "room", id: "B", outline: ring(2000, 4000), levelId: "G" } };
+    const space = base.elements.R as unknown as { bounds: object };
+    const model = { ...base, elements: { ...rooms, R: { ...space, bounds: { kind: "rooms", roomIds: ["A", "B"] } } } } as unknown as ModelState;
+    // 300 mm past the union less 1 mm each side: 299 x 798 mm. The shared strip must not give that back.
+    const over = check(model, { spaceId: "R", pieces: [piece("desk", 3500, 1500)] }).pieces[0];
+    expect(over?.clashes).toContainEqual({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 238_602 });
+    expect(kinds(check(model, { spaceId: "R", pieces: [piece("desk", 3000, 1500)] }))).toEqual([["desk", "clear", []]]);
+  });
+
+  it("reads a part's clearance at its own height, so a wall cabinet above a low one is clear", () => {
+    const panel = partDefinition("Floor panel", { typeName: "A", category: "generic", geometry: [{ kind: "box", center: [0, 0, 40], size: [1200, 600, 80] }], typeParams: [], typeValues: {}, instanceParams: [],
+      tagFields: ["mark"], connectors: [], source: { kind: "builtin", libraryVersion: "1" }, symbol: [{ kind: "rect", center: [0, 0], size: [1200, 600] }],
+      clearances: [{ id: "wiring", name: "Wiring space", purpose: "service_access", face: "top", depth: 304.8 }] });
+    const m = office({ type: "place_part", partId: "p", typeId: "t", levelId: "G", position: { x: 2500, y: 2000 }, offsetMm: 0, rotationDeg: 0, mark: "P-1", partType: panel });
+    const uppers = piece("uppers", 2500, 2000, { widthMm: 1000, depthMm: 400, heightMm: 750, baseMm: 1400 });
+    expect(kinds(check(m, { spaceId: "R", pieces: [uppers] }))).toEqual([["uppers", "clear", []]]);
+    expect(kinds(check(m, { spaceId: "R", pieces: [{ ...uppers, id: "low", baseMm: 100, heightMm: 200 }] }))).toEqual([["low", "clash", ["part_clearance:p"]]]);
+  });
+
   it("calls a desk flush in a corner clear", () => {
     // The corner is at 5100, 4100. A 1600 x 800 desk centred 800 and 400 from it touches both walls.
     expect(kinds(check(office(), { spaceId: "R", pieces: [piece("desk", 4300, 3700)] }))).toEqual([["desk", "clear", []]]);

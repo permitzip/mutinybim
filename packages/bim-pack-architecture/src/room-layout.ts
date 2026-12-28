@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, isLiveElement, levelOf, outlineAreaMm2,
-  planObstaclesInBand, pointInOutline, type ModelState, type PartInstance, type Vec2,
+  planAreaCoverage, planObstaclesInBand, pointInOutline, type ModelState, type PartInstance, type Vec2,
 } from "@permitzip/bim-kernel";
+import { measureIn } from "@permitzip/bim-units";
 import { roomConstraintName, roomConstraints } from "./room-constraints";
 
 /**
@@ -103,6 +104,18 @@ function shared(ring: readonly Vec2[], convex: readonly Vec2[]): number {
   return cut.length >= 3 ? outlineAreaMm2(cut) : 0;
 }
 
+/** Plan area of the convex `piece` inside the union of the room's rings, mm². Overlapping rings count once. A string says why it can't be worked out. */
+function insideRooms(rings: readonly (readonly Vec2[])[], piece: readonly Vec2[]): number | string {
+  const measured = [{ outline: piece }];
+  let sum = 0;
+  for (const [index, ring] of rings.entries()) {
+    const coverage = planAreaCoverage({ outline: ring }, rings.slice(0, index).map((outline) => ({ outline })), measured);
+    if (typeof coverage === "string") return coverage;
+    sum += measureIn(coverage.coveredArea, "mm2");
+  }
+  return sum;
+}
+
 /** A convex outline moved in by `by` on every side. */
 function inset(outline: readonly Vec2[], by: number): Vec2[] {
   const n = outline.length;
@@ -184,7 +197,9 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
     const clashes: LayoutClash[] = [];
     const unsure = new Set<string>();
     const full = outlineAreaMm2(piece.core);
-    const outsideMm2 = full - outlines.reduce((sum, ring) => sum + shared(ring, piece.core), 0);
+    const covered = insideRooms(outlines, piece.core);
+    if (typeof covered === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${covered}` };
+    const outsideMm2 = full - covered;
     // A square millimetre of rounding is not a corner through a wall.
     if (outsideMm2 > 1) clashes.push({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: Math.round(outsideMm2) });
     for (const other of pieces) {
@@ -206,8 +221,10 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
       unsure.delete(id);
       clashes.push({ kind: "body", with: id, label: roomConstraintName(left, id), overlapMm2: Math.round(area) });
     }
-    if (meets(piece, { bottom: DOOR_BAND_MM.bottomMm, top: DOOR_BAND_MM.topMm })) {
-      for (const zone of keepOut) {
+    for (const zone of keepOut) {
+      // A part clearance has its own vertical extent. A door's leaf and path are kept clear across the door band.
+      const z = zone.zMm ? { bottom: zone.zMm.bottom - floor, top: zone.zMm.top - floor } : { bottom: DOOR_BAND_MM.bottomMm, top: DOOR_BAND_MM.topMm };
+      if (meets(piece, z)) {
         const area = shared(zone.outline, piece.core);
         if (area > 1 && zone.of !== piece.id) clashes.push({ kind: zone.source, with: zone.of, label: zoneLabel(zone), overlapMm2: Math.round(area) });
       }
