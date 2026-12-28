@@ -32,6 +32,7 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
   const active = useRef<Gesture | null>(null)
   const [preview, setPreview] = useState<Vec2 | null>(null)
   const suppressMenuUntil = useRef(0)
+  const rightHeld = useRef(false)
 
   function finish(save: boolean) {
     const gesture = active.current
@@ -60,8 +61,14 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
       const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
       return insideSymbol(frame, sizeOf(axes), axes.minSpan, at)
     }
+    // Some devices omit the held button from WheelEvent.buttons. Remember
+    // a genuine press here, and clear it even if the mouse is released outside.
+    const press = (e: MouseEvent) => {
+      rightHeld.current = e.button === 2 && (overGrip(e) || overSymbol(e))
+    }
     const wheel = (e: WheelEvent) => {
-      if (e.buttons !== 2 || e.ctrlKey || e.shiftKey || e.metaKey || !e.deltaY || active.current?.kind === 'corner') return
+      if (e.buttons !== 2 && !(e.buttons === 0 && rightHeld.current)) return
+      if (e.ctrlKey || e.shiftKey || e.metaKey || !e.deltaY || active.current?.kind === 'corner') return
       if (!active.current && !overGrip(e) && !overSymbol(e)) return
       e.preventDefault()
       e.stopPropagation()
@@ -76,9 +83,14 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
       }
     }
     const release = (e: MouseEvent) => {
-      if (active.current?.kind === 'wheel' && e.button === 2) finish(true)
+      if (e.button !== 2) return
+      rightHeld.current = false
+      if (active.current?.kind === 'wheel') finish(true)
     }
-    const cancel = () => finish(false)
+    const cancel = () => {
+      rightHeld.current = false
+      finish(false)
+    }
     const key = (e: KeyboardEvent) => {
       if (active.current && e.key === 'Escape') {
         e.preventDefault()
@@ -86,6 +98,7 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
         cancel()
       }
     }
+    drawing.addEventListener('mousedown', press)
     drawing.addEventListener('wheel', wheel, { passive: false })
     drawing.addEventListener('contextmenu', menu)
     window.addEventListener('mouseup', release, true)
@@ -94,6 +107,7 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
     window.addEventListener('blur', cancel)
     window.addEventListener('keydown', key, true)
     return () => {
+      drawing.removeEventListener('mousedown', press)
       drawing.removeEventListener('wheel', wheel)
       drawing.removeEventListener('contextmenu', menu)
       window.removeEventListener('mouseup', release, true)

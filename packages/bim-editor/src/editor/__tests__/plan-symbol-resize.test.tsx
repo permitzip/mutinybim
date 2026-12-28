@@ -76,3 +76,36 @@ it('discards cancelled and stale edits', () => {
   fireEvent.mouseUp(window, { button: 2 })
   expect(submit).not.toHaveBeenCalled()
 })
+
+it('honors a held right button when the browser omits buttons on wheel events', () => {
+  const { grip, submit, zoom } = fixture()
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
+  fireEvent.wheel(grip, { deltaY: 100, buttons: 0 })
+  fireEvent.mouseUp(window, { button: 2 })
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(zoom).not.toHaveBeenCalled()
+  fireEvent.wheel(grip, { deltaY: 100, buttons: 0 })
+  expect(zoom).toHaveBeenCalledTimes(1)
+})
+
+it('previews a real corner drag and commits only on release', () => {
+  const { grip, submit } = fixture()
+  const handle = grip.parentElement
+  if (!handle) throw new Error('Missing corner')
+  const capture = jest.fn()
+  Object.defineProperty(handle, 'setPointerCapture', { value: capture })
+  const pointer = (type: string, x: number, y: number) => {
+    const e = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })
+    Object.defineProperty(e, 'pointerId', { value: 7 })
+    fireEvent(handle, e)
+  }
+  pointer('pointerdown', 52, 64)
+  expect(capture).toHaveBeenCalledWith(7)
+  pointer('pointermove', 53, 66)
+  expect(submit).not.toHaveBeenCalled()
+  pointer('pointerup', 53, 66)
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(submit).toHaveBeenCalledWith({
+    type: 'set_parameters', scope: 'instance', id: 'only-selected', values: { w: 600, d: 300 },
+  }, 'resize plan symbol')
+})
