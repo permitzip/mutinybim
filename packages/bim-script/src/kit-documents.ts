@@ -341,6 +341,7 @@ import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
+import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { applyBcfImportIn, bcfQuestionsForExport, previewBcfImportIn, readBcfTopics, type BcfImportApplied, type BcfImportScriptOptions } from "./kit-bcf";
@@ -365,6 +366,7 @@ import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
+import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -3408,6 +3410,16 @@ export const documents = {
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
   installSheet,
+  /**
+   * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
+   * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours
+   * and is never written to the model. The same read as the editor's metrics strip. Reads the whole model.
+   */
+  designMetrics: designMetricsRead,
+  /** What changed between two `designMetrics` reads, like for like; a figure that wasn't read the same way is withheld with the reason. */
+  designMetricsChange: designMetricsChangeOf,
+  /** Creates a live design metrics schedule (area by use and level, floors left out, counts; never cost). Returns its view id. */
+  designMetricsSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
@@ -6643,6 +6655,21 @@ export const documents = {
     return documents.placeCalcBlock(ctx, sheetRef, DESIGN_VALUE_SHEET_ID, read.spec.at, {
       ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
       title: read.spec.title ?? "DESIGN VALUE REPORT",
+      options: read.options,
+    });
+  },
+  /**
+   * Places one meter's measured series on a sheet as a live calculation block against the model's analytical annual
+   * estimate (#2297): each month's predicted, measured, difference and percent, the totals of the months compared,
+   * black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
+   * The readings are stored on the block; the prediction is read from the model each time the sheet is drawn.
+   * A month with no reading is left out and printed as not compared. Compare a run's own results with `thermal.compareMeasured`.
+   */
+  placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string {
+    const read = placeMeasuredEnergySpec("documents.placeMeasuredEnergy", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, MEASURED_ENERGY_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "MEASURED AGAINST PREDICTED ENERGY",
       options: read.options,
     });
   },

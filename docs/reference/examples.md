@@ -10691,6 +10691,80 @@ export default defineScript({
 });
 ```
 
+## Check a roof's drains against the roof
+
+A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.
+
+Run it: `npm run example -- roof-drainage-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-drainage-review.ts`](../../packages/bim-script/examples/roof-drainage-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- roof-drainage-review
+ * Reviews a roof's drains before and after they are finished, then prints the review on a sheet as a live block.
+ * The rainfall is an example. Use the 100-year, 1-hour rate for your site from approved local weather data.
+ */
+import { building, defineScript, documents, equipment, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft, inch, mm } = { ft: units.ft, inch: units.in, mm: units.mm };
+const RAIN_IN_PER_HR = 3;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-139", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample low-slope roof, review its drains against it, and list the result on a new sheet." });
+    const level = building.level(ctx, { name: "Roof drainage study", elevation: ft(300), buildingStory: false });
+    // 40 × 30 ft, falling 1/4 in a foot from every edge to one drain.
+    const [sw, se, ne, nw, low] = [at(0, 0), at(40, 0), at(40, 30), at(0, 30), at(20, 15)] as const;
+    // Every edge is at the same height, so the longer runs fall less.
+    const depth = 15 * (0.25 / 12);
+    const roof = building.roof(ctx, {
+      level, points: [sw, se, ne, nw], thickness: inch(8),
+      zones: [
+        { points: [sw, se, low], slopeRise: depth / 15, slopeDirectionDeg: 270 },
+        { points: [se, ne, low], slopeRise: depth / 20, slopeDirectionDeg: 0 },
+        { points: [ne, nw, low], slopeRise: depth / 15, slopeDirectionDeg: 90 },
+        { points: [nw, sw, low], slopeRise: depth / 20, slopeDirectionDeg: 180 },
+      ],
+    });
+
+    const drain = (mark: string, type: string, x: number, system: { id: string; name: string }, sqft?: number) => {
+      const part = equipment.place(ctx, { level, type, at: at(x, 15), height: inch(8 + Math.abs(x - 20) * depth * 12 / 20), mark, ...(sqft === undefined ? {} : { values: { roof_area_sqft: sqft } }) });
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(4), "pvc"), system: { ...system, kind: "storm" },
+        from: part.connector("out"), height: ft(-2), points: [{ ...at(x, 15), height: ft(-2) }, { ...at(x, 15), height: ft(-8) }],
+      });
+      plumbing.setSystemDesign(ctx, system.id, { rainfallInPerHr: RAIN_IN_PER_HR });
+      return part.id;
+    };
+    const tell = (title: string) => {
+      const r = plumbing.reviewRoofDrainage(ctx, { roof });
+      ctx.report(title, {
+        roofSqFt: Math.round(units.in_(r.area, "ft2")),
+        drains: r.drains.map((d) => ({ mark: d.mark, role: d.role, gpm: d.flow === null ? null : units.in_(d.flow, "gpm") })),
+        waterBeforeOverflowIn: r.overflows.map((o) => (o.standsAtDrain === null ? null : Math.round(units.in_(o.standsAtDrain, "in") * 100) / 100)),
+        problems: r.problems.map((p) => p.problem),
+      });
+    };
+
+    const main = drain("RD-1", "builtin:plumbing-roof-drain@1", 20, { id: "study-storm", name: "Storm" });
+    tell("One drain, no area entered, no overflow");
+
+    // The roof's own area, and an overflow with its own pipe and outlet.
+    ctx.edit({ type: "set_parameters", id: main, scope: "instance", values: { roof_area_sqft: 1200 } });
+    drain("ORD-1", "builtin:plumbing-overflow-roof-drain@1", 23, { id: "study-overflow", name: "Overflow" }, 1200);
+    tell("Area entered and an overflow added");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOF DRAINAGE" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.roof_drainage", { x: mm(20), y: mm(20) }, { subjectId: roof, title: "ROOF DRAINAGE" });
+    ctx.label("Roof drains reviewed against the roof");
+  },
+});
+```
+
 ## Gutter and downpipe on one roof eave
 
 Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.
@@ -16411,14 +16485,14 @@ export default defineScript({
 
 ## High-lift sectional door clearance
 
-A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.
+A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
 
 Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
 
 ```ts
 /**
- * A generic high-lift sectional door with a supply duct passing the overhead
- * track. Its bare body clears the track body by 70 mm and intrudes 200 mm into the
+ * A generic high-lift sectional door with a supply duct between the overhead
+ * tracks. Its 2860 mm length clears each rail by 70 mm and intrudes 200 mm into the
  * headroom zone. The clearances are synthetic planning values, not manufacturer data.
  *
  * Run it with `npm run example -- sectional-door`.
@@ -16463,13 +16537,39 @@ export default defineScript({
       height: units.mm(3289),
       insulation: null,
       points: [
-        { x: units.mm(204300), y: units.mm(101000) },
-        { x: units.mm(207700), y: units.mm(101000) },
+        { x: units.mm(204570), y: units.mm(101000) },
+        { x: units.mm(207430), y: units.mm(101000) },
       ],
     });
     ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
     ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
     ctx.label("High-lift sectional door clearances");
+  },
+});
+```
+
+## The Garage · moving door panels
+
+Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.
+
+Run it: `npm run example -- the-garage --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/the-garage.ts`](../../packages/bim-script/examples/the-garage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Open Showcase A-109. Compare a hypothetical 300 mm rise without editing the duct.
+import { defineScript, units, workcells } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const result = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("The Garage · OH-1 against its supply duct", { ...result });
+    if (result.state === "blocked") {
+      const raised = await workcells.checkSectionalDuct(ctx, result.doorId, result.ductId, units.mm(300));
+      ctx.report("What if the duct rose 300 mm? No edits made", { ...raised });
+    }
   },
 });
 ```
@@ -19542,6 +19642,108 @@ export default defineScript({
 });
 ```
 
+## Live design metrics: area and cost before and after an edit
+
+Draws three tagged floors and one with no use on two levels, reads the design metrics (gross area by use and level, counts) priced with placeholder rates per area, grows one floor, reads them again and prints the change, then makes a live design metrics schedule.
+
+Run it: `npm run example -- design-metrics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-metrics.ts`](../../packages/bim-script/examples/design-metrics.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
 ## Bill of materials by product type
 
 Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.
@@ -19852,6 +20054,60 @@ export default defineScript({
     const pick = found.suggestions[route - 1];
     if (!pick) throw new Error(`There are ${found.suggestions.length} clear routes. Give route a number from 1 to ${found.suggestions.length}, or 0.`);
     routes.along(ctx, { ...pick.route, id: "example-route-conduit" });
+  },
+});
+```
+
+## A round duct near the clearance, read as a range
+
+Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.
+
+Run it: `npm run example -- round-clearance-range`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/round-clearance-range.ts`](../../packages/bim-script/examples/round-clearance-range.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A round duct near the clearance, read as a range.
+ *
+ * The clash check measures a round duct or pipe on 12 corners that sit on its
+ * curve. Between the corners the flat sides fall short of the curve, by up to
+ * 3.4 % of the radius, so a gap measured on them is the most the real gap can
+ * be. This draws a 12 in. round return-air duct beside the bottom corner of a
+ * 20 x 12 in. supply duct, set off at 45 degrees with a real gap of
+ * `gap_mm` (22 mm by default, under the 1 in. clearance between services).
+ * The corners measure more than 1 in., and the check still reports the pair:
+ * "may be too close", with the least the gap can be and the gap on the corners.
+ * Set `gap_mm` to 26 and it passes. routes.suggestConduit and
+ * structural.suggestServiceRoutes hold a route to the least gap in the same way.
+ *
+ * Run it: `npm run example -- round-clearance-range`. On the Showcase, sheet
+ * G-465 prints the same reading for two ducts, live.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+/** A point in mm from a corner well away from anything else on the model. */
+const at = (x: number, y: number) => ({ x: mm(-91_440 + x), y: mm(-91_440 + y) });
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: { gap_mm: { type: "number", label: "Real gap from the round duct to the supply duct's corner, mm", default: 22, min: 5, max: 60 } },
+  notes: { publicNote: "Draw a round duct just inside the clearance of a supply duct's corner and read the soft clash check's range." },
+  run(ctx, { gap_mm }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const supply = { width: 20 * 25.4, height: 12 * 25.4, centre: 8 * 304.8 };
+    const round = 12 * 25.4;
+    // The round duct's centre stands off the corner by the same across and down.
+    const off = (gap_mm + round / 2) / Math.SQRT2;
+    const run = (id: string, kind: string, size: ReturnType<typeof routes.rect>, y: number, z: number) =>
+      routes.along(ctx, { level, domain: "duct", size, system: { id, kind, name: id }, height: mm(z), points: [{ ...at(0, y), height: mm(z) }, { ...at(16 * 304.8, y), height: mm(z) }] });
+    run("Range example supply", "supply_air", routes.rect(mm(supply.width), mm(supply.height)), 0, supply.centre);
+    const ra = run("Range example return", "return_air", routes.round(mm(round)), supply.width / 2 + off, supply.centre - supply.height / 2 - off);
+
+    const soft = checks.clashes(ctx, { types: ["soft"], ids: [ra.segment(1)], involving: true, scope: "all" });
+    ctx.report("Soft clash check", soft.length ? soft.map((f) => ({ rule: f.rule, severity: f.severity, message: f.message })) : "No finding: the real gap clears 1 in.");
+    ctx.label(soft.length ? `Reported as a range at a ${gap_mm} mm real gap` : `Clear at a ${gap_mm} mm real gap`);
   },
 });
 ```
@@ -20273,6 +20529,72 @@ export default defineScript({
       { report: budget, digest: cost.reportDigest(budget) });
     ctx.report("Funding scope review", { counts: result.counts, declaredEstimateTotals: result.declaredEstimateTotals,
       exactBudget: result.budgetComparison?.overall, receiptId: result.receiptId });
+  },
+});
+```
+
+## Count boards for a room's walls
+
+A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.
+
+Run it: `npm run example -- layer-packages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/layer-packages.ts`](../../packages/bim-script/examples/layer-packages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- layer-packages
+ * Counts the boards for a small framed room, puts the count on a sheet as a live block, then widens the door.
+ * The 4 x 8 ft board and the waste are examples. Use your product's size and your own allowance.
+ */
+import { building, cost, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const BOARD = "architecture.gypsum_partition";
+const WOOL = "project.sample_wool_board";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1149", maxLength: 20 } },
+  run(ctx, params) {
+    const { mm } = units;
+    ctx.note({ publicNote: "Build a sample room and count the boards its walls take on a new sheet." });
+    rendering.defineMaterial(ctx, { id: WOOL, name: "Sample wool board", category: "insulation", color: "#d8cfae" });
+    rendering.defineLayerSet(ctx, {
+      id: "project.sample_boarded_wall", name: "Sample boarded wall",
+      layers: [
+        { material: BOARD, thickness: mm(16), function: "finish" },
+        { material: WOOL, thickness: mm(100), function: "insulation" },
+        { material: BOARD, thickness: mm(16), function: "finish" },
+      ],
+    });
+    const level = building.level(ctx, { name: "Board count level", elevation: units.m(100) });
+    const p = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+    const corners = [p(0, 0), p(6, 0), p(6, 4), p(0, 4)];
+    const walls = corners.map((from, i) => building.wall(ctx, {
+      level, from, to: corners[(i + 1) % 4] ?? from, thickness: mm(132), height: mm(3000), values: { "material.layer_set": "project.sample_boarded_wall" },
+    }));
+    const door = building.door(ctx, { wall: walls[0] ?? "", along: units.m(3), width: mm(900), height: mm(2100) });
+
+    // Use the same unrounded coverage for the takeoff and the live block.
+    const covers = units.of("area", 4 * 8, "ft2");
+    const tell = (title: string) => {
+      const t = cost.layerPackages(ctx, {
+        elementIds: walls,
+        products: [{ materialId: BOARD, covers, waste: units.of("ratio", 10, "%") }],
+      });
+      ctx.report(title, { boards: t.packages.map((x) => ({ count: x.count, netM2: x.areaM2, wasteM2: x.wasteM2 })), noProduct: t.unordered.map((l) => l.material), notMeasured: t.notMeasured });
+    };
+    tell("With a 900 mm door");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BOARDS BY LAYER" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.layer_packages", { x: mm(20), y: mm(20) }, {
+      title: "SAMPLE ROOM: BOARDS", options: { products: `${BOARD}, ${units.in_(covers, "m2")}, 10`, elementIds: walls.join(", ") },
+    });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.resizeOpening(ctx, door, { width: mm(2400) });
+    tell("With a 2400 mm door");
+    ctx.label("Boards for a sample room");
   },
 });
 ```
@@ -23207,6 +23529,109 @@ export default defineScript({
     documents.placeDesignValue(ctx, sheet, { decisions, at: { x: mm(20), y: mm(40) }, energyPrice, showAmounts: true });
     const t = value.rows[0];
     ctx.label(`Triple glazing: ${t?.firstCost ? usd(t.firstCost.deltaMinor / 100) : "cost not compared"} first cost, payback ${payback(t?.payback)}`);
+  },
+});
+```
+
+## Measured energy against predicted
+
+One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.
+
+Run it: `npm run example -- measured-energy`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/measured-energy.ts`](../../packages/bim-script/examples/measured-energy.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Measured energy against predicted, month by month: one small office unit,
+ * a named EnergyPlus run's monthly results, and a year of utility bills.
+ *
+ * `thermal.compareMeasured` lines each meter up against the prediction per
+ * fuel: predicted, measured, difference and percent for each month in kWh
+ * (therms and GJ are converted), and the totals of the months both sides
+ * have. Every reading carries its source: a bill page, or an export file and
+ * its sha384 digest. The run and the bills here are made up and labelled as
+ * synthetic.
+ *
+ * April's electricity bill is missing, so April is skipped and named, never
+ * read as zero. The run used typical-year weather and the bills are from
+ * 2026, so the report flags the weather mismatch. Nothing is adjusted for
+ * weather and nothing is written to the model.
+ *
+ * `documents.placeMeasuredEnergy` puts the electricity meter on a sheet as a
+ * live block against the model's own analytical estimate, drawn from the
+ * model each time the sheet is.
+ *
+ * Run it: `npm run example -- measured-energy`.
+ */
+import { building, defineScript, documents, thermal, units, type MeasuredSeries, type PredictedRun } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(260000 + y) });
+
+/** A synthetic run's monthly results, as read from its meter output. */
+const run: PredictedRun = {
+  run: "eplus-run-2026-08 (synthetic)",
+  weatherFile: "USA_NY_New.York-JFK.TMY3.epw",
+  weatherYear: "typical",
+  fuels: [
+    { fuel: "electricity", unit: "kWh", months: [1180, 1050, 1100, 1060, 1190, 1420, 1610, 1580, 1300, 1120, 1090, 1170] },
+    { fuel: "natural_gas", unit: "therm", months: [96, 82, 61, 30, 12, 6, 5, 5, 9, 28, 58, 90] },
+  ],
+};
+
+const BILL_DIGEST = `sha384:${"3c".repeat(48)}`;
+const months = (values: readonly (number | null)[]) => Object.fromEntries(values.map((v, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v]));
+
+/** A synthetic year of bills. April's electricity bill is missing. */
+const measured: MeasuredSeries[] = [
+  {
+    meter: "EM-1 (synthetic)",
+    fuel: "electricity",
+    unit: "kWh",
+    source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
+    months: { ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]), "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" } },
+  },
+  {
+    meter: "GM-1 (synthetic)",
+    fuel: "natural_gas",
+    unit: "therm",
+    source: "gas-bills-2026.pdf (synthetic)",
+    months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+  },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a synthetic year of utility bills with a synthetic energy run, month by month, and put the electricity meter on a sheet against the model's own estimate." });
+    // Only seed an unlocated model.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    const level = building.level(ctx, { name: "Measured energy level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    const cmp = thermal.compareMeasured(ctx, { predicted: run, measured });
+    const kwh = (v: number) => Math.round(v);
+    ctx.report("Measured against predicted", {
+      measuredYear: cmp.measuredYear,
+      weatherMismatch: cmp.weatherMismatch?.reason ?? null,
+      annual: cmp.annual.map((a) => ({ fuel: a.fuel, predictedKwh: kwh(a.predictedKwh), measuredKwh: kwh(a.measuredKwh), percent: a.percent, monthsCompared: a.monthsCompared })),
+      skipped: cmp.skippedMonths.map((s) => `${s.month} ${s.fuel} ${s.meter ?? ""}: ${s.reason}`.replace(/\s+:/, ":")),
+      january: cmp.months.filter((m) => m.month === "2026-01").map((m) => ({ fuel: m.fuel, predictedKwh: kwh(m.predictedKwh), measuredKwh: kwh(m.measuredKwh), percent: m.percent, source: m.sources[0]?.ref })),
+    });
+
+    const sheet = documents.sheet(ctx, { number: "M-297", name: "Measured against predicted energy" });
+    const [electricity] = measured;
+    if (electricity) documents.placeMeasuredEnergy(ctx, sheet, { measured: electricity, at: { x: mm(40), y: mm(30) } });
+    const elec = cmp.annual.find((a) => a.fuel === "electricity");
+    ctx.label(`Electricity ${elec?.percent ?? "—"}% over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} month skipped; weather ${cmp.weatherMismatch ? "differs" : "matches"}`);
   },
 });
 ```
@@ -29207,6 +29632,222 @@ export default defineScript({
       splice: spliced.findings.filter((f) => f.severity !== "info").map((f) => f.message),
     });
     ctx.label("Floor with a stair opening, a cantilever and an angled edge. Sample loads, not for construction.");
+  },
+});
+```
+
+## A gambrel roof, a curved floor, a sloped floor, a raked wall and a dormer's loads
+
+Frames a 40 ft x 24 ft gambrel in 2x8s on purlin beams at its breaks and a ridge beam on posts. Frames a floor whose edge is a 10 ft radius arc, refused until its rim is stated as straight pieces, with a header along an angled stair edge. Frames a floor rising 1 in 12 as rafters that carry the floor's live load. Frames a side wall raked to a shed roof, its plates sloped and its studs bevelled round a window, then carries a dormer's face wall and cheek and a chimney's point load down the rafters to the footings. Sample loads; nothing is sized.
+
+Run it: `npm run example -- residential-complex-framing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-complex-framing.ts`](../../packages/bim-script/examples/residential-complex-framing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood framing that isn't square, framed from what the engineer states:
+ *
+ * 1. A gambrel roof: two pitches a side, with purlin beams on posts at the breaks.
+ * 2. A floor with a curved edge, its rim cut in straight pieces, and a stair opening with an angled edge.
+ * 3. A sloped floor, framed as a plane of rafters that carry the floor's loads.
+ * 4. A shed roof with a raked side wall under it, a dormer's face wall and cheek standing on its rafters, and a
+ *    chimney's point load. Everything on the roof goes down the rafters to the two walls and their footings.
+ *
+ * Nothing is sized here. Every size, spacing and load is a synthetic value, not for construction.
+ *
+ * Run it: `npm run example -- residential-complex-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "component", "part", "architecture.roof", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gambrel roof, a floor with a curved edge and an angled opening, a sloped floor and a raked wall; carry a dormer's and a chimney's sample loads down the rafters. Not for construction." },
+  run(ctx: ScriptContext) {
+    // Inches from a corner far from anything else, so it also runs on a model that already has a building.
+    const at = (xIn: number, yIn: number) => ({ x: inch(14_600 + xIn), y: inch(-6_200 + yIn) });
+    const l1 = building.level(ctx, { name: "CF Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CF Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number], heightIn: number, thicknessIn = 5.5) =>
+      building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(thicknessIn), height: inch(heightIn) });
+    const problems = (findings: readonly { readonly severity: string; readonly message: string }[]) => findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`);
+    const plumb = (depthIn: number, rise: number) => depthIn * Math.hypot(1, rise);
+
+    // 1. A 40 ft x 24 ft gambrel: 20 in 12 for the first 6 ft, then 6 in 12. A 3 in. heel at the walls' outer faces.
+    const LOWER = 20 / 12;
+    const eaves = [wall([0, 2.75], [480, 2.75], 96), wall([0, 285.25], [480, 285.25], 96)];
+    const gambrel = building.roof(ctx, {
+      level: l1, points: [at(0, 0), at(480, 0), at(480, 288), at(0, 288)], thickness: inch(0.5), baseOffset: inch(96 + plumb(7.25, LOWER) - 3),
+      shape: { form: "gambrel", directionDeg: 90, lowerRise: LOWER, upperRise: 0.5, breakIn: ft(6) },
+    });
+    const posts = [inch(2.75), ft(10), ft(20), ft(30), inch(477.25)];
+    const barn = structural.roofFraming(ctx, structural.frameRoof(ctx, {
+      roof: gambrel, rafterSize: "2x8", spacing: inch(16), supports: eaves,
+      ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(20), inch(477.25)], postSize: "6x6", postBase: ft(0) },
+      breaks: { size: "2-2x10", posts, postSize: "4x4", postBase: ft(0) },
+    }));
+    ctx.report("1. Gambrel roof", { complete: barn.complete, schedule: barn.schedule.map((r) => `${r.count} x ${r.size} ${r.role.replace(/_/g, " ")}`), findings: problems(barn.findings) });
+
+    // 2. A 16 ft x 12 ft floor whose east edge bows out 2 ft on a 10 ft radius, with a stair opening 1 in 3 off square.
+    const Y = 480;
+    const bearing = [wall([2.75, Y], [2.75, Y + 144], 110), wall([189.25, Y], [189.25, Y + 144], 110)] as const;
+    const arc = Array.from({ length: 13 }, (_, i) => { const a = Math.asin(0.6) * (i / 6 - 1); return at(96 + 120 * Math.cos(a), Y + 72 + 120 * Math.sin(a)); });
+    const floor = building.floor(ctx, {
+      level: l2, thickness: inch(0.75), points: [at(0, Y), ...arc, at(0, Y + 144)],
+      holes: [[at(48, Y + 36), at(108, Y + 36), at(108, Y + 108), at(72, Y + 108)]],
+    });
+    const joists = { floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: bearing, headerPlies: 2, trimmerPlies: 2, cantilevers: [{ over: bearing[1], backspan: ft(3) }] } as const;
+    const set = structural.frameFloor(ctx, joists);
+    const refused = structural.floorFraming(ctx, set);
+    structural.frameFloor(ctx, { ...joists, curvedRim: "segments", openings: { hole1: { follow: true } } });
+    const curved = structural.floorFraming(ctx, set);
+    ctx.report("2. Curved edge and angled opening", {
+      untilStated: problems(refused.findings), complete: curved.complete, schedule: curved.schedule.map((r) => `${r.count} x ${r.size} ${r.role.replace(/_/g, " ")}`), findings: problems(curved.findings),
+    });
+
+    // 3. A floor rising 1 in 12 over 12 ft, framed as a sloped plane. Its underside is the walls' tops plus the joists' plumb depth.
+    const RAMP = 1 / 12;
+    const low = 40 + plumb(9.25, RAMP) - 0.25;
+    const lowWall = wall([288, Y + 1.75], [480, Y + 1.75], 40, 3.5);
+    const highWall = wall([288, Y + 142.25], [480, Y + 142.25], 40 + RAMP * 140.5, 3.5);
+    const ramp = building.floor(ctx, { level: l1, thickness: inch(0.75), points: [at(288, Y), at(480, Y), at(480, Y + 144), at(288, Y + 144)], baseOffset: inch(low + 0.75), slope: { directionDeg: 90, pitch: RAMP } });
+    const rampSet = structural.frameRoof(ctx, { roof: ramp, rafterSize: "2x10", spacing: inch(16), supports: [lowWall, highWall] });
+    const rampPath = structural.gravityTransferOf(ctx, structural.gravityTransfer(ctx, { framing: [rampSet], floorLoads: { live: { psf: 40, source: "SAMPLE" } } }));
+    ctx.report("3. Sloped floor", { complete: structural.roofFraming(ctx, rampSet).complete, floorLiveLb: Math.round(units.in_(rampPath.equilibrium.applied.floorLive, "lbf")) });
+
+    // 4. A 16 ft x 13 ft shed roof at 3 in 12 on two walls and their footings.
+    const Z = 720;
+    const RISE = 0.25;
+    const depth = plumb(9.25, RISE);
+    const base = 96 + depth - 1.5 - RISE * 12;
+    const under = (y: number) => base + RISE * (y + 12);
+    const front = wall([0, Z + 1.75], [192, Z + 1.75], 96, 3.5);
+    const back = wall([0, Z + 142.25], [192, Z + 142.25], under(140.5) - depth + 1.5, 3.5);
+    for (const y of [1.75, 142.25]) building.footing(ctx, { level: l1, at: at(96, Z + y), width: inch(216), depth: inch(20), thickness: inch(10), baseOffset: inch(-10) });
+    const roof = building.roof(ctx, { level: l1, points: [at(0, Z - 12), at(192, Z - 12), at(192, Z + 144), at(0, Z + 144)], form: "shed", slopeRise: RISE, slopeDirectionDeg: 90, thickness: inch(0.5), baseOffset: inch(base) });
+    const rafters = structural.frameRoof(ctx, { roof, rafterSize: "2x10", spacing: inch(16), supports: [front, back] });
+    // The side wall's top follows the rafters' underside: its plates slope and its studs are bevelled to them.
+    const side = building.wall(ctx, { level: l1, from: at(1.75, Z + 3.5), to: at(1.75, Z + 140.5), thickness: inch(3.5), top: { to: "roof", elementId: roof, offset: inch(-depth) } });
+    building.wallOpening(ctx, { wall: side, along: ft(8), sill: inch(36), width: ft(3), height: ft(4), mark: "W1" });
+    structural.frameWall(ctx, { wall: side, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1 });
+    const raked = structural.wallFraming(ctx, side);
+    ctx.report("4. Raked wall", { complete: raked.complete, cutList: raked.cutList.map((r) => `${r.count} x ${r.size} ${r.role.replace(/_/g, " ")}`), findings: problems(raked.findings) });
+
+    // A dormer's face wall across the rafters, and a cheek up the slope from it.
+    const face = building.wall(ctx, { level: l1, from: at(48.75, Z + 60), to: at(128.75, Z + 60), thickness: inch(3.5), height: ft(4), base: { offset: inch(under(60) + 0.5) } });
+    const cheek = building.wall(ctx, { level: l1, from: at(48.75, Z + 62), to: at(48.75, Z + 110), thickness: inch(3.5), height: ft(3) });
+    building.setWallBase(ctx, cheek, { offset: inch(under(62) + 0.5), endOffset: inch(under(110) + 0.5) });
+    const path = structural.gravityTransferOf(ctx, structural.gravityTransfer(ctx, {
+      framing: [rafters], roofLoads: { dead: { psf: 15, source: "SAMPLE" }, snow: { psf: 25, source: "SAMPLE" } },
+      addedLoads: [
+        { id: "dormer face", on: face, case: "dead", plf: 60, source: "SAMPLE" },
+        { id: "dormer cheek", on: cheek, case: "dead", plf: 40, source: "SAMPLE" },
+        { id: "chimney", on: rafters, case: "dead", lb: 600, point: at(160, Z + 100), source: "SAMPLE" },
+      ],
+    }));
+    const lbs = (m: typeof path.equilibrium.applied.dead) => Math.round(units.in_(m, "lbf"));
+    ctx.report("4. What stands on the roof, carried down", {
+      complete: path.complete, deadLb: lbs(path.equilibrium.applied.dead), atFootingsLb: lbs(path.equilibrium.atFoundations.dead), residualLb: lbs(path.equilibrium.residual.dead), findings: problems(path.findings),
+    });
+    ctx.label("Gambrel roof, curved floor, sloped floor, raked wall and dormer loads. Sample values, not for construction.");
+  },
+});
+```
+
+## A rafter pair with its tie, and a hip, checked with their axial force
+
+Frames a 24 ft wide gable at 6 in 12 on a ridge board with a rafter tie at every pair and a collar tie at every third, and a 16 ft wide hip roof on a ridge beam. Checks one pair with struct.wood_sloped_member: the pull in the tie, axial force with bending in the rafters, and the collar tie when wind lifts the roof; and one hip under the triangular load its jacks bring. The framing gives the geometry; loads, design values and connection capacities are stated. Saves both designs and reads back whether they are current.
+
+Run it: `npm run example -- residential-sloped-members`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-sloped-members.ts`](../../packages/bim-script/examples/residential-sloped-members.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Rafters that push, checked with the axial force they carry:
+ *
+ * 1. A 24 ft wide gable on a ridge board. The board holds nothing up, so a rafter tie holds each pair together. One
+ *    pair is checked with its tie: the pull in the tie, axial force with bending in the rafters, and the collar tie
+ *    when wind lifts the roof.
+ * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
+ *
+ * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
+ * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
+ *
+ * Run it: `npm run example -- residential-sloped-members`.
+ */
+import { building, defineScript, structural, units, type ScriptContext } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const RECORDS = [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const;
+const VALUES = {
+  id: "SAMPLE rafter", family: "sawn_lumber", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 1000, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 500, e_psi: 1_500_000, emin_psi: 550_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x8": { fb: 1.2, fc: 1.05 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: "SAMPLE numbers, not a real species or grade", edition: "none", table: "none" },
+};
+/** Sheathed on top, and held against turning at 24 in. below when the wind lifts it. */
+const HELD = { values: VALUES, ft_psi: 600, ft_source: "SAMPLE", weak_axis: "braced_by_sheathing", ke: 1, top_edge: "continuously_braced", bottom_edge: { unbraced_length_in: 24 } };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable with rafter ties and a hip roof, check one rafter pair and one hip with their axial force, and save both designs. SAMPLE values." },
+  run(ctx: ScriptContext) {
+    // Inches from a corner far from anything else, so it also runs on a model that already has a building.
+    const at = (xIn: number, yIn: number) => ({ x: inch(16_800 + xIn), y: inch(-7_400 + yIn) });
+    // The editions the checks combine loads and design to: recorded here only where the project has none.
+    for (const [key, instrument, edition, name] of RECORDS) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const level = building.level(ctx, { name: "SM Level 1", elevation: ft(0) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(96) });
+    // A 2 in. heel at the walls' outer faces for a 2x8 at 6 in 12.
+    const base = 96 + 7.25 * Math.sqrt(1.25) - 2;
+    const roof = (form: "gable" | "hip", x: number, w: number, d: number, eave: number) =>
+      building.roof(ctx, { level, form, points: [at(x, -eave), at(x + w, -eave), at(x + w, d + eave), at(x, d + eave)], slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(0.5), baseOffset: inch(base - eave / 2) });
+
+    // 1. A 20 ft x 24 ft gable on a ridge board, tied at every pair.
+    const eaves = [wall([0, 2.75], [240, 2.75]), wall([0, 285.25], [240, 285.25])];
+    const tied = structural.frameRoof(ctx, {
+      roof: roof("gable", 0, 240, 288, 12), rafterSize: "2x8", spacing: inch(16), supports: eaves, ridge: { kind: "board", size: "2x10" },
+      rafterTies: { size: "2x6", abovePlate: inch(0), every: 1 }, collarTies: { size: "2x4", belowRidge: inch(18), every: 3 },
+    });
+    const tie = structural.roofFraming(ctx, tied).members.filter((m) => m.role === "rafter_tie")[6];
+    // 2. A 24 ft x 16 ft hip roof on a ridge beam with a post at each end.
+    const walls = [wall([360, 2.75], [648, 2.75]), wall([360, 189.25], [648, 189.25]), wall([362.75, 5.5], [362.75, 186.5]), wall([645.25, 5.5], [645.25, 186.5])];
+    const hipped = structural.frameRoof(ctx, {
+      roof: roof("hip", 360, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: walls, hipSize: "2-2x10",
+      ridge: { kind: "beam", size: "3-2x12", posts: [inch(0), inch(96)], postSize: "4x4", postBase: ft(0) },
+    });
+    const hip = structural.roofFraming(ctx, hipped).members.find((m) => m.role === "hip_rafter");
+    if (!tie || !hip) throw new Error("The roofs have no tie or no hip.");
+
+    const pair = structural.designSlopedMember(ctx, {
+      framing: tied, member: tie.key, method: "ASD", rafter: { ...HELD, repetitive_member: true },
+      tie: { ...HELD, weak_axis: { unbraced_length_in: 48, ke: 1 }, connection: { capacity_lb: 900, source: SAMPLE } }, collar: { connection: { capacity_lb: 700, source: SAMPLE } },
+      loads: [{ on: "plan", case: "D", psf: 15 }, { on: "plan", case: "S", psf: 25 }, { on: "square", case: "W", psf: -20 }], load_source: "SAMPLE: 15 psf dead and 25 psf snow on plan, 20 psf of wind lifting",
+    });
+    // The jacks bring a hip at 45 degrees half of p times its distance from the corner, per foot of its plan length.
+    const run = Math.SQRT2 * 8;
+    const alone = structural.designSlopedMember(ctx, {
+      framing: hipped, member: hip.key, method: "ASD", rafter: HELD, sideways_held_at: "peak",
+      loads: [{ on: "line", case: "D", wall_plf: 0, peak_plf: (15 * run) / 2 }, { on: "line", case: "S", wall_plf: 0, peak_plf: (25 * run) / 2 }], load_source: "SAMPLE: 15 psf dead and 25 psf snow on plan, from the jacks",
+    });
+    for (const [name, d] of [["1. Rafter pair and its tie", pair], ["2. Hip rafter", alone]] as const) {
+      structural.saveWoodDesign(ctx, d, { revision: "A" });
+      ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
+    }
+    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
   },
 });
 ```
