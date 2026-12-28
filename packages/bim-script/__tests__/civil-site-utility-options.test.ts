@@ -77,6 +77,16 @@ type Diagnostics = { readonly cover_checks: readonly Row[]; readonly crossings: 
 const shortOf = (rows: readonly Row[]) => rows.map((row) => [row.serviceKind, row.required_cover_ft]);
 
 describe("civil.siteUtilities", () => {
+  it.each(["waterCover", "minHorizontalSep", "minVerticalSep"])("rejects an ambiguous unit on %s instead of treating millimeters as meters", async (option) => {
+    const mislabeled = { kind: "length", value: 900, unit: "mm" };
+    await expect(run("siteUtilities", { [option]: mislabeled })).rejects.toThrow(new RegExp(option + ".*units.mm"));
+  });
+
+  it("uses the converted 900 mm cover rather than treating it as 900 meters", async () => {
+    const read = await run<Utilities>("siteUtilities", { waterCover: units.mm(900) });
+    expect(read.cover_issues).toEqual([]);
+  });
+
   it("finds nothing wrong at the default limits", async () => {
     const read = await run<Utilities>("siteUtilities", {});
     expect(read.pipes.map((p) => p.meets_min_cover)).toEqual(PIPES.map(() => true));
@@ -85,6 +95,7 @@ describe("civil.siteUtilities", () => {
   });
 
   it.each<[string, unknown, string, number, number]>([
+    ["waterCover", units.mm(1524), "civil.water", 5, 1],
     ["waterCover", ft(5), "civil.water", 5, 1],
     ["sewerCover", ft(4), "civil.sanitary", 4, 1],
     ["stormCover", ft(3), "civil.storm", 3, 1],

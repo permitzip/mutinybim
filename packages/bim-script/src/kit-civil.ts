@@ -9,6 +9,7 @@ import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, t
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { lengthOptionIn } from "./length-option";
 import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
@@ -29,38 +30,15 @@ import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSe
  * `civil.grading_diagnostics`), and sheet charts (`civil.inlet_capacity_curve`).
  */
 
-function lengthMm(value: Measure | number, what: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ScriptRunError(`${what} must be a finite number.`);
-    return Math.round(value * 1000) / 1000;
-  }
-  if (value.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value.kind}.`);
-  return Math.round(measureIn(value, "mm") * 1000) / 1000;
-}
-
-function lengthFt(value: Measure | number, what: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ScriptRunError(`${what} must be a finite number.`);
-    return value;
-  }
-  if (value.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value.kind}.`);
-  return measureIn(value, "ft");
-}
-
-function lengthIn(value: Measure | number, what: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ScriptRunError(`${what} must be a finite number.`);
-    return value;
-  }
-  if (value.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value.kind}.`);
-  return measureIn(value, "in");
-}
+const lengthMm = (value: Measure | number, what: string) => Math.round(lengthOptionIn(value, "mm", what) * 1000) / 1000;
+const lengthFt = (value: Measure | number, what: string) => lengthOptionIn(value, "ft", what);
+const lengthIn = (value: Measure | number, what: string) => lengthOptionIn(value, "in", what);
 
 /** A minimum a check measures against. A damaged one must stop the script: read as zero, it would pass everything. */
 function minimumIn(value: Measure | number, unit: "ft" | "in", what: string): number {
-  const amount: unknown = typeof value === "object" && value !== null ? value.value : value;
-  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) throw new ScriptRunError(`${what} must be a length of zero or more.`);
-  return unit === "ft" ? lengthFt(value, what) : lengthIn(value, what);
+  const amount = lengthOptionIn(value, unit, what);
+  if (amount < 0) throw new ScriptRunError(`${what} must be a length of zero or more.`);
+  return amount;
 }
 
 function areaAcres(value: Measure | number, what: string): number {
