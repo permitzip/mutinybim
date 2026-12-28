@@ -36,6 +36,9 @@ and `equipment.place` places them by `partTypeId`. See the example
 | Connection hardware | 14: hangers, ties, angles, hold-down, strap, post base and cap, anchors, plate washer |
 | Steel | 6: W-section beam and column, HSS beam and column, pipe column, base plate |
 | Foundations | 4: pad footing and pedestal, strip footing and stem wall, column anchorage, wall dowels |
+| Masonry | 8: concrete block (full, half, corner, bond beam, lintel), clay brick, a running-bond wall section, a precast lintel |
+| Reinforcement | 5: straight bar, bar with a 90° hook, closed tie, flat mat, column cage |
+| Cold-formed steel | 7: lipped stud, track, joist, hat channel, strap, clip angle, a two-stud wall bay |
 
 ## Two shapes, two jobs
 
