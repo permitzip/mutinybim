@@ -110,6 +110,8 @@ building.columnHeadContact :: columnHeadContact(ctx: ScriptContext, spec: { read
 building.compareAssetBases :: compareAssetBases(previous: AssetDesignBasis, revised: AssetDesignBasis): { previous: string; revised: string; frameChanged: boolean; added: readonly string[]; removed: readonly string[]; changed: readonly string[]; unchanged: readonly string[] }
 building.compareMaterialFlowAlternatives :: compareMaterialFlowAlternatives(ctx: ScriptContext, input: MaterialFlowAlternativesSpec): MaterialFlowAlternativesReview
 building.compareWallAlternatives :: compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult
+building.compartment :: compartment(ctx: ScriptContext, spec: CompartmentSpec): string
+building.compartmentReport :: compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport
 building.copyMembers :: copyMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): string[]
 building.copyToLevels :: copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
 building.countertop :: countertop(ctx: ScriptContext, spec: CountertopSpec): string

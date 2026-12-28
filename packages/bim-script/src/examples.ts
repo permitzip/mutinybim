@@ -1026,6 +1026,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
+  { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -2600,8 +2601,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
-    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
-    topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
+    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one clears an opening marked open to structure.",
+    topics: ["sloped ceiling", "open to structure duct", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
   },
   {
     name: "hung-panel-clearance",

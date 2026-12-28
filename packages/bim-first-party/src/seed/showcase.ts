@@ -343,6 +343,7 @@ import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape"
 import { showcaseLayerPackages } from "./showcase-layer-packages";
 import { showcaseTileLayout } from "./showcase-tile-layout";
 import { showcaseCountertops } from "./showcase-countertop";
+import { showcaseCompartments } from "./showcase-compartments";
 import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showcase-project-materials";
 import { showcaseProFormaMassing, showcaseProFormaSheet } from "./showcase-pro-forma";
 import { showcaseDisciplineLabelsRoom, showcaseDisciplineLabelsSheet } from "./showcase-discipline-plan-labels";
@@ -9340,6 +9341,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTileLayout());
   // A-1143: countertops, with what holds them and what sits in them.
   m = runCmds(m, showcaseCountertops());
+  // A-1156: named fire compartments, and what is modeled round them.
+  m = runCmds(m, showcaseCompartments());
   // G-908: a schematic development pro forma worked from a two-building massing (cost.proForma).
   m = runCmds(m, showcaseProFormaMassing());
   m = runCmds(m, showcaseProFormaSheet(m));

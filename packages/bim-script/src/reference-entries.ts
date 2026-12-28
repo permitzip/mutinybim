@@ -2893,6 +2893,20 @@ export default defineScript({
     example: kitExampleSource("countertop"),
   },
   {
+    name: "building.compartment",
+    summary: "Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it. Returns the zone's id. It picks no room for you and sets no rating. Make the rooms with building.spaceInWalls so their walls can be checked. Read it back with building.compartmentReport. To change its rooms later, give edit_zone addSpaceIds or removeSpaceIds.",
+    signature: "compartment(ctx: ScriptContext, spec: CompartmentSpec): string",
+    topics: ["fire compartment", "fire area", "smoke compartment", "put rooms in a fire area", "assign rooms", "fire separation", "compartmentation", "A-1156"],
+    example: kitExampleSource("fire-compartments"),
+  },
+  {
+    name: "building.compartmentReport",
+    summary: "Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating. Give wallHours and openingHours from your code analysis to compare with; without them nothing is called too low. Give evidenceKey, the parameter where you keep each tested assembly number, to list ratings with no source. issues names a separation line or gap that isn't built, a missing or lower rating, a wall that stops short, a height that can't be checked, and an open hole. problems names a room in two compartments, gone, or with no walls to check. shared lists the walls two compartments share. Floors, ceilings, joints, pipes and ducts through a wall, and anything inside it are not read, so nothing found is not a pass, and this is not a code check. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.compartments\", at, { options: { wallHours: 2, openingHours: 1.5 } }). Set reads: { all: true }. Edits nothing.",
+    signature: "compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport",
+    topics: ["fire compartment", "fire area", "fire area walls rating", "rated wall", "fire barrier", "missing fire rating", "door in rated wall", "wall stops short", "continuity", "shared wall", "compartmentation", "A-1156"],
+    example: kitExampleSource("fire-compartments"),
+  },
+  {
     name: "building.roomConstraints",
     summary: "One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now. A keepOut zone is shaped like a building.pathOfTravel keepOut. Read it before placing anything, and again after, to show the person nothing new stands in a keep-clear zone. `unread` lists elements on the level whose body could not be read; `complete` is false while any is, or while a body is read as a hull larger than it is. Knows no code and judges nothing. Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult",
