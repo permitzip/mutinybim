@@ -85,6 +85,34 @@ describe("a part type with more than 64 solids on a model server", () => {
     return { store, join };
   }
 
+  it.each([256, 257])("enforces the same upper bound on %i solids saved by a typed caller", count => {
+    const command: Command = { type: "save_part_types", types: [{ typeId: "the-type", definition: solids(count) }] };
+    const result = kernel.withUpgradePolicy(() => true, () => kernel.executeCommand(createDemoModel("typed-save"), command));
+    expect(result.ok).toBe(count === 256);
+    if (!result.ok) expect(result.error.message).toContain("at most 256");
+  });
+
+  it("loads and edits a legacy type and lets a typed caller repair an oversized definition", async () => {
+    const { store, join } = await openModel();
+    const legacy = await join("older", kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
+    expect(await legacy.save(64)).toMatchObject({ status: "committed" });
+    const reopened = await join("reopened", kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
+    expect(reopened.messages.at(-1)?.type).toBe("welcome");
+    expect(await reopened.save(63)).toMatchObject({ status: "committed" });
+    const model = await store.head();
+    const saved = model.elements["the-type"];
+    if (saved?.kind !== "part_type") throw new Error("Missing legacy type");
+    expect(saved.definition.geometry).toHaveLength(63);
+
+    // Simulate a definition left by an older direct caller that skipped the schema.
+    const damaged = { ...model, elements: { ...model.elements, "the-type": { ...saved, definition: solids(257) } } };
+    const repair: Command = { type: "save_part_types", types: [{ typeId: saved.id, definition: solids(64) }] };
+    const result = kernel.withUpgradePolicy(() => true, () => kernel.executeCommand(damaged, repair));
+    if (!result.ok) throw new Error(result.error.message);
+    const fixed = result.model.elements["the-type"];
+    expect(fixed?.kind === "part_type" && fixed.definition.geometry).toHaveLength(64);
+  });
+
   it.each([false, true])("rejects a 257th solid with extended geometry support set to %s", async extended => {
     const { store, join } = await openModel();
     const page = await join("avery", extended ? undefined : kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
