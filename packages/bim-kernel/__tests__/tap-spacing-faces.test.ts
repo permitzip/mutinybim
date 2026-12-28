@@ -83,6 +83,20 @@ describe("takeoff fit on a square duct", () => {
     expect(validateModel(bigger)).toEqual([]);
   });
 
+  it("shrinks a riser and its takeoff together in either selection order, but never past an unselected branch", () => {
+    const model = ok(riser(), branch("N", R8x4, { x: 0, y: 1 }));
+    const resize = (segmentIds: string[]): Command => ({ type: "resize_stretch", idPrefix: "shrink", segmentIds, size: R4x4 });
+    expect(submit(model, resize(["R-s1"]))).toMatchObject({ ok: false, error: { code: "profile_incompatible" } });
+    for (const ids of [["R-s1", "N-s1"], ["N-s1", "R-s1"]]) {
+      const resized = ok(model, resize(ids));
+      expect(resized.elements["N-s1"]).toMatchObject({ size: R4x4 });
+      expect(riserOf(resized).size).toEqual(R4x4);
+      const tap = resized.elements[riserOf(resized).branches[0]!];
+      expect(tap).toMatchObject({ kind: "run_fitting", ports: [{ size: R4x4 }] });
+      expect(validateModel(resized)).toEqual([]);
+    }
+  });
+
   it("refuses to widen the branch beyond a riser's face by resizing the stretch", () => {
     const small = ok(riser(), branch("E", R4x4, { x: 1, y: 0 }));
     const result = submit(small, { type: "resize_stretch", idPrefix: "wide", segmentIds: ["E-s1"], size: { shape: "rect", width: 10 * IN, height: 4 * IN } });

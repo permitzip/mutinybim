@@ -585,9 +585,12 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
       for (const bid of seg.branches) {
         const b = current(ctx, bid);
         if (b.kind !== "run_fitting") continue;
-        const branchSize = b.ports[0]?.size;
-        if (!branchSize) continue;
-        const issue = branchTooBig(ctx, systemOf(ctx, seg), branchSize, seg, b.host);
+        const branch = b.ports[0];
+        if (!branch) continue;
+        // A selected branch checks and refits its own port against the resized
+        // host above. Its old port size can still be here in host-first order.
+        if (TAKEOFFS.has(b.fittingType) && b.host && inStretch(branch.link?.elementId)) continue;
+        const issue = branchTooBig(ctx, systemOf(ctx, seg), branch.size, seg, b.host);
         if (issue) refuse("profile_incompatible", `The ${runLabel(ctx.working, seg)} can't be ${sizeLabel(size)}: ${issue} (the ${runLabel(ctx.working, b)})`, [seg.id, b.id]);
         const refit = follow(b, size);
         if (refit !== b) put(ctx, refit);
