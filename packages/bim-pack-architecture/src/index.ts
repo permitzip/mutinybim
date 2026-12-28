@@ -38,6 +38,8 @@ export { checkRoomLayout, type LayoutClash, type LayoutClashKind, type LayoutPie
 export { ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID } from "./room-layout-sheet";
 export { furnitureList, type FurnitureList, type FurnitureListLine, type FurnitureListOptions, type FurnitureProblem, type FurnitureProblemKind, type FurnitureRow } from "./furniture-list";
 export { FURNITURE_LIST_SHEET, FURNITURE_LIST_SHEET_ID, parseFurnitureLines } from "./furniture-list-sheet";
+export { SUN_HOURS_NOT_COUNTED, sunHours, type SunHours, type SunHoursOptions, type SunPlace, type SunPlaceSpec } from "./sun-hours";
+export { SUN_HOURS_SHEET, SUN_HOURS_SHEET_ID, parseSunPoints } from "./sun-hours-sheet";
 export { ROOM_CONSTRAINTS_FORM, ROOM_CONSTRAINTS_FORM_KIND } from "./room-constraints-form";
 export { DESIGN_METRICS_FORM } from "./design-metrics-form";
 export { METRICS_PACKAGE_FORM, STARTER_METRIC_SET } from "./metrics-package-form";
