@@ -359,8 +359,8 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
       const el = elements[elementId];
       const typeId = el ? typeIdOf(el) : null;
       return entry({ elementId }, labelOf(el, elementId), [elementId], (b) =>
-        b.elementIds?.length ? (b.elementIds.includes(elementId) ? "element" : null)
-          : typeId !== null && b.typeIds?.includes(typeId) ? "type" : null);
+        b.elementIds?.length ? (b.elementIds.some((id) => id === elementId) ? "element" : null)
+          : typeId !== null && b.typeIds?.some((id) => id === typeId) ? "type" : null);
     }),
     ...scopeRequirements.map((requirementRef) => entry({ requirementRef }, requirementRef, [], (b) => ((b.requirementRefs ?? []).includes(requirementRef) ? "requirement" : null))),
   ];
