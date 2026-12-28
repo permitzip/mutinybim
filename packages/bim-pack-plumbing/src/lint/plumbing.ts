@@ -472,7 +472,7 @@ export function isGasFiredPart(part: PartInstance, def: PartTypeDefinition): boo
   return /\b(gas[- ]?fired|natural[- ]?gas|propane|gas[- ]?water[- ]?heater|gas[- ]?furnace|gas[- ]?boiler)\b/i.test(text);
 }
 
-function isWaterHeaterPart(els: Elements, part: PartInstance, def: PartTypeDefinition): boolean {
+export function isWaterHeaterPart(els: Elements, part: PartInstance, def: PartTypeDefinition): boolean {
   if (plumbingSourceRole(els, part) === "water_heater") return true;
   if (readStringParam(def, part, "heater_kind") !== "") return true;
   const starter = readStringParam(def, part, "default_connection_type").toUpperCase();
@@ -637,6 +637,15 @@ function isPrvFitting(els: Elements, fit: RunFitting): boolean {
 function isCheckOrClosingFitting(els: Elements, fit: RunFitting): boolean {
   if (isPrvFitting(els, fit) || fit.family === "pipe.valve.check") return true;
   return /\b(check|prv|backflow|rpz|dcva)\b/i.test(fit.family ?? "");
+}
+
+/** A closed supply or pressure reducer alone does not establish a check on a return. */
+export function hasCheckValve(els: Elements, part: PartInstance): boolean {
+  const def = partDef(els, part);
+  if (!def) return false;
+  const declared = readParam(def, part, "check_valve");
+  if (declared !== undefined) return declared === true;
+  return def.category === "pipe_accessory" && [def.familyName, def.typeName].some((name) => /^(?:swing |spring |lift |double )?check[- ]?valve\b/i.test(name));
 }
 
 function isClosingDevicePart(els: Elements, part: PartInstance): boolean {

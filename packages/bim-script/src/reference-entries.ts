@@ -6637,6 +6637,13 @@ export default defineScript({
     example: kitExampleSource("combustion-air-review"),
   },
   {
+    name: "plumbing.reviewHotWaterLoop",
+    summary: "Follow one water heater's hot water through the pipe drawn. It says whether a return pipe gets back to the heater or to the cold pipe that feeds it, finds the circulating pump and a check valve on the return, and measures the pipe from each outlet back to the nearest moving hot water, with what that pipe holds. Where nothing moves, it measures from the heater. Give maxLength, maxVolume or both, with source, to find the outlets that are too far. No limit is built in. A pump with a check valve inside counts when its check_valve value is true. notChecked lists what it never looks at, such as loop flow and balancing: size the return with plumbing.sizeSystem. Read part, part_type, run_segment, run_fitting, mep_system and load_point. The live sheet block plumbing.hot_water_loop prints it.",
+    signature: "reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview",
+    topics: ["recirculation", "hot water return", "hot water wait", "dead leg", "ipc 607.2", "circulator", "uncirculated branch", "pipe volume", "P-134"],
+    example: kitExampleSource("hot-water-loop-review"),
+  },
+  {
     name: "plumbing.reviewRoofDrainage",
     summary: "Compare one roof's drains with the roof itself. Storm sizing trusts the roof area typed on each drain; this adds those up and compares them with the area the roof is drawn at, to within 1%. It also looks for an overflow drain or a scupper you name, an overflow piped to the same system as the primary (which storm sizing would count twice), an overflow that would run before the primary, and a drain above the low point of its roof plane. Each drain gets its flow at the design rainfall, to compare with the maker's rating. standsAtDrain and deepest say how deep water stands, at the drain and at the roof's lowest point, when an overflow starts to run. problems lists what doesn't add up. notChecked lists what it never looks at, such as drain and scupper capacity and the roof structure. Read part, part_type, load_point, run_segment, run_fitting and mep_system. The live sheet block plumbing.roof_drainage prints it.",
     signature: "reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview",

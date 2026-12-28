@@ -257,6 +257,7 @@ import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
 import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
+import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
 import { showcaseStructuralReinforcement } from "./showcase-structural-reinforcement";
@@ -9072,6 +9073,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCombustionAir());
   // A-1137: the finishes of the building's own rooms.
   m = runCmds(m, showcaseFinishSchedule());
+  // P-134: the building's own hot water return, followed.
+  m = runCmds(m, showcaseHotWaterLoop());
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.
