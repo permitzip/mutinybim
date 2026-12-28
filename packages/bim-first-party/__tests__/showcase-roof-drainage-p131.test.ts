@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { buildSheetSceneFor, findImpactedSheets, OPENING_SILL_KEY, sceneToSvg, sheetProof, type BimElement } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, findImpactedSheets, OPENING_SILL_KEY, sceneToSvg, sheetDependsOn, sheetProof, type BimElement } from "@permitzip/bim-kernel";
 import { reviewRoofDrainage, type RoofDrainageReview } from "@permitzip/bim-pack-plumbing";
 import { measureIn } from "@permitzip/bim-units";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
@@ -46,8 +46,10 @@ describe("Showcase P-131 roof drainage", () => {
     const raised = after("scup-1", { version: scupper.version + 1, values: { ...scupper.values, [OPENING_SILL_KEY]: 400 } });
     expect(measureIn(review(raised).overflows[0]!.standsAtDrain!, "in")).toBeGreaterThan(4);
     expect(redrawn(raised)).toEqual([SHEET]);
-    // A drain the block has never read: the plan beside it shows it.
-    const second = { ...model, elements: { ...model.elements, "rd-2": { ...rd, id: "rd-2", mark: "RD-2", position: { ...rd.position, x: rd.position.x + 1500 } } as BimElement } };
-    expect(redrawn(second)).toEqual([SHEET]);
+    // A drain the block has never read, on a sheet with no plan to show it.
+    const { "vp-p131-plan": _plan, ...elements } = model.elements;
+    Object.assign(elements, { [SHEET]: { ...model.elements[SHEET], viewIds: [] } });
+    const alone = { ...model, elements };
+    expect(sheetDependsOn(alone, SHEET)("rd-2", { ...rd, id: "rd-2", mark: "RD-2" } as BimElement)).toBe(true);
   });
 });

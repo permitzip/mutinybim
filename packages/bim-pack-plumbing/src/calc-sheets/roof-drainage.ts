@@ -85,4 +85,6 @@ export const ROOF_DRAINAGE_TEMPLATE: CalcSheetTemplateRow = {
   discipline: "plumbing",
   subjectKinds: ["architecture.roof", "slab"],
   build: (model, request) => roofDrainageSpec(model, request),
+  // A drain added to the roof has no id to watch yet.
+  additionalReads: () => (el) => el.kind === "part" || el.kind === "load_point",
 };
