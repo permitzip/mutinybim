@@ -122,7 +122,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculation sheets | 1 |
+| Calculation sheets | 2 |
 | Calculations | 24 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
@@ -141,6 +141,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Element kinds | 9 |
 | Export formats | 1 |
 | Field providers | 4 |
+| Field resolvers | 1 |
 | Fitting families | 20 |
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |
@@ -198,13 +199,13 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 2 |
+| Calculation sheets | 3 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 19 |
 | Element kinds | 8 |
 | Field providers | 1 |
-| Form schedules | 4 |
+| Form schedules | 5 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
