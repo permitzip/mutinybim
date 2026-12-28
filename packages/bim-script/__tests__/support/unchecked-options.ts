@@ -5,18 +5,16 @@
  * Never add a name. Take one off once its options are the first thing it checks.
  */
 export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
-  anchorage: `
-    assembly update`,
   automation: `
     configure drawings review simulate`,
   branches: `
     checkout close create discardChanges mergeInto questions rebase rebaseFromMain setApprovals undo`,
   building: `
-    alignWall anchor annotateBeam annotateColumn buttFooting ceilingTileCenter columnHeadContact compareMaterialFlowAlternatives
-    compareWallAlternatives createPhase foundationType hollowRectangle joinFootings layoutSpaceRegion
-    levelAreaCoverage levelSyncPlan loadTemplate materialFlow moveWall moveWallEnd passageBottleneckEvidence placeTemplateLoads
+    anchor annotateBeam annotateColumn buttFooting compareMaterialFlowAlternatives
+    compareWallAlternatives foundationType hollowRectangle layoutSpaceRegion
+    levelAreaCoverage levelSyncPlan materialFlow passageBottleneckEvidence
     previewSpaceRejoin readCampusDisciplineHandoff readCampusFootprints redrawSpaceRegion reviewHostedFinish roomAssemblyProvenance scaffoldCampus
-    setMullions setPhases setSection setSiteCrs setSiteLocation setSprinklered setWallSupport storeyWallFacePartCopy
+    setMullions setSprinklered storeyWallFacePartCopy
     surfaceElevation syncLevels unbuttFooting zoneCeilingAssembly`,
   charts: `
     create update`,
@@ -52,7 +50,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     applyLibraryDemandProfile comparePowerVariants enablePhotometricOverlay exportRadiance insertDisconnect luminaireSourceEvidence powerScenario
     runDaylightAnalysis runEgressLightingCheck runExteriorPhotometrics runPhotometrics saveDemandProfile setDemandProfile setLuminaireIes`,
   equipment: `
-    changeType controlZone hostOnWall reviewSubsystemAssembly`,
+    changeType reviewSubsystemAssembly`,
   fireAlarm: `
     addCircuit`,
   markups: `
