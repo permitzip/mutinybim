@@ -2313,7 +2313,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "library-use-loads",
     title: "Load defaults for uses from your own code table",
     builds: "Draws three sample rooms whose uses come from a firm's code table, reads which built-in use each follows for heat per person, lights and equipment, then links the one nothing matched with builtinUseId. On your own model, set use_name and builtin_use to link every room with that use.",
-    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "M-306"],
+    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "mechanical.library_use_loads", "M-306"],
   },
   {
     name: "keep-saved-loads",
