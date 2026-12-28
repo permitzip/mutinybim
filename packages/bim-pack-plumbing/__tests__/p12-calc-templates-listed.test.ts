@@ -20,7 +20,9 @@ describe("p12-calc-templates-listed", () => {
       ["grease_interceptor", "Grease interceptor", ["part"]],
       ["outfall_audit", "Gravity outfall & backwater audit", ["part"]],
       ["sanitary_sizing", "Sanitary drain sizing", ["mep_system"]],
+      ["plumbing.combustion_air", "Combustion air", ["space"]],
       ["plumbing.roof_drainage", "Roof drainage", ["architecture.roof", "slab"]],
+      ["plumbing.hot_water_loop", "Hot water loop", ["part"]],
     ]);
     expect(calcSheetRowProblems(PLUMBING_CALC_SHEET_TEMPLATES)).toEqual([]);
   });

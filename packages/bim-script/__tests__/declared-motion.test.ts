@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { checks, searchReference, type HeldTrackInput, type TierFixture } from "../src";
+import { checks, searchReference, type HeldTrackInput, type LoadHandoverInput, type TierFixture } from "../src";
 
 it("finds the driven motion check and binds the witness to the declared obstacle", async () => {
   expect(searchReference("driven motion", 3).map((hit) => hit.name)).toContain("checks.drivenMotion");
@@ -29,4 +29,15 @@ it("finds heldTrack and rejects a stale receipt", async () => {
   const result = await checks.heldTrack(input);
   expect(result.check).toMatchObject({ ok: true, verdict: "met" });
   expect((await checks.heldTrack({ ...input, radiusMm: 50 }, { witness: result.witness })).check).toEqual({ ok: false, reason: "stale" });
+});
+
+it("finds loadedHandover and rejects a stale receipt", async () => {
+  expect(searchReference("checks.loadedHandover", 3).map((hit) => hit.name)).toContain("checks.loadedHandover");
+  const input: LoadHandoverInput = {
+    domain: [0, 2], loadN: [100, 100],
+    holders: [{ id: "forks", engages: [0, 0], releases: [2, 2], capacityN: [100, 100] }],
+  };
+  const result = await checks.loadedHandover(input);
+  expect(result.check).toMatchObject({ accepted: true, verdict: "met" });
+  expect((await checks.loadedHandover({ ...input, loadN: [110, 110] }, { witness: result.witness })).check).toMatchObject({ accepted: false });
 });
