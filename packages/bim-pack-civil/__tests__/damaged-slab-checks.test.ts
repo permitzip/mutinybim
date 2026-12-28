@@ -7,6 +7,7 @@
 import { DEFAULT_SETTINGS, commandSchema, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
+import { buildingSlabs } from "../src/building-floors";
 
 const SET = PackSet.create([CIVIL_PACK]);
 type Pt = readonly [number, number];
@@ -433,6 +434,21 @@ it.each(["one corner lost", "two corners", "an empty list"] as const)("does not 
     : damagedAs(sound, "ground", how);
   expect(areas(damaged)).toMatchObject({ floor: 50, pass: false, unread: ["ground"] });
   expect(outcome(damaged, false)).toEqual({ found: "totals, unread", form: "INFO, INCOMPLETE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, PASS, CHECK SCOPE, INFO" });
+});
+
+it("still fails a limit when a slab with too few corners can't turn a counted floor into a roof", () => {
+  const lot = smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), slab("lost", [12_000, 0], [17_000, 5_000]));
+  for (const how of ["two corners", "an empty list"] as const) {
+    const damaged = damagedAs(lot, "lost", how);
+    expect(outcome(damaged, false).found).toBe("FAR, impervious, open space, parking, loading, unread");
+    expect(areas(damaged)).toMatchObject({ floor: 100, pass: false, unread: ["lost"] });
+  }
+});
+
+it("reads the one sound floor beside a slab with no corners and a space with no outline", () => {
+  const space = { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command;
+  const lot = damagedAs(smallLot(FLOOR, slab("lost", [12_000, 0], [17_000, 5_000]), space), "lost", "an empty list");
+  expect(buildingSlabs(withBounds(lot, "sp", null as never)).floors.map((s) => s.id)).toEqual(["floor"]);
 });
 
 it("does not infer site failures from a sound building outside the parcel", () => {

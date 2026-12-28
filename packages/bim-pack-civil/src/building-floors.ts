@@ -199,7 +199,7 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   }
   for (const space of elementsOfKind(elements, "space")) {
     // A space that follows rooms is already here as its rooms.
-    if (space.bounds.kind !== "rooms" && "outline" in space.bounds) rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
+    if (space.bounds.kind !== "rooms" && "outline" in space.bounds && Array.isArray(space.bounds.outline)) rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
   }
   const walls: StoreyWall[] = [];
   for (const wall of elementsOfKind(elements, "wall")) {
@@ -231,7 +231,10 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
     if ([...used].some((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline))) pads.push(s.slab);
     else {
       floors.push(s.slab);
-      highestUnconfirmedMm = Math.max(highestUnconfirmedMm, s.topMm);
+      // Only a slab the test above would leave out if something lay under it. One at its own level is a floor unless a used floor
+      // is below, and nothing shows a use without rooms or walls.
+      const couldBeRoof = missing.length > 0 && !s.damaged && (s.raisedMm > FLOOR_STEP_MM || (rooms.length + walls.length > 0 && structureAboveAt(model, middleOf(s), s.topMm, isLiveElement) === null));
+      if (couldBeRoof) highestUnconfirmedMm = Math.max(highestUnconfirmedMm, s.topMm);
     }
   }
   // A missing outline cannot establish overlap. Keep the measured areas, but
