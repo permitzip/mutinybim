@@ -68,10 +68,23 @@ describe("sheet review markups", () => {
       type: "add_sheet_markup", itemId: "keep", sheetId: "sheet-m101", points: [{ x: 80, y: 20 }], markup: { status: "open" },
     });
     const base = { type: "clear_sheet_markups", sheetId: "sheet-m101" } as const;
-    for (const invalid of [{ ...base, status: "resolved" }, { ...base, statuses: undefined }]) {
-      const result = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () => executeCommand(model, invalid));
+    const both = run(model, {
+      type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101", points: [{ x: 90, y: 20 }], markup: { status: "resolved" },
+    });
+    const getter = jest.fn(() => ["resolved"]);
+    for (const invalid of [
+      { ...base, status: "resolved" }, { ...base, statuses: undefined },
+      Object.defineProperty({ ...base }, "status", { value: "resolved" }),
+      Object.defineProperty({ ...base }, "statuses", { get: getter, enumerable: true }),
+      { ...base, [Symbol("statuses")]: ["resolved"] },
+    ]) {
+      const result = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () => executeCommand(both, invalid));
       expect(result).toMatchObject({ ok: false, error: { code: "invalid_value" } });
+      expect(both.elements.keep).toMatchObject({ markup: { status: "open" } });
+      expect(both.elements.done).toMatchObject({ markup: { status: "resolved" } });
+      for (const id of ["keep", "done"]) expect(both.elements[id]).not.toHaveProperty("deleted", true);
     }
+    expect(getter).not.toHaveBeenCalled();
   });
 
   it("indexes a redone stroke once after undo removes its record", () => {

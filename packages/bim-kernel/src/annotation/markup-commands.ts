@@ -6,6 +6,7 @@ import { documentIndex, executeDocumentEdit } from "../commands/views";
 import { DOCUMENT_FIELDS } from "../document-fields";
 import { sheetPaperSize, type DrawingItem } from "../documents";
 import { peerReads } from "../elements/feature";
+import { copyPlainData } from "../plain-data";
 import { roundVec } from "../geometry";
 import type { TrackedReader } from "../model";
 import { asElementId, type ModelState } from "../types";
@@ -229,8 +230,11 @@ export function executeSheetMarkupCommand(model: ModelState, command: SheetMarku
       case "clear_sheet_markups": {
         // A typed caller can pass a variable with extra keys directly to executeCommand.
         // Never let a misspelled status filter become a whole-sheet deletion.
-        const checked = clearSheetMarkupsSchema.safeParse(command);
-        if (!checked.success || (checked.data.statuses === undefined && "statuses" in command)) {
+        // A schema only sees enumerable names. Reject hidden filters and accessors
+        // before parsing, and use the inspected values throughout the edit.
+        const plain = copyPlainData(command, () => refuse("invalid_value", "Clear sheet markups requires a plain command with no hidden fields."));
+        const checked = clearSheetMarkupsSchema.safeParse(plain);
+        if (!checked.success || (checked.data.statuses === undefined && "statuses" in plain)) {
           refuse("invalid_value", "Use statuses to clear selected markup statuses, or omit the filter to clear the sheet.");
         }
         checkPeerSupport([checked.data.sheetId]);
