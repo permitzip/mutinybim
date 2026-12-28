@@ -1,4 +1,4 @@
-import { elementsOfKind, isLiveElement, partsNear, partOffsetOnLevel, paramValue, type ElementId, type PartInstance, type PartTypeDefinition, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, instanceValueIssues, isLiveElement, partsNear, partOffsetOnLevel, paramValue, type ElementId, type PartInstance, type PartTypeDefinition, type ModelState } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import { DUCT_CEILING_CLEARANCE_LIMIT_ID } from "../design-limits";
 import { routeSpanFrame, type ClearanceRule, type CrossingPartMatch, type CrossingPlacement, type CrossingRule, type RouteConstraintHit, type RouteConstraintRow, type RouteSpan } from "@permitzip/bim-kernel/rated-routes";
@@ -38,10 +38,12 @@ function damperTypes(model: ModelState): ReadonlyMap<ElementId, string> {
   const out = new Map<ElementId, string>();
   for (const type of elementsOfKind(model.elements, "part_type")) {
     const kind = type.definition.typeValues[DAMPER_KIND_PARAM] ?? type.definition.typeValues[LEGACY_DAMPER_KIND_PARAM];
+    // Finish supplies no instance values. Apply the same validation as place_part.
+    if (typeof kind !== "string" || instanceValueIssues(type.definition, {}).length > 0) continue;
     // Finish must not offer another unconnected frame as the correction.
     if (type.definition.category === "duct_accessory" && !type.definition.connectors.some(port => port.domain === "duct")
       && hasTextReference(type.definition, {})) continue;
-    if (typeof kind === "string") out.set(type.id, kind);
+    out.set(type.id, kind);
   }
   return out;
 }
@@ -90,7 +92,7 @@ function placeDamper(model: ModelState, kinds: readonly string[], words: string)
     const hit = types.find(([, kind]) => kind === want);
     if (hit) return { typeId: hit[0] };
   }
-  return { refused: `There's no ${words} type in this model yet: add one from the firm library (Parts), then Fix places it here` };
+  return { refused: `There's no ${words} type Finish can place without extra values. Add a suitable type with defaults from the firm library (Parts), or place the damper manually.` };
 }
 
 export const FIRE_DAMPER_AT_RATED_WALL: CrossingRule = {

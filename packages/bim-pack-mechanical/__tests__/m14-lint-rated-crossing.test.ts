@@ -83,7 +83,7 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
     });
   });
 
-  it("does not credit a normally placed frame with an inherited duct reference", () => {
+  it.each([true, false])("skips unsuitable frames when Finish supplies no values (required %s)", (required) => {
     withPackSet(M14_SET, () => {
       const base = ratedWalls().head;
       const routed = new Log(base);
@@ -93,12 +93,12 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
       const lower = asElementId(id);
       const m = new Log(withDamperType(routed.head, "t-frame", "fire_smoke", {
         ...damperType("fire_smoke", "FSD frame"),
-        instanceParams: [{ name: "duct_ref", label: "Duct reference", kind: "text", default: lower }],
+        instanceParams: [{ name: "duct_ref", label: "Duct reference", kind: "text", ...(required ? { required: true } : { default: lower }) }],
       }));
-      m.ok({ type: "place_part", partId: "frame", typeId: "t-frame", levelId: "L1", position: { x: 3000, y: 0 }, offsetMm: 2400 });
+      m.ok({ type: "place_part", partId: "frame", typeId: "t-frame", ...(required ? { values: { duct_ref: lower } } : {}), levelId: "L1", position: { x: 3000, y: 0 }, offsetMm: 2400 });
       const part = m.head.elements.frame;
       if (part?.kind !== "part") throw new Error("Missing frame");
-      expect(part.values.duct_ref).toBeUndefined();
+      expect(part.values.duct_ref).toBe(required ? lower : undefined);
       const engine = new LintEngine([...routeCrossingRules, damperPlaceholderRule]);
       engine.build(m.head);
       const issues = engine.check({ config: DEFAULT_LINT_CONFIG });
@@ -109,6 +109,9 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
       const fix = routeFinishPlan(ready, [lower], "verify");
       expect(fix.placed.some(hit => hit.hostId === "corridor")).toBe(true);
       expect(fix.commands).toContainEqual(expect.objectContaining({ type: "place_part", typeId: "z-device" }));
+      const repaired = new Log(ready);
+      for (const command of fix.commands) repaired.ok(command);
+      expect(routeFinishPlan(repaired.head, [lower], "again").commands).toEqual([]);
       const planned = new LintEngine([damperPlaceholderRule]);
       planned.build({ ...m.head, elements: { ...m.head.elements, frame: { ...part, planned: {} } } });
       expect(planned.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
