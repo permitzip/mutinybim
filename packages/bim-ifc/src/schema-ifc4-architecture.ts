@@ -47,7 +47,7 @@ const SERVICE_TYPES = new Map([
   ["civil.storm", { domain: "pipe", predefinedType: "STORMWATER" }],
 ]);
 const TERRAIN = "civil.grading_surface";
-const isTerrain = (kind: string) => kind === TERRAIN;
+export const isIfc4Terrain = (kind: string) => kind === TERRAIN;
 const terrainFaceCount = (row: BimElement): number => {
   const faces: unknown = Reflect.get(row, "faces");
   return Array.isArray(faces) ? faces.length : 0;
@@ -91,18 +91,22 @@ export function assertIfc4ArchitectureSource(model: ModelState, projectName: str
     }
   }
   const storey = (name: string | undefined) => name && (byId.has(name) ? name : byName.get(name));
-  if (!rows.some((el) => el.kind === "wall" || el.kind === "run_segment" || isTerrain(el.kind))) reject("The bounded profile needs a wall on a named storey, a service run or terrain.");
+  if (!rows.some((el) => el.kind === "wall" || el.kind === "run_segment" || isIfc4Terrain(el.kind))) reject("The bounded profile needs a wall on a named storey, a service run or terrain.");
   for (const el of rows) {
     if (el.kind === "site") {
       if (el.id !== "site" || el.location || el.climate || el.visualContext || el.designConditions?.length) reject(`${el.id} has site data beyond the local/shared transform and named metre CRS.`);
       const crs = el.crs;
       if (crs) {
+        // IFC4 MapConversion scales all three axes. The site's grid factor only scales horizontal offsets.
+        if (crs.gridScaleFactor !== undefined && crs.gridScaleFactor !== 1) {
+          reject("IFC4 cannot represent a horizontal grid scale other than 1 without changing survey elevations. No survey coordinates were written.");
+        }
         checkLabel("Coordinate reference system", crs.crsCode);
         checkLabel("Horizontal datum", crs.horizontalDatum);
         checkLabel("Vertical datum", crs.verticalDatum);
       }
-      if (crs && (!crs.crsCode?.trim() || crs.linearUnit !== "m" || crs.benchmarks?.length || (crs.gridScaleFactor !== undefined && (!Number.isFinite(crs.gridScaleFactor) || crs.gridScaleFactor <= 0)))) {
-        reject(`${el.id} needs a named metre CRS, a positive scale and no survey benchmark records for this IFC4 profile.`);
+      if (crs && (!crs.crsCode?.trim() || crs.linearUnit !== "m" || crs.benchmarks?.length)) {
+        reject(`${el.id} needs a named metre CRS, a unit grid scale and no survey benchmark records for this IFC4 profile.`);
       }
       continue;
     }
@@ -141,7 +145,7 @@ export function assertIfc4ArchitectureSource(model: ModelState, projectName: str
       }
       continue;
     }
-    if (isTerrain(el.kind)) {
+    if (isIfc4Terrain(el.kind)) {
       const levelId: unknown = Reflect.get(el, "levelId");
       if (typeof levelId !== "string" || storey(el.partition?.level) !== levelId || !byId.has(levelId) || Reflect.get(el, "classId") !== TERRAIN || terrainFaceCount(el) === 0) {
         reject(`${el.id} is not a supported native terrain surface on a named storey.`);
@@ -272,7 +276,7 @@ export function assertIfc4ArchitectureGraph(model: ModelState, graph: StepGraph,
   total("IFCPIPESEGMENT", routes.filter((el) => el.kind === "run_segment" && el.domain === "pipe").length);
   total("IFCDUCTFITTING", routes.filter((el) => el.kind === "run_fitting" && el.domain === "duct").length);
   total("IFCPIPEFITTING", routes.filter((el) => el.kind === "run_fitting" && el.domain === "pipe").length);
-  total("IFCGEOGRAPHICELEMENT", selected.filter((el) => isTerrain(el.kind)).length);
+  total("IFCGEOGRAPHICELEMENT", selected.filter((el) => isIfc4Terrain(el.kind)).length);
   total("IFCDISTRIBUTIONSYSTEM", selected.filter((el) => el.kind === "mep_system").length);
   total("IFCDISTRIBUTIONPORT", routes.length * 2);
   total("IFCRELNESTS", routes.length);
@@ -286,8 +290,8 @@ export function assertIfc4ArchitectureGraph(model: ModelState, graph: StepGraph,
     else nativeMembers.set(el.systemId, [ref]);
   }
   for (const el of selected) {
-    if ((["wall", "opening", "level"].includes(el.kind) || isTerrain(el.kind)) && !Object.hasOwn(nativeIds, el.id)) reject(`${el.id} is missing from the exported IFC identity map.`);
-    if (isTerrain(el.kind)) {
+    if ((["wall", "opening", "level"].includes(el.kind) || isIfc4Terrain(el.kind)) && !Object.hasOwn(nativeIds, el.id)) reject(`${el.id} is missing from the exported IFC identity map.`);
+    if (isIfc4Terrain(el.kind)) {
       const handle = products.get(nativeIds[el.id] ?? "") ?? 0;
       const entity = byHandle.get(handle);
       const reps = readList(deref(entity?.attrs[6])?.attrs[2]);

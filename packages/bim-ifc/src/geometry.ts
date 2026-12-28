@@ -651,7 +651,7 @@ export class GeometryWriter {
    * `z0` through `tilt0`), the top face (`z1` through `tilt1`) and one upright quad per side. A block with fewer than
    * three corners, or whose top is not above its bottom at every corner, is left out. Null when none is left.
    */
-  private blockMeshes(blocks: readonly Block[], linear?: LinearFrame): StepRef | null {
+  blockMeshes(blocks: readonly Block[], linear?: LinearFrame): StepRef | null {
     const sets: StepRef[] = [];
     for (const b of blocks) {
       const found = this.ring(b.outline);

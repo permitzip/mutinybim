@@ -4,7 +4,7 @@ IfcOpenShell checks the bytes, EXPRESS, placements and meshes. Expectations
 are the authored test dimensions and paths, not the exporter report.
 """
 from argparse import ArgumentParser
-from hashlib import sha256
+from hashlib import sha384
 from pathlib import Path
 import json
 
@@ -67,8 +67,9 @@ def verify(file, schema):
     if schema == "IFC4":
         require(site.TargetCRS.Name == "LOCAL:SYNTHETIC" and site.TargetCRS.GeodeticDatum == "Synthetic horizontal datum" and
                 site.TargetCRS.VerticalDatum == "Synthetic vertical datum", "authored IFC4 projected CRS and datum names")
-        vector(site.Scale, 0.0009998, "authored grid scale")
-        vector(geolocation.auto_xyz2enh(file, 0, 0, 4200), [123.9998, 454.0004, 10.69926], "duct start in shared frame")
+        vector(site.Scale, 0.001, "unit horizontal grid scale")
+        vector(geolocation.auto_xyz2enh(file, 10000, 12000, -1000), [112, 464, 5.5], "storm pipe in shared frame")
+        vector(geolocation.auto_xyz2enh(file, 0, 0, 4200), [124, 454, 10.7], "duct start in shared frame")
     else:
         require(site.TargetCRS.Name == "MutinyBIM shared site", "default 4.3 frame changed")
         vector(site.Scale, 0.001, "default legacy map scale")
@@ -203,7 +204,7 @@ def main():
         if args.compare:
             default = verify(ifcopenshell.open(str(args.compare)), "IFC4X3_ADD2")
             require(default["services"] == witness["services"] and default["terrain"] == witness["terrain"], "pair disagrees on service or terrain observations")
-            witness["paired"] = {"schema": default["schema"], "express_issues": default["express_issues"], "sha256": sha256(args.compare.read_bytes()).hexdigest()}
+            witness["paired"] = {"schema": default["schema"], "express_issues": default["express_issues"], "sha384": sha384(args.compare.read_bytes()).hexdigest()}
         if args.negative_controls:
             faulty = ifcopenshell.open(str(args.file))
             faulty.remove(faulty.by_type("IfcRelConnectsPorts")[0])
@@ -216,7 +217,7 @@ def main():
                 raise Unverified("missing joint control passed")
     except (ValueError, KeyError, RuntimeError) as error:
         parser.exit(1, f"Not verified: {error}\n")
-    print(json.dumps({**witness, "reader": f"IfcOpenShell {ifcopenshell.version}", "sha256": sha256(args.file.read_bytes()).hexdigest()}, indent=2, sort_keys=True))
+    print(json.dumps({**witness, "reader": f"IfcOpenShell {ifcopenshell.version}", "sha384": sha384(args.file.read_bytes()).hexdigest()}, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

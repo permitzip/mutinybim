@@ -2,7 +2,7 @@
  * Synthetic IFC4 service and civil witnesses, not a design or sizing example.
  * The native commands author each route, site datum and TIN from explicit inputs.
  */
-import { building, civil, defineScript, routes, units } from "@permitzip/bim-script";
+import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
 
 const { mm } = units;
 const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
@@ -24,7 +24,7 @@ export default defineScript({
     ctx.edit({ type: "set_true_north", angleDeg: 90 });
     ctx.edit({ type: "set_project_origin", mode: "move_point", position: { x: 2000, y: 1000, z: 500 } });
     ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { northSouth: 456000, eastWest: 123000, elevation: 7000 } });
-    building.setSiteCrs(ctx, { crsCode: "LOCAL:SYNTHETIC", crsLabel: "Synthetic survey grid", horizontalDatum: "Synthetic horizontal datum", verticalDatum: "Synthetic vertical datum", linearUnit: "m", gridScaleFactor: 0.9998 });
+    building.setSiteCrs(ctx, { crsCode: "LOCAL:SYNTHETIC", crsLabel: "Synthetic survey grid", horizontalDatum: "Synthetic horizontal datum", verticalDatum: "Synthetic vertical datum", linearUnit: "m", gridScaleFactor: 1 });
     civil.importLandXml(ctx, { landXml, level: grade });
 
     routes.along(ctx, {
@@ -42,5 +42,6 @@ export default defineScript({
       system: { id: "b08-storm-network", name: "Witness site stormwater", kind: "civil.storm" },
       points: [at(10000, 12000), at(14000, 12000)],
     });
+    documents.exportModel(ctx, { format: "ifc", schema: "IFC4", fileName: "services-site.ifc" });
   },
 });
