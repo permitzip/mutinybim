@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asElementId, componentBaseMm, componentHeightMm, distance, elementMarkText, elementsOfKind, elementTypeValue, isLiveElement, levelOf, pointInOutline, spaceOutlines,
+  asElementId, componentBaseMm, componentHeightMm, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, elementTypeValue, isLiveElement, levelOf, pointInOutline, spaceOutlines,
   type BimElement, type Component, type ElementId, type ModelState, type PartInstance, type Vec2,
 } from "@permitzip/bim-kernel";
 
@@ -106,22 +106,24 @@ export function furnitureList(model: ModelState, options: FurnitureListOptions =
     })
     .filter(({ room }) => options.spaceIds === undefined || (room !== null && options.spaceIds.includes(room.id)));
 
-  type Key = Pick<FurnitureRow, "mark" | "name" | "category" | "product" | "sizeMm">;
-  type Draft = { readonly key: Key; readonly ids: ElementId[]; readonly rooms: Map<ElementId | null, { number: string | null; quantity: number }> };
-  const drafts = new Map<string, Draft>();
+  type Item = Pick<FurnitureRow, "name" | "category" | "product" | "sizeMm">;
+  const expected = options.expected ? new Map(options.expected.map(line => [line.mark.trim(), line.quantity])) : undefined;
   const tenth = (mm: number): number => Math.round(mm * 10) / 10;
-  for (const { piece, room } of pieces) {
+  const counts = reconcilePlacements<Item>(pieces.map(({ piece, room }) => {
     const height = piece.kind === "component" ? componentHeightMm(piece) : null;
-    const key: Key = {
-      mark: elementMarkText(piece).trim() || null, name: nameOf(model, piece), category: piece.kind === "part" ? "part" : piece.category === "casework" ? "casework" : "furniture", product: productOf(model, piece),
-      sizeMm: piece.kind === "part" ? null : { width: tenth(piece.size.x), depth: tenth(piece.size.y), height: height === null ? null : tenth(height) },
+    return {
+      id: piece.id, mark: elementMarkText(piece).trim() || null, quantity: 1,
+      location: room ? { id: room.id, label: room.number || room.name } : null,
+      item: {
+        name: nameOf(model, piece), category: piece.kind === "part" ? "part" : piece.category === "casework" ? "casework" : "furniture", product: productOf(model, piece),
+        sizeMm: piece.kind === "part" ? null : { width: tenth(piece.size.x), depth: tenth(piece.size.y), height: height === null ? null : tenth(height) },
+      },
     };
-    const at = JSON.stringify(key), draft: Draft = drafts.get(at) ?? { key, ids: [], rooms: new Map() };
-    draft.ids.push(piece.id);
-    draft.rooms.set(room?.id ?? null, { number: room ? room.number || room.name : null, quantity: (draft.rooms.get(room?.id ?? null)?.quantity ?? 0) + 1 });
-    drafts.set(at, draft);
-  }
-  const rows = [...drafts.values()].map((d): FurnitureRow => ({ ...d.key, quantity: d.ids.length, ids: d.ids, rooms: [...d.rooms].map(([spaceId, r]) => ({ spaceId, ...r })) }))
+  }), expected);
+  if ("refused" in counts) return counts;
+  const rows = counts.rows.map(({ mark, item, ids, quantity, locations }): FurnitureRow => ({
+    ...item, mark, quantity, ids, rooms: locations.map(({ id, label, quantity }) => ({ spaceId: id, number: label, quantity })),
+  }))
     .sort((a, b) => Number(a.mark === null) - Number(b.mark === null) || (a.mark ?? "").localeCompare(b.mark ?? "", "en", { numeric: true }) || a.name.localeCompare(b.name) || (a.ids[0] ?? "").localeCompare(b.ids[0] ?? ""));
 
   const problems: FurnitureProblem[] = [];
@@ -133,39 +135,32 @@ export function furnitureList(model: ModelState, options: FurnitureListOptions =
   }
   const outside = pieces.filter((p) => p.room === null).map((p) => p.piece.id);
   if (outside.length > 0) say("in_no_room", outside, `${outside.length} of ${pieces.length} ${pieces.length === 1 ? "piece" : "pieces"} ${are(outside.length)} in no room (${some(outside)}).`);
-  const marked = rows.filter((r): r is FurnitureRow & { readonly mark: string } => r.mark !== null);
-  const byMark = new Map<string, FurnitureRow[]>();
-  for (const r of marked) byMark.set(r.mark, [...(byMark.get(r.mark) ?? []), r]);
-  for (const [mark, its] of byMark) if (its.length > 1) say("mark_shared", its.flatMap((r) => r.ids), `Mark ${mark} stands for ${its.length} different pieces, sizes or products.`);
-  const byKind = new Map<string, (FurnitureRow & { readonly mark: string })[]>();
-  for (const r of marked) { const k = JSON.stringify([r.category, r.name, r.product, r.sizeMm]); byKind.set(k, [...(byKind.get(k) ?? []), r]); }
-  for (const its of byKind.values()) if (its.length > 1) say("two_marks", its.flatMap((r) => r.ids), `${its[0]?.name} in one size and product has ${its.length} marks: ${its.map((r) => r.mark).join(", ")}.`);
+  for (const [mark, group] of counts.byMark) if (group.rows.length > 1)
+    say("mark_shared", group.ids, `Mark ${mark} stands for ${group.rows.length} different pieces, sizes or products.`);
+  for (const group of counts.multipleMarks)
+    say("two_marks", group.flatMap(row => row.ids), `${group[0]?.item.name} in one size and product has ${group.length} marks: ${group.map(row => row.mark).join(", ")}.`);
 
-  // Sorted along x, a piece only has to look at the ones just before it.
-  const along = pieces.flatMap(({ piece, levelId }) => (piece.kind === "component" ? [{ id: piece.id, category: piece.category, levelId, base: componentBaseMm(piece), at: piece.position }] : []))
-    .sort((a, b) => a.at.x - b.at.x || a.id.localeCompare(b.id));
-  along.forEach((p, i) => {
-    for (let j = i - 1; j >= 0; j--) {
-      const q = along[j];
-      if (!q || p.at.x - q.at.x > SAME_PLACE_MM) break;
-      if (q.levelId === p.levelId && q.category === p.category && Math.abs(q.base - p.base) <= SAME_PLACE_MM && distance(q.at, p.at) <= SAME_PLACE_MM) say("same_place", [q.id, p.id], `${q.id} and ${p.id} stand on the same spot, so one is counted twice.`);
-    }
-  });
-
-  if (options.expected) {
-    for (const line of options.expected) {
-      const mark = line.mark.trim(), its = byMark.get(mark) ?? [], ids = its.flatMap((r) => r.ids);
-      if (ids.length === 0) { if (line.quantity > 0) say("not_placed", [], `The list has ${line.quantity} of ${mark}. None is placed.`); continue; }
-      if (ids.length !== line.quantity) say("counts_differ", ids, `The list has ${line.quantity} of ${mark}. ${ids.length} ${are(ids.length)} placed.`);
-      const wanted = line.product;
-      const others = wanted === undefined ? [] : its.filter((r) => r.product !== null && !sameText(r.product, wanted));
-      if (others.length > 0) say("product_differs", others.flatMap((r) => r.ids), `The list has ${wanted} for ${mark}. The model has ${[...new Set(others.map((r) => r.product))].join(" and ")}.`);
-    }
-    for (const [mark, its] of byMark) if (!marks.includes(mark)) { const ids = its.flatMap((r) => r.ids); say("not_listed", ids, `${ids.length} of ${mark} ${are(ids.length)} placed. The list doesn't have it.`); }
+  const components = pieces.flatMap(({ piece, levelId }) => piece.kind === "component"
+    ? [{ id: piece.id, category: piece.category, levelId, base: componentBaseMm(piece), position: piece.position }] : []);
+  for (const [q, p] of nearbyPlacements(components, SAME_PLACE_MM)) {
+    if (q.category === p.category && Math.abs(q.base - p.base) <= SAME_PLACE_MM)
+      say("same_place", [q.id, p.id], `${q.id} and ${p.id} stand on the same spot, so one is counted twice.`);
+  }
+  for (const { kind, mark, ids, placed: n, expected: wanted } of counts.differences) {
+    const are = n === 1 ? "is" : "are";
+    if (kind === "not_placed") say(kind, ids, `The list has ${wanted} of ${mark}. None is placed.`);
+    else if (kind === "counts_differ") say(kind, ids, `The list has ${wanted} of ${mark}. ${n} ${are} placed.`);
+    else say(kind, ids, `${n} of ${mark} ${are} placed. The list doesn't have it.`);
+  }
+  for (const line of options.expected ?? []) {
+    const mark = line.mark.trim(), wanted = line.product;
+    if (wanted === undefined) continue;
+    const others = counts.byMark.get(mark)?.rows.filter(r => r.item.product !== null && !sameText(r.item.product, wanted)) ?? [];
+    if (others.length > 0) say("product_differs", others.flatMap(r => r.ids), `The list has ${wanted} for ${mark}. The model has ${[...new Set(others.map(r => r.item.product))].join(" and ")}.`);
   }
   if (options.scheduledIds) {
     const on = new Set(options.scheduledIds), off = pieces.map((p) => p.piece.id).filter((id) => !on.has(id));
     if (off.length > 0) say("not_scheduled", off.map(asElementId), `${some(off)} ${are(off.length)} placed but not on the schedule.`);
   }
-  return { rows, quantity: pieces.length, problems };
+  return { rows, quantity: counts.quantity, problems };
 }
