@@ -13884,20 +13884,60 @@ export interface CivilInletChartBoxSpec {
 }
 export interface CivilInletChartOptions { readonly id?: string; readonly title?: string; readonly curveId?: string; readonly autoZoom?: boolean; readonly maxHeadFt?: number; readonly maxFlowCfs?: number; readonly designHeadFt?: number; readonly designFlowCfs?: number; }
 export interface CivilFireFlowSpec {
-  readonly areaFt2?: number; readonly area?: Measure | number; readonly constructionType?: string;
-  readonly occupancyFactor?: number; readonly sprinklerReductionPct?: number; readonly minimumFloorGpm?: number;
-  readonly isSprinklered?: boolean; readonly buildingType?: string;
+  readonly areaFt2: number;
+  /** Give constructionType or constructionFactor. The factor wins when both are given. */
+  readonly constructionType?: "IA" | "IB" | "IIA" | "IIB" | "IIIA" | "IIIB" | "IV" | "VA" | "VB";
+  readonly constructionFactor?: number;
+  /** 0 to 75. */
+  readonly sprinklerReductionPct?: number;
+  /** Floor on the required flow. Default 1,500 gpm, or 1,000 with a sprinkler reduction. */
+  readonly minFireFlowGpm?: number;
+}
+export interface CivilUtilityDemandUseSpec {
+  readonly label?: string;
+  readonly useType: "office" | "warehouse" | "industrial_flex" | "retail" | "restaurant" | "assembly" | "residential" | "medical";
+  readonly areaFt2: number;
+  /** People, seats or beds. Above 0, demand is per occupant instead of per 1,000 ft2. */
+  readonly occupancyCount?: number;
+  /** Your own water rate: gpd per occupant with an occupancyCount above 0, otherwise gpd per 1,000 ft2. */
+  readonly rateGpdPerUnit?: number;
+  /** Share of this use's water that reaches the sewer, 0 to 1. */
+  readonly sanitaryReturnFraction?: number;
 }
 export interface CivilUtilityDemandSpec {
-  readonly uses?: readonly { readonly label?: string; readonly useType: string; readonly areaFt2?: number; readonly count?: number; readonly customGpd?: number }[];
-  readonly readModelSpaces?: boolean; readonly defaultModelUseType?: string;
-  readonly waterPeakDayFactor?: number; readonly waterPeakHourFactor?: number; readonly sanitaryReturnFraction?: number;
+  /** Give uses, readModelSpaces or both. */
+  readonly uses?: readonly CivilUtilityDemandUseSpec[];
+  /** Adds the spaces the script has read or made, or the rooms when none of those spaces has an area or occupants. */
+  readonly readModelSpaces?: boolean;
+  /** For model spaces whose name and use match no known type. */
+  readonly defaultModelUseType?: CivilUtilityDemandUseSpec["useType"];
+  readonly waterPeakDayFactor?: number;
+  readonly waterPeakHourFactor?: number;
+  /** Replaces the Harmon peaking factor. */
+  readonly sanitaryPeakingFactor?: number;
 }
 export interface CivilPressureHydraulicsSpec {
-  readonly length: Measure | number; readonly diameter: Measure | number; readonly flowGpm: number;
-  readonly material?: string; readonly hazenWilliamsC?: number; readonly inletPressurePsi?: number;
-  readonly elevationGain?: Measure | number; readonly fitting?: string; readonly testPressurePsi?: number;
-  readonly soilBearingPsf?: number; readonly coverDepth?: Measure | number;
+  /** A plain number is feet. */
+  readonly length: Measure | number;
+  /** Inside diameter. A plain number is inches. */
+  readonly diameter: Measure | number;
+  readonly flowGpm: number;
+  /** Used instead of the material's C. */
+  readonly hazenWilliamsC?: number;
+  readonly material?: string;
+  /** Needed for a residual pressure. */
+  readonly inletPressurePsi?: number;
+  /** Outlet height minus inlet height. Uphill is positive and lowers the residual pressure. A plain number is feet. */
+  readonly elevationChange?: Measure | number;
+  /** Give fitting and testPressurePsi together to size thrust restraint. The options below apply only to that. */
+  readonly fitting?: "dead_end" | "tee" | "bend_90" | "bend_45" | "bend_22_5" | "bend_11_25";
+  readonly testPressurePsi?: number;
+  readonly soilBearingPsf?: number;
+  readonly safetyFactor?: number;
+  /** A plain number is feet. */
+  readonly coverDepth?: Measure | number;
+  readonly soilUnitWeightPcf?: number;
+  readonly soilFrictionAngleDeg?: number;
 }
 export interface CivilSanitaryHydraulicsSpec {
   readonly diameter: Measure | number; readonly slopePct: number; readonly peakFlowGpm?: number;
