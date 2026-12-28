@@ -5,7 +5,7 @@ import { withUpgradePolicy } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import example from "../examples/plant-list";
-import { civil, defineScript, runScript, sliceModel, type CivilPlantListSpec, type ScriptDefinition, type ScriptOutput } from "../src";
+import { civil, defineScript, runScript, sliceModel, units, type CivilPlantListSpec, type ScriptDefinition, type ScriptOutput } from "../src";
 import { searchReference } from "../src/reference";
 
 beforeAll(() => installFirstPartyAddOns());
@@ -24,6 +24,22 @@ describe("civil.plantList", () => {
     expect(before).toMatchObject({ plants: expect.arrayContaining(["FP: 1 (no botanical name)"]) });
     expect(JSON.stringify(before)).toContain("has no botanical name");
     expect(after).toEqual({ plants: ["FP: 1 Wodyetia bifurcata", expect.stringMatching(/^MC: 18 /)], toSortOut: [] });
+  });
+
+  it("reports only a real difference when a key is expected zero times", async () => {
+    const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      const ask = (QR: number) => civil.plantList(ctx, { expected: { QR } }).problems.filter(p => p.problem === "counts_differ" || p.problem === "not_placed");
+      ctx.report("Absent", ask(0));
+      ctx.report("Missing", ask(1));
+      const { id } = civil.plant(ctx, { level: "L1", species: "foxtail_palm", at: { x: units.ft(2), y: units.ft(2) }, mark: "QR" });
+      ctx.report("Placed", { id, differences: ask(0) });
+    } });
+    const values = ((await run(script)).report ?? []).map(row => row.value);
+    expect(values[0]).toEqual([]);
+    expect(values[1]).toMatchObject([{ problem: "not_placed", plantIds: [] }]);
+    const actual = values[2] as { id: string };
+    expect(actual.id).toBeTruthy();
+    expect(actual).toMatchObject({ differences: [{ problem: "counts_differ", plantIds: [actual.id] }] });
   });
 
   it("refuses an option it doesn't read, and reads that miss the plants", async () => {

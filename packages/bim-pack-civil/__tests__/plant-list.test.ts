@@ -72,6 +72,14 @@ describe("plantList", () => {
     expect(plantList(m, { expected: { MC: -1 } })).toHaveProperty("refused");
   });
 
+  it("compares a missing key as zero and retains the IDs behind a nonzero count", () => {
+    const expected = { MC: 3, QR: 0 };
+    expect(read(model(), { expected }).problems).toEqual([]);
+    expect(problems(read(model(), { expected: { MC: 3, QR: 1 } }))).toEqual([["not_placed", []]]);
+    const actual = model(...plant("p4", "QR", 9000, 9000, { ...GRASS, "civil.botanical_name": "Quercus rubra" }));
+    expect(problems(read(actual, { expected }))).toEqual([["counts_differ", ["p4"]]]);
+  });
+
   it("compares with a list", () => {
     const list = read(model(...plant("lg", "LG", 8000, 8000, { ...GRASS, "civil.botanical_name": "Liriope muscari" })), { expected: { MC: 4, QR: 2 } });
     expect(list.problems.map((p) => p.message)).toEqual(["The list has 4 of MC. 3 are placed.", "The list has 2 of QR. None is placed.", "1 of LG is placed. The list doesn't have it."]);
@@ -82,6 +90,17 @@ describe("plantList", () => {
 describe("the plant list block", () => {
   const spec = (options: Record<string, unknown>) => plantListSheetSpec(model(), { options });
   const refused = (options: Record<string, unknown>) => { const s = spec(options); return "refused" in s ? s.refused : ""; };
+
+  it("prints zero, missing and unexpected quantities consistently", () => {
+    const messages = (expected: string) => {
+      const block = spec({ expected });
+      if ("refused" in block) throw new Error(block.refused);
+      return block.sections?.find(section => section.title === "To sort out")?.rows.map(r => r[1]) ?? [];
+    };
+    expect(messages("MC=3, QR=0")).toEqual([]);
+    expect(messages("MC=3, QR=1")).toEqual(["The list has 1 of QR. None is placed."]);
+    expect(messages("MC=0")).toEqual(["The list has 0 of MC. 3 are placed."]);
+  });
 
   it("prints the count and redraws when a plant is added", () => {
     const s = spec({ expected: "MC=4" });
