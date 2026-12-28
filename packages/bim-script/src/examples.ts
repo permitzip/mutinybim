@@ -1708,6 +1708,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
   { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
+  { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
   {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",
