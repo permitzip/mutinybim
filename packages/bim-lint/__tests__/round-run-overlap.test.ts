@@ -110,6 +110,30 @@ it("checks the fitted outside of a linked round pipe against a native duct", () 
   expect(check(-15, false)).toEqual([]);
 });
 
+it("indexes the fitted pipe past its rotated octagonal mesh and respects the clearance filter", () => {
+  const m = new Model();
+  m.ok({
+    type: "route_run", idPrefix: "air", levelId: "lvl-1", domain: "duct", system: SUPPLY,
+    size: { shape: "round", diameter: 600 }, elevationMm: 2000, points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }],
+  });
+  const half = 600 * Math.cos(Math.PI / 8);
+  function check(y: number) {
+    const link: LinkedModelIndex = {
+      modelId: "water", label: "Water", discipline: "mep", storeys: [],
+      elements: [{
+        globalId: "main", name: "Water main", ifcClass: "IFCPIPESEGMENT", kind: "mep", storey: null,
+        box: [500, y - half, 2000 - half, 3500, y + half, 2000 + half],
+        straight: { from: [500, y, 2000], to: [3500, y, 2000], shape: "round", widthMm: 1200, heightMm: 1200 },
+      }],
+    };
+    return engineFor(m.head, [link]).check({ config: config({ include_linked: true, soft_clearance_in: 1 }) }).filter(f => f.rule.startsWith("clash-"));
+  }
+  // The vertices leave 30.67 mm of space. The cylinders overlap by 15 mm.
+  expect(check(885)).toMatchObject([{ rule: "clash-hard", message: expect.stringContaining('0.591"') }]);
+  expect(check(915)).toMatchObject([{ rule: "clash-soft" }]);
+  expect(check(960)).toEqual([]);
+});
+
 it("preserves shallow overlaps after rotating and translating the plan", () => {
   const c = Math.cos(0.37), s = Math.sin(0.37);
   const point = (x: number, y: number, z = 0) => ({ x: c * x - s * y + 1083, y: s * x + c * y - 397, z });
