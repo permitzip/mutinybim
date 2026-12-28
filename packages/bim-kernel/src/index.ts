@@ -89,7 +89,7 @@ export * from "./drawing/graphic-style";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
 export { hasPartPlanSymbol, planSymbolResize, type SymbolSizeAxis } from "./drawing/part-outline";
-export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
+export { planBoxOf, reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
 export * from "./drawing/printed-items";

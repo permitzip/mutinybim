@@ -18852,6 +18852,124 @@ export default defineScript({
 });
 ```
 
+## Where the latest changes landed, beside clashes and open questions
+
+Reads what changed between the saved versions named Issue 1 and Issue 2 with cost.versionDelta and passes it to checks.riskReport as changes: each changed element counted once in its room, else its level, beside the open clashes and questions there. Draws a plan for each affected level using current room outlines. If the saved versions cannot be read, explains why and draws a separate three-room sample with its own revision. Counts side by side, no score.
+
+Run it: `npm run example -- design-risk-changes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-risk-changes.ts`](../../packages/bim-script/examples/design-risk-changes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Where the latest changes landed, beside the design risk (#2282, with the
+ * version change of #2274).
+ *
+ * Save a version named "Issue 1" in the Versions panel, make the revision,
+ * then save "Issue 2". This script reads what changed between them with
+ * `cost.versionDelta` and passes it to `checks.riskReport` as `changes`: each
+ * changed element is counted once in the room it stands in, else on its
+ * level, beside the open clashes and questions there. No score: a room that
+ * took changes and holds findings is the reader's first look.
+ *
+ * Saved comparisons draw one plan per affected level, using current room
+ * geometry. Only the no-versions example builds sample rooms and findings.
+ * Check the reported version names before using any results.
+ *
+ * Run locally with `npm run example -- design-risk-changes`.
+ */
+import { building, checks, cost, defineScript, documents, drafting, routes, units, type RiskBucket, type RiskReportSpec } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X0 = 1000;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+const square = (x: number, y: number) => [at(x, y), at(x + 20, y), at(x + 20, y + 20), at(x, y + 20)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"], versionDelta: { from: "Issue 1", to: "Issue 2" } },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Show where the latest changes landed, beside clashes and open questions");
+    ctx.note({ publicNote: "Counted the latest changes by room beside the open clashes and questions there, and boxed the rooms that changed on a plan." });
+    let changes: RiskReportSpec["changes"];
+    let sampleLevel: string | undefined;
+    try {
+      changes = cost.versionDelta(ctx, { from: "Issue 1", to: "Issue 2" });
+    } catch (err) {
+      ctx.report("Saved versions", { read: false, reason: err instanceof Error ? err.message : String(err) });
+      const level = building.level(ctx, { id: "risk-changes-level", name: "Risk changes level", elevation: ft(420) });
+      const rooms = {
+        plant: building.room(ctx, { level, number: "C-1", name: "Plant", outline: square(0, 0) }),
+        store: building.room(ctx, { level, number: "C-2", name: "Store", outline: square(20, 0) }),
+        office: building.room(ctx, { level, number: "C-3", name: "Office", outline: square(40, 0) }),
+      };
+      const size = routes.rect(units.in(20), units.in(12));
+      const cross = (tag: string, x: number, y: number) => {
+        const supply = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-changes-supply-${tag}`, kind: "supply_air", name: `Supply ${tag}` }, height: ft(9), points: [at(x - 4, y), at(x + 4, y)] });
+        const ret = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-changes-return-${tag}`, kind: "return_air", name: `Return ${tag}` }, height: ft(9), points: [at(x, y - 4), at(x, y + 4)] });
+        return [supply.segment(1), ret.segment(1)];
+      };
+      const [plantDuct] = cross("a", 6, 6);
+      const revision = [...cross("b", 14, 14), ...cross("c", 30, 32), rooms.office];
+      documents.addQuestion(ctx, { text: "Can the supply duct drop 6 in. in the plant room?", askOf: "Mechanical", elementIds: plantDuct ? [plantDuct] : [] });
+      // A question's pin is plain millimetres.
+      documents.addQuestion(ctx, { text: "Is the store ceiling at 9 ft?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 30) * 304.8, y: 10 * 304.8 } } });
+      sampleLevel = level;
+      changes = { label: "This sample's revision", elementIds: revision };
+    }
+    const risk = checks.riskReport(ctx, { ...(sampleLevel ? { levels: [sampleLevel] } : {}), clashes: { types: ["hard"] }, changes });
+    ctx.report("Findings and changes by room", {
+      changes: risk.changes,
+      omittedBuckets: risk.omittedBuckets,
+      buckets: risk.buckets.map((b) => ({ where: b.roomNumber ? `${b.roomNumber} ${b.roomName}` : `${b.levelName} (no room)`, findings: b.total, changed: b.changed ?? 0, changedIds: b.changedIds ?? [] })),
+    });
+
+    // Keep the sample sheet separate. Live comparisons use the current level and
+    // footprint of each changed room, including spaces made of several rooms.
+    const boxed: string[] = [];
+    const locations = risk.changeLocations ?? [];
+    const groups = new Map<string, (typeof locations)[number][]>();
+    const unboxed: string[] = [];
+    for (const bucket of locations) {
+      if (!bucket.changedBoundsMm) {
+        unboxed.push(bucket.key);
+        continue;
+      }
+      const group = groups.get(bucket.levelId) ?? [];
+      group.push(bucket);
+      groups.set(bucket.levelId, group);
+    }
+    for (const [level, group] of groups) {
+      const bounds = group.flatMap(b => b.changedBoundsMm ? [b.changedBoundsMm] : []);
+      const from = { x: mm(Math.min(...bounds.map(b => b.minX)) - 1200), y: mm(Math.min(...bounds.map(b => b.minY)) - 1200) };
+      const to = { x: mm(Math.max(...bounds.map(b => b.maxX)) + 1200), y: mm(Math.max(...bounds.map(b => b.maxY)) + 1200) };
+      const crop = sampleLevel ? { from: at(-4, -4), to: at(64, 40) } : { from, to };
+      const plan = documents.planView(ctx, { level, name: `${group[0]?.levelName ?? level} - where changes landed`, scale: 96, crop });
+      for (const bucket of group) {
+        const box = bucket.changedBoundsMm;
+        if (!box) continue;
+        drafting.rect(ctx, { view: plan, corner: { x: mm(box.minX), y: mm(box.minY) }, opposite: { x: mm(box.maxX), y: mm(box.maxY) }, pattern: "dashed", weight: "heavy" });
+        boxed.push(bucket.roomNumber || bucket.roomId || bucket.key);
+      }
+      if (!sampleLevel) {
+        ctx.report("Changes plan", { plan, level, rooms: group.map(b => b.roomId) });
+        continue;
+      }
+      const sheet = documents.sheet(ctx, { number: "G-998", name: "DESIGN RISK AND WHERE CHANGES LANDED (SAMPLE)", discipline: "general" });
+      documents.place(ctx, sheet, plan, { x: mm(200), y: mm(130) });
+      const row = (b: RiskBucket) => `${b.roomNumber ? `${b.roomNumber} ${b.roomName}` : `${b.levelName} (no room)`}: ${b.total} findings, ${b.changed ?? 0} changed`;
+      drafting.note(ctx, {
+        view: sheet, at: { x: mm(30), y: mm(220) }, width: mm(300),
+        text: [`FINDINGS AND CHANGES BY ROOM (${(risk.changes?.label ?? "").toUpperCase()}), MOST FINDINGS FIRST`, ...risk.buckets.map(row), "Heavy dashed box: a room that took a change. Counts side by side, not a score."].join("\n"),
+      });
+    }
+    if (unboxed.length) ctx.report("Changed locations without a room outline", unboxed);
+    ctx.report("Rooms boxed as changed", boxed);
+    if (risk.omittedBuckets) ctx.report("Additional locations outside the report limit", risk.omittedBuckets);
+  },
+});
+```
+
 ## Trace a clash to its RFI and the determination answering it
 
 A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
@@ -32359,6 +32477,102 @@ export default defineScript({
       throw new Error("The synthetic site checks no longer match their expressly authored criteria: " + JSON.stringify(receipt.rows));
     }
     ctx.report("Pinned synthetic site review", receipt);
+  },
+});
+```
+
+## Ground along a pipe, drawn as a profile
+
+Imports a sloped TIN with a 2 m strip missing and lays an 8" sanitary pipe under it. Reads ground, crown and invert at 1 m stations with civil.utilityGroundProfile, then draws a profile view whose ground line breaks at the gap and whose data band prints NO GROUND there.
+
+Run it: `npm run example -- utility-ground-profile`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/utility-ground-profile.ts`](../../packages/bim-script/examples/utility-ground-profile.ts).
+
+```ts
+/**
+ * Ground above a sanitary pipe, read from the terrain: a sloped TIN with a 2 m strip
+ * missing, one 8" PVC pipe under it, and the ground, crown and invert at 1 m stations.
+ * The stations then draw a profile view: the ground line breaks where the surface has
+ * no face, and the data band prints "NO GROUND" there. All geometry is synthetic.
+ *
+ * Run: npm run example -- utility-ground-profile
+ */
+import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const m = units.m;
+// LandXML points are northing, easting, elevation. Two patches, east 0-4 m and 6-10 m: no faces in between.
+const TIN = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>
+  <Surface name="Sample Ground"><Definition surfType="TIN"><Pnts>
+    <P id="1">0 0 5.0</P><P id="2">2 0 5.0</P><P id="3">2 4 5.4</P><P id="4">0 4 5.4</P>
+    <P id="5">0 6 5.6</P><P id="6">2 6 5.6</P><P id="7">2 10 6.0</P><P id="8">0 10 6.0</P>
+  </Pnts><Faces><F>1 2 3</F><F>1 3 4</F><F>5 6 7</F><F>5 7 8</F></Faces></Definition></Surface>
+</Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Ground along a sanitary pipe");
+    ctx.note({ publicNote: "Build a sample terrain with a gap and a sanitary pipe under it, then draw the pipe's profile from ground sampled at stations." });
+    const level = building.level(ctx, { name: "Profile datum", elevation: m(0) });
+    civil.importLandXml(ctx, { landXml: TIN, level, roles: { "Sample Ground": "existing" } });
+    const run = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(units.in(8), "pvc"),
+      system: { id: "sample-sanitary", kind: "sanitary", name: "Sample sanitary" },
+      height: m(3.5), slope: { rise: m(0.02), per: m(1) }, flow: "with_points",
+      points: [{ x: m(0.5), y: m(1) }, { x: m(9.5), y: m(1) }],
+    });
+    const pipeId = run.segment(1);
+
+    const read = civil.utilityGroundProfile(ctx, { surface: "gs-sample-ground", segments: [pipeId], spacing: m(1) });
+    const pipe = read.segments[0];
+    if (pipe?.state !== "read") throw new Error(`The pipe was not read: ${pipe?.state === "not_read" ? pipe.message : "missing"}`);
+
+    // One ground series per stretch with ground: a gap starts a new piece, so the line never bridges it.
+    const pieces: { station: number; elevation: number }[][] = [];
+    let current: { station: number; elevation: number }[] = [];
+    for (const s of pipe.samples) {
+      if (s.breakBefore || s.groundMm === null) {
+        if (current.length > 1) pieces.push(current);
+        current = [];
+      }
+      if (s.groundMm !== null) current.push({ station: s.stationMm, elevation: s.groundMm });
+    }
+    if (current.length > 1) pieces.push(current);
+    const first = pipe.samples[0];
+    const last = pipe.samples[pipe.samples.length - 1];
+    if (!first || !last) throw new Error("No stations.");
+
+    const view = documents.profileView(ctx, {
+      name: "Sample sanitary under the ground",
+      horizontalScale: 50, verticalScale: 10,
+      startStation: units.mm(0), endStation: units.mm(pipe.lengthMm),
+      minElevation: m(3), maxElevation: m(6.5),
+      stationMajorStep: m(1), elevationMajorStep: m(0.5), stationStyle: "metric",
+      series: pieces.map((points, i) => ({
+        id: `ground-${i + 1}`, label: "GROUND (SAMPLED)",
+        points: points.map((p) => ({ station: units.mm(p.station), elevation: units.mm(p.elevation) })),
+      })),
+      runs: [{
+        id: "sample-sanitary-run", label: "NPS 8 PVC",
+        startStation: units.mm(first.stationMm), startInvert: units.mm(first.invertMm),
+        endStation: units.mm(last.stationMm), endInvert: units.mm(last.invertMm),
+        diameter: units.mm(pipe.outerDiameterMm), slopeLabel: "2.00%",
+      }],
+      bands: [{
+        label: "GROUND",
+        values: pipe.samples.map((s) => ({ station: units.mm(s.stationMm), ...(s.groundMm === null ? { text: "NO GROUND" } : { elevation: units.mm(s.groundMm) }) })),
+      }],
+    });
+
+    ctx.report("Ground along the pipe", {
+      view,
+      pipe: pipeId,
+      invertBasis: pipe.invertBasis,
+      coverage: pipe.coverage,
+      groundPieces: pieces.length,
+      note: read.note,
+    });
   },
 });
 ```
@@ -46104,6 +46318,43 @@ export default defineScript({
     building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
     ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
     ctx.label("Annotate framing plan");
+  },
+});
+```
+
+## Move a wall next to a door
+
+Move the print room's west wall 150 mm. The south wall follows at the corner, and door D106 on A-101 stays where it is.
+
+Run it: `npm run example -- move-wall-beside-door --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/move-wall-beside-door.ts`](../../packages/bim-script/examples/move-wall-beside-door.ts).
+
+```ts
+/** On disposable Showcase, move the print room's west wall and compare door D106 on A-101 before and after. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const wall = ctx.model.find("w-l1-print-w");
+    const door = ctx.model.find("d-106");
+    if (wall?.kind !== "wall" || door?.kind !== "opening") {
+      ctx.report("Move", "Open Showcase with the print room and its door D106.");
+      return;
+    }
+    ctx.note({ publicNote: "Widen the print room to the west and confirm its door stays in place." });
+    // The south wall's start follows the corner, so the door is measured from there again.
+    building.moveWall(ctx, wall.id, { x: units.mm(-150), y: units.mm(0) });
+    const next = ctx.model.find(door.id);
+    if (next?.kind !== "opening" || next.position.x !== door.position.x || next.position.y !== door.position.y) {
+      throw Error("D106 did not stay in place in the print room's south wall.");
+    }
+    ctx.report("D106 on A-101", {
+      fromCornerMm: [door.offset, next.offset],
+      positionsMm: [door.position, next.position],
+    });
+    ctx.label("Widen the print room 150 mm while keeping D106 in place");
   },
 });
 ```
