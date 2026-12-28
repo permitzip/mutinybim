@@ -336,6 +336,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { refuseExtraUnit } from "./length-option";
 import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { DuplicateMark, TagAuditRow, TagAuditPlacement, TagAuditSchedule, TaggedNotScheduled } from "@permitzip/bim-kernel";
@@ -964,6 +965,7 @@ export interface TagStyleSummary {
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
+  refuseExtraUnit(m, what);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
 
@@ -5512,7 +5514,10 @@ export const documents = {
           readonly anchor?: { readonly x: number | Measure; readonly y: number | Measure } | null;
         },
   ): void {
-    const toMm = (v: number | Measure): number => (typeof v === "number" ? v : measureIn(v, "mm"));
+    const toMm = (v: number | Measure): number => {
+      refuseExtraUnit(v, "Diagram label position");
+      return typeof v === "number" ? v : measureIn(v, "mm");
+    };
     const { viewId, nextDiagram } = onWorking(ctx, "documents.setDiagramLabel", (m) => {
       const views = Object.values(m.elements).filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view" && !el.deleted);
       const low = viewRef.trim().toLowerCase();

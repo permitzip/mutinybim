@@ -5,6 +5,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlanPoint } from "./kit-building";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { refuseExtraUnit } from "./length-option";
 
 /** `civil.alignment`, `civil.road` and `civil.roadReport`: commands and a read of the civil add-on, in lengths. */
 
@@ -144,6 +145,7 @@ const REPORT_KEYS = knownOptionKeys<RoadReportSpec>({ road: true, stations: true
 
 function mm(value: Measure, what: string): number {
   if (value?.kind !== "length") throw new ScriptRunError(`${what} must be a length, such as units.m(3.5).`);
+  refuseExtraUnit(value, what);
   return measureIn(value, "mm");
 }
 

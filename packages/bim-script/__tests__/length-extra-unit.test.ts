@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { building, checks, civil, defineScript, documents, drafting, electrical, games, parts, plumbing, rendering, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
+import { serverProtocol } from "@permitzip/bim-sync";
+
+installFirstPartyAddOns();
+const empty: ModelState = { modelId: "length-extra-unit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+const { ft, in: inch } = units;
+const zero = ft(0);
+
+/** `length` is `never` so each call takes it without a cast: a script built from JSON reaches the kit unchecked. */
+type Call = (ctx: ScriptContext, level: string, length: never) => unknown;
+
+/** For a spec that stops at the length under test, before the rest of it matters. */
+const partial = (helper: (...args: never[]) => unknown, ...args: readonly unknown[]): unknown => Reflect.apply(helper, undefined, args);
+
+async function run(call: Call, length: unknown) {
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const level = building.level(ctx, { name: "Ground", elevation: zero });
+      Reflect.apply(call, undefined, [ctx, level, length]);
+    },
+  });
+  const slice = sliceModel(empty, script.manifest.reads, [], serverProtocol().features);
+  return withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:length-extra-unit" }));
+}
+
+it("building.level refuses 10 labeled ft instead of putting the level at 10 m", async () => {
+  const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation });
+  await expect(run(level, { kind: "length", value: 10, unit: "ft" })).rejects.toThrow("has an extra unit field");
+  await expect(run(level, { kind: "length", value: 10, units: "ft" })).rejects.toThrow('option "units"');
+  expect(JSON.stringify(await run(level, ft(10)))).toContain('"elevationMm":3048');
+});
+
+/** Readers across the kit, each given a length it would have read as 1 m. */
+it.each<[string, Call]>([
+  ["building.wall offset", (ctx, level, offset) => building.wall(ctx, { level, from: { x: zero, y: zero }, to: { x: ft(9), y: zero }, thickness: inch(8), base: { offset } })],
+  ["building.column section", (ctx, level, depth) => partial(building.column, ctx, { level, at: { x: zero, y: zero }, height: ft(9), section: { name: "W", source: "Published table", depth } })],
+  ["plumbing.drainFall", (ctx, _, drop) => partial(plumbing.drainFall, ctx, { segment: "s", upstream: "start", downstream: "end", design: { drop, per: ft(1), source: "Design" } })],
+  ["plumbing.drainFall per", (ctx, _, per) => partial(plumbing.drainFall, ctx, { segment: "s", upstream: "start", downstream: "end", design: { drop: inch(0.25), per, source: "Design" } })],
+  ["documents.planView", (ctx, level, cutHeight) => documents.planView(ctx, { level, name: "Plan", cutHeight })],
+  ["drafting.line", (ctx, level, x) => drafting.line(ctx, { view: documents.planView(ctx, { level, name: "Plan" }), from: { x, y: zero }, to: { x: ft(9), y: zero } })],
+  ["drafting.path", (ctx, level, x) => drafting.path(ctx, { view: documents.planView(ctx, { level, name: "Plan" }), points: [{ x, y: zero }, { x: ft(9), y: zero }] })],
+  ["routes.along", (ctx, level, height) => routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system: { id: "s", kind: "plumbing.cold_water", name: "CW" }, height, points: [{ x: zero, y: zero }, { x: ft(9), y: zero }] })],
+  ["routes.anchorPoints", (ctx, _, edgeZone) => routes.anchorPoints(ctx, { edgeZone })],
+  ["routes.suggestConduit", (ctx, level, height) => partial(routes.suggestConduit, ctx, { level, size: routes.conduit(inch(1), "emt"), system: "s", height, start: {}, end: {}, region: {}, clearance: inch(2) })],
+  ["plumbing.setInsulationSchedule", (ctx, _, thickness) => partial(plumbing.setInsulationSchedule, ctx, { rows: [{ systemKinds: ["plumbing.hot_water"], belowNominal: inch(2), thickness }] })],
+  ["electrical.runPhotometrics spacing", (ctx, _, gridSpacing) => electrical.runPhotometrics(ctx, { gridSpacing })],
+  ["electrical.runPhotometrics height", (ctx, _, workplaneHeight) => electrical.runPhotometrics(ctx, { workplaneHeight })],
+  ["parts.part", (_, __, length) => parts.part("Box", { type: "A", category: "generic" }).box({ length, width: ft(1), height: ft(1) })],
+  ["rendering.cameraPath", (ctx, _, x) => partial(rendering.cameraPath, ctx, { keyframes: [{ eye: [x, zero, zero], target: [ft(9), zero, zero] }] })],
+  ["checks.fallHazards", (ctx, _, guardHeight) => checks.fallHazards(ctx, { guardHeight, minDrop: inch(30) })],
+  ["checks.surfaceContacts", (_, __, x) => checks.surfaceContacts({ min: { x, y: zero, z: zero }, max: { x: ft(9), y: ft(9), z: ft(9) }, triangles: [] })],
+  ["games.fromFindings", (ctx, level, passage) => partial(games.fromFindings, ctx, { name: "Finds", level, passage })],
+  ["civil.plantingLayout", (ctx, _, spacing) => partial(civil.plantingLayout, ctx, { bed: "bed", plant: { species: "ornamental_grass" }, spacing, edgeSetback: ft(1), pattern: "square" })],
+  ["civil.yieldStudy", (ctx, _, typical) => partial(civil.yieldStudy, ctx, "parcel", { display: "imperial", floorToFloor: { typical } })],
+  ["civil.alignment", (ctx, level, x) => civil.alignment(ctx, { name: "Road", level, points: [{ x, y: zero }, { x: ft(99), y: zero }] })],
+])("%s refuses a length with an extra unit", async (_name, call) => {
+  await expect(run(call, { kind: "length", value: 1, unit: "ft" })).rejects.toThrow("has an extra unit field");
+});
+
+it("still names the wrong kind for a measure that isn't a length", async () => {
+  await expect(run((ctx, _, guardHeight) => checks.fallHazards(ctx, { guardHeight, minDrop: inch(30) }), { kind: "area", value: 10, unit: "ft2" })).rejects.toThrow("guardHeight must be a length");
+});

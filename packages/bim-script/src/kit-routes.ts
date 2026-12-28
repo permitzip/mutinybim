@@ -2,6 +2,7 @@ import { tracePath, type PathTrace } from "./kit-trace-path";
 export type { PathTrace, PathPiece } from "./kit-trace-path";
 export type { AnchorFlag, AnchorPoint, AnchorPointSet, UnhostedAnchor } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { refuseExtraUnit } from "./length-option";
 import {
   asElementId,
   catalogKey,
@@ -237,6 +238,7 @@ export interface RouteHandle {
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
+  refuseExtraUnit(m, what);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
 
@@ -440,6 +442,7 @@ const ANCHOR_OPTIONS = knownOptionKeys<AnchorPointsOptions>({ levels: true, supp
 
 function zoneMm(m: Measure | undefined, name: string): number | undefined {
   if (m === undefined) return undefined;
+  refuseExtraUnit(m, `routes.anchorPoints ${name}`);
   const v = measureIn(m, "mm");
   if (!Number.isFinite(v) || v < 0) throw new ScriptRunError(`routes.anchorPoints ${name} is a length of zero or more, such as units.in(6).`);
   return v;

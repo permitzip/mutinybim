@@ -31,6 +31,7 @@ import { drawCountertop, reportCountertops, type CountertopReportSpec, type Coun
 import { classificationOf, type ClassificationRead } from "./kit-classification";
 import type { CountertopReport } from "@permitzip/bim-pack-architecture";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { refuseExtraUnit } from "./length-option";
 import {
   activeClassRegistry,
   classSolidsOf,
@@ -442,6 +443,7 @@ export type SavedLevelCoverage = NativeLevelCoverage & { readonly snapshot: { re
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
+  refuseExtraUnit(m, what);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
 
@@ -517,6 +519,7 @@ function ownWideFlange(ctx: ScriptContext, fn: string, spec: WideFlangeSpec): { 
     const m = spec[key];
     if (m === undefined || typeof m === "string") throw new ScriptRunError(`building.${fn}: "${spec.name}" is missing its ${key}. Give the published value (${example}).`);
     if (m.kind !== kind) throw new ScriptRunError(`building.${fn}: "${spec.name}"'s ${key} is a ${kind.replace(/_/g, " ")} (${example}); the value given is a ${m.kind}.`);
+    refuseExtraUnit(m, `building.${fn}: "${spec.name}"'s ${key}`);
     return qty(kind, measureIn(m, unit), unit);
   };
   const def: WideFlangeDefinition = {
@@ -730,6 +733,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 function offsetMmOf(given: unknown, what: string): number | undefined {
   if (given === undefined) return undefined;
   if (!isRecord(given) || typeof given.kind !== "string" || !isKind(given.kind) || typeof given.value !== "number") throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
+  refuseExtraUnit(given, what);
   return mm({ kind: given.kind, value: given.value }, what);
 }
 
