@@ -776,6 +776,15 @@ interface SelectionPass { readonly mode: "selection"; readonly records: readonly
  * compete with another record's compressed UUID. Include its other claims too, since losing one
  * claim can make it take another. The writer itself decides which records survive rollback. */
 function selectionPlan(opts: IfcExportOptions, records: readonly BimElement[]): IdentityPlan | undefined {
+  const planned = identityPlan(opts, records);
+  if (!planned) return undefined;
+  const [lost] = planned.lost;
+  if (lost) throw new IfcSelectionIdentityError(lost.id);
+  return planned.plan;
+}
+
+/** The competing records' identities as the whole writer gives them, and the chosen records that got none. */
+function identityPlan(opts: IfcExportOptions, records: readonly BimElement[]): { readonly plan: IdentityPlan; readonly lost: readonly BimElement[] } | undefined {
   const els = opts.model.elements;
   const lastByType = new Map<string, string>();
   for (const el of records) {
@@ -834,10 +843,38 @@ function selectionPlan(opts: IfcExportOptions, records: readonly BimElement[]): 
   if (candidates.size === records.length) return undefined;
   for (const level of elementsOfKind(els, "level")) candidates.add(level);
   const plan = writeIfc(opts, IFC_SCHEMA, { mode: "identities", records: [...candidates], competingIds });
-  for (const el of records) {
-    if (competingIds.has(el.id) && !plan.records.has(el.id)) throw new IfcSelectionIdentityError(el.id);
-  }
-  return plan;
+  return { plan, lost: records.filter((el) => competingIds.has(el.id) && !plan.records.has(el.id)) };
+}
+
+/** A chosen product the writer would refuse for its GlobalId, and the record that holds the ID it would get. */
+export interface IfcSelectionIdentityClash {
+  readonly elementId: string;
+  /** The GlobalId it would get: its generated one, since an imported or UUID one it can't keep falls back to that. */
+  readonly globalId: string;
+  /** The record that has that GlobalId in the whole export; null when it got none for another reason (a broken shape). */
+  readonly holderId: string | null;
+}
+
+/**
+ * The first chosen product `exportIfcSelection` would refuse because it gets no GlobalId, worked out with the same
+ * identity pass the writer runs and nothing written (#2786). Generated GlobalIds depend on `opts.project.id`, so the
+ * answer holds only for the project the file will be written under. Null when every chosen product keeps its ID.
+ */
+export function ifcSelectionIdentityClash(opts: IfcExportOptions, records: readonly BimElement[]): IfcSelectionIdentityClash | null {
+  return withModelInForce(opts.model.modelId, () => {
+    const planned = identityPlan(opts, records);
+    const [lost] = planned?.lost ?? [];
+    if (!planned || !lost) return null;
+    const globalId = derivedIfcGuid(projectNamespace(opts.project.id), `element:${lost.id}`);
+    let holderId: string | null = null;
+    for (const [id, guid] of planned.plan.records) {
+      if (guid === globalId && id !== lost.id) {
+        holderId = id;
+        break;
+      }
+    }
+    return { elementId: lost.id, globalId, holderId };
+  });
 }
 
 export class IfcSelectionIdentityError extends Error {
