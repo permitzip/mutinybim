@@ -54,13 +54,18 @@ function asBool(value: unknown): boolean {
   return value === true || value === 1 || value === "1";
 }
 
-function parseJsonValue(value: unknown, fallback: unknown): unknown {
-  if (typeof value !== "string") return value ?? fallback;
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    return fallback;
-  }
+/** A table's rows with one JSON column read. Damaged JSON stops the copy: saving an empty value in its place would lose what was there. */
+function readJsonTable(db: DatabaseSync, table: string, idColumn: string, column: string, whenMissing: unknown): Row[] {
+  return readTable(db, table).map((row) => {
+    const value = row[column];
+    if (typeof value !== "string") return { ...row, [column]: value ?? whenMissing };
+    try {
+      return { ...row, [column]: JSON.parse(value) as unknown };
+    } catch {
+      // The parser's own message quotes the stored value, which can be private.
+      throw new Error(`${table}.${column} holds damaged JSON in the row with ${idColumn} "${String(row[idColumn])}". This run copied nothing. Repair or delete that row in the SQLite file, then run the copy again.`);
+    }
+  });
 }
 
 function remap(map: ReadonlyMap<string, string>, id: unknown): string | null {
@@ -114,6 +119,9 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
 
   const sqlite = new DatabaseSync(options.sqlitePath, { readOnly: true });
   try {
+    // Read these before anything is written, so a damaged row can't leave a copy half done.
+    const assistantClients = readJsonTable(sqlite, "assistant_clients", "client_id", "redirect_uris", []);
+    const keptScripts = readJsonTable(sqlite, "assistant_kept_scripts", "id", "body", {});
     const counts: Record<string, number> = {};
     const userIdMap = new Map<string, string>();
     const skippedUserIds = new Set<string>();
@@ -361,10 +369,10 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     counts.assistant_clients = await upsertBatch(
       "assistant_clients",
       "client_id",
-      readTable(sqlite, "assistant_clients").map((r) => ({
+      assistantClients.map((r) => ({
         client_id: String(r.client_id),
         client_name: String(r.client_name),
-        redirect_uris: parseJsonValue(r.redirect_uris, []),
+        redirect_uris: r.redirect_uris,
         kind: r.kind === "metadata" ? "metadata" : "registered",
         token_auth_method:
           r.token_auth_method === "client_secret_post" || r.token_auth_method === "client_secret_basic"
@@ -402,12 +410,12 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     counts.assistant_kept_scripts = await upsertBatch(
       "assistant_kept_scripts",
       "id",
-      readTable(sqlite, "assistant_kept_scripts")
+      keptScripts
         .filter((r) => !isSkippedUser(r.user_id))
         .map((r) => ({
           id: String(r.id),
           user_id: remap(userIdMap, r.user_id),
-          body: parseJsonValue(r.body, {}),
+          body: r.body,
           expires_at: Number(r.expires_at),
           saved_at: Number(r.saved_at),
         })),
