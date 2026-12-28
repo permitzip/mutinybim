@@ -19,3 +19,11 @@ it("rejects malformed stored intervals at the public reader", () => {
   const malformed = { ...witness, travel: { ...witness.travel, verifiedRange: ["0", 1] } };
   expect(checkDeclaredHeldTrackWitness(malformed, fixture)).toEqual({ ok: false, reason: "shape" });
 });
+
+it("rejects a travel accessor before parsing the held track", () => {
+  const receipt = proveHeldTrack(fixture);
+  const input = jest.fn(() => receipt.travel.input);
+  const travel = Object.defineProperty({ ...receipt.travel }, "input", { get: input, enumerable: true });
+  expect(checkDeclaredHeldTrackWitness({ ...receipt, travel }, fixture)).toEqual({ ok: false, reason: "shape" });
+  expect(input).not.toHaveBeenCalled();
+});

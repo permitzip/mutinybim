@@ -587,6 +587,13 @@ export default defineScript({
     example: kitExampleSource("layer-packages"),
   },
   {
+    name: "cost.tileLayout",
+    summary: "Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order. Give the tile's length, width and joint, the corner it starts from, and the waste; add angle, rowOffset (50 % for half), perBox, and minCut to count thin cuts. Move start and run it again to lose them. Openings drawn in a slab or floor finish are left out; a room is taken as its whole outline. A slope is measured along the slope. Each cut takes a new tile, so offcuts aren't used again. A slab cut by something hosted on it is refused. To print it on a sheet and have it follow the floor, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.tile_layout\", at, { subjectId: floorId, options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 0, startYMm: 0, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 } }). No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout",
+    topics: ["tile layout", "tile count", "floor tile", "cut tiles", "full tiles", "how many tiles", "tile boxes", "grout joint", "running bond", "offset pattern", "starting point", "sliver cuts", "setting out", "tile takeoff", "A-1141"],
+    example: kitExampleSource("tile-layout"),
+  },
+  {
     name: "cost.versionDelta",
     summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
     signature: "versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta",
@@ -1695,6 +1702,13 @@ export default defineScript({
     const impact = parts.typeChangeImpact(ctx, { typeId: "demo.uh-a", values: { airflow: 600 } });
     ctx.report("Heaters the change reaches", impact.changed.map((p) => p.mark));`, '{ levels: true, kinds: ["part", "part_type"] }'),
     topics: ["part type", "type parameter", "shared type", "instance impact", "every instance", "which instances", "edit type", "set_parameters", "type values", "change type value", "preview type change"],
+  },
+  {
+    name: "parts.fpDeviceType",
+    summary: "Declare a pipe accessory with a single fire protection load inlet. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.",
+    signature: "fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition",
+    example: kitExampleSource("fp-minimum-demand"),
+    topics: ["fire protection", "sprinkler", "fp_minimum_demand", "K factor", "minimum pressure", "outlet demand"],
   },
   {
     name: "parts.part",
@@ -2884,6 +2898,13 @@ export default defineScript({
     topics: ["curtain wall", "storefront", "mullion", "mullion spacing", "mullion width", "mullion positions", "transom", "glazing", "architecture"],
   },
   {
+    name: "building.curtainWallPanels",
+    summary: "List the panes of one storefront or curtain wall by size: a mark for each size, how many, the clear width and height between the bars, and each pane's place (bay from the wall's start, then up from the bottom: 3.1). Also the total clear area, the named glass, and the length of uprights and rails. Pass glassBite, how far the glass runs into the frame at each edge from the frame's maker, to get the glass sizes to order; none is assumed. Doors and windows in it are listed by id and their own frames and glass left out. A wall whose base or top slopes or steps is refused, since its panes aren't rectangles. To print it on a sheet and have it follow the wall, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.curtain_wall_panels\", at, { subjectId: wallId, options: { glassBiteMm: 12 } }). It checks no strength, safety glazing or energy rule. Set reads: { all: true }. Edits nothing.",
+    signature: "curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels",
+    topics: ["curtain wall panel schedule", "glass schedule", "glass sizes", "pane", "lite", "glazing takeoff", "daylight opening", "mullion length", "storefront", "A-1132"],
+    example: kitExampleSource("storefront-panels"),
+  },
+  {
     name: "building.moveWall",
     summary: "Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.",
     signature: "moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
@@ -2961,6 +2982,13 @@ export default defineScript({
     signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
     example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "building.ratedOpenings",
+    summary: "Check every opening in one level's fire-rated walls. It finds the walls with a fire resistance on them or their type, and holds each door and window in them to the rating you give for that wall in rows, with source. No rating is built in. A window or door may be \"not allowed\". It also lists open holes nothing rated fills, a rating that doesn't read as a time (90 with no unit is 90 hours, not minutes), a wall rating with no row, and walls whose openings take more of their length than maxWidthPercent. notChecked lists what it never looks at, such as closers and labels: the Openings add-on checks a door's hardware. Write a window's rating with values: { \"arch.fire_rating\": \"45 min\" }. The live sheet block architecture.rated_openings prints it. Both include all phases by default. Give phaseId for completed work in that phase. To match a drawing, also give its phaseFilterId. The filter applies to walls and openings before widths and ratings are checked.",
+    signature: "ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings",
+    topics: ["fire window", "window fire rating", "fire rated glazing", "opening protective", "openings in rated wall", "fire door rating", "unprotected opening", "A-1136"],
+    example: kitExampleSource("rated-openings"),
   },
   {
     name: "building.roomFinishSchedule",
@@ -4346,6 +4374,13 @@ export default defineScript({
     topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"],
   },
   {
+    name: "checks.loadedHandover",
+    summary: "Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.",
+    signature: "loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>",
+    example: kitExampleSource("check-loaded-handover"),
+    topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"],
+  },
+  {
     name: "checks.drivenMotion",
     summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
     signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
@@ -4366,6 +4401,13 @@ export default defineScript({
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });`),
     topics: ["jointed arm", "excavator", "boom", "stick", "bucket", "synchronized joints", "self collision", "move", "translation", "stroke", "service pull-out", "forklift", "drive", "aisle", "stands on a floor", "door swing", "hinge", "door opens and hits a duct", "vehicle", "truck", "swept path", "turning radius", "tail swing", "rear steer", "steering lock"],
+  },
+  {
+    name: "checks.routedTension",
+    summary: "Check a cord through eyes or rollers, or an open belt, over declared motion. Use metres, degrees, newtons and N/m. Pass a previous receipt to check the same inputs again. Only clear meets the declared limits. Check anchors and hardware separately.",
+    signature: 'routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>',
+    example: kitExampleSource("check-routed-tension"),
+    topics: ["cord", "belt", "tension", "rollers", "take-up", "G-451"],
   },
   {
     name: "checks.uses",
@@ -6177,7 +6219,7 @@ export default defineScript({
     summary: "A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element.",
     signature: "formSchedule(ctx: ScriptContext, spec: FormScheduleSpec): string",
     example: layout(`${PANEL}\n    const panel = ctx.model.ofKind("part").find((p) => p.mark === "LP-1");\n    if (!panel) throw new Error("No LP-1");\n    const loads = ctx.read<{ rules: { id: string } }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    const schedule = documents.formSchedule(ctx, { kind: "panel", name: "Panel LP-1 schedule", element: panel.id, rules: loads.rules.id, graphics: { headerFill: "light", zebraStripe: true } });\n    const controls = documents.formSchedule(ctx, { kind: "lighting_controls", name: "Lighting controls schedule", graphics: { headerFill: "light" } });\n    const sheet = documents.sheet(ctx, { number: "E-601", name: "Panel & control schedules" });\n    documents.place(ctx, sheet, schedule, { x: units.mm(250), y: units.mm(350) });\n    documents.place(ctx, sheet, controls, { x: units.mm(620), y: units.mm(350) });`, '{ levels: true, kinds: ["part"] }'),
-    topics: ["panel schedule", "form schedule", "switchboard schedule", "lighting controls schedule", "controls schedule", "pipe insulation schedule", "insulation schedule", "schedule a panel", "table graphics"],
+    topics: ["panel schedule", "form schedule", "switchboard schedule", "lighting controls schedule", "controls schedule", "pipe insulation schedule", "insulation schedule", "schedule a panel", "table graphics", "fp_minimum_demand", "sprinkler schedule"],
   },
   {
     name: "documents.detailView",
@@ -6635,6 +6677,27 @@ export default defineScript({
     signature: "reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview",
     topics: ["indirect waste", "condensate", "condensate air gap", "discharge", "air gap", "receptor", "floor sink", "missed drain", "open outlet", "air break", "drain alignment", "outlet diameter", "outside diameter", "edge margin"],
     example: kitExampleSource("indirect-waste-review"),
+  },
+  {
+    name: "plumbing.reviewExpansionTank",
+    summary: "Check one thermal expansion tank against the water it stands for. It follows the pipe from the tank to its water heaters, adds their storage and the hot and return pipe drawn from them, and works out how much that water grows and how big a tank it needs. It uses the air charge the tank has now: a tank left at its factory charge can be too small even when its volume looks right. It also finds a check valve or backflow preventer between the tank and the heater, which stops the tank from working. Give maxPressurePsi. Temperatures and the cold pressure come from the systems' design settings unless you give them. Anything missing is named, never assumed. problems lists what to sort out. notChecked lists what it never looks at, such as the tank's ratings. Read part, part_type, run_segment, run_fitting and mep_system. The live sheet block plumbing.expansion_tank prints it.",
+    signature: "reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview",
+    topics: ["expansion tank", "thermal expansion", "precharge", "air charge", "water heater", "closed system", "backflow", "relief valve", "tank volume", "ipc 607.3", "P-132"],
+    example: kitExampleSource("expansion-tank-review"),
+  },
+  {
+    name: "plumbing.reviewCombustionAir",
+    summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
+    signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",
+    topics: ["combustion air opening", "confined space", "louver free area", "mechanical room louver", "gas appliance room", "ifgc 304", "room volume", "P-135"],
+    example: kitExampleSource("combustion-air-review"),
+  },
+  {
+    name: "plumbing.reviewHotWaterLoop",
+    summary: "Follow one water heater's hot water through the pipe drawn. It says whether a return pipe gets back to the heater or to the cold pipe that feeds it, finds the circulating pump and a check valve on the return, and measures the pipe from each outlet back to the nearest moving hot water, with what that pipe holds. Where nothing moves, it measures from the heater. Give maxLength, maxVolume or both, with source, to find the outlets that are too far. No limit is built in. A pump with a check valve inside counts when its check_valve value is true. notChecked lists what it never looks at, such as loop flow and balancing: size the return with plumbing.sizeSystem. Read part, part_type, run_segment, run_fitting, mep_system and load_point. The live sheet block plumbing.hot_water_loop prints it.",
+    signature: "reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview",
+    topics: ["recirculation", "hot water return", "hot water wait", "dead leg", "ipc 607.2", "circulator", "uncirculated branch", "pipe volume", "P-134"],
+    example: kitExampleSource("hot-water-loop-review"),
   },
   {
     name: "plumbing.reviewRoofDrainage",
