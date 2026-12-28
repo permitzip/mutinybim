@@ -8200,6 +8200,8 @@ export interface SiteLocationReport {
   readonly climate?: SiteClimateRef;
   readonly designConditions: readonly { readonly id: string; readonly label: string; readonly season: "summer" | "winter" | (string & {}); readonly dryBulbC: number; readonly wetBulbC?: number; readonly dailyRangeC?: number; readonly month?: number; readonly day?: number; readonly windSpeedMPerS?: number; readonly windDirectionDeg?: number; readonly skyClearness?: number }[];
 }
+/** Measure station along the beam in plan. Only followXY: true opts into plan translation. */
+export interface BeamMountSpec { readonly beam: string; readonly station: Measure; readonly followXY?: boolean }
 /** Wall-face placement. A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
 export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1; readonly toward?: PlanPoint; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
@@ -9790,6 +9792,18 @@ export type ArticulatedYardCheck =
       readonly turning: "met" | "short" | "not proven"; readonly minimumMm: readonly [number, number];
       readonly hit: { readonly ms: number; readonly body: "front" | "rear"; readonly post: string; readonly pointMm: readonly [number, number] } | null }
   | { readonly ok: false; readonly reason: "shape" | "rejected" };
+export interface SteerSlewInput {
+  readonly axleSpanMm: number;
+  /** Millimetres, relative to hinge with +x forward and +y left. */
+  readonly frontBody: readonly [number, number, number, number];
+  readonly rearBody: readonly [number, number, number, number];
+  readonly hingeLimitRad: number;
+  readonly legs: readonly { readonly toRad: number; readonly durationS: number }[];
+  readonly obstacles: readonly { readonly id: string; readonly rect: readonly [number, number, number, number] }[];
+}
+export type SteerSlewCheck =
+  | { readonly ok: true; readonly verdict: "clear" | "blocked" | "not proven"; readonly checkedRange: { readonly leg: number; readonly toRad: number } | null }
+  | { readonly ok: false; readonly reason: "shape" | "seal" | "physics" | "receiving" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
@@ -11896,6 +11910,19 @@ export interface PlacePlumbingAccessorySpec {
 export interface PlacePlumbingAccessoryResult {
   readonly id: string; readonly segmentId: string; readonly atMm: number; readonly mode: "accessory" | "inline_part";
   readonly family?: string; readonly partTypeId?: string;
+}
+export interface WetTreeReport {
+  readonly systemId: string;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly entryPsi: number;
+  readonly totalGpm: number;
+  readonly receipt: { readonly snapshotDigest: string; readonly studyDigest: string; readonly resultDigest: string };
+  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number }[];
+  readonly audit: {
+    readonly criticalPaths: readonly { readonly headId: string; readonly sectionIds: readonly number[] }[];
+    readonly junctions: readonly { readonly id: string; readonly loss: string }[];
+  };
 }
 export interface IndirectWasteReviewSpec {
   readonly segment: string;

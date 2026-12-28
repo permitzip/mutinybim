@@ -26,7 +26,7 @@ import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, 
 import { fieldProviderRegistry } from "../fields/providers";
 import { directClassesOf } from "../registry/recognition";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
-import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/template";
+import { fillTemplate, parseFieldTemplate, type TemplateFieldSpan, type TemplatePart } from "../fields/template";
 import { drawnTarget, landsOnBody } from "./drawn-target";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
@@ -1524,29 +1524,45 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
   return styleLines(model, el, lines, opts);
 }
 
-function styleLines(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, el: BimElement, lines: readonly string[], opts: TagRenderOptions = {}, printed?: string[]): string[] {
+function styleLines(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, el: BimElement, lines: readonly string[], opts: TagRenderOptions = {}, printed?: string[], firstLineOnly = false): string[] {
   const out: string[] = [];
+  const spans: TemplateFieldSpan[] | undefined = printed ? [] : undefined;
   for (const line of lines) {
-    // The shared template language: {field.path} and [optional groups] that drop when a field inside is empty.
+    if (spans) spans.length = 0;
     const kept = keepFallbackLine(line);
     const parsed = parseFieldTemplate(kept.template);
+    let text: string;
     if (parsed.ok) {
-      const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts), printed);
-      if ((filled.any || kept.keep) && filled.text.trim()) out.push(...filled.text.trim().split("\n"));
-      continue;
+      const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts), spans);
+      if (!filled.any && !kept.keep) continue;
+      text = filled.text;
+    } else {
+      let any = tagTemplateFields(line).length === 0;
+      let delta = 0;
+      text = line.replace(/\{([^{}]{1,60})\}/g, (token: string, raw: string, index: number) => {
+        const path = raw.trim();
+        const v = tagFieldValue(model, el, path, opts);
+        if (v) {
+          any = true;
+          spans?.push({ path, start: index + delta, end: index + delta + v.length });
+        }
+        delta += v.length - token.length;
+        return v;
+      });
+      if (!any) continue;
     }
-    const fields = tagTemplateFields(line);
-    let any = fields.length === 0;
-    const text = line.replace(/\{([^{}]{1,60})\}/g, (_m, raw: string) => {
-      const v = tagFieldValue(model, el, raw.trim(), opts);
-      if (v) {
-        any = true;
-        printed?.push(raw.trim());
+    const trimmed = text.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split("\n");
+    out.push(...parts);
+    // Columns keep only the first rendered line. A partial mark does not identify a schedule row.
+    if (printed && spans) {
+      const end = firstLineOnly ? text.length - text.trimStart().length + (parts[0]?.length ?? 0) : text.length;
+      for (const span of spans) {
+        const value = text.slice(span.start, span.end).trim();
+        if (value && value === text.slice(span.start, Math.min(span.end, end)).trim()) printed.push(span.path);
       }
-      return v;
-    });
-    // A field may wrap its own long text, a slab note say: each line of it is a line of the tag.
-    if (any && text.trim()) out.push(...text.trim().split("\n"));
+    }
   }
   if (out.length > 0 && opts.prefix) out[0] = `${opts.prefix}${out[0]}`;
   if (out.length > 0 && opts.suffix) out[out.length - 1] = `${out[out.length - 1]}${opts.suffix}`;
@@ -1721,7 +1737,7 @@ function renderTagColumns(model: Pick<ModelState, "elements"> & { readonly setti
       units: style.units,
       ...(i === 0 && style.prefix ? { prefix: style.prefix } : {}),
       ...(i === style.columns.length - 1 && style.suffix ? { suffix: style.suffix } : {}),
-    }, printed);
+    }, printed, true);
     const text = lines[0]?.trim() ?? "";
     if (text) rendered.push(text);
   }

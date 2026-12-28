@@ -27,7 +27,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { activeClassRegistry, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -998,6 +998,45 @@ describe("createShowcaseDemoModel", () => {
     expect(validateModel(slice, "visible-slice")).toEqual([]);
   });
 
+  it("resizes the selected plan symbol without changing its solid, shared definition or other placements", () => {
+    const part = model.elements["showcase-hinge-stop"];
+    const plan = model.elements["view-hinge-stop"];
+    if (part?.kind !== "part" || plan?.kind !== "view") throw new Error("Missing plan fixture");
+    const type = model.elements[part.typeId];
+    if (type?.kind !== "part_type") throw new Error("Missing part definition");
+    const def = type.definition;
+    const axes = planSymbolResize(model, plan, part, 12);
+    expect(axes).toMatchObject({ width: { name: "symbol_width", mm: 600 }, depth: { name: "symbol_depth", mm: 300 } });
+    const plot = (state: typeof model) => sceneToSvg(buildViewScene(state, plan.id).scene);
+    const before = plot(model);
+    expect(before).toContain("HD-1 Stop");
+    const siblings = ["other-a", "other-b", "other-c", "other-d"].map(id => ({ ...part, id: asElementId(id), mark: id }));
+    const elements = { ...model.elements };
+    for (const sibling of siblings) elements[sibling.id] = sibling;
+    const changed = withUpgradePolicy(() => true, () => executeCommand({ ...model, elements }, {
+      type: "set_parameters", scope: "instance", id: part.id, values: { symbol_width: 400, symbol_depth: 200 },
+    }));
+    if (!changed.ok) throw new Error(changed.error.message);
+    const updated = changed.model.elements[part.id];
+    if (updated?.kind !== "part") throw new Error("Missing edited part");
+    expect(resolveSymbol(def, updated.values)[0]).toMatchObject({ size: { x: 400, y: 200 } });
+    expect(resolveGeometry(def, updated.values)).toEqual(resolveGeometry(def, part.values));
+    expect(plot(changed.model)).not.toBe(plot({ ...model, elements }));
+    expect(updated.position).toEqual(part.position);
+    expect(changed.model.elements[type.id]).toEqual(type);
+    for (const sibling of siblings) expect(changed.model.elements[sibling.id]).toEqual(sibling);
+
+    const eligible = (definition: typeof def) =>
+      planSymbolResize({ ...model, elements: { ...model.elements, [type.id]: { ...type, definition } } }, plan, part, 12);
+    expect(eligible({ ...def, instanceParams: [] })).toBeNull();
+    expect(eligible({ ...def, instanceParams: def.instanceParams.map(p => ({ ...p, formula: "200" })) })).toBeNull();
+    expect(eligible({ ...def, geometry: [{ kind: "box", center: [0, 0, 0], size: [{ param: "symbol_width" }, 300, 600] }] })).toBeNull();
+    expect(eligible({
+      ...def, instanceParams: [...def.instanceParams, { name: "body", label: "Body", kind: "length", formula: "symbol_depth * 2" }],
+      geometry: [{ kind: "box", center: [0, 0, 0], size: [200, { param: "body" }, 600] }],
+    })).toBeNull();
+  });
+
   it("passes model validation cleanly with coordinated architecture and MEP elements", () => {
     expect(model.modelId).toBe("showcase-test");
     expect(validateModel(model)).toEqual([]);
@@ -1702,6 +1741,7 @@ describe("createShowcaseDemoModel", () => {
       "E-208",
       "E-209",
       "FP-601",
+      "FP-602",
       "G-011",
       "G-012",
       "G-019",
@@ -1756,6 +1796,7 @@ describe("createShowcaseDemoModel", () => {
       "G-468",
       "G-469",
       "G-473",
+      "G-474",
       "G-477",
       "G-700",
       "G-704",
@@ -2059,6 +2100,11 @@ describe("createShowcaseDemoModel", () => {
         const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
         expect(labels).toEqual(expect.arrayContaining(["FP601-1", "14.82", "Unrated", "N/A"]));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-602") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["FP602-A", "14.82", "FP602-B", "17.71", "35.418 gpm at 14.356 psi", "Tee losses omitted", "No supply or compliance assessment"])
+          expect(plan).toContain(label);
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "G-059") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["LOAD-01", "D-01", "B-01", "G-01"]) expect(plan).toContain(mark);
@@ -2268,6 +2314,10 @@ describe("createShowcaseDemoModel", () => {
         // One opening from its inputs to the flat steel. showcase-hollow-metal.test.ts holds the drawings to the numbers.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["THROAT 128", "BLANK 295.75", "CUT LIST, ONE HM-1 FRAME", "Hinge jamb", "10 mm deeper"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-474") {
+        // bim-script's steer-slew-check test replays these answers.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["CLEAR", "BLOCKED", "NOT PROVEN", "The whole way", "21.3° on turn 1", "PLATE PAST THE BUMPER"]) expect(svg).toContain(text);
       } else if (sh.number === "G-463") {
         const walk = model.elements["view-g463-winter-walk"];
         expect(walk).toMatchObject({ kind: "view", props: { atmosphere: { fog: { visibilityMm: 270_000, sky: true } } } });

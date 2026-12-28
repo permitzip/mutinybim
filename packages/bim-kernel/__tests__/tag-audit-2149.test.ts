@@ -90,6 +90,23 @@ describe("tag audit across the set (#2149)", () => {
     expect(tagAudit(g, { scheduleIds: ["v-sched"] }).counts.tagged).toBe(1);
   });
 
+  it("credits the mark only when visible on a column's first printed line", () => {
+    for (const [column, rating, visible] of [
+      ["{rating}\n{mark}", "30", false],
+      ["{mark}\n{rating}", "30", true],
+      ["{rating}[\n[{mark}]]", "30", false],
+      ["[{rating} {cfm}\n]{mark}", "30", true],
+      ["{rating} {mark}", "30\n60", false],
+      ["\n[{mark}]\n{rating}", "30", true],
+    ] as const) {
+      let g = run(fixture(rating), { type: "create_tag_style", styleId: "tst-col", name: "Column", lines: ["{mark}"], columns: [column] });
+      g = run(g, { type: "update_drawing_item", itemId: "t-d1", tag: { elementId: "d1", template: "mark", styleId: "tst-col", leader: false } });
+      const texts = buildSheetSceneFor(g, "s-plan", { projectName: "Test" }).primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+      expect(texts.includes("D1")).toBe(visible);
+      expect(tagAudit(g, { scheduleIds: ["v-sched"] }).counts.tagged).toBe(visible ? 1 : 0);
+    }
+  });
+
   it("keeps each schedule's rows and duplicate checks in either order when schedules overlap", () => {
     const def: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "mark" }], filters: [{ field: "rating", op: "equals", value: "60" }] };
     const g = run(fixture("60"), { type: "create_view", viewId: "v-one", name: "One drain", viewType: "schedule", props: { schedule: def } });

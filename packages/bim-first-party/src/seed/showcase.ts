@@ -264,6 +264,7 @@ import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseTrimStock } from "./showcase-trim-stock";
 import { showcaseExpansionTank } from "./showcase-expansion-tank";
 import { showcaseRoofDrainage } from "./showcase-roof-drainage";
+import { showcaseSteerSlewSheet } from "./showcase-steer-slew";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
 import { showcaseApplianceVent } from "./showcase-appliance-vent";
@@ -374,6 +375,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
+import { showcaseWetNetwork, showcaseWetSheet } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -2218,9 +2220,13 @@ function buildShowcase(modelId: string): ModelState {
         } },
         { typeId: "showcase-hinge-stop-type", definition: {
           familyName: "Showcase Hinge Stop", typeName: "600 x 300 x 1200", category: "generic",
-          typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          typeParams: [], typeValues: {}, connectors: [],
+          instanceParams: [
+            { name: "symbol_width", label: "Plan symbol width", kind: "length", unit: "mm", default: 600, min: 100, max: 1800 },
+            { name: "symbol_depth", label: "Plan symbol depth", kind: "length", unit: "mm", default: 300, min: 100, max: 1800 },
+          ],
           geometry: [{ kind: "box", center: [0, 0, 600], size: [600, 300, 1200] }],
-          symbol: [{ kind: "rect", center: [0, 0], size: [600, 300] }],
+          symbol: [{ kind: "rect", center: [0, 0], size: [{ param: "symbol_width" }, { param: "symbol_depth" }] }],
           tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "showcase-1" },
         } },
         ...[rg, eg, swb, hpnl, xfmr, lpnl, discFused, discNf30, rec, gfci, quad, floorRec, floorQuad, nema620, twistLock, hardwired, sw1, sw3, swD, occ, exit, linearPendant, exitCombo, waterMeter, rpz, expTank, recircPump, floorCo, vtr, roofDrain, manhole, gasMeter, gasReg, sedimentTrap, whGasTankless, condNeutralizer].map((t) => ({
@@ -9208,6 +9214,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePlugCheckSheet());
   // G-460: a pressed-steel door frame and its leaf from one set of inputs: the door in its wall, the frame taken apart, and the flat steel to cut.
   m = runCmds(m, showcaseHollowMetalSheet());
+  // G-474: a loader that folds at its hinge where it stands, beside things it clears, hits, or only touches.
+  m = runCmds(m, showcaseSteerSlewSheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
   // G-462: that same roof, a ladder to fetch, stand against it and climb, and more to bring up than one person carries at once.
@@ -10084,6 +10092,9 @@ function buildShowcase(modelId: string): ModelState {
       partType: hingeDoorType },
     { type: "place_part", partId: "showcase-hinge-stop", typeId: "showcase-hinge-stop-type", levelId: "L1",
       position: pt(hingeDoorAt.x + 500, hingeDoorAt.y + 500), mark: "HD-1 Stop", discipline: "architecture" },
+    { type: "create_view", viewId: "view-hinge-stop", name: "Plan symbols — HD-1 Stop", viewType: "floor_plan",
+      crop: { min: pt(hingeDoorAt.x - 1600, hingeDoorAt.y - 1000), max: pt(hingeDoorAt.x + 2600, hingeDoorAt.y + 2000) },
+      props: { level: "Level 1", scale: 12, viewTemplateId: "vt-arch-plan" } },
   ]);
 
   // Sheet C-001: the georeferenced aerial (USDA NAIP, public domain) as a halftone underlay under the
@@ -10355,6 +10366,18 @@ function buildShowcase(modelId: string): ModelState {
     rampBeam("ramp-dt-2", 12 + 9.5 / 2, "DT-R2", "12DT30+3", 0, 114 * IN),
     rampBeam("ramp-sp-s", -1 / 3, "SP-S", "SP60/8", 3 * FT),
     rampBeam("ramp-sp-n", RAMP_W_FT + 1 / 3, "SP-N", "SP60/8", 3 * FT),
+    // S-202. A monitoring target at the midpoint of SP-S follows plan translations only.
+    {
+      type: "place_part", partId: "ramp-monitor", typeId: "ramp-monitor-type", levelId: "L1", mark: "MT-1",
+      partType: {
+        familyName: "Monitoring target", typeName: "Spandrel mount", category: "electrical_device",
+        typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"], source: { kind: "script" },
+        geometry: [{ kind: "box", center: [0, 0, 40], size: [60, 60, 80] }],
+        symbol: [{ kind: "rect", center: [0, 0], size: [100, 100] }],
+      },
+      position: rampPt(RAMP_FT / 2, -1 / 3), offsetMm: Math.round(3 * FT) + RAMP_RISE / 2,
+      host: { kind: "element", elementId: "ramp-sp-s", stationMm: Math.round(RAMP_FT * FT) / 2, followXY: true },
+    },
     {
       type: "create_element", elementId: "ramp-topping", levelId: "L1", kind: "slab",
       placement: { kind: "area", outline: [rampPt(0, 0), rampPt(RAMP_FT, 0), rampPt(RAMP_FT, RAMP_W_FT), rampPt(0, RAMP_W_FT)], slope: { directionDeg: 0, rise: 0.05 } },
@@ -10395,6 +10418,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "2. SPANDRELS SP-S, SP-N: 8\" × 5'-0\", FOLLOWING THE SAME SLOPE, TOP 3'-0\" ABOVE THE TEES." }] },
         { runs: [{ text: "3. TOPPING: 3\" CAST-IN-PLACE, ONE PLANE RISING 5% EAST, 3\" ABOVE LEVEL 1 ALONG ITS LOW EDGE." }] },
         { runs: [{ text: "4. BEAM VOLUME USES SECTION AREA × PLAN LENGTH FOR PLUMB ENDS. TOPPING IS MEASURED SEPARATELY." }] },
+        { runs: [{ text: "5. MONITORING TARGET MT-1 AT MIDSPAN MOVES WITH SP-S IN PLAN. MOVING MT-1 ALONE LEAVES SP-S FIXED." }] },
         { runs: [{ text: "SYNTHETIC DEMO FRAMING: NOT FOR CONSTRUCTION.", bold: true }] },
       ],
     },
@@ -10785,6 +10809,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.
   m = runCmds(m, showcaseDaylightStudySheet());
   m = runCmds(m, showcaseFpMinimum());
+  m = runCmds(m, showcaseWetNetwork());
+  m = runCmds(m, showcaseWetSheet(m));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.

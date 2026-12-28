@@ -169,6 +169,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "room-occupancy-basis", title: "Occupant counts beside the code table's",
     builds: "Draws three rooms on one rooftop unit: an office at the table's count, a classroom where the owner expects more people than the table, and a 5,000 sq ft gym where the owner limits classes to 12 people against the table's 35, each override with its source and justification. Reads both counts, the reason and what still needs approval with building.occupancy, then stores the gym's Ez for heating and the unit's occupant diversity with their reasons and reads the system outdoor air.",
     topics: ["occupancy", "occupant count", "occupant density", "table count", "owner count", "override", "justification", "approval", "IMC 403.3.1.1", "gym", "Ez", "occupant diversity", "outdoor air", "ventilation", "building.occupancy", "building.editSpace", "mechanical.setAirDistribution", "mechanical.setOccupantDiversity", "mechanical.ventilationMultiZone"] },
+  { name: "annual-comfort-chart", title: "EnergyPlus annual comfort chart",
+    builds: "Charts the percentage of the year each room spends above a temperature. A full-year thermal.runEnergyPlus with writeback refreshes the saved results. A design day leaves them alone.",
+    topics: ["annual comfort", "annual energy chart", "energyplus graph", "hours above temperature", "thermal.annual_comfort", "thermal.runEnergyPlus", "overheating", "charts.create"] },
   { name: "live-charts", title: "Charts that follow the model",
     builds: "Four rooms on two levels, a room schedule, a stacked bar chart of room area by level that reads the schedule (charts.create with charts.schedule), and a cooling load line with a capacity reference typed with charts.table, which prints TYPED VALUES. Places all three on G-101 and reads the drawn values back with charts.values.",
     topics: ["chart", "charts", "graph", "plot", "bar chart", "stacked bar", "line chart", "load profile", "reference line", "schedule chart", "typed table", "charts.create", "charts.schedule", "charts.table", "charts.values", "live chart"] },
@@ -525,6 +528,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
+  { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
   { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
   { name: "check-moment-balance", title: "Check a spring against a deck opening moment", builds: "Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.", topics: ["moment balance", "spring", "checks.momentBalance", "G-446"] },
@@ -856,6 +860,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "beam-sensor",
+    title: "Move a beam with a mounted sensor",
+    builds: "A sensor follows a straight beam in plan. Moving the sensor alone leaves the beam fixed.",
+    topics: ["onBeam", "followXY", "beam host", "beam mounted sensor", "follow beam", "beam station", "equipment.place"],
   },
   {
     name: "point-component-reader",
@@ -2252,6 +2262,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Minimum demand at a wet sprinkler outlet",
     builds: "Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.",
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
+  },
+  {
+    name: "fp-wet-tree",
+    title: "Connected wet sprinkler tree",
+    builds: "Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.",
+    topics: ["fire_protection.hydraulic_schedule", "plumbing.wetTree", "sprinkler", "hydraulic schedule", "FP-602"],
   },
   {
     name: "fuel-gas-hybrid-pressure",

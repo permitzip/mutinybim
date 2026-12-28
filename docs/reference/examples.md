@@ -3138,6 +3138,53 @@ export default defineScript({
 });
 ```
 
+## EnergyPlus annual comfort chart
+
+Charts the percentage of the year each room spends above a temperature. A full-year thermal.runEnergyPlus with writeback refreshes the saved results. A design day leaves them alone.
+
+Run it: `npm run example -- annual-comfort-chart`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/annual-comfort-chart.ts`](../../packages/bim-script/examples/annual-comfort-chart.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Share of a year above 76°F in two rooms. Run on a blank model or in Showcase.
+ * After placing the chart, request a full year with thermal.runEnergyPlus in a
+ * separate script and set writeback to true. The graph reads the saved results.
+ */
+import { building, charts, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Placed an annual room temperature chart." },
+  run(ctx) {
+    const spaces = ctx.model.ofKind("space").slice(0, 2);
+    const level = spaces[0]?.levelId ?? ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const rooms = spaces.length
+      ? spaces.map(s => ({ id: s.id, label: s.number + " " + s.name }))
+      : ["Studio", "Office"].map((label, i) => ({
+          label,
+          id: building.space(ctx, { level, number: String(101 + i), name: label,
+            outline: [[0, 0], [20, 0], [20, 20], [0, 20]].map(([x = 0, y = 0]) => ({ x: units.ft(i * 22 + x), y: units.ft(y) })),
+          }),
+        }));
+    const view = charts.create(ctx, {
+      name: "Time above 76°F",
+      // Illustrative percentages only. Supply measured or prior results for a real sheet.
+      data: { source: "thermal.annual_comfort", params: {
+        rooms: rooms.map((r, i) => ({ ...r, initialPercent: i === 0 ? 12 : 7 })), limitF: 76,
+      } },
+      layers: [{ mark: "bar", fields: { x: "room", y: "time" }, values: true }],
+      y: { label: "Year", unit: "%", min: 0, max: 100 },
+    });
+    const sheet = documents.sheet(ctx, { number: "AN-901", name: "Annual temperatures" });
+    documents.place(ctx, sheet, view, { x: units.mm(200), y: units.mm(160) });
+    ctx.report("Annual comfort", charts.values(ctx, view));
+  },
+});
+```
+
 ## Charts that follow the model
 
 Four rooms on two levels, a room schedule, a stacked bar chart of room area by level that reads the schedule (charts.create with charts.schedule), and a cooling load line with a capacity reference typed with charts.table, which prints TYPED VALUES. Places all three on G-101 and reads the drawn values back with charts.values.
@@ -13731,6 +13778,47 @@ export default defineScript({
 });
 ```
 
+## Steer an articulated loader where it stands
+
+Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.
+
+Run it: `npm run example -- check-steer-slew`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-steer-slew.ts`](../../packages/bim-script/examples/check-steer-slew.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared outlines on G-474: a loader that folds at its hinge with its front axle still. No actual vehicle or site is measured. */
+import { checks, defineScript, type SteerSlewInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check a loader that steers where it stands." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const loader: SteerSlewInput = {
+      axleSpanMm: 500, frontBody: [0, 1600, -50, 50], rearBody: [-850, 0, -50, 50],
+      hingeLimitRad: 0.61, legs: [{ toRad: Math.PI / 6, durationS: 2 }, { toRad: 0, durationS: 2 }], obstacles: [],
+    };
+    const cases: readonly (readonly [string, SteerSlewInput])[] = [
+      ["Open yard", loader],
+      ["Post in the turn", { ...loader, obstacles: [{ id: "post", rect: [954.316, 974.316, 254.754, 274.754] }] }],
+      // The block's side lies exactly on the body's side.
+      ["Block against the side", { ...loader, legs: [{ toRad: 0, durationS: 2 }], obstacles: [{ id: "block", rect: [980, 1010, 50, 70] }] }],
+      // 1.25 mm clear at the closest corner.
+      ["Plate past the bumper", {
+        axleSpanMm: 500, frontBody: [0, 1000, -50, 50], rearBody: [-500, 0, -10, 10],
+        hingeLimitRad: 0.2, legs: [{ toRad: 0.1, durationS: 1 }], obstacles: [{ id: "plate", rect: [503.12695378575745, 504, -100, 100] }],
+      }],
+    ];
+    for (const [name, input] of cases) {
+      const { witness } = await checks.steerSlew(input);
+      const { check } = await checks.steerSlew(input, { witness });
+      ctx.report(name, check.ok ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Check a spring return and its crank pin
 
 On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.
@@ -20576,6 +20664,40 @@ export default defineScript({
       ],
     });
     ctx.report("Review supplied observations only", blocked);
+  },
+});
+```
+
+## Move a beam with a mounted sensor
+
+A sensor follows a straight beam in plan. Moving the sensor alone leaves the beam fixed.
+
+Run it: `npm run example -- beam-sensor`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-sensor.ts`](../../packages/bim-script/examples/beam-sensor.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Move a sample beam and a sensor independently. See the monitoring target on Showcase S-202. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "part", "part_type", "element_type"] },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const beam = building.beam(ctx, { level, from: at(80000, 0), to: at(81000, 0), width: mm(100), depth: mm(200) });
+    const sensor = parts.part("Motion sensor", { type: "Beam mount", category: "electrical_device" });
+    sensor.box({ length: mm(50), width: mm(50), height: mm(30) });
+    const probe = equipment.place(ctx, {
+      level, type: "sample.beam-sensor", definition: sensor.build(), at: at(80100, 0), height: mm(0),
+      onBeam: { beam, station: mm(100), followXY: true },
+    });
+    building.moveMembers(ctx, beam, at(0, 50));
+    building.moveMembers(ctx, probe.id, at(0, 10));
+    ctx.report("Beam and sensor", { beam, sensor: probe.id });
+    ctx.note({ publicNote: "Translate the sample beam 50 mm, then adjust the sensor alone by 10 mm." });
   },
 });
 ```
@@ -39384,6 +39506,51 @@ export default defineScript({
     const view = documents.formSchedule(ctx, { kind: "fp_minimum_demand", element: system.id });
     const sheet = documents.sheet(ctx, { number: "FP-901", name: "Outlet minimum sample", discipline: "fire_protection" });
     documents.place(ctx, sheet, view, { x: units.mm(400), y: units.mm(290) });
+  },
+});
+```
+
+## Connected wet sprinkler tree
+
+Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.
+
+Run it: `npm run example -- fp-wet-tree`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fp-wet-tree.ts`](../../packages/bim-script/examples/fp-wet-tree.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Build a connected synthetic wet tree and read its current working snapshot. */
+import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
+    const system = {id:"ex-fp-tree",name:"Synthetic wet tree",kind:"fire_protection_wet"} as const;
+    const pipe = {type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
+      size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"}} as const;
+    const x = 301000, y = 269000;
+    ctx.edit({...pipe,idPrefix:"wet-main",points:[{x,y},{x:x+5000,y}]});
+    ctx.edit({...pipe,idPrefix:"wet-arm",points:[{x:x+3000,y},{x:x+3000,y:y+2000}],
+      from:{kind:"run_branch",segmentId:"wet-main-s1"}});
+    ctx.edit({type:"set_system_design",systemId:system.id,design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
+    for (const arm of [false,true]) {
+      const id = arm ? "wet-B" : "wet-A";
+      const head = parts.part("Synthetic sprinkler",{category:"pipe_accessory",type:id});
+      head.cylinder({diameter:units.mm(40),height:units.mm(50)});
+      head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
+        at:[units.mm(0),units.mm(0),units.mm(50)],facing:arm ? [0,-1,0] : [-1,0,0],flowDirection:"in",role:"load"});
+      const partType = parts.fpDeviceType(head.build(),"sprinkler",
+        units.of("k_factor",5.6,"gpm/psi^0.5"),units.of("pressure",arm ? 10 : 7,"psi"));
+      ctx.edit({type:"place_part",partId:id,typeId:id+"-type",mark:id,partType,levelId,
+        position:arm ? {x:x+3000,y:y+2000} : {x:x+5000,y},offsetMm:2450,discipline:"fire_protection"});
+      ctx.edit({type:"connect_runs",a:{elementId:arm ? "wet-arm-s1" : "wet-main-s1",port:"end"},b:{elementId:id,port:"inlet"}});
+    }
+    const result = plumbing.wetTree(ctx,system.id);
+    ctx.report("Wet tree", {totalGpm:result.totalGpm,entryPsi:result.entryPsi,
+      governing:result.audit.criticalPaths.map(h=>h.headId),receipt:result.receipt});
+    ctx.note({publicNote:"Synthetic working snapshot. Tee losses omitted. No supply or compliance assessment."});
   },
 });
 ```
