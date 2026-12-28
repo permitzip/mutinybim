@@ -155,6 +155,27 @@ describe("roads along a centreline", () => {
     expect(() => commit(m, { ...ROAD, toStationMm: 200 * M })).not.toThrow();
   });
 
+  it("detects overlapping ends even when the two runs have parallel sides", () => {
+    const corner = (x: number, y: number) => ({ x: x * M, y: y * M, radiusMm: 10 * M });
+    const route = (x: number, y: number) => ({
+      ...CORNER, profile: undefined,
+      points: [{ x: 0, y: 0 }, corner(60, 0), corner(60, 60), corner(-60, 60), corner(-60, y), { x: x * M, y: y * M }],
+    });
+    const lanes = { ...ROAD, left: [LANE], right: [LANE] };
+    // The first and last runs point east. The final metre covers 6 m² of the first run.
+    const overlap = model("road-ends", LEVEL, route(1, 1));
+    expect(refusal(overlap, lanes)).toContain("runs over itself");
+    expect(refusal(model("road-coincident", LEVEL, route(1, 0)), lanes)).toContain("runs over itself");
+    expect(() => model("road-touching", LEVEL, route(0, 1), lanes)).not.toThrow();
+    const clear = model("road-clear", LEVEL, route(-1, 1), lanes);
+    expect(kinds(report(clear))).not.toContain("runs_over_itself");
+    // A saved road can become invalid when its alignment changes.
+    const alignment = overlap.elements[asElementId("cl")];
+    if (!alignment) throw new Error("Missing return alignment.");
+    const edited = { ...clear, elements: { ...clear.elements, [alignment.id]: alignment } };
+    expect(kinds(report(edited))).toContain("runs_over_itself");
+  });
+
   it("changes a road's strips in place, keeping ids, and only when asked", () => {
     expect(refusal(curved, ROAD)).toContain("replace: true");
     const next = commit(curved, { ...ROAD, replace: true, left: [{ ...LANE, widthMm: 3000 }], right: [LANE, CURB] });

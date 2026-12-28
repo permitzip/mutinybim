@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pathPieces, profileElevationAt, type ConvexLoft, type PathPiece, type PathPlacement, type Vec2 } from "@permitzip/bim-kernel";
+import { convexIntersectionArea, pathPieces, profileElevationAt, type ConvexLoft, type PathPiece, type PathPlacement, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * A strip of road swept along a stationed centreline: its plan edges, heights, exact plan area and closed body.
@@ -214,24 +214,24 @@ export function stripBody(road: RoadPath, section: StripSection, depthMm: number
 export function selfCrossing(road: RoadPath, rightMm: number, leftMm: number): number | null {
   const stations = roadStations(road);
   if (!stations) return null;
-  type Edge = { readonly a: Vec2; readonly b: Vec2; readonly i: number };
-  const edges: Edge[] = [];
-  for (const offset of [rightMm, leftMm]) {
-    for (let i = 0; i + 1 < stations.length; i++) {
-      const s = stations[i], t = stations[i + 1];
-      if (s && t) edges.push({ a: offsetPoint(s, offset), b: offsetPoint(t, offset), i });
-    }
+  // Compare the footprints between stations. Parallel returns can overlap
+  // through their ends without either longitudinal edge crossing another.
+  const byX = [];
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const s = stations[i], t = stations[i + 1];
+    if (!s || !t) continue;
+    const ring = stripOutline([s, t], { innerOffsetMm: rightMm, outerOffsetMm: leftMm });
+    const xs = ring.map((p) => p.x), ys = ring.map((p) => p.y);
+    byX.push({ i, ring, lo: Math.min(...xs), hi: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) });
   }
-  const cross = (o: Vec2, p: Vec2, q: Vec2): number => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-  // Sorted by x, so a long road compares only edges that share a span of it.
-  const byX = edges.map((e) => ({ ...e, lo: Math.min(e.a.x, e.b.x), hi: Math.max(e.a.x, e.b.x) })).sort((p, q) => p.lo - q.lo);
+  byX.sort((p, q) => p.lo - q.lo);
   let found: number | null = null;
   for (const [n, e] of byX.entries()) {
     for (let m = n + 1; m < byX.length; m++) {
       const f = byX[m];
-      if (!f || f.lo > e.hi) break;
-      if (Math.abs(f.i - e.i) <= 1) continue;
-      if (cross(e.a, e.b, f.a) * cross(e.a, e.b, f.b) < 0 && cross(f.a, f.b, e.a) * cross(f.a, f.b, e.b) < 0) {
+      if (!f || f.lo >= e.hi) break;
+      if (Math.abs(f.i - e.i) <= 1 || f.bottom >= e.top || f.top <= e.bottom) continue;
+      if (convexIntersectionArea(e.ring, f.ring) > 0) {
         const at = stations[Math.max(e.i, f.i)]?.stationMm ?? null;
         if (at !== null && (found === null || at < found)) found = at;
       }
