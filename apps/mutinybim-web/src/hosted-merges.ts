@@ -64,6 +64,7 @@ type Session = Parameters<InMemoryMergeSession>[0];
 type Reviewed = Extract<Action, { action: "landReview" }>;
 type Scopes = Awaited<ReturnType<ModelStore["mergeScopes"]>>;
 type Preview = z.infer<typeof proposeSchema>;
+type NotDeletedView = Pick<PullRequestView, "notDeleted" | "notDeletedCount" | "checkCutShort">;
 
 interface Receipt {
   /** The approved comparison is distinct from the target after landing.
@@ -111,6 +112,8 @@ export interface AgentProposalPlan {
   readonly parts: Preview["parts"];
   readonly conflicts: Preview["conflicts"];
   readonly checks: PullChecks;
+  /** What the branch deleted that merging leaves on the target. */
+  readonly left: NotDeletedView;
   /** This person's open proposal for the branch, which saving refreshes. */
   readonly refreshes?: string;
 }
@@ -154,8 +157,8 @@ function refreshedReview(r: Review, pull: PullData, by: PullAuthor, preview: Pre
 
 /** Conflicts a pull request lists in full before it counts the rest. */
 export const PULL_CONFLICTS_SHOWN = 25;
-/** Comparisons whose conflict fields are kept, one per branch, oldest dropped first. */
-const CONFLICT_DETAILS_KEPT = 32;
+/** Comparisons whose conflict fields and left records are kept, one per branch, oldest dropped first. */
+const MERGE_DETAILS_KEPT = 32;
 const headsKey = (p: Pick<Preview, "baseRevision" | "branchHead" | "mainHead">) => `${p.baseRevision}:${p.branchHead}:${p.mainHead}`;
 
 /** The conflict blocker, naming the first elements so a reader knows where to look. */
@@ -247,7 +250,7 @@ export class HostedMerges {
   // The stored review keeps each conflict's id and words. Its fields come from
   // the comparison last computed for the branch, so a detail read at the same
   // revisions never reruns it.
-  private readonly conflictDetails = new Map<string, { key: string; conflicts: MergeConflictSummary[]; count: number }>();
+  private readonly mergeDetails = new Map<string, { key: string; conflicts: MergeConflictSummary[]; count: number } & NotDeletedView>();
 
   constructor(
     private readonly db: Db,
@@ -352,38 +355,45 @@ export class HostedMerges {
     const session = this.sessions.get(id);
     if (!session) throw unavailable();
     const sides = await session.sides();
-    const { branchName, baseRevision, branchHead, mainHead, parts, conflicts, removedOpeningHostIds } = (await computeMerge(sides, snapshot)).preview;
+    const { branchName, baseRevision, branchHead, mainHead, parts, conflicts, removedOpeningHostIds, notDeleted = [], checkCutShort } = (await computeMerge(sides, snapshot)).preview;
     const parsed = (sides.fork ? forkProposalSchema : proposeSchema).safeParse({ branchId, branchName, baseRevision, branchHead, mainHead, parts, conflicts });
     if (!parsed.success) throw previewRefusal(parsed.error);
-    this.conflictDetails.delete(branchId);
-    if (conflicts.length) {
-      this.conflictDetails.set(branchId, { key: headsKey(parsed.data), count: conflicts.length,
-        conflicts: summarizeMergeConflicts(conflicts.slice(0, PULL_CONFLICTS_SHOWN)) });
-      const oldest = this.conflictDetails.size > CONFLICT_DETAILS_KEPT ? this.conflictDetails.keys().next().value : undefined;
-      if (oldest !== undefined) this.conflictDetails.delete(oldest);
-    }
+    this.mergeDetails.delete(branchId);
+    this.mergeDetails.set(branchId, { key: headsKey(parsed.data), count: conflicts.length,
+      conflicts: summarizeMergeConflicts(conflicts.slice(0, PULL_CONFLICTS_SHOWN)),
+      ...(notDeleted.length ? { notDeleted: notDeleted.slice(0, PULL_CONFLICTS_SHOWN) } : {}),
+      ...(notDeleted.length > PULL_CONFLICTS_SHOWN ? { notDeletedCount: notDeleted.length } : {}),
+      ...(checkCutShort ? { checkCutShort } : {}) });
+    const oldest = this.mergeDetails.size > MERGE_DETAILS_KEPT ? this.mergeDetails.keys().next().value : undefined;
+    if (oldest !== undefined) this.mergeDetails.delete(oldest);
     return { preview: parsed.data, removedOpeningHostIds };
   }
 
-  /** What conflicts in a comparison, for a detail read: the elements, their
-   * kind and name and the conflicting fields, without long values. When the
-   * revisions moved since, the stored ids and words still name each one. */
-  private async conflictsOf(p: Preview, current: boolean, owner: string): Promise<Pick<PullRequestView, "conflicts" | "conflictsCount">> {
-    if (!p.conflicts.length) return {};
+  /** What a comparison leaves open, for a detail read. What conflicts: the
+   * elements, their kind and name and the conflicting fields, without long
+   * values. When the revisions moved since, the stored ids and words still
+   * name each one. And what the branch deleted that merging leaves. That is
+   * never stored: it is only known for the revisions that stand. */
+  private async leftOpen(p: Preview, current: boolean, owner: string): Promise<Pick<PullRequestView, "conflicts" | "conflictsCount"> & NotDeletedView> {
     const key = headsKey(p);
     // Only a comparison of the revisions that stand now can be computed again.
-    if (current && this.conflictDetails.get(p.branchId)?.key !== key) {
+    if (current && this.mergeDetails.get(p.branchId)?.key !== key) {
       try {
         await this.preview(p.branchId, { responsibilities: [], approvals: [], rules: {}, leads: [{ ref: owner, label: "Model owner" }] });
       } catch (err) {
         if (!(err instanceof MergeRefusal)) throw err;
       }
     }
-    const held = this.conflictDetails.get(p.branchId);
+    const held = this.mergeDetails.get(p.branchId);
     const detail = held?.key === key ? held : undefined;
     const conflicts = detail?.conflicts ?? p.conflicts.slice(0, PULL_CONFLICTS_SHOWN).map(c => ({ elementId: c.elementId, words: c.words }));
     const count = detail?.count ?? p.conflicts.length;
-    return { conflicts, ...(count > conflicts.length ? { conflictsCount: count } : {}) };
+    return {
+      ...(count > 0 ? { conflicts, ...(count > conflicts.length ? { conflictsCount: count } : {}) } : {}),
+      ...(detail?.notDeleted ? { notDeleted: detail.notDeleted } : {}),
+      ...(detail?.notDeletedCount ? { notDeletedCount: detail.notDeletedCount } : {}),
+      ...(detail?.checkCutShort ? { checkCutShort: true } : {}),
+    };
   }
 
   private updated(next: Review, sequence = this.read().sequence) {
@@ -439,9 +449,11 @@ export class HostedMerges {
       const { owner, scope, previous } = await this.proposalContext(login, branchId);
       const { preview, checks } = await this.checkedProposal(login, branchId, owner, scope.targetId, turn);
       if (!preview.parts.length) throw new MergeRefusal(409, `“${preview.branchName}” has no changes to merge into ${scope.targetName}. Make a change on the branch first.`);
+      const { notDeleted, notDeletedCount, checkCutShort } = await this.leftOpen(preview, true, owner);
       return {
         pin: { ...previewPin(preview, scope.targetId), ...(previous?.pull ? { pull: { id: previous.pull.id, version: previous.pull.version } } : {}) },
         targetName: scope.targetName, parts: preview.parts, conflicts: preview.conflicts, checks,
+        left: { ...(notDeleted ? { notDeleted } : {}), ...(notDeletedCount ? { notDeletedCount } : {}), ...(checkCutShort ? { checkCutShort } : {}) },
         ...(previous ? { refreshes: previous.pull?.id ?? previous.id } : {}),
       };
     });
@@ -787,7 +799,7 @@ export class HostedMerges {
         requestedReviewerIds: [...pull.reviewerIds], reviewers, checks: pull.checks && !detail ? { ...pull.checks, top: [] } : pull.checks,
         threads: detail ? pull.threads : pull.threads.map(t => ({ ...t, comments: [] })),
         events: detail ? pull.events : [], blockers, canManage, canReview,
-        ...(detail && active ? await this.conflictsOf(p, !!fresh, owner) : {}),
+        ...(detail && active ? await this.leftOpen(p, !!fresh, owner) : {}),
         ...(active && !fresh ? { outdated: true } : {}),
         mergePolicy: { allowOwnerMerge: rule.allowOwnerMerge === true, hasMergeAdmins: !!rule.mergeAdminIds?.length },
         canMerge: !by.agent && hasPullMergeRole(rule, viewerId, r.proposedBy, owner) &&
@@ -854,7 +866,7 @@ export class HostedMerges {
           this.livePreview = latest.checks?.complete ? { preview: latest.preview, checks: latest.checks, targetId: row.targetId } : undefined;
           const { preview, checks } = latest;
           // The conflicts are the latest revisions' own, as the checks are.
-          const { conflicts: _submitted, conflictsCount: _count, ...shown } = row;
+          const { conflicts: _submitted, conflictsCount: _count, notDeleted: _left, notDeletedCount: _leftCount, checkCutShort: _cut, ...shown } = row;
           row = {
             ...shown, submitted: { branchHead: current.branchHead, mainHead: current.mainHead },
             baseRevision: preview.baseRevision, branchHead: preview.branchHead, mainHead: preview.mainHead,
@@ -862,7 +874,7 @@ export class HostedMerges {
             reviewers: row.reviewers.map(person => ({ ...person, state: "pending" })),
             blockers: ["The author or owner must submit the latest revisions for approval.",
               ...(preview.conflicts.length ? [conflictBlocker(preview.conflicts)] : [])],
-            ...await this.conflictsOf(preview, true, owner),
+            ...await this.leftOpen(preview, true, owner),
             canReview: false, canMerge: false,
           };
         }

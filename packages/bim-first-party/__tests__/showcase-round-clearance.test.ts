@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase sheet G-464 (#2316): two round return-air ducts whose 12 sampled
+ * Showcase sheet G-465 (#2316): two round return-air ducts whose 12 sampled
  * corners clear the clearance while their real surface doesn't. The clash
  * check reports each as "may be too close" with the least and the measured
  * gap, and the sheet prints each duct's reading live: an edit changes the
@@ -35,10 +35,10 @@ const commit = (head: ModelState, command: Command, history: readonly Changeset[
   return result;
 };
 
-describe("Showcase G-464: round sections near the clearance", () => {
+describe("Showcase G-465: round sections near the clearance", () => {
   it("is one sheet with a live reading for each duct", () => {
-    expect(model.elements[ROUND_CLEARANCE_SHEET]).toMatchObject({ kind: "sheet", number: "G-464" });
-    expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-464")).toHaveLength(1);
+    expect(model.elements[ROUND_CLEARANCE_SHEET]).toMatchObject({ kind: "sheet", number: "G-465" });
+    expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-465")).toHaveLength(1);
     for (const id of Object.values(ROUND_CLEARANCE_DUCTS)) expect(model.elements[id]).toMatchObject({ kind: "run_segment", size: { shape: "round" } });
     expect(sheetFieldBlocks(model, ROUND_CLEARANCE_SHEET as never).map((b) => b.id).sort()).toEqual(Object.values(ROUND_CLEARANCE_BLOCKS).sort());
   });
@@ -69,7 +69,7 @@ describe("Showcase G-464: round sections near the clearance", () => {
     const ra1 = blockText(model, ROUND_CLEARANCE_BLOCKS.underBeam);
     expect(ra1).toMatch(/May be too close to beam B-1: 1\.77\d?" to 2\.04\d?" \(clearance 0'-2"; round sections measured as 12-sided\)/);
     const ra2 = blockText(model, ROUND_CLEARANCE_BLOCKS.besideSupply);
-    expect(ra2).toMatch(/May be too close to G-464 supply .*: 0\.86\d?" to 1\.07\d?" \(clearance 0'-1"; round sections measured as 12-sided\)/);
+    expect(ra2).toMatch(/May be too close to G-465 supply .*: 0\.86\d?" to 1\.07\d?" \(clearance 0'-1"; round sections measured as 12-sided\)/);
     const svg = print(model);
     for (const words of ["RA-1 UNDER BEAM B-1", "RA-2 BESIDE THE SUPPLY DUCT", "SHOWCASE: ROUND SECTIONS NEAR THE CLEARANCE", "May be too close to beam B-1"]) expect(svg).toContain(words);
   });

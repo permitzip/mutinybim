@@ -2,7 +2,7 @@
 import type { Command } from "@permitzip/bim-kernel";
 
 /**
- * G-464: two round return-air ducts the clash check now reads as a range
+ * G-465: two round return-air ducts the clash check now reads as a range
  * (#2316). A round section is measured on 12 corners that sit on its curve,
  * so a gap measured on them is only the most the real gap can be. RA-1 runs
  * under the corner of a beam and RA-2 beside the corner of a supply duct,
@@ -28,7 +28,7 @@ export const ROUND_CLEARANCE_BEAM = "g464-beam-b1";
 /** The two round return-air ducts' straight pieces (`route_run` names them `<idPrefix>-s1`). */
 export const ROUND_CLEARANCE_DUCTS = { underBeam: "g464-ra1-s1", besideSupply: "g464-ra2-s1" } as const;
 export const ROUND_CLEARANCE_SUPPLY = "g464-sa1-s1";
-/** G-464's two systems, kept off the system schematics. */
+/** G-465's two systems, kept off the system schematics. */
 export const ROUND_CLEARANCE_SYSTEMS = ["sys-g464-return", "sys-g464-supply"] as const;
 export const ROUND_CLEARANCE_BLOCKS = { underBeam: "blk-g464-ra1", besideSupply: "blk-g464-ra2" } as const;
 
@@ -47,9 +47,9 @@ const offCorner = (diameterMm: number, gapMm: number) => (gapMm + diameterMm / 2
 export function showcaseRoundClearance(): readonly Command[] {
   const ra1 = offCorner(ROUND_CLEARANCE_UNDER_BEAM.diameterMm, ROUND_CLEARANCE_UNDER_BEAM.realGapMm);
   const ra2 = offCorner(ROUND_CLEARANCE_BESIDE_SUPPLY.diameterMm, ROUND_CLEARANCE_BESIDE_SUPPLY.realGapMm);
-  const returnAir = { id: ROUND_CLEARANCE_SYSTEMS[0], kind: "return_air", name: "G-464 return" } as const;
+  const returnAir = { id: ROUND_CLEARANCE_SYSTEMS[0], kind: "return_air", name: "G-465 return" } as const;
   return [
-    { type: "create_group", groupId: ROUND_CLEARANCE_GROUP, name: "G-464 Round sections near the clearance", description: "Two round return-air ducts near a beam and a supply duct; shown only on G-464.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: ROUND_CLEARANCE_GROUP, name: "G-465 Round sections near the clearance", description: "Two round return-air ducts near a beam and a supply duct; shown only on G-465.", defaultVisibility: "hide" },
     {
       type: "create_element", elementId: ROUND_CLEARANCE_BEAM, levelId: "L1", kind: "beam", classId: "struct.beam", material: "steel",
       placement: { kind: "line", start: at(0, 0), end: at(20, 0) }, size: { widthMm: BEAM.widthMm, depthMm: BEAM.depthMm },
@@ -62,7 +62,7 @@ export function showcaseRoundClearance(): readonly Command[] {
     },
     {
       type: "route_run", idPrefix: "g464-sa1", levelId: "L1", domain: "duct", size: { shape: "rect", width: SUPPLY.widthMm, height: SUPPLY.heightMm },
-      system: { id: ROUND_CLEARANCE_SYSTEMS[1], kind: "supply_air", name: "G-464 supply" }, elevationMm: SUPPLY.centreMm,
+      system: { id: ROUND_CLEARANCE_SYSTEMS[1], kind: "supply_air", name: "G-465 supply" }, elevationMm: SUPPLY.centreMm,
       points: [at(0, SUPPLY.yMm), at(20, SUPPLY.yMm)],
     },
     {
@@ -78,7 +78,7 @@ const block = (itemId: string, subjectId: string, title: string, y: number): Com
   block: { title, subjectId, template: ["{size} round return air", "{clearance.nearest}"].join("\n"), graphics: { maxWidthMm: 150 } },
 });
 
-/** G-464's group, plan, sheet, the two live readings and the note. Run after `showcaseRoundClearance`. */
+/** G-465's group, plan, sheet, the two live readings and the note. Run after `showcaseRoundClearance`. */
 export function showcaseRoundClearanceSheet(ids: string[]): readonly Command[] {
   return [
     { type: "assign_elements_to_group", ids, groupId: ROUND_CLEARANCE_GROUP },
@@ -87,7 +87,7 @@ export function showcaseRoundClearanceSheet(ids: string[]): readonly Command[] {
       crop: { min: at(-1, -1000), max: at(21, 4500) },
       props: { level: "Level 1", discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [ROUND_CLEARANCE_GROUP]: "show" }, showReferenceDisciplines: ["all"] },
     },
-    { type: "create_sheet", sheetId: ROUND_CLEARANCE_SHEET, number: "G-464", name: "ROUND DUCT CLEARANCE", discipline: "general", group: "Coordination", sortOrder: 8464, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: ROUND_CLEARANCE_SHEET, number: "G-465", name: "ROUND DUCT CLEARANCE", discipline: "general", group: "Coordination", sortOrder: 8464, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g464-plan", sheetId: ROUND_CLEARANCE_SHEET, viewId: ROUND_CLEARANCE_PLAN, center: { x: 97, y: 140 } },
     block(ROUND_CLEARANCE_BLOCKS.underBeam, ROUND_CLEARANCE_DUCTS.underBeam, "RA-1 UNDER BEAM B-1", 50),
     block(ROUND_CLEARANCE_BLOCKS.besideSupply, ROUND_CLEARANCE_DUCTS.besideSupply, "RA-2 BESIDE THE SUPPLY DUCT", 95),

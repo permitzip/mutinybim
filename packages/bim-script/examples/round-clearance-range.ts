@@ -14,7 +14,7 @@
  * structural.suggestServiceRoutes hold a route to the least gap in the same way.
  *
  * Run it: `npm run example -- round-clearance-range`. On the Showcase, sheet
- * G-464 prints the same reading for two ducts, live.
+ * G-465 prints the same reading for two ducts, live.
  */
 import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
 

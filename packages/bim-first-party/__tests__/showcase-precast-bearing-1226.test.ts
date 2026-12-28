@@ -31,7 +31,7 @@ const free = (mark: string) => [`${mark} has no verified support at its end. Che
 // S-506 (#923) shows two beams with their own section, resting on nothing: a section demonstration, not a frame.
 // S-510 shows a tube beam and a solid bar the same way.
 // S-636's beam carries steel joists. The sheet frames the floor and leaves the beam's own columns out.
-// G-464 shows only the beam segment beside the duct. Neither end has a modeled support.
+// G-465 shows only the beam segment beside the duct. Neither end has a modeled support.
 // M-318's four purlins only show what its panels hang from.
 // On S-522 both joist ends meet the girder geometrically. The starts and the two
 // girder ends are free. This check can see the crossing, unlike the gravity load path.

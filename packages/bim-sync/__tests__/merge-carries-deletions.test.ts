@@ -7,67 +7,12 @@
  * the answer said B had everything. X or B changing one read as two separate
  * additions.
  */
-import type { BimElement, BranchRef, Changeset, Command, MergeApprovalRecord, ModelState } from "@permitzip/bim-kernel";
-import { computeBranchMergeInto, InMemoryBranchHost, MAX_CARRYING_BRANCHES, type ApprovalSnapshot, type MergeApprovalSource, type ProposalSnapshot } from "../src";
-import { attach, avery, expectAnswer, settle, type Attached } from "./support/b8-branch-host";
+import type { BimElement, BranchRef, Changeset, Command, ModelState } from "@permitzip/bim-kernel";
+import { computeBranchMergeInto, MAX_CARRYING_BRANCHES } from "../src";
+import { expectAnswer } from "./support/b8-branch-host";
+import { project, remove, rename, room, type Project } from "./support/merge-project";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
-const lead = { ref: "user-lead", label: "Model owner" };
-
-async function project() {
-  const approvals: MergeApprovalRecord[] = [];
-  const proposals = new Map<string, string>();
-  const snapshot = (): ApprovalSnapshot => ({ responsibilities: [], approvals: [...approvals], leads: [lead], rules: {} });
-  const source: MergeApprovalSource = {
-    responsibilitiesFor: async () => snapshot(),
-    proposalFor: async ({ proposalId }): Promise<ProposalSnapshot | null> => {
-      const branchId = proposals.get(proposalId);
-      return branchId ? { ...snapshot(), proposal: { id: proposalId, baseModelId: "site-1", branchId, status: "open", proposedBy: avery.id } } : null;
-    },
-  };
-  const host = await InMemoryBranchHost.start(createDemoModel("site-1"), {}, source);
-  const main = attach(host.main.hub, avery, "main", { modelId: "site-1" });
-  await settle();
-  const send = async (to: Attached, ...commands: readonly Command[]) => {
-    for (const command of commands) {
-      const n = to.outcomes.length;
-      to.client.submit(command);
-      for (let i = 0; i < 20 && to.outcomes.length === n; i++) await settle();
-      if (to.outcomes[n]?.status !== "committed") throw new Error(`edit not saved: ${JSON.stringify(to.outcomes[n])}`);
-    }
-  };
-  /** From Main, or from another branch as it stands. */
-  const fork = async (name: string, parent: Attached = main) => {
-    const { branch } = expectAnswer(await parent.client.request({ type: "branch_create", name }), "branch_saved");
-    const served = await host.open(branch.modelId);
-    if (!served) throw new Error("branch not served");
-    const at = attach(served.hub, avery, name, { modelId: branch.modelId });
-    await settle();
-    return { id: branch.branchId, at, head: async () => (await served.store.head()).revision, record: async (id: string): Promise<BimElement | undefined> => (await served.store.head()).elements[id] };
-  };
-  type Branch = Awaited<ReturnType<typeof fork>>;
-  const ask = async (from: Branch, to: Branch, extra: object = {}) => expectAnswer(await main.client.request({ type: "branch_merge_into", source: from.id, target: to.id, ...extra }), "branch_merge_into_result");
-  const merge = async (from: Branch, to: Branch) => {
-    const preview = await ask(from, to, { preview: true });
-    return ask(from, to, { expect: { sourceHead: preview.sourceHead, targetHead: preview.targetHead, sourceStart: preview.sourceStart, targetStart: preview.targetStart } });
-  };
-  const toMain = async (from: Branch) => {
-    const proposal = "11111111-1111-4111-8111-111111111111";
-    proposals.set(proposal, from.id);
-    const shown = await from.at.client.mergeRequest({ type: "merge_preview" });
-    if (shown.type !== "merge_preview_result") throw new Error(JSON.stringify(shown));
-    for (const part of shown.preview.parts) approvals.push({ responsibilityId: null, approverRef: lead.ref, approverLabel: lead.label, decision: "approved", seenBranchHead: shown.preview.branchHead, decidedAt: "2026-11-01T06:05:00Z", deltaDigest: part.deltaDigest });
-    const applied = await from.at.client.mergeRequest({ type: "merge_apply", proposalId: proposal });
-    if (applied.type !== "merge_apply_result" || !applied.allLanded) throw new Error(JSON.stringify(applied));
-  };
-  return { host, main, send, fork, ask, merge, toMain };
-}
-
-const room = (id: string): Command => ({ type: "create_space", spaces: [{ spaceId: id, number: id, name: "Office" }] }) as Command;
-const rename = (id: string, name: string): Command => ({ type: "edit_space", spaceId: id, name }) as Command;
-const remove = (...ids: string[]): Command => ({ type: "delete_spaces", spaceIds: ids }) as Command;
-
-type Project = Awaited<ReturnType<typeof project>>;
 const preview = (p: Project, x: Parameters<Project["ask"]>[0], b: Parameters<Project["ask"]>[1]) => p.ask(x, b, { preview: true });
 
 /** X makes three rooms. They reach B through A. */
@@ -429,14 +374,6 @@ describe("when the history can't prove it, the merge deletes nothing and says wh
     expect(answer.deletes).toEqual(ids.slice(0, MAX_CARRYING_BRANCHES));
     expect(answer.notDeleted).toEqual([{ elementId: ids.at(-1), name: "Office" }]);
   }, 60_000);
-});
-
-it("a merge into Main lists what the branch deleted and Main still has", async () => {
-  const p = await through("Main");
-  await p.send(p.x.at, remove("101"));
-  const shown = await p.x.at.client.mergeRequest({ type: "merge_preview" });
-  if (shown.type !== "merge_preview_result") throw new Error(JSON.stringify(shown));
-  expect(shown.preview).toMatchObject({ parts: [], conflicts: [], notDeleted: [{ elementId: "101", name: "Office" }] });
 });
 
 it("reads no other branch when nothing X changed came through one", async () => {

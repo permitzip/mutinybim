@@ -4,12 +4,12 @@ import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { clashComparisonKey, findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
+import { clashComparisonKey, findingId, groupFindingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape, openingVoidBox } from "./shapes";
 import { finish, inPacksOf, packsOf, type Steps } from "./turns";
-import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
+import type { Finding, LintConfig, LinkedGap, LinkedModelIndex, LinkedRef } from "./types";
 
 const NO_PARAMS: RuleContext["params"] = Object.freeze({});
 
@@ -38,6 +38,10 @@ export interface LintRunOptions {
   /** The model itself is incomplete, independently of the requested check scope. */
   readonly partial?: boolean;
   readonly config: LintConfig;
+  /** What the host knows of linked models it didn't give `build`: it couldn't read them whole, or the caller left them out. */
+  readonly linkedGap?: LinkedGap;
+  /** Names of linked models the host couldn't read, where it knows them. */
+  readonly linkedUnread?: readonly string[];
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
   /** The model before the edit, for edit-scope rules (crop jumps, a person's view changed). */
@@ -177,6 +181,12 @@ export class LintEngine {
     return config.include_linked ? this.linkedModels : [];
   }
 
+  private linkedReadFor({ config, linkedGap, linkedUnread }: LintRunOptions): Pick<RuleContext, "linkedGap" | "linkedUnread"> {
+    if (!config.include_linked && this.linkedModels.length > 0) return { linkedGap: "left_out", linkedUnread: [] };
+    const names = [...(linkedUnread ?? []), ...this.linkedModels.filter((m) => m.partlyRead).map((m) => m.label)];
+    return { linkedGap: linkedGap ?? (names.length > 0 ? "not_read" : null), linkedUnread: names };
+  }
+
   /** Index every element (cold). */
   build(model: ModelState, linked: readonly LinkedModelIndex[] = this.linkedModels): void {
     finish(this.buildSteps(model, linked));
@@ -213,6 +223,15 @@ export class LintEngine {
   *readyToMoveSteps(): Steps<void> {
     const { state, current } = this;
     if (state && current) yield* inPacksOf(current, state.readyToMoveSteps());
+  }
+
+  /**
+   * The elements whose bodies an add-on draws from one of `ids`, such as the framing of a wall. `withTypedInstances` finds
+   * the ones that really moved, but needs the model before the edit.
+   */
+  *drawnFromSteps(ids: ReadonlySet<string>): Steps<ReadonlySet<string>> {
+    const { state, current } = this;
+    return state && current ? yield* inPacksOf(current, state.drawnFromSteps(ids)) : new Set<string>();
   }
 
   /**
@@ -772,6 +791,7 @@ export class LintEngine {
       config: opts.config,
       readIssue: opts.readIssue,
       linked: this.linkedFor(opts.config),
+      ...this.linkedReadFor(opts),
       previous: opts.previous ?? null,
       changed,
       ...(changedKinds ? { changedKinds } : {}),
@@ -817,9 +837,9 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const { subject: said, ...rest } = f;
+        const { subject: said, group, ...rest } = f;
         const subject = said?.trim();
-        const id = findingId(f.rule, elementIds, linked ?? [], subject);
+        const id = group ? groupFindingId(f.rule, group, linked, subject) : findingId(f.rule, elementIds, linked ?? [], subject);
         const key = linked?.length ? clashComparisonKey({ id, linked, ruleVersion: f.ruleVersion }) : id;
         if (found.has(key)) return;
         found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
