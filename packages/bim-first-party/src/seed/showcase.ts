@@ -78,6 +78,7 @@ import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withMo
 import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
+import { showcaseSubmittalCoverageRecords, showcaseSubmittalCoverageSheet } from "./showcase-submittal-coverage";
 import { showcaseLongLeadTimeline } from "./showcase-long-lead-timeline";
 import { showcaseAssetRegister } from "./showcase-asset-register";
 import { showcaseInspectionChecklist } from "./showcase-inspection-checklist";
@@ -89,6 +90,7 @@ import { showcaseInstallSheet } from "./showcase-install-sheet";
 import { showcasePcfLineworkSheet } from "./showcase-pcf-linework";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
+import { showcaseEstimateArithmeticSheet } from "./showcase-estimate-arithmetic";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { PONDING_GROUP, showcasePonding } from "./showcase-ponding";
@@ -224,6 +226,7 @@ import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
 import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
+import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
@@ -240,6 +243,7 @@ import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
+import { showcaseArticulatedYardSheet } from "./showcase-articulated-yard";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
@@ -356,6 +360,7 @@ import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-ther
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
+import { showcaseIfcWorkScheduleSheet } from "./showcase-ifc-work-schedule";
 import { showcaseRecordEvidenceDecision, showcaseRecordEvidenceSheet } from "./showcase-record-evidence";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
@@ -369,12 +374,14 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
+import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseMetricsPackageSheet } from "./showcase-metrics-package";
 import { showcaseBcfImportSheet } from "./showcase-bcf-import";
 import { showcaseRecordSet } from "./showcase-record-set";
+import { showcaseBulkPhaseReview } from "./showcase-bulk-phase-review";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
@@ -511,12 +518,15 @@ import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootpri
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
 import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } from "./showcase-finding-trace";
+import { showcaseGateCompareAsBuilt, showcaseGateCompareDesign, showcaseGateCompareFreezeAsBuilt, showcaseGateCompareFreezeDesign, showcaseGateCompareSheet } from "./showcase-gate-compare";
 import { ROUND_CLEARANCE_SYSTEMS, showcaseRoundClearance, showcaseRoundClearanceSheet } from "./showcase-round-clearance";
+import { showcaseFloorCoverageSheet } from "./showcase-floor-coverage";
 import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
 import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
+import { showcaseOptionReviewSheet } from "./showcase-option-review-sheet";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
 import { showcasePlantSpreadNote } from "./showcase-plant-spread";
@@ -8566,6 +8576,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, assignDataHallMepStageCommands(m));
   // E-153 (#2285): lead times stored on the Building B equipment types and a live bill of materials schedule.
   m = runCmds(m, showcaseBillOfMaterials(m));
+  // M-154: which data hall mechanical equipment has a submittal (#2303), beside SUB-26-01.
+  m = runCmds(m, showcaseSubmittalCoverageRecords());
+  m = runCmds(m, showcaseSubmittalCoverageSheet(m));
   // E-154 (#2285): the long-lead types against the 4D stage that needs them, with order-by dates.
   m = runCmds(m, showcaseLongLeadTimeline(m));
 
@@ -8904,6 +8917,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = showcaseAssetBasisPlate(m, runCmds);
+  m = showcaseFireEvidencePlate(m, runCmds);
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
@@ -9164,6 +9178,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePaintedPartsSheet());
   // G-446: a scissor lift to drive or call, the mezzanine it reaches and a dock leveler.
   m = runCmds(m, showcaseSiteVehiclesSheet());
+  // G-473: actual recorded declared changing-articulation checks, exposed by the script kit.
+  m = runCmds(m, showcaseArticulatedYardSheet());
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
@@ -9780,12 +9796,21 @@ function buildShowcase(modelId: string): ModelState {
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
   m = runCmds(m, showcaseFindingTrace());
   m = runCmds(m, showcaseFindingTraceSheet());
+  // G-963 (#2261): a site office drawn and frozen as the design record, a partition added on site, the as-built frozen with a distinct lineage label,
+  // and a live block comparing the two gates. The model is put back at the first stage afterwards.
+  m = runCmds(m, showcaseGateCompareDesign());
+  m = runCmds(m, showcaseGateCompareFreezeDesign());
+  m = runCmds(m, showcaseGateCompareAsBuilt());
+  m = runCmds(m, showcaseGateCompareFreezeAsBuilt());
+  m = runCmds(m, showcaseGateCompareSheet());
   // G-465 (#2316): two round return-air ducts whose 12 corners clear the clearance and whose real surface doesn't, read live as a range.
   {
     const before = m.elements;
     m = runCmds(m, showcaseRoundClearance());
     m = runCmds(m, showcaseRoundClearanceSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["beam", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
   }
+  // G-468 (#2322): room coverage on the Level 2 slab with its stair opening, pipe bores and RTU openings, read by building.floorRoomCoverage.
+  m = runCmds(m, showcaseFloorCoverageSheet(m));
   // A-1120: a four-bay warehouse from the warehouse starter, and the live trace of which rule or given value set each value.
   {
     const before = m.elements;
@@ -9800,6 +9825,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.
   m = runCmds(m, showcaseOptionVsBaseSheet());
+  // G-979: one design option on a draft review sheet; the note says whether it is tied to a saved option version.
+  m = runCmds(m, showcaseOptionReviewSheet());
   m = runCmds(m, showcaseCaseworkRun());
   m = runCmds(m, [showcaseCaseworkNote(m)]);
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
@@ -10514,6 +10541,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-930: which of four chosen records an IFC export writes as its own object, as a read-only script asks
   // with documents.exportModel({ format: "ifc", recordEvidenceIds }).
   m = runCmds(m, showcaseIfcRecordEvidenceSheet());
+  // Sheet C-116 (#2306): the construction stages as an IFC work schedule, as a read-only script exports them with
+  // documents.exportModel({ format: "ifc", include4d: true }).
+  m = runCmds(m, showcaseIfcWorkScheduleSheet());
   // Sheet G-019 (#2329): every page and cell one decision cites, beside the value each supports, as
   // documents.recordEvidence(ctx, recordId) lists them. Two schedule cells disagree and stay on separate rows.
   m = runCmds(m, [showcaseRecordEvidenceDecision()]);
@@ -10554,6 +10584,9 @@ function buildShowcase(modelId: string): ModelState {
   // that works the lines again from the storm elements each time the sheet draws, with the measure cost.versionDelta
   // reads between saved versions; quantities only.
   m = runCmds(m, showcaseVersionDeltaSheet());
+  // G-906: a synthetic supplied estimate's own arithmetic (quantity x rate, units, unmarked negatives, a subtotal
+  // passed as a line, printed subtotals), checked before it is pinned. Kinds and source rows only, no amounts.
+  m = runCmds(m, showcaseEstimateArithmeticSheet());
   // G-995: the construction stage of four E&SC elements, a live block read again each time the sheet draws; the
   // Versions panel and schedule.stageAt read the same rows at a saved revision.
   m = runCmds(m, showcaseStageMembershipSheet());
@@ -10703,6 +10736,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCommissioningSheet());
   // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
   m = runCmds(m, showcaseSiteSafetyZones(H1));
+  m = runCmds(m, showcaseSiteSafetySeries(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
   // M-620 to M-622 (#2293): the data hall supply header in prefab spools, one live sheet per spool with its cut list.
@@ -10742,6 +10776,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.
   m = runCmds(m, showcaseDaylightStudySheet());
   m = runCmds(m, showcaseFpMinimum());
+  // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
+  m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
   m = runCmds(m, showcaseRecordSet(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.

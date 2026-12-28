@@ -308,6 +308,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2303: the coverage read finds the type with no submittal, the resent item pending again and the dropped one.
+  it("submittal-coverage reads what has a submittal, what doesn't and what a resubmittal dropped", async () => {
+    const result = await run("submittal-coverage");
+    expect(ofKind(result.model, "submittal")).toHaveLength(2);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Submittal coverage"]).toMatchObject({
+      totals: { inScope: 4, submitted: 3, approved: 1, open: 2, notSubmitted: 1 },
+      notSubmitted: ["Exhaust fan"],
+      notReviewed: ["Fan coil FCU-1, new coil (revision 2)", "Duct heater DH-1 (revision 2)"],
+      droppedOnResubmittal: ["Fan coil FCU-2: revise_and_resubmit on revision 1, missing from revision 2"],
+    });
+    expect((report["Submittal coverage"] as { notInDesign: string[] }).notInDesign).toEqual([expect.stringMatching(/^Duct heater DH-1 names .*, which the model doesn't have$/)]);
+  }, 120_000);
+
   // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
   it("pipe-grade-chain previews the inverts, then the grade it applies matches the preview", async () => {
     const result = await run("pipe-grade-chain");
@@ -803,8 +817,12 @@ describe("examples: every showcase script runs through the core tools", () => {
         value: { status: "CONFLICT", firstConflictMm: 0, findings: [expect.stringContaining(kind)] },
       })),
       { label: "C-107 route B · custom yard truck", value: {
-        vehicleId: "yard-18", vehicleSource: "custom", surfaceId: "gs-c107-ramp", maxGradePct: 10,
+        vehicleId: "yard-18", vehicleSource: "custom", trackWidthFt: 6.5, surfaceId: "gs-c107-ramp", maxGradePct: 10,
         status: "CONFLICT", peakGradePct: expect.closeTo(12, 6), firstConflictMm: 7800,
+      } },
+      { label: "C-108 shoulder · measured wheel spacing", value: {
+        assumed: { status: "CONFLICT", firstConflictMm: 0 },
+        measured: { status: "PASS", firstConflictMm: null },
       } },
       { label: "C-108 trench · 5 ft request", value: {
         planOnly: { status: "PASS", firstConflictMm: null },
@@ -2404,6 +2422,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("estimate-arithmetic reports each arithmetic finding by source row without applying anything", async () => {
+    const result = await run("estimate-arithmetic");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
+      status: "findings",
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      findings: [
+        { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
+        { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
+        { kind: "possible_subtotal", severity: "warning", sourceLine: "BOQ!A23:F23" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F16" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F24" },
+      ],
+      subtotals: [
+        { category: "03 Concrete", sourceLine: "BOQ!F16", status: "material_difference" },
+        { category: "05 Metals", sourceLine: "BOQ!F24", status: "material_difference" },
+      ],
+    } }]);
+  }, 120_000);
+
   it("design-option-brief measures existing Showcase outlines without editing", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["design-option-brief"]!, {
       repoRoot: REPO_ROOT, start: freshShowcase("design-option-brief"),
@@ -2502,6 +2542,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Options not compared", value: expect.objectContaining({ reason: "unavailable" }) }]);
   }, 120_000);
 
+  it("option-review-sheet draws the four views on G-983 and says the Showcase's Main is not a saved option (#2353)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["option-review-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report?.[0]).toEqual({ label: "Option sheet", value: expect.objectContaining({ sheet: "G-983", branch: "Main", notTied: "This run reads Main, not an option branch." }) });
+    expect((result.report?.[1]?.value as { number: string }[]).map((r) => r.number)).toEqual(["101", "102", "103", "104"]);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-983");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).filter((e) => e.kind === "viewport" && (e as { sheetId?: string }).sheetId === sheet?.id);
+    expect(placed.map((v) => result.model.elements[(v as { viewId: string }).viewId]?.kind === "view" ? (result.model.elements[(v as { viewId: string }).viewId] as { viewType: string }).viewType : "").sort()).toEqual(["elevation", "floor_plan", "schedule", "three_d"]);
+    const note = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { ownerId?: string }).ownerId === sheet?.id);
+    expect(JSON.stringify(note)).toContain("DRAFT, NOT TIED TO A SAVED OPTION");
+  }, 300_000);
+
   it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -2510,9 +2562,10 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
-    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[]; addedByKind: string[] } }];
     expect(read.label).toBe("Quantity change");
     expect(read.value.notInModel).toEqual([]);
+    expect(read.value.addedByKind).toEqual(["4 part", "3 run_segment"]);
     expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
     const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
     expect(sheet).toBeDefined();
@@ -3199,6 +3252,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(reach.determinations).toEqual(["Duct drops 300 mm under beam B-1"]);
     // Nobody decided it: a script never records a decision on a finding.
     expect(ofKind(model, "finding_disposition")).toEqual([]);
+  }, 120_000);
+
+  it("gate-compare leaves an empty project alone and reads the existing G-963 gates on Showcase (#2261)", async () => {
+    const empty = await run("gate-compare");
+    expect(empty.report?.find((r) => r.label === "Gate comparison")?.value).toMatch(/two frozen gates/);
+    expect(ofKind(empty.model, "gate")).toEqual([]);
+    const start = freshShowcase();
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["gate-compare"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+    expect(result.preview?.status).toBe("reported");
+    expect(result.model.revision).toBe(start.revision);
+    const report = result.preview?.report as { label: string; value: unknown }[];
+    const gates = report.find((r) => r.label === "Gates")?.value as { id: string; copy: string; intact: boolean }[];
+    expect(gates.filter((g) => g.id.startsWith("gate-g963-")).map((g) => [g.id, g.copy, g.intact])).toEqual([
+      ["gate-g963-design-record", "main", true], ["gate-g963-as-built", "as-built", true],
+    ]);
+    const cmp = report.find((r) => r.label === "Gate comparison")?.value as { sameCopy: boolean; lines: { group: string; measure: string; before: number; after: number; change: number }[] };
+    expect(cmp.sameCopy).toBe(false);
+    const line = (measure: string) => cmp.lines.find((l) => l.group === "G963-OFFICE" && l.measure === measure);
+    expect(line("qto.count")).toMatchObject({ before: 4, after: 5, change: 1 });
+    expect(line("qto.length")?.change).toBeCloseTo(6.096, 6);
+    expect(report.find((r) => r.label === "Live block")?.value).toEqual({
+      template: "kernel.gate_comparison", options: { from: "gate-g963-design-record", to: "gate-g963-as-built" },
+    });
   }, 120_000);
 
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
@@ -4633,8 +4709,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const [file] = exported ?? [];
     expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones.geojson"]);
     const listed = report?.find((r) => r.label === "Site safety zones")?.value as { zone: string; kind: string }[];
-    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
-    expect(file?.metadata).toMatchObject({ counts: { zones: 6, restricted: 2, hazard: 1, muster: 1, level_boundary: 2 } });
+    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: 7, restricted: 3, hazard: 1, muster: 1, level_boundary: 2 } });
     expect(String(file?.metadata?.summary)).toContain("EPSG:2283");
     const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { type: string; crs: { properties: { name: string } }; mutinybim: { model_revision: number }; features: { geometry: { type: string }; properties: { name: string } }[] };
     expect(geo.type).toBe("FeatureCollection");
@@ -4663,6 +4739,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const { model } = await runExample(script(all, `(ctx.note({ publicNote: "Make the stockpile a restricted zone." }), civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted", replace: true }))`), { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect((model.elements["esc-stockpile-1"] as unknown as { values: Record<string, unknown> }).values["site_safety.zone"]).toBe("restricted");
   }, 240_000);
+
+  it("site-safety-zone-series lists Showcase's zones period by period and writes the zone file for the day asked, as C-129 lists them", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zone-series"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const periods = report?.find((r) => r.label === "Site safety zones by period")?.value as { from: string; until: string; stages: string[]; zones: string[] }[];
+    expect(periods[0]).toMatchObject({ from: "start", until: "2026-03-31", stages: [] });
+    expect(periods[1]).toMatchObject({ from: "2026-04-01", until: "2026-06-15", stages: ["E&SC Stage 1 — Initial Clearing & Grading"] });
+    expect(periods[1]!.zones).toContain("Excavation E-1 edge");
+    expect(periods[0]!.zones).not.toContain("Excavation E-1 edge");
+    expect(periods.at(-1)).toMatchObject({ until: "on", stages: [] });
+    // 2026-05-01 falls in E&SC Stage 1: the excavation is in force and names the stage it follows.
+    const inForce = report?.find((r) => r.label === "In force on 2026-05-01")?.value as { zone: string; stage: string | null; window: string }[];
+    expect(inForce.find((z) => z.zone === "Excavation E-1 edge")).toEqual({ zone: "Excavation E-1 edge", kind: "restricted", window: "2026-04-01 to 2026-06-15", stage: "E&SC Stage 1 — Initial Clearing & Grading" });
+    expect(inForce.map((z) => z.zone)).not.toContain("Tower crane TC-1 swing");
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones-2026-04-01.geojson"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: inForce.length } });
+    const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { crs: { properties: { name: string } }; features: { properties: { name: string; stage?: string; stage_id?: string; from?: string; to?: string } }[] };
+    expect(geo.crs.properties.name).toBe("urn:ogc:def:crs:EPSG::2283");
+    expect(geo.features.find((f) => f.properties.name === "Excavation E-1 edge")?.properties).toMatchObject({ from: "2026-04-01", to: "2026-06-15", stage: "E&SC Stage 1 — Initial Clearing & Grading", stage_id: "esc-stage-1" });
+  }, 120_000);
 
   it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
     const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });

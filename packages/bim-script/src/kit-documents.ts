@@ -6,6 +6,7 @@ import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
+import { submittalCoverage, type SubmittalCoverage, type SubmittalCoverageScope } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -357,7 +358,7 @@ import { cost } from "./kit-cost";
 import { applyBcfImportIn, bcfQuestionsForExport, previewBcfImportIn, readBcfTopics, type BcfImportApplied, type BcfImportScriptOptions } from "./kit-bcf";
 import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
 export type { PcfLineworkRead, PcfLineworkSpec, PlacePcfLineworkOptions } from "./pcf-reads";
-import { safetyZonesForExport, type SafetyZoneSet } from "./kit-site-zones";
+import { safetyZonesForExport, type SafetyZonePeriod, type SafetyZoneSet } from "./kit-site-zones";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
@@ -1057,7 +1058,11 @@ export interface ProfileCrossingInput {
 /** One tabular station data band along the bottom of a profile view. */
 export interface ProfileBandInput {
   readonly label: string;
-  readonly values: readonly { readonly station: Measure; readonly text: string }[];
+  /** Use elevation for levels that follow project units, text for literal labels. */
+  readonly values: readonly (
+    | { readonly station: Measure; readonly text: string; readonly elevation?: never }
+    | { readonly station: Measure; readonly elevation: Measure; readonly text?: never }
+  )[];
 }
 
 /** Station-elevation profile view specification with independent horizontal and vertical scales (e.g. `1" = 50' H, 1" = 5' V` -> `horizontalScale: 600, verticalScale: 60`). */
@@ -1951,6 +1956,8 @@ export interface VerticalViewSpec {
   readonly sortOrder?: number;
   /** Optional parent plan view id that owns/references this section or elevation cut. */
   readonly referencingView?: string;
+  /** Limit the mark to referencingView, for example on a comparison sheet. */
+  readonly markOnSourceOnly?: boolean;
   /** Disciplines whose plans print this section/elevation callout marker (e.g. `["architecture"]`; absent or `["all"]`: every plan). */
   readonly showInDisciplines?: readonly string[];
   readonly hide?: ViewProps["hiddenCategories"];
@@ -2248,6 +2255,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
 }
 
 function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spec: VerticalViewSpec): string {
+  if (spec.markOnSourceOnly && !spec.referencingView) throw new ScriptRunError("markOnSourceOnly requires referencingView.");
   const viewId = spec.id ?? ctx.id("view");
   const start = { x: mm(spec.from.x, `${viewType} start x`), y: mm(spec.from.y, `${viewType} start y`) };
   const end = { x: mm(spec.to.x, `${viewType} end x`), y: mm(spec.to.y, `${viewType} end y`) };
@@ -2278,6 +2286,7 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
       ...(spec.tailExt !== undefined ? { tailExtMm: mm(spec.tailExt, "Section tail extension") } : {}),
       ...(spec.splitGap !== undefined ? { splitGap: spec.splitGap } : {}),
       ...(spec.referencingView ? { referencingViewId: spec.referencingView } : {}),
+      ...(spec.markOnSourceOnly ? { markOnSourceOnly: true } : {}),
       ...(spec.showInDisciplines ? { showInDisciplines: [...spec.showInDisciplines] } : {}),
     },
   };
@@ -2401,9 +2410,25 @@ interface TemplateScheduleSpec {
   readonly id?: string;
 }
 
+/** What a submittal or one of its items is offered for (`documents.addSubmittal`). */
+export interface SubmittalBasisSpec {
+  readonly elementIds?: readonly string[];
+  readonly typeIds?: readonly string[];
+  readonly requirementRefs?: readonly string[];
+}
+function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
+  return {
+    ...(b.elementIds?.length ? { elementIds: [...b.elementIds] } : {}),
+    ...(b.typeIds?.length ? { typeIds: [...b.typeIds] } : {}),
+    ...(b.requirementRefs?.length ? { requirementRefs: [...b.requirementRefs] } : {}),
+  };
+}
+const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
+const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
+
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, metrics: true, recordEvidenceIds: true, schema: true, zones: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, metrics: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
@@ -2953,6 +2978,8 @@ export interface ExportModelSpec {
   readonly recordEvidenceIds?: readonly string[];
   /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
+  /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as a work schedule (tasks, dates, links and assigned elements). `metadata.counts` gains `tasks`, `milestones`, `taskSequences` and `taskAssignments`. */
+  readonly include4d?: boolean;
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Shift horizontal center to `(0, 0)` with base at `z = 0` (defaults to `true` for a single element or part type, `false` for multi-element/model). */
@@ -2971,8 +2998,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
-  /** `site-zones-geojson` only: the zones to write, the result of `civil.safetyZones` or its `items`. */
-  readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
+  /** `site-zones-geojson` only: the zones to write, the result of `civil.safetyZones`, a period of `civil.safetyZoneSeries`, or their `items`. */
+  readonly zones?: SafetyZoneSet | SafetyZonePeriod | readonly ScriptSiteZone[];
   /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
   readonly questions?: readonly string[];
   /** `metrics-json` only (and required there): the metric set the file computes on the saved revision, as `documents.metricsPackage` takes it. */
@@ -3821,10 +3848,13 @@ export const documents = {
             bands: spec.bands.map(
               (b): ProfileBandRow => ({
                 label: b.label,
-                values: b.values.map((v, i) => ({
-                  stationMm: mm(v.station, `Band ${b.label} value ${i + 1} station`),
-                  text: v.text,
-                })),
+                values: b.values.map((v, i) => {
+                  const where = `Band ${b.label} value ${i + 1}`;
+                  const stationMm = mm(v.station, `${where} station`);
+                  if (v.elevation === undefined && typeof v.text === "string") return { stationMm, text: v.text };
+                  if (v.elevation !== undefined && v.text === undefined) return { stationMm, elevationMm: mm(v.elevation, `${where} elevation`) };
+                  throw new ScriptRunError(`${where} needs either text or an elevation.`);
+                }),
               }),
             ),
           }
@@ -4804,8 +4834,11 @@ export const documents = {
       readonly title: string;
       readonly revision?: string;
       readonly elementIds?: readonly string[];
+      /** Element or part type ids the submittal is offered for. */
+      readonly typeIds?: readonly string[];
       readonly requirementRefs?: readonly string[];
-      readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
+      /** Each item may say what it is offered for; absent, the submittal's own elements, types and requirements. */
+      readonly items: readonly { readonly id: string; readonly label: string; readonly offeredFor?: SubmittalBasisSpec; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
     },
   ): string {
     const submittalId = spec.id ?? ctx.id("sub");
@@ -4816,15 +4849,39 @@ export const documents = {
       ...(spec.revision ? { revision: spec.revision } : {}),
       offeredFor: {
         ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.typeIds?.length ? { typeIds: [...spec.typeIds] } : {}),
         ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
       },
       items: spec.items.map((item) => ({
         id: item.id,
         label: item.label,
+        ...(item.offeredFor ? { offeredFor: basisCommand(item.offeredFor) } : {}),
         ...(item.externalRefs?.length ? { externalRefs: item.externalRefs.map((r) => ({ provider: r.provider, ref: r.ref })) } : {}),
       })),
     });
     return submittalId;
+  },
+  /**
+   * Which products and requirements have a submittal (#2303). `scope` says what should be submitted: type ids, single
+   * elements, part categories, classes, requirement keys, or any mix. Covered means named by a current submittal or
+   * item, whatever its review says; the states are listed beside it, and an approved substitution reads
+   * `covered: "divergence"`. Also lists items naming nothing in the model or nothing in scope, items still pending,
+   * and items sent back on one revision that no later revision has (a revision supersedes the earlier record through
+   * a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
+   */
+  submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
+    const helper = "documents.submittalCoverage";
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return submittalCoverage(model.elements, spec.scope);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
   recordDivergence(
@@ -7168,6 +7225,7 @@ export const documents = {
         label: spec.label?.trim() || defaultLabel,
         ...(spec.fileName?.trim() ? { fileName: spec.fileName.trim() } : {}),
         ...(spec.schema !== undefined ? { schema: spec.schema } : {}),
+        ...(spec.include4d !== undefined ? { include4d: spec.include4d } : {}),
         ...(spec.recordEvidenceIds !== undefined ? { recordEvidenceIds: spec.recordEvidenceIds } : {}),
         ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
         ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
