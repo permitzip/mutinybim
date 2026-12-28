@@ -137,6 +137,7 @@ building.footingStep :: footingStep(ctx: ScriptContext, spec: { readonly level: 
 building.foundationType :: foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string }
 building.foundationsOf :: foundationsOf(ctx: ScriptContext, element: string): readonly string[]
 building.furniture :: furniture(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly height?: Measure; readonly baseOffset?: Measure; readonly category?: "furniture" | "casework"; readonly rotationDeg?: number; readonly label?: string; readonly typeId?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
+building.furnitureList :: furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult
 building.glazingDividers :: glazingDividers(ctx: ScriptContext, doorId: string): GlazingDividers
 building.grid :: grid(ctx: ScriptContext, spec: GridSpec): string
 building.gridIntersection :: gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }
@@ -357,6 +358,7 @@ civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: 
 civil.placeStreetReference :: placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
+civil.plantList :: plantList(ctx: ScriptContext, spec?: CivilPlantListSpec): CivilPlantList
 civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview
 civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
@@ -957,7 +959,7 @@ routes.along :: along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
 routes.anchorPoints :: anchorPoints(ctx: ScriptContext, options?: AnchorPointsOptions): AnchorPointSet
 routes.assignServiceRuns :: assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void
 routes.atConnector :: atConnector(partId: string, connectorId: string): RouteEnd
-routes.atRunEnd :: atRunEnd(elementId: string, port: "start" | "end" | string): RouteEnd
+routes.atRunEnd :: atRunEnd(elementId: string, port: "start" | "end" | string): Extract<RouteEnd, { kind: "run_end" }>
 routes.branch :: branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { trunk: string; face?: "top" | "bottom"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec["points"] }): RouteHandle
 routes.capEnd :: capEnd(ctx: ScriptContext, opts: CapEndOptions): void
 routes.catalogKey :: catalogKey(name: string): string

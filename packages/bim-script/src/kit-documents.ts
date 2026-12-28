@@ -2572,6 +2572,14 @@ function storedDefinition(view: ViewElement): ScheduleDefinitionV2 {
   throw new ScriptRunError(`Schedule view "${view.name}" has no definition yet.`);
 }
 
+/** The elements behind every row of a schedule view, for a check that compares them with the model. */
+export function scheduledElementIds(model: ModelState, schedule: string): readonly string[] {
+  const view = viewIn(model, schedule, "schedule view");
+  if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+  const rows = openRows(model, storedDefinition(view), view.id).rows();
+  return rows.rowElementIds?.flat() ?? rows.elementIds;
+}
+
 /** True when the script read only part of the model, so a value elements already store can be missing from it. */
 const readsPart = (slice: ModelSlice | undefined): boolean => slice !== undefined && !slice.complete && !slice.reads.all;
 

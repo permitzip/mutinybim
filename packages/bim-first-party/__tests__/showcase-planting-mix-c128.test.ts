@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { buildSheetSceneFor, draftElements, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { asElementId, buildSheetSceneFor, draftElements, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { PLANTING_MIX_BED, PLANTING_MIX_SHEET as SHEET } from "../src/seed/showcase-planting-mix";
 
 describe("Showcase C-128 mixed planting bed", () => {
@@ -25,6 +25,25 @@ describe("Showcase C-128 mixed planting bed", () => {
     const page = sceneToSvg(buildSheetSceneFor({ ...model, elements }, SHEET, { projectName: "Showcase" }));
     expect(page).toContain(">10 ea<");
     expect(page).not.toContain("MX-99");
+  });
+
+  it("leaves room on C-104 for the 30 extra plants from planting-mix", () => {
+    // The example makes three rows of ten. Put them beside C-128 so only the schedule grows on C-104.
+    const elements = draftElements(model.elements);
+    const sample = Object.values(elements).find((el) => el.kind === "part" && el.mark === "MX-1");
+    if (sample?.kind !== "part") throw new Error("Missing sample plant");
+    for (let i = 0; i < 30; i++) {
+      const id = asElementId(`extra-plant-${i}`);
+      const position = { x: sample.position.x + 20_000 + 914.4 * (i % 10), y: sample.position.y + 914.4 * Math.floor(i / 10) };
+      elements[id] = { ...sample, id, position, mark: `EX-${i}` };
+    }
+    const expanded = { ...model, elements };
+    const options = { projectName: "Showcase" };
+    for (const project of [expanded, showcaseInUnits(expanded, "metric")]) {
+      const page = sceneToSvg(buildSheetSceneFor(project, "sheet-c104", options));
+      expect(page.includes("EX-29")).toBe(true);
+      expect(sheetProof(project, "sheet-c104", options).findings).toEqual([]);
+    }
   });
 
   it("prints with the schedule's counts and nothing overlapping", () => {
