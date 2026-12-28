@@ -3,7 +3,7 @@ import {
   canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linkedServiceKind, linksOf, orthogonalPaths, reachesPlanBox, sha256HexOf, unitSystemOf,
   type BimElement, type Command, type LinkedSurfaceSource, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, bodiesNear, boxConvex, elementShape, growAabb, isNotChecked, isTangentJoint, linkedStraightSolid, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, bodiesNear, boxConvex, clearanceGap, elementShape, growAabb, isNotChecked, isTangentJoint, linkedStraightSolid, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
 import { boxSolid, CONTACT_LABELS, cutBoxesOf, isContactHost, isWoodFramingSet, isWoodTruss, savedFramingMember, serviceBodyOf, serviceContactsOf, trussPiecesOf, type FramingService, type HoleRule } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -249,18 +249,22 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
   // A tee or tap on a pipe is drawn with its pipe, which is measured.
   for (const s of shapes) if (s.pieces.length === 0 && !hosted(s.piece) && !isTangentJoint(model.elements, s.piece)) other([s.id], `shape|${s.id}`, "not known: part of the route has no shape that can be measured");
   for (const body of around.bodies) {
-    let gap = Infinity;
+    let gap = Infinity, least = Infinity;
     const near: string[] = [];
     for (const s of shapes) {
       if (s.joined.has(body.id)) continue;
-      const m = measurePair(s.pieces, body.pieces, clearMm + 1, "intersection", 0);
+      const m = clearanceGap(s.pieces, body.pieces, clearMm);
       const mine = m.kind === "overlap" ? 0 : m.gapMm;
-      if (mine <= 0 || mine < clearMm - 1e-6) near.push(s.id);
+      if (mine <= 0 || (m.kind !== "overlap" && m.leastMm < clearMm - 1e-6)) near.push(s.id);
       gap = Math.min(gap, mine);
+      least = Math.min(least, m.kind === "overlap" ? 0 : m.leastMm);
     }
-    if (gap > 0 && gap >= clearMm - 1e-6) continue;
+    // A gap measured on a round section's corners is the most it can be. Clear only if the least it can be is clear.
+    if (gap > 0 && least >= clearMm - 1e-6) continue;
     if (around.through.has(body.id)) notes.add(`It meets ${body.name}, as the run does now.`);
-    else other(near, `body|${body.id}`, body.outer ? `not known: only a shape round ${body.name} is known, and the route is near it` : gap <= 0 ? `it runs into ${body.name}` : `${fineLengthText(gap, units)} from ${body.name}: ${fineLengthText(clearMm, units)} is the clearance stated`);
+    else other(near, `body|${body.id}`, body.outer ? `not known: only a shape round ${body.name} is known, and the route is near it` : gap <= 0 ? `it runs into ${body.name}` : gap >= clearMm - 1e-6
+      ? `may be too close: ${fineLengthText(least, units)} to ${fineLengthText(gap, units)} from ${body.name}, as round sections are measured as 12-sided: ${fineLengthText(clearMm, units)} is the clearance stated`
+      : `${fineLengthText(gap, units)} from ${body.name}: ${fineLengthText(clearMm, units)} is the clearance stated`);
   }
   const points = shapes.flatMap((s) => s.pieces.flatMap((p) => p.points));
   const { min, max } = aabbOfPoints(points);

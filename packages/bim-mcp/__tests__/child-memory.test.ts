@@ -6,6 +6,7 @@
  * give, someone's request goes ahead of background work, and what can't run
  * is refused in words. The children here are made up.
  */
+import fs from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { builtinCategoryRegistry, type ModelState } from "@permitzip/bim-kernel";
 import { CHILD_MEMORY, CHILD_SHARES, ChildMemory, childMemoryLimitMb, execNodeWithin, residentMb, residentTreeMb, ShortOfMemoryError, VIEW_RENDER_LIMITS, ViewRenderers, type MemoryAsk, type MemoryShare } from "@permitzip/bim-mcp";
@@ -237,6 +238,16 @@ describe("the budget", () => {
     script.release();
     await settle();
     expect([memory.heldMb, started]).toEqual([1792, ["plan"]]);
+  });
+
+  (process.platform === "linux" ? it : it.skip)("counts the worker when the system won't list its children", () => {
+    const list = jest.spyOn(fs, "readdirSync").mockImplementationOnce(() => { throw new Error("Cannot list processes"); });
+    try {
+      expect(residentTreeMb(process.pid)).toBeGreaterThan(0);
+      expect(list).toHaveBeenCalledWith("/proc");
+    } finally {
+      list.mockRestore();
+    }
   });
 
   (process.platform === "linux" ? it : it.skip)("measures a process with every process it started", async () => {
