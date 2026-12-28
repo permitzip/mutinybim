@@ -39,6 +39,7 @@ import {
   EPJSON_VERSION,
   R_AIR_FILMS_SI,
   compileModelToEpJson,
+  energyPlusDefaultNotes,
   resolveSpaceInternalLoads,
   type BuildingTerrain,
   type EpJsonCompileCounts,
@@ -406,6 +407,8 @@ export interface ThermalEnvelopeAndAssumptionsReport {
   readonly warnings: readonly string[];
   /** The warnings that name an opening to outdoors with nothing in it, for the spaces this report covers. */
   readonly unfilledOpenings: readonly string[];
+  /** The EnergyPlus compiler's notes on default constructions and door and window values, for the spaces this report covers. At most one line per reason. */
+  readonly compilerNotes: readonly string[];
   readonly compiled: EpJsonCompileResult;
 }
 
@@ -1557,6 +1560,7 @@ export function extractThermalEnvelopeAndAssumptions(
     simulationBasis,
     warnings: [...new Set([...reportWarnings, ...compiled.warnings])],
     unfilledOpenings: unfilledOpeningWarnings(model, filteredSpaces),
+    compilerNotes: energyPlusDefaultNotes(compiled, spaceIds),
     compiled,
   };
 }

@@ -7,6 +7,8 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks.
+- [`documents.commissioningChecklist`](#documentscommissioningchecklist): Commissioning checklist for any equipment from supplied templates (never bundled).
+- [`documents.commissioningChecklistBlock`](#documentscommissioningchecklistblock): A live commissioning checklist for a sheet (Showcase M-710).
 - [`documents.installSequence`](#documentsinstallsequence): Read an assembly's install sequence against the model.
 - [`documents.installSheet`](#documentsinstallsheet): One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing and unreadable elements) and, unless pictures: false, one isometric per step showing the assembly once that step is done (later steps hidden).
 - [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
@@ -20,6 +22,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
 - [`documents.reviewAudienceDates`](#documentsreviewaudiencedates): Preview dates explicitly scoped for one receiving audience.
 - [`documents.issueVariantPlan`](#documentsissuevariantplan): Preview the named inclusion list of native plan walls and static paper notes on the working model.
+- [`documents.recordSetPlan`](#documentsrecordsetplan): Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check).
+- [`documents.recordSetCheck`](#documentsrecordsetcheck): Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest.
+- [`documents.verifyRecordSet`](#documentsverifyrecordset): Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime).
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
 - [`documents.designFactEvidence`](#documentsdesignfactevidence): Read one saved native design fact's value, version and public evidence pins.
 - [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
@@ -35,6 +40,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`.
 - [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: "library"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.
+- [`documents.issuedAgain`](#documentsissuedagain): Lists the next issue of each sheet from the hosted Files page on Main.
 - [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet.
 - [`documents.planView`](#documentsplanview): With no `crop`, a level’s first plan fits its visible work and nearby grid lines, columns and stairs passing through it.
 - [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
@@ -64,7 +70,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.moveViewport`](#documentsmoveviewport): Moves a placed viewport on its sheet: `{ x, y }` is its new centre, `{ by: { x, y } }` moves it by that much.
 - [`documents.removeViewport`](#documentsremoveviewport): Takes a placed view off its sheet (the viewport id `documents.place` returned).
 - [`documents.pointIn3dView`](#documentspointin3dview): Where a place in the model is in a saved 3D view's picture: the frame a note's or tag's `at` is given in on that view (lengths right of and above the point the camera looks at). `target` is a model point (`{ x, y, z }`) or a point on an element (`{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`). `offset` moves the result on paper at the view's scale (`right`, `up`; negative for left and down), so text sits a set paper distance from what it describes.
-- [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, `set_footer_notes`/`patch_footer_note`/`remove_footer_note` (pass `expectedNotes` to refuse changes to a stale list), filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals.
+- [`documents.editSchedule`](#documentseditschedule): Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, `set_footer_notes`/`patch_footer_note`/`remove_footer_note` (pass `expectedNotes` to refuse changes to a stale list), filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals, `align_column` (`left`, `center` or `right` in the cells on paper; null centers it again).
 - [`documents.scheduleTemplates`](#documentsscheduletemplates): Lists schedule templates from enabled add-ons.
 - [`documents.schedule`](#documentsschedule): Creates a schedule view and returns its id.
 - [`documents.takeoffSchedule`](#documentstakeoffschedule): Creates the standard takeoff schedule and returns its view id.
@@ -314,6 +320,262 @@ export default defineScript({
 
     const view = documents.assetRegisterSchedule(ctx, { name: "Plant room P-01 asset register", spaces: [plant] });
     ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
+## documents.commissioningChecklist
+
+Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.
+
+```ts
+commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
+```
+
+Topics: commissioning, commissioning checklist, functional test, prefunctional, start-up, fan, pump, design target, airflow at design, equipment checklist, handover
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commissioning checklists for a fan and a pump, read from the model.
+ *
+ * The script places two exhaust fans and a pump, each with design values on
+ * its type. It then reads a checklist from two supplied templates: one for
+ * fans, one for pumps. A template names the equipment it is for and its
+ * steps. A step drops out by what the unit has: EF-2 has no controls
+ * connector, so its fan proof step drops out, and the pump has no drive
+ * stated, so its drive speed step drops out. Each dropped step is listed with
+ * the reason.
+ *
+ * A step can name the design value it checks against. The row shows that
+ * target read from the model: the unit's own value, else its type's, and
+ * where it came from. EF-2's static pressure isn't in the model, so its row
+ * says MISSING instead of guessing. The pump head is stated with no unit, so
+ * the row shows the value but says the unit is not confirmed.
+ *
+ * Last, it places the fan checklist on a new sheet as a live block: the block
+ * stores the template and reads the model each time the sheet draws.
+ *
+ * The templates and values are illustrative only. They are not any
+ * commissioning guideline's form or any manufacturer's data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- commissioning-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, units, type CommissioningTemplate } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+const FAN: CommissioningTemplate = {
+  id: "example.fan", label: "Fan functional checklist",
+  applies: { categories: ["mechanical_equipment"], families: ["Example exhaust fan"] },
+  steps: [
+    { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
+    { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" } },
+    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
+    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
+  ],
+};
+
+const PUMP: CommissioningTemplate = {
+  id: "example.pump", label: "Pump functional checklist",
+  applies: { families: ["Example circulating pump"] },
+  steps: [
+    { key: "installed", text: "Pump installed and aligned, isolation valves open" },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" } },
+    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
+    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "part", "part_type", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: commissioning checklists for a fan and a pump, with design targets read from the model, and a live checklist block." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const fan = (typeName: string, cfm: number, controls: boolean) => {
+      const p = parts.part("Example exhaust fan", { category: "mechanical_equipment", type: typeName });
+      p.box({ length: units.mm(600), width: units.mm(500), height: units.mm(400) });
+      p.param("exhaust_cfm", { label: "Exhaust airflow", value: cfm, unit: "cfm" });
+      p.param("voltage", { label: "Voltage", value: 120, unit: "v" });
+      p.connector("front", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: units.mm(200) });
+      p.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+      if (controls) p.connector("top", { id: "proof", label: "Fan proof", domain: "electrical", systemKind: "electrical.controls", shape: "none", offset: [units.mm(100), units.mm(0)] });
+      return p;
+    };
+    const big = fan("300 cfm with controls, illustrative", 300, true);
+    // EF-1 states its static pressure; EF-2 doesn't, so its row says MISSING.
+    big.param("static_pressure", { label: "External static pressure", value: 0.5, unit: "in_wc" });
+    const small = fan("75 cfm, illustrative", 75, false);
+
+    const pump = parts.part("Example circulating pump", { category: "pipe_accessory", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("pump_rated_gpm", { label: "Rated flow", value: 5, unit: "gpm" });
+    // Stated with no unit: the checklist shows 12 but says ft is not confirmed.
+    pump.param("pump_rated_head_ft", { label: "Rated head (ft)", value: 12 });
+    pump.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fan-300", definition: big.build() },
+      { typeId: "example.fan-75", definition: small.build() },
+      { typeId: "example.pump", definition: pump.build() },
+    ] });
+    equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
+    equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Checklist", cx.rows.map((r) => ({
+      unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null, ...(r.reason ? { reason: r.reason } : {}),
+    })));
+    ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
+    ctx.report("Counts", cx.counts);
+
+    // The fan checklist as a live block on a sheet.
+    const block = documents.commissioningChecklistBlock({ template: FAN });
+    const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: block.options, textSize: units.mm(2.2) });
+    ctx.label("Commissioning checklists for two fans and a pump, and a live fan checklist on M-712");
+  },
+});
+```
+
+</details>
+
+## documents.commissioningChecklistBlock
+
+A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out and each design target, so a changed value, a retyped or deleted part, or an undo, changes the print.
+
+```ts
+commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
+```
+
+Topics: commissioning, commissioning checklist, live block, calc block, sheet, placeCalcBlock, M-710
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commissioning checklists for a fan and a pump, read from the model.
+ *
+ * The script places two exhaust fans and a pump, each with design values on
+ * its type. It then reads a checklist from two supplied templates: one for
+ * fans, one for pumps. A template names the equipment it is for and its
+ * steps. A step drops out by what the unit has: EF-2 has no controls
+ * connector, so its fan proof step drops out, and the pump has no drive
+ * stated, so its drive speed step drops out. Each dropped step is listed with
+ * the reason.
+ *
+ * A step can name the design value it checks against. The row shows that
+ * target read from the model: the unit's own value, else its type's, and
+ * where it came from. EF-2's static pressure isn't in the model, so its row
+ * says MISSING instead of guessing. The pump head is stated with no unit, so
+ * the row shows the value but says the unit is not confirmed.
+ *
+ * Last, it places the fan checklist on a new sheet as a live block: the block
+ * stores the template and reads the model each time the sheet draws.
+ *
+ * The templates and values are illustrative only. They are not any
+ * commissioning guideline's form or any manufacturer's data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- commissioning-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, units, type CommissioningTemplate } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+const FAN: CommissioningTemplate = {
+  id: "example.fan", label: "Fan functional checklist",
+  applies: { categories: ["mechanical_equipment"], families: ["Example exhaust fan"] },
+  steps: [
+    { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
+    { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" } },
+    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
+    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
+  ],
+};
+
+const PUMP: CommissioningTemplate = {
+  id: "example.pump", label: "Pump functional checklist",
+  applies: { families: ["Example circulating pump"] },
+  steps: [
+    { key: "installed", text: "Pump installed and aligned, isolation valves open" },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" } },
+    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
+    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "part", "part_type", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: commissioning checklists for a fan and a pump, with design targets read from the model, and a live checklist block." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const fan = (typeName: string, cfm: number, controls: boolean) => {
+      const p = parts.part("Example exhaust fan", { category: "mechanical_equipment", type: typeName });
+      p.box({ length: units.mm(600), width: units.mm(500), height: units.mm(400) });
+      p.param("exhaust_cfm", { label: "Exhaust airflow", value: cfm, unit: "cfm" });
+      p.param("voltage", { label: "Voltage", value: 120, unit: "v" });
+      p.connector("front", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: units.mm(200) });
+      p.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+      if (controls) p.connector("top", { id: "proof", label: "Fan proof", domain: "electrical", systemKind: "electrical.controls", shape: "none", offset: [units.mm(100), units.mm(0)] });
+      return p;
+    };
+    const big = fan("300 cfm with controls, illustrative", 300, true);
+    // EF-1 states its static pressure; EF-2 doesn't, so its row says MISSING.
+    big.param("static_pressure", { label: "External static pressure", value: 0.5, unit: "in_wc" });
+    const small = fan("75 cfm, illustrative", 75, false);
+
+    const pump = parts.part("Example circulating pump", { category: "pipe_accessory", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("pump_rated_gpm", { label: "Rated flow", value: 5, unit: "gpm" });
+    // Stated with no unit: the checklist shows 12 but says ft is not confirmed.
+    pump.param("pump_rated_head_ft", { label: "Rated head (ft)", value: 12 });
+    pump.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fan-300", definition: big.build() },
+      { typeId: "example.fan-75", definition: small.build() },
+      { typeId: "example.pump", definition: pump.build() },
+    ] });
+    equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
+    equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Checklist", cx.rows.map((r) => ({
+      unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null, ...(r.reason ? { reason: r.reason } : {}),
+    })));
+    ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
+    ctx.report("Counts", cx.counts);
+
+    // The fan checklist as a live block on a sheet.
+    const block = documents.commissioningChecklistBlock({ template: FAN });
+    const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: block.options, textSize: units.mm(2.2) });
+    ctx.label("Commissioning checklists for two fans and a pump, and a live fan checklist on M-712");
   },
 });
 ```
@@ -1007,6 +1269,195 @@ export default defineScript({
     ctx.report("Selections to review with the saved snapshot", variants);
     ctx.note({ publicNote: "Draft a synthetic source plan for two review variants. No PDF is issued or approved." });
     ctx.label("Build a synthetic source for two issue variants");
+  },
+});
+```
+
+</details>
+
+## documents.recordSetPlan
+
+Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.
+
+```ts
+recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan
+```
+
+Topics: record set, record drawings, as built, as-built, closeout, issue, sign, seal, ml-dsa-87, fingerprint, drawing set
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Plan an as-built record set and put a live check of it on a sheet.
+ *
+ * At closeout the design team issues the record drawings: the sheets as
+ * built, signed by the responsible person. This script draws two record
+ * sheets, plans the record set from the as-built copy (each page's sha384
+ * fingerprint as it prints now), and places a record set check on a third
+ * sheet. Change either record sheet afterwards and the check says
+ * CHANGED SINCE RECORD for that sheet.
+ *
+ * A script never holds a key and never signs. The person's host issues the
+ * set, measures each PDF (sha512) and signs the manifest with ML-DSA-87.
+ * Anyone can then check it, with no model:
+ *
+ *   const check = await documents.verifyRecordSet(manifest, pdfDigests, envelope, { trustedKeys });
+ *   // check.status: "signed" | "unsigned" | "broken" | "unverifiable"; check.changedPages
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- record-set`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: plan an as-built record set and place a live record set check on a sheet." },
+  run(ctx) {
+    const plan1 = ctx.id("record-plan");
+    const plan2 = ctx.id("record-details");
+    const check = ctx.id("record-check");
+    ctx.edit({ type: "create_sheet", sheetId: plan1, number: "R-901", name: "RECORD PLAN" });
+    ctx.edit({ type: "create_sheet", sheetId: plan2, number: "R-902", name: "RECORD DETAILS" });
+    ctx.edit({ type: "create_sheet", sheetId: check, number: "R-900", name: "RECORD SET CHECK" });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan1, at: { x: 40, y: 40 }, block: { template: "As built: wall W1 moved 200 mm east." } });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan2, at: { x: 40, y: 40 }, block: { template: "As built: footing F2 deepened to 900 mm." } });
+
+    const plan = documents.recordSetPlan(ctx, { from: "as_built", sheets: ["R-901", "R-902"] });
+    ctx.report("Record set plan", { ready: plan.ready, problems: plan.problems, sheets: plan.sheets.map((s) => ({ sheet: s.number, title: s.title, fingerprint: s.pageFingerprint })) });
+    if (!plan.ready) return;
+
+    const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
+    ctx.report("Record set check", { sheet: "R-900", block });
+  },
+});
+```
+
+</details>
+
+## documents.recordSetCheck
+
+Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest. The sheet never says a signature is valid; documents.verifyRecordSet does. Returns the block id.
+
+```ts
+recordSetCheck(ctx: ScriptContext, input: RecordSetCheckInput): string
+```
+
+Topics: record set, record drawings, as built, closeout, live table, sheet, verification report, signature
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Plan an as-built record set and put a live check of it on a sheet.
+ *
+ * At closeout the design team issues the record drawings: the sheets as
+ * built, signed by the responsible person. This script draws two record
+ * sheets, plans the record set from the as-built copy (each page's sha384
+ * fingerprint as it prints now), and places a record set check on a third
+ * sheet. Change either record sheet afterwards and the check says
+ * CHANGED SINCE RECORD for that sheet.
+ *
+ * A script never holds a key and never signs. The person's host issues the
+ * set, measures each PDF (sha512) and signs the manifest with ML-DSA-87.
+ * Anyone can then check it, with no model:
+ *
+ *   const check = await documents.verifyRecordSet(manifest, pdfDigests, envelope, { trustedKeys });
+ *   // check.status: "signed" | "unsigned" | "broken" | "unverifiable"; check.changedPages
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- record-set`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: plan an as-built record set and place a live record set check on a sheet." },
+  run(ctx) {
+    const plan1 = ctx.id("record-plan");
+    const plan2 = ctx.id("record-details");
+    const check = ctx.id("record-check");
+    ctx.edit({ type: "create_sheet", sheetId: plan1, number: "R-901", name: "RECORD PLAN" });
+    ctx.edit({ type: "create_sheet", sheetId: plan2, number: "R-902", name: "RECORD DETAILS" });
+    ctx.edit({ type: "create_sheet", sheetId: check, number: "R-900", name: "RECORD SET CHECK" });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan1, at: { x: 40, y: 40 }, block: { template: "As built: wall W1 moved 200 mm east." } });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan2, at: { x: 40, y: 40 }, block: { template: "As built: footing F2 deepened to 900 mm." } });
+
+    const plan = documents.recordSetPlan(ctx, { from: "as_built", sheets: ["R-901", "R-902"] });
+    ctx.report("Record set plan", { ready: plan.ready, problems: plan.problems, sheets: plan.sheets.map((s) => ({ sheet: s.number, title: s.title, fingerprint: s.pageFingerprint })) });
+    if (!plan.ready) return;
+
+    const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
+    ctx.report("Record set check", { sheet: "R-900", block });
+  },
+});
+```
+
+</details>
+
+## documents.verifyRecordSet
+
+Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). Ed25519, P-256, RSA-2048 and every algorithm other than ml-dsa-87 read broken, with the reason. Needs no model; await it.
+
+```ts
+verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>
+```
+
+Topics: record set, verify, signature, ml-dsa-87, post-quantum, pqc, sha512, record drawings, tamper, changed page
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Plan an as-built record set and put a live check of it on a sheet.
+ *
+ * At closeout the design team issues the record drawings: the sheets as
+ * built, signed by the responsible person. This script draws two record
+ * sheets, plans the record set from the as-built copy (each page's sha384
+ * fingerprint as it prints now), and places a record set check on a third
+ * sheet. Change either record sheet afterwards and the check says
+ * CHANGED SINCE RECORD for that sheet.
+ *
+ * A script never holds a key and never signs. The person's host issues the
+ * set, measures each PDF (sha512) and signs the manifest with ML-DSA-87.
+ * Anyone can then check it, with no model:
+ *
+ *   const check = await documents.verifyRecordSet(manifest, pdfDigests, envelope, { trustedKeys });
+ *   // check.status: "signed" | "unsigned" | "broken" | "unverifiable"; check.changedPages
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- record-set`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: plan an as-built record set and place a live record set check on a sheet." },
+  run(ctx) {
+    const plan1 = ctx.id("record-plan");
+    const plan2 = ctx.id("record-details");
+    const check = ctx.id("record-check");
+    ctx.edit({ type: "create_sheet", sheetId: plan1, number: "R-901", name: "RECORD PLAN" });
+    ctx.edit({ type: "create_sheet", sheetId: plan2, number: "R-902", name: "RECORD DETAILS" });
+    ctx.edit({ type: "create_sheet", sheetId: check, number: "R-900", name: "RECORD SET CHECK" });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan1, at: { x: 40, y: 40 }, block: { template: "As built: wall W1 moved 200 mm east." } });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan2, at: { x: 40, y: 40 }, block: { template: "As built: footing F2 deepened to 900 mm." } });
+
+    const plan = documents.recordSetPlan(ctx, { from: "as_built", sheets: ["R-901", "R-902"] });
+    ctx.report("Record set plan", { ready: plan.ready, problems: plan.problems, sheets: plan.sheets.map((s) => ({ sheet: s.number, title: s.title, fingerprint: s.pageFingerprint })) });
+    if (!plan.ready) return;
+
+    const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
+    ctx.report("Record set check", { sheet: "R-900", block });
   },
 });
 ```
@@ -1708,6 +2159,32 @@ export default defineScript({
 
 </details>
 
+## documents.issuedAgain
+
+Lists the next issue of each sheet from the hosted Files page on Main. Declare reads.issuedAgain: true. Each row gives the earlier id and name, nextId, nextName and issuedAt of the later set, sheet numbers and whether every earlier sheet was issued again. Returns [] when no reissues match and null when the host does not supply issue history. The host checks access and compares complete issued manifests only.
+
+```ts
+issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null
+```
+
+Topics: issued again, reissue sheet, drawing history, issued sets, Files page, superseded sheets
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { issuedAgain: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Issued again", documents.issuedAgain(ctx));
+  },
+});
+```
+
+</details>
+
 ## documents.sheets
 
 Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet. Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: "number" }` to match the sheet browser and default print order throughout.
@@ -1794,15 +2271,15 @@ export default defineScript({
 
 ## documents.setView
 
-For a section or elevation, `{ level: null, markerLevelId: "L2" }` clears the storey filter and puts the marker on Level 2 plans. Give the level ID. Omit either field to keep it. `markerLevelId: null` follows the view level or all floors when unfiltered. Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup` (By discipline, use `Plumbing / Domestic Water` for a subfolder under the matching Plumbing heading, a plain label for a top-level folder, or null to clear), `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), the elements this view hides (`hideElements`, ids; a level's id removes its line and head from one section or elevation, see the hide-levels example; `[]` shows all), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category; each link named replaces its display, `null` resets it, links left out keep theirs. In a section or elevation, `cutFill: "material"` fills each layer of a cut wall, slab or roof by its own material (its `planCutFill` shade, lighter behind a hatch, and its `planCutHatch` or the drafting hatch of its `pattern`) at fine detail and 1:50 or larger; `"solid"`, the default, prints one grey (see the section-material-fills example). An option setView doesn't read is refused with the closest real one, never saved as an empty edit.
+For a section or elevation, `{ level: null, markerLevelId: "L2" }` clears the storey filter and puts the marker on Level 2 plans. Give the level ID. Omit either field to keep it. `markerLevelId: null` follows the view level or all floors when unfiltered. Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup` (By discipline, use `Plumbing / Domestic Water` for a subfolder under the matching Plumbing heading, a plain label for a top-level folder, or null to clear), `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), the elements this view hides (`hideElements`, ids; a level's id removes its line and head from one section or elevation, see the hide-levels example; `[]` shows all), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category; each link named replaces its display, `null` resets it, links left out keep theirs. In a section or elevation, `cutFill: "material"` fills each layer of a cut wall, slab or roof by its own material (its `planCutFill` shade, lighter behind a hatch, and its `planCutHatch` or the drafting hatch of its `pattern`) at fine detail and 1:50 or larger; `"solid"`, the default, prints one grey (see the section-material-fills example). An option setView doesn't read is refused with the closest real one, never saved as an empty edit. Steel cast in concrete (bars, anchor rods, parts classed `struct.cast_in_part`) prints solid where a section cuts it, over the concrete's fill, at medium or fine detail and 1:32 or larger; `embeddedBeyond: true` also outlines what runs on past the cut inside the concrete. See the steel-in-concrete-section example.
 
 ```ts
 setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void
 ```
 
-Topics: markerLevelId, clear section level, reset elevation level, section marker floor, view, view range, under-slab, viewBottom, viewDepth, viewDepthMm, level above, browser group, browserGroup, view folders, view subfolder, discipline folders, nested views, group views, sort order, detail level, symbolScale, annotative, category overrides, single line, double line, schematic, line code, stacked runs, offsetStackedRuns, stackedRunSpacingMm, stackedRunCallout, wall chase, chase tag, schematic offset, section references, tags, callouts, hide drafting, enlarged plan, diagramHints, diagram hints, compact, maxWidthMm, run_labels, pipe_labels, run_insulation, part_marks, space_labels, room_labels, explicit_tags, hide pipe labels, hide room labels, hide insulation, site imagery, aerial, ortho underlay, lock view, locked 3d view, annotate 3d view, freeze camera, references, linked model display, hide linked category, IFCCOVERING, hideElements, hide level, level line, cutFill, cut fill, section material fill, layer hatch, poche, wall section
+Topics: embeddedBeyond, embedded steel, steel in concrete, markerLevelId, clear section level, reset elevation level, section marker floor, view, view range, under-slab, viewBottom, viewDepth, viewDepthMm, level above, browser group, browserGroup, view folders, view subfolder, discipline folders, nested views, group views, sort order, detail level, symbolScale, annotative, category overrides, single line, double line, schematic, line code, stacked runs, offsetStackedRuns, stackedRunSpacingMm, stackedRunCallout, wall chase, chase tag, schematic offset, section references, tags, callouts, hide drafting, enlarged plan, diagramHints, diagram hints, compact, maxWidthMm, run_labels, pipe_labels, run_insulation, part_marks, space_labels, room_labels, explicit_tags, hide pipe labels, hide room labels, hide insulation, site imagery, aerial, ortho underlay, lock view, locked 3d view, annotate 3d view, freeze camera, references, linked model display, hide linked category, IFCCOVERING, hideElements, hide level, level line, cutFill, cut fill, section material fill, layer hatch, poche, wall section
 
-Search phrases: show each wall layer's material in a section, hatch the layers of a cut wall
+Search phrases: show the rebar inside the concrete in a section, steel hidden by the concrete in a section, show each wall layer's material in a section, hatch the layers of a cut wall
 
 <details><summary>Example script</summary>
 
@@ -2568,13 +3045,13 @@ export default defineScript({
 
 ## documents.editSchedule
 
-Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, `set_footer_notes`/`patch_footer_note`/`remove_footer_note` (pass `expectedNotes` to refuse changes to a stale list), filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals. Use `{ op: "auto_count", show: false }` to hide the automatic Count on combined rows, or true to restore it. On form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
+Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, `set_footer_notes`/`patch_footer_note`/`remove_footer_note` (pass `expectedNotes` to refuse changes to a stale list), filter (the whole list; `op: "in"` / `"not_in"` take a list of values), sort, group, totals, `align_column` (`left`, `center` or `right` in the cells on paper; null centers it again). Use `{ op: "auto_count", show: false }` to hide the automatic Count on combined rows, or true to restore it. On form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.
 
 ```ts
 editSchedule(ctx: ScriptContext, viewId: string, steps: ScheduleEditStep[]): void
 ```
 
-Topics: schedule, columns, rename column, patch schedule, footer notes, schedule footer, schedule footnote, set_footer_notes, patch_footer_note, remove_footer_note, auto_count, hide count, form schedule, panel schedule notes, sort, filter, group, totals
+Topics: schedule, columns, rename column, patch schedule, footer notes, schedule footer, schedule footnote, set_footer_notes, patch_footer_note, remove_footer_note, auto_count, hide count, align, align_column, left align, form schedule, panel schedule notes, sort, filter, group, totals
 
 <details><summary>Example script</summary>
 
@@ -2624,13 +3101,13 @@ export default defineScript({
 
 ## documents.schedule
 
-Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { "demo.source": "A" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.
+Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: "left"` or `"right"` lines the column's text up on that side on paper, example `drawing-index`), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { "demo.source": "A" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.
 
 ```ts
-schedule(ctx: ScriptContext, spec: { template: string; name: string; filters?: readonly ScheduleFilter[]; id?: string } | { name: string; category: ScheduleCategory; columns: readonly string[]; title?: string; itemize?: boolean; showAutoCount?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; showAutoCount?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
+schedule(ctx: ScriptContext, spec: { template: string; name: string; filters?: readonly ScheduleFilter[]; id?: string } | { name: string; category: ScheduleCategory; columns: readonly (string | { field: string; heading?: string; align?: "left" | "center" | "right" })[]; title?: string; itemize?: boolean; showAutoCount?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; showAutoCount?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
 ```
 
-Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, filter, several values, in, not_in
+Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, align, left align, sheet list, drawing index, filter, several values, in, not_in
 
 <details><summary>Example script</summary>
 
@@ -2924,13 +3401,13 @@ export default defineScript({
 
 ## documents.spotElevation
 
-Read a length above project zero. Pipe and duct segments default to the midpoint, fittings and parts use insertion. Include levels, target elements and any existing label view in reads. Supply label to draw an associated dimension with the head in view coordinates. The dimension follows the anchor. Floor-relative height tags are unchanged.
+Read a length above project zero. Pipe and duct segments and walls default to the midpoint, fittings and parts use insertion. A wall reads its base there, and its label goes on a plan or a detail. Include levels, target elements and any existing label view in reads. Supply label to draw an associated dimension with the head in view coordinates. The dimension follows the anchor. On a plan, one tied to a linked model's element reads that element's height in this project: a floor's top, a level pipe or duct's center, otherwise the underside. It prints `EL. ?` when the height isn't known: a grid line, a linked roof, stair, beam or sloping run, or a link that isn't loaded. An existing one also prints `EL. ?` in a section or elevation that no longer shows the room or space it is tied to. Floor-relative height tags are unchanged.
 
 ```ts
 spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure
 ```
 
-Topics: spot elevation, project datum, pipe elevation, duct elevation, part insertion, run midpoint, project zero, elevation label
+Topics: spot elevation, project datum, pipe elevation, duct elevation, part insertion, run midpoint, wall base, linked model elevation, project zero, elevation label
 
 <details><summary>Example script</summary>
 
@@ -7074,7 +7551,7 @@ export default defineScript({
 
 ## documents.diagram
 
-Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `faultCurrent`, `lengthMode`, `showLoads`, `minLoadRatingA`, `phaseScope`, `systemKinds`, and `pipeLabels`. On a plumbing riser, include level IDs in `hints.hidden` to omit unused floors above or below the visible piping. Occupied and intermediate floors stay on the drawing (see `fuel-gas-hybrid-pressure`). On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `"plumbing_isometric"`, `hints: { azimuth: "se", showFloorDatums: true }` draws it seen from the southeast (`"sw"`, the default, `"se"`, `"nw"` or `"ne"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
+Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `faultCurrent`, `lengthMode`, `showLoads`, `minLoadRatingA`, `phaseScope`, `systemKinds`, and `pipeLabels`. On a plumbing riser, include level IDs in `hints.hidden` to omit unused floors above or below the visible piping. Occupied and intermediate floors stay on the drawing (see `fuel-gas-hybrid-pressure`). On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `"plumbing_isometric"`, `hints: { azimuth: "se", showFloorDatums: true }` draws it seen from the southeast (`"sw"`, the default, `"se"`, `"nw"` or `"ne"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
 
 ```ts
 diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string

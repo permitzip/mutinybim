@@ -225,6 +225,9 @@ export type BranchServerMessage =
       readonly conflicts: readonly MergeConflict[];
       /** Rebased only: records kept as the branch stores them, each with the problem it already had (a newer server sends them). */
       readonly warnings?: readonly { readonly elementIds: readonly string[]; readonly words: string }[];
+      /** Rebased only: records the branch had deleted that are back, since the history doesn't show the other line got them from it (a newer server sends them). */
+      readonly notDeleted?: readonly RecordNotDeleted[];
+      readonly checkCutShort?: boolean;
       readonly message: string;
     }
   | BranchMergeIntoResult

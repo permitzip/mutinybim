@@ -1,11 +1,23 @@
 import {
   avatarOf,
   bindWalkGame,
+  carryRefusal,
+  carryRefusalText,
+  CARRY_TRIGGER,
   builtinPartType,
   builtinPartTypes,
   elementsOfKind,
   simulateWalkGame,
   effectLinksOf,
+  forkLoadOf,
+  leanAgainst,
+  leanOf,
+  leanProblemText,
+  partInteractions,
+  tripsFor,
+  unitSystemOf,
+  walkCarriesSchema,
+  walkCarryLoadShape,
   usableKinds,
   usablesOf,
   WALK_GAME_MAX_SECONDS,
@@ -16,19 +28,24 @@ import {
   walkMoveFields,
   walkWordFields,
   type ModelState,
+  type PartTypeDefinition,
   type View3dCamera,
   type ViewAtmosphere,
   type ViewElement,
   type WalkBindings,
+  type WalkCarryLoad,
   type WalkGame,
   type WalkGameSimulation,
   type WalkHearing,
   type WalkPlace,
+  WALK_STOP_MAX_ELEMENTS,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { z } from "zod";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart } from "./kit-building";
 import { findsOfGame, gameFromFindings, type FindingGame, type FindingGameSpec, type GameCheckSpec, type GameFindStatus } from "./kit-finding-games";
+import { serviceCall, type ServiceCall, type ServiceCallSpec } from "./kit-service-call";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking } from "./working";
@@ -200,6 +217,17 @@ export interface GameItemSpec {
   readonly at?: GameAt;
   /** While one person carries it, everyone counts as holding it. */
   readonly team?: boolean;
+  /** Hands it takes, in a game with `carries`: 0 rides on a belt. Default: one for each place its type is carried by (PartBuilder.interaction, trigger "carry"), or else 1. */
+  readonly hands?: number;
+  /** What it weighs, in a game with `carries`. Default: what its type says (PartBuilder.load). Unknown, nobody finds it too heavy. */
+  readonly kg?: number;
+}
+/** What one person carries at once. The rest takes another trip. */
+export interface GameCarriesSpec {
+  /** Default: 2. */
+  readonly hands?: number;
+  /** Everything together, in kilograms. Default: 23 (50 lb). */
+  readonly kg?: number;
 }
 
 export interface GameStepSpec {
@@ -257,6 +285,30 @@ export interface GameLockSpec {
   /** What someone it refuses reads. Default: Locked. */
   readonly say?: string;
 }
+/** Something the design is known to keep people from doing. Whoever tries it reads `say`, can't do it, and it is listed at the end. */
+export interface GameStopSpec {
+  /** Default: stop-1, stop-2, … */
+  readonly id?: string;
+  readonly part: GamePart;
+  /** What about the part can't be used. Left out: it can't be picked up, or stood where it should. Something light enough to carry stays where it is when objectives names one that brings it. */
+  readonly interaction?: string;
+  /** One sentence, with its measurements. */
+  readonly say: string;
+  /** What is in the way. The game keeps the first 16 by name and counts the others. */
+  readonly elementIds?: readonly string[];
+  readonly needsMm?: number;
+  readonly hasMm?: number;
+  /** Objectives nobody can do because of it, by id. Those after them can't be done either. Another objective that uses the same thing, and that no stop names, still can. Left out: it stops everyone. */
+  readonly objectives?: readonly string[];
+  /** false: nobody could measure it, and `say` says why. It stops no one, and counts neither as passed nor as failed. */
+  readonly checked?: boolean;
+}
+/** One of several ways to win: all of its objectives done is enough. */
+export interface GameWaySpec {
+  readonly id: string;
+  readonly label: string;
+  readonly objectives: readonly string[];
+}
 /** Somewhere nobody outside can see the people in it, while all of `if` hold: a cupboard while its door is shut. */
 export interface GameHideSpec {
   readonly place: GameAt;
@@ -309,8 +361,14 @@ export interface GameSpec {
   readonly scoreEach?: boolean;
   readonly roles: readonly GameRoleSpec[];
   readonly items?: readonly GameItemSpec[];
+  /** People hold as many items as their hands and strength allow. `{}` is two hands and 23 kg. Default: one item at a time, whatever it is. */
+  readonly carries?: GameCarriesSpec;
   /** When all are done the game is won. */
   readonly objectives?: readonly GameObjectiveSpec[];
+  /** Several ways to win it. The end of the game compares the ones people tried. */
+  readonly ways?: readonly GameWaySpec[];
+  /** What the design is known to keep people from doing, such as what checks.uses says of a cover. The game is lost when every way is stopped and nothing is left to try. */
+  readonly stops?: readonly GameStopSpec[];
   readonly penalties?: readonly GamePenaltySpec[];
   readonly locks?: readonly GameLockSpec[];
   readonly hides?: readonly GameHideSpec[];
@@ -331,6 +389,47 @@ export interface GameReuseSpec {
   readonly places?: Readonly<Record<string, GamePlace>>;
 }
 
+export interface GameTripsThing {
+  /** Default: the part's mark. */
+  readonly name?: string;
+  /** A placed part, whose type may say what it takes to carry. */
+  readonly part?: string | PlacedPart;
+  readonly hands?: number;
+  readonly kg?: number;
+}
+/** `games.trips`: what one person has to bring. */
+export interface GameTripsSpec {
+  readonly things: readonly GameTripsThing[];
+  readonly carries?: GameCarriesSpec;
+}
+export interface GameTripsAnswer {
+  /** The names of what goes on each trip. */
+  readonly trips: readonly (readonly string[])[];
+  /** What one person can't carry at all, and why. */
+  readonly never: readonly { readonly name: string; readonly says: string }[];
+  /** Nobody has said what these weigh, so they count as nothing. */
+  readonly weightUnknown: readonly string[];
+}
+
+/** `games.lean`: a long part stood against an edge. */
+export interface GameLeanSpec {
+  /** A placed part whose type leans (PartBuilder.leans). */
+  readonly part: string | PlacedPart;
+  /** How far up the edge is from where its foot stands. */
+  readonly rise: Measure;
+  /** Free floor out from the edge. Default: enough. */
+  readonly room?: Measure;
+}
+export interface GameLeanAnswer {
+  /** It gets someone up there. */
+  readonly reaches: boolean;
+  /** How far out its foot stands, and how far past the edge its top comes. */
+  readonly footMm: number;
+  readonly pastMm: number;
+  /** What is wrong, with both numbers. */
+  readonly problems: readonly { readonly why: "short" | "room"; readonly needsMm: number; readonly hasMm: number; readonly says: string }[];
+}
+
 export interface GameInfo {
   /** The 3D view's id. */
   readonly id: string;
@@ -346,17 +445,23 @@ export interface GameInfo {
 
 const GAME_OPTIONS = knownOptionKeys<GameSpec>({
   id: true, name: true, title: true, intro: true, level: true, parts: true, places: true, timeLimitSeconds: true, ordered: true,
-  pointsPerSecondLeft: true, hearing: true, counters: true, scoreEach: true, roles: true, items: true, objectives: true, penalties: true, locks: true, hides: true, rules: true, aisles: true,
+  pointsPerSecondLeft: true, hearing: true, counters: true, scoreEach: true, roles: true, items: true, carries: true, objectives: true, ways: true, stops: true, penalties: true, locks: true, hides: true, rules: true, aisles: true,
 });
 const REUSE_OPTIONS = knownOptionKeys<GameReuseSpec>({ id: true, name: true, game: true, levels: true, parts: true, places: true });
 const ROLE_OPTIONS = knownOptionKeys<GameRoleSpec>({ id: true, name: true, start: true, avatar: true, speedPerSecond: true, npc: true, many: true, does: true, chases: true, away: true });
 const CHASE_OPTIONS = knownOptionKeys<GameChaseSpec>({ roles: true, sees: true, near: true, speedPerSecond: true, lookSeconds: true, avoids: true, if: true });
 const HIDE_OPTIONS = knownOptionKeys<GameHideSpec>({ place: true, if: true });
-const ITEM_OPTIONS = knownOptionKeys<GameItemSpec>({ part: true, name: true, at: true, team: true });
+const ITEM_OPTIONS = knownOptionKeys<GameItemSpec>({ part: true, name: true, at: true, team: true, hands: true, kg: true });
+const CARRIES_OPTIONS = knownOptionKeys<GameCarriesSpec>({ hands: true, kg: true });
+const TRIPS_OPTIONS = knownOptionKeys<GameTripsSpec>({ things: true, carries: true });
+const LEAN_OPTIONS = knownOptionKeys<GameLeanSpec>({ part: true, rise: true, room: true });
+const THING_OPTIONS = knownOptionKeys<GameTripsThing>({ name: true, part: true, hands: true, kg: true });
 const PLACE_OPTIONS = knownOptionKeys<GamePlace>({ x: true, y: true, z: true, level: true, part: true, radius: true, size: true, turnDeg: true, hearing: true });
 const HEARING_OPTIONS = knownOptionKeys<GameHearing>({ fullWithin: true, faintFrom: true });
 const PENALTY_OPTIONS = knownOptionKeys<GamePenaltySpec>({ id: true, label: true, points: true, role: true, when: true, if: true });
 const LOCK_OPTIONS = knownOptionKeys<GameLockSpec>({ part: true, interaction: true, if: true, say: true });
+const STOP_OPTIONS = knownOptionKeys<GameStopSpec>({ id: true, part: true, interaction: true, say: true, elementIds: true, needsMm: true, hasMm: true, objectives: true, checked: true });
+const WAY_OPTIONS = knownOptionKeys<GameWaySpec>({ id: true, label: true, objectives: true });
 const COUNTER_OPTIONS = knownOptionKeys<GameCounterSpec>({ id: true, label: true, start: true, each: true });
 const RULE_OPTIONS = knownOptionKeys<GameRuleSpec>({ id: true, when: true, if: true, do: true, afterSeconds: true, times: true });
 const STEP = ["id", "label", "role", "points", "after", "withinSeconds", "latePoints", "kind", "at"];
@@ -369,6 +474,7 @@ const OBJECTIVE_OPTIONS = {
 } satisfies Record<GameObjectiveSpec["kind"], ReadonlySet<string>>;
 
 const EYE_MM = 1650;
+const tripsSchema = z.looseObject({ carries: walkCarriesSchema, things: z.array(z.looseObject({ name: z.string().trim().min(1).max(64), ...walkCarryLoadShape })).max(200) });
 
 function lengthMm(value: Measure, what: string): number {
   if (!value || typeof value !== "object" || value.kind !== "length") throw new ScriptRunError(`${what} must be a length, such as units.m(2) or units.ft(6).`);
@@ -411,6 +517,19 @@ function hearing(given: GameHearing | undefined, what: string): WalkHearing | un
   assertKnownOptions(given, HEARING_OPTIONS, what);
   const { fullWithin, faintFrom } = given;
   return said({ fullWithinMm: fullWithin && lengthMm(fullWithin, `${what} fullWithin`), faintFromMm: faintFrom && lengthMm(faintFrom, `${what} faintFrom`) });
+}
+
+function typeOf(model: ModelState, id: string | null | undefined): PartTypeDefinition | undefined {
+  const el = model.elements[id ?? ""];
+  const type = el?.kind === "part" ? model.elements[el.typeId] : undefined;
+  return type?.kind === "part_type" ? type.definition : undefined;
+}
+
+/** What something takes to carry: as the script says, or else its type. */
+function loadOf(model: ModelState, id: string | null | undefined, { hands, kg }: WalkCarryLoad): { readonly hands?: number | undefined; readonly kg?: number | undefined } {
+  const definition = typeOf(model, id);
+  const grips = definition ? partInteractions(definition).filter(({ trigger, grip }) => trigger === CARRY_TRIGGER && grip).length : 0;
+  return { hands: hands ?? (grips > 1 ? 2 : undefined), kg: kg ?? (definition && forkLoadOf(definition)?.massKg) };
 }
 
 type Table<T> = Record<string, T | null>;
@@ -607,6 +726,11 @@ class GameReader {
     }) };
   }
 
+  private carries(spec: GameCarriesSpec): object {
+    assertKnownOptions(spec, CARRIES_OPTIONS, `${this.caller} carries`);
+    return said({ ...spec });
+  }
+
   game(spec: GameSpec, title: string): object {
     const each = <T extends object>(list: string, given: readonly T[] | undefined, options: ReadonlySet<string> | null, read: (row: T, what: string, i: number) => object) =>
       given && listOf(given, `${this.caller} ${list}`).map((row, i) => {
@@ -620,7 +744,7 @@ class GameReader {
       items: each("items", spec.items, ITEM_OPTIONS, (item, what) => {
         const part = this.part(item.part, what);
         const el = this.model.elements[this.tables.parts[part] ?? ""];
-        return { part, name: item.name ?? (el?.kind === "part" && el.mark ? el.mark : part), at: item.at && this.place(item.at, `${what} at`, part), team: item.team };
+        return { part, name: item.name ?? (el?.kind === "part" && el.mark ? el.mark : part), at: item.at && this.place(item.at, `${what} at`, part), team: item.team, ...loadOf(this.model, this.tables.parts[part], item) };
       }),
       roles: each("roles", spec.roles, ROLE_OPTIONS, ({ speedPerSecond, ...role }, what) => ({
         ...role, start: this.place(role.start, `${what} start`, `${role.id}-start`), avatar: this.avatar(role.avatar, what),
@@ -634,6 +758,13 @@ class GameReader {
         this.interaction(part, lock.interaction, undefined, what);
         return { ...lock, part, if: this.words("if", lock.if, `${what} if`) };
       }),
+      ways: each("ways", spec.ways, WAY_OPTIONS, (way) => way),
+      stops: each("stops", spec.stops, STOP_OPTIONS, (stop, what, i) => {
+        const part = this.part(stop.part, what);
+        this.interaction(part, stop.interaction, undefined, what);
+        const { elementIds, ...kept } = stop, more = (elementIds?.length ?? 0) - WALK_STOP_MAX_ELEMENTS;
+        return { ...kept, id: stop.id ?? `stop-${i + 1}`, part, ...(elementIds ? { elementIds: elementIds.slice(0, WALK_STOP_MAX_ELEMENTS) } : {}), ...(more > 0 ? { elementsMore: more } : {}) };
+      }),
       hides: each("hides", spec.hides, HIDE_OPTIONS, (hide, what, i) => ({ place: this.place(hide.place, `${what} place`, `hide-${i + 1}`), if: this.words("if", hide.if, `${what} if`) })),
       rules: each("rules", spec.rules, RULE_OPTIONS, (rule, what, i) => ({
         ...rule, id: rule.id ?? `rule-${i + 1}`, when: this.words("when", rule.when, `${what} when`), if: this.words("if", rule.if, `${what} if`), do: this.words("do", rule.do, `${what} do`),
@@ -642,6 +773,7 @@ class GameReader {
     const aisles = spec.aisles && listOf(spec.aisles, `${this.caller} aisles`).map((line, i) => this.aisle(line, `${this.caller} aisles[${i}]`));
     return said({
       version: 1, title, intro: spec.intro, timeLimitSeconds: spec.timeLimitSeconds, ordered: spec.ordered, pointsPerSecondLeft: spec.pointsPerSecondLeft, scoreEach: spec.scoreEach,
+      carries: spec.carries && this.carries(spec.carries),
       hearing: hearing(spec.hearing, `${this.caller} hearing`),
       bindings: said({ ...this.tables, aisles }), ...body,
     });
@@ -747,6 +879,62 @@ export const games = {
   /** What each number of a game made by `games.fromFindings` stands for now: its finding, or none once it is fixed. Pass the `check` the game was made with, if it had one. */
   finds(ctx: ScriptContext, view: string, check?: GameCheckSpec): readonly GameFindStatus[] {
     return findsOfGame(ctx, view, check);
+  },
+
+  /** The fewest trips one person needs to bring all of these. Nobody has to walk it. */
+  trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer {
+    const caller = "games.trips";
+    assertKnownOptions(spec, TRIPS_OPTIONS, caller);
+    const carries = spec.carries ?? {};
+    assertKnownOptions(carries, CARRIES_OPTIONS, `${caller} carries`);
+    return onWorking(ctx, caller, (model) => {
+      const things = listOf(spec.things, `${caller} things`).map((thing, i) => {
+        const what = `${caller} things[${i}]`;
+        assertKnownOptions(thing, THING_OPTIONS, what);
+        const id = typeof thing.part === "string" ? thing.part : thing.part?.id;
+        const el = id === undefined ? undefined : model.elements[id];
+        if (id !== undefined && el?.kind !== "part") throw new ScriptRunError(`${what}: no placed part "${id}". Use what equipment.place returned, or add it to the script's reads.`);
+        const name = thing.name ?? (el?.kind === "part" ? el.mark || el.id : undefined);
+        if (name === undefined) throw new ScriptRunError(`${what} needs a name or a part.`);
+        return { name, ...said(loadOf(model, id, thing)) };
+      });
+      const read = tripsSchema.safeParse({ carries, things });
+      if (!read.success) throw new ScriptRunError(read.error.issues.slice(0, 5).map((issue) => sentence(caller, issue)).join(" "));
+      const { trips, never } = tripsFor(carries, things);
+      const nameOf = (i: number) => things[i]?.name ?? "";
+      return {
+        trips: trips.map((trip) => trip.map(nameOf)),
+        never: never.flatMap((i) => {
+          const thing = things[i], refusal = thing && carryRefusal(carries, [], thing);
+          return thing && refusal ? [{ name: thing.name, says: `${carryRefusalText(thing.name, refusal, unitSystemOf(model))}.` }] : [];
+        }),
+        weightUnknown: things.flatMap(({ name, kg }) => (kg === undefined ? [name] : [])),
+      };
+    });
+  },
+
+  /** Whether a long part gets someone up to an edge, before anyone carries it there. */
+  lean(ctx: ScriptContext, spec: GameLeanSpec): GameLeanAnswer {
+    const caller = "games.lean";
+    assertKnownOptions(spec, LEAN_OPTIONS, caller);
+    const riseMm = lengthMm(spec.rise, `${caller} rise`), roomMm = spec.room && lengthMm(spec.room, `${caller} room`);
+    if (riseMm <= 0) throw new ScriptRunError(`${caller} rise must be more than zero.`);
+    return onWorking(ctx, caller, (model) => {
+      const id = typeof spec.part === "string" ? spec.part : spec.part.id;
+      const el = model.elements[id], type = typeOf(model, id), lean = type && leanOf(type);
+      if (el?.kind !== "part" || !type) throw new ScriptRunError(`${caller}: no placed part "${id}". Use what equipment.place returned, or add it to the script's reads.`);
+      if (!lean) throw new ScriptRunError(`${caller}: "${el.mark || id}" doesn't lean. Give its type PartBuilder.leans.`);
+      const { footMm, pastMm, problems } = leanAgainst(lean, { riseMm, ...(roomMm !== undefined ? { roomMm } : {}) });
+      return { reaches: problems.length === 0, footMm, pastMm: pastMm ?? 0, problems: problems.map((p) => ({ ...p, says: `${leanProblemText(el.mark || type.typeName, p, unitSystemOf(model))}.` })) };
+    });
+  },
+
+  /**
+   * Make a game of someone coming to work on what is already designed: from their vehicle, with what one person can carry, in as many trips as it takes.
+   * What the design keeps them from doing is measured first and comes back as a list to fix it from. Run it again with the same name to bring the game up to date.
+   */
+  serviceCall(ctx: ScriptContext, spec: ServiceCallSpec): Promise<ServiceCall> {
+    return serviceCall(ctx, spec, games.save);
   },
 
   /** The games saved in the model. */

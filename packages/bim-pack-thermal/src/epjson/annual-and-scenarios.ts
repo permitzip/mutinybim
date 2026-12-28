@@ -332,10 +332,16 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
   let format: "name" | "date" | "clock" | undefined;
   for (let r = lines.length - 1; r > 0; r -= 1) {
     const cells = splitCsvLine(lines[r] ?? "");
-    if (meters.every((i) => !cells[i])) continue;
     const label = cells[0] ?? "";
+    const named = /^[a-z]+$/i.test(label);
+    if (!named && meters.every((i) => !cells[i])) continue;
     const month = 11 - rows.size;
-    if (parseMonthIndexFromLabel(label) !== month) return null;
+    const reported = parseMonthIndexFromLabel(label);
+    // EnergyPlus native CSV groups sizing days by month, before the weather
+    // reading. The last row of each named month is the weather run, even
+    // when blank. Still require the whole ordered year before using it.
+    if (format === "name" && named && reported === month + 1) continue;
+    if (reported !== month) return null;
     const stamp = /^\d{1,2}\/(\d{1,2})(\s+24:00:00)?$/.exec(label);
     const kind = !stamp ? "name" : stamp[2] ? "clock" : "date";
     format ??= kind;
@@ -343,7 +349,7 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
     if (stamp) {
       const day = Number(stamp[1]);
       if (day !== MONTH_ENDS[month] && !(month === 1 && day === 29)) return null;
-    } else if (!/^[a-z]+$/i.test(label) || isDesignDayOrSizingTimestamp(label)) {
+    } else if (!named || isDesignDayOrSizingTimestamp(label)) {
       return null;
     }
     rows.add(r);
@@ -462,6 +468,7 @@ export function parseAnnualEnergyResults(
   let electricityTotalKwh: number | undefined;
   const tabularElectricity = new Map<number, number>();
   let fuelTotalKwh = 0;
+  let gasOnlySummary = false;
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
 
@@ -502,7 +509,9 @@ export function parseAnnualEnergyResults(
       otherKwh = finiteNum(eu.otherKwh ?? eu.other, 0);
       const electricity = finiteNum(eu.electricityTotalKwh ?? eu.electricity, NaN);
       if (Number.isFinite(electricity)) electricityTotalKwh = electricity;
-      fuelTotalKwh = finiteNum(eu.fuelTotalKwh ?? eu.naturalGasKwh ?? eu.fuel, 0);
+      const combinedFuel = eu.fuelTotalKwh ?? eu.fuel;
+      fuelTotalKwh = finiteNum(combinedFuel ?? eu.naturalGasKwh, 0);
+      gasOnlySummary = (combinedFuel === undefined || combinedFuel === null) && fuelTotalKwh > 0;
     }
   }
 
@@ -745,6 +754,7 @@ export function parseAnnualEnergyResults(
       });
       const elecIdx = monthlyMeterIndex(headers, /^electricity:facility\b/i);
       const gasIdx = monthlyMeterIndex(headers, /^(?:natural)?gas:facility\b/i);
+      const propaneIdx = monthlyMeterIndex(headers, /^propane:facility\b/i);
       const distCoolIdx = monthlyMeterIndex(headers, /^districtcooling:facility\b/i);
       // Water and steam are independent facility meters. Use the older
       // combined meter only when neither split meter is present.
@@ -759,7 +769,7 @@ export function parseAnnualEnergyResults(
         if (header === undefined) throw new Error(`The EnergyPlus meter file has no heading for column ${i + 1}.`);
         return finiteNum(cells[i], Number.NaN) * unitScaleToKwh(header);
       };
-      const meters = [elecIdx, gasIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
+      const meters = [elecIdx, gasIdx, propaneIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
       const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
       // A monthly column can have a blank even when the same meter has a full
       // interval series. Keep those alternatives separate by facility meter.
@@ -828,7 +838,8 @@ export function parseAnnualEnergyResults(
       }
       let mtrElec = 0;
       let hasMeterElectricity = false;
-      let mtrGas = 0;
+      let meterGasKwh = 0;
+      let meterPropaneKwh = 0;
 
       for (let r = 1; meters.length && r < lines.length; r += 1) {
         if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
@@ -846,7 +857,8 @@ export function parseAnnualEnergyResults(
         // does not establish that an hourly column spans the year.
         let mTotal: number | undefined;
         let eVal: number | undefined;
-        let gVal = 0;
+        let gasKwh = 0;
+        let propaneKwh = 0;
         for (const meter of meters) {
           const substitute = fallback.get(meter);
           const i = substitute?.months.has(mIdx) ? substitute.column : meter;
@@ -866,13 +878,16 @@ export function parseAnnualEnergyResults(
           if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
-          if (meter === gasIdx) gVal = value;
+          // Match the fuel total in the annual End Uses table.
+          if (meter === gasIdx) gasKwh = value;
+          if (meter === propaneIdx) propaneKwh = value;
         }
         if (mTotal === undefined || !Number.isFinite(mTotal)) continue;
         meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
         if (eVal !== undefined) hasMeterElectricity = true;
         mtrElec += eVal ?? 0;
-        mtrGas += gVal;
+        meterGasKwh += gasKwh;
+        meterPropaneKwh += propaneKwh;
       }
 
       // A tabular electricity bill can fill an electricity gap, but it cannot
@@ -907,7 +922,9 @@ export function parseAnnualEnergyResults(
         }
         electricityTotalKwh = mtrElec;
       }
-      if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
+      // A natural-gas reading covers only that meter. A combined fuel total already includes propane.
+      if (fuelTotalKwh === 0) fuelTotalKwh = meterGasKwh + meterPropaneKwh;
+      else if (gasOnlySummary) fuelTotalKwh += meterPropaneKwh;
     }
   }
 

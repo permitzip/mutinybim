@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementValues, notingReads, ReadIndex, recordsOfKinds, withElementReads, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { directReadsInPass, elementValues, hostIdOf, notingReads, ReadIndex, recordsOfKinds, withElementReads, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import type { Convex } from "./geometry/convex";
 import { elementShape, type ElementShape } from "./shapes";
 import { finish, type Steps } from "./turns";
@@ -118,6 +118,47 @@ export class BodySources {
     };
     this.step = { from, to, moved, land };
     return moved;
+  }
+
+  /**
+   * The elements whose bodies are drawn from one of `ids`: those that name it, or that name its host and go through its
+   * kind. For a caller who can't say what the records were before. A body that only went through every wall is not
+   * counted, and one that is counted may stand where it did.
+   */
+  *drawnFromSteps(elements: Elements, ids: ReadonlySet<string>, elevationOf: ElevationOf, still: () => boolean): Steps<Set<string>> {
+    const out = new Set<string>();
+    if (!ids.size) return out;
+    yield* this.noteSteps(elements, elevationOf, still);
+    const changedKinds = new Map<string, Set<string>>();
+    const changed = [...ids].map(id => {
+      const el = elements[id];
+      const host = hostIdOf(el);
+      if (host && el) {
+        const kinds = changedKinds.get(host) ?? new Set<string>();
+        kinds.add(el.kind);
+        changedKinds.set(host, kinds);
+      }
+      return { id, was: undefined, is: el };
+    });
+    for (const group of this.index?.touchedBy(changed) ?? []) {
+      const record = directReadsInPass(elements);
+      for (const el of recordsOfKinds(elements, [group.slice(0, group.indexOf("|"))])) {
+        if (groupOf(el) !== group || ids.has(el.id)) continue;
+        const reads = record(view => { bodyOf(view, el, elevationOf); });
+        // A body may name the changed record, look up its host directly, or
+        // name that host and use the group's shared index of attached records.
+        for (const id of reads.ids) {
+          const kinds = changedKinds.get(id);
+          if (ids.has(id) || (kinds && [...kinds].some(kind => reads.kinds.has(kind)))) {
+            out.add(el.id);
+            break;
+          }
+        }
+        if (reads.hosts) for (const host of reads.hosts) if (changedKinds.has(host)) out.add(el.id);
+        yield;
+      }
+    }
+    return out;
   }
 
   /** The index moved: what `movedBy` read for this step is what the bodies are read from now. */

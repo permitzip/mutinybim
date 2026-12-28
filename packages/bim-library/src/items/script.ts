@@ -122,6 +122,7 @@ export const scriptReadsSchema = z
      * branch's history from that revision on; `true` reads its recent history (the last 100 saves).
      * The host reads it on the script's branch; the slice also holds every element it touched.
      */
+    issuedAgain: z.literal(true).optional(),
     undo: z.union([z.number().int().min(1), z.literal(true)]).optional(),
     /**
      * The quantity change between two saved versions of this model (`cost.versionDelta`, #2274): each a
@@ -135,6 +136,16 @@ export const scriptReadsSchema = z
       all: z.boolean().optional(),
       /** Group by this classification system's codes. */
       system: text(100).optional(),
+    }).strict().optional(),
+    /**
+     * Which construction stage some elements were in at saved revisions of this model (`schedule.stageAt`, #2350):
+     * the element ids (the first 40 are read; the rest are reported as not assessed) and each revision as a saved
+     * version's id or exact name from the Versions panel, or a revision number. The host reads them before the
+     * script runs, from the model's history; it never restores a version.
+     */
+    stageAt: z.object({
+      ids: z.array(text(200)).min(1).max(1000),
+      at: z.array(z.union([text(100), z.number().int().min(0)])).min(1).max(10),
     }).strict().optional(),
     /**
      * Draft from the shared view only: the host leaves every private note out
