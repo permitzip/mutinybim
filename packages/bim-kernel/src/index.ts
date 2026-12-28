@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./store";
 export * from "./geometry";
+export * from "./placement-counts";
 export * from "./display-units";
 export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
@@ -547,6 +548,7 @@ export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { insetPlanOutline, type InsetResult as PlanInsetResult } from "./placement/outline-inset";
+export { mixPoints, type MixKind, type MixPoint, type MixPointsResult } from "./placement/mix-points";
 export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-union";

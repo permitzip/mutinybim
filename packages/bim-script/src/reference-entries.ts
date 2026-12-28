@@ -643,6 +643,13 @@ export default defineScript({
     example: kitExampleSource("room-trim"),
   },
   {
+    name: "cost.trimStock",
+    summary: "Work out which lengths of baseboard and crown to buy and what to cut from each. It takes the unbroken stretches cost.roomTrim measures, from a corner or opening to the next, and fits them into your stockLengths. plan.least applies to those cuts. Other joint positions may use less stock. Walls in one straight line share a piece. kerf is what a saw cut takes out. allowance is added to every piece for mitres. Both are yours; nothing is assumed. A stretch longer than every stock length is listed in tooLong and left out of buy, unless shortestJoined lets it be joined from pieces at least that long. complete is false when a room wasn't read, an edge wasn't measured (issues) or a stretch is too long, so check it before ordering. Name whole rooms, not a room and its parts. To print it on a sheet and have it follow the rooms, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.trim_stock\", at, { subjectId: spaceId, options: { baseboardHeightMm: 100, stockMm: \"2400, 4800\", kerfMm: 3 } }), which also takes spaceIds with commas between, crownTopMm, crownHeightMm, allowanceMm and shortestJoinedMm. No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff",
+    topics: ["trim cut list", "baseboard order", "crown molding order", "skirting lengths", "stock length", "cutting plan", "saw kerf", "offcut", "waste", "mitre allowance", "trim joints", "millwork order", "A-1134"],
+    example: kitExampleSource("trim-stock"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",
@@ -4960,10 +4967,11 @@ export default defineScript({
   },
   {
     name: "markups.list",
-    summary: "Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over.",
+    summary: "Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.",
     signature: "list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | \"all\" }): readonly SheetMarkupSummary[]",
-    example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 120, y: 120 }, { x: 240, y: 160 }] });\n    ctx.report("Markups on M-101", markups.list(ctx, "M-101"));`),
+    example: layout(`    const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });\n    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];\n    ctx.report("Review on the first marked sheet", marks.map(m => ({\n      id: m.id, kind: m.markupKind, status: m.status, note: m.note,\n      change: m.revision?.summary, changeStatus: m.revisionStatus,\n    })));`, '{ kinds: ["sheet", "drawing_item", "view", "viewport"] }'),
     topics: ["markups", "redlines", "list markups", "model coordinates", "review"],
+    searchPhrases: ["markup kind", "revision status", "proposed revisions", "revision summary"],
   },
   {
     name: "markups.renderSheet",
@@ -6693,6 +6701,13 @@ export default defineScript({
     example: kitExampleSource("expansion-tank-review"),
   },
   {
+    name: "plumbing.reviewApplianceVent",
+    summary: "Measure the exhaust and combustion air pipes of one direct vent or condensing gas appliance, such as a tankless water heater, against the maker's instructions. It follows each pipe from the appliance's connector to its end, adds the straight pipe between fittings and what each elbow counts for, and compares the total with the longest length allowed. It also finds a pipe of another size, a joined pipe, a fan on the way, an exhaust that goes down on its way out or rises less than the maker asks, and open ends that are too close together. No limit is built in: they differ by model, so give them in rule with their source. Anything missing leaves the length not known, never within. notChecked lists what it never looks at, such as where the pipes end. Duct is always drawn level, so an exhaust drawn as duct gets rise_not_drawn when minRise is given: its rise can't be checked. Read part, part_type, run_segment, run_fitting and mep_system. Route the pipes with plumbing.connectCombustionVent. The live sheet block plumbing.appliance_vent prints it.",
+    signature: "reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview",
+    topics: ["vent length", "equivalent length", "direct vent", "condensing", "tankless water heater", "category iv", "flue slope", "vent termination", "maker's instructions", "ifgc 503", "P-133"],
+    example: kitExampleSource("appliance-vent-review"),
+  },
+  {
     name: "plumbing.reviewCombustionAir",
     summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
     signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",
@@ -7184,6 +7199,13 @@ export default defineScript({
     topics: ["civil", "grading", "tin", "delaunay", "surface", "breakline", "composite", "contours"],
   },
   {
+    name: "civil.slopeTieIn",
+    summary: "Runs cut and fill slopes out from a graded edge (a road's edge, a pad, any feature line) to a grading surface, and says where each lands, how far out, whether it is cut or fill, and which never land. Give both slopes as run for each 1 of rise; none is assumed. Slopes fan round outside corners and meet in a valley inside corners. Give spacing where the ground isn't one flat plane. draw: true also draws the daylight line (role daylight), one for each unbroken run, and refuses when slopes run into each other. A drawn line that no longer fits is listed. It changes no surface: build the slopes with civil.buildGradingSurface from the edge and the daylight line, then civil.earthwork for the volumes. Whether the soil stands at a slope isn't checked. For a live table: documents.placeCalcBlock(ctx, sheet, \"civil.slope_tie_in\", at, { subjectId: line, options: { surfaceId, side: \"right\", cutRun: 3, fillRun: 3, maxDistanceMm: 30000 } }).",
+    signature: "slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn",
+    topics: ["civil", "grading", "daylight", "daylight line", "tie-in", "tie into existing ground", "side slope", "cut slope", "fill slope", "embankment", "catch point", "road edge", "pad", "earthwork", "C-126"],
+    example: kitExampleSource("slope-tie-in"),
+  },
+  {
     name: "civil.earthwork",
     summary: "Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with topsoil strip, cut shrink / fill swell factors, subgrade strata, and phase/zone breakdowns.",
     signature: "earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult",
@@ -7336,10 +7358,10 @@ export default defineScript({
   },
   {
     name: "civil.plantingLayout",
-    summary: "Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.",
+    summary: "Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant, or a mix of several, at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. For a mix, give each plant a weight in place of plant: each gets the whole number of places nearest its share, and groupSize keeps that many of a kind together. A mix with too few places for every plant, or for its atLeast, is refused (example planting-mix). Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.",
     signature: "plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout",
     example: kitExampleSource("planting-layout"),
-    topics: ["civil", "landscape", "planting layout", "planting", "plant spacing", "on center", "fill bed", "planting bed", "shrub", "triangular spacing", "square spacing", "plant grid", "mass planting", "plant schedule"],
+    topics: ["civil", "landscape", "planting layout", "planting", "plant spacing", "on center", "fill bed", "planting bed", "shrub", "triangular spacing", "square spacing", "plant grid", "mass planting", "plant schedule", "planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant"],
   },
   {
     name: "civil.groundcover",

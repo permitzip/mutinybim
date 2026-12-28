@@ -14,6 +14,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.markOpenEnd`](#plumbingmarkopenend): Marks one end of an indirect waste or condensate pipe as open on purpose (an air gap over a floor sink or a condensate receptor), with an optional reason, so the `open-run-end` check and `checks.openEnds` stop listing it with the ends left open by accident (`clear: true` takes the mark off).
 - [`plumbing.reviewIndirectWaste`](#plumbingreviewindirectwaste): Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor.
 - [`plumbing.reviewExpansionTank`](#plumbingreviewexpansiontank): Check one thermal expansion tank against the water it stands for.
+- [`plumbing.reviewApplianceVent`](#plumbingreviewappliancevent): Measure the exhaust and combustion air pipes of one direct vent or condensing gas appliance, such as a tankless water heater, against the maker's instructions.
 - [`plumbing.reviewCombustionAir`](#plumbingreviewcombustionair): Check whether a room gives its gas appliances enough air to burn.
 - [`plumbing.reviewHotWaterLoop`](#plumbingreviewhotwaterloop): Follow one water heater's hot water through the pipe drawn.
 - [`plumbing.reviewRoofDrainage`](#plumbingreviewroofdrainage): Compare one roof's drains with the roof itself.
@@ -360,6 +361,87 @@ export default defineScript({
       subjectId: tank.id, title: "EXPANSION TANK", options: { hotF: 140, maxPressurePsi: 125, prechargePsi: 65 },
     });
     ctx.label("Expansion tank checked against its water heater");
+  },
+});
+```
+
+</details>
+
+## plumbing.reviewApplianceVent
+
+Measure the exhaust and combustion air pipes of one direct vent or condensing gas appliance, such as a tankless water heater, against the maker's instructions. It follows each pipe from the appliance's connector to its end, adds the straight pipe between fittings and what each elbow counts for, and compares the total with the longest length allowed. It also finds a pipe of another size, a joined pipe, a fan on the way, an exhaust that goes down on its way out or rises less than the maker asks, and open ends that are too close together. No limit is built in: they differ by model, so give them in rule with their source. Anything missing leaves the length not known, never within. notChecked lists what it never looks at, such as where the pipes end. Duct is always drawn level, so an exhaust drawn as duct gets rise_not_drawn when minRise is given: its rise can't be checked. Read part, part_type, run_segment, run_fitting and mep_system. Route the pipes with plumbing.connectCombustionVent. The live sheet block plumbing.appliance_vent prints it.
+
+```ts
+reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview
+```
+
+Topics: vent length, equivalent length, direct vent, condensing, tankless water heater, category iv, flue slope, vent termination, maker's instructions, ifgc 503, P-133
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- appliance-vent-review
+ * Checks the exhaust and combustion air pipes of two sample condensing water heaters, then prints one on a sheet.
+ * The limits are made up. Take yours from the instructions of the heater you are using.
+ */
+import { building, defineScript, documents, equipment, parts, plumbing, routes, units, type ApplianceVentRule } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const RULE: ApplianceVentRule = {
+  source: "Example only: heater instructions, vent table",
+  maxLength: ft(40), diameter: inch(3), elbows: [{ angleDeg: 90, counts: ft(5) }],
+  minRise: { rise: inch(0.25), per: ft(1) },
+};
+
+const TYPE = "example.condensing-heater";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-137", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place two sample condensing water heaters, vent them, and check the pipes against example limits." });
+    const level = building.level(ctx, { name: "Appliance vent study", elevation: ft(360), buildingStory: false });
+
+    const heater = parts.part("Sample condensing heater", { category: "mechanical_equipment", type: "3 in. pipe collars" });
+    heater.box({ length: inch(18), width: inch(12), height: inch(26) });
+    for (const [id, label, x] of [["flue", "Exhaust", -4], ["intake", "Combustion air", 4]] as const) {
+      heater.connector("top", { id, label, domain: "pipe", systemKind: "vent", offset: [inch(x), inch(0)], shape: "round", diameter: inch(3), flowDirection: id === "flue" ? "out" : "in" });
+    }
+    ctx.edit({ type: "save_part_types", label: "Sample condensing heater", types: [{ typeId: TYPE, definition: heater.build() }] });
+
+    const vented = (mark: string, x: number, rises: boolean) => {
+      const placed = equipment.place(ctx, { level, type: TYPE, at: { x: ft(x), y: ft(0) }, height: ft(4), mark });
+      const pipe = (connector: "flue" | "intake", side: number, out: number, rise: boolean) => routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(3), "pvc"), from: placed.connector(connector),
+        system: { id: `${mark}-${connector}`, kind: "vent", name: `${mark} ${connector === "flue" ? "exhaust" : "combustion air"}` },
+        height: ft(9), points: [{ x: ft(x + side / 12), y: ft(0), height: ft(9) }, { x: ft(x + side / 12), y: ft(out), height: ft(9) }],
+        // It falls back toward the heater, so it rises on its way out.
+        ...(rise ? { slope: { rise: inch(0.25), per: ft(1) }, flow: "against_points" as const } : {}),
+      });
+      pipe("flue", -4, 20, rises);
+      pipe("intake", 4, 23, false);
+      return placed.id;
+    };
+    const tell = (title: string, appliance: string) => {
+      const r = plumbing.reviewApplianceVent(ctx, { appliance, rule: RULE, minSeparation: ft(3) });
+      ctx.report(title, {
+        runs: r.runs.map((x) => ({ kind: x.kind, countedFt: x.equivalentLength === null ? null : Math.round(units.in_(x.equivalentLength, "ft") * 10) / 10, status: x.status })),
+        problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("Exhaust drawn level", vented("WH-V1", 0, false));
+    const good = vented("WH-V2", 10, true);
+    tell("Exhaust rising on its way out", good);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "APPLIANCE VENT" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.appliance_vent", { x: mm(20), y: mm(20) }, {
+      subjectId: good, title: "WH-V2: VENT", options: { source: RULE.source, maxLengthFt: 40, diameterIn: 3, elbow90Ft: 5, minRiseInPerFt: 0.25, minSeparationFt: 3 },
+    });
+    ctx.label("Appliance vents checked against their limits");
   },
 });
 ```
