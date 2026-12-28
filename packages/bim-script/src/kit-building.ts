@@ -2131,8 +2131,11 @@ const LOAD_ANCHOR_OPTIONS = {
   point: knownOptionKeys<LoadAnchorOf<"point">>({ kind: true, level: true, at: true }),
   part: knownOptionKeys<LoadAnchorOf<"part">>({ kind: true, partId: true, connector: true }),
 };
-function assertLoadAnchor(anchor: TemplateLoadAnchorSpec): void {
+/** An anchor whose options are checked, with the kind they were checked for. Placing uses that kind, so it is read only once. */
+type CheckedAnchor = { [K in TemplateLoadAnchorSpec["kind"]]: { readonly kind: K; readonly spec: LoadAnchorOf<K> } }[TemplateLoadAnchorSpec["kind"]];
+function checkedAnchor(anchor: TemplateLoadAnchorSpec): CheckedAnchor {
   const label = "placeTemplateLoads anchor";
+  if (typeof anchor !== "object") throw new ScriptRunError(`building.placeTemplateLoads: an anchor is an object with a kind, such as { kind: "none" }; got ${JSON.stringify(anchor)}.`);
   const kind = anchor.kind;
   // A list such as ["none"] would pass as the name "none".
   if (typeof kind !== "string" || !Object.hasOwn(LOAD_ANCHOR_OPTIONS, kind)) {
@@ -2141,6 +2144,7 @@ function assertLoadAnchor(anchor: TemplateLoadAnchorSpec): void {
     throw new ScriptRunError(`building.placeTemplateLoads: an anchor's kind must be one of ${Object.keys(LOAD_ANCHOR_OPTIONS).join(", ")}; got ${typeof kind === "string" ? JSON.stringify(kind) : "something other than text"}.`);
   }
   assertKnownOptions(anchor, LOAD_ANCHOR_OPTIONS[kind], label);
+  return { kind, spec: anchor } as CheckedAnchor;
 }
 
 export const building = {
@@ -5452,20 +5456,19 @@ export const building = {
   placeTemplateLoads(ctx: ScriptContext, spec: PlaceTemplateLoadsSpec): PlaceTemplateLoadsResult {
     assertKnownOptions(spec, PLACE_LOADS_OPTIONS, "placeTemplateLoads");
     // Every instance's options are checked before the first edit, so a misspelt one leaves the loads before it alone.
-    const instances = spec.instances.map((inst) => {
+    const instances = Array.from(spec.instances, (inst) => {
       assertKnownOptions(inst, LOAD_INSTANCE_OPTIONS, "placeTemplateLoads instance");
       const anchor = inst.anchor;
-      if (anchor) assertLoadAnchor(anchor);
-      return { inst, anchor };
+      return { inst, anchor: anchor ? checkedAnchor(anchor) : undefined };
     });
     if (instances.length === 0) throw new ScriptRunError("building.placeTemplateLoads requires at least one instance.");
-    const toKernelAnchor = (anchor: TemplateLoadAnchorSpec | undefined): LoadAnchor => {
+    const toKernelAnchor = (anchor: CheckedAnchor | undefined): LoadAnchor => {
       if (!anchor || anchor.kind === "none") return { kind: "none" };
-      if (anchor.kind === "space") return { kind: "space", id: asElementId(anchor.space) };
-      if (anchor.kind === "zone") return { kind: "zone", id: asElementId(anchor.zone) };
-      if (anchor.kind === "run_end") return { kind: "run_end", hostId: asElementId(anchor.hostId), port: anchor.port };
-      if (anchor.kind === "point") return { kind: "point", levelId: asElementId(levelOf(ctx, anchor.level)), position: planMm(anchor.at, "Template load position") };
-      return { kind: "part", partId: asElementId(anchor.partId), ...(anchor.connector ? { connector: anchor.connector } : {}) };
+      if (anchor.kind === "space") return { kind: "space", id: asElementId(anchor.spec.space) };
+      if (anchor.kind === "zone") return { kind: "zone", id: asElementId(anchor.spec.zone) };
+      if (anchor.kind === "run_end") return { kind: "run_end", hostId: asElementId(anchor.spec.hostId), port: anchor.spec.port };
+      if (anchor.kind === "point") return { kind: "point", levelId: asElementId(levelOf(ctx, anchor.spec.level)), position: planMm(anchor.spec.at, "Template load position") };
+      return { kind: "part", partId: asElementId(anchor.spec.partId), ...(anchor.spec.connector ? { connector: anchor.spec.connector } : {}) };
     };
     const toCreate: Array<Record<string, unknown>> = [];
     const ids: string[] = [];
@@ -5988,6 +5991,11 @@ function resolvePartMount(
 }
 
 const WALL_MOUNT_OPTIONS = knownOptionKeys<WallMountSpec>({ wall: true, along: true, side: true, toward: true, offset: true });
+function checkWallMount(onWall: WallMountSpec | "nearest"): void {
+  if (onWall === "nearest") return;
+  if (typeof onWall !== "object") throw new ScriptRunError(`onWall must be "nearest" or an object that names the wall, such as { wall: "w1" }; got ${JSON.stringify(onWall)}.`);
+  assertKnownOptions(onWall, WALL_MOUNT_OPTIONS, "onWall");
+}
 function resolveWallMount(
   ctx: ScriptContext,
   levelId: string,
@@ -6068,6 +6076,9 @@ export const equipment = {
       }
       if (seen.has(member.id) || ctx.model.find(member.id)) throw new ScriptRunError(`Subsystem member "${member.id}" must have a fresh, unique model ID.`);
       seen.add(member.id);
+      // A script can pass a wall mount too. Checked here, a misspelt option stops before any part is placed.
+      const { onWall } = member as SubsystemMemberPlacement & Pick<PlaceSpec, "onWall">;
+      if (onWall) checkWallMount(onWall);
     }
     return members.map((member) => equipment.place(ctx, member));
   },
@@ -6091,7 +6102,7 @@ export const equipment = {
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
     const heightMm = spec.height ? mm(spec.height, "Height") : 0;
     const onWall = spec.onWall;
-    if (onWall && onWall !== "nearest") assertKnownOptions(onWall, WALL_MOUNT_OPTIONS, "onWall");
+    if (onWall) checkWallMount(onWall);
     const wallMount = onWall ? resolveWallMount(ctx, levelId, onWall, heightMm, rawAt) : null;
     const carrierId = spec.onPart ?? spec.onPointComponent;
     const partMount = carrierId !== undefined ? resolvePartMount(ctx, levelId, carrierId, rawAt, heightMm, spec.rotationDeg, spec.onPart !== undefined ? "part" : "point_component") : null;
@@ -6289,7 +6300,7 @@ export const equipment = {
     opts: { readonly maxDistance?: Measure } = {},
   ): readonly { readonly partId: string; readonly wallId: string; readonly side: 1 | -1; readonly stationMm: number }[] {
     assertKnownOptions(opts, HOST_ON_WALL_OPTIONS, "equipment.hostOnWall");
-    if (onWall !== "nearest") assertKnownOptions(onWall, WALL_MOUNT_OPTIONS, "onWall");
+    checkWallMount(onWall);
     const ids = typeof partIds === "string" ? [partIds] : [...partIds];
     const maxDistMm = opts.maxDistance ? mm(opts.maxDistance, "Max snap distance") : 1500;
     const mounted: { readonly partId: string; readonly wallId: string; readonly side: 1 | -1; readonly stationMm: number }[] = [];

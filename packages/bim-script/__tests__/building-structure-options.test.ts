@@ -145,15 +145,16 @@ it("a list of loads is read once, so each load keeps its own anchor", async () =
   expect(outputs).toEqual([["u1"], expect.objectContaining({ anchor: expect.objectContaining({ position: { x: 304.8, y: 304.8 } }) })]);
 });
 
-it("an anchor's kind is read once to check it", async () => {
+it("an anchor is placed as the kind that was checked", async () => {
   const outputs: unknown[] = [];
   await run((ctx) => {
     template(ctx);
-    const kinds = ["none", "none"];
-    const anchor = { get kind() { return kinds.shift(); } } as never;
-    outputs.push(building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", anchor }] }).ids);
+    const kinds = ["point", "none"];
+    const anchor = { get kind() { return kinds.shift(); }, level, at: at(1, 1) } as never;
+    building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", anchor }] });
+    outputs.push(ctx.model.find("u1"), kinds);
   }, {});
-  expect(outputs).toEqual([["u1"]]);
+  expect(outputs).toEqual([expect.objectContaining({ anchor: { kind: "point", levelId: level, position: { x: 304.8, y: 304.8 } } }), ["none"]]);
 });
 
 it("a template's items are read once, so the quantity saved is the one checked", async () => {
@@ -166,7 +167,7 @@ it("a template's items are read once, so the quantity saved is the one checked",
   expect(outputs).toEqual([1]);
 });
 
-it("a wall mount is checked once, so hosting several parts never stops halfway", async () => {
+it("a wall mount is checked once for all the parts it hosts", async () => {
   const outputs: unknown[] = [];
   await run((ctx) => {
     const id = wall(ctx);
@@ -176,6 +177,34 @@ it("a wall mount is checked once, so hosting several parts never stops halfway",
     outputs.push(equipment.hostOnWall(ctx, parts, mount).map((m) => m.partId));
   }, {});
   expect(outputs).toEqual([["lamp", "lamp2"]]);
+});
+
+it("a set of loads is checked before any of them changes", async () => {
+  const outputs: unknown[] = [];
+  await run((ctx) => {
+    template(ctx);
+    building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", mark: "original" }] });
+    const place = (...loads: object[]) => building.placeTemplateLoads(ctx, { template: "UNIT", instances: new Set(loads) as never });
+    expect(() => place({ id: "u1", mark: "changed" }, { id: "u2", cuont: 2 })).toThrow('"cuont"');
+    outputs.push(ctx.model.find("u1"), place({ id: "u3" }).ids);
+  }, {});
+  expect(outputs).toEqual([expect.objectContaining({ mark: "original" }), ["u3"]]);
+});
+
+it("a misspelt wall mount on a later part places none of a subsystem", async () => {
+  const outputs: unknown[] = [];
+  await run((ctx) => {
+    lamp(ctx);
+    const member = (id: string, onWall?: object) => ({ id, type: "t.lamp", level, zone: "z", at: at(4, 1), height: ft(1), rotationDeg: 0, ...(onWall ? { onWall } : {}) });
+    expect(() => equipment.placeSubsystem(ctx, [member("a"), member("b", { wall: wall(ctx), ofset: inch(1) })])).toThrow('"ofset" (did you mean "offset"?)');
+    outputs.push(ctx.model.find("a") ?? null);
+  }, {});
+  expect(outputs).toEqual([null]);
+});
+
+it("text in place of a wall mount or an anchor is named whole", async () => {
+  await expect(run((ctx) => { wall(ctx); return equipment.hostOnWall(ctx, lamp(ctx).id, "nearset" as never); }, {})).rejects.toThrow('got "nearset"');
+  await expect(run((ctx) => { template(ctx); return building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", anchor: "none" as never }] }); }, {})).rejects.toThrow('such as { kind: "none" }; got "none"');
 });
 
 it("a preset ceiling grid refuses the spacing it would not use", async () => {
