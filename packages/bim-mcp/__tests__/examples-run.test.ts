@@ -952,6 +952,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     }
   }, 120_000);
 
+  it("compare-design-day-runs reports the fixture's change in watts and airflow", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["compare-design-day-runs"] ?? "", {
+      repoRoot: REPO_ROOT, start: starterModel("compare-sizing"),
+    });
+    expect(result.report).toContainEqual({
+      label: "Candidate minus baseline",
+      value: [{ space: "R", heatingW: 0, coolingW: 50, heatingAirflowM3s: 0, coolingAirflowM3s: 0 }],
+    });
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1733,6 +1743,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
   }, 120_000);
 
+  // #2323: declared simultaneous-load scenarios, read on a sample panel and placed as a live block.
+  it("panel-load-scenarios totals two declared scenarios on a sample panel and places them live on E-171", async () => {
+    const { model: m, report } = await run("panel-load-scenarios");
+    const rows = report?.find((r) => r.label === "Declared load scenarios on SC-1")?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    const [both, first] = rows.map((r) => r.simultaneousVa ?? NaN);
+    // Both: 4 receptacles x 0.75 + 300 VA; first: 2 receptacles x 1.
+    expect(both).toBeCloseTo((first ?? 0) * 2 * 0.75 + 300, 1);
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "E-171");
+    expect(sheet).toBeTruthy();
+    const words = buildSheetSceneFor(m, sheet!.id, { projectName: "Example" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+    expect(words).toContain("Both circuits");
+    expect(words).toContain(Math.round(both ?? 0).toLocaleString("en-US"));
+    expect(words).not.toContain("UNRESOLVED");
+  }, 120_000);
+
+  it("panel-load-scenarios reads LP-1's saved circuits on the Showcase without edits, the totals sheet E-170 prints", async () => {
+    const start = freshShowcase();
+    const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(demo.steps).toBe(0);
+    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    const words = buildSheetSceneFor(start, "sheet-e170-load-scenarios", { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+    for (const r of rows) expect(words).toContain(Math.round(r.simultaneousVa ?? NaN).toLocaleString("en-US"));
+    expect(demo.report?.[1]?.value).toBe("Receptacles with EF-1 starting");
+  }, 120_000);
+
   it("bollard-reader moves the device with its post", async () => {
     const { model } = await run("bollard-reader");
     expect(model.elements["demo-reader"]).toMatchObject({
@@ -2321,8 +2358,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.steps).toBe(0);
     expect(result.model.revision).toBe(0);
     expect(result.report).toEqual([
-      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)"] }) },
-      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_440_000, currency: "USD" }, noPrice: [] }) },
+      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)", "+1 ea of 26 24 00 to demolish (old switchboard)"] }) },
+      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_890_000, currency: "USD" }, noPrice: [] }) },
     ]);
   }, 120_000);
 
@@ -2834,6 +2871,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     // The sheet's block holds the decisions and the opted-in prices, so it is drawn from the model each time.
     const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.design_value_ledger");
     expect(Object.keys(Reflect.get(block ?? {}, "block")?.calc?.options ?? {})).toEqual(["decision1", "decision2", "decision3", "currency", "electricityPerKwh", "fuelPerKwh", "showAmounts"]);
+  });
+
+  it("measured-energy compares a year of bills with a run month by month, skips the missing month and flags the weather (#2297)", async () => {
+    const { report, model, label } = await run("measured-energy");
+    const value = report?.find((r) => r.label === "Measured against predicted")?.value as { measuredYear: number; weatherMismatch: string | null; annual: { fuel: string; monthsCompared: number; percent: number | null }[]; skipped: string[]; january: { fuel: string; source: string }[] };
+    expect(value.measuredYear).toBe(2026);
+    expect(value.weatherMismatch).toMatch(/typical-year weather .*readings are from 2026/);
+    expect(value.annual.map((a) => [a.fuel, a.monthsCompared])).toEqual([["electricity", 11], ["natural_gas", 12]]);
+    expect(value.skipped).toEqual(["2026-04 electricity EM-1 (synthetic): no reading (null)"]);
+    expect(value.january.map((j) => j.source)).toEqual(["utility-export-2026.csv (synthetic)", "gas-bills-2026.pdf (synthetic)"]);
+    expect(label).toMatch(/^Electricity [\d.]+% over 11 months; 1 month skipped; weather differs$/);
+    // The block holds the readings; April has none, so it is left out.
+    const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.measured_energy_comparison");
+    const options = Reflect.get(block ?? {}, "block")?.calc?.options ?? {};
+    expect(options).toMatchObject({ meter: "EM-1 (synthetic)", fuel: "electricity", unit: "kWh", "2026-01": 1250, "2026-02 source": "bill-2026-02.pdf#p2 (synthetic)" });
+    expect(Object.keys(options)).not.toContain("2026-04");
   });
 
   it("equipment-air-clearance: a unit with one service zone is reported for its air, and its declared zones find the screen", async () => {
