@@ -2133,7 +2133,8 @@ const LOAD_ANCHOR_OPTIONS = {
 };
 function assertLoadAnchor(anchor: TemplateLoadAnchorSpec): void {
   const label = "placeTemplateLoads anchor";
-  if (!Object.hasOwn(LOAD_ANCHOR_OPTIONS, anchor.kind)) {
+  // A list such as ["none"] would pass as the name "none".
+  if (typeof anchor.kind !== "string" || !Object.hasOwn(LOAD_ANCHOR_OPTIONS, anchor.kind)) {
     // A misspelt `kind` is named like any other option.
     assertKnownOptions(anchor, new Set(Object.values(LOAD_ANCHOR_OPTIONS).flatMap((keys) => [...keys])), label);
     throw new ScriptRunError(`building.placeTemplateLoads: an anchor's kind must be one of ${Object.keys(LOAD_ANCHOR_OPTIONS).join(", ")}; got ${JSON.stringify(anchor.kind)}.`);
