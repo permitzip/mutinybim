@@ -14,6 +14,10 @@ import {
   lowerWalkBehindForOlderPeer,
   lowerWalkWearForOlderPeer,
   partTypeProtocolFeatures,
+  knownHostingMode,
+  readPartCategory,
+  storedPartTypeDefinitionSchema,
+  type MergeConflict,
   PIPES_ADDON_PRODUCTS_FEATURE,
   serverOnlyCommandRefusal,
   sliceChangeset,
@@ -802,7 +806,9 @@ export class SyncHub {
           ? this.unreadableHistory(conn.id, reply.changesets)
           : reply.type === "branch_base_result"
             ? this.unreadableRecords(conn.id, Object.values(reply.base.elements).filter((el) => el !== null)) // full-scan-ok: bounded to the ids asked for
-            : null;
+            : reply.type === "branch_rebase_result" || reply.type === "branch_merge_into_result"
+              ? this.unreadableConflicts(conn.id, reply.conflicts)
+              : null;
       this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : this.historyFor(conn.id, reply));
       return;
     }
@@ -813,7 +819,11 @@ export class SyncHub {
     }
     if (msg.type === "merge_preview" || msg.type === "merge_apply") {
       const merge = this.options.merge;
-      this.sendTo(conn, merge ? await merge(msg, { connectionId: conn.id, principal, actor: this.boundActor(conn.id, principal) }) : { type: "merge_refused", requestId: msg.requestId, message: MERGE_UNAVAILABLE });
+      const reply: MergeServerMessage = merge
+        ? await merge(msg, { connectionId: conn.id, principal, actor: this.boundActor(conn.id, principal) })
+        : { type: "merge_refused", requestId: msg.requestId, message: MERGE_UNAVAILABLE };
+      const why = reply.type === "merge_preview_result" ? this.unreadableConflicts(conn.id, reply.preview.conflicts) : null;
+      this.sendTo(conn, why ? { type: "merge_refused", requestId: msg.requestId, message: why } : reply);
       return;
     }
     if (msg.type === "quantity_delta") {
@@ -1080,6 +1090,30 @@ export class SyncHub {
         return;
       }
     }
+  }
+
+  /** A three-way conflict carries the whole part definition, including the
+   * common base that may no longer appear on either branch. */
+  private unreadableConflicts(connectionId: string, conflicts: readonly MergeConflict[]): string | null {
+    for (const conflict of conflicts) {
+      if (conflict.elementKind !== undefined && conflict.elementKind !== "part_type") continue;
+      for (const field of conflict.fields ?? []) {
+        if (field.path !== "definition") continue;
+        for (const value of [field.base, field.ours, field.theirs]) {
+          if (value == null) continue;
+          // Older merge hosts may omit the record kind. Other records also have a definition.
+          if (conflict.elementKind === undefined && !(typeof value === "object" && "geometry" in value && "connectors" in value)) continue;
+          const definition = storedPartTypeDefinitionSchema.safeParse(value);
+          if (!definition.success) return "This conflict carries an unreadable part definition. Reload the page to open the current model.";
+          // A category or mounting a newer version wrote reads as generic or blank everywhere, so it is no reason to refuse.
+          const { category, hosting, ...rest } = definition.data;
+          const mode = knownHostingMode(hosting);
+          const why = this.unreadableRecords(connectionId, [], [{ ...rest, category: readPartCategory(category)?.behavesAs ?? "generic", ...(mode ? { hosting: mode } : {}) }]);
+          if (why) return why;
+        }
+      }
+    }
+    return null;
   }
 
   /** Check only records visible to this peer. Ask it to reload when ignoring a setting would change the printed drawing. */

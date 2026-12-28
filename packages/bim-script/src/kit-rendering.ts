@@ -2780,7 +2780,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
         yMm: p.yMm,
         elevationMm: p.elevationMm,
       })),
-    } as unknown as Command);
+    });
     return { surfaceId, pointCount: sampled.points.length };
   }
 
