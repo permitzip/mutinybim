@@ -7258,6 +7258,13 @@ export default defineScript({
     topics: ["civil", "landscape", "planting", "palm", "royal palm", "sabal", "cabbage palm", "foxtail", "date palm", "medjool", "shrub", "hedge", "ornamental grass", "tropical", "tree", "own species", "realistic", "leaves"],
   },
   {
+    name: "civil.plantList",
+    summary: "Counts the plants placed in the model by key, botanical and common name, size and container, with the ids of the plants behind each count and the beds they stand in. Reports what the list lacks: a missing key, name, size or container, one key on two plants or sizes, one plant under two keys, and two plants on the same spot. Give expected ({ QR: 4, MC: 36 }) to compare a plant list with what is placed. A blank stays null; it is never filled in from the symbol. Narrow it with beds. To print it on a sheet and have it follow the plants, place the live block: documents.placeCalcBlock(ctx, sheet, \"civil.plant_list\", at, { options: { beds: \"bed-1, bed-2\", expected: \"QR=4, MC=36\" } }). It knows no planting rule. Set reads: { all: true }. Edits nothing.",
+    signature: "plantList(ctx: ScriptContext, spec?: CivilPlantListSpec): CivilPlantList",
+    example: kitExampleSource("plant-list"),
+    topics: ["civil", "landscape", "plant list", "plant count", "plant schedule check", "planting reconciliation", "count plants", "missing plant data", "duplicate plants", "botanical name", "container size", "caliper", "plants per bed", "C-124"],
+  },
+  {
     name: "civil.plantingLayout",
     summary: "Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.",
     signature: "plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout",

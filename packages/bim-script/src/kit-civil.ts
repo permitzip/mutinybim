@@ -4,6 +4,7 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { PLANT_LIST_OPTIONS, type CivilPlantList, type CivilPlantListSpec } from "./civil-plant-list";
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -1967,6 +1968,15 @@ export const civil = {
    */
   plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart {
     return placePlant(ctx, "civil.plant", spec);
+  },
+
+  /**
+   * Count the placed plants by key, species and size, with the plants and beds behind each count, and list what is
+   * missing, doubled or different from `expected`. Changes nothing. Needs every part, zone and slab in the reads.
+   */
+  plantList(ctx: ScriptContext, spec: CivilPlantListSpec = {}): CivilPlantList {
+    assertKnownOptions(spec, PLANT_LIST_OPTIONS, "civil.plantList");
+    return ctx.read<CivilPlantList>("civil.plant_list", { ...(spec.beds ? { bedIds: spec.beds } : {}), ...(spec.expected ? { expected: spec.expected } : {}) });
   },
 
   /**
