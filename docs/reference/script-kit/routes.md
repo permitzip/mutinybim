@@ -217,7 +217,7 @@ export default defineScript({
 A route end at an open end of a run (continue a duct or pipe). From a straight piece's open end the first leg has to leave straight out, or the kernel refuses the route; `turnAtStart: true` on the route lets that first leg turn with its elbow right on the end (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port).
 
 ```ts
-atRunEnd(elementId: string, port: "start" | "end" | string): RouteEnd
+atRunEnd(elementId: string, port: "start" | "end" | string): Extract<RouteEnd, { kind: "run_end" }>
 ```
 
 Topics: continue, extend, run end, turn at start, elbow at the end, turnAtStart

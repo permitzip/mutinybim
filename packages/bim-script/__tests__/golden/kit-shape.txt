@@ -952,7 +952,7 @@ routes.along :: along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
 routes.anchorPoints :: anchorPoints(ctx: ScriptContext, options?: AnchorPointsOptions): AnchorPointSet
 routes.assignServiceRuns :: assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void
 routes.atConnector :: atConnector(partId: string, connectorId: string): RouteEnd
-routes.atRunEnd :: atRunEnd(elementId: string, port: "start" | "end" | string): RouteEnd
+routes.atRunEnd :: atRunEnd(elementId: string, port: "start" | "end" | string): Extract<RouteEnd, { kind: "run_end" }>
 routes.branch :: branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { trunk: string; face?: "top" | "bottom"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec["points"] }): RouteHandle
 routes.capEnd :: capEnd(ctx: ScriptContext, opts: CapEndOptions): void
 routes.catalogKey :: catalogKey(name: string): string

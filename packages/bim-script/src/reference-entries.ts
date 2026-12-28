@@ -1249,7 +1249,7 @@ export default defineScript({
   {
     name: "routes.atRunEnd",
     summary: "A route end at an open end of a run (continue a duct or pipe). From a straight piece's open end the first leg has to leave straight out, or the kernel refuses the route; `turnAtStart: true` on the route lets that first leg turn with its elbow right on the end (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port).",
-    signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): RouteEnd",
+    signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): Extract<RouteEnd, { kind: \"run_end\" }>",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd(main.segment(1), "end"), turnAtStart: true, points: [{ x: units.ft(20), y: units.ft(15) }] });`),
     topics: ["continue", "extend", "run end", "turn at start", "elbow at the end", "turnAtStart"],
   },
@@ -5467,11 +5467,11 @@ export default defineScript({
   },
   {
     name: "parts.connectorFit",
-    summary: "Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: \"same\"` for a plug's mouth and the opening it comes out through, or `\"opposed\"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds.",
+    summary: "Checks that one named connector on a placed part lands on another connector or a run end and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: \"same\"` for a plug's mouth and the opening it comes out through, or `\"opposed\"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds. For a rigid segment or fitting, also read run_segment or run_fitting and pass `to: routes.atRunEnd(id, port)` with `start`, `end` or a fitting port ID. Flexible segments return unknown. Check the part's saved link separately with `parts.connectorAt` (example `fan-duct-alignment`).",
     signature: "connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead",
     example: kitExampleSource("equipment-interface-registration"),
-    topics: ["connector alignment", "plug", "socket", "opening", "enclosure", "equipment fit", "turned around", "line up", "circuit board", "port"],
-    searchPhrases: ["does the plug line up with its opening", "do two connectors line up"],
+    topics: ["connector alignment", "fan duct alignment", "pipe end alignment", "run end alignment", "plug", "socket", "opening", "enclosure", "equipment fit", "turned around", "line up", "circuit board", "port"],
+    searchPhrases: ["does the plug line up with its opening", "do two connectors line up", "does the fan line up with the duct", "check pipe end alignment"],
   },
   {
     name: "parts.placement",

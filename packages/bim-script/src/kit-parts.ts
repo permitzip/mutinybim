@@ -3378,7 +3378,7 @@ export const parts = {
    */
   connectorAt: partConnectorAt,
   /**
-   * Does one named connector on a placed part land on another and face the right way? `facing: "opposed"` for ports
+   * Does one named connector on a placed part land on another connector or a run end and face the right way? `facing: "opposed"` for ports
    * that meet, `"same"` for a plug's mouth and the opening it comes out through. Too close to a limit, or a part,
    * connector or level that isn't there, is `unknown` with a `reason`, never `pass`.
    */

@@ -57,6 +57,23 @@ test("mounts an off-axis connector before the plan turn, then adds the level and
   });
 });
 
+test("checks the named fitting port in its own level frame and refuses missing or indeterminate directions", () => {
+  const from = { elementId: "plug", port: "port" };
+  const to = { kind: "run_end", elementId: "piece", port: "out" } as const;
+  const check = (m: ModelState) => connectorFit(m, { from, to, facing: "opposed", toleranceMm: 1, toleranceDeg: 1 });
+  const base = model([1, 0, 0]);
+  const position = { x: 5034, y: 4012, z: 3060 };
+  const end = { id: "out", position, direction: { x: -1, y: 0, z: 0 } };
+  const fitted = change(base, "piece", { kind: "run_fitting", id: "piece", levelId: "L1", ports: [
+    { ...end, id: "in", direction: { x: 1, y: 0, z: 0 } }, end,
+  ] });
+  expect(check(fitted)).toMatchObject({ result: "pass", offByMm: 0, turnedDeg: 0 });
+  expect(check(change(fitted, "piece", { levelId: "gone" }))).toMatchObject({ result: "unknown", reason: expect.stringContaining("level") });
+  expect(check(change(fitted, "piece", { ports: [{ ...end, direction: { x: 0, y: 0, z: 0 } }] }))).toMatchObject({ result: "unknown" });
+  expect(check(change(fitted, "piece", { kind: "run_segment", flex: { path: [position] } }))).toMatchObject({ result: "unknown", reason: expect.stringContaining("flexible") });
+  expect(check(base)).toMatchObject({ result: "unknown" });
+});
+
 test("a part on another level is off by the height between them", () => {
   expect(fit(change(model([1, 0, 0]), "home", { levelId: "L1" }))).toMatchObject({ result: "fail", offByMm: 3048 });
 });
