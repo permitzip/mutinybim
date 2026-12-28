@@ -372,7 +372,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads } = buildingSlabs(model);
+  const { floors, pads, possibleLowerSlabs } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
     return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
@@ -384,7 +384,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   let groundSlabSqFt = 0;
   let allSlabSqFt = 0;
   // Scope the same contributors that supply GFA without a second model scan.
-  let floorsWithinParcel = !!parcel;
+  let floorsWithinParcel = !!parcel && !possibleLowerSlabs?.some((slab) => !inMassingStudy(model.elements, slab));
   let footprintWithinParcel = !!parcel;
 
   for (const slab of floors) {

@@ -420,15 +420,17 @@ it("does not infer site failures from the sound floor beside a damaged one", () 
   expect(outcome(bothStoredAs(lot, "floor", holed()), false).found).toBe("totals, unread");
 });
 
-it("does not fail a building within its limits because a damaged slab turns the deck above it into a floor", () => {
+it.each(["one corner lost", "two corners", "an empty list"] as const)("does not count a roof as evidence of a zoning failure after %s on the floor below", (how) => {
   const P = SITE_LAYOUT_PARAM;
   const set = (id: string, values: Record<string, number>): Command => ({ type: "set_element_values", elementIds: [id], values });
   const sound = withBounds(build(slab("ground", [0, 0], [5_000, 5_000]), slab("deck", [4_000, 4_000], [14_000, 9_000], { offsetMm: 4_000 }),
     zone("bay", SITE_LAYOUT_CLASS.parkingBay, [-4_000, -4_000], [-1_000, 1_000]), set("bay", { [P.stallCount]: 1, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 }),
     set("lot", { [P.maxFar]: 0.08, [P.maxImperviousPct]: 12, [P.minOpenSpacePct]: 88, [P.parkingRatioPer1000Sf]: 3, [P.requiredLoadingSpaces]: 0 })), "lot", box([-5_000, -5_000], [25_000, 10_000]));
   expect(outcome(sound).form).toBe("INFO, INFO, PASS, PASS, PASS, PASS, PASS, CHECK SCOPE, INFO");
-  // Its other corners don't reach under the deck, so the deck counts as a floor and the area doubles.
-  const damaged = bothStoredAs(sound, "ground", box([0, 0], [5_000, 5_000]).map((p, i) => (i === 2 ? null : p)) as Vec2[]);
+  // Its remaining corners do not reach under the deck, so the measured area doubles.
+  const damaged = how === "one corner lost"
+    ? bothStoredAs(sound, "ground", box([0, 0], [5_000, 5_000]).map((p, i) => (i === 2 ? null : p)) as Vec2[])
+    : damagedAs(sound, "ground", how);
   expect(areas(damaged)).toMatchObject({ floor: 50, pass: false, unread: ["ground"] });
   expect(outcome(damaged, false)).toEqual({ found: "totals, unread", form: "INFO, INCOMPLETE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, PASS, CHECK SCOPE, INFO" });
 });
