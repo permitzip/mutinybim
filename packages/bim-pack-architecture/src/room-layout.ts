@@ -193,13 +193,17 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
     const owner = left.elements[zone.of];
     return owner?.kind === "part" && zone.label.startsWith(owner.id) ? `${pieceName(left, owner)}${zone.label.slice(owner.id.length)}` : zone.label;
   };
+  const coverage = new Map<string, number>();
+  for (const piece of checked) {
+    const covered = insideRooms(outlines, piece.core);
+    if (typeof covered === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${covered}` };
+    coverage.set(piece.id, covered);
+  }
   const out = checked.map((piece): LayoutPieceCheck => {
     const clashes: LayoutClash[] = [];
     const unsure = new Set<string>();
     const full = outlineAreaMm2(piece.core);
-    const covered = insideRooms(outlines, piece.core);
-    if (typeof covered === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${covered}` };
-    const outsideMm2 = full - covered;
+    const outsideMm2 = full - (coverage.get(piece.id) ?? 0);
     // A square millimetre of rounding is not a corner through a wall.
     if (outsideMm2 > 1) clashes.push({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: Math.round(outsideMm2) });
     for (const other of pieces) {
