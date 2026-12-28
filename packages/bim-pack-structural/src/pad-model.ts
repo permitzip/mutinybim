@@ -13,7 +13,7 @@ import {
 import { sectionNameOf } from "./frame";
 import { sectionById } from "./sections";
 import { statedFootingThicknessMm } from "./bodies";
-import { FND_KEYS, foundationFamilyOf, foundationDifferences, foundationTypeOf } from "./foundation-types";
+import { isUntouchedModelFoundationType, foundationFamilyOf, foundationDifferences, foundationTypeOf } from "./foundation-types";
 import { foundationCompletion } from "./foundation-autotype";
 import { padDesignSizesOf, type PadAssemblyDetail } from "./pad-assembly";
 import type { PadFootingAssemblyInput } from "./pad-assembly-input";
@@ -404,7 +404,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     const foundationType = foundationTypeOf(scope, ftg);
     // A type made when the footing was drawn (its values came from the model) is not one an engineer scheduled: a design
     // may retype the footing to the type its new size and thickness give. A type an engineer made or edited stays theirs.
-    const autoType = foundationType !== null && (foundationType as { values?: Record<string, unknown> }).values?.[FND_KEYS.source] === "model";
+    const autoType = foundationType !== null && isUntouchedModelFoundationType(foundationType);
     const type = autoType ? null : foundationType;
     if (type) {
       const thickness = statedFootingThicknessMm(scope, ftg);

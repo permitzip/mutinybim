@@ -1,4 +1,4 @@
-import { assignedMaterialId, elementsOfKind, elevationText, paperLengthText, slabTop, type BimElement, type Command, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
+import { constructionMaterialId, elementsOfKind, elevationText, paperLengthText, readableSlab, slabTop, type BimElement, type Command, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
 import { bareDeckNote, wrapPlanNote } from "./plan-symbols";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 
@@ -75,7 +75,7 @@ export function slabTypeMark(els: Elements, slab: BimElement): string | null {
 export function concreteMaterial(els: Elements, slab: Slab): string | null {
   if (text(value(els, slab, "material.layer_set"))) return null;
   // Even an unregistered instance material must override a concrete type default.
-  const id = text(assignedMaterialId(els, slab));
+  const id = text(constructionMaterialId(els, slab));
   return id === "architecture.concrete_slab" || id === "architecture.concrete" || id === text(value(els, slab, SLAB_TYPE_KEYS.concreteMaterialId)) ? id : null;
 }
 
@@ -134,7 +134,7 @@ function notedAsConcrete(els: Elements, slab: Slab): boolean {
   if (isPieceFlange(els, slab)) return false;
   if (concreteMaterial(els, slab) !== null) return true;
   if (slab.classId === "struct.roof_deck") return false;
-  const material = text(assignedMaterialId(els, slab));
+  const material = text(constructionMaterialId(els, slab));
   if (text(value(els, slab, SLAB_TYPE_KEYS.rebarSize)) && !(material && TIMBER.test(material))) return true;
   if (slab.classId === "struct.floor_deck" || text(value(els, slab, "material.layer_set")) || slab.thickness < THINNEST_SLAB_MM) return false;
   return material === null || (material.startsWith("architecture.") && !NO_FINISH.test(material));
@@ -155,11 +155,16 @@ export function slabIsOnGrade(els: Elements, slab: Slab): boolean {
   const p = slab.placement;
   const level = p?.kind === "area" ? els[p.levelId] : undefined;
   if (level?.kind !== "level") return true;
-  const own = boxOf(slab.outline);
+  const drawing = readableSlab(slab, "drawing");
+  if (!drawing) return false;
+  const own = boxOf(drawing.outline);
   for (const b of elementsOfKind(els, "beam")) if (b.placement?.kind === "line" && b.placement.levelId === level.id && overlaps(own, boxOf([b.start, b.end]))) return false;
   for (const s of elementsOfKind(els, "slab")) {
     const under = s.id !== slab.id && s.placement?.kind === "area" ? els[s.placement.levelId] : undefined;
-    if (under?.kind === "level" && (under.elevationMm <= level.elevationMm - STOREY_MM || (under.elevationMm < level.elevationMm && overlaps(own, boxOf(s.outline))))) return false;
+    if (under?.kind !== "level" || under.elevationMm >= level.elevationMm) continue;
+    if (under.elevationMm <= level.elevationMm - STOREY_MM) return false;
+    const below = readableSlab(s, "drawing");
+    if (below && overlaps(own, boxOf(below.outline))) return false;
   }
   return true;
 }
@@ -187,7 +192,7 @@ export function slabToscText(els: Elements, slab: Slab, units: UnitSystem): stri
 export function isBareDeck(els: Elements, slab: Slab): boolean {
   if (slab.classId !== "struct.roof_deck" && slab.classId !== "struct.floor_deck") return false;
   if (concreteMaterial(els, slab) || text(value(els, slab, "material.layer_set"))) return false;
-  const material = text(assignedMaterialId(els, slab));
+  const material = text(constructionMaterialId(els, slab));
   return material === null || /steel|metal/i.test(material);
 }
 

@@ -3,7 +3,7 @@ import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/run
 import { concreteMaterial } from "./slab-types";
 import { footingThicknessMm } from "./bodies";
 import { laidFootingFamily } from "./foundation-layout/footing-links";
-import { FOOTING_STEPS_KEY, FOOTING_OUTLINE_KEY, outlineExtent, outlineText } from "./footing-outline";
+import { FOOTING_STEPS_KEY, FOOTING_OUTLINE_KEY, footingPlanSize, outlineExtent, outlineText } from "./footing-outline";
 
 /**
  * Foundation construction types: the one set of data the Pad, Continuous,
@@ -236,13 +236,13 @@ export function foundationDifferences(els: Elements, el: BimElement, units: Unit
   if (!t || el.kind !== "component") return [];
   const out: FoundationDifference[] = [];
   const family = foundationFamilyOf(t);
-  const extent = outlineExtent(el.values, el.size);
+  const extent = footingPlanSize(el.values, el.size, family === "continuous");
   const w = num(own(t, FND_KEYS.widthMm));
   const d = num(own(t, FND_KEYS.depthMm));
   const same = (a: number, b: number): boolean => Math.abs(a - b) < 1;
   const L = (mm: number) => paperLengthText(mm, units);
-  // A strip's width is its short side; its run length is the model's and is never compared.
-  const planWidth = family === "continuous" ? Math.min(extent.x, extent.y) : extent.x;
+  // A strip’s run length belongs to the instance.
+  const planWidth = extent.x;
   if (w !== null && !same(planWidth, w)) out.push({ what: family === "pier" ? "diameter" : "width", instance: L(planWidth), type: L(w) });
   if (d !== null && family !== "continuous" && family !== "pier" && !same(extent.y, d)) out.push({ what: "depth", instance: L(extent.y), type: L(d) });
   for (const [key, what] of [
@@ -713,12 +713,12 @@ export function proposeFoundationTypes(els: Elements): FoundationTypeProposal[] 
     if (el.typeId !== undefined) continue;
     const family = suggestFoundationFamily(els, el);
     if (!family) continue;
-    const e = outlineExtent(el.values, el.size);
+    const e = footingPlanSize(el.values, el.size, family === "continuous");
     const isPile = el.classId === "struct.pile" || el.category === "pile";
     const depthKey = isPile ? "struct.pile_length_mm" : family === "pedestal" || family === "pier" ? FND_HEIGHT_KEY : FND_THICKNESS_KEY;
     const t = num(elementTypeValue(els, el, depthKey));
     if (t === null) continue;
-    const w = family === "continuous" ? Math.min(e.x, e.y) : e.x;
+    const w = e.x;
     const d = family === "pad" || family === "pedestal" || family === "pile_cap" ? e.y : w;
     const key = [family, Math.round(w), Math.round(d), Math.round(t)].join("|");
     const g = groups.get(key) ?? { family, w, d, t, ids: [], marks: new Set<string>() };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  checkFoundation, checkJunctions, checkStems, foundationCheckStale, foundationInputs, junctionOf, stemPieces, footingInItsFrame, outlineCornersText, differentialSettlement, FOOTING_BUTTS_KEY, FOOTING_OUTLINE_KEY, FOUNDATION_ALSO_KEY, FOUNDATION_FOR_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationForOf, foundationLoadsFrom, STRUCT_STEM_WALL_CLASS, structuralLoadingStandardOfRecord, WALL_SUPPORT_KEY, foundationColumnOf, foundationDesignSchema, foundationWallOf, occupiedFindings, planFoundation, wallKindOf,
+  planFoundationRetype, checkFoundation, checkJunctions, checkStems, foundationCheckStale, foundationInputs, junctionOf, stemPieces, footingInItsFrame, outlineCornersText, differentialSettlement, FOOTING_BUTTS_KEY, FOOTING_OUTLINE_KEY, FOUNDATION_ALSO_KEY, FOUNDATION_FOR_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationForOf, foundationLoadsFrom, STRUCT_STEM_WALL_CLASS, structuralLoadingStandardOfRecord, WALL_SUPPORT_KEY, foundationColumnOf, foundationDesignSchema, foundationWallOf, occupiedFindings, planFoundation, wallKindOf,
   type FoundationCheck, type FoundationColumn, type FoundationDesign, type FoundationDesignRead, type FoundationFinding, type FoundationPlan, type FoundationPlanInputs, type HostLoad, type JunctionCheck, type StemCheck, type OutlineCorner, type PlannedJoint, type PlannedPad, type PlannedStrip,
 } from "@permitzip/bim-pack-structural";
 import { levelOf as levelOfElement, type BimElement, type Command, type Vec2 } from "@permitzip/bim-kernel";
@@ -272,6 +272,11 @@ export const foundationLayout = {
       if (had) {
         ctx.edit({ type: "set_element_placement", elementId: id, placement: { kind: "point", levelId: spec.level, position: f.at, rotationDeg: f.rotationDeg, offsetMm: up(f.topMm) } } as Command);
         ctx.edit({ type: "set_element_values", elementIds: [id], values: { "struct.footing_thickness_mm": f.thicknessMm, [FOOTING_OUTLINE_KEY]: outlineCornersText(corners), [FOOTING_BUTTS_KEY]: null, [FOUNDATION_WITH_KEY]: null, [FOUNDATION_ALSO_KEY]: null, ...values, ...(named.mark ? { mark: named.mark } : {}) } } as Command);
+        if (named.typeId && had.kind === "component" && named.typeId !== had.typeId) {
+          ctx.edit({ type: "set_element_type", elementIds: [id], typeId: named.typeId });
+        } else if (!named.typeId) {
+          for (const command of planFoundationRetype(elementsOf(ctx), id)) ctx.edit(command);
+        }
         return;
       }
       const kept = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (v === null ? [] : [[k, v]])));

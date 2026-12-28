@@ -1,4 +1,4 @@
-import { draftingItemShown, elevationText, elementsOfKind, paperTextWidth, type Beam, type BimElement, type PlanGraphic, type PlanGraphicsContext, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { draftingItemShown, elevationText, elementsOfKind, paperTextWidth, readableSlab, type Beam, type BimElement, type PlanGraphic, type PlanGraphicsContext, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { beamTosMm, relativeOffsetText, structuralAnnotationOf, tosOffsetFor } from "./annotation-model";
 import { footingPlanFootprint, footingPlanOutline, footingTopMm, pedestalOutline } from "./bodies";
 import { columnKeyLines } from "./foundation-annotation";
@@ -539,11 +539,24 @@ function noteLayout(ctx: PlanGraphicsContext): ReadonlyMap<string, NoteSpot> {
   const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}|${ctx.viewId ?? ""}`;
   const hit = byPlan.get(cacheKey);
   if (hit) return hit;
-  const area = (x: Slab) => { const b = boundsOf(x.outline); return (b.maxX - b.minX) * (b.maxY - b.minY); };
+  // Use the same complete ring as the drawing. Never close a broken ring
+  // across a missing corner or let one damaged neighbour hide every key.
+  const candidates: { slab: Slab; area: number }[] = [];
+  for (const stored of elementsOfKind(ctx.elements, "slab")) {
+    if (noted.has(stored.id) || (ctx.levelId && (stored.placement?.kind !== "area" || stored.placement.levelId !== ctx.levelId))) continue;
+    const slab = readableSlab(stored, "drawing");
+    if (!slab) continue;
+    const b = boundsOf(slab.outline);
+    candidates.push({ slab, area: (b.maxX - b.minX) * (b.maxY - b.minY) });
+  }
   const spots = new Map<string, NoteSpot>();
-  for (const x of elementsOfKind(ctx.elements, "slab").filter((x) => !ctx.levelId || (x.placement?.kind === "area" && x.placement.levelId === ctx.levelId)).sort((a, b) => area(a) - area(b))) {
-    const n = noted.has(x.id) ? null : slabNoteOf(x, ctx);
-    if (n) spots.set(x.id, noteSpot(x, ctx, n, [...spots.values()].map((v) => v.box)));
+  const occupied: Box[] = [];
+  for (const { slab } of candidates.sort((a, b) => a.area - b.area)) {
+    const n = slabNoteOf(slab, ctx);
+    if (!n) continue;
+    const spot = noteSpot(slab, ctx, n, occupied);
+    spots.set(slab.id, spot);
+    occupied.push(spot.box);
   }
   byPlan.set(cacheKey, spots);
   return spots;
@@ -573,16 +586,23 @@ function slabsNotedBySymbol(ctx: PlanGraphicsContext): ReadonlySet<string> {
   return noted;
 }
 
-export function slabPlanKey(el: BimElement, ctx: PlanGraphicsContext): readonly PlanGraphic[] | null {
+export function slabPlanKey(stored: BimElement, ctx: PlanGraphicsContext): readonly PlanGraphic[] | null {
   // A floor is on every plan; only a structural one says what it is made of.
-  if (el.kind !== "slab" || el.outline.length < 3 || ctx.discipline !== "structure") return null;
+  if (stored.kind !== "slab" || ctx.discipline !== "structure") return null;
+  const el = readableSlab(stored, "drawing");
+  if (!el) return null;
   if (slabsNotedBySymbol(ctx).has(el.id)) return [];
   const n = slabNoteOf(el, ctx);
   if (!n) return null;
   const { head, lines, w, headH, boxH, span, markerH } = n;
   const s = ctx.scale;
   const plan = noteLayout(ctx);
-  const { at, beside } = (ctx.elements[el.id] === el ? plan.get(el.id) : undefined) ?? noteSpot(el, ctx, n, [...plan.values()].map((v) => v.box));
+  // The kernel may have recovered a fresh slab object from its placement.
+  // Its own cached box must never be treated as another note to avoid.
+  const original = ctx.elements[el.id];
+  const sameOutline = original?.kind === "slab" && readableSlab(original, "drawing")?.outline === el.outline;
+  const cached = original === stored || sameOutline ? plan.get(el.id) : undefined;
+  const { at, beside } = cached ?? noteSpot(el, ctx, n, [...plan].filter(([id]) => id !== el.id).map(([, v]) => v.box));
   const b = boundsOf(el.outline);
   const middle = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   const c = { x: at.x, y: at.y + markerH / 2 };

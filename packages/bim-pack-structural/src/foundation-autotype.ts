@@ -1,8 +1,8 @@
-import { elementsOfKind, type BimElement, type ElementCompletion, type ElementCompletionContext, type ElementCompletionRow, type ParamValue } from "@permitzip/bim-kernel";
+import { elementsOfKind, type BimElement, type Command, type ElementCompletion, type ElementCompletionContext, type ElementCompletionRow, type ParamValue } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { footingThicknessMm, pileLengthMm, statedFootingThicknessMm } from "./bodies";
 import { FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationMarkBase, foundationMarkOf, isFoundationType, isUntouchedModelFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
-import { outlineExtent } from "./footing-outline";
+import { footingPlanSize } from "./footing-outline";
 
 /**
  * Every foundation is drawn with a type, so it prints a type mark and sits in a foundation schedule from the moment
@@ -36,8 +36,8 @@ export function foundationShapeOf(els: Elements, el: BimElement): FoundationShap
   const family = suggestFoundationFamily(els, el);
   if (!family) return null;
   const isPile = el.classId === "struct.pile" || el.category === "pile";
-  const e = outlineExtent(el.values, el.size);
-  const widthMm = num(family === "continuous" ? Math.min(e.x, e.y) : e.x);
+  const e = footingPlanSize(el.values, el.size, family === "continuous");
+  const widthMm = num(e.x);
   if (widthMm === null) return null;
   const depthMm = family === "pad" || family === "pedestal" || family === "pile_cap" ? num(e.y) : null;
   const stateMm = isPile
@@ -116,3 +116,21 @@ export const FOUNDATION_COMPLETION_ROW: ElementCompletionRow = {
   applies: (el) => el.kind === "component" && el.typeId === undefined && typeof el.classId === "string" && FOUNDATION_CLASS.test(el.classId),
   complete: foundationCompletion,
 };
+
+/** Reuse the same completion rules on a redrawn foundation. Never replace an
+ * explicit design or change a type under other instances sharing it. */
+export function planFoundationRetype(elements: Elements, id: string): Command[] {
+  const el = elements[id];
+  if (el?.kind !== "component" || !el.typeId) return [];
+  const old = elements[el.typeId];
+  if (!old || !isUntouchedModelFoundationType(old)) return [];
+  const { typeId: _previous, ...untyped } = el;
+  const next = foundationCompletion({ elements, added: [] }, untyped)?.type;
+  if (!next || next === el.typeId) return [];
+  const commands: Command[] = [];
+  if (typeof next !== "string") {
+    commands.push({ type: "create_element_type", typeId: next.id, name: next.name, forKinds: [...next.forKinds], ...(next.classId ? { classId: next.classId } : {}), values: { ...next.values } });
+  }
+  commands.push({ type: "set_element_type", elementIds: [id], typeId: typeof next === "string" ? next : next.id });
+  return commands;
+}
