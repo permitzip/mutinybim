@@ -440,6 +440,10 @@ export { ORG_FIELDS, organizationFieldValue };
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+function noGroupOrPhase(el: BimElement): string {
+  return `A ${el.kind.replace(/_/g, " ")} has no group or phase. Select model elements such as walls or parts.`;
+}
+
 function uniqueName<E extends OrganizationEntry & { name: string }>(list: readonly Resolved<E>[], wanted: string, self: string | null, what: string): void {
   const clash = list.find((x) => x.id !== self && sameName(x.entry.name, wanted));
   if (clash) refuse("already_exists", `There is already a ${what} named "${clash.entry.name}". Pick another name.`, [asElementId(clash.id)]);
@@ -523,7 +527,7 @@ class Edit {
       seen.add(raw);
       const el = this.reader.find(asElementId(raw));
       if (!el || ("deleted" in el && el.deleted)) refuse("element_not_found", `${raw} no longer exists. Someone may have removed it; select again.`, [asElementId(raw)]);
-      if (!isOrganized(el)) refuse("wrong_kind", `A ${el.kind.replace(/_/g, " ")} has no group or phase; only model elements (ducts, pipes, parts, walls…) do.`, [el.id]);
+      if (!isOrganized(el)) refuse("wrong_kind", noGroupOrPhase(el), [el.id]);
       const next = change(el);
       if (!next || next === el) continue;
       this.write(next);
@@ -1485,7 +1489,7 @@ function reviewMembers(model: ModelState, selection: ReadonlySet<string>, issueF
       continue;
     }
     if (!isOrganized(el)) {
-      rows.set(id, { id, status: "unavailable", reason: `A ${el.kind.replace(/_/g, " ")} has no group or phase; only model elements (ducts, pipes, parts, walls…) do.` });
+      rows.set(id, { id, status: "unavailable", reason: noGroupOrPhase(el) });
       continue;
     }
     const issue = issueFor(el);
