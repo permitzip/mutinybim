@@ -87,3 +87,32 @@ it.each(["orthogonal", "chamfered"] as const)("chooses the clear %s elbow before
     return prev && clipSegment(prev, p, { x: -1, y: -850 }, { x: 1, y: 850 });
   })).toBe(false);
 });
+
+it.each(["orthogonal", "chamfered"] as const)("picks the printed %s switch leg around a rotated fine-detail fixture with power hidden", style => {
+  const original = plan(), v = original.elements.v, light = original.elements.other;
+  if (v?.kind !== "view" || light?.kind !== "part") throw Error("missing test plan");
+  const type = original.elements[light.typeId];
+  if (type?.kind !== "part_type") throw Error("missing light type");
+  const fixture = { ...light, position: { x: -2250, y: 0 }, rotationDeg: 30 };
+  const m: typeof original = { ...original, elements: { ...original.elements, other: fixture,
+    [light.typeId]: { ...type, definition: { ...type.definition, symbol: [
+      { kind: "rect", center: [0, 0], size: [60, 60], detailLevels: ["medium"] },
+      { kind: "rect", center: [0, 0], size: [480, 540], detailLevels: ["fine"] },
+    ] } },
+  } };
+  const view = { ...v, props: { ...v.props, detailLevel: "fine" as const, circuitGraphics: {
+    style, showCircuits: false, homeRuns: false, switchLegs: true,
+  } } };
+  const shown = new Map<string, PartInstance>(Object.values(m.elements).flatMap(p => p.kind === "part" ? [[p.id, p] as const] : []));
+  const box = partPlanOutline(m, fixture, { scale: 24, detail: "fine" }).bounds;
+  const leg = deriveCircuitGraphics(m, view, shown, 24, "fine").find(g => g.kind === "switch_leg" && g.joins.some(([a, b]) => a === "a" && b === "f1"));
+  const path = leg?.paths[0];
+  if (!box || !leg || !path) throw Error("missing fine-detail obstacle or switch leg");
+  expect(path.some((p, i) => {
+    const prev = path[i - 1];
+    return prev && clipSegment(prev, p, box.min, box.max) !== null;
+  })).toBe(false);
+  const paper = (p: Vec2) => ({ x: p.x / 24, y: -p.y / 24 });
+  const pick = circuitJoinsOnPaper(m, view, shown, 24, paper).find(j => j.kind === "switch_leg" && j.a === "a" && j.b === "f1");
+  expect(pick?.points).toEqual(layoutCircuitGraphics([leg], paper)[0]?.lines[0]);
+});

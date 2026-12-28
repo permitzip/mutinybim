@@ -1715,7 +1715,7 @@ export function typLabel(g: CircuitGraphic, spec: TypicalSpec, template: string 
  * the links serving the parts shown (`shown`, what the plan drew), switch
  * legs, and the copies of typicals.
  */
-export function deriveCircuitGraphics(model: ModelState, view: ViewElement, shown: ReadonlyMap<string, PartInstance>, scale: number, detail: DetailLevel = "medium"): CircuitGraphic[] {
+export function deriveCircuitGraphics(model: ModelState, view: ViewElement, shown: ReadonlyMap<string, PartInstance>, scale: number, detail: DetailLevel = view.props?.detailLevel ?? "medium"): CircuitGraphic[] {
   const settings = resolveCircuitGraphics(view);
   if (settings.style === "off") return [];
   const links = new Map<string, ServiceLink>();
@@ -2304,7 +2304,7 @@ function drawCircuitGraphicsInk(
   shown: ReadonlyMap<string, PartInstance>,
   pass: "all" | "lines" | "labels" = "all",
 ): PaperGraphic[] {
-  const detail: DetailLevel = ctx.detail ?? "medium";
+  const detail: DetailLevel = ctx.detail ?? view.props?.detailLevel ?? "medium";
   // Only reuse the cached layout on the paired "labels" pass so every "lines" or standalone "all" render recomputes with its own `ctx.toPaper`.
   const cached = pass === "labels" ? LAST_LAID.get(shown) : undefined;
   const hit = cached && cached.model === model && cached.view === view && cached.scale === ctx.scale && cached.detail === detail;
