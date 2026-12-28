@@ -7,8 +7,9 @@
  * mark on two lines wrote nothing, and the sheet prints what each line did.
  */
 import { buildSheetSceneFor, commandSchema, executeCommand, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { createShowcaseDemoModel } from "../src/seed";
-import { CSV_FILL_SHEET } from "../src/seed/showcase-csv-fill";
+import { CSV_FILL_PARTS, CSV_FILL_SHEET, CSV_FILL_VIEW } from "../src/seed/showcase-csv-fill";
 
 const values = (model: ModelState, id: string) => {
   const el = model.elements[id];
@@ -27,9 +28,23 @@ describe("Showcase G-467 schedule cells from a pasted CSV", () => {
     expect(values(model, "csv-4")).not.toHaveProperty("supplier_note");
   });
 
+  it("lists the proof markers on G-467 without adding equipment to the building quantities", () => {
+    const markers = (id: string) => {
+      const view = model.elements[id];
+      if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing schedule " + id);
+      const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
+      const ids = rows.rowElementIds?.flat() ?? rows.elementIds;
+      expect(ids.length).toBeGreaterThan(0);
+      return CSV_FILL_PARTS.filter((part) => ids.includes(part));
+    };
+    expect(markers(CSV_FILL_VIEW)).toEqual(CSV_FILL_PARTS);
+    expect(markers("view-sched-campus-takeoff")).toEqual([]);
+    expect(markers("view-quantity-handoff")).toEqual([]);
+  });
+
   it("prints the CSV and every line's status on G-467", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, CSV_FILL_SHEET, { projectName: "MutinyBIM Showcase" })).replace(/\u00a0/g, " ").replace(/&#39;|&apos;/g, "'");
-    for (const text of ["SCHEDULE CELLS FROM A PASTED CSV", "EQUIPMENT FROM THE SUPPLIER'S CSV", "CSV-9,1,m,No such mark", "Line 5, CSV-9: NO ROW WITH THIS MARK.", "Line 7, CSV-4: MARK ON TWO LINES, NOT WRITTEN.", "Line 3, CSV-2: APPLIED (blank length left as it was)."]) {
+    for (const text of ["SCHEDULE CELLS FROM A PASTED CSV", "EQUIPMENT FROM THE SUPPLIER'S CSV", "CSV-9,1,m,No such mark", "Line 4, CSV-3: APPLIED (inches converted to millimetres).", "Line 5, CSV-9: NO ROW WITH THIS MARK.", "Line 7, CSV-4: MARK ON TWO LINES, NOT WRITTEN.", "Line 3, CSV-2: APPLIED (blank length left as it was)."]) {
       expect(svg).toContain(text);
     }
   });

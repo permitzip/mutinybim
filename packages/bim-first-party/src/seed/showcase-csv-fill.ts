@@ -2,6 +2,7 @@
 import { partDefinition, type Command, type ModelState, type PartTypeDefinition, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback, stageScheduleCsvFill, type ScheduleCsvFillSpec, type ScheduleCsvLine } from "@permitzip/bim-kernel/schedules";
 
+export const CSV_FILL_GROUP = "group-g467-csv-fill";
 export const CSV_FILL_SHEET = "sheet-g467-csv-fill";
 export const CSV_FILL_VIEW = "view-sched-g467-csv-fill";
 export const CSV_FILL_TYPE = "csv-fill-equipment-marker";
@@ -68,7 +69,7 @@ export const SHOWCASE_CSV_FILL_SPEC: ScheduleCsvFillSpec = {
 
 /** G-467 setup: the markers, their schedule and the sheet. The fill runs after, on the placed markers. */
 export function showcaseCsvFillSetup(): readonly Command[] {
-  const groupId = "group-g467-csv-fill";
+  const groupId = CSV_FILL_GROUP;
   return [
     { type: "save_part_types", label: "Showcase CSV fill equipment marker", types: [{ typeId: CSV_FILL_TYPE, definition: SHOWCASE_CSV_FILL_MARKER }] },
     { type: "create_group", groupId, name: "G-467 CSV Fill Proof", description: "Markers listed only on the G-467 schedule.", defaultVisibility: "hide" },
@@ -109,7 +110,7 @@ const STATUS_WORDS: Readonly<Record<ScheduleCsvLine["status"], string>> = {
 function lineWords(line: ScheduleCsvLine): string {
   const blank = line.cells.filter((c) => c.status === "blank").map((c) => c.column === "run_length" ? "length" : "note");
   const inches = line.cells.some((c) => c.unit === "in" && c.status === "applies");
-  const extra = line.status === "applied" ? [blank.length ? `blank ${blank.join(", ")} left as it was` : "", inches ? "inches stored in metres" : ""].filter(Boolean).join("; ") : "";
+  const extra = line.status === "applied" ? [blank.length ? `blank ${blank.join(", ")} left as it was` : "", inches ? "inches converted to millimetres" : ""].filter(Boolean).join("; ") : "";
   return `Line ${line.line}, ${line.key || "no mark"}: ${STATUS_WORDS[line.status]}${extra ? ` (${extra})` : ""}.`;
 }
 
