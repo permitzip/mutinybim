@@ -106,14 +106,19 @@ export interface KitchenHeatRow {
 
 /** A kitchen heat table's rows as read: appliance, hood (null: the row doesn't say) and heat, rows without a number left out. */
 export function kitchenHeatRows(table: LookupTable): KitchenHeatRow[] {
-  const at = (key: string, fallback: number) => {
+  const keys = ["appliance", "hooded", "sensible_btuh", "latent_btuh"];
+  const at = (key: string) => {
     const i = table.columns.findIndex((c) => c.key === key);
-    return i >= 0 ? i : fallback;
+    if (i >= 0) return i;
+    // A legacy position may already belong to another named column.
+    const fallback = keys.indexOf(key);
+    const column = table.columns[fallback];
+    return column && !keys.includes(column.key) ? fallback : -1;
   };
-  const a = at("appliance", 0);
-  const h = at("hooded", 1);
-  const s = at("sensible_btuh", 2);
-  const l = at("latent_btuh", 3);
+  const a = at("appliance");
+  const h = at("hooded");
+  const s = at("sensible_btuh");
+  const l = at("latent_btuh");
   const out: KitchenHeatRow[] = [];
   for (const row of table.rows) {
     const name = row[a];
