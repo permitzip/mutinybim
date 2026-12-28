@@ -58,20 +58,26 @@ const FACTOR = { asd: "load duration factor", lrfd: "time effect factor" } as co
 export const loadFactorOf = (basis: "asd" | "lrfd", v: { readonly duration?: number | null; readonly timeEffect?: number | null }): number | null => (basis === "asd" ? v.duration : v.timeEffect) ?? null;
 
 /** The greatest value published for this direction at the demand's own load factor or a longer load's (a smaller factor). */
-export function capacityFor(p: ConnectorProduct, d: ConnectorDemand): ConnectorCheck {
+export function capacityFor(p: ConnectorProduct, d: ConnectorDemand, sg: number | null = null): ConnectorCheck {
   const none = (status: "not_stated" | "refused", how: string): ConnectorCheck => ({ demand: d, capacity: null, ratio: null, status, how });
   if (p.basis !== d.basis) return none("refused", `the demand is ${d.basis.toUpperCase()} and the product's values are ${p.basis.toUpperCase()}: nothing is converted between them`);
-  const rows = p.capacities.filter((c) => c.direction === d.direction);
-  if (!rows.length) return none("not_stated", `its source gives no ${d.direction} capacity`);
+  const published = p.capacities.filter((c) => c.direction === d.direction);
+  if (!published.length) return none("not_stated", `its source gives no ${d.direction} capacity`);
+  // A value published for a species group holds for wood at least that dense.
+  const rows = published.filter((c) => c.sg === undefined || (sg !== null && c.sg <= sg + 1e-9));
+  if (!rows.length) {
+    const least = Math.min(...published.flatMap((c) => c.sg ?? []));
+    return none("not_stated", sg === null ? `its source gives ${d.direction} capacities by the wood's specific gravity (${least} or more), and the connection doesn't state it` : `its source gives no ${d.direction} capacity for wood of a specific gravity of ${sg}: the least it covers is ${least}`);
+  }
   const what = FACTOR[d.basis];
   const want = loadFactorOf(d.basis, d);
   if (want === null) return none("not_stated", `the demand gives no ${what}, so no published capacity can be matched to it`);
   const usable = rows.flatMap((c) => { const f = loadFactorOf(p.basis, c); return f !== null && f <= want + 1e-9 ? [{ ...c, f }] : []; }).sort((a, b) => b.lb - a.lb);
   const best = usable[0];
   if (!best) return none("not_stated", `no ${d.direction} capacity is stated at a ${what} of ${want} or less`);
-  if (usable.some((c) => c !== best && Math.abs(c.f - best.f) < 1e-9)) return none("not_stated", `its source is entered with two ${d.direction} capacities at a ${what} of ${best.f}`);
+  if (usable.some((c) => c !== best && Math.abs(c.f - best.f) < 1e-9 && c.sg === best.sg)) return none("not_stated", `its source is entered with two ${d.direction} capacities at a ${what} of ${best.f}`);
   const ratio = d.lb / best.lb;
-  return { demand: d, capacity: best.lb, ratio, status: ratio <= 1 + 1e-9 ? "ok" : "over", how: `${best.lb} lb ${d.direction} at ${p.basis === "asd" ? "load duration" : "time effect factor"} ${best.f} (${best.source ?? p.source})` };
+  return { demand: d, capacity: best.lb, ratio, status: ratio <= 1 + 1e-9 ? "ok" : "over", how: `${best.lb} lb ${d.direction} at ${p.basis === "asd" ? "load duration" : "time effect factor"} ${best.f}${best.sg === undefined ? "" : `, wood SG ${best.sg} or more`} (${best.source ?? p.source})` };
 }
 
 export interface ConnectorIssue { readonly code: string; readonly severity: "error" | "warning" | "info"; readonly message: string }
@@ -137,7 +143,7 @@ function fastenerTotals(rows: readonly ConnectorFastener[]): Map<string, Connect
   return totals;
 }
 
-export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection, "fasteners" | "service" | "anchorage">, pt: ConnectionPoint): { readonly checks: readonly ConnectorCheck[]; readonly issues: readonly ConnectorIssue[] } {
+export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection, "fasteners" | "service" | "anchorage" | "sg" | "restrictionsMet">, pt: ConnectionPoint): { readonly checks: readonly ConnectorCheck[]; readonly issues: readonly ConnectorIssue[] } {
   const issues: ConnectorIssue[] = [];
   const add = (code: string, severity: ConnectorIssue["severity"], message: string) => issues.push({ code, severity, message });
   const usable = p.use.filter((u) => USE[u].on.includes(pt.kind) && !(u === "joist_hanger" && !pt.hung) && !(u === "roof_to_wall" && pt.hung));
@@ -172,13 +178,16 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
   };
   if (pt.kind === "member_end") { limit(pt.skewDeg, p.limits?.skewDeg, "skew"); limit(pt.slopeDeg, p.limits?.slopeDeg, "slope"); }
   if (p.limits?.service) {
-    if (!c.service) add("service-unstated", "warning", `is limited to ${p.limits.service.join(", ")} service, and the connection's is not stated`);
+    if (p.limits.service.length === 0) add("installation", "error", "lists no permitted service conditions. Check the source before selecting this connector");
+    else if (!c.service) add("service-unstated", "warning", `is limited to ${p.limits.service.join(", ")} service, and the connection's is not stated`);
     else if (!p.limits.service.some((s) => s.toLowerCase() === c.service?.toLowerCase())) add("installation", "error", `is limited to ${p.limits.service.join(", ")} service, not ${c.service}`);
   }
 
+  if (p.restrictions?.length && !c.restrictionsMet) add("restriction-open", "warning", `holds only where its source's conditions are met, and the connection doesn't say they are: ${p.restrictions.join("; ")}`);
+
   // Demand against capacity, direction by direction.
   const all = simultaneousLoads(pt.demands);
-  let checks = all.map((d) => capacityFor(p, d));
+  let checks = all.map((d) => capacityFor(p, d, c.sg?.value ?? null));
   // Dead load alone rarely governs (NDS 2.3.2: only where D/0.9 is the greatest). Where it can't, its missing 0.9 value is not asked for.
   const governs = (d: ConnectorDemand) => all.every((o) => o === d || o.direction !== d.direction || o.basis !== d.basis || o.duration === null || d.lb / (d.duration ?? 1) >= o.lb / o.duration - 1e-9);
   checks = checks.filter((k) => !(k.status === "not_stated" && k.demand.name === "D" && k.demand.basis === "asd" && k.demand.duration === 0.9 && all.length > 1 && !governs(k.demand)));

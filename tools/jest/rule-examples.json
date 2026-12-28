@@ -10,6 +10,9 @@
     "struct.wood_panels_open",
     "struct.wood_purchase_open"
   ],
+  "packages/bim-first-party/__tests__/wood-pieces-model.test.ts": [
+    "struct.wood_fabrication_open"
+  ],
   "packages/bim-first-party/__tests__/lumber-order-model.test.ts": [
     "struct.lumber_order_open"
   ],
@@ -223,6 +226,9 @@
   ],
   "packages/bim-pack-architecture/__tests__/continuous-surface-split.test.ts": [
     "architecture.continuous_surface_split"
+  ],
+  "packages/bim-pack-civil/__tests__/roads.test.ts": [
+    "civil.road_not_drawn"
   ],
   "packages/bim-pack-civil/__tests__/c5v-grading-authoring.test.ts": [
     "civil.ada_slope_violation",
