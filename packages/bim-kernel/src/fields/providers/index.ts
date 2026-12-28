@@ -20,7 +20,6 @@ import { USABLE_SOURCE_POINT } from "../../use/usable";
 export * from "./support";
 export { ASSET_FIELD_PROVIDER } from "./asset";
 export { LOADS_FIELD_PROVIDER, estimateVsDevicesText } from "./loads";
-export { ownLevelId } from "./level-room";
 export { PLACEMENT_FIELD_PROVIDER, PLACEMENT_PLACED, PLACEMENT_PLANNED } from "./placement";
 export { RISER_FIELD_PROVIDER } from "./riser";
 export { SERVES_PROVIDER, SERVES_RULE_POINT, servesOf, sourceOf, type ServesRuleDef } from "./serves";

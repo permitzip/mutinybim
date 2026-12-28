@@ -1,4 +1,4 @@
-import { asElementId, checkImportedObject, fittingInsulationShell, readonlyElementValues, hostedOpenings, hostVoidsOf, keptProperty, keptQuantitiesHold, keptSetsOf, meshFileBodies, meshFileBodyOf, meshFileInfoOf, ownLevelId, roomBody, type BimElement, type IfcKeptSet, type IfcKeptValue, type ImportDecision, type MeshFileBounds } from "@permitzip/bim-kernel";
+import { asElementId, checkImportedObject, fittingInsulationShell, readonlyElementValues, hostedOpenings, hostVoidsOf, keptProperty, keptQuantitiesHold, keptSetsOf, meshFileBodies, meshFileBodyOf, meshFileInfoOf, importLevelSource, roomBody, type BimElement, type IfcKeptSet, type IfcKeptValue, type ImportDecision, type MeshFileBounds } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { globalIdOf, readFlex, readRunFittings, type IfcFlexRead, type IfcRunFittingsRead } from "./ifc-reads";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
@@ -366,14 +366,12 @@ export const ifc = {
       // A record the slice left out would read as "not carried". Refuse instead of concluding.
       const slice = sliceOf(ctx);
       if (slice) {
-        const hostId = el.kind === "opening" && !ownLevelId(el) ? el.hostId : undefined;
-        const record = hostId ? model.elements[hostId] : el;
-        if (hostId && !record && !sliceHoldsAll(slice, "wall")) {
-          throw new ScriptReadError(`To check the storey with ifc.importChecks, read the host wall ${hostId} too.`);
+        const source = importLevelSource(model.elements, el);
+        if (source.kind === "missing-host" && !sliceHoldsAll(slice, "wall")) {
+          throw new ScriptReadError(`To check the storey with ifc.importChecks, read the host wall ${source.hostId} too.`);
         }
         // A name is unique only if we can see every level. An explicit ID needs just that level.
-        const levelId = record && ownLevelId(record);
-        if (!sliceHoldsAll(slice, "level") && (!levelId || model.elements[levelId]?.kind !== "level")) {
+        if (!sliceHoldsAll(slice, "level") && (source.kind !== "id" || model.elements[source.id]?.kind !== "level")) {
           throw new ScriptReadError('To check the storey with ifc.importChecks, set reads.levels to true and run without a level or zone filter.');
         }
       }
