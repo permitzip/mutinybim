@@ -888,6 +888,404 @@ export default defineScript({
 });
 ```
 
+## From an empty project to shop drawings, a step at a time
+
+Builds a synthetic one-bay shop, 24 x 16 ft, from nothing: slab, footings and grid, a small steel frame on base plates, walls and a roof, one pressed-steel door frame worked out from the wall, every piece of that frame laid out flat, and three sheets (plan, section and elevation; steel framing and lists; the door frame's shop drawing with its cut list). Run it a step at a time so people can watch, or all at once. Steel sizes are typed in to draw with: no loads, no code check.
+
+Run it: `npm run example -- from-scratch-to-shop-drawings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/from-scratch-to-shop-drawings.ts`](../../packages/bim-script/examples/from-scratch-to-shop-drawings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * From an empty project to shop drawings: a one-bay shop, 24 x 16 ft, its steel
+ * frame, its walls, one pressed-steel door frame worked out from the wall, every
+ * piece of that frame laid flat, and three sheets.
+ *
+ * `step` builds it a part at a time, in the order listed, so people can watch.
+ * `all` is the same steps in one go. Each step runs once. After it, the
+ * change-the-wall example changes the wall and works the door frame again.
+ *
+ * Steel sizes, plates, rods and footings are typed in to draw with. Nothing is
+ * designed: no loads, no code check. S-101 is a framing plan with lists, not a
+ * steel shop drawing. HM-101 is the shop drawing: the door frame's own steel.
+ * All synthetic. Frame sizes are typical, to check with the shop.
+ */
+import { anchorage, building, checks, defineScript, documents, drafting, equipment, units, type HollowMetalFrameInfo } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const inMm = (length: Parameters<typeof units.in_>[0]) => Math.round(units.in_(length, "mm") * 100) / 100;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const paper = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+const STEPS = [
+  { value: "ground", label: "1. Slab, footings and grid" },
+  { value: "steel", label: "2. Columns, plates and beams" },
+  { value: "shell", label: "3. Walls and roof" },
+  { value: "door", label: "4. The door frame, worked from the wall" },
+  { value: "blanks", label: "5. The frame's steel, laid flat" },
+  { value: "sheets", label: "6. Three sheets" },
+] as const;
+
+const COLUMNS = [["A1", 1.5, 1.5], ["B1", 22.5, 1.5], ["B2", 22.5, 14.5], ["A2", 1.5, 14.5]] as const;
+const MARK = "HM-26";
+const DOOR_X = 8;
+/** Clear ground beside the shop, where the flat steel lies. */
+const YARD = { x: 48, y: -20, width: 18, depth: 9 };
+/** The flat steel lies up on blocks, clear of the slab. */
+const ON_BLOCKS = mm(55);
+/** Columns stand on the footings, this far under the floor. */
+const FOOTING_TOP = inch(-6);
+const SOUTH_WALL = "shop-wall-1";
+/** A shop's sizes are millimeters whatever the project's units are. */
+const SHOP_MM = { units: "mm", roundTo: 0.1, fixedUnits: true };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: { type: "choice", label: "Step", default: "all", choices: [{ value: "all", label: "Everything" }, ...STEPS] },
+    wall: { type: "quantity", kind: "length", unit: "mm", label: "Wall thickness", default: mm(124), min: mm(120), max: mm(220) },
+  },
+  notes: { publicNote: "Built a one-bay shop from bare ground, with its steel, one door frame worked from the wall, and three sheets." },
+  run(ctx, { step, wall }) {
+    const does = (name: (typeof STEPS)[number]["value"]) => step === "all" || step === name;
+    // Every later step must use the existing physical wall and saved frame.
+    // A stale default must not resize a door already placed by an earlier step.
+    const frame = (): HollowMetalFrameInfo => {
+      const host = ctx.model.ofKind("wall").find(({ id }) => id === SOUTH_WALL);
+      if (!host || Math.abs(host.thickness - inMm(wall)) > 0.1) throw new Error("The shop wall is missing or has a different thickness. Use the saved wall thickness for this step.");
+      const existing = ctx.model.ofKind("part_type").some(({ id }) => id === "shop-frame");
+      const saved = existing ? building.hollowMetalFrameInputs(ctx, "shop-frame") : null;
+      if (existing && (!saved || saved.mark !== MARK || !saved.wall || Math.abs(inMm(saved.wall) - host.thickness) > 0.1 || saved.depth || saved.throat)) {
+        throw new Error("The saved shop frame cannot be reproduced from this wall. Use change-the-wall or repair the saved frame first.");
+      }
+      return building.hollowMetalFrame(ctx, saved ?? { id: "shop-frame", mark: MARK, hand: "RHR", wall });
+    };
+
+    if (does("ground")) {
+      if (!ctx.model.levels().some((level) => level.name === "Level 1")) building.level(ctx, { id: "shop-level-1", name: "Level 1", elevation: ft(0) });
+      building.level(ctx, { id: "shop-top-of-steel", name: "Top of steel", elevation: ft(11), buildingStory: false });
+    }
+    const level = ctx.model.levels().find(({ name }) => name === "Level 1")?.id;
+    const steelLevel = ctx.model.levels().find(({ name }) => name === "Top of steel")?.id;
+    if (!level || !steelLevel) {
+      ctx.report("Start with the ground", "Run step 1 first: it makes the two levels.");
+      return;
+    }
+
+    if (does("ground")) {
+      const slab = building.floor(ctx, { id: "shop-slab", level, points: [at(-1, -1), at(25, -1), at(25, 17), at(-1, 17)], thickness: inch(6), material: "architecture.concrete_slab", mark: "SOG" });
+      // The edge turns down all round. One run goes round a corner, so two of them close it.
+      for (const edge of [0, 2]) building.slabEdge(ctx, slab, { id: `turned-down-${edge}`, edge, edges: 2, width: inch(12), depth: inch(12) });
+      for (const [name, x, y] of COLUMNS) {
+        building.footing(ctx, { id: `F-${name}`, level, at: at(x, y), width: ft(3), depth: ft(3), thickness: inch(12), baseOffset: FOOTING_TOP, mark: "F1" });
+        // A pocket in the slab, so the plate sits on its footing. It is filled once the steel is plumb.
+        building.floorOpening(ctx, { floor: slab, center: at(x, y), width: inch(18), depth: inch(18) });
+      }
+      const grid = (label: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>) => building.grid(ctx, { id: `shop-grid-${label}`, level, label, from, to });
+      grid("A", at(1.5, -4), at(1.5, 20));
+      grid("B", at(22.5, -4), at(22.5, 20));
+      grid("1", at(-4, 1.5), at(28, 1.5));
+      grid("2", at(-4, 14.5), at(28, 14.5));
+      ctx.report("Slab, square feet", Math.round(units.in_(building.planArea(ctx, slab).netArea, "ft2")));
+    }
+
+    if (does("steel")) {
+      const plate = inch(0.75);
+      for (const [name, x, y] of COLUMNS) {
+        building.column(ctx, { id: `C-${name}`, level, at: at(x, y), baseOffset: inch(-6 + 0.75), topLevel: steelLevel, topOffset: inch(0), section: "W8X31", grade: "A992", mark: "C1" });
+        anchorage.assembly(ctx, {
+          id: `BP-${name}`, level, at: at(x, y), baseOffset: FOOTING_TOP, column: `C-${name}`, support: `F-${name}`,
+          plate: { width: inch(14), depth: inch(14), thickness: plate, holeDiameter: inch(1), mark: "BP1", material: "plate, as specified" },
+          rods: { diameter: inch(0.75), length: inch(14), embedment: inch(10), mark: "AR1", material: "rod, as specified", pattern: { nx: 2, ny: 2, spacingX: inch(10), spacingY: inch(10) } },
+        });
+      }
+      const beam = (id: string, mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>) => building.beam(ctx, { id, level: steelLevel, from, to, section, grade: "A992", mark });
+      // Each stops short of the steel it meets. What joins them is not modeled.
+      const column = 0.35, web = 0.12;
+      beam("G-1", "G1", "W16X26", at(1.5 + column, 1.5), at(22.5 - column, 1.5));
+      beam("G-2", "G1", "W16X26", at(1.5 + column, 14.5), at(22.5 - column, 14.5));
+      for (const x of [1.5, 22.5]) beam(`B-${x}`, "B2", "W8X10", at(x, 1.5 + column), at(x, 14.5 - column));
+      for (const x of [8.5, 15.5]) beam(`B-${x}`, "B1", "W8X10", at(x, 1.5 + web), at(x, 14.5 - web));
+      const steel = checks.clashReport(ctx, { scope: "all", types: ["structure"], detail: "full" });
+      ctx.report("Does the steel connect?", { findings: steel.total, says: steel.findings.map(({ message }) => message) });
+    }
+
+    if (does("shell")) {
+      building.walls(ctx, { id: "shop-wall", level, points: [at(0, 0), at(24, 0), at(24, 16), at(0, 16)], closed: true, thickness: wall, height: ft(11) });
+      building.roof(ctx, { id: "shop-roof", level: steelLevel, form: "flat", points: [at(-1, -1), at(25, -1), at(25, 17), at(-1, 17)], thickness: inch(6), material: "architecture.standing_seam_metal" });
+    }
+
+    if (does("door")) {
+      const made = frame();
+      building.wallOpening(ctx, { id: "shop-door-hole", wall: SOUTH_WALL, along: ft(DOOR_X), width: made.holeWidth, height: made.holeHeight, sill: mm(0) });
+      // Its origin is mid-opening on the pull face, which is outside here.
+      equipment.place(ctx, { id: "shop-door", level, type: made.opening, mark: MARK, at: { x: ft(DOOR_X), y: mm(-inMm(made.wallCenter)) } });
+      ctx.report("The frame, from the wall", { wall: inMm(wall), throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth), hole: `${inMm(made.holeWidth)} x ${inMm(made.holeHeight)}` });
+      ctx.report("What the door meets", checks.clashes(ctx, { ids: ["shop-door"], involving: true, scope: "all", types: ["hard"] }).map(({ message }) => message));
+      ctx.report("Check with the shop", made.notes);
+    }
+
+    if (does("blanks")) {
+      building.floor(ctx, { id: "shop-yard", level, points: [at(YARD.x, YARD.y), at(YARD.x + YARD.width, YARD.y), at(YARD.x + YARD.width, YARD.y + YARD.depth), at(YARD.x, YARD.y + YARD.depth)], thickness: inch(4), mark: "YARD" });
+      // The members one under another. Each kind of loose piece has a column of its own. The cut list counts what lies here.
+      const { members, loose } = laidOut(frame());
+      for (const { piece, x, y, n } of [...members, ...loose]) equipment.place(ctx, { id: `shop-flat-${piece.mark}-${n}`, level, type: piece.type, mark: piece.mark, at: { x: mm(x), y: mm(y) }, height: ON_BLOCKS });
+      ctx.report("Pieces of steel laid flat", members.length + loose.length);
+    }
+
+    if (does("sheets")) {
+      const made = frame();
+      const plan = documents.planView(ctx, { id: "shop-plan", level, name: "Floor plan", scale: 32, hideDrafting: ["callouts"], crop: { from: at(-5.5, -6), to: at(29, 21.5) } });
+      documents.autoDimension(ctx, { view: plan, elements: ["shop-grid-A", "shop-grid-B"], mode: "chain", direction: "horizontal" });
+      // Tied to the wall's two faces, so it follows the wall by itself.
+      drafting.dimension(ctx, { id: "shop-plan-wall", view: plan, from: at(12, 0), to: at(12, 0.1), kind: "linear", direction: "vertical", offset: mm(-9), prefix: "WALL ", refs: [{ elementId: SOUTH_WALL, anchor: "edge_right" }, { elementId: SOUTH_WALL, anchor: "edge_left" }], style: SHOP_MM });
+      const section = documents.sectionView(ctx, { id: "shop-section", name: "Section through the door", referencingView: plan, from: at(DOOR_X - 1.2, -4), to: at(DOOR_X - 1.2, 20), scale: 32, crop: { from: at(0.5, -2.5), to: at(23.5, 12.5) } });
+      const south = documents.elevationView(ctx, { id: "shop-south", name: "South elevation", referencingView: plan, from: at(-2, -6), to: at(26, -6), scale: 32, crop: { from: at(0, -0.02), to: at(28, 12.5) } });
+      const whole = documents.view3d(ctx, { id: "shop-3d", name: "The shop", lookFrom: "south_east", projection: "orthographic", fitElements: ["shop-slab", "shop-roof"], showCropBox: false });
+      documents.setView(ctx, whole, { visualStyle: "hidden_line" });
+
+      const framing = documents.planView(ctx, { id: "shop-framing", level: steelLevel, name: "Roof framing", scale: 32, discipline: "structure", hideDrafting: ["callouts"], viewBottom: ft(-3), viewDepth: ft(0), cutHeight: ft(1), hideElements: ["shop-roof"], crop: { from: at(-5.5, -6), to: at(29, 21.5) } });
+      const bare = documents.view3d(ctx, { id: "shop-steel-3d", name: "Slab and steel", lookFrom: "south_east", projection: "orthographic", fitElements: ["shop-slab", "shop-roof"], showCropBox: false });
+      documents.setView(ctx, bare, { visualStyle: "shaded_edges", hideElements: ["shop-roof", "shop-door", ...ctx.model.ofKind("wall").map(({ id }) => id)] });
+      const steelList = documents.schedule(ctx, { id: "shop-steel-list", name: "Steel, one row for each piece", classes: ["struct.beam", "struct.column"], columns: ["mark", "section", "qto.length"], sort: ["mark"], itemize: true, totals: true });
+      const { anchorRods, basePlates } = anchorage.schedules(ctx, { anchorRods: "shop-rods", basePlates: "shop-plates" });
+
+      const x0 = inMm(ft(DOOR_X)), jambX = x0 + inMm(made.holeWidth) / 2;
+      const jamb = documents.planView(ctx, { id: "shop-jamb", level, name: "Jamb in the wall", scale: 1, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(jambX - 85), y: mm(-inMm(made.depth) / 2 - 8) }, to: { x: mm(jambX + 122), y: mm(inMm(made.depth) / 2 + 8) } } });
+      jambDimensions(ctx, jamb, jambX, inMm(wall), made);
+      const front = documents.elevationView(ctx, { id: "shop-door-front", name: `${MARK}, from outside`, referencingView: plan, from: at(DOOR_X - 2.5, -3), to: at(DOOR_X + 2.5, -3), scale: 12, crop: { from: at(0, -0.3), to: at(5, 7.8) }, hideElements: [level, steelLevel], detailLevel: "fine" });
+      const flat = documents.planView(ctx, { id: "shop-flats", level, name: "Laid flat, visible side up", scale: 10, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(inMm(ft(YARD.x)) + 80), y: mm(inMm(ft(YARD.y)) + 250) }, to: { x: mm(inMm(ft(YARD.x)) + 5200), y: mm(inMm(ft(YARD.y + YARD.depth)) - 60) } } });
+      const { members, loose } = laidOut(made);
+      // One live tag over the first of each kind.
+      for (const { piece, x, y, n } of [...members, ...loose]) if (n === 1) documents.tag(ctx, { view: flat, element: `shop-flat-${piece.mark}-1`, fields: ["mark"], at: { x: mm(x + (inMm(piece.length) > 500 ? 130 : inMm(piece.length) / 2)), y: mm(y + (inMm(piece.length) > 500 ? 440 : inMm(piece.width) + 45)) }, leader: false });
+      const cut = documents.schedule(ctx, {
+        id: "shop-cut-list", name: `Cut list, one ${MARK} frame`, classes: ["gen.generic_model"], itemize: false, sort: ["type_mark"],
+        columns: ["type_mark", "count", "param.hm_piece", "param.hm_steel", "param.hm_width", "param.hm_length", "param.hm_mass"],
+        filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "in", value: made.pieces.map(({ mark }) => mark) }],
+      });
+      const fromEdge = ({ flat: span }: HollowMetalFrameInfo["preps"][number]) => (span ? `${inMm(span[0])} to ${inMm(span[1])}` : "");
+      const preps = documents.staticTable(ctx, {
+        id: "shop-preps", name: "Holes and seats, millimeters",
+        columns: [{ key: "id", label: "Prep" }, { key: "what", label: "For" }, { key: "up", label: "Center, from floor" }, { key: "high", label: "Height" }, { key: "flat", label: "On the flat, from edge" }],
+        rows: made.preps.map((prep) => ({ id: prep.id, what: prep.what, up: inMm(prep.fromFloor), high: inMm(prep.height), flat: fromEdge(prep) })),
+      });
+
+      const a = documents.sheet(ctx, { id: "shop-sheet-a", number: "A-101", name: "PLAN, SECTION AND ELEVATION" });
+      const s = documents.sheet(ctx, { id: "shop-sheet-s", number: "S-101", name: "STEEL FRAMING AND LISTS" });
+      const h = documents.sheet(ctx, { id: "shop-sheet-h", number: "HM-101", name: "HOLLOW METAL FRAME, SHOP DRAWING" });
+      documents.place(ctx, s, framing, paper(210, 170));
+      documents.place(ctx, s, bare, paper(210, 415), 50);
+      documents.place(ctx, s, steelList, paper(600, 110));
+      documents.place(ctx, s, basePlates, paper(600, 235));
+      documents.place(ctx, s, anchorRods, paper(600, 320));
+      documents.place(ctx, h, jamb, paper(140, 160));
+      documents.place(ctx, h, front, paper(345, 145));
+      documents.place(ctx, h, flat, paper(285, 445));
+      documents.place(ctx, h, cut, paper(635, 110));
+      documents.place(ctx, h, preps, paper(635, 290));
+
+      documents.place(ctx, a, plan, paper(210, 170));
+      documents.place(ctx, a, whole, paper(210, 415), 50);
+      documents.place(ctx, a, section, paper(600, 150));
+      documents.place(ctx, a, south, paper(600, 400));
+      drafting.note(ctx, { view: s, at: paper(470, 395), width: mm(260), text: "Sizes are typed in to draw with. Nothing here is designed: no loads and no code check.\nThis is a framing plan with lists. It is not a steel shop drawing: joints between the pieces are not modeled." });
+      drafting.note(ctx, { view: h, at: paper(560, 395), width: mm(200), text: `The frame is worked out from the wall. Millimeters.\n${made.notes.join("\n")}` });
+
+      ctx.report("Cut list", documents.scheduleRows(ctx, cut).rows.map(({ display }) => display));
+      ctx.report("Steel list", documents.scheduleRows(ctx, steelList).rows.map(({ display }) => display));
+      const found = checks.clashReport(ctx, { scope: "all" });
+      ctx.report("Whole-model check", { by_rule: found.by_rule, by_severity: found.by_severity });
+    }
+    ctx.label(step === "all" ? "One-bay shop, from bare ground to shop drawings" : `One-bay shop, ${STEPS.find(({ value }) => value === step)?.label ?? step}`);
+  },
+});
+
+type Piece = HollowMetalFrameInfo["pieces"][number];
+interface Laid { readonly piece: Piece; readonly x: number; readonly y: number; readonly n: number }
+
+/** Where each piece lies in the yard, in millimeters from project zero. */
+function laidOut({ pieces }: HollowMetalFrameInfo): { readonly members: readonly Laid[]; readonly loose: readonly Laid[] } {
+  const left = inMm(ft(YARD.x)) + 200, top = inMm(ft(YARD.y + YARD.depth)) - 200;
+  const members: Laid[] = [], loose: Laid[] = [];
+  // Rows and columns keep room for the widest wall this script takes, so a changed frame stays where it lay.
+  let y = top, x = left + 2500, down = top;
+  for (const piece of pieces) {
+    const long = inMm(piece.length), wide = inMm(piece.width);
+    if (long > 500) {
+      members.push({ piece, x: left, y: y - 480, n: 1 });
+      y -= 620;
+      continue;
+    }
+    // Under the last kind, or at the top of the next column when there is no room left.
+    const step = wide + 30, high = piece.qty * step + 90;
+    if (down - high < top - 1900) {
+      x += 480;
+      down = top;
+    }
+    for (let n = 1; n <= piece.qty; n++) loose.push({ piece, x, y: down - 60 - n * step, n });
+    down -= high;
+  }
+  return { members, loose };
+}
+
+type Script = Parameters<typeof building.level>[0];
+
+/** What the wall, the throat and the whole frame measure. A placed part has no faces to tie to, so the script draws these from the same numbers. */
+function jambDimensions(ctx: Script, view: string, x: number, wall: number, made: HollowMetalFrameInfo): void {
+  const depth = inMm(made.depth), throat = inMm(made.throat);
+  for (const [name, across, out] of [["WALL", wall, 14], ["THROAT", throat, 38], ["DEPTH", depth, 62]] as const) {
+    drafting.dimension(ctx, { id: `${view}-${name.toLowerCase()}`, view, from: { x: mm(x + 30), y: mm(-across / 2) }, to: { x: mm(x + 30), y: mm(across / 2) }, kind: "linear", direction: "vertical", offset: mm(-out), prefix: `${name} `, style: SHOP_MM });
+  }
+}
+```
+
+## Change a wall's thickness and rework its steel door frame
+
+One input: a new wall thickness for the door you name. Makes the door's wall and the walls joined to it that thick, works the pressed-steel frame again from its saved inputs, slides the door so the frame wraps the wall, and draws its dimensions again. Reports what the check says with only the wall changed, then with the frame worked again, and which lines of the cut list changed. Run it after from-scratch-to-shop-drawings, or on the Showcase's build day sheet.
+
+Run it: `npm run example -- change-the-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-the-wall.ts`](../../packages/bim-script/examples/change-the-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Change one number, a wall's thickness, and bring its steel door frame along.
+ *
+ * Give a door's mark and a new thickness. The script finds the wall that door
+ * is in and the walls joined to it, makes them that thick, works the pressed-
+ * steel frame again from its own saved inputs, slides the door so its frame
+ * wraps the new wall, and draws the frame's dimensions again. The blanks laid
+ * out flat and the cut list use the same frame, so they change with it.
+ *
+ * It reports what the check says with only the wall changed, then with the
+ * frame worked again, and the cut list before and after. Nothing here happens
+ * by itself: one run does it. Undo puts it all back.
+ *
+ * It works on the shop that from-scratch-to-shop-drawings builds, on the
+ * Showcase's build day sheet, and on any `building.hollowMetalFrame` door that
+ * stands in a wall. Sizes are typical, to check with the shop.
+ */
+import { building, checks, defineScript, documents, units, type HollowMetalFrameSizes } from "@permitzip/bim-script";
+
+const mm = units.mm;
+type Length = ReturnType<typeof mm>;
+const inMm = (length: Length) => Math.round(units.in_(length, "mm") * 100) / 100;
+interface Place { readonly x: number; readonly y: number }
+
+export default defineScript({
+  kind: "edit",
+  reads: { all: true },
+  parameters: {
+    door: { type: "text", label: "Door mark", default: "HM-26" },
+    wall: { type: "quantity", kind: "length", unit: "mm", label: "New wall thickness", default: mm(190), min: mm(120), max: mm(220) },
+  },
+  notes: { publicNote: "Changed a wall's thickness and worked its steel door frame again to suit." },
+  run(ctx, { door: mark, wall: thickness }) {
+    const parts = ctx.model.ofKind("part");
+    const doors = parts.filter((part) => part.mark === mark && !part.planned);
+    const walls = ctx.model.ofKind("wall");
+    const found = doors.flatMap((part) => {
+      const { hostIds, joinedIds } = building.hollowMetalFrameWalls(ctx, part.id);
+      return hostIds.flatMap((id) => {
+        const host = walls.find((wall) => wall.id === id);
+        return host ? [{ part, host, joinedIds }] : [];
+      });
+    });
+    const [only] = found;
+    if (!only || found.length > 1) {
+      ctx.report("Nothing changed", only ? `${mark} matches more than one door or wall. Check the marks and host walls.` : `No door marked ${mark} stands in a wall here.`);
+      return;
+    }
+    const { part, host, joinedIds } = only;
+    const inputs = building.hollowMetalFrameInputs(ctx, part.typeId);
+    if (!inputs || inputs.depth || inputs.throat) {
+      ctx.report("Nothing changed", inputs ? `${mark} has a depth set by hand, so it doesn't follow a wall.` : `The saved frame inputs for ${mark} cannot be reproduced.`);
+      return;
+    }
+    if (parts.some((other) => other.typeId === part.typeId && other.id !== part.id)) {
+      ctx.report("Nothing changed", `${mark} shares its frame with another door. Give it a type of its own first.`);
+      return;
+    }
+    if (Math.round(inMm(thickness) * 10) === Math.round(host.thickness * 10)) {
+      ctx.report("Nothing changed", `${mark} already stands in a ${host.thickness} mm wall.`);
+      return;
+    }
+    const sizes = (made: HollowMetalFrameSizes) => ({ throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth) });
+    const cut = (made: HollowMetalFrameSizes) => made.pieces.map((piece) => `${piece.qty} x ${piece.mark}, ${piece.name}, ${inMm(piece.width)} x ${inMm(piece.length)}`);
+
+    // Show the intermediate clash in this working copy. The complete edit remains one undo.
+    const connected = walls.filter((wall) => joinedIds.includes(wall.id));
+    ctx.edit({ type: "set_element_thickness", elementIds: [host.id], thicknessMm: inMm(thickness) });
+    const says = () => checks.clashes(ctx, { ids: [part.id], involving: true, scope: "all" }).map(({ message }) => message);
+    const wallOnly = says();
+
+    // Use the same planner as Walk, so a second frame is never stranded on a joined wall.
+    const affected = [host, ...connected.filter((wall) => wall.id !== host.id)].flatMap((wall) =>
+      building.hollowMetalWallChange(ctx, wall.id, thickness).map((change) => ({ wall, change })));
+    const changed = affected.find(({ change }) => change.partId === part.id)?.change;
+    if (!changed) throw new Error(`Check which wall owns ${mark} before resizing it.`);
+    const { before, after } = changed;
+    const listed = cut(before);
+
+    // The Main planner updates its generated drawings. Supplement the independent
+    // example's own dimension IDs for ANY affected frame, regardless of selection.
+    // Every pose and wall thickness here is from the original model.
+    for (const { wall, change } of affected) {
+      const original = parts.find(({ id }) => id === change.partId);
+      if (original?.id !== "shop-door" || original.typeId !== "shop-frame") continue;
+      const turn = ((original.rotationDeg ?? 0) * Math.PI) / 180;
+      const into = { x: -Math.sin(turn), y: Math.cos(turn) };
+      const center = (wall.start.x - original.position.x) * into.x + (wall.start.y - original.position.y) * into.y;
+      const middle = { x: original.position.x + into.x * center, y: original.position.y + into.y * center };
+      redraw(ctx, middle, into, { "WALL ": wall.thickness, "THROAT ": inMm(change.before.throat), "DEPTH ": inMm(change.before.depth) },
+        { "WALL ": inMm(thickness), "THROAT ": inMm(change.after.throat), "DEPTH ": inMm(change.after.depth) }, inMm(change.after.depth) - inMm(change.before.depth));
+    }
+
+    const now = cut(after), worked = says();
+    ctx.report(`${mark}: a ${host.thickness} mm wall to ${inMm(thickness)} mm`, { before: sizes(before), after: sizes(after), walls: connected.length });
+    ctx.report("The check, with only the wall changed", wallOnly.length ? wallOnly : "Nothing found.");
+    ctx.report("The check, with the frame worked again", worked.length ? worked : "Nothing found.");
+    ctx.report("Cut list, what changed", now.flatMap((line, i) => (line === listed[i] ? [] : [{ was: listed[i] ?? "new", is: line }])));
+    ctx.report("Hinge, strike and lock heights that moved", after.preps.filter((prep, i) => inMm(prep.fromFloor) !== inMm(before.preps[i]?.fromFloor ?? mm(-1))).length);
+    ctx.label(`${mark}: wall and frame, ${host.thickness} mm to ${inMm(thickness)} mm`);
+  },
+});
+
+type Script = Parameters<typeof building.level>[0];
+/** The separate example's three known dimension IDs only. The saved points must still
+ * measure the old sizes about the wall's middle. Nearby hand-drawn labels are not evidence of ownership. */
+function redraw(ctx: Script, middle: Place, into: Place, oldSizes: Readonly<Record<string, number>>, sizes: Readonly<Record<string, number>>, grew: number): void {
+  const items = ctx.model.ofKind("drawing_item");
+  const distance = (p: Place) => (p.x - middle.x) * into.x + (p.y - middle.y) * into.y;
+  let changed = false;
+  for (const [id, prefix] of [["shop-jamb-wall", "WALL "], ["shop-jamb-throat", "THROAT "], ["shop-jamb-depth", "DEPTH "]] as const) {
+    const item = items.find(({ id: candidate }) => candidate === id);
+    if (!item) continue; // A drawing item intentionally deleted remains deleted.
+    const old = oldSizes[prefix], size = sizes[prefix], [a, b] = item.points;
+    if (item.ownerId !== "shop-jamb" || item.shape !== "dimension" || item.points.length !== 2 ||
+        item.dim?.kind !== "linear" || item.dim.direction !== "vertical" || item.dim.chain !== undefined ||
+        item.dim.prefix !== prefix || item.dim.textOverride !== undefined || item.dim.anchors3d?.length ||
+        item.dim.refs?.length || old === undefined || size === undefined || !a || !b ||
+        Math.abs(distance(a) + old / 2) > 0.1 || Math.abs(distance(b) - old / 2) > 0.1) {
+      throw new Error(`The saved dimension ${id} was edited or no longer measures the old frame. Restore or remove it before changing the wall.`);
+    }
+    const point = (from: Place, side: number) => {
+      const off = side * (size / 2) - distance(from);
+      return { x: from.x + into.x * off, y: from.y + into.y * off };
+    };
+    ctx.edit({ type: "update_drawing_item", itemId: item.id, points: [point(a, -1), point(b, 1)] });
+    changed = true;
+  }
+  if (!changed) return;
+  const view = ctx.model.ofKind("view").find(({ id }) => id === "shop-jamb");
+  const min = view?.cropMin, max = view?.cropMax;
+  if (!view || !min || !max) return;
+  const around = { x: Math.abs(into.x) * (grew / 2), y: Math.abs(into.y) * (grew / 2) };
+  documents.setCrop(ctx, view.id, { from: { x: mm(min.x - around.x), y: mm(min.y - around.y) }, to: { x: mm(max.x + around.x), y: mm(max.y + around.y) } });
+}
+```
+
 ## Concrete stem walls on continuous footings
 
 Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.
@@ -9809,20 +10207,25 @@ export default defineScript({
 });
 ```
 
-## Live drawing index with left-aligned titles
+## Live drawing index by discipline
 
-A cover sheet with a live list of the model's sheets. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.
+A cover sheet with a live list of the model's sheets, in the order the set prints (`set_order`), under a heading for each discipline. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.
 
 Run it: `npm run example -- drawing-index`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drawing-index.ts`](../../packages/bim-script/examples/drawing-index.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A live drawing index for a cover sheet, with its titles lined up on the left.
+ * A live drawing index for a cover sheet: the sheets in the order the set
+ * prints, under a heading for each discipline, with the titles on the left.
  *
  * The rows are the model's sheets, so a sheet added or renamed later changes
- * the list. `align` puts a column's text "left", "center" or "right" in its
- * cells; a column without it prints centered. It works on every schedule.
+ * the list. `set_order` is the sheet's page when the whole set prints. A sheet
+ * with no discipline of its own takes the one its number suggests (S-101), and
+ * one that suggests none prints under Other.
+ *
+ * `align` puts a column's text "left", "center" or "right" in its cells; a
+ * column without it prints centered. It works on every schedule.
  *
  * Run it: `npm run example -- drawing-index`.
  */
@@ -9837,6 +10240,7 @@ export default defineScript({
     const cover = documents.sheet(ctx, { number: "G-001", name: "Cover and drawing index", discipline: "general" });
     documents.sheet(ctx, { number: "A-901", name: "First floor plan", discipline: "architecture" });
     documents.sheet(ctx, { number: "A-902", name: "North and south exterior elevations", discipline: "architecture" });
+    documents.sheet(ctx, { number: "S-901", name: "Foundation plan", discipline: "structure" });
 
     const index = documents.schedule(ctx, {
       id: "sched-drawing-index",
@@ -9847,7 +10251,8 @@ export default defineScript({
         { id: "name", kind: "field", path: "name", heading: "TITLE", align: "left" },
         { id: "revision", kind: "field", path: "revision", heading: "REV" },
       ],
-      sort: ["number"],
+      sort: ["set_order"],
+      groups: ["discipline"],
     });
     documents.place(ctx, cover, index, { x: units.mm(150), y: units.mm(120) });
 
@@ -9855,7 +10260,7 @@ export default defineScript({
     documents.editSchedule(ctx, index, [{ op: "align_column", columnId: "number", align: "left" }]);
 
     ctx.report("Drawing index", documents.scheduleRows(ctx, index).rows.map((r) => [r.display.number, r.display.name]));
-    ctx.label("Live drawing index with left-aligned titles");
+    ctx.label("Live drawing index in set order, by discipline");
   },
 });
 ```
@@ -22638,6 +23043,68 @@ export default defineScript({
 });
 ```
 
+## Compare design options against their saved base
+
+Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.
+
+Run it: `npm run example -- compare-to-base`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/compare-to-base.ts`](../../packages/bim-script/examples/compare-to-base.ts).
+
+```ts
+/**
+ * Two layouts were branched from the same saved design. What did each change,
+ * and does either touch the receiving route? Save the base on Main, make each
+ * option a branch from that saved revision, save each option, and put their
+ * saved ids and revisions below. The host reads every branch as you: a branch
+ * you can't read, one made from another revision, or one saved again since
+ * the pin is reported, never compared anyway. Showcase G-978 shows the same
+ * comparison on two options worked on the model as it stands.
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    compareToBase: {
+      base: { lineageId: "main", versionId: "design-base", revision: 14 },
+      options: [
+        { id: "west", saved: { lineageId: "west-layout", versionId: "west-review", revision: 20 } },
+        { id: "east", saved: { lineageId: "east-layout", versionId: "east-review", revision: 22 } },
+      ],
+      elementIds: ["room-11", "wall-7", "door-3", "equipment-2"],
+      interfaces: [
+        { id: "route", label: "Receiving route", elementIds: ["room-11", "wall-7", "door-3"] },
+        { id: "riser", label: "Shared riser", elementIds: ["equipment-2"] },
+      ],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    const review = branches.compareToBase(ctx, {
+      options: [
+        {
+          id: "west", title: "West service layout",
+          requirements: [{ id: "R-1", statement: "Keep the receiving route clear", reference: "Design brief, note 4" }],
+          openAssumptions: [{ id: "A-1", statement: "Door and equipment clearances need review" }],
+          reviewRoles: [{ id: "arch", role: "Architecture reviewer", forInterfaceIds: ["route"] }],
+        },
+        { id: "east", title: "East service layout", reviewRoles: [{ id: "mech", role: "Mechanical reviewer", forInterfaceIds: ["riser"] }] },
+      ],
+    });
+    if (review.state !== "compared") {
+      ctx.report("Options not compared", { reason: review.reason, ...(review.problem ? { problem: review.problem } : {}) });
+      return;
+    }
+    ctx.report("Options against the saved base", {
+      base: review.base,
+      options: review.options.map((o) => o.state === "compared"
+        ? { id: o.id, title: o.title, added: o.added, removed: o.removed, changed: o.changed, unresolved: o.unresolved,
+            touches: o.interfaces.filter((g) => g.state !== "unchanged").map((g) => `${g.label}: ${g.state}`), reviewRoles: o.reviewRoles }
+        : { id: o.id, title: o.title, notCompared: o.reason }),
+    });
+  },
+});
+```
+
 ## Messages between branches
 
 Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.
@@ -28053,6 +28520,479 @@ export default defineScript({
 });
 ```
 
+## Annotation conflict audit
+
+Three small details in different trades, each with an annotation fault on purpose (crossing leaders, overlapping notes, a clean layout), audited with drafting.annotationConflicts. It reports where annotations collide and moves nothing.
+
+Run it: `npm run example -- annotation-conflict-audit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/annotation-conflict-audit.ts`](../../packages/bim-script/examples/annotation-conflict-audit.ts).
+
+```ts
+/**
+ * Annotation conflict audit: draws three small details in different trades, each with an annotation fault on purpose,
+ * then asks `drafting.annotationConflicts` where they collide. Nothing is moved or corrected; the script reports.
+ *
+ * - A structural detail whose two callout leaders cross.
+ * - A mechanical detail whose notes overlap.
+ * - An architectural detail with a clean layout, to show the audit stays quiet when nothing collides.
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const frame = (ctx: Parameters<typeof drafting.rect>[0], view: string) =>
+  drafting.rect(ctx, { view, at: pt(0, 0), width: inch(36), height: inch(18), lineStyle: "wide" });
+const note = (ctx: Parameters<typeof drafting.note>[0], view: string, at: [number, number], text: string, to?: [number, number]) =>
+  drafting.note(ctx, { view, at: pt(...at), text, width: inch(1.2), ...(to ? { leaders: [{ to: pt(...to) }] } : {}) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const structural = drafting.view(ctx, { name: "AUDIT — STRUCTURAL LEADERS", scale: 16, discipline: "structure" });
+    frame(ctx, structural);
+    note(ctx, structural, [40, 2], "UPPER NOTE", [30, 16]);
+    note(ctx, structural, [40, 14], "LOWER NOTE", [30, 2]);
+    drafting.fitCrop(ctx, structural);
+
+    const mechanical = drafting.view(ctx, { name: "AUDIT — MECHANICAL NOTES", scale: 8, discipline: "mechanical" });
+    frame(ctx, mechanical);
+    note(ctx, mechanical, [0, 24], "SUPPLY DUCT");
+    note(ctx, mechanical, [2, 24], "RETURN DUCT");
+    drafting.fitCrop(ctx, mechanical);
+
+    const architectural = drafting.view(ctx, { name: "AUDIT — ARCHITECTURAL CLEAN", scale: 16, discipline: "architecture" });
+    frame(ctx, architectural);
+    note(ctx, architectural, [40, 2], "WALL FINISH", [30, 4]);
+    note(ctx, architectural, [40, 10], "BASE", [30, 12]);
+    drafting.fitCrop(ctx, architectural);
+
+    for (const [label, view] of [["structural", structural], ["mechanical", mechanical], ["architectural", architectural]] as const) {
+      const found = drafting.annotationConflicts(ctx, view);
+      ctx.report(`Annotation conflicts: ${label}`, {
+        clean: found.clean,
+        counts: found.counts,
+        conflicts: found.conflicts.map((c) => ({ type: c.type, kind: c.kind, severity: c.severity, exactness: c.exactness, items: c.itemIds })),
+        unsupported: found.unsupported.map((u) => u.class),
+      });
+    }
+  },
+});
+```
+
+## Note leaders that follow what they point at
+
+Three small details in different trades, each with a note whose leader follows a line's named point (drafting.follow) rather than a coordinate: one split in two so the leader moves onto the piece that holds that end, one moved, and one detached on purpose. drafting.anchorState and drafting.check report whether each reference still resolves.
+
+Run it: `npm run example -- leader-follows-target`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/leader-follows-target.ts`](../../packages/bim-script/examples/leader-follows-target.ts).
+
+```ts
+/**
+ * Note leaders that follow what they point at. Three small details in different trades, each with a note whose leader
+ * follows an element's named point (`drafting.follow`), instead of a coordinate that goes stale when the geometry changes.
+ *
+ * - A structural slab edge, split in two: the leader keeps following the end it was drawn to, now on the second piece.
+ * - A mechanical duct stub, moved: the leader follows it.
+ * - An architectural sill whose note is detached on purpose, so it stays where it points and follows nothing.
+ *
+ * `drafting.anchorState` reads whether a reference resolves; `drafting.check` reports any leader whose target is gone
+ * (such a sheet can't be printed or issued until it is repaired, detached or deleted).
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const structural = drafting.view(ctx, { name: "FOLLOW — STRUCTURAL SPLIT", scale: 16, discipline: "structure" });
+    const edge = drafting.line(ctx, { view: structural, from: pt(0, 0), to: pt(36, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: structural, at: pt(40, 6), text: "SLAB EDGE", width: inch(1.4), leaders: [{ to: drafting.follow(ctx, edge, "end") }] });
+    drafting.modify(ctx, { view: structural, items: [edge], op: { op: "split", at: pt(12, 0) } });
+    drafting.fitCrop(ctx, structural);
+
+    const mechanical = drafting.view(ctx, { name: "FOLLOW — MECHANICAL MOVE", scale: 16, discipline: "mechanical" });
+    const stub = drafting.line(ctx, { view: mechanical, from: pt(0, 0), to: pt(20, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: mechanical, at: pt(30, 6), text: "DUCT STUB", width: inch(1.4), leaders: [{ to: drafting.follow(ctx, stub, "end") }] });
+    drafting.modify(ctx, { view: mechanical, items: [stub], op: { op: "move", dx: inch(0), dy: inch(4) } });
+    drafting.fitCrop(ctx, mechanical);
+
+    const architectural = drafting.view(ctx, { name: "FOLLOW — ARCHITECTURAL DETACH", scale: 16, discipline: "architecture" });
+    const sill = drafting.line(ctx, { view: architectural, from: pt(0, 0), to: pt(24, 0), lineStyle: "wide" });
+    const sillNote = drafting.note(ctx, { view: architectural, at: pt(30, 6), text: "SILL", width: inch(1.0), leaders: [{ to: drafting.follow(ctx, sill, "mid") }] });
+    drafting.detachReferences(ctx, { view: architectural, items: [sillNote] });
+    drafting.fitCrop(ctx, architectural);
+
+    for (const [label, view, target] of [["structural", structural, edge], ["mechanical", mechanical, stub], ["architectural", architectural, sill]] as const) {
+      const check = drafting.check(ctx, view);
+      ctx.report(`Leader reference: ${label}`, { state: drafting.anchorState(ctx, view, target, "end").state, unresolved: check.unresolvedNoteLeaders ?? [], clean: check.clean });
+    }
+  },
+});
+```
+
+## Note leaders routed automatically
+
+Three small details in different trades, each note's leader following a line's named point with route "auto": an architectural sill whose leader bends around another note, a mechanical duct raised after its note was drawn so the leader follows and is routed again, and a structural footing whose note sits beyond a dimension, so the route is reported unresolved and still prints. drafting.leaderRoutes reads each status; drafting.leaderRouting turns one back into a leader placed by hand.
+
+Run it: `npm run example -- leader-routing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/leader-routing.ts`](../../packages/bim-script/examples/leader-routing.ts).
+
+```ts
+/**
+ * Note leaders routed automatically. Three small details in different trades, each note's leader following a line's
+ * named point (`drafting.follow`) with `route: "auto"`, so its path is chosen when the view draws:
+ *
+ * - An architectural sill whose straight leader would run through another note: the route bends around it.
+ * - A mechanical duct that is raised after its note is drawn: the leader follows the duct and is routed again.
+ * - A structural footing whose note sits beyond a full-height dimension: no path gets past it. The route is reported
+ *   unresolved and the least bad path is drawn; nothing stops the sheet from printing.
+ *
+ * `drafting.leaderRoutes` reads each route's status, bends and issues. `drafting.leaderRouting` turns routing off again
+ * for a note, which keeps its tip and what it follows.
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const architectural = drafting.view(ctx, { name: "ROUTE — ARCHITECTURAL SILL", scale: 16, discipline: "architecture" });
+    drafting.line(ctx, { view: architectural, from: pt(0, -6), to: pt(0, 40), lineStyle: "wide" });
+    const sill = drafting.line(ctx, { view: architectural, from: pt(0, 0), to: pt(8, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: architectural, at: pt(14, 8), text: "SEALANT AND BACKER ROD", width: inch(1.4), leaders: [{ to: pt(0, 16), elbow: pt(10, 7) }] });
+    const sillNote = drafting.note(ctx, { view: architectural, at: pt(36, 8), text: "SILL PAN FLASHING", width: inch(1.3), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, architectural);
+
+    const mechanical = drafting.view(ctx, { name: "ROUTE — MECHANICAL DUCT RAISED", scale: 16, discipline: "mechanical" });
+    const duct = drafting.line(ctx, { view: mechanical, from: pt(0, 0), to: pt(40, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: mechanical, at: pt(50, 20), text: "SUPPLY DUCT", width: inch(1.1), leaders: [{ to: drafting.follow(ctx, duct, "end"), route: "auto" }] });
+    drafting.modify(ctx, { view: mechanical, items: [duct], op: { op: "move", dx: inch(0), dy: inch(10) } });
+    drafting.fitCrop(ctx, mechanical);
+
+    const structural = drafting.view(ctx, { name: "ROUTE — STRUCTURAL FOOTING", scale: 16, discipline: "structure" });
+    const top = drafting.line(ctx, { view: structural, from: pt(-30, 0), to: pt(30, 0), lineStyle: "wide" });
+    drafting.dimension(ctx, { view: structural, from: pt(38, -54), to: pt(38, 54) });
+    drafting.note(ctx, { view: structural, at: pt(50, 16), text: "T.O. FOOTING", width: inch(1.0), leaders: [{ to: drafting.follow(ctx, top, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, structural);
+
+    for (const [label, view] of [["architectural", architectural], ["mechanical", mechanical], ["structural", structural]] as const) {
+      for (const r of drafting.leaderRoutes(ctx, view)) ctx.report(`Route: ${label}`, { status: r.status, bends: r.bends, lengthMm: r.lengthMm, target: r.target, issues: r.issues.map((i) => i.kind) });
+    }
+    // Back to a leader placed by hand: the tip and the reference stay.
+    drafting.leaderRouting(ctx, { view: architectural, note: sillNote, route: "manual" });
+    ctx.report("Placed by hand again", { routed: drafting.leaderRoutes(ctx, architectural).length });
+  },
+});
+```
+
+## Notes composed across a view
+
+A window jamb whose routed notes were dropped in a heap beside the work, plus one note placed by hand. drafting.composeNotes proposes where the routed notes should sit and changes nothing; its report gives each note's outcome and move and the view's conflicts before and after, read from the drawing. drafting.applyComposition then makes the moves as ordinary note moves; the note placed by hand, every tip and what each leader follows stay as they were.
+
+Run it: `npm run example -- compose-notes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/compose-notes.ts`](../../packages/bim-script/examples/compose-notes.ts).
+
+```ts
+/**
+ * Notes composed across a view. A window jamb whose notes were dropped in a heap beside the work, every leader routed
+ * (`route: "auto"`) and following a line's named point, plus one note placed by hand:
+ *
+ * 1. `drafting.composeNotes` proposes where the routed notes should sit. It changes nothing; the report shows each
+ *    note's outcome and move, and the view's conflicts before and after, read from the drawing with the moves made.
+ * 2. `drafting.applyComposition` makes the moves as ordinary note moves. The note placed by hand, every tip and what
+ *    each leader follows stay as they were.
+ *
+ * A note can be kept out with `lock`, or the proposal limited with `only`. A view the composer can't fix is reported
+ * `unresolved`, and each such note says what still collides.
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const pt = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const view = drafting.view(ctx, { name: "WINDOW JAMB, NOTES COMPOSED", scale: 10, discipline: "architecture" });
+    drafting.line(ctx, { view, from: pt(0, -200), to: pt(0, 1400), lineStyle: "wide" });
+    drafting.line(ctx, { view, from: pt(200, -200), to: pt(200, 1400), lineStyle: "wide" });
+    const head = drafting.line(ctx, { view, from: pt(-60, 1000), to: pt(260, 1000) });
+    const sill = drafting.line(ctx, { view, from: pt(-60, 200), to: pt(260, 200) });
+    const trim = drafting.line(ctx, { view, from: pt(200, 560), to: pt(260, 560) });
+    // Dropped in a heap: overlapping words, crossing leaders.
+    drafting.note(ctx, { view, at: pt(520, 760), text: "HEAD FLASHING, LAP OVER WRB", width: mm(34), leaders: [{ to: drafting.follow(ctx, head, "end"), route: "auto" }] });
+    drafting.note(ctx, { view, at: pt(530, 730), text: "SILL PAN FLASHING, END DAMS", width: mm(34), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.note(ctx, { view, at: pt(540, 700), text: "INTERIOR TRIM", width: mm(34), leaders: [{ to: drafting.follow(ctx, trim, "end"), route: "auto" }] });
+    const placed = drafting.note(ctx, { view, at: pt(520, 1260), text: "WRB, PLACED BY HAND", width: mm(34), leaders: [{ to: pt(0, 1200), elbow: pt(400, 1230) }] });
+    drafting.fitCrop(ctx, view);
+
+    const proposal = drafting.composeNotes(ctx, { view });
+    ctx.report("Proposal", {
+      status: proposal.status,
+      before: proposal.before,
+      after: proposal.after,
+      notes: proposal.notes.map((n) => ({ note: n.itemId, outcome: n.outcome, movePaperMm: n.movePaperMm, reason: n.reason })),
+    });
+    const moved = drafting.applyComposition(ctx, proposal);
+    ctx.report("Applied", { moved, placedByHandStays: proposal.notes.find((n) => n.itemId === placed)?.outcome });
+  },
+});
+```
+
+## Reinforced structural details
+
+A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.
+
+Run it: `npm run example -- structural-reinforcement-details`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-reinforcement-details.ts`](../../packages/bim-script/examples/structural-reinforcement-details.ts).
+
+```ts
+/**
+ * Reinforced structural details composed from general drafting primitives: a pad footing with pedestal and dowels, a
+ * wall on a strip footing, a slab on grade, and a tied column section.
+ *
+ * Nothing here is structural-specific except the callout wording. Concrete and earth are `drafting.region` and
+ * `drafting.regionBelow`; a bar, a dowel and a tie are `drafting.path` (bends, hooks, width, closed, repeat); bar
+ * sections are `drafting.distribute`; grade lines are `drafting.chain`; levels are `drafting.elevationMarker`; break
+ * symbols are `drafting.breakLine`; callouts are `drafting.calloutStack`. Appearance comes from stored graphic styles.
+ * Every dimension below is an argument of the detail it draws, so the same helpers draw any size, at any scale.
+ *
+ * Every number in the parameter blocks is an illustrative drawing input, not a design: this example does not size,
+ * check or code-check anything, and no primitive assumes a bar size, bend radius, hook, lap, development length or cover.
+ * Run with `npm run example -- structural-reinforcement-details`.
+ */
+import { defineScript, units, documents, drafting, reinforcement } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+/** Illustrative drawing inputs (inches). */
+const BAR = { dia: 0.625, bend: 3, cover: 3, tieDia: 0.5, tieBend: 1, tieTail: 3, tieHookDeg: 135, toe: 14, spacing: 12 };
+const PAD = { width: 72, thick: 18, pedWidth: 24, pedHeight: 30, scale: 24 };
+const WALL = { footWidth: 48, footThick: 12, wallThick: 12, wallHeight: 48, fillHeight: 12, scale: 24 };
+const SLAB = { length: 96, thick: 6, earthDepth: 14, barDepth: 2, scale: 12 };
+const COLUMN = { width: 18, depth: 24, scale: 12 };
+/** Bar sections are drawn at paper size (1/16" on the sheet), not true size, as a drafting symbol. */
+const dot = (scale: number) => inch(scale / 16);
+const SIZE = inch(0.1875);
+const TEXT = inch(0.09375);
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const concrete = drafting.graphicStyle(ctx, { name: "Cast-in-place concrete", fill: "opaque", cutPen: "heavy" });
+    const earth = drafting.graphicStyle(ctx, { name: "Earth", fill: "hatch", hatch: "earth", cutPen: "medium", tone: "halftone" });
+    const rebar = drafting.graphicStyle(ctx, { name: "Reinforcing bar", projectionPen: "wide" });
+    const barDot = drafting.graphicStyle(ctx, { name: "Reinforcing bar section", fill: "solid", grey: 0, cutPen: "thin" });
+    const gradeFinished = drafting.graphicStyle(ctx, { name: "Finished grade", projectionPen: "wide" });
+    const gradeExisting = drafting.graphicStyle(ctx, { name: "Existing grade", projectionPen: "medium", linePattern: "dashed" });
+    const thin = { weight: "thin" } as const;
+
+    /** A concrete rectangle: lower-left corner, width, height. */
+    const concreteRect = (view: string, x: number, y: number, w: number, h: number) => drafting.region(ctx, { view, rect: { at: pt(x, y), width: inch(w), height: inch(h) }, style: concrete });
+    /** A bar: a path through its centreline points, at the style's pen. */
+    const bar = (view: string, points: ReadonlyArray<readonly [number, number]>, extra: Partial<Parameters<typeof drafting.path>[1]> = {}) =>
+      drafting.path(ctx, { view, points: points.map(([x, y]) => pt(x, y)), bendRadius: inch(BAR.bend), style: rebar, ...extra });
+    /** An L-shaped bar: a leg up from the corner and a toe along the footing, away from the centre. */
+    const lBar = (view: string, corner: readonly [number, number], legUp: number, toe: number) => bar(view, [[corner[0], corner[1] + legUp], corner, [corner[0] + toe, corner[1]]]);
+    /** Bar sections in a row, `from` to `to`. */
+    const dots = (view: string, scale: number, from: readonly [number, number], to: readonly [number, number], arr: { count?: number; spacing?: number; align?: "start" | "center" | "end" }) =>
+      drafting.distribute(ctx, { view, path: [pt(...from), pt(...to)], diameter: dot(scale), style: barDot, ...(arr.count !== undefined ? { count: arr.count } : {}), ...(arr.spacing !== undefined ? { spacing: inch(arr.spacing) } : {}), ...(arr.align ? { align: arr.align } : {}) });
+    const level = (view: string, at: readonly [number, number], label: string, feet: number, side: "left" | "right", lineLength?: number) =>
+      drafting.elevationMarker(ctx, { view, at: pt(...at), glyph: "triangle", label, elevation: units.ft(feet), side, size: SIZE, textHeight: TEXT, ...(lineLength ? { lineLength: inch(lineLength) } : {}), ...thin });
+    const grade = (view: string, kind: typeof gradeFinished, points: ReadonlyArray<readonly [number, number]>) => drafting.chain(ctx, { view, points: points.map(([x, y]) => pt(x, y)), style: kind });
+
+    // 1. Pad footing with a pedestal and L-bar dowels.
+    const pad = drafting.view(ctx, { name: "REINFORCED PAD FOOTING WITH PEDESTAL", scale: PAD.scale, discipline: "structure" });
+    const hw = PAD.width / 2;
+    drafting.regionBelow(ctx, { view: pad, path: [pt(-hw - 24, 0), pt(hw + 24, 0)], depth: inch(PAD.thick + 18), boundary: false, style: earth });
+    concreteRect(pad, -hw, -PAD.thick, PAD.width, PAD.thick);
+    concreteRect(pad, -PAD.pedWidth / 2, 0, PAD.pedWidth, PAD.pedHeight);
+    grade(pad, gradeFinished, [[-hw - 24, 0], [-hw, 0]]);
+    grade(pad, gradeFinished, [[hw, 0], [hw + 24, 0]]);
+    const padBar = -PAD.thick + BAR.cover + BAR.dia / 2;
+    bar(pad, [[-hw + BAR.cover, padBar], [hw - BAR.cover, padBar]]);
+    dots(pad, PAD.scale, [-hw + BAR.cover, padBar + 3], [hw - BAR.cover, padBar + 3], { spacing: BAR.spacing, align: "center" });
+    const dowelX = PAD.pedWidth / 2 - BAR.cover - BAR.dia / 2;
+    const dowelBase = padBar + BAR.dia + 0.1;
+    const dowelUp = PAD.pedHeight - BAR.cover - dowelBase;
+    lBar(pad, [-dowelX, dowelBase], dowelUp, -BAR.toe);
+    lBar(pad, [dowelX, dowelBase], dowelUp, BAR.toe);
+    level(pad, [PAD.pedWidth / 2, PAD.pedHeight], "T.O. CONC.", 100, "right", 24);
+    level(pad, [hw, -PAD.thick], "T.O. FTG", 97.5, "right", 20);
+    drafting.calloutStack(ctx, {
+      view: pad,
+      side: "left",
+      x: inch(-hw - 30),
+      topY: inch(PAD.pedHeight + 4),
+      width: inch(2.2),
+      notes: [
+        { text: [reinforcement.label(ctx, { count: 2, bar: "L-BAR DOWELS" }), "\nW/ ", inch(BAR.toe), " TOE"], to: pt(-dowelX, dowelBase + dowelUp / 2) },
+        { text: "CAST-IN-PLACE CONCRETE\nPEDESTAL", to: pt(-PAD.pedWidth / 2, PAD.pedHeight * 0.7) },
+        { text: ["BOTTOM BARS @ ", inch(BAR.spacing), " O.C. E.W."], to: pt(-hw + 6, padBar) },
+      ],
+    });
+
+    // 2. Wall on a strip footing, retained fill on the left, natural ground on the right.
+    const wall = drafting.view(ctx, { name: "REINFORCED WALL ON STRIP FOOTING", scale: WALL.scale, discipline: "structure" });
+    const fh = WALL.footWidth / 2;
+    const wt = WALL.wallThick / 2;
+    drafting.regionBelow(ctx, { view: wall, path: [pt(-fh - 24, WALL.fillHeight), pt(-wt, WALL.fillHeight), pt(-wt, 0), pt(wt, 0), pt(fh + 24, 0)], depth: inch(WALL.footThick + 12), boundary: false, style: earth });
+    concreteRect(wall, -fh, -WALL.footThick, WALL.footWidth, WALL.footThick);
+    concreteRect(wall, -wt, 0, WALL.wallThick, WALL.wallHeight);
+    grade(wall, gradeExisting, [[-fh - 24, -6], [-fh, -6]]);
+    grade(wall, gradeFinished, [[-fh - 24, WALL.fillHeight], [-wt, WALL.fillHeight]]);
+    grade(wall, gradeFinished, [[wt, 0], [fh + 24, 0]]);
+    const footBar = -WALL.footThick + BAR.cover + BAR.dia / 2;
+    dots(wall, WALL.scale, [-fh + BAR.cover, footBar], [fh - BAR.cover, footBar], { count: 4 });
+    for (const side of [-1, 1]) lBar(wall, [side * 2.5, footBar + 1.2], WALL.wallHeight - 4, side * 10);
+    drafting.breakLine(ctx, { view: wall, from: pt(-wt - 6, WALL.wallHeight), to: pt(wt + 6, WALL.wallHeight), maskSide: "right", maskDepth: inch(0.1) });
+    level(wall, [wt, WALL.wallHeight], "T.O. CONC.", 104, "right", 16);
+    level(wall, [fh, 0], "FIN. GRADE", 100, "right");
+    drafting.calloutStack(ctx, {
+      view: wall,
+      side: "left",
+      x: inch(-fh - 30),
+      topY: inch(WALL.wallHeight - 2),
+      width: inch(2.2),
+      notes: [
+        { text: reinforcement.label(ctx, { bar: "VERT. DOWELS" }), to: pt(-2.5, WALL.wallHeight / 2) },
+        { text: reinforcement.label(ctx, { count: 4, bar: "LONG. BARS", note: "CONT." }), to: pt(-fh + BAR.cover, footBar) },
+        { text: "EXISTING GRADE", to: pt(-fh - 12, -6) },
+        { text: "RETAINED FILL", to: pt(-fh - 6, WALL.fillHeight) },
+      ],
+    });
+
+    // 3. Slab on grade over earth: a bar in section, a row of bar sections, break lines at both ends.
+    const slab = drafting.view(ctx, { name: "REINFORCED SLAB ON GRADE", scale: SLAB.scale, discipline: "structure" });
+    const sl = SLAB.length / 2;
+    drafting.regionBelow(ctx, { view: slab, path: [pt(-sl, 0), pt(sl, 0)], depth: inch(SLAB.earthDepth), boundary: false, style: earth });
+    concreteRect(slab, -sl, 0, SLAB.length, SLAB.thick);
+    const slabBar = SLAB.thick - SLAB.barDepth - BAR.dia / 2;
+    bar(slab, [[-sl + 2, slabBar], [sl - 2, slabBar]]);
+    dots(slab, SLAB.scale, [-sl + 6, slabBar - 1.2], [sl - 6, slabBar - 1.2], { spacing: BAR.spacing, align: "center" });
+    for (const x of [-sl, sl]) drafting.breakLine(ctx, { view: slab, from: pt(x, -2), to: pt(x, SLAB.thick + 2), maskSide: x < 0 ? "left" : "right", maskDepth: inch(0.1) });
+    level(slab, [-sl, SLAB.thick], "T.O. CONC.", 100, "left", 14);
+    drafting.calloutStack(ctx, {
+      view: slab,
+      side: "right",
+      x: inch(sl + 12),
+      topY: inch(SLAB.thick + 8),
+      width: inch(2.2),
+      notes: [
+        { text: ["MESH BARS @ ", inch(BAR.spacing), " O.C. E.W."], to: pt(sl * 0.6, slabBar) },
+        { text: [inch(SLAB.thick), " CONCRETE SLAB ON GRADE"], to: pt(sl * 0.2, SLAB.thick / 2) },
+      ],
+    });
+
+    // 4. Column section: perimeter bar sections and a closed tie with a hook, cover stated.
+    const column = drafting.view(ctx, { name: "TIED COLUMN SECTION", scale: COLUMN.scale, discipline: "structure" });
+    const { width: cw, depth: cd } = COLUMN;
+    concreteRect(column, 0, 0, cw, cd);
+    const tieInset = BAR.cover + BAR.tieDia / 2;
+    const tl = [tieInset, tieInset] as const;
+    const tu = [cw - tieInset, cd - tieInset] as const;
+    // counter-clockwise from the lower left, so `cornerTails` tail into the core
+    drafting.path(ctx, { view: column, points: [pt(tl[0], tl[1]), pt(tu[0], tl[1]), pt(tu[0], tu[1]), pt(tl[0], tu[1])], closed: true, bendRadius: inch(BAR.tieBend), cornerTails: { vertex: 3, angleDeg: BAR.tieHookDeg, extension: inch(BAR.tieTail), separation: inch(BAR.tieDia) }, style: rebar });
+    const inset = BAR.cover + BAR.tieDia + BAR.dia / 2;
+    for (const y of [inset, cd - inset]) dots(column, COLUMN.scale, [inset, y], [cw - inset, y], { count: 3 });
+    for (const x of [inset, cw - inset]) dots(column, COLUMN.scale, [x, inset + 6.5], [x, cd - inset - 6.5], { count: 2 });
+    drafting.calloutStack(ctx, {
+      view: column,
+      side: "right",
+      x: inch(cw + 6),
+      topY: inch(cd - 2),
+      width: inch(2.2),
+      notes: [
+        { text: reinforcement.label(ctx, { count: 10, bar: "LONG. BARS" }), to: pt(cw - inset, cd - inset) },
+        { text: `CLOSED TIE W/ ${BAR.tieHookDeg}° HOOK`, to: pt(cw - BAR.cover, cd / 2) },
+        { text: [inch(BAR.cover), " CLR. COVER"], to: pt(cw, cd / 4) },
+      ],
+    });
+
+    for (const view of [pad, wall, slab, column]) drafting.fitCrop(ctx, view, { margin: inch(0.35) });
+
+    const sheet = documents.sheet(ctx, { number: "S-502", name: "REINFORCED STRUCTURAL DETAILS", discipline: "structure" });
+    documents.place(ctx, sheet, pad, { x: inch(8), y: inch(15) });
+    documents.place(ctx, sheet, wall, { x: inch(26), y: inch(15) });
+    documents.place(ctx, sheet, slab, { x: inch(8), y: inch(5) });
+    documents.place(ctx, sheet, column, { x: inch(26), y: inch(5) });
+    ctx.label("Reinforced structural details S-502");
+  },
+});
+```
+
+## Structural details under graphic styles
+
+A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.
+
+Run it: `npm run example -- structural-detail-styles`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-detail-styles.ts`](../../packages/bim-script/examples/structural-detail-styles.ts).
+
+```ts
+/**
+ * Structural details under graphic styles: a pad footing, a wall on a strip footing, and a slab on grade, each drawn as
+ * native regions that name a stored graphic style, placed on sheet S-501.
+ *
+ * `drafting.graphicStyle` stores two styles once: cast-in-place concrete (opaque white under a heavy cut outline)
+ * and earth fill (a hatch under a medium outline). Items name a style with `style`. An item's own `weight`, `pattern`,
+ * `tone` or fill still wins over the style; an item that names no style draws as it always did. The projection pen
+ * styles the grade line and the centerline. Run with `npm run example -- structural-detail-styles`.
+ */
+import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const concrete = drafting.graphicStyle(ctx, { name: "Cast-in-place concrete", fill: "opaque", cutPen: "heavy" });
+    const earth = drafting.graphicStyle(ctx, { name: "Earth", fill: "hatch", hatch: "earth", cutPen: "medium", tone: "halftone" });
+    const grade = drafting.graphicStyle(ctx, { name: "Grade line", projectionPen: "wide" });
+    const center = drafting.graphicStyle(ctx, { name: "Centerline", projectionPen: "thin", linePattern: "center" });
+
+    // 1. Pad footing with a pedestal: two regions, each its own outline.
+    const pad = drafting.view(ctx, { name: "PAD FOOTING WITH PEDESTAL", scale: 24, discipline: "structure" });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-30, -30), width: inch(60), height: inch(30) }, style: earth });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-24, -18), width: inch(48), height: inch(18) }, style: concrete });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-9, 0), width: inch(18), height: inch(30) }, style: concrete });
+    drafting.line(ctx, { view: pad, from: pt(-40, 0), to: pt(-9, 0), style: grade });
+    drafting.line(ctx, { view: pad, from: pt(0, -34), to: pt(0, 36), style: center });
+
+    // 2. Wall on a strip footing: the wall and footing keep their own outlines at the interface.
+    const wall = drafting.view(ctx, { name: "WALL ON STRIP FOOTING", scale: 24, discipline: "structure" });
+    drafting.region(ctx, { view: wall, rect: { at: pt(-18, -12), width: inch(36), height: inch(12) }, style: concrete });
+    drafting.region(ctx, { view: wall, rect: { at: pt(-6, 0), width: inch(12), height: inch(36) }, style: concrete });
+    drafting.line(ctx, { view: wall, from: pt(-30, 0), to: pt(-6, 0), style: grade });
+    drafting.line(ctx, { view: wall, from: pt(6, 0), to: pt(30, 0), style: grade });
+
+    // 3. Slab on grade over compacted fill, with one explicit override: this slab edge is drawn at the item's own weight.
+    const slab = drafting.view(ctx, { name: "SLAB ON GRADE", scale: 12, discipline: "structure" });
+    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -12), width: inch(72), height: inch(8) }, style: earth });
+    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -4), width: inch(72), height: inch(5) }, style: concrete, weight: "wide" });
+
+    for (const view of [pad, wall, slab]) drafting.fitCrop(ctx, view, { margin: inch(0.35) });
+
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "STRUCTURAL DETAILS", discipline: "structure" });
+    documents.place(ctx, sheet, pad, { x: inch(8), y: inch(15) });
+    documents.place(ctx, sheet, wall, { x: inch(20), y: inch(15) });
+    documents.place(ctx, sheet, slab, { x: inch(14), y: inch(6) });
+    ctx.label("Structural details S-501 under graphic styles");
+  },
+});
+```
+
 ## Precast connection details
 
 A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.
@@ -28488,6 +29428,208 @@ export default defineScript({
       block,
       before: { units: before.units, binding: before.binding },
       after: { units: after.units, binding: after.binding, bindingMessage: after.bindingMessage },
+    });
+  },
+});
+```
+
+## Massing option: a bar in the zoning envelope (C-121)
+
+Stacks one retail and three residential storeys on a 160 x 60 ft bar on Lot M-1 as slabs tagged with their use in a group of their own, and checks the option against the lot's setbacks, height, coverage and FAR and a 40,000 sf target: inside the envelope, 1,600 sf short of the target.
+
+Run it: `npm run example -- massing-bar --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/massing-bar.ts`](../../packages/bim-script/examples/massing-bar.ts).
+
+```ts
+/**
+ * Massing bar: one massing option on Showcase Lot M-1, a 160 x 60 ft bar of
+ * one retail storey and three residential storeys, written as ordinary slabs
+ * tagged with their use in a group of its own, and checked against the lot's
+ * zoning envelope (setbacks, height, coverage, FAR) and a 40,000 sf target.
+ * It fits the envelope but falls 1,600 sf short of the target, and says so.
+ * The zoning figures are made up. Run each option on its own branch to
+ * compare them.
+ *
+ * Run: npm run example -- massing-bar --showcase
+ */
+import { building, defineScript, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack a bar massing option on Lot M-1 and check it against the lot's zoning envelope." },
+  run(ctx) {
+    ctx.label("Massing option: a bar on Lot M-1");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(20, 30), lot(180, 30), lot(180, 90), lot(20, 90)],
+      level: "Level 1",
+      group: "massing-example-bar",
+      groupName: "Example: bar",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(16) },
+        { storeys: 3, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    ctx.report("Bar option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+## Massing option: an L, with its live fit on a sheet (C-121)
+
+Stacks an L-shaped option on Lot M-1, reads its fit with civil.massingFit and places it on a new sheet as a live massing fit block that checks the option again each time the sheet draws or prints.
+
+Run it: `npm run example -- massing-l --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/massing-l.ts`](../../packages/bim-script/examples/massing-l.ts).
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+## Massing option: podium and tower over the height cap (C-121)
+
+Stacks a two-storey retail podium and a five-storey residential tower inset 25 ft from the outline on Lot M-1. The tower tops out 12 ft over the 75 ft height cap: drawn as asked, not trimmed, and the breach names the slab and the overrun.
+
+Run it: `npm run example -- massing-podium-tower --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/massing-podium-tower.ts`](../../packages/bim-script/examples/massing-podium-tower.ts).
+
+```ts
+/**
+ * Massing podium and tower: two retail storeys over the whole buildable
+ * outline and a five-storey residential tower inset 25 ft from it, on
+ * Showcase Lot M-1. The tower tops out at 87 ft, 12 ft over the 75 ft cap:
+ * the option is drawn as asked, not trimmed, and the breach says by how much
+ * and which slab. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-podium-tower --showcase
+ */
+import { building, defineScript, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack a podium and tower massing option on Lot M-1 and report where it breaks the zoning envelope." },
+  run(ctx) {
+    ctx.label("Massing option: a podium and tower on Lot M-1");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 18), lot(185, 18), lot(185, 98), lot(15, 98)],
+      level: "Level 1",
+      group: "massing-example-tower",
+      groupName: "Example: podium and tower",
+      visibility: "hide",
+      bands: [
+        { storeys: 2, use: "retail", floorToFloor: ft(16) },
+        // Measured in from the outline, not from the podium's edge.
+        { storeys: 5, use: "residential", floorToFloor: ft(11), inset: ft(25) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    ctx.report("Podium and tower option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
     });
   },
 });
@@ -31426,6 +32568,86 @@ export default defineScript({
     const chosen = found.suggestions.find((s) => s.rank === values.use_route);
     if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
     ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+## Whole services past wood framing: a branched water main, a drain and a duct together
+
+Frames a 2x10 floor, runs a cold water main with a branch and two risers and a sloped drain with its own branch, both through the joists' edges, and asks structural.suggestNetworkRoutes for ways to move the two trades together. Reports what each member allows, each way with its steps, and what limited the search. Puts one in the preview when use_route names its rank. Any linked IFC file's pipes and ducts near the framing are read with structural.linkedServiceContacts. Code record is a SAMPLE.
+
+Run it: `npm run example -- wood-network-routes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-network-routes.ts`](../../packages/bim-script/examples/wood-network-routes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Whole services past wood framing, two trades in one change: a branched cold
+ * water main with its risers, and a sloped drain with its own branch.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. A 2x10 floor on two walls.
+ * 3. A water main across the joists' bottom edge, with a riser at each end and
+ *    a branch, and a drain that nicks them on its way out.
+ * 4. Ask for ways to take both past the framing together
+ *    (structural.suggestNetworkRoutes). That changes nothing: a person picks.
+ * 5. Set `use_route` to a rank to put that way in the preview, read again.
+ * 6. Pipes and ducts of any linked IFC file near this framing
+ *    (structural.linkedServiceContacts). Read only.
+ *
+ * Run it: `npm run example -- wood-network-routes`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -560];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: { use_route: { type: "number", label: "Way to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame a small wood floor, run a branched water main and a drain that cut its joists, and suggest ways to move both together, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the network routes example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "NR Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "NR Level 2", elevation: ft(9) });
+    const supports = [0, 12].map((y) => building.wall(ctx, { level: l1, from: at(0, y), to: at(16, y), thickness: inch(5.5), height: inch(98) }));
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, supports, joistSize: "2x10", spacing: inch(16), direction: 90 });
+
+    // The joists run from 98 to 107.25 in above Level 1. Both services cut their bottom edge.
+    const water = { id: ctx.id("system-water"), kind: "domestic_cold_water", name: "NR-DCW" } as const;
+    const [low, high] = [inch(40), inch(98.5)];
+    const main = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water, height: low, points: [{ ...at(2, 6), height: low }, { ...at(2, 6), height: high }, { ...at(12, 6), height: high }, { ...at(12, 6), height: low }] }).segment(2);
+    routes.branch(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: water, trunk: main, points: [at(7, 6), at(7, 9)] });
+    const waste = { id: ctx.id("system-waste"), kind: "sanitary", name: "NR-SAN" } as const;
+    const drain = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system: waste, height: inch(99.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(3, 3), at(13, 3)] }).segment(1);
+
+    const clearance = inch(0.5);
+    const found = structural.suggestNetworkRoutes(ctx, { of: ["NR-DCW", drain], clearance });
+    ctx.report("4. What is there", { networks: found.networks, meets: [...new Set(found.conflicts.map((c) => c.text))], allowed: found.allowed });
+    ctx.report("4. Ways to move both", {
+      status: found.status, message: found.message,
+      ways: found.suggestions.map((s) => ({ rank: s.rank, steps: s.changes, because: s.because, leastSlopeInPerFt: s.leastSlopeInPerFt, notes: s.notes })),
+      limits: found.limits,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("5. Used", structural.useNetworkRoute(ctx, found, chosen).notes);
+
+    if (ctx.model.linkedModels().length) {
+      const linked = structural.linkedServiceContacts(ctx, { hosts: [floor], clearance });
+      ctx.report("6. Linked services", { links: linked.links, contacts: linked.contacts.map((c) => `${c.class}: ${c.name} (${c.globalId}). ${c.why}`) });
+    }
+    ctx.label("Whole services past wood framing, two trades in one change. SAMPLE layout, not for construction.");
   },
 });
 ```
@@ -38559,6 +39781,121 @@ export default defineScript({
 });
 ```
 
+## A BCF file back into questions
+
+Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.
+
+Run it: `npm run example -- bcf-import --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/bcf-import.ts`](../../packages/bim-script/examples/bcf-import.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A BCF 3.0 file back from the coordination tool, read into a preview and
+ * applied for approval. Each topic maps to a question by its GUID: the one an
+ * earlier import stored, or the one the bcf export gave the question.
+ * Otherwise it becomes a new question on the elements its IFC GlobalIds match
+ * (by the IFC export's rules, in the project the exports used). GlobalIds
+ * this model doesn't have are named, never dropped. A comment already in a
+ * question's thread is not added again, and a status the file changed is
+ * reported but never applied.
+ *
+ * On Showcase this file is the tool's second one: a new comment on the D104
+ * closer question sheet G-982 lists (and a Closed status, reported), a reply
+ * on RFI-104, a new topic on door D105 that names a sprinkler main Showcase
+ * doesn't have, a topic only about the consultant's own duct (left out, with
+ * why), and an entry with an unsafe path (named in problems, not read).
+ *
+ * Pass a real file as its bytes or base64 instead of SAMPLE_BCF. The script
+ * changes nothing until the person approves the preview.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- bcf-import --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+/** The .bcf file's base64: synthetic, made for Showcase project "showcase". */
+const SAMPLE_BCF = [
+  "UEsDBBQAAAgIAAAAIQD6OoKEOAAAAEAAAAALAAAAYmNmLnZlcnNpb26zsa/IzVEoSy0qzszPs1Uy1DNQUkjNS85PycxLt1UKDXHT",
+  "tVCyt7MJgyhQgNKeKbZKxnoGSvp2AFBLAwQUAAAICAAAACEAVR76Jv0BAACsAwAALwAAADhkM2MxZjBlLTVhN2ItNGMyMS05ZTRm",
+  "LTFiMmMzZDRlNWY2MC9tYXJrdXAuYmNmjZNNb9swDIbv+xWEThsGxZLtOB9TVGTJ+oG1QLF62K6yRNdabSuQlSzdrx/iJk2C7rCT",
+  "KJovzYevLS62TQ0b9J117YzwASOArXbGto8z8j2/pGNyId+JO+Wf1isprlEZ9FJc2hq7lwNuSn3v3S/UYUbYdtHgxny+/7atbv3P",
+  "5z/z6/ZuSeCm+7IN6FtVz0jwaySRFNG+SXRomruV1XC1tmZGxibRvGRIh2pU0FTHnE4wLSkvYp2YFIdlxgj0ivx5hTOyqFVX7TMP",
+  "QYV1t8u5Dg2RIrehRtlfPRRe6ScMoHcK7OC3DRWECmHJWQqlVw1ChcqI6EUmFh5VsK5dqoAyZnFGeUzjLGeTKWNTxj4yPmVMRGd1",
+  "r6r5OlTOy68DuAkO3mvnvLFt/+jDUbOvEvOus48tmtzJudeVDaiDiE6yYomd9na1E8kHxBZs209/2hgaZ7AGFeAWN1gDH4joVCcW",
+  "rmmwDd1rtF97XGZqYjijSZFqmpoh0nE5YpTzOE6SNB0Os4xIcb4JlvN0mpxu4mUDZ+QiOiDu3yjz3dDnllQ2dD3M0QUonkEVbh0g",
+  "YdA0AxEd9CfROUSiRgXDmNNUDw1NMSvpRI05PSKMRm8g3tr5XxA/EBq3QdNPfcBId5N+glWNqtsZ05bWN31FT2QwKFv/myQ6OhP1",
+  "37IU0f7n+wtQSwMEFAAACAgAAAAhANUAFVWdAQAAmQIAAC8AAAAyODdiZTY1OC01NjcxLTUwNTYtODBjZS01M2NmOGIwZGIxNmEv",
+  "bWFya3VwLmJjZm1SXW/bMAx8368Q9NRhkC07/mogq/DiZQ22YkXnYXu1JabW5kiBJLdpf/2QxGlToE88kHekTiS72m0G9ADWKaNL",
+  "HAUUI9DCSKXvS/yrWZICX/EP7Ka1/8YtZ9fQSrCcLdUA7hjQai1urfkLwpeY7hYbeJCfb+92/Xf75+m5utY3NUYr92Xnwep2KLG3",
+  "I+CQs3BqEp6aNmarBPo6KlniuMg7yNKCpFkekZSmGSmoAJLOxLroqOyirMXooGietlDixdC6fsr89K0fXYl/bEFjzhrlB+B3yxWJ",
+  "aIJqYyyq9+hRSd+z8FhmCwutV0bXrQce0zgjUUzirKGXc0rnlH6i0ZxSFr7hvaiq0ffG8m8BWnmDLoQxVip9KH181UwsVjmn7jXI",
+  "xvDKil55EJ6FZ1lWgxNWbfciXmn3CBYkMhqZ0SKnJAQsPKewhdlsQHv3gqZ/TLpCROtZTFKZAUnWOSVFdxmT2SxJ0jTL8rwoMGfv",
+  "mI7OTR/NvjHJwpObaSL/DchCK1ESI6WD/WsrEtEIeWMCFp5Y76D9ERwWx1k4Xdp/UEsDBBQAAAgIAAAAIQD29h5LxwEAAC0DAAAv",
+  "AAAAYzRlMmE4YjYtMWQzZi00ZTVhLThiN2MtOWQwZTFmMmEzYjRjL21hcmt1cC5iY2aFUl2P2jAQfO+vsPzUqgp2QhICcowo9Hqo",
+  "RUW9tOqrcZaLe4kd2Q7H9ddXQPg46aT6ZUe7M7s71rLpvqnRDqxTRuc4HFCMQEtTKv2Y45/FXZDhKX/HVsI+dS1n9yBKsJzdqRrc",
+  "KaDlVq6t+QPS55ju5w3syk/rH/vqm/398nd2r1cLjJbu896D1aLOsbcdYMIZ6ZuQc9PCtEqiL50qcyxjiES2SYOwHG6DGBIRZJuR",
+  "DMYlhXAbieEmlhgdFcVLCzme18JVfebBC9+5HH9vQWPOCuVr4A+tVfqpBosaoTSS1jgHDvkK0CKkCapAlIycuGxuQXhl9EJ44BGN",
+  "0iCMgigt6HhC6YTSjzScUMrIK95FNet8ZSz/OkBLb9B7aYwtlT6WPlw1PYvNnFOPGsrC8JmVlfIgPSM3WbYAJ61qDyK+OixvO+1Q",
+  "QlHToA3U5vno4mBgwMgtmc1N04D27oL6703kuIxoPAxSGG2DmGZhMJZiGMRxkqTpaJRl4zHm7A370a39k+1Xdhk5++on8rnQl/1Q",
+  "aU172nzKyJnxBnKc/VLw3Bp1wesD/s950OsL8U0LvjujwUZud4xcKye8vsHnoeR4TJyR/vr/AVBLAwQUAAAICAAAACEA0aqtYjkB",
+  "AABFAgAAMwAAAGM0ZTJhOGI2LTFkM2YtNGU1YS04YjdjLTlkMGUxZjJhM2I0Yy92aWV3cG9pbnQuYmNmdm2SXU/CMBSG7/0VS+9L",
+  "twljJl2JYWLQGBFlAe7KdqYlpSVbhx+/3nSD0Ci9afvmfd5z+kFHXzvpHaCqhVYJCno+8kDluhDqPUGLtwmO0Yhd0UzUDZfihxuh",
+  "1VSV2rtvRJGgvA8hjzcRDorrEvdhwHG8GebYP48AMTrWu71WoEzN6CtIyG2MI3vTMu8Cw615kDdabl8em/Cu//QxH4bzFJGLZn+s",
+  "Vd1Iw5VJm9x09UJrJk6VTNRiI6Qw314KJW+kOSsJMlUDLeH2OIOq3lv+AGO+g4oz2s2ZgM+ZFsowumRBSMmS0RXDMSUrRtcsomRt",
+  "o/56OyEV1amnJcN+Lzri7arlsd8buBEO0QmLfQa50ZVN8E/4EQ5c8mycCJDFc2m7YZFPibunt+0x5/ZZWWBruwIlF+6B/PsK7BdQ",
+  "SwMEFAAACAgAAAAhAK/bS4Z1AQAAaAIAAC8AAABlNmY3YThiOS0wYzFkLTRlMmYtOWEzYi00YzVkNmU3ZjhhOWIvbWFya3VwLmJj",
+  "ZoVSy07DMBC88xWWTyCU2gnQlxyj0gCtAFFBQFxde0MMqR3ZTmn5etQXLSd82dHOzuyubXa5mFVoDs5ra1IctyhGYKRV2ryn+CW/",
+  "ibr4kh+xB+E+m5qzEQgFjrMbXYHfBDQu5MTZD5AhxXQxnMFcXU2eFuW9e1t+D0bmIcNo7K8XAZwRVYqDawATzsjWhOxMc1triW4b",
+  "rVIM7aIjutNeRGWsonNIiqgnzqbRubxQbegUXdGbYrRW5MsaUjyshC+3mecgQuNT/FiDwZzlOlTAs0YGZE21RNog2zg0swoqRjYs",
+  "GzoQQVuTiQA8oUk7ipMoaee016e0T+kpjfuUMvKn7lc1aEJpHb9roXGw6Fha65Q2a+pkr9lWsYH3+t2Ayi0fOFnqADIwcpBlGXjp",
+  "dL0S8cfGIbUaPnuJOkiu9gSPvnQo12sEJ5YtRg4V7FXDV221CX6DJyv8z83S/YnxgQWf71BrKos5I3tmgycHeNeUrN+BM7L9OD9Q",
+  "SwMEFAAACAgAAAAhAJ0oGZggAQAAGAIAADMAAABlNmY3YThiOS0wYzFkLTRlMmYtOWEzYi00YzVkNmU3ZjhhOWIvdmlld3BvaW50",
+  "LmJjZnZtkU1vwjAMhu/7FVXuISlsHUiu0QRi4jS0jQq4hdadIoUEtSn7+PVTWxARWy5OXvl57dgw/TqY6ERVrZ1NWTyQLCKbu0Lb",
+  "j5St3xd8zKZ4B5muG2X0j/La2aUtXfTc6CJllJSParyfcJnHBb+nYcknarTn8npihjBzh6OzZH2N8EaG8tYmkKNlmfeGcuZs3Riv",
+  "rJ83ue8tRkwgiADMdK332mj/Hc2pVI3xVyVlvmqoI8KyK6rqY8ufaKYOVCmEPmaaPldOW4+wwXgIYoOwRT4GsUXYYQJi11rd5vbC",
+  "XFeXnjbI5SA5492t47kcPIQWAdEL62NGuXdV6yAv+BmOQ/KauNBkipey7QYTCSJ8w1P3zdd2Uxi3tUMBxD9zEH+2i79QSwMEFAAA",
+  "CAgAAAAhAMolkPIYAAAAFgAAAA0AAAAuLi9yZWFkbWUudHh0y8svUShILCpRyE9TSFRwcnZTSMvMSQUAUEsBAhQAFAAACAgAAAAh",
+  "APo6goQ4AAAAQAAAAAsAAAAAAAAAAAAAAAAAAAAAAGJjZi52ZXJzaW9uUEsBAhQAFAAACAgAAAAhAFUe+ib9AQAArAMAAC8AAAAA",
+  "AAAAAAAAAAAAYQAAADhkM2MxZjBlLTVhN2ItNGMyMS05ZTRmLTFiMmMzZDRlNWY2MC9tYXJrdXAuYmNmUEsBAhQAFAAACAgAAAAh",
+  "ANUAFVWdAQAAmQIAAC8AAAAAAAAAAAAAAAAAqwIAADI4N2JlNjU4LTU2NzEtNTA1Ni04MGNlLTUzY2Y4YjBkYjE2YS9tYXJrdXAu",
+  "YmNmUEsBAhQAFAAACAgAAAAhAPb2HkvHAQAALQMAAC8AAAAAAAAAAAAAAAAAlQQAAGM0ZTJhOGI2LTFkM2YtNGU1YS04YjdjLTlk",
+  "MGUxZjJhM2I0Yy9tYXJrdXAuYmNmUEsBAhQAFAAACAgAAAAhANGqrWI5AQAARQIAADMAAAAAAAAAAAAAAAAAqQYAAGM0ZTJhOGI2",
+  "LTFkM2YtNGU1YS04YjdjLTlkMGUxZjJhM2I0Yy92aWV3cG9pbnQuYmNmdlBLAQIUABQAAAgIAAAAIQCv20uGdQEAAGgCAAAvAAAA",
+  "AAAAAAAAAAAAADMIAABlNmY3YThiOS0wYzFkLTRlMmYtOWEzYi00YzVkNmU3ZjhhOWIvbWFya3VwLmJjZlBLAQIUABQAAAgIAAAA",
+  "IQCdKBmYIAEAABgCAAAzAAAAAAAAAAAAAAAAAPUJAABlNmY3YThiOS0wYzFkLTRlMmYtOWEzYi00YzVkNmU3ZjhhOWIvdmlld3Bv",
+  "aW50LmJjZnZQSwECFAAUAAAICAAAACEAyiWQ8hgAAAAWAAAADQAAAAAAAAAAAAAAAABmCwAALi4vcmVhZG1lLnR4dFBLBQYAAAAA",
+  "CAAIAKoCAACpCwAAAAA=",
+].join("");
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Bring the coordination tool's BCF topics in as questions and replies." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const plan = documents.previewBcfImport(ctx, SAMPLE_BCF, { projectId: "showcase" });
+    ctx.report("BCF file", { version: plan.version, project: plan.projectMatch, topics: plan.counts.topics, problems: plan.problems });
+    ctx.report("BCF topics", plan.topics.map((t) => ({
+      topic: t.title,
+      question: t.question ? `${t.question.number} (by ${t.question.by})` : "new",
+      action: t.action,
+      why: t.why,
+      newComments: t.comments.filter((c) => !c.inModel && !c.repeat).length,
+      subjects: t.elements.map((e) => e.elementId),
+      unmatchedGlobalIds: t.unmatchedGlobalIds,
+      differences: t.differences,
+    })));
+    if (plan.counts.create === 0 && plan.counts.newComments === 0) {
+      ctx.report("BCF import", "Nothing in this file is new for this model.");
+      return;
+    }
+    const applied = documents.applyBcfImport(ctx, SAMPLE_BCF, { projectId: "showcase" });
+    ctx.label(`BCF import: ${applied.created.length} new question${applied.created.length === 1 ? "" : "s"}, ${applied.replies} repl${applied.replies === 1 ? "y" : "ies"}`);
+    ctx.report("BCF import", { created: applied.created, replies: applied.replies, left: applied.left });
+  },
+});
+```
+
 ## Rooms like this one
 
 Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
@@ -38825,6 +40162,79 @@ export default defineScript({
       lockerBanks: read.symbols.filter((s) => s.kind === "locker_bank").map((s) => ({ leaves: s.leaves, evidence: s.evidence })),
       notes: read.notes,
     });
+  },
+});
+```
+
+## Storm structures and their IFC connections
+
+Build an inlet, a round manhole and an outfall with two pipes in a blank project. Export the model and run again after import to check the measured parts and their connections.
+
+Run it: `npm run example -- ifc-storm-parts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-storm-parts.ts`](../../packages/bim-script/examples/ifc-storm-parts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Inspect existing structures on Showcase C-102, or start in a blank project. Build three round storm structures and export
+ * the model as IFC, including the system needed to reconnect both pipes.
+ * Preview the import in another blank project, then run this script there
+ * to check the measured cylinders and named pipe connections. Detailed
+ * multi-piece structures remain in the linked file.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const placed = ctx.model.ofKind("part").filter(p =>
+      ["civil.storm_inlet", "civil.manhole", "civil.outfall"].includes(p.classId ?? ""));
+    if (placed.length) {
+      for (const part of placed) {
+        const source = ctx.model.ofKind("part_type").find(t => t.id === part.typeId)?.definition.source;
+        ctx.report(part.mark ?? part.id, {
+          measured: source?.kind === "ifc" && source.boundingBoxGeometry === false,
+          connected: Object.keys(part.links ?? {}),
+        });
+      }
+      return;
+    }
+    if (ctx.model.ofKind("part").length) {
+      ctx.report("Storm sample", "Start in a blank project to build a standalone sample.");
+      return;
+    }
+    ctx.note({ publicNote: "Add a synthetic round storm network for IFC exchange testing." });
+    const mm = units.mm;
+    const levelId = building.level(ctx, { name: "Storm example", elevation: mm(0) });
+    const system = { id: "ex-storm", kind: "civil.storm", name: "Storm example" };
+    for (const [partId, classId, x] of [
+      ["EX-I", "civil.storm_inlet", 24000], ["EX-MH", "civil.manhole", 12000], ["EX-OF", "civil.outfall", 0],
+    ] as const) {
+      const connectors = (["in", "out"] as const).flatMap(flowDirection => {
+        if ((partId === "EX-I" && flowDirection === "in") || (partId === "EX-OF" && flowDirection === "out")) return [];
+        const sign = flowDirection === "in" ? 1 : -1;
+        return [{
+          id: flowDirection, label: flowDirection === "in" ? "Inlet" : "Outlet", domain: "pipe", systemKind: system.kind,
+          position: [600 * sign, 0, 300] as [number, number, number],
+          direction: [sign, 0, 0] as [number, number, number], shape: "round" as const, diameter: 381, flowDirection,
+        }];
+      });
+      // One measured primitive, in the same millimetres as the Civil catalog.
+      ctx.edit({ type: "place_part", partId, typeId: partId + "-type", partType: {
+        familyName: partId, typeName: "Round", category: "pipe_accessory", typeParams: [], typeValues: {}, instanceParams: [],
+        connectors, geometry: [{ kind: "cylinder", center: [0, 0, 0], radius: 600, height: 2400, axis: "z" }],
+        symbol: [{ kind: "circle", center: [0, 0], radius: 600 }], tagFields: ["mark"], source: { kind: "script" },
+      },
+        levelId, discipline: "civil", position: { x, y: 0 }, mark: partId });
+      ctx.edit({ type: "set_element_class", elementIds: [partId], classId });
+    }
+    for (const [from, to] of [["EX-I", "EX-MH"], ["EX-MH", "EX-OF"]] as const) {
+      ctx.edit({ type: "route_run", idPrefix: from + "-run", levelId, domain: "pipe", system,
+        size: { shape: "pipe", nominalMm: 381, material: "pe", materialId: "civil.rcp" }, points: [],
+        from: { kind: "part", partId: from, connectorId: "out" }, to: { kind: "part", partId: to, connectorId: "in" } });
+    }
+    documents.exportModel(ctx, { format: "ifc", fileName: "storm-parts.ifc" });
   },
 });
 ```
@@ -42714,6 +44124,58 @@ export default defineScript({
 });
 ```
 
+## Read the flex duct an imported duct came back with on sheet M-720
+
+Reads the imported 8" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.
+
+Run it: `npm run example -- ifc-flex --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-flex.ts`](../../packages/bim-script/examples/ifc-flex.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-flex --showcase
+ *
+ * Reads a flex duct that came back from an IFC file. Showcase sheet M-720 has
+ * an 8" round supply duct from an IFC file with an 8" flex off its east end,
+ * dropping 500 mm into a diffuser neck. The export writes the flex as a tube
+ * marked FLEXIBLESEGMENT with its centreline beside it as an Axis polyline;
+ * the import rebuilds an editable flex from that axis, joined to the duct.
+ *
+ * `ifc.flex` reads it: the file's GlobalId, its size, its length along the
+ * curve, every point of its centreline and what each end joins. A rigid duct
+ * has no curve, so `ifc.flex` gives null for it. On a model without M-720 the
+ * flex isn't there, so the script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const FLEX = "imp.showcase-ifc-flex.2fLeXdUcTaXiS0dQX3x8vUa";
+const DUCT = "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(FLEX)) {
+      ctx.report("No imported flex", "This model has no imported flex duct from M-720. Run with --showcase.");
+      return;
+    }
+    const flex = ifc.flex(ctx, FLEX);
+    if (!flex) {
+      ctx.report("Flex", "The imported duct came back rigid: its flex axis wasn't read.");
+      return;
+    }
+    const [start] = flex.points;
+    const end = flex.points.at(-1);
+    ctx.report("Flex", {
+      globalId: flex.ifcGlobalId, diameterMm: flex.diameterMm, lengthMm: flex.lengthMm,
+      points: flex.points.length, start, end, joined: flex.joined,
+    });
+    ctx.report("Rigid duct", ifc.flex(ctx, DUCT) === null ? "A rigid run: no curve to read." : "Unexpectedly flex.");
+  },
+});
+```
+
 ## Measure net wall area by room finish
 
 Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.
@@ -42909,6 +44371,85 @@ export default defineScript({
         ...(q.containers ? { containers: q.containers.count, purchase: volume(q.containers.purchaseVolume), leftover: volume(q.containers.leftoverVolume) } : {}),
       });
     }
+  },
+});
+```
+
+## Take off paint for wall faces from finish recipes
+
+Draws a washroom and an office either side of one wall, green on one face and white on the other, and works out primer and topcoat for every face, with one primer order over both colors. Gives the wall behind the desk an accent color by name, then adds a window there and shows that the first takeoff is stale at that wall. Coverage and waste are example inputs. With showcase set to true, measures office 219 on Showcase A-1116 instead and draws nothing.
+
+Run it: `npm run example -- wall-paint`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-paint.ts`](../../packages/bim-script/examples/wall-paint.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- wall-paint
+ * With --showcase and showcase set to true, measures office 219 on Showcase A-1116 instead.
+ * Coverage, waste and container size below are example inputs. Take the real ones from the product's data sheet.
+ */
+import { building, cost, defineScript, rendering, units, type FinishRecipe, type FinishRecipeProduct, type WallPaintTakeoff } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+const m2 = (value: number) => units.of("area", value, "m2");
+const litres = (value: number) => units.of("volume", value, "L");
+
+const primer: FinishRecipeProduct = { product: "Wall primer", coats: 1, coverage: { area: m2(12), volume: litres(1) }, waste: units.of("ratio", 5, "%"), containerVolume: litres(5) };
+const topcoat = (product: string): FinishRecipeProduct =>
+  ({ product, coats: 2, coverage: { area: m2(10), volume: litres(1) }, waste: units.of("ratio", 10, "%"), containerVolume: litres(5) });
+/** The primer is one product in every recipe, so its cans are rounded once. */
+const recipe = (id: string, name: string, materialId?: string): FinishRecipe =>
+  ({ id, revision: "1", source: "Example inputs, not product data", ...(materialId ? { materialId } : {}), products: [primer, topcoat(name)] });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure office 219 on Showcase A-1116" } },
+  run(ctx, params) {
+    const tell = (title: string, takeoff: WallPaintTakeoff) => ctx.report(title, {
+      complete: takeoff.complete,
+      faces: takeoff.rows.map((r) => ({ room: r.roomNumber, wall: r.wallId, side: r.side, recipe: r.recipeId, gap: r.gap, netM2: r.netArea ? units.in_(r.netArea, "m2") : null })),
+      products: takeoff.products.map((p) => ({
+        product: p.product, requiredL: p.requiredVolume ? units.in_(p.requiredVolume, "L") : null, containers: p.containers?.count,
+        for: p.uses.map((u) => ({ recipe: u.recipeId, netM2: units.in_(u.netArea, "m2") })),
+      })),
+    });
+
+    if (params.showcase) {
+      // 219A and 219B are the two parts of 219. Reading all three would count each wall twice.
+      const rooms = ["sp-219a", "sp-219b"];
+      const materials = new Set(cost.roomWallFinishes(ctx, { spaceIds: rooms }).rooms.flatMap((r) => r.byMaterial.flatMap((t) => (t.materialId ? [t.materialId] : []))));
+      tell("Office 219", cost.wallPaint(ctx, { spaceIds: rooms, recipes: [...materials].map((id) => recipe(id, "Office wall paint", id)) }));
+      return;
+    }
+
+    ctx.note({ publicNote: "Build two rooms that share a wall to work out the paint each one needs." });
+    const at = (x: number, y: number) => ({ x: m(x), y: m(y) });
+    const level = building.level(ctx, { name: "Paint level", elevation: m(100) });
+    const white = rendering.defineMaterial(ctx, { id: "project.paint_white", name: "Paint, white", category: "finish", color: "#f4f1ea" });
+    const green = rendering.defineMaterial(ctx, { id: "project.paint_green", name: "Paint, green", category: "finish", color: "#8fae93" });
+    const size = { level, height: mm(3000), thickness: mm(200) };
+    const shell = building.walls(ctx, { ...size, closed: true, points: [at(0, 0), at(7, 0), at(7, 4), at(0, 4)] });
+    rendering.setMaterial(ctx, [1, 2, 3, 4].map((n) => shell.element(n)), white);
+    // Drawn south to north, so the washroom is on its left.
+    const shared = building.wall(ctx, { ...size, from: at(3, 0), to: at(3, 4) });
+    rendering.setFaceMaterials(ctx, shared, { exterior: green, interior: white, exteriorSide: "left" });
+    building.door(ctx, { wall: shared, along: m(1), width: mm(900), height: mm(2100) });
+    const washroom = building.spaceInWalls(ctx, { level, inside: at(1, 2), number: "101", name: "Washroom" });
+    const office = building.spaceInWalls(ctx, { level, inside: at(5, 2), number: "102", name: "Office" });
+
+    const options = {
+      spaceIds: [washroom, office],
+      recipes: [recipe("white", "Eggshell, white", "project.paint_white"), recipe("green", "Eggshell, green", "project.paint_green"), recipe("accent", "Eggshell, dark blue")],
+    };
+    const first = cost.wallPaint(ctx, options);
+    tell("Every wall face", first);
+    // One face of one room, in a color the model doesn't show yet.
+    tell("The office's east wall in the accent color", cost.wallPaint(ctx, { ...options, faces: [{ wallId: shell.element(2), spaceId: office, recipeId: "accent" }] }));
+
+    building.window(ctx, { wall: shell.element(2), along: m(2), width: mm(1500), height: mm(1200), sill: mm(900) });
+    const review = cost.wallPaintReview(first, cost.wallPaint(ctx, options));
+    ctx.report("After a window is added to the east wall", { status: review.status, faces: review.rows.map((r) => ({ wall: r.wallId, side: r.side, change: r.change })) });
   },
 });
 ```
