@@ -128,7 +128,8 @@ function rowOf(model: ModelState, row: AssemblyFireEvidenceInput): AssemblyFireE
   const evidence = (row.evidence ?? []).map(({ source, ...ref }) => ({ ...ref, assemblyReference: ref.assemblyReference.trim(), source: handoffSourceReceipt(model, source) }));
   const requirement = row.requirement ? { fire: performanceOf(row.requirement.fire), basis: handoffSourceReceipt(model, row.requirement.basis) } : null;
   const declaration = row.declaration ? { fire: performanceOf(row.declaration.fire), assemblyReference: row.declaration.assemblyReference.trim() } : null;
-  const missing: string[] = [];
+  const problem = assemblyFireInputProblem(row);
+  const missing: string[] = problem ? [problem] : [];
   const absent = participants.filter((p) => !p.kind).map((p) => p.id);
   if (absent.length) missing.push(`Not in the model: ${absent.join(", ")}.`);
   const ineligible: string[] = [];
@@ -138,7 +139,7 @@ function rowOf(model: ModelState, row: AssemblyFireEvidenceInput): AssemblyFireE
     return false;
   });
   if (ineligible.length) missing.push(`Not physical assembly members: ${ineligible.join(", ")}.`);
-  if ((row.role === "assembly_join" || row.role === "penetration") && members.length < 2) missing.push(`A ${row.role === "assembly_join" ? "join" : "penetration"} needs both members it connects.`);
+  if ((row.role === "assembly_join" || row.role === "penetration") && new Set(members.map((p) => p.id)).size < 2) missing.push(`A ${row.role === "assembly_join" ? "join" : "penetration"} needs both members it connects.`);
   const needs = MEMBER_KIND[row.role];
   if (needs && !members.some((p) => p.kind === needs)) missing.push(`The ${row.role} row does not include its modeled ${row.role}.`);
   if (!requirement) missing.push("No stated requirement.");

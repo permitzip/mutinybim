@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { assemblyFireEvidenceReport } from "@permitzip/bim-pack-architecture";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { building, checks, defineScript, runScript, sliceModel, units, type AssemblyFireEvidenceSpec } from "@permitzip/bim-script";
 
@@ -71,6 +72,22 @@ describe("checks.assemblyFireEvidence", () => {
     expect(await value({ "arch.fire_resistance": 0, "arch.fire_rating": "45 min" })).toMatchObject({ rows: [{ participants: [
       { modelValue: { duration: { value: 45 }, source: "instance" } },
     ] }] });
+  });
+
+  it("requires distinct physical members when calling the pack directly", async () => {
+    const head = await fixture();
+    const evidence = { requirement: { fire: resistance(60), basis },
+      declaration: { fire: resistance(60), assemblyReference: "W-123" }, evidence: [wholeAssembly] };
+    for (const role of ["assembly_join", "penetration"] as const) {
+      const report = assemblyFireEvidenceReport(head, [
+        { ...evidence, id: "duplicate", role, participants: ["wall-1", "wall-1"] },
+        { ...evidence, id: "distinct", role, participants: ["wall-1", "wall-2"] },
+      ]);
+      expect(report.rows).toMatchObject([
+        { state: "unverified", missing: expect.arrayContaining([expect.stringMatching(/unique element IDs/), expect.stringMatching(/both members/)]) },
+        { state: "ready_for_review", missing: [] },
+      ]);
+    }
   });
 
   it("accepts evidence pages as sources but requires physical participants", async () => {

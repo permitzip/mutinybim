@@ -823,6 +823,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  // #2330: a parcel file in the saved site grid, placed through the site frame.
+  it("showcase-cadastral-parcel reads Parcel B-1's survey file through the 0.99995 grid and finds it about 6 mm from the drawn parcel, without an edit", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["showcase-cadastral-parcel"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ label: "C-133 parcel review", value: {
+      vertices: 4, gridScaleFactor: 0.99995, proposedZone: null,
+      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1) },
+    } }]);
+    expect(result.model.elements["sheet-c133"]).toMatchObject({ kind: "sheet", number: "C-133" });
+  }, 120_000);
+
+  it("cadastral-parcel lands the survey file as one civil.parcel zone only through the applied run", async () => {
+    const result = await run("cadastral-parcel");
+    const zones = ofKind(result.model, "zone");
+    expect(zones.map((z) => [z.id, field<string>(z, "purpose")])).toEqual([["parcel-syn-0001", "civil.parcel"]]);
+    expect(result.report?.[0]).toMatchObject({ label: "Cadastral parcel", value: { vertices: 4, perimeterM: 97.536, proposedZone: "parcel-syn-0001" } });
+  }, 120_000);
+
   it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2154,6 +2172,23 @@ describe("examples: every showcase script runs through the core tools", () => {
       { room: "imp.showcase-ifc-rooms.0rOoMrOuNdReAdInG00003", floorOffsetMm: 0, heightMm: 3000 },
     ]);
     expect(report["Rooms below their level"]).toEqual(["imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002"]);
+  }, 120_000);
+
+  it("ifc-classification reads each wall's codes, its own over its type's, as an IFC export writes them", async () => {
+    const result = await run("ifc-classification");
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Partition, its type's code"]).toEqual([{ list: "firm:csi_2018", edition: null, code: "09 21 16", title: null, from: "type", inIfcOn: "type object" }]);
+    expect(report["Partition, its own code wins"]).toEqual([{ list: "firm:csi_2018", edition: null, code: "09 22 16", title: null, from: "instance", inIfcOn: "element" }]);
+    expect(report["Wall, firm cost code"]).toEqual([{ list: "Firm cost codes", edition: "1", code: "PL-01", title: null, from: "instance", inIfcOn: "element" }]);
+  });
+
+  it("ifc-classification reads the coded data hall equipment on Showcase G-933, without edits", async () => {
+    const result = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["ifc-classification"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
+    expect(result.preview?.status).toBe("reported");
+    const rows = (result.preview?.report as { label: string; value: unknown }[] | undefined) ?? [];
+    const report = Object.fromEntries(rows.map((r) => [r.label, r.value])) as Record<string, Array<{ list: string; code: string; from: string }>>;
+    expect(report["Showcase wh-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "22 30 00", from: "instance" })]));
+    expect(report["Showcase rtu-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "23 74 00", from: "instance" })]));
   }, 120_000);
 
   it("element-checks-listed lists the check on each beam, one met and one not, though neither is in a room", async () => {

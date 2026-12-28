@@ -85,9 +85,9 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
-import { heldTrack, loadedHandover, drivenMotion, move, uses } from "./kit-move";
-export type { HeldTrackCheck, LoadedHandoverCheck } from "./kit-move";
-export type { LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture } from "@permitzip/bim-moves";
+import { heldTrack, loadedHandover, scissorLift, drivenMotion, move, uses } from "./kit-move";
+export type { DeclaredGraphCheck, HeldTrackCheck, LoadedHandoverCheck } from "./kit-move";
+export type { ScissorLiftInput, ScissorLiftSectionRect, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture } from "@permitzip/bim-moves";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1636,6 +1636,7 @@ export const checks = {
   assemblyFireEvidence,
   heldTrack,
   loadedHandover,
+  scissorLift,
   drivenMotion,
   move,
   /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
