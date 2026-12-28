@@ -469,7 +469,8 @@ function discoverRoutedHydronicEdges(
     const scheduledSum = (ports: readonly PartPort[]) => r2(ports.reduce((sum, p) => sum + scheduledOf(p), 0));
     const scheduledTotal = scheduledSum(targets);
     // The pipes don't say how several outlets on one header split its flow. Their schedules do when they match the units they feed.
-    const sharesKnown = targets.every((t) => scheduledOf(t) > 0) && scheduledSum(sources) === scheduledTotal;
+    const sharesKnown = sources.every((s) => scheduledOf(s) > 0) &&
+      targets.every((t) => scheduledOf(t) > 0) && scheduledSum(sources) === scheduledTotal;
 
     for (const bfsRoot of sources) {
       // BFS tree from each source root within this component
@@ -996,6 +997,9 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
     const startPt = portTip(fromComp, edge.fromPortId, kind === "control" || kind === "signal" ? "top" : leftToRight ? "right" : "left");
     const endPt = portTip(toComp, edge.toPortId, kind === "control" || kind === "signal" ? "top" : leftToRight ? "left" : "right");
     const pieceId = `piece:${edge.id}`;
+    // Neither end of a many-to-many supply path has a branch of its own
+    // for the size label. Give it a separate lane just as on the return.
+    const bothShared = kind === "flow" && (incoming.get(edge.toNodeId) ?? 0) > 1 && (outgoing.get(edge.fromNodeId) ?? 0) > 1;
     const dashed = edge.dashed ?? (kind === "return" || kind === "bypass" || kind === "control" || kind === "signal");
     const weight = kind === "control" || kind === "signal" ? "thin" : "medium";
 
@@ -1017,10 +1021,13 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
         { shape: "circle", center: startPt, radiusMm: 0.7, weight: "thin", nodeId: pieceId },
         { shape: "circle", center: endPt, radiusMm: 0.7, weight: "thin", nodeId: pieceId },
       );
-    } else if (kind === "return" || (kind === "flow" && fromCenter.x === toCenter.x && startPt.x > fromCenter.x && endPt.x < toCenter.x)) {
+    } else if (kind === "return" || bothShared || (kind === "flow" && fromCenter.x === toCenter.x && startPt.x > fromCenter.x && endPt.x < toCenter.x)) {
       // Opposite side ports in the same column also need an outside lane.
       // An ordinary supply jog would double back through both cabinets.
       const laneY = r2(lowestBotY - 14 - returnLane * 18);
+      // Supply risers are between columns. Keep their tracks close to each port
+      // or later paths can run through the cabinet opposite the port.
+      const legOffset = bothShared ? 6 + (returnLane % 4) * 1.5 : 6 + returnLane * 4.5;
       // Follow each side port outward, past its cabinet, port tags and summary,
       // even when that means heading away from the other end before turning down.
       const legX = (id: string, portId: string | undefined, tip: Vec2, fallback: 1 | -1): number => {
@@ -1028,7 +1035,7 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
         const bounds = returnBounds.get(id);
         const dir = side === "left" ? -1 : side === "right" ? 1 : fallback;
         const x = side === "left" ? bounds?.min.x : side === "right" ? bounds?.max.x : tip.x;
-        const preferred = r2((x ?? tip.x) + dir * (6 + returnLane * 4.5));
+        const preferred = r2((x ?? tip.x) + dir * legOffset);
         // Only this leg's own port is exempt. The other end may be a wider
         // box directly below it, with labels reaching beyond that box.
         return findClearVerticalX(preferred, tip.y, laneY, returnObstacles, new Set([id]), dir, 3.5);

@@ -8,14 +8,17 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   asElementId,
+  buildSheetSceneFor,
   DEFAULT_SETTINGS,
   executeCommand,
+  sceneToSvg,
+  sheetProof,
   withUpgradePolicy,
   type Command,
   type ModelState,
   type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
-import { hydronicSchematicGraph } from "../src/diagrams/hydronic-schematic";
+import { hydronicSchematicGraph, layoutHydronicSchematic } from "../src/diagrams/hydronic-schematic";
 
 installFirstPartyAddOns();
 
@@ -69,7 +72,7 @@ interface Unit {
 }
 
 /** The first and last units end both mains. Every other unit taps them, without splitting the pipe. */
-function loop(units: readonly Unit[]): ModelState {
+function loop(units: readonly Unit[], drawing: readonly Command[] = []): ModelState {
   let model: ModelState = { modelId: "hydronic-branches", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const run = (command: Command) => {
     const result = withUpgradePolicy(() => true, () => executeCommand(model, command));
@@ -91,6 +94,7 @@ function loop(units: readonly Unit[]): ModelState {
       run({ ...route, idPrefix: `${port}-${u.id}`, points: [{ x: u.x, y: 0 }], from: { kind: "run_branch", segmentId: `${port}-main-s1` }, to: { kind: "part", partId: u.id, connectorId: port } });
     }
   }
+  for (const command of drawing) run(command);
   return model;
 }
 
@@ -169,6 +173,58 @@ describe("hydronic schematic branch flows", () => {
     expect(Object.keys(edges)).toHaveLength(4 * coils.length);
     expect(Object.values(edges).filter((load) => load !== undefined)).toEqual([]);
     expect(boxes).toEqual({ "B-1": "20 GPM", "B-2": "30 GPM", ...Object.fromEntries(coils.map((gpm, i) => [`C-${i + 1}`, `${gpm} GPM`])) });
+  });
+
+  it("prints one flow per unit and keeps every pipe label clear on a shared header", () => {
+    const model = loop([
+      { id: "B-1", x: 0, y: 0, plant: true, gpm: 20 },
+      { id: "B-2", x: 4000, y: 3000, plant: true, gpm: 30 },
+      { id: "C-1", x: 8000, y: 3000, gpm: 10 },
+      { id: "C-2", x: 12000, y: 0, gpm: 40 },
+    ], [
+      { type: "create_view", viewId: "diagram", name: "Shared header", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "hydronic_schematic", hints: {} } } },
+      { type: "create_sheet", sheetId: "sheet", number: "M-1", name: "Parallel boilers", discipline: "mechanical", group: "Mechanical", sortOrder: 1 },
+      { type: "place_viewport", viewportId: "vp", sheetId: "sheet", viewId: "diagram", center: { x: 440, y: 300 } },
+    ]);
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet", { projectName: "Shared header" })).replace(/\u00a0/g, " ");
+    expect(svg.match(/\d+ GPM/g)?.sort()).toEqual(["10 GPM", "20 GPM", "30 GPM", "40 GPM"]);
+    expect(sheetProof(model, "sheet").findings).toEqual([]);
+    // All four supply paths stay between the two columns, clear of the equipment.
+    const graph = hydronicSchematicGraph(model.elements);
+    const { items } = layoutHydronicSchematic({ elements: model.elements, graph, roots: graph.roots, hints: {} });
+    const supply = (graph.edges ?? []).filter((e) => e.kind === "flow");
+    expect(supply).toHaveLength(4);
+    for (const edge of supply) {
+      const pipe = items.find((i) => i.shape === "polyline" && i.nodeId === "piece:" + edge.id);
+      if (pipe?.shape !== "polyline") throw new Error("Missing supply pipe");
+      const xs = pipe.points.map((point) => point.x);
+      expect(Math.min(...xs)).toBe(xs[0]);
+      expect(Math.max(...xs)).toBe(xs.at(-1));
+    }
+  });
+
+  it("withholds branch shares for a single coil when boiler schedules do not balance", () => {
+    const model = loop([
+      { id: "B-1", x: 0, y: 0, plant: true, gpm: 20 },
+      { id: "B-2", x: 4000, y: 3000, plant: true, gpm: 30 },
+      { id: "C-1", x: 12000, y: 0, gpm: 45 },
+    ]);
+    expect(printed(model)).toStrictEqual({
+      boxes: { "B-1": "20 GPM", "B-2": "30 GPM", "C-1": "45 GPM" },
+      edges: { "B-1 > C-1": undefined, "B-2 > C-1": undefined, "C-1 > B-1": undefined, "C-1 > B-2": undefined },
+    });
+  });
+
+  it("does not infer a zero share for an unscheduled boiler when another matches the coil", () => {
+    const model = loop([
+      { id: "B-1", x: 0, y: 0, plant: true, gpm: 20 },
+      { id: "B-2", x: 4000, y: 3000, plant: true },
+      { id: "C-1", x: 12000, y: 0, gpm: 20 },
+    ]);
+    expect(printed(model)).toStrictEqual({
+      boxes: { "B-1": "20 GPM", "B-2": undefined, "C-1": "20 GPM" },
+      edges: { "B-1 > C-1": undefined, "B-2 > C-1": undefined, "C-1 > B-1": undefined, "C-1 > B-2": undefined },
+    });
   });
 
   it("leaves a coil with no scheduled flow blank instead of printing the main's flow", () => {
