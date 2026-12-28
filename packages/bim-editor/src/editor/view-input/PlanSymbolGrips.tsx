@@ -33,7 +33,6 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
   const [preview, setPreview] = useState<Vec2 | null>(null)
   const suppressMenuUntil = useRef(0)
   const rightHeld = useRef(false)
-  const cancelledWheel = useRef(false)
 
   function finish(save: boolean) {
     const gesture = active.current
@@ -65,7 +64,6 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
     // Some devices omit the held button from WheelEvent.buttons. Remember
     // a genuine press here, and clear it even if the mouse is released outside.
     const press = (e: MouseEvent) => {
-      if (e.button === 2) cancelledWheel.current = false
       rightHeld.current = e.button === 2 && (overGrip(e) || overSymbol(e))
     }
     const wheel = (e: WheelEvent) => {
@@ -74,8 +72,9 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
       if (!active.current && !overGrip(e) && !overSymbol(e)) return
       e.preventDefault()
       e.stopPropagation()
-      // A device can send trailing scroll ticks after Escape while the button stays down.
-      if (cancelledWheel.current) return
+      // A held button can survive Escape or a revision remount. Only a
+      // press on this instance of the grips can start a wheel resize.
+      if (!rightHeld.current) return
       const size = wheelSize(axes, active.current?.size ?? sizeOf(axes), e.deltaY)
       active.current = { kind: 'wheel', size }
       setPreview(size)
@@ -88,12 +87,10 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
     }
     const release = (e: MouseEvent) => {
       if (e.button !== 2) return
-      cancelledWheel.current = false
       rightHeld.current = false
       if (active.current?.kind === 'wheel') finish(true)
     }
     const cancel = () => {
-      if (active.current?.kind === 'wheel') cancelledWheel.current = true
       rightHeld.current = false
       finish(false)
     }

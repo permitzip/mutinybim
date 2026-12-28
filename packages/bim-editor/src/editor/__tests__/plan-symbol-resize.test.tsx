@@ -49,6 +49,7 @@ function fixture() {
 it('coalesces a right-wheel gesture into one undoable instance edit and leaves zoom alone otherwise', () => {
   const { grip, submit, zoom } = fixture()
   fireEvent.wheel(grip, { deltaY: 100 })
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
   fireEvent.wheel(grip, { buttons: 2, ctrlKey: true, deltaY: 100 })
   fireEvent.wheel(grip, { buttons: 2, altKey: true, deltaY: 100 })
   expect(zoom).toHaveBeenCalledTimes(3)
@@ -66,13 +67,19 @@ it('coalesces a right-wheel gesture into one undoable instance edit and leaves z
 
 it('discards cancelled and stale edits', () => {
   const { grip, submit, unmount } = fixture()
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
   fireEvent.wheel(grip, { buttons: 2, deltaY: 100 })
+  expect(screen.getByText(/Plan only/)).toBeTruthy()
   fireEvent.keyDown(window, { key: 'Escape' })
   fireEvent.mouseUp(window, { button: 2 })
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
   fireEvent.wheel(grip, { buttons: 2, deltaY: -100 })
+  expect(screen.getByText(/Plan only/)).toBeTruthy()
   fireEvent.blur(window)
   fireEvent.mouseUp(window, { button: 2 })
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
   fireEvent.wheel(grip, { buttons: 2, deltaY: 100 })
+  expect(screen.getByText(/Plan only/)).toBeTruthy()
   unmount()
   fireEvent.mouseUp(window, { button: 2 })
   expect(submit).not.toHaveBeenCalled()
