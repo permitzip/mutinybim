@@ -6,9 +6,9 @@
  * the doors. The model is synthetic: a 10 m x 5 m building on a 20 m x 20 m lot.
  */
 import { discoverBuildingGeometry } from "../src/site-zoning";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type ViewElement, type ViewGraphicsContext } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, planPrintedText, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type ViewElement, type ViewGraphicsContext } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-pack";
-import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, SITE_LAYOUT_CLASS, evaluateSiteStatistics } from "../src";
+import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, SITE_LAYOUT_CLASS, evaluateSiteStatistics, evaluateSweptPath } from "../src";
 import { buildingSlabs } from "../src/building-floors";
 
 const SQFT_PER_M2 = 1e6 / (304.8 * 304.8);
@@ -193,13 +193,65 @@ describe("the building area of a site plan", () => {
     expect(statistics(m).unmeasured).toEqual([{ id: "floor", name: "floor", kind: "slab" }]);
   });
 
-  it("names a damaged roof deck, since its shape isn't known, and a slab with too few corners left to sort", () => {
-    const deck = damage(build(FLOOR, DECK, ...SHELL), "deck", '[{"x":0,"y":0},{"x":10000,"y":0},{"x":10000,"y":5000},null]');
-    expect(areas(deck).floor).toBe(50);
-    expect(statistics(deck).unmeasured).toEqual([{ id: "deck", name: "deck", kind: "slab" }]);
-    const lost = damage(build(FLOOR, DECK, ...SHELL, slab("lost", [2000, 1000], [6000, 3000])), "lost", '[{"x":2000,"y":1000},null,null,null]');
-    expect(areas(lost).floor).toBe(50);
-    expect(statistics(lost).unmeasured).toEqual([{ id: "lost", name: "lost", kind: "slab" }]);
+  // A deck on its own level is told from an upper floor by what the kernel finds over it, and that search indexes every slab.
+  describe.each([["null", null], ["undefined", undefined], ["without coordinates", {}]])("a slab with a whole corner stored as %s, under a deck on its own level", (_, corner) => {
+    const deck = slab("deck", [0, 0], [10000, 5000], { levelId: "L2" });
+    const missing = (m: ModelState, id: string): ModelState => {
+      const sound = m.elements[id];
+      if (sound?.kind !== "slab") throw new Error(`no slab ${id}`);
+      return { ...m, elements: Object.assign({ ...m.elements }, { [id]: { ...sound, outline: [...sound.outline.slice(0, 3), corner] } }) };
+    };
+
+    it("draws the site plan and still leaves out the deck", () => {
+      const m = missing(build(FLOOR, deck, ...SHELL, slab("damaged", [2000, 1000], [6000, 3000])), "damaged");
+      const { texts, masks } = sitePlan(m);
+      expect(texts.filter((t) => t.includes("GFA"))).toEqual([expect.stringMatching(/538(\.\d+)? .*GFA \(INCOMPLETE\)/)]);
+      expect(masks).toBe(1);
+      expect(areas(m)).toMatchObject({ floor: 50, footprint: 50, far: 0.125 });
+      expect(statistics(m).unmeasured).toEqual([{ id: "damaged", name: "damaged", kind: "slab" }]);
+    });
+
+    it("draws the site plan when the damaged slab is the floor, or paving outside the building", () => {
+      const floor = missing(build(FLOOR, deck, ...SHELL), "floor");
+      expect(sitePlan(floor).masks).toBe(0);
+      expect(areas(floor).floor).toBe(0);
+      const paving = missing(build(FLOOR, deck, ...SHELL, slab("paving", [0, -6000], [10000, -2000], { discipline: "civil" })), "paving");
+      expect(sitePlan(paving).masks).toBe(1);
+      expect(areas(paving).floor).toBe(50);
+    });
+
+    it("counts an upper floor whose cover is the damaged slab, by that slab's sound corners", () => {
+      const cover = slab("cover", [0, 0], [10000, 5000], { levelId: "L2", offsetMm: 4000 });
+      const m = missing(build(FLOOR, deck, ...SHELL, cover), "cover");
+      expect(areas(m)).toMatchObject({ floor: 100, footprint: 50 });
+      // The whole printed plan, not only Civil's part of it: this one is drawn on another level.
+      const view: ViewElement = {
+        id: "v" as ElementId, version: 1, authoredRev: {}, kind: "view", name: "Site", viewType: "floor_plan",
+        cropMin: { x: -5000, y: -10000 }, cropMax: { x: 15000, y: 10000 }, props: { level: "L1", discipline: "civil", civilSite: { mode: "site_plan" } },
+      };
+      expect(withPackSet(SET, () => planPrintedText({ ...m, elements: { ...m.elements, v: view } }, view)).map((t) => t.text)).toContain("PROPOSED BUILDING");
+    });
+
+    it("checks a vehicle path over damaged paving, and says it could not read all of it", () => {
+      const m = missing(build(FLOOR, deck, ...SHELL, slab("site-slab-paving", [-4000, -8000], [14000, -2000])), "site-slab-paving");
+      const swept = withPackSet(SET, () => evaluateSweptPath(m, { centerlineFt: [{ xFt: 0, yFt: -20 }, { xFt: 30, yFt: -20 }] }));
+      expect(swept.checked?.solids).toMatchObject({ raised: 0, unread: 1 });
+    });
+
+    it("reports the stored edges of a raised damaged slab in a truck's way, and says when it could not read the rest", () => {
+      const curb = ([x0, y0]: Pt, [x1, y1]: Pt) => {
+        const m = missing(build(slab("site-slab-curb", [x0, y0], [x1, y1], { offsetMm: 150 })), "site-slab-curb");
+        const el = m.elements["site-slab-curb"];
+        if (el?.kind !== "slab" || el.placement?.kind !== "area") throw new Error("no slab");
+        const both = { ...el, placement: { ...el.placement, outline: el.outline } };
+        return withPackSet(SET, () => evaluateSweptPath({ ...m, elements: { ...m.elements, "site-slab-curb": both } }, { centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 30, yFt: 0 }] }));
+      };
+      expect(curb([3000, 600], [4000, 1100]).conflicts.map((c) => c.obstacleId)).toEqual(["site-slab-curb"]);
+      // Its other corners are clear of the truck, but the missing one may not be.
+      const beside = curb([3000, 3000], [4000, 4000]);
+      expect(beside.conflicts).toEqual([]);
+      expect(beside.checked?.solids.unread).toBe(1);
+    });
   });
 
   it("counts every slab of a model that has only slabs so far (control)", () => {
