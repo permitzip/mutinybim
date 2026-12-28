@@ -86,11 +86,20 @@ describe("slopeTieIn", () => {
     expect(t.problems.map((p) => p.problem)).toContain("slopes_cross");
   });
 
+  it("finds a landing before the terrain edge without projecting past the boundary", () => {
+    const near = (y: number) => tie(model(ground(), edge([[20, y, 0.1], [60, y, 0.1]])));
+    expect(near(0.30).points[0]?.distanceMm).toBeCloseTo(200);
+    expect(near(0.30).points[0]?.to?.y).toBeCloseTo(100);
+    expect(near(0.15).points[0]?.to).toBeNull();
+  });
+
   it("knows its drawn daylight line, and when it no longer fits", () => {
-    const daylight = (y: number) => edge([[20, y, 0], [60, y, 0]], false, { id: "fl-dl", name: "Daylight", role: "daylight", parentFeatureLineId: "fl-edge", targetSurfaceId: "gs-eg" });
+    const daylight = (y: number, z = 0) => edge([[20, y, z], [60, y, z]], false, { id: "fl-dl", name: "Daylight", role: "daylight", parentFeatureLineId: "fl-edge", targetSurfaceId: "gs-eg" });
     const line = edge([[20, 50, 1], [60, 50, 1]]);
     expect(tie(model(ground(), line, daylight(48)))).toMatchObject({ drawnIds: ["fl-dl"], problems: [] });
     expect(tie(model(ground(), line, daylight(47))).problems).toMatchObject([{ problem: "line_out_of_date", ids: ["fl-dl"] }]);
+    expect(tie(model(ground(), line, daylight(48, 1))).problems).toMatchObject([{ problem: "line_out_of_date" }]);
+    expect(tie(model(ground(), line, daylight(48, 0.01))).problems).toEqual([]);
     // Half the length is in the right place.
     const half = edge([[20, 48, 0], [40, 48, 0]], false, { id: "fl-dl", name: "Daylight", role: "daylight", parentFeatureLineId: "fl-edge", targetSurfaceId: "gs-eg" });
     expect(tie(model(ground(), line, half)).problems).toMatchObject([{ problem: "line_out_of_date" }]);
@@ -103,6 +112,7 @@ describe("slopeTieIn", () => {
     expect(refused({ surfaceId: "fl-edge" })).toMatch(/isn't a grading surface/);
     expect(refused({ fillRun: 0 })).toMatch(/above 0/);
     expect(refused({ everyMm: 1 })).toMatch(/100 mm apart/);
+    expect(refused({ maxDistanceMm: Infinity })).toMatch(/finite/);
     const noHeight = featureLineRecord(id("fl-edge"), { id: "fl-edge", name: "Edge", role: "breakline", closed: false, vertices: [{ xMm: 0, yMm: 0 }, { xMm: 1000, yMm: 0 }] });
     expect(refused({}, model(ground(), noHeight))).toMatch(/no known height/);
     expect(CIVIL_SLOPE_TIE_IN_READ.run(m, { ...ask, side: "up" })).toEqual({ refused: "civil.slope_tie_in: side isn't valid." });

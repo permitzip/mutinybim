@@ -8,6 +8,7 @@ import {
   recordsOfKinds,
   refuse,
   segmentsCross,
+  surfaceProfileAlong,
   TrackedReader,
   type BimElement,
   type ElementId,
@@ -159,7 +160,7 @@ export interface DaylightProjectionOptions {
   readonly side: "left" | "right";
   /** Maximum horizontal search distance along each ray in mm (default 60,000 mm). */
   readonly maxDistanceMm?: number;
-  /** Marching step along each projection ray in mm (default 500 mm). */
+  /** @deprecated Retained for callers. Rays now use every terrain face, independent of probe spacing. */
   readonly stepMm?: number;
   /** Optional station sampling interval along long segments in mm. */
   readonly stationSpacingMm?: number;
@@ -719,7 +720,6 @@ export function projectDaylightToSurface(
   const cutHToV = Math.max(1e-3, options.cutSlopeHToV);
   const fillHToV = Math.max(1e-3, options.fillSlopeHToV);
   const maxDist = Math.max(1, options.maxDistanceMm ?? 60_000);
-  const stepMm = Math.max(10, Math.min(maxDist, options.stepMm ?? 500));
 
   const resolved = resolveFeatureLinePoints(line, elements);
   const samples = sampleSourceLineForDaylight(resolved, line.closed, options.side, options.stationSpacingMm);
@@ -767,58 +767,26 @@ export function projectDaylightToSurface(
     const gradedZ = (d: number): number => s.elevationMm + (d / s.stretch) * slopeRate;
     const reach = maxDist * s.stretch;
 
-    let prevD = 0;
-    let prevDiff = diff0;
+    // Intersect each continuous face analytically, in travel order. A coarse
+    // probe misses short faces, skips narrow ridges and can bridge terrain gaps.
+    const profile = surfaceProfileAlong([evaluator], { x: s.xMm, y: s.yMm }, {
+      x: s.xMm + s.normal.x * reach, y: s.yMm + s.normal.y * reach,
+    });
     let lastValidD = 0;
     let lastValidZ = eg0;
     let found: { readonly d: number; readonly z: number } | null = null;
-
-    for (let d = stepMm; d < reach + stepMm - 1e-6; d += stepMm) {
-      const clampedD = Math.min(d, reach);
-      const px = s.xMm + s.normal.x * clampedD;
-      const py = s.yMm + s.normal.y * clampedD;
-      const eg = evaluator.elevationAt(px, py);
-      if (eg === null) break;
-      const gZ = gradedZ(clampedD);
-      const currDiff = gZ - eg;
-      lastValidD = clampedD;
-      lastValidZ = gZ;
-
-      if (Math.abs(currDiff) <= 1e-4) {
-        found = { d: clampedD, z: eg };
+    for (const piece of profile ?? []) {
+      if (piece.conflicting || piece.fromMm > lastValidD + 1e-4) break;
+      const start = gradedZ(piece.fromMm) - piece.fromElevationMm;
+      const end = gradedZ(piece.toMm) - piece.toElevationMm;
+      if (Math.abs(start) <= 1e-4 || Math.abs(end) <= 1e-4 || start * end < 0) {
+        const fraction = Math.abs(start) <= 1e-4 ? 0 : Math.abs(end) <= 1e-4 ? 1 : start / (start - end);
+        const d = piece.fromMm + fraction * (piece.toMm - piece.fromMm);
+        found = { d, z: gradedZ(d) };
         break;
       }
-      if ((prevDiff < 0 && currDiff > 0) || (prevDiff > 0 && currDiff < 0)) {
-        // Bisect between prevD and clampedD for exact tie-in intersection.
-        let lo = prevD;
-        let hi = clampedD;
-        let loDiff = prevDiff;
-        for (let iter = 0; iter < 24; iter++) {
-          const mid = (lo + hi) * 0.5;
-          const mx = s.xMm + s.normal.x * mid;
-          const my = s.yMm + s.normal.y * mid;
-          const mEg = evaluator.elevationAt(mx, my);
-          if (mEg === null) {
-            hi = mid;
-            continue;
-          }
-          const mDiff = gradedZ(mid) - mEg;
-          if ((loDiff < 0 && mDiff <= 0) || (loDiff > 0 && mDiff >= 0)) {
-            lo = mid;
-            loDiff = mDiff;
-          } else {
-            hi = mid;
-          }
-        }
-        const bestD = (lo + hi) * 0.5;
-        const bestZ = gradedZ(bestD);
-        found = { d: bestD, z: bestZ };
-        break;
-      }
-
-      prevD = clampedD;
-      prevDiff = currDiff;
-      if (clampedD >= reach) break;
+      lastValidD = piece.toMm;
+      lastValidZ = gradedZ(lastValidD);
     }
 
     if (found) {

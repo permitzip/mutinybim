@@ -1,8 +1,9 @@
 import type { ModelState } from "@permitzip/bim-kernel";
-import type { JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer } from "@permitzip/bim-moves";
+import type { HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { replayField } from "./replay-field";
 import { onCompleteWorking, onUneditedInput, ScriptBuildError } from "./working";
 
 export type SlideCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
@@ -181,4 +182,46 @@ export async function usesWithout(ctx: ScriptContext, asks: readonly UseCheckSpe
     const open = openUses(model, onUneditedInput(ctx, "checks.uses", (_, slice) => linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete)));
     return moves.map((one) => open.check(one));
   });
+}
+
+/** A receipt checks only the declared moving frames, obstacles and limits.
+ * Supplying an unreadable receipt must never trigger a fresh calculation. */
+export async function drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }> {
+  const { checkDeclaredTierWitness, paveTier, tierProblem } = await import("@permitzip/bim-moves");
+  const problem = tierProblem(fixture);
+  if (problem) throw new ScriptBuildError("Invalid driven motion declaration: " + problem);
+  const field = replayField(replay, "witness");
+  if (field === null) return { witness: null, check: { status: "rejected", reason: "shape" } };
+  const witness = field ? field.value : paveTier(fixture).witness;
+  const check = checkDeclaredTierWitness(witness, fixture);
+  return { witness: check.status === "ok" ? witness : null, check };
+}
+
+export type HeldTrackCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not proven"; readonly checkedRange: readonly [number, number] | null }
+  | { readonly ok: false; readonly reason: string };
+
+export async function heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }> {
+  const { proveHeldTrack, checkDeclaredHeldTrackWitness } = await import("@permitzip/bim-moves");
+  const field = replayField(replay, "witness");
+  if (field === null) return { witness: null, check: { ok: false, reason: "shape" } };
+  const witness = field ? field.value : proveHeldTrack(input);
+  const check = checkDeclaredHeldTrackWitness(witness, input);
+  return { witness: check.ok ? witness : null, check };
+}
+
+export type LoadedHandoverCheck =
+  | { readonly accepted: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: string | null }
+  | { readonly accepted: false; readonly reason: string | null };
+
+export async function loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }> {
+  const { proveLoadedHandover, checkLoadedHandoverForRequest } = await import("@permitzip/bim-moves");
+  const field = replayField(replay, "witness");
+  if (field === null) return { witness: null, check: { accepted: false, reason: "shape" } };
+  const current = proveLoadedHandover(input);
+  const witness: unknown = field ? field.value : current;
+  const checked = checkLoadedHandoverForRequest(witness, input);
+  if (!checked.accepted) return { witness: null, check: { accepted: false, reason: checked.reason } };
+  const { verdict, stop } = current.result;
+  return { witness, check: { accepted: true, verdict, stop } };
 }

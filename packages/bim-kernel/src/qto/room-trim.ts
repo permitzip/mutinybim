@@ -4,7 +4,7 @@ import { hostLineOf, openingHoleSpan } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { levelOf } from "../fields/providers/level-room";
 import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
-import { sampleWallProfileMm, wallProfileStretch } from "../placement/wall-span";
+import { sampleWallProfileMm, wallProfileCoversBand, wallProfileStretch } from "../placement/wall-span";
 import { boundaryFactsIn } from "../spaces/boundary-facts";
 import type { BoundaryRef, Space } from "../spaces/types";
 import type { BimElement, ElementId, Vec2 } from "../types";
@@ -123,8 +123,7 @@ function alongHost(elements: Elements, host: BimElement, a: Vec2, b: Vec2): Span
 /** Whether a wall's face covers the whole band all the way along the span. `rise` is its level above the room's, mm. */
 function coversBand(host: BimElement, [a, b]: Span, band: TrimBand, rise: number): boolean {
   if (host.kind !== "wall") return true;
-  // The profile is straight between its corners, so they decide it.
-  return wallProfileStretch(host, a, b, host.height).every(({ baseMm, topMm }) => rise + baseMm <= band.bottomMm + 0.5 && rise + topMm >= band.topMm - 0.5);
+  return wallProfileCoversBand(wallProfileStretch(host, a, b, host.height), band.bottomMm - rise, band.topMm - rise);
 }
 
 /** An opening this little into the band (mm) only touches it. */

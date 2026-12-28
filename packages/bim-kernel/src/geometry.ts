@@ -1,3 +1,4 @@
+import type { Vec3Tuple } from "@permitzip/bim-geometry";
 import type { Component, Profile, Vec2 } from "./types";
 
 export const vec = (x: number, y: number): Vec2 => ({ x, y });
@@ -42,6 +43,16 @@ export function pointInOutline(q: Vec2, outline: readonly Vec2[]): boolean {
     if (a.y > q.y !== b.y > q.y && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
+}
+
+/** Squared distance from a point to the segment a–b. */
+export function pointSegmentDistanceSquared3(p: Vec3Tuple, a: Vec3Tuple, b: Vec3Tuple): number {
+  // Avoid allocating intermediate vectors in point-by-edge searches.
+  const x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2];
+  const l2 = x * x + y * y + z * z;
+  const t = l2 > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * x + (p[1] - a[1]) * y + (p[2] - a[2]) * z) / l2)) : 0;
+  const dx = p[0] - (a[0] + x * t), dy = p[1] - (a[1] + y * t), dz = p[2] - (a[2] + z * t);
+  return dx * dx + dy * dy + dz * dz;
 }
 
 /** Plan distance to the finite segment, including a segment collapsed to one point. */

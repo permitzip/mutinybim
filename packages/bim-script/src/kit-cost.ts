@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   auditPricingIntegrity,
+  bidPackageProblems,
+  bidPackageSplit,
+  type BidPackageDef,
+  type BidPackageOptions,
+  type BidPackageSplit,
   capturePricingBaseline,
   coatingQuantities,
   compareCostSources,
@@ -34,6 +39,9 @@ import {
   isMaterialLayerFunction,
   type LayerTakeoff,
   type LayerTakeoffOptions,
+  tileFaceOf,
+  tileLayout,
+  type TileLayout,
   roomTrimTakeoff,
   type RoomTrimTakeoff,
   type AssemblyPattern,
@@ -53,12 +61,26 @@ import {
   type QuantityDeltaEvidence,
   deltaDigest,
   roomWallFinishes,
+  wallFinishBands,
+  type WallBandFace,
+  type WallCoverRequirement,
+  type WallFinishBand,
+  type WallFinishBandOptions,
+  type WallFinishBandTakeoff,
   type ReaderParty,
   type RoomWallFinishTakeoff,
   type TakeoffTotal,
+  wallPaintReview,
+  wallPaintTakeoff,
+  type FinishRecipe,
+  type FinishRecipeProduct,
+  type WallPaintFace,
+  type WallPaintOptions,
+  type WallPaintReview,
+  type WallPaintTakeoff,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
-import { QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
+import { BID_PACKAGES_SHEET_ID, bidPackagesSheetOptions, QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { roofEdgeTakeoff, type RoofEdgeTakeoff } from "@permitzip/bim-pack-architecture";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
@@ -69,6 +91,14 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  BidPackageDef,
+  BidPackageDoubleAssignment,
+  BidPackageLine,
+  BidPackageNamedProblem,
+  BidPackageOptions,
+  BidPackageResult,
+  BidPackageSplit,
+  BidPackageWork,
   CaseworkGap,
   CaseworkJoint,
   CaseworkJointKind,
@@ -83,6 +113,8 @@ export type {
   LayerPackageTakeoff,
   LayerTakeoffOptions,
   LayerThicknessMismatch,
+  TileCut,
+  TileLayout,
   RoomNotMeasuredReason,
   RoomTrim,
   RoomTrimTakeoff,
@@ -151,8 +183,32 @@ export type {
   RoomNotRead,
   RoomWallFace,
   RoomWallFinishes,
+  WallBandFace,
+  WallBandPlace,
+  WallBandRemainder,
+  WallBandRow,
+  WallCoverRequirement,
+  WallCoverRow,
+  WallCoverStatus,
+  WallFinishBand,
+  WallFinishBandOptions,
+  WallFinishBandTakeoff,
+  WallFinishBandTotal,
+  WallUncovered,
   RoomWallFinishTakeoff,
   TakeoffTotal,
+  FinishRecipe,
+  FinishRecipeProduct,
+  PaintProductLine,
+  PaintProductUse,
+  RecipeField,
+  WallPaintFace,
+  WallPaintGap,
+  WallPaintOptions,
+  WallPaintReview,
+  WallPaintRow,
+  WallPaintRowChange,
+  WallPaintTakeoff,
 } from "@permitzip/bim-kernel";
 export type { MoneyAmount } from "@permitzip/bim-units";
 export type {
@@ -205,7 +261,13 @@ export interface QuantityChangeBlock {
   readonly options: Readonly<Record<string, string>>;
 }
 
-const QUANTITY_CHANGE_OPTIONS = knownOptionKeys<QuantityChangeSpec>({ added: true });
+/** What `documents.placeCalcBlock` takes to place a live bid package coverage block (`cost.bidPackagesBlock`). */
+export interface BidPackagesBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string>>;
+}
+
+const QUANTITY_CHANGE_OPTIONS =knownOptionKeys<QuantityChangeSpec>({ added: true });
 const QUANTITY_CHANGE_BLOCK_OPTIONS = knownOptionKeys<QuantityChangeBlockSpec>({ added: true, from: true, to: true });
 
 function addedIds(helper: string, spec: unknown): readonly string[] {
@@ -259,6 +321,26 @@ export interface LayerPackagesSpec {
 }
 const LAYER_PACKAGES_OPTIONS = knownOptionKeys<LayerPackagesSpec>({ products: true, elementIds: true });
 const LAYER_PRODUCT_OPTIONS = knownOptionKeys<LayerProductSpec>({ materialId: true, thickness: true, covers: true, waste: true });
+/** A tile laid in rows. Every size is yours. */
+export interface TileLayoutSpec {
+  /** A slab, a room, or a floor finish drawn as an area. */
+  readonly target: string;
+  /** `length` runs along the rows. */
+  readonly tile: { readonly length: Measure; readonly width: Measure; readonly joint: Measure };
+  /** A corner of one tile, in plan. */
+  readonly start: { readonly x: Measure; readonly y: Measure };
+  /** Direction of the rows, counter-clockwise from +X, in degrees. Left out: 0. */
+  readonly angle?: number;
+  /** How far each row steps along from the last, as a ratio of a tile and its joint: units.of("ratio", 50, "%"). Left out: 0. */
+  readonly rowOffset?: Measure;
+  /** Extra tiles, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  readonly perBox?: number;
+  /** Count the cuts with a side shorter than this. */
+  readonly minCut?: Measure;
+}
+const TILE_LAYOUT_OPTIONS = knownOptionKeys<TileLayoutSpec>({ target: true, tile: true, start: true, angle: true, rowOffset: true, waste: true, perBox: true, minCut: true });
+const TILE_OPTIONS = knownOptionKeys<TileLayoutSpec["tile"]>({ length: true, width: true, joint: true });
 const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
 const VERSION_DELTA_OPTIONS = knownOptionKeys<VersionDeltaSpec>({ from: true, to: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
@@ -267,6 +349,16 @@ const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top:
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
 
 const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
+/** The list given, or an empty one for anything else: the takeoff itself refuses what isn't a list. */
+const givenList = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value as unknown) ? (value ?? []) : []);
+const WALL_FINISH_BANDS_OPTIONS = knownOptionKeys<WallFinishBandOptions>({ bands: true, required: true });
+const WALL_FINISH_BAND = knownOptionKeys<WallFinishBand>({ id: true, materialId: true, from: true, to: true, spaceIds: true, faces: true });
+const WALL_COVER_REQUIREMENT = knownOptionKeys<WallCoverRequirement>({ id: true, source: true, from: true, to: true, materialIds: true, spaceIds: true, faces: true });
+const WALL_BAND_FACE = knownOptionKeys<WallBandFace>({ wallId: true, side: true, spaceId: true });
+const WALL_PAINT_OPTIONS = knownOptionKeys<WallPaintOptions>({ recipes: true, spaceIds: true, faces: true });
+const WALL_PAINT_FACE = knownOptionKeys<WallPaintFace>({ wallId: true, side: true, spaceId: true, recipeId: true });
+const FINISH_RECIPE = knownOptionKeys<FinishRecipe>({ id: true, revision: true, source: true, materialId: true, products: true });
+const FINISH_RECIPE_PRODUCT = knownOptionKeys<FinishRecipeProduct>({ product: true, coats: true, coverage: true, waste: true, containerVolume: true });
 const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
@@ -324,6 +416,99 @@ export const cost = {
     assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
     if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
     return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
+  /**
+   * Lay a tile pattern over a slab, a room or a floor finish: whole tiles, cut tiles by size, the smallest cut, and how
+   * many tiles and boxes to order. Each cut takes a new tile. Areas are m², sizes mm. Reads only, no prices.
+   */
+  tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout {
+    const helper = "cost.tileLayout";
+    if (spec) assertKnownOptions(spec, TILE_LAYOUT_OPTIONS, helper);
+    if (!spec?.tile || !spec.start || !spec.waste || typeof spec.target !== "string") throw new ScriptRunError(`${helper} needs target, tile, start and waste.`);
+    assertKnownOptions(spec.tile, TILE_OPTIONS, `${helper}.tile`);
+    const inUnit = (m: Measure, unit: "mm" | "1", what: string): number => {
+      try {
+        return measureIn(m, unit);
+      } catch {
+        throw new ScriptRunError(`${helper}: ${what}.`);
+      }
+    };
+    const long = (m: Measure, what: string): number => inUnit(m, "mm", `${what} must be a length`);
+    const ratio = (m: Measure, what: string): number => inUnit(m, "1", `give ${what} as a ratio, such as units.of("ratio", 10, "%")`);
+    const pattern = {
+      lengthMm: long(spec.tile.length, "tile.length"), widthMm: long(spec.tile.width, "tile.width"), jointMm: long(spec.tile.joint, "tile.joint"),
+      start: { x: long(spec.start.x, "start.x"), y: long(spec.start.y, "start.y") }, wasteRatio: ratio(spec.waste, "waste"),
+      ...(spec.angle === undefined ? {} : { angleDeg: spec.angle }), ...(spec.rowOffset ? { rowOffset: ratio(spec.rowOffset, "rowOffset") } : {}),
+      ...(spec.perBox === undefined ? {} : { perBox: spec.perBox }), ...(spec.minCut ? { minCutMm: long(spec.minCut, "minCut") } : {}),
+    };
+    return onCompleteWorking(ctx, helper, (model) => {
+      const face = tileFaceOf(model.elements, spec.target);
+      if ("refused" in face) throw new ScriptRunError(`${helper}: ${face.refused}`);
+      try {
+        return tileLayout(face, pattern);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /**
+   * Finishes that cover only some heights of a wall face, such as tile to 1.2 m: each band's area, what it leaves to the
+   * wall's own finish, and whether a height you require is covered. The required heights are yours, each with its source.
+   * No code height is built in. Reads only. Needs the complete model.
+   */
+  wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff {
+    const helper = "cost.wallFinishBands";
+    if (spec === null || typeof spec !== "object") throw new ScriptRunError(`${helper}(ctx, { bands }) takes the bands of finish to measure.`);
+    assertKnownOptions(spec, WALL_FINISH_BANDS_OPTIONS, helper);
+    // A misspelt height or place must not read as one left out.
+    const check = (item: WallFinishBand | WallCoverRequirement | null, keys: ReadonlySet<string>, what: string): void => {
+      if (!item || typeof item !== "object") return;
+      assertKnownOptions(item, keys, `${helper} ${what}`);
+      for (const face of givenList(item.faces)) if (face && typeof face === "object") assertKnownOptions(face, WALL_BAND_FACE, `${helper} faces`);
+    };
+    for (const band of givenList(spec.bands)) check(band, WALL_FINISH_BAND, "bands");
+    for (const rule of givenList(spec.required)) check(rule, WALL_COVER_REQUIREMENT, "required");
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return wallFinishBands(model, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /**
+   * Paint for the wall faces rooms show: each face's net area, the recipe it takes, and the volume and whole containers
+   * of every product, rounded once over all the faces that use it. Choose rooms, single faces, or neither for all. A face
+   * nothing covers, or that can't be measured, is a row with a `gap` and is left out of the paint. Reads only. Needs the
+   * complete model.
+   */
+  wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff {
+    const helper = "cost.wallPaint";
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec as unknown)) throw new ScriptRunError(`${helper}(ctx, { recipes }) takes the finish recipes to paint with.`);
+    assertKnownOptions(spec, WALL_PAINT_OPTIONS, helper);
+    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
+    for (const face of givenList(spec.faces)) if (face && typeof face === "object") assertKnownOptions(face, WALL_PAINT_FACE, `${helper} faces`);
+    for (const recipe of givenList(spec.recipes)) {
+      if (!recipe || typeof recipe !== "object") continue;
+      assertKnownOptions(recipe, FINISH_RECIPE, `${helper} recipes`);
+      // A misspelt figure must not read as one the recipe leaves out.
+      for (const product of givenList(recipe.products)) if (product && typeof product === "object") assertKnownOptions(product, FINISH_RECIPE_PRODUCT, `${helper} products`);
+    }
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return wallPaintTakeoff(model, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /** Whether a saved `cost.wallPaint` result still holds against one worked now, and which faces and recipes changed. Needs no model. */
+  wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview {
+    try {
+      return wallPaintReview(saved, now);
+    } catch (error) {
+      throw new ScriptRunError(`cost.wallPaintReview: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
@@ -560,6 +745,45 @@ export const cost = {
     const checked = quantityChangeInputFromOptions(options);
     if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);
     return { template: QUANTITY_CHANGE_SHEET_ID, options };
+  },
+  /**
+   * Split the model's work into bid packages by trade (#2284). A package is `{ id, label?, system?, codes?, exclude?,
+   * include? }`: code prefixes in one code system ("03" takes "03 30 00"), elements taken out by id, elements put in
+   * by id. Returns each package's takeoff lines with their quantities and elements, then the lines in no package
+   * (`unassigned`: coded, so a gap; `uncoded`: no code in any package's system), the elements in more than one
+   * package (`doubleAssigned`), the packages with no lines (`empty`), ids named that couldn't be used, and code
+   * prefixes no element matched. Work is what pricing counts (`phaseId`: one phase alone); rooms and spaces are left
+   * out and counted. Packages are inputs: nothing is stored and no money is read. An empty list puts every line in
+   * no package. Needs the complete model (reads: { all: true }).
+   */
+  bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options: BidPackageOptions = {}): BidPackageSplit {
+    const helper = "cost.bidPackages";
+    if (packages === undefined) throw new ScriptRunError(`${helper}(ctx, packages) takes a list of packages: { id, label?, system?, codes?, exclude?, include? }.`);
+    const problems = bidPackageProblems(packages, options);
+    if (problems.length > 0) throw new ScriptRunError(`${helper}: ${problems.join("; ")}.`);
+    return onCompleteWorking(ctx, helper, (model) =>
+      withPackSet(modelPackSet(model.modelId), () => {
+        try {
+          return bidPackageSplit(model, packages, options);
+        } catch (err) {
+          throw new ScriptRunError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+  },
+  /**
+   * A live bid package coverage block for a sheet: pass `template` and `options` to `documents.placeCalcBlock`. The
+   * block stores only the packages and the options; each time the sheet draws or prints it splits the model again
+   * (`cost.bidPackages`), so a new element, a changed code or a deleted element changes the printed lines. It prints
+   * quantities and element counts, never amounts. At most 40 packages, and each package's codes or ids must fit in
+   * one block option (400 characters).
+   */
+  bidPackagesBlock(packages: readonly BidPackageDef[], options: BidPackageOptions = {}): BidPackagesBlock {
+    const helper = "cost.bidPackagesBlock";
+    if (packages === undefined) throw new ScriptRunError(`${helper}(packages) takes a list of packages: { id, label?, system?, codes?, exclude?, include? }.`);
+    const flat = bidPackagesSheetOptions({ packages, options });
+    if ("refused" in flat) throw new ScriptRunError(`${helper}: ${flat.refused}`);
+    return { template: BID_PACKAGES_SHEET_ID, options: flat };
   },
   /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
   compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {

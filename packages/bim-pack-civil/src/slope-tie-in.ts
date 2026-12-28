@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, lengthText, segmentsCross, unitSystemOf, type ElementId, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { asElementId, lengthText, pointSegmentDistanceSquared3, segmentsCross, unitSystemOf, type ElementId, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
@@ -90,17 +90,16 @@ function crossings(points: readonly SlopeTieInPoint[], closed: boolean): number[
   return [...out].sort((p, q) => p - q);
 }
 
-type Leg = readonly [Vec2, Vec2];
-const legsOf = (line: readonly Vec2[], closed: boolean): Leg[] => line.flatMap((a, i) => { const b = line[i + 1] ?? (closed ? line[0] : undefined); return b ? [[a, b] as const] : []; });
+type Point3 = readonly [number, number, number];
+type Leg = readonly [Point3, Point3];
+const legsOf = (line: readonly Point3[], closed: boolean): Leg[] => line.flatMap((a, i) => {
+  const b = line[i + 1] ?? (closed ? line[0] : undefined);
+  return b ? [[a, b] as const] : [];
+});
 
-/** How far the furthest of these points is from the legs. */
-function furthest(points: readonly Vec2[], legs: readonly Leg[]): number {
-  if (points.length === 0 || legs.length === 0) return Infinity;
-  return Math.max(...points.map((p) => Math.min(...legs.map(([a, b]) => {
-    const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
-    const t = d2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / d2));
-    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-  }))));
+function offLine(points: readonly Point3[], legs: readonly Leg[]): boolean {
+  return points.length === 0 || points.some((p) => !legs.some(([a, b]) =>
+    pointSegmentDistanceSquared3(p, a, b) <= MOVED_MM * MOVED_MM));
 }
 
 /** Runs of neighbouring points that all land. One closed run when every point of a closed line does. */
@@ -129,6 +128,7 @@ export function slopeTieIn(model: ModelState, options: SlopeTieInOptions): Slope
   if (!surface || String(surface.kind) !== GRADING_SURFACE_KIND || !decodeGradingRecord(surface).ok) return { refused: `${options.surfaceId} isn't a grading surface in this model.` };
   if (!(options.cutRun > 0 && options.fillRun > 0)) return { refused: "Give the cut and fill slopes as a run for each unit of rise, above 0." };
   if (!(options.maxDistanceMm > 0) || (options.everyMm !== undefined && !(options.everyMm >= 100))) return { refused: "Look out more than 0, and at points at least 100 mm apart." };
+  if (!input.safeParse(options).success) return { refused: "Use finite slopes up to 1000, a search up to 1,000,000 mm and a valid side and spacing." };
   const units = unitSystemOf(model);
   const vertices = resolveFeatureLinePoints(line, model.elements);
   if (vertices.length < 2) return { refused: `${line.name} needs two points.` };
@@ -162,11 +162,16 @@ export function slopeTieIn(model: ModelState, options: SlopeTieInOptions): Slope
 
   const runs = slopeTieInRuns({ points, closed: line.closed });
   const drawn = readFeatureLines(model.elements).featureLines.filter((l) => l.role === "daylight" && l.parentFeatureLineId === line.id && l.targetSurfaceId === options.surfaceId);
-  const own = drawn.map((l) => ({ line: l, points: resolveFeatureLinePoints(l, model.elements).map((p) => ({ x: p.xMm, y: p.yMm })) }));
-  const landing = runs.flatMap((r) => legsOf(r.points, r.closed));
-  const moved = own.filter((l) => furthest(l.points, landing) > MOVED_MM).map((l) => l.line);
-  // Every drawn line can be in the right place and still leave a stretch out.
-  const missing = drawn.length > 0 && moved.length === 0 && furthest(runs.flatMap((r) => r.points), own.flatMap((l) => legsOf(l.points, l.line.closed))) > MOVED_MM;
+  const own = drawn.map((l) => {
+    const resolved = resolveFeatureLinePoints(l, model.elements);
+    return { line: l, unknown: resolved.some((p) => p.source === "fallback"),
+      points: resolved.map((p): Point3 => [p.xMm, p.yMm, p.elevationMm]) };
+  });
+  const target = runs.map((r) => ({ closed: r.closed, points: r.points.map((p): Point3 => [p.x, p.y, p.z]) }));
+  const landing = target.flatMap((r) => legsOf(r.points, r.closed));
+  const moved = own.filter((l) => l.unknown || offLine(l.points, landing)).map((l) => l.line);
+  // A partial drawing can follow the new slope while leaving a stretch out.
+  const missing = drawn.length > 0 && moved.length === 0 && offLine(target.flatMap((r) => r.points), own.flatMap((l) => legsOf(l.points, l.line.closed)));
   const stale = missing ? drawn : moved;
   if (stale.length > 0) problems.push({ problem: "line_out_of_date", stationsMm: [], ids: stale.map((l) => asElementId(l.id)), message: `${stale.map((l) => l.name).join(", ")} ${stale.length === 1 ? "doesn't" : "don't"} follow where these slopes land now. Delete and draw again.` });
 

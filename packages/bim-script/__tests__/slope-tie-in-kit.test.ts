@@ -16,11 +16,15 @@ async function run(script: ScriptDefinition): Promise<ScriptOutput> {
 }
 const at = (x: number, y: number, z: number) => ({ x: m(x), y: m(y), elevation: m(z) });
 /** Ground 100 m square, and a line on it. */
-const drawing = (points: readonly (readonly [number, number, number])[], spec: Partial<CivilSlopeTieInSpec>, twice = false) => defineScript({
+const drawing = (points: readonly (readonly [number, number, number])[], spec: Partial<CivilSlopeTieInSpec>, twice = false, raised = false) => defineScript({
   kind: "layout", reads: { all: true }, parameters: {},
   run(ctx) {
     const surface = civil.buildGradingSurface(ctx, { id: "g", name: "Ground", role: "existing", linearUnit: "m", level: "L1", featureLineIds: [], spotPoints: [at(0, 0, 0), at(100, 0, 0), at(100, 100, 0), at(0, 100, 0)] });
     const line = civil.featureLine(ctx, { id: "e", name: "Edge", role: "breakline", level: "L1", vertices: points.map(([x, y, z]) => at(x, y, z)) });
+    if (raised) civil.featureLine(ctx, {
+      id: "old", name: "Raised daylight", role: "daylight", level: "L1",
+      parentFeatureLineId: line, targetSurfaceId: surface, vertices: [at(20, 48, 1), at(60, 48, 1)],
+    });
     const ask = { line, surface, side: "right", cutSlope: 3, fillSlope: 2, maxDistance: m(20), draw: true, ...spec } as const;
     ctx.report("first", civil.slopeTieIn(ctx, ask));
     if (twice) ctx.report("second", civil.slopeTieIn(ctx, ask));
@@ -44,6 +48,13 @@ describe("civil.slopeTieIn", () => {
     const [first, second] = ((await run(drawing([[20, 50, 1], [60, 50, 1]], {}, true))).report ?? []).map((r) => r.value as { readonly createdIds: readonly string[]; readonly drawnIds: readonly string[]; readonly problems: readonly unknown[] });
     expect(first?.createdIds).toHaveLength(1);
     expect(second).toMatchObject({ createdIds: [], drawnIds: first?.createdIds, problems: [] });
+  });
+
+  it("refuses to draw over a daylight line at the right plan position but wrong height", async () => {
+    const points = [[20, 50, 1], [60, 50, 1]] as const;
+    const read = await run(drawing(points, { draw: false }, false, true));
+    expect(read.report?.[0]?.value).toMatchObject({ problems: [{ problem: "line_out_of_date" }], createdIds: [] });
+    await expect(run(drawing(points, {}, false, true))).rejects.toThrow(/no daylight line was drawn.*Raised daylight/);
   });
 
   it("refuses to draw slopes that run into each other or never land", async () => {
