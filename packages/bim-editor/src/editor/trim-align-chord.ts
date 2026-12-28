@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import { gridArcOf, isReferencePlane, type BimElement, type Command, type ModelState } from '@permitzip/bim-kernel'
+import { CHORD_CONSUMED } from './input/chord-consumed'
 import { CHORD_MS } from './create-similar'
 import { typingInField } from './input/typing-in-field'
 
@@ -83,6 +84,7 @@ export function useTrimAlignChords(opts: TrimAlignChordOptions): void {
         al.reset()
         e.preventDefault()
         e.stopImmediatePropagation()
+        window.dispatchEvent(new Event(CHORD_CONSUMED))
         latest.current.onTrimExtend()
         return
       }
@@ -90,6 +92,7 @@ export function useTrimAlignChords(opts: TrimAlignChordOptions): void {
         tr.reset()
         e.preventDefault()
         e.stopImmediatePropagation()
+        window.dispatchEvent(new Event(CHORD_CONSUMED))
         latest.current.onAlign()
       }
     }

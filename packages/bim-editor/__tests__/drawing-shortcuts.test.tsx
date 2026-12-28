@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, renderHook, render, screen } from '@testing-library/react'
+import { useTrimAlignChords } from '../src/editor/trim-align-chord'
 import { available, loadAliases, previewXml, useDrawingShortcuts } from '../src/editor/drawing-shortcuts'
 import { ShortcutDialog } from '../src/editor/ShortcutDialog'
 
@@ -121,4 +122,27 @@ test('malformed preferences and unknown or reserved keys cannot run commands', (
     expect(loadAliases('corrupt')).toEqual({})
   }
   localStorage.removeItem(key)
+})
+
+test('Trim consumes TR before a later shortcut listener can start delayed Text', () => {
+  jest.useFakeTimers()
+  try {
+    const trim = jest.fn()
+    const run = jest.fn(() => true)
+    renderHook(() => useTrimAlignChords({ active: true, onTrimExtend: trim, onAlign: jest.fn() }))
+    renderHook(() => useDrawingShortcuts('plan', { TG: 'tag' }, run))
+    const press = (key: string) => fireEvent.keyDown(document.body, { key })
+    press('t')
+    press('r')
+    jest.runOnlyPendingTimers()
+    expect(trim).toHaveBeenCalledTimes(1)
+    expect(run).not.toHaveBeenCalled()
+    press('t')
+    jest.runOnlyPendingTimers()
+    press('t')
+    press('g')
+    expect(run.mock.calls).toEqual([['text'], ['tag']])
+  } finally {
+    jest.useRealTimers()
+  }
 })

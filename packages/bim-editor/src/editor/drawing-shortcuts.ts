@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { CHORD_CONSUMED } from './input/chord-consumed'
 import { CHORD_MS } from './create-similar'
 import { keyOwnedByPicker } from './input/key-owned-by-picker'
 import { typingInField } from './input/typing-in-field'
@@ -131,12 +132,14 @@ export function useDrawingShortcuts(scope: string | null, aliases: Aliases | und
       }
     }
     window.addEventListener('keydown', onKey, true)
+    window.addEventListener(CHORD_CONSUMED, reset)
     window.addEventListener('pointerdown', reset, true)
     window.addEventListener('focusin', reset, true)
     window.addEventListener('blur', reset)
     return () => {
       reset()
       window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener(CHORD_CONSUMED, reset)
       window.removeEventListener('pointerdown', reset, true)
       window.removeEventListener('focusin', reset, true)
       window.removeEventListener('blur', reset)
