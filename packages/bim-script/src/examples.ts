@@ -516,6 +516,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
+  { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
   { name: "check-loaded-handover", title: "Check a crate handover between two supports", fixture: "showcase", builds: "On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.", topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
@@ -769,7 +770,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
-    builds: "Places a two-column note using nonprinting alignment guides.",
+    builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",
     topics: ["documents.alignmentGuides", "sheet guides", "column span"],
   },
   {
@@ -933,6 +934,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
     topics: ["bill of materials", "bom", "procurement", "long lead", "lead time", "cut sheet", "submittal", "product type", "schedule"],
+  },
+  {
+    name: "long-lead-timeline",
+    title: "Long-lead timeline against the 4D stages",
+    builds: "Places three switchboards and a generic fan, adds an early power stage and a later fit-out stage with planned starts, puts one switchboard in each, stores the switchboard's lead time with its source, then reads when it must be ordered against the stage that first needs it (checked against a status date) and creates a live long-lead timeline schedule.",
+    topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule"],
   },
   {
     name: "spool-sheets",
@@ -1385,6 +1392,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "pipe grade", "slope", "invert", "fixed end", "preview"],
   },
   {
+    name: "run-end-measure",
+    title: "Measure between run ends, and an angular plan dimension",
+    builds: "Two cold water runs at different heights that don't meet, one with a 45 degree offset: routes.measureEnds gives the 3D distance, plan length, height difference and angle between the two run ends from the saved model (and says not measured for runs the script only just drew), and drafting.dimension with kind \"angular\" dimensions the offset in plan. With showcase on, it measures the runs on Showcase P-120.",
+    topics: ["routing", "measure", "run ends", "pipe ends", "gap", "offset", "height difference", "angle", "angular dimension", "plan dimension", "plumbing"],
+  },
+  {
     name: "signed-drain-fall",
     title: "Signed drain fall",
     builds: "One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.",
@@ -1803,6 +1816,19 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.sweptPath", "vehicle swept path", "curb", "building.sweep", "site wall", "raised walk", "C-111"],
   },
   {
+    name: "showcase-cadastral-parcel",
+    title: "Parcel B-1 from a survey file (C-133)",
+    fixture: "showcase",
+    builds: "Reads a made-up surveyor's WKT file for Parcel B-1 in the saved EPSG:2283 grid, places it through the site frame with its 0.99995 grid scale, and finds its north-east corner 6 mm from the drawn parcel, inside the 10 mm tolerance. Reads only.",
+    topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-133"],
+  },
+  {
+    name: "cadastral-parcel",
+    title: "Bring a parcel boundary from a survey file",
+    builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
+    topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "geojson", "wkt", "crs", "shared coordinates", "property line", "survey", "zone"],
+  },
+  {
     name: "site-yield-study",
     title: "Site yield study on Parcel B-1 (C-118)",
     fixture: "showcase",
@@ -2144,7 +2170,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "civil-ponding",
     title: "Find low spots in a yard and measure trapped water",
     fixture: "showcase",
-    builds: "Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.",
+    builds: "Compares four bowls on Showcase C-110. The first three show how inlet evidence changes ponding. The fourth lists the first basin ID and every covering basin ID beside a single pocket volume. Reports unknowns with reasons. The script changes nothing by default. Set show_overlay to preview the live plans.",
     topics: ["civil", "grading", "yard drainage", "ponding", "depression depth", "low spots", "trapped water", "civil.gradingDiagnostics", "C-110"],
   },
   {
@@ -3302,6 +3328,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Exact drawing and worksheet evidence",
     builds: "Two distinct readings pinned to a synthetic PDF page region and worksheet cell. A separate OCR draft remains in the Storybook review queue.",
     topics: ["page evidence", "worksheet cell", "pdf region", "ocr review", "decision provenance", "storybook"],
+  },
+  {
+    name: "record-evidence",
+    title: "Every page and cell a decision cites",
+    builds: "Records a synthetic clearance decision once, citing a drawing page region and two schedule cells that disagree, then lists every citation in record order beside the value it supports, with its digest and place. Opens no file.",
+    topics: ["document evidence", "citation", "source trace", "worksheet cell", "pdf page", "decision provenance", "disagreement"],
   },
   {
     name: "schedule-footer-notes",

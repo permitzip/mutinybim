@@ -355,6 +355,7 @@ import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPo
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
+import { recordEvidenceRows, type RecordEvidenceList } from "@permitzip/bim-kernel";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
@@ -364,7 +365,7 @@ import { underlayControlReview, type UnderlayControlReview, type UnderlayControl
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
-import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
+import { billOfMaterialsSchedule, longLeadTimelineSchedule } from "./kit-bill-of-materials";
 import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
@@ -3419,6 +3420,8 @@ export const documents = {
   },
   /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
   billOfMaterialsSchedule,
+  /** Creates a live long-lead timeline schedule: long-lead types by 4D stage, with NEED BY (stage start) and ORDER BY dates. */
+  longLeadTimelineSchedule,
   /** One sheet per prefab pipe spool, each printing its cut list, fittings and joints live; optionally a spool schedule sheet. */
   spoolSheets,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
@@ -3496,7 +3499,7 @@ export const documents = {
   titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinition {
     return buildTitleBlockDefinition(spec);
   },
-  /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
+  /** Visible guides in paper mm, including clear column edges for details and schedules. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
     return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
   },
@@ -3598,7 +3601,7 @@ export const documents = {
     });
     const record = { ...(spec.notation ? { notation: spec.notation } : {}), ...(spec.references ? { references } : {}) };
     if (Object.keys(record).length === 0) throw new ScriptRunError("documents.structuralAnnotation: give a notation, references, or both.");
-    ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } } as never);
+    ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } });
   },
   /**
    * How a plan prints its grid heads (`view.props.gridHeads`). New plans jog overlapping bubbles apart in the
@@ -5009,6 +5012,26 @@ export const documents = {
     if (!slice) throw new ScriptRunError("Open the saved question and its selected decisions before reviewing evidence.");
     return clarificationEvidenceReview(sliceAsModel(slice), spec);
   },
+  /**
+   * List every document anchor one record cites, in record order, each beside the value it supports
+   * (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`). Sources that disagree
+   * stay on separate rows. Reads the script's model as it is now, so a decision recorded earlier in the same run is
+   * listed. Opens no file and checks no bytes. Refuses an unknown or deleted id and an element that is not a record.
+   */
+  recordEvidence(ctx: ScriptContext, recordId: string): RecordEvidenceList {
+    if (typeof recordId !== "string" || !recordId.trim()) throw new ScriptRunError('Name the record: documents.recordEvidence(ctx, "det-g019-clearance").');
+    return onWorking(ctx, "documents.recordEvidence", (model) => {
+      const slice = sliceOf(ctx);
+      if (!Object.hasOwn(model.elements, recordId) && slice && (!slice.complete || slice.areaOnly)) {
+        throw new ScriptRunError(`No record "${recordId}" in what this script reads. Check the id, or add its kind (such as "determination") to reads.kinds.`);
+      }
+      try {
+        return recordEvidenceRows(model, recordId);
+      } catch (err) {
+        throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+      }
+    });
+  },
   /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
   applyDecisionTemplate(
     ctx: ScriptContext,
@@ -5552,9 +5575,9 @@ export const documents = {
       }
       const out = detailUpdateCommand(model, viewId, definition, { idPrefix: ctx.id("upd"), replaceLocalChanges: opts?.replaceLocalChanges === true, source: { ...source, placedDigest: detailDrawingDigest(definition) } });
       if (!out.ok) throw new ScriptRunError(out.message);
-      return out.command.commands as readonly Record<string, unknown>[];
+      return out.command.commands;
     });
-    for (const step of planned) ctx.edit(step as never);
+    for (const step of planned) ctx.edit(step);
     return { itemCount: definition.items.length };
   },
   /** Lists available specification sheets, live discipline legends, and 2D detail assemblies from the built-in library and active packs. */
