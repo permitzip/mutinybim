@@ -362,7 +362,7 @@ export default defineScript({
     documents.place(ctx, sheet, overall, { x: mm(180), y: mm(290) });
     documents.place(ctx, sheet, viewId, { x: mm(500), y: mm(290) });
     ctx.report("Callout", { sheet, overall, viewId, calloutId });
-    ctx.render({ kind: "sheet", targetId: sheet, maxPx: 1800 });
+    ctx.render({ kind: "sheet", targetId: sheet, label: "Window plan detail", maxPx: 1800 });
     ctx.label("Window plan with a live detail reference");
   },
 });
@@ -395,13 +395,13 @@ export default defineScript({
         points: [{ x: units.ft(300), y }, { x: units.ft(320), y }] });
       for (const format of ["dwg", "pdf"] as const) {
         // At 1:72 one PDF point represents one model inch.
-        documents.linkCad(ctx, {
-          name: "Synthetic plan." + format, format, host: { kind: "level", level },
-          ...(format === "pdf" ? { page: 2, paperScale: "1:72" } : { cadUnit: "in" as const }),
+        const drawing = {
+          name: "Synthetic plan." + format, host: { kind: "level" as const, level },
           modelAt: { x: units.ft(300), y: units.ft(0) },
-          vectors: { unit: "in", layers: [{ name: "A-WALL" }],
+          vectors: { unit: "in" as const, layers: [{ name: "A-WALL" }],
             segments: [3, -3].map(offset => ({ x1: 0, y1: offset, x2: 240, y2: offset, layer: "A-WALL" })) },
-        });
+        };
+        documents.linkCad(ctx, format === "pdf" ? { ...drawing, format, page: 2, paperScale: "1:72" } : { ...drawing, format, cadUnit: "in" });
       }
     }
     const items = checks.clashes(ctx, { types: ["drawings"], maxFindings: 100 });
@@ -1033,7 +1033,7 @@ const ON_BLOCKS = mm(55);
 const FOOTING_TOP = inch(-6);
 const SOUTH_WALL = "shop-wall-1";
 /** A shop's sizes are millimeters whatever the project's units are. */
-const SHOP_MM = { units: "mm", roundTo: 0.1, fixedUnits: true };
+const SHOP_MM = { units: "mm" as const, roundTo: 0.1, fixedUnits: true };
 
 export default defineScript({
   kind: "layout",
@@ -1104,7 +1104,7 @@ export default defineScript({
       for (const x of [1.5, 22.5]) beam(`B-${x}`, "B2", "W8X10", at(x, 1.5 + column), at(x, 14.5 - column));
       for (const x of [8.5, 15.5]) beam(`B-${x}`, "B1", "W8X10", at(x, 1.5 + web), at(x, 14.5 - web));
       const steel = checks.clashReport(ctx, { scope: "all", types: ["structure"], detail: "full" });
-      ctx.report("Does the steel connect?", { findings: steel.total, says: steel.findings.map(({ message }) => message) });
+      ctx.report("Does the steel connect?", { findings: steel.total, says: steel.findings?.map(({ message }) => message) });
     }
 
     if (does("shell")) {
@@ -23798,7 +23798,7 @@ export default defineScript({
     ctx.label("Price a renovation: demolition in Phase 1, new walls in Phase 2");
     ctx.note({ publicNote: "Draw two existing walls, take a partition out in Phase 1, build a new wall in Phase 2, and price the work by phase." });
     const level = building.level(ctx, { name: "Renovation pricing L1", elevation: ft(0) });
-    const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }) =>
+    const wall = (id: string, from: ReturnType<typeof xy>, to: ReturnType<typeof xy>) =>
       building.wall(ctx, { id, level, from, to, thickness: units.in(6), height: ft(10) });
     const existing = [wall("price-south", xy(0, 0), xy(40, 0)), wall("price-north", xy(0, 30), xy(40, 30))];
     const partition = wall("price-partition", xy(0, 10), xy(20, 10));
@@ -42514,6 +42514,7 @@ export default defineScript({
 
     const shade = () => {
       const bounds = building.spaceBoundaries(ctx);
+      if (!("shadingSurfaces" in bounds)) throw new Error("Expected the whole building's boundaries, not one room's.");
       const overWindow = bounds.shadingSurfaces.filter((s) => s.sourceElementId === canopy);
       const compiled = thermal.compileEpJson(ctx, { includeEpJson: false });
       return {
