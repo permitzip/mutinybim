@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as kernel from "@permitzip/bim-kernel";
-import { BUILTIN_SERVICES, exampleFloorDrain, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { activeServiceRegistry, exampleFloorDrain, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { InMemoryCommitStore, Sequencer, SyncHub, clientProtocol, serverProtocol, type ServerMessage } from "../src";
 
@@ -26,7 +26,9 @@ function gateFeatures(): string[] {
 }
 
 test("the model server and the page both announce every feature the write gate can ask for", () => {
-  const services = BUILTIN_SERVICES.flatMap((row) => (row.feature ? [row.feature] : []));
+  // The gate also asks for whatever a service row names, and those rows come from the packs.
+  const services = activeServiceRegistry().rows.flatMap((row) => (row.feature ? [row.feature] : []));
+  expect(services).toEqual(expect.arrayContaining([kernel.SERVICES_REGISTRY_FEATURE, kernel.ROUTING_PROFILE_FEATURE]));
   const needed = [...new Set([...gateFeatures(), ...services])];
   expect(needed).toContain("parts:connector_values");
   expect(needed.filter((feature) => !serverProtocol().features.includes(feature))).toEqual([]);
