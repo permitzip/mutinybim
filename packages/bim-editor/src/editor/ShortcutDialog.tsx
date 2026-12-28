@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
-import { available, labels, previewXml, saveAliases, type Action, type Aliases } from './drawing-shortcuts'
+import { available, labels, overlaps, previewXml, saveAliases, type Action, type Aliases } from './drawing-shortcuts'
 
 export function ShortcutDialog({ userId, current, close, apply }: { userId: string; current: Aliases; close: () => void; apply: (next: Aliases) => void }) {
   const [options, setOptions] = useState<Aliases>({})
@@ -13,7 +13,7 @@ export function ShortcutDialog({ userId, current, close, apply }: { userId: stri
   for (const [action, key] of Object.entries(fields)) {
     if (!key) continue
     if (!available(key)) conflict = `${key} is reserved or invalid. Choose one or two letters.`
-    else if (Object.keys(selected).some(other => key.startsWith(other) || other.startsWith(key))) {
+    else if (overlaps(key, selected)) {
       conflict = `${key} overlaps another shortcut. Choose a different key or clear the other field.`
     }
     selected[key] = action as Action
@@ -48,22 +48,24 @@ export function ShortcutDialog({ userId, current, close, apply }: { userId: stri
   }
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 sm:gap-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Drawing shortcuts</DialogTitle>
           <DialogDescription>Choose one or two letters per tool. Clear a field to remove a shortcut. These settings apply only to your account in this browser.</DialogDescription>
         </DialogHeader>
-        <div className="max-h-[40vh] space-y-2 overflow-y-auto pr-2">
+        <div className="max-h-[40vh] min-h-28 space-y-2 overflow-y-auto pr-2">
           {(Object.keys(labels) as Action[]).map(action => (
-            <div key={action} className="flex items-center gap-2">
-              <label className="flex flex-1 items-center justify-between gap-2 text-sm">
+            <div key={action} className="space-y-1">
+              <label className="flex items-center justify-between gap-2 text-sm">
                 {labels[action]}
                 <Input className="w-20" aria-label={labels[action]} autoComplete="off" maxLength={2}
                   value={fields[action] ?? ''} onChange={e => setFields({ ...fields, [action]: e.target.value.toUpperCase() })} />
               </label>
-              {Object.entries(options).filter(([, target]) => target === action).map(([key]) => (
-                <Button key={key} variant="outline" onClick={() => setFields({ ...fields, [action]: key })}>Use {key}</Button>
-              ))}
+              <div className="flex flex-wrap justify-end gap-1 empty:hidden">
+                {Object.entries(options).filter(([, target]) => target === action).map(([key]) => (
+                  <Button key={key} variant="outline" onClick={() => setFields({ ...fields, [action]: key })}>Use {key}</Button>
+                ))}
+              </div>
             </div>
           ))}
         </div>

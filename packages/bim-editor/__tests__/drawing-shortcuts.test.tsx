@@ -43,9 +43,12 @@ test('preserves standalone T, handles enabled drawing chords and skips typing, m
   const { rerender } = renderHook((scope: string | null) => useDrawingShortcuts(scope, aliases, run), { initialProps: 'plan' as string | null })
   const press = (key: string) => fireEvent.keyDown(window, { key })
   expect(press('t')).toBe(true)
+  fireEvent.keyDown(window, { key: 't', repeat: true })
   expect(press('g')).toBe(false)
   press('t')
   press('a')
+  fireEvent.keyDown(window, { key: 'd', shiftKey: true })
+  press('l')
   press('d')
   press('l')
   press('t')
@@ -103,6 +106,7 @@ test('Text waits only when T starts a personal shortcut and cancels on escape, f
     jest.runOnlyPendingTimers()
     expect(run).toHaveBeenCalledTimes(1)
     press('t')
+    fireEvent.keyDown(document.body, { key: 't', repeat: true })
     jest.runOnlyPendingTimers()
     expect(run.mock.calls).toEqual([['tag'], ['text']])
   } finally {
@@ -112,7 +116,7 @@ test('Text waits only when T starts a personal shortcut and cancels on escape, f
 
 test('malformed preferences and unknown or reserved keys cannot run commands', () => {
   const key = 'mutinybim.drawingShortcuts.v1:corrupt'
-  for (const value of ['bad json', 'null', '[]', '5', '{"CS":"tagAll","Z":"unknown","S":true}']) {
+  for (const value of ['{"S":"tagAll","SS":"tag"}', '{"G":"tagAll","Z":"tagAll"}', 'bad json', 'null', '[]', '5', '{"CS":"tagAll","Z":"unknown","S":true}']) {
     localStorage.setItem(key, value)
     expect(loadAliases('corrupt')).toEqual({})
   }

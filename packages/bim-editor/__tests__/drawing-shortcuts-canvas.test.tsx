@@ -51,12 +51,13 @@ function canvas(key: string) {
   return { tagAll, choose }
 }
 
-test('CS on a selected tag creates a similar tag even if S alone runs Tag All', () => {
+test.each(['plain', 'repeat', 'shift'])('CS (%s) on a selected tag creates a similar tag even if S alone runs Tag All', mode => {
   const { tagAll, choose } = canvas('S')
   const tag = screen.getByTestId('drawn-tag')
   fireEvent(tag, new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
   expect(tag.getAttribute('data-selected')).toBe('true')
-  fireEvent.keyDown(document.body, { key: 'c' })
+  fireEvent.keyDown(document.body, { key: 'c', shiftKey: mode === 'shift' })
+  if (mode === 'repeat') fireEvent.keyDown(document.body, { key: 'c', repeat: true })
   fireEvent.keyDown(document.body, { key: 's' })
   expect(tagAll).not.toHaveBeenCalled()
   expect(choose).toHaveBeenCalledWith('tag')

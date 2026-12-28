@@ -25,12 +25,26 @@ export function available(key: string) {
   return /^[A-Z]{1,2}$/.test(key) && !reservedSingles.has(key) && !reservedPairs.has(key) && !/^[FMH]/.test(key)
 }
 
+export function overlaps(key: string, aliases: Aliases) {
+  return Object.keys(aliases).some(other => key.startsWith(other) || other.startsWith(key))
+}
+
+function isAction(value: unknown): value is Action {
+  return typeof value === 'string' && Object.hasOwn(labels, value)
+}
+
 export function loadAliases(userId: string): Aliases {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(storageKey + ':' + userId) ?? '{}')
     if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
-    return Object.fromEntries(Object.entries(data).filter(([key, value]) =>
-      available(key) && typeof value === 'string' && Object.hasOwn(labels, value))) as Aliases
+    const aliases: Aliases = {}
+    for (const [key, value] of Object.entries(data)) {
+      if (!available(key) || !isAction(value)) continue
+      // Never activate ambiguous assignments that the preferences dialog would reject.
+      if (overlaps(key, aliases) || Object.values(aliases).includes(value)) return {}
+      aliases[key] = value
+    }
+    return aliases
   } catch {
     return {}
   }
@@ -73,26 +87,31 @@ export function useDrawingShortcuts(scope: string | null, aliases: Aliases | und
   useEffect(() => {
     if (!scope || !aliases) return
     const waitForText = Object.keys(aliases).some(key => key.startsWith('T'))
-    let prefix = ''
-    let time = 0
+    let prefix: { key: string; time: number; shifted: boolean } | undefined
     let timer: number | undefined
     const reset = () => {
-      prefix = ''
+      prefix = undefined
       window.clearTimeout(timer)
     }
     const blocked = (target: EventTarget | null) => typingInField(target) || keyOwnedByPicker(target) ||
       document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
     const onKey = (e: KeyboardEvent) => {
+      // Canvas chords ignore auto-repeat. Keep the original prefix and deadline.
+      if (e.repeat) return
       const previous = prefix
       reset()
-      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
           !/^[a-z]$/i.test(e.key) || blocked(e.target)) return
 
       const key = e.key.toUpperCase()
-      const pair = previous && e.timeStamp - time <= CHORD_MS ? previous + key : ''
-      // Never treat the S of Create Similar (CS) as a standalone binding.
+      const pair = previous && e.timeStamp - previous.time <= CHORD_MS ? previous.key + key : ''
+      // Shifted letters can start canvas chords (e.g. Create Similar) but never personal ones.
       if (reservedPairs.has(pair)) return
-      const action = aliases[pair] ?? aliases[key]
+      if (e.shiftKey) {
+        prefix = { key, time: e.timeStamp, shifted: true }
+        return
+      }
+      const action = (previous?.shifted ? undefined : aliases[pair]) ?? aliases[key]
       if (action) {
         if (latest.current(action)) {
           e.preventDefault()
@@ -100,13 +119,12 @@ export function useDrawingShortcuts(scope: string | null, aliases: Aliases | und
         }
         return
       }
-      prefix = key
-      time = e.timeStamp
+      prefix = { key, time: e.timeStamp, shifted: false }
       if (key === 'T') {
         // Leave the first key visible to the existing TR listener.
         if (waitForText) {
           timer = window.setTimeout(() => {
-            prefix = ''
+            prefix = undefined
             if (!blocked(document.activeElement)) latest.current('text')
           }, CHORD_MS)
         } else if (latest.current('text')) e.preventDefault()
