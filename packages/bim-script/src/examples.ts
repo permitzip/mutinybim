@@ -68,6 +68,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "hollow-metal-opening", title: "A hollow metal door frame, from door hand to bend lines and cut list",
     builds: "Works out a synthetic pressed-steel door frame from a wall thickness, a hand, a face and a steel thickness, places it with its swinging door and again drawn apart, then changes the wall from 124 to 190 mm once so both follow. Cuts the wall to suit, lays every piece of steel out flat with its holes and bend lines, lists them in a cut list, and reports the profile, throat, blank and every prep. Sizes are typical, to check with the shop.",
     topics: ["hollow metal", "G-460", "door hand", "bend lines", "pressed steel frame", "steel door frame", "door frame", "door shop drawing", "frame shop drawing", "throat", "jamb depth", "rabbet", "flat blank", "flat pattern", "bend allowance", "k-factor", "cut list", "hinge prep", "strike prep", "hardware prep", "sheet metal", "building.hollowMetalFrame", "building.wallOpening", "equipment.place", "documents.schedule"] },
+  { name: "from-scratch-to-shop-drawings", title: "From an empty project to shop drawings, a step at a time",
+    builds: "Builds a synthetic one-bay shop, 24 x 16 ft, from nothing: slab, footings and grid, a small steel frame on base plates, walls and a roof, one pressed-steel door frame worked out from the wall, every piece of that frame laid out flat, and three sheets (plan, section and elevation; steel framing and lists; the door frame's shop drawing with its cut list). Run it a step at a time so people can watch, or all at once. Steel sizes are typed in to draw with: no loads, no code check.",
+    topics: ["from scratch", "empty project", "new project", "small building", "live build", "step by step", "steel frame", "framing plan", "base plate schedule", "shop drawing", "cut list", "hollow metal", "sheet set", "building.walls", "building.column", "building.beam", "anchorage.assembly", "building.hollowMetalFrame", "documents.sheet", "documents.staticTable"] },
+  { name: "change-the-wall", title: "Change a wall's thickness and rework its steel door frame",
+    builds: "One input: a new wall thickness for the door you name. Makes the door's wall and the walls joined to it that thick, works the pressed-steel frame again from its saved inputs, slides the door so the frame wraps the wall, and draws its dimensions again. Reports what the check says with only the wall changed, then with the frame worked again, and which lines of the cut list changed. Run it after from-scratch-to-shop-drawings, or on the Showcase's build day sheet.",
+    topics: ["change a wall", "wall thickness", "design change", "live change", "one change", "door frame follows the wall", "throat", "cut list change", "rework frame", "hollow metal", "set_element_thickness", "building.hollowMetalFrame", "checks.clashes", "update_drawing_item"] },
   { name: "stem-wall", title: "Concrete stem walls on continuous footings",
     builds: "Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.",
     topics: ["stem wall", "structural wall", "concrete wall", "continuous footing", "wall footing", "footing top", "perimeter", "building.stemWall", "building.stemWallRun", "building.structuralWall", "building.setWallSupport", "building.wallSupport", "struct.stem_wall", "struct.wall", "IfcWall"] },
@@ -1067,6 +1073,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["quantity change", "what changed", "change summary", "issue", "live block", "calc block", "sheet", "cost.quantityChange", "cost.quantityChangeBlock"],
   },
   {
+    name: "bid-packages",
+    title: "Bid packages by trade, with a coverage check",
+    builds: "Splits the work into five bid packages by CSI code with cost.bidPackages (the Showcase's Building B by default, with CRAH-1 taken out of HVAC): each package's lines and quantities, the lines in no package, elements in two packages and empty packages. Then places the same check on a new sheet G-991 as a live block with cost.bidPackagesBlock and documents.placeCalcBlock. Packages are inputs; nothing is stored and no amounts are read.",
+    topics: ["bid package", "bid packages", "trade", "scope split", "cost code", "csi", "coverage", "gap", "live block", "sheet", "cost.bidPackages", "cost.bidPackagesBlock"],
+  },
+  {
     name: "version-delta",
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
@@ -1191,6 +1203,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Verify saved variants in tender order",
     builds: "Checks the selected sequence of saved copies against the declared order and named heads. Replace the sample pins with your saved versions. Returns only a review report.",
     topics: ["ordered variants", "saved options", "tender deductions", "branch", "verified prefix", "G-975"],
+  },
+  {
+    name: "compare-to-base",
+    title: "Compare design options against their saved base",
+    builds: "Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.",
+    topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
   },
   {
     name: "branch-messages",
@@ -1735,6 +1753,27 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.",
     topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
+  },
+  {
+    name: "massing-bar",
+    title: "Massing option: a bar in the zoning envelope (C-121)",
+    fixture: "showcase",
+    builds: "Stacks one retail and three residential storeys on a 160 x 60 ft bar on Lot M-1 as slabs tagged with their use in a group of their own, and checks the option against the lot's setbacks, height, coverage and FAR and a 40,000 sf target: inside the envelope, 1,600 sf short of the target.",
+    topics: ["building.stackFloors", "massing", "massing option", "stack floors", "bar", "zoning envelope", "target area", "C-121"],
+  },
+  {
+    name: "massing-l",
+    title: "Massing option: an L, with its live fit on a sheet (C-121)",
+    fixture: "showcase",
+    builds: "Stacks an L-shaped option on Lot M-1, reads its fit with civil.massingFit and places it on a new sheet as a live massing fit block that checks the option again each time the sheet draws or prints.",
+    topics: ["building.stackFloors", "civil.massingFit", "civil.placeMassingFit", "massing", "L shape", "live massing table", "zoning envelope", "C-121"],
+  },
+  {
+    name: "massing-podium-tower",
+    title: "Massing option: podium and tower over the height cap (C-121)",
+    fixture: "showcase",
+    builds: "Stacks a two-storey retail podium and a five-storey residential tower inset 25 ft from the outline on Lot M-1. The tower tops out 12 ft over the 75 ft height cap: drawn as asked, not trimmed, and the breach names the slab and the overrun.",
+    topics: ["building.stackFloors", "massing", "podium", "tower", "inset", "height cap", "breach", "zoning envelope", "C-121"],
   },
   {
     name: "feature-line-ifc-curves",
@@ -2285,6 +2324,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
   },
   {
+    name: "bcf-import",
+    title: "A BCF file back into questions",
+    fixture: "showcase",
+    builds: "Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.",
+    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "rfi", "questions", "solibri", "navisworks", "bimcollab", "documents.previewBcfImport", "documents.applyBcfImport", "G-982"],
+  },
+  {
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
@@ -2308,6 +2354,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
     topics: ["plumbing", "fixtures", "sink", "lockers", "furniture", "symbols", "pdf", "plan read", "ifc", "shower", "floor drain"],
+  },
+  {
+    name: "ifc-storm-parts",
+    title: "Storm structures and their IFC connections",
+    builds: "Build an inlet, a round manhole and an outfall with two pipes in a blank project. Export the model and run again after import to check the measured parts and their connections.",
+    topics: ["storm structures", "IFC manhole", "storm inlet", "storm outfall", "IFC connections", "ifc"],
   },
   {
     name: "ifc-connector-flow-units",
@@ -2732,6 +2784,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
   },
   {
+    name: "ifc-flex",
+    title: "Read the flex duct an imported duct came back with on sheet M-720",
+    builds: "Reads the imported 8\" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "axis", "centreline", "round trip", "IfcDuctSegment", "M-720", "did the flex come back as flex"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
@@ -2755,6 +2814,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Work out paint volume and containers from measured areas",
     builds: "Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.",
     topics: ["paint", "coating", "primer", "coverage", "coats", "gallons", "litres", "containers", "waste", "quantity takeoff"],
+  },
+  {
+    name: "wall-paint",
+    title: "Take off paint for wall faces from finish recipes",
+    builds: "Draws a washroom and an office either side of one wall, green on one face and white on the other, and works out primer and topcoat for every face, with one primer order over both colors. Gives the wall behind the desk an accent color by name, then adds a window there and shows that the first takeoff is stale at that wall. Coverage and waste are example inputs. With showcase set to true, measures office 219 on Showcase A-1116 instead and draws nothing.",
+    topics: ["paint", "count paint cans", "paint coverage", "paint quantity", "primer", "topcoat", "recipe", "accent wall", "wall finish", "containers", "stale", "quantity takeoff", "A-1116"],
   },
   {
     name: "roof-edges",
