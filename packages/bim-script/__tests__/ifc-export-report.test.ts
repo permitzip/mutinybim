@@ -76,6 +76,13 @@ test("G-932 shows the coverage ifc.exportReport reads on the Showcase, and the r
   expect(report.warnings).toEqual(file.row.warnings);
   expect(report.skipped).toEqual(file.row.skipped);
   expect(report.summary).toBe(file.row.summary);
+  // The file includes roof slabs, stair flights and insulation products with no separate model record.
+  for (const name of ["IfcSlab", "IfcStairFlight", "IfcCovering"]) {
+    expect(report.byEntity[name]).toBeGreaterThan(0);
+    expect(report.coverage[name]?.elements).toBe(report.byEntity[name]);
+  }
+  expect(report.coverage.IfcCovering?.withPropertySet).toBeGreaterThan(0);
+  expect(report.coverage.IfcCovering?.withQuantitySet).toBeGreaterThan(0);
 
   const rows = IFC_EXPORT_COVERAGE_CLASSES.flatMap((ifcClass) => {
     const c = report?.coverage[ifcClass];

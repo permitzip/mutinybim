@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { meshFileBodies, meshFileDigestsOf } from "@permitzip/bim-kernel";
 import { type PackSet } from "@permitzip/bim-kernel/packs";
 import { DISCOVERY_CAPS, DISCOVERY_LIMIT, type RunnerLimits, type DiscoveryRequest, type ScriptRunRequest, ScriptOutputError, parseScriptOutput, scriptRefusalSchema, type ScriptRunResult } from "@permitzip/bim-script";
 import { scriptManifestSchema } from "@permitzip/bim-library";
@@ -46,7 +47,21 @@ export function requestFileFor(request: ScriptRunRequest | DiscoveryRequest, lim
     return { v: 1, limits: discoveryLimits(limits), run: { discover, offset, addOns } };
   }
   const { source, scriptHash, values, slice } = request;
-  return { v: 1, limits, run: { source, scriptHash, values, slice } };
+  const run = { source, scriptHash, values, slice };
+  if (!slice.complete || slice.areaOnly) return { v: 1, limits, run };
+  // Resolve only solid geometry in this model's complete, authorized slice. Never forward other models'
+  // bodies, pictures or skins. Leave room for base64, the decoded triangles and the writer in the child.
+  const modelMeshes: [string, string][] = [];
+  let remaining = limits.memoryMb * 1024 * 1024 / 8;
+  for (const digest of meshFileDigestsOf(slice.elements)) {
+    if (!meshFileBodies.exactMesh(slice.modelId, digest)) continue;
+    const file = meshFileBodies.file(slice.modelId, digest);
+    if (!file) continue;
+    remaining -= file.byteLength;
+    if (remaining < 0) return { v: 1, limits, run: { ...run, slice: { ...slice, exportMeshLimit: true } } };
+    modelMeshes.push([digest, Buffer.from(file).toString("base64")]);
+  }
+  return { v: 1, limits, run: modelMeshes.length ? { ...run, modelMeshes } : run };
 }
 
 /** Only a bounded JSON page can come back from a discovery job. */

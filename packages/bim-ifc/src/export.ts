@@ -154,7 +154,7 @@ import { putParameterKey } from "./parameter-keys";
 import { baseQuantities } from "./base-quantities";
 import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, keptSetWithoutSizes, keptValuesLeftOut, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
-import { isElementEntity, isFeatureElementEntity, ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
+import { ifcEntityName, isElementEntity, isFeatureElementEntity, ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { str255 } from "./labels";
 import { isIfc4Terrain, IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal, assertIfc4ArchitectureGraph, assertIfc4ArchitectureSource } from "./schema-ifc4-architecture";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
@@ -276,6 +276,45 @@ export interface IfcClassCoverage {
   readonly elements: number;
   readonly withPropertySet: number;
   readonly withQuantitySet: number;
+}
+
+/** Count actual occurrences and direct set attachments on the final graph. This includes generated
+ * products, omits dropped records, and sees only sets that survived unit and value conversion.
+ * Shared and type sets count once in the file. Only direct relationships contribute to coverage. */
+function writtenCoverage(g: StepGraph) {
+  const properties = new Set<number>();
+  const quantities = new Set<number>();
+  const products = new Map<number, string>();
+  g.each(({ type }, handle) => {
+    if (type === "IFCPROPERTYSET") properties.add(handle);
+    else if (type === "IFCELEMENTQUANTITY") quantities.add(handle);
+    else if (isElementEntity(type) && !isFeatureElementEntity(type)) {
+      const name = ifcEntityName(type);
+      if (name) products.set(handle, name);
+    }
+  });
+  const withPropertySet = new Set<number>();
+  const withQuantitySet = new Set<number>();
+  g.each(({ type, attrs }) => {
+    if (type !== "IFCRELDEFINESBYPROPERTIES") return;
+    const targets = attrs[4], set = attrs[5];
+    if (!targets || !("list" in targets) || !set || !("ref" in set)) return;
+    const marked = properties.has(set.ref) ? withPropertySet : quantities.has(set.ref) ? withQuantitySet : null;
+    if (!marked) return;
+    for (const target of targets.list) if (target && "ref" in target) marked.add(target.ref);
+  });
+  const rows = new Map<string, { elements: number; withPropertySet: number; withQuantitySet: number }>();
+  for (const [handle, name] of products) {
+    const row = rows.get(name) ?? { elements: 0, withPropertySet: 0, withQuantitySet: 0 };
+    row.elements++;
+    if (withPropertySet.has(handle)) row.withPropertySet++;
+    if (withQuantitySet.has(handle)) row.withQuantitySet++;
+    rows.set(name, row);
+  }
+  return {
+    coverage: Object.fromEntries([...rows].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    propertySets: properties.size, quantitySets: quantities.size,
+  };
 }
 
 export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
@@ -1277,8 +1316,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const staleSizes: { readonly id: string; readonly names: readonly string[] }[] = [];
   /** Sets kept from imported files that a profile with no room for them left out. */
   let keptSetsOutOfProfile = 0;
-  /** Each building element written as a product, by id: its class, and whether it got property and quantity sets of its own. */
-  const ownSets = new Map<string, { entity: string; psets: boolean; qtos: boolean }>();
   // Properties attach after the object exists; collected here and written per object.
   // Spaces, zones and systems outside the products map can also carry codes.
   // Keep their native owner together with its handle until the guarded writer succeeds.
@@ -1341,18 +1378,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       }
       if (sizes.length > 0) staleSizes.push({ id: element.id, names: sizes });
     }
-    if (element && entity !== undefined) {
-      const had = ownSets.get(key);
-      ownSets.set(key, { entity, psets: (had?.psets ?? false) || bag.propertySetCount > 0, qtos: (had?.qtos ?? false) || bag.quantitySetCount > 0 });
-    }
     if (bag.empty) return [];
     const written = writeSets(g, units, bag, (name) => guids.derived(`set:${key}:${name}`));
     for (const w of written) {
       const setGuid = derivedIfcGuid(ns, `set:${key}:${w.key}`);
       g.add("IFCRELDEFINESBYPROPERTIES", [str(guids.rel("IfcRelDefinesByProperties", [objectGuid, setGuid])), $, $, $, list([objectRef]), w.ref]);
     }
-    counts.propertySets += bag.propertySetCount;
-    counts.quantitySets += bag.quantitySetCount;
     if (element && guids.byRecord[key] === objectGuid && ("classification" in element || "typeId" in element)) classificationOwners.set(key, objectRef);
     return written;
   };
@@ -1567,10 +1598,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     if (existing) return existing;
     const guid = guids.derived(`type:${key}`);
     const sets = bag && !bag.empty ? writeSets(g, units, bag, (n) => guids.derived(`set:type:${key}:${n}`)) : [];
-    if (bag) {
-      counts.propertySets += bag.psets.size;
-      counts.quantitySets += bag.qtos.size;
-    }
     const own = ownAttributes(entity);
     const tail = own.map((a): StepValue => {
       if (a === "PredefinedType") return en(predefinedType);
@@ -2876,7 +2903,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const written = writeSets(g, units, bag, () => guid)[0];
       if (!written) return;
       portSets.set(key, (shared = { ref: written.ref, guid, ports: [] }));
-      counts.propertySets++;
     }
     shared.ports.push(port);
   };
@@ -3428,16 +3454,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   for (const [id, reason] of shapelessInsulation) {
     if (guids.byRecord[id] !== undefined) warn(`${id}: its fitting insulation is in the file with its thickness but no shape: ${reason}.`);
   }
-  // Only elements still in the file: a writer that failed took its GlobalId back with it.
-  const coverageOf: Record<string, { elements: number; withPropertySet: number; withQuantitySet: number }> = {};
-  for (const [id, own] of ownSets) {
-    if (leftOut.has(id) || !Object.hasOwn(guids.byRecord, id)) continue;
-    const row = (coverageOf[own.entity] ??= { elements: 0, withPropertySet: 0, withQuantitySet: 0 });
-    row.elements += 1;
-    if (own.psets) row.withPropertySet += 1;
-    if (own.qtos) row.withQuantitySet += 1;
-  }
-  const coverage = Object.fromEntries(Object.entries(coverageOf).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const { coverage, propertySets, quantitySets } = writtenCoverage(g);
+  counts.propertySets = propertySets;
+  counts.quantitySets = quantitySets;
   const header = {
     description: [schema === IFC4_ARCHITECTURE_SCHEMA ? "MutinyBIM bounded IFC4 subset" : "ViewDefinition [ReferenceView]"],
     implementationLevel: "2;1",

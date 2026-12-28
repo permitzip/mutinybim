@@ -4,7 +4,7 @@ import type { IfcCoverageRow } from "./showcase-ifc-export-coverage";
 
 export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly revision: number; readonly schema: string; readonly rows: readonly IfcCoverageRow[] } = {
   "modelId": "showcase-demo",
-  "revision": 9338,
+  "revision": 9352,
   "schema": "IFC4X3_ADD2",
   "rows": [
     {
@@ -14,8 +14,8 @@ export const RECORDED_IFC_EXPORT_COVERAGE: { readonly modelId: string; readonly 
     },
     {
       "ifcClass": "IfcSlab",
-      "propertySet": "every one",
-      "quantitySet": "every one"
+      "propertySet": "some",
+      "quantitySet": "some"
     },
     {
       "ifcClass": "IfcBeam",

@@ -14,6 +14,8 @@ import * as kit from "@permitzip/bim-script";
 // The IFC writer registers on the kernel's export point as it loads, so `ifc.exportReport` in a script reads the same
 // writer a host's export runs. It loads with the kit (before any request), not per run.
 import "@permitzip/bim-ifc";
+import { meshFileBodies, meshFileDigestsOf } from "@permitzip/bim-kernel";
+import { z } from "zod";
 import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import { answerOnce, scriptErrorWords, scriptLineOf } from "./answer-once";
@@ -60,6 +62,17 @@ async function runOnce(raw: string): Promise<ChildLine> {
   if (typeof source !== "string" || typeof scriptHash !== "string") throw new Error("The run request needs source and scriptHash.");
   const parsedSlice = kit.modelSliceSchema.safeParse(slice);
   if (!parsedSlice.success) throw new Error(`The run request's slice isn't a model slice: ${parsedSlice.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`).join("; ")}.`);
+  if ("modelMeshes" in request) {
+    const model = parsedSlice.data as kit.ModelSlice;
+    if (!model.complete || model.areaOnly) throw new Error("Mesh files require the complete model.");
+    const names = new Set(meshFileDigestsOf(model.elements));
+    const files = z.array(z.tuple([z.string(), z.string()])).parse(request.modelMeshes);
+    for (const [digest, bytes] of files) {
+      if (!names.delete(digest)) throw new Error("Unexpected or duplicate mesh file.");
+      const problem = meshFileBodies.add(model.modelId, digest, Buffer.from(bytes, "base64"));
+      if (problem || !meshFileBodies.exactMesh(model.modelId, digest)) throw new Error("Invalid model mesh file.");
+    }
+  }
   const addOns = parsedSlice.data.addOns;
   // The add-ons load only for a run whose slice names them: a run with none starts without their code in the heap the cap limits, and an opt-in add-on loads only when the slice pins it.
   const packs = addOns ? await (await import("./addons")).installRunAddOns(addOns) : undefined;

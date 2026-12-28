@@ -46,6 +46,8 @@ export interface ScriptRunnerRequestFile {
     readonly scriptHash: string;
     readonly values: Readonly<Record<string, string | number | boolean>>;
     readonly slice: unknown;
+    /** Authorized IFC solid bodies for the runner, separate from script-visible data. */
+    readonly modelMeshes?: readonly (readonly [digest: string, bytes: string])[];
   };
 }
 

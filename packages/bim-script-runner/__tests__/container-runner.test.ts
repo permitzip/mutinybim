@@ -11,7 +11,8 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
+import { requestFileFor } from "../src/result";
+import { DEFAULT_SETTINGS, meshFileBodies, meshFileOf, meshFileRecord } from "@permitzip/bim-kernel";
 import { DISCOVERY_CAPS, RUNNER_CONTRACT, SLICE_FORMAT, type ModelSlice } from "@permitzip/bim-script";
 import { CONTAINER_PROBE_REPORT_SCHEMA, ContainerScriptRunner, containerArgs, containerMemoryMb, containerProbeProblem, containerStartWords, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
@@ -377,4 +378,26 @@ describe("container-runner", () => {
       expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining("isn't installed") });
     });
   });
+});
+
+it("passes only the named model’s complete, in-budget solid files outside the script-visible slice", () => {
+  const { info, bytes } = meshFileOf({
+    positions: Float64Array.from([0, 0, 0, 900, 0, 0, 0, 900, 0, 0, 0, 900]),
+    indices: Uint32Array.from([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]),
+  });
+  const record = meshFileRecord(info);
+  const slice = { ...EMPTY, modelId: "mesh-allowed", complete: true as const, elements: { [record.id]: record } };
+  const close = meshFileBodies.open(slice.modelId);
+  try {
+    expect(meshFileBodies.add(slice.modelId, info.digest, bytes)).toBeNull();
+    const send = (input: ModelSlice, memoryMb: number = RUNNER_CONTRACT.memoryMb) =>
+      requestFileFor({ ...REQUEST, slice: input }, { ...RUNNER_CONTRACT, memoryMb }).run;
+    expect(send(slice)).toEqual({ ...REQUEST, slice, modelMeshes: [[info.digest, Buffer.from(bytes).toString("base64")]] });
+    for (const input of [{ ...slice, modelId: "mesh-unrelated" }, { ...slice, elements: {} }, { ...slice, complete: undefined }, { ...slice, areaOnly: true as const }]) {
+      expect(send(input)).toEqual({ ...REQUEST, slice: input });
+    }
+    expect(send(slice, 0)).toEqual({ ...REQUEST, slice: { ...slice, exportMeshLimit: true } });
+  } finally {
+    close();
+  }
 });

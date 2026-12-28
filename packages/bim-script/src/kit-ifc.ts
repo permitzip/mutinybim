@@ -171,13 +171,14 @@ export const ifc = {
    */
   exportReport(ctx: ScriptContext): IfcExportReportRead {
     return onCompleteWorking(ctx, "ifc.exportReport", (model) => {
+      if (sliceOf(ctx)?.exportMeshLimit) throw new ScriptRunError("The model's imported meshes exceed this script runner's memory allowance for an accurate report. Read the host's IFC export report instead.");
       const writer = exportTargets().find((d) => d.id === "ifc");
       if (!writer?.report) throw new ScriptRunError('ifc.exportReport: this host has no IFC writer that can report what it would write. documents.exportModel(ctx, { format: "ifc" }) still asks the host for the file.');
       let row;
       try {
         row = exportReportOf("ifc", {
           model,
-          project: { id: model.modelId || "model", name: model.modelId || "Building Model" },
+          project: { id: sliceOf(ctx)?.exportProjectId ?? (model.modelId || "model"), name: model.modelId || "Building Model" },
           // A report has no file, so no time stamp is written; writers never read a clock.
           timeStamp: "1970-01-01T00:00:00.000Z",
           scope: { kind: "model" },
