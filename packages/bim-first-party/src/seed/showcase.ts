@@ -323,6 +323,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
+import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -468,6 +469,7 @@ import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_GROUP, VENT_HEADER_SYSTEM, showca
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet as showcaseVentHeaderSlopeSheet } from "./showcase-vent-header-slope";
 import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
 import { EXCLUDE_GENERIC_IMPORT_STUDY, showcaseGenericImportCategoryCommands } from "./showcase-generic-import-category";
+import { showcaseIssuedAgainCommands } from "./showcase-issued-again";
 import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d-discipline";
 import { zoningLimitNote } from "./showcase-zoning-limits";
 
@@ -6183,6 +6185,7 @@ function buildShowcase(modelId: string): ModelState {
   // P-501 details include the projected indirect discharge gap at RPZ-1.
   m = appendShowcaseDetails(m);
   m = runCmds(m, showcaseGenericImportCategoryCommands());
+  m = runCmds(m, showcaseIssuedAgainCommands());
 
   // Structural S-504: precast connection details drawn with the Structural add-on's parametric detail components
   m = appendShowcasePrecastDetails(m);
@@ -10427,6 +10430,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
   m = runCmds(m, showcaseSimilarSpacesSheet());
+  // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
+  m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
   m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.

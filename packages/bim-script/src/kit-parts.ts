@@ -1362,6 +1362,8 @@ export interface PartGripSpec {
   readonly free?: readonly [number, number, number];
   /** How thick what the fingers close round is. */
   readonly thickness?: Length;
+  /** For a bar that isn't round, such as a flat rail: its measure from the face `out` looks from to its back. `thickness` is then how wide that face is. */
+  readonly depth?: Length;
 }
 
 /** What a person can do with a part while walking (`PartBuilder.interaction`). */
@@ -1406,11 +1408,12 @@ export interface PartInteractionSpec {
   readonly turns?: { readonly off?: string; readonly position?: number };
 }
 
-function gripOf({ kind, at, out, along, free, thickness }: PartGripSpec): NonNullable<PartInteraction["grip"]> {
+function gripOf({ kind, at, out, along, free, thickness, depth }: PartGripSpec): NonNullable<PartInteraction["grip"]> {
   return {
     kind, at: [mm(at[0], "A grip's x"), mm(at[1], "A grip's y"), mm(at[2], "A grip's z")], out: [...out],
     ...(along ? { along: [...along] } : {}), ...(free ? { free: [...free] } : {}),
     ...(thickness !== undefined ? { thicknessMm: mm(thickness, "A grip's thickness") } : {}),
+    ...(depth !== undefined ? { depthMm: mm(depth, "A grip's depth") } : {}),
   };
 }
 
@@ -1488,11 +1491,12 @@ function fixedMm(value: Length, what: string): number {
 }
 
 /** A driver's grip, whose sizes can't follow a parameter. */
-function heldGrip({ at: [x, y, z], thickness, body, ...grip }: DriveGripSpec) {
+function heldGrip({ at: [x, y, z], thickness, depth, body, ...grip }: DriveGripSpec) {
   const { kind, out, along, free } = gripOf({ ...grip, at: [x, y, z] });
   return {
     kind, at: [fixedMm(x, "A grip's x"), fixedMm(y, "A grip's y"), fixedMm(z, "A grip's z")] satisfies [number, number, number], out,
     ...(along ? { along } : {}), ...(free ? { free } : {}), ...(thickness !== undefined ? { thicknessMm: fixedMm(thickness, "A grip's thickness") } : {}),
+    ...(depth !== undefined ? { depthMm: fixedMm(depth, "A grip's depth") } : {}),
     ...(body !== undefined ? { body } : {}),
   };
 }
@@ -1550,8 +1554,11 @@ export interface PartAvatarSpec {
   readonly look?: string;
   /** An angle parameter that follows how far to the left of its body the wearer looks: the head turns first, and the body after it. */
   readonly turn?: string;
-  /** Colours of the hands the wearer sees in front of them, as materials: `#ffd21f` or one the model has. */
-  readonly hands?: { readonly hand: string; readonly sleeve?: string };
+  /**
+   * The hands the wearer sees in front of them. Colours are materials: `#ffd21f` or one the model has.
+   * `finish: "skin"` is a bare hand with nails and creases, and without a `sleeve` a bare arm. Default: gloves.
+   */
+  readonly hands?: { readonly hand: string; readonly sleeve?: string; readonly finish?: "skin" | "glove" };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
     /** `still`: always, under the others. `walk`, `crouch`, `air` (a jump or a flight), `climb`, `sit` (driving something with a seat). `use`: over them all while the wearer reaches for something, so name only the arm. */
