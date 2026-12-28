@@ -7,7 +7,7 @@ import type { WebConfig } from "../src/config";
 import type { ModelRow, UserRow } from "../src/db";
 import { LARGE_MODEL_FILE_BYTES, largeModelFile } from "../src/model-file-size";
 import { ModelStore } from "../src/models";
-import { modelsPage } from "../src/pages";
+import { modelsPage } from "../src/my-models";
 import { digest, randomToken } from "../src/secrets";
 
 /** #2824: a model's file grew for months with nothing on any page saying so. */
@@ -20,7 +20,7 @@ const inside = ["host", "main", "head"];
 const config: WebConfig = {
   port: 0, host: "127.0.0.1", origin: "http://127.0.0.1:0", dataDir: "", modelLimit: 4, signupOpen: false, providers: [], quote: null, secure: false, scripts: { mode: "off" },
 };
-const warnings = (html: string) => html.match(/<div[^>]*data-testid="large-model-file".*?<\/div>/gs) ?? [];
+const warnings = (html: string) => html.match(/<div[^>]*data-testid="large-model-file".*?<\/div><\/div><\/div>/gs) ?? [];
 
 test("says how much of a file is history, again after each save", async () => {
   const file = path.join(dir, "saved.json");
@@ -97,7 +97,7 @@ test("My models warns the owner of a large model, and nobody else", async () => 
 test("a file that is mostly the design isn't sent to a fork that would be as large", () => {
   const row: ModelRow = { id: modelId, owner_id: "ana", name: "Campus", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", is_template: false };
   const user: UserRow = { id: "ana", email: "ana@example.test", email_confirmed_at: null, display_name: "Ana", password_hash: null, created_at: row.created_at, color_scheme: "light" };
-  const [warning] = warnings(modelsPage(config, user, [row], [], null, undefined, [], [], [], undefined, undefined, new Map([[modelId, { bytes: 800 * 1024 ** 2, historyBytes: 100 * 1024 ** 2 }]])));
+  const [warning] = warnings(modelsPage(config, user, { models: [row], shared: [], large: new Map([[modelId, { bytes: 800 * 1024 ** 2, historyBytes: 100 * 1024 ** 2 }]]) }));
   expect(warning).toContain("more than one model");
   expect(warning).not.toContain("/fork");
 });

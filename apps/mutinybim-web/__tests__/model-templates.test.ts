@@ -88,10 +88,12 @@ test("a template made from a project keeps its drawing setup, and a model starte
   expect(await made(await send("/models/templates", form))).toBe(template);
 
   const page = await modelsHtml();
-  expect(page).toContain('<optgroup label="Your templates">');
-  expect(page).toContain(`<option value="template:${template}">Office standard</option>`);
+  expect(page).toMatch(new RegExp(`<input(?=[^>]*type="radio")(?=[^>]*name="start")[^>]*value="template:${template}"`));
+  expect(page).toContain(`href="/models?start=template%3A${template}#new-model"`);
+  const chosen = await (await fetch(`${origin}/models?start=template%3A${template}`, { headers: { cookie: ana } })).text();
+  expect(chosen.match(/<input[^>]*checked=""[^>]*>/g)).toEqual([expect.stringContaining(`template:${template}`)]);
   expect(page.match(/data-testid="own-templates">[\s\S]*?<\/ul>/)?.[0]).toContain(template);
-  expect(page.match(/data-testid="own-models">[\s\S]*?<\/ul>/)?.[0]).not.toContain(template);
+  expect(page.match(/data-testid="own-model">/g)).toHaveLength(2);
 
   const model = await made(await send("/models", { creation_key: randomUUID(), name: "Next job", start: `template:${template}` }));
   const meet = await meetHtml();
@@ -113,10 +115,13 @@ test("a template can start blank, or keep everything in a model", async () => {
   expect(Object.keys((await app.models.head(blank)).elements)).toEqual(["level-1"]);
   const whole = await made(await send("/models/templates", { creation_key: randomUUID(), name: "Standard bay", from: project, keeps: "everything" }));
   expect((await app.models.head(whole)).elements["wall-1"]).toBeDefined();
-  // Four models: the form goes, the templates stay listed, and nothing more can be made.
+  // Four models: the forms go, the templates stay listed, and New model says how to free a slot.
   const page = await modelsHtml();
   expect(page).toContain('data-testid="own-templates"');
   expect(page).not.toContain('action="/models/templates"');
+  expect(page).not.toContain('action="/models"');
+  expect(page).not.toContain("Start a model");
+  expect(page).toContain("All 4 of your model slots are in use.");
   expect((await send("/models", { creation_key: randomUUID(), name: "Fifth", start: `template:${blank}` })).status).toBe(409);
 });
 
