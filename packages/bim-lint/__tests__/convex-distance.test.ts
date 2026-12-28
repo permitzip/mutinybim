@@ -38,6 +38,24 @@ test("parallel flats keep their gap in both orders when the support points lie i
   }
 });
 
+test("roundoff in a rotated flat does not turn a gap into a collision", () => {
+  const sides = 16;
+  const axis = 15 * Math.PI / sides;
+  const run = (start: number, end: number, radius: number) => {
+    const ring = (x: number) => Array.from({ length: sides }, (_, i) => {
+      const theta = 2 * Math.PI * i / sides;
+      return p3(x, radius * Math.cos(axis) + 304.8 * Math.cos(theta), radius * Math.sin(axis) + 304.8 * Math.sin(theta));
+    });
+    return loftConvex(ring(start), ring(end));
+  };
+  const a = run(0, 12192, 0);
+  for (const gap of [-1, 0, 0.1, 1, 75.12]) {
+    const b = run(1000, 5000, gap + 609.6 * Math.cos(Math.PI / sides));
+    expect(distance(a, b)).toBeCloseTo(Math.max(0, gap), 7);
+    expect(distance(b, a)).toBeCloseTo(Math.max(0, gap), 7);
+  }
+});
+
 describe.each([0, 10_000_000])("convex distance at offset %i mm", (origin) => {
   const cube = (x: number, y: number, z: number) =>
     boxConvex({
