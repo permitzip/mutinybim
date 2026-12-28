@@ -263,7 +263,7 @@ import { arrowsBelongTo, nudgeKeyAction, walkKeyAction, WALKING_HINT } from './w
 import { PlusHandles, plusHandlesViewFor, type FaceHandle } from './PlusHandles'
 import { useCopyChord } from './copy-chord'
 import { ShortcutDialog } from './ShortcutDialog'
-import { loadAliases, useDrawingShortcuts } from './drawing-shortcuts'
+import { loadAliases } from './drawing-shortcuts'
 import { useTrimAlignChords } from './trim-align-chord'
 import { PROPERTIES_DEFAULT_WIDTH_PX, PROPERTIES_SURFACE, ResizableSideRail } from './layout/ResizableSideRail'
 import { isPlaneLockKey, isTurnKey } from './placement-keys'
@@ -2935,12 +2935,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         else requestDelete(toDelete.id)
         return
       }
-      // `T` starts the Text drafting tool on any open drawing or sheet (Annotate › Text › Text).
-      if (showDrawing && !scheduleGridOpen && canEdit && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 't' && drawingToolsRef.current.includes('text')) {
-        e.preventDefault()
-        setDrawingToolRef.current('text')
-        return
-      }
       // Drawings and open schedule grids handle their own keyboard navigation and Escape.
       if (showDrawing || scheduleGridOpen) return
       // Walking the 3D view with W A S D, E and Q (`walk-keys.ts`): the camera has those keys, and Esc leaves the walk before anything else.
@@ -3477,12 +3471,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [openKey, tool, chooseTool],
   )
-  const drawingToolsRef = useRef<readonly DrawingTool[]>(drawingTools)
-  const setDrawingToolRef = useRef<(next: DrawingTool) => void>(setDrawingTool)
-  useEffect(() => {
-    drawingToolsRef.current = drawingTools
-    setDrawingToolRef.current = setDrawingTool
-  }, [drawingTools, setDrawingTool])
   // Default `Select: Rooms` to locked (false) when entering sheet or enlarged MEP plan views so tags win clicks; user can re-enable in one click.
   const autoLockedRoomsKeysRef = useRef<Set<string>>(new Set())
   useEffect(() => {
@@ -3814,17 +3802,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [preferences, setPreferences] = useState<{ owner: string; bindings: ReturnType<typeof loadAliases> } | null>(null)
   const aliases = useMemo(() => preferences?.owner === userId ? preferences.bindings : loadAliases(userId), [preferences, userId])
-  useDrawingShortcuts(showDrawing && canEdit && !scheduleGridOpen && !shortcutsOpen ? openKey : null, aliases, action => {
-    if (action === 'tagAll') {
-      if (!tagAll || tagAll.disabledReason) return false
-      setDrawingTool('select')
-      tagAll.run()
-    } else {
-      if (!drawingTools.includes(action)) return false
-      setDrawingTool(action)
-    }
-    return true
-  })
   const ribbonInput: Parameters<typeof buildingModelRibbon>[0] = {
     openManageMembers: host.data.modelMembers ? () => setMembersOpen(true) : undefined,
     signOut: onSignOut ? () => {
@@ -5131,6 +5108,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 shownModel && (
             <div className="absolute inset-0">
               <DrawingCanvas
+                drawingAliases={scheduleGridOpen || shortcutsOpen ? undefined : aliases}
+                onTagAll={tagAll && !tagAll.disabledReason ? tagAll.run : undefined}
                 onSheetKey={sheetPager?.onKey}
                 onCreateSimilar={(id) => runCreateSimilar({ selected: shownModel.elements[id] ?? null, routeLike, placeLike: placeLikePart, onHint: setToolHint })}
                 onAutoMarkTagSimilarChange={(fn) => { autoMarkTagSimilarRef.current = fn }}

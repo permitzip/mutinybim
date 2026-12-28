@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, renderHook, render, screen } from '@testing-library/react'
-import { loadAliases, previewXml, useDrawingShortcuts } from '../src/editor/drawing-shortcuts'
+import { available, loadAliases, previewXml, useDrawingShortcuts } from '../src/editor/drawing-shortcuts'
 import { ShortcutDialog } from '../src/editor/ShortcutDialog'
 
 const xml = `<Shortcuts>
@@ -66,9 +66,55 @@ test('no default tag keys and different users can choose different pairs', () =>
   const press = (key: string) => fireEvent.keyDown(window, { key })
   press('t')
   press('g')
-  expect(run).not.toHaveBeenCalled()
+  expect(run.mock.calls).toEqual([['text']])
   rerender({ TT: 'tag' })
   press('t')
   press('t')
   expect(run).toHaveBeenCalledWith('tag')
+})
+
+test('reserves existing single keys, immediate key prefixes and built-in pairs', () => {
+  for (const key of ['F', 'H', 'M', 'FA', 'HT', 'MS', 'TR', 'CC', 'CS', 'AL', 'RF', 'RW', 'T']) {
+    expect(available(key)).toBe(false)
+  }
+  expect(available('TG')).toBe(true)
+  expect(available('TT')).toBe(true)
+})
+
+test('Text waits only when T starts a personal shortcut and cancels on escape, focus or view change', () => {
+  jest.useFakeTimers()
+  try {
+    const run = jest.fn(() => true)
+    const aliases = { TG: 'tag' } as const
+    const { rerender } = renderHook((scope: string) => useDrawingShortcuts(scope, aliases, run), { initialProps: 'plan' })
+    const press = (key: string) => fireEvent.keyDown(document.body, { key })
+    press('t')
+    press('g')
+    jest.runOnlyPendingTimers()
+    expect(run.mock.calls).toEqual([['tag']])
+    press('t')
+    press('Escape')
+    jest.runOnlyPendingTimers()
+    press('t')
+    fireEvent.focusIn(document.body)
+    jest.runOnlyPendingTimers()
+    press('t')
+    rerender('sheet')
+    jest.runOnlyPendingTimers()
+    expect(run).toHaveBeenCalledTimes(1)
+    press('t')
+    jest.runOnlyPendingTimers()
+    expect(run.mock.calls).toEqual([['tag'], ['text']])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('malformed preferences and unknown or reserved keys cannot run commands', () => {
+  const key = 'mutinybim.drawingShortcuts.v1:corrupt'
+  for (const value of ['bad json', 'null', '[]', '5', '{"CS":"tagAll","Z":"unknown","S":true}']) {
+    localStorage.setItem(key, value)
+    expect(loadAliases('corrupt')).toEqual({})
+  }
+  localStorage.removeItem(key)
 })

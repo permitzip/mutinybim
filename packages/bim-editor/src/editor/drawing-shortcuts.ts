@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { CHORD_MS } from './create-similar'
+import { keyOwnedByPicker } from './input/key-owned-by-picker'
 import { typingInField } from './input/typing-in-field'
 
 export const labels = { line: 'Detail line', text: 'Text', tag: 'Tag', tagAll: 'Tag all',
@@ -11,7 +12,9 @@ const commandIds = new Map<string, Action>([
   ['ID_OBJECTS_TEXT_NOTE', 'text'], ['ID_OBJECTS_DETAIL_CURVES', 'line'],
   ['ID_BUTTON_TAG', 'tag'], ['ID_BUTTON_TAG_ALL', 'tagAll'],
 ])
-const reserved = new Set(['TR', 'AL', 'CC', 'CS', 'RW', 'RF', 'T', 'M', 'C', 'A', 'R'])
+const reservedPairs = new Set(['TR', 'AL', 'CC', 'CS', 'RW', 'RF'])
+// Fit, Marker and Highlighter act on the first letter. Text can wait for a second key.
+const reservedSingles = new Set(['T', 'C', 'A', 'R'])
 const names = new Map<string, Action>([
   ['detail line', 'line'], ['detail lines', 'line'], ['text', 'text'], ['text note', 'text'],
   ['tag by category', 'tag'], ['tag all not tagged', 'tagAll'], ['tag all', 'tagAll'],
@@ -19,12 +22,13 @@ const names = new Map<string, Action>([
 const storageKey = 'mutinybim.drawingShortcuts.v1'
 
 export function available(key: string) {
-  return /^[A-Z]{1,2}$/.test(key) && !reserved.has(key) && !key.startsWith('M')
+  return /^[A-Z]{1,2}$/.test(key) && !reservedSingles.has(key) && !reservedPairs.has(key) && !/^[FMH]/.test(key)
 }
 
 export function loadAliases(userId: string): Aliases {
   try {
-    const data = JSON.parse(localStorage.getItem(storageKey + ':' + userId) ?? '{}')
+    const data: unknown = JSON.parse(localStorage.getItem(storageKey + ':' + userId) ?? '{}')
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
     return Object.fromEntries(Object.entries(data).filter(([key, value]) =>
       available(key) && typeof value === 'string' && Object.hasOwn(labels, value))) as Aliases
   } catch {
@@ -63,38 +67,60 @@ export function previewXml(xml: string) {
   return { matches, skipped }
 }
 
-export function useDrawingShortcuts(scope: string | null, aliases: Aliases, run: (action: Action) => boolean) {
+export function useDrawingShortcuts(scope: string | null, aliases: Aliases | undefined, run: (action: Action) => boolean) {
   const latest = useRef(run)
   useEffect(() => { latest.current = run })
   useEffect(() => {
-    if (!scope) return
-    if (!Object.keys(aliases).length) return
+    if (!scope || !aliases) return
+    const waitForText = Object.keys(aliases).some(key => key.startsWith('T'))
     let prefix = ''
     let time = 0
-    const reset = () => { prefix = '' }
+    let timer: number | undefined
+    const reset = () => {
+      prefix = ''
+      window.clearTimeout(timer)
+    }
+    const blocked = (target: EventTarget | null) => typingInField(target) || keyOwnedByPicker(target) ||
+      document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
     const onKey = (e: KeyboardEvent) => {
       const previous = prefix
       reset()
       if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-          typingInField(e.target) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-      if (!/^[a-z]$/i.test(e.key)) return
+          !/^[a-z]$/i.test(e.key) || blocked(e.target)) return
+
       const key = e.key.toUpperCase()
-      const pair = previous && e.timeStamp - time <= CHORD_MS && aliases[previous + key]
-      const action = pair || aliases[key]
-      if (action && latest.current(action)) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
+      const pair = previous && e.timeStamp - time <= CHORD_MS ? previous + key : ''
+      // Never treat the S of Create Similar (CS) as a standalone binding.
+      if (reservedPairs.has(pair)) return
+      const action = aliases[pair] ?? aliases[key]
+      if (action) {
+        if (latest.current(action)) {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+        }
         return
       }
       prefix = key
       time = e.timeStamp
+      if (key === 'T') {
+        // Leave the first key visible to the existing TR listener.
+        if (waitForText) {
+          timer = window.setTimeout(() => {
+            prefix = ''
+            if (!blocked(document.activeElement)) latest.current('text')
+          }, CHORD_MS)
+        } else if (latest.current('text')) e.preventDefault()
+      }
     }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', reset, true)
+    window.addEventListener('focusin', reset, true)
     window.addEventListener('blur', reset)
     return () => {
+      reset()
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', reset, true)
+      window.removeEventListener('focusin', reset, true)
       window.removeEventListener('blur', reset)
     }
   }, [scope, aliases])

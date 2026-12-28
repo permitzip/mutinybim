@@ -18,6 +18,7 @@ export function ShortcutDialog({ userId, current, close, apply }: { userId: stri
     }
     selected[key] = action as Action
   }
+  const waitsForText = Object.keys(selected).some(key => key.startsWith('T'))
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   async function read(file: File) {
@@ -67,7 +68,8 @@ export function ShortcutDialog({ userId, current, close, apply }: { userId: stri
           ))}
         </div>
         {conflict && <p role="alert" className="text-sm text-destructive">{conflict}</p>}
-        <p className="text-sm">Optional Revit XML import. Choose which suggestions to use above. Built-in shortcuts stay active, including T for Text.</p>
+        {waitsForText && <p className="text-sm">T waits for a second letter before starting Text. Press Esc to cancel.</p>}
+        <p className="text-sm">Optional XML import from Revit. Choose which suggestions to use above.</p>
         <Input aria-label="Revit shortcuts XML" type="file" accept=".xml" disabled={busy} onChange={e => {
           const file = e.target.files?.[0]
           if (file) void read(file)
