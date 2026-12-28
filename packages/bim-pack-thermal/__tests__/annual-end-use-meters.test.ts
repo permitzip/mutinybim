@@ -54,4 +54,73 @@ describe("monthly end uses in a standalone EnergyPlus meter file", () => {
     expect(parseAnnualEnergyResults({ meterCsv, summaryJson }, 100).endUses.equipmentKwh).toBe(0);
     expect(parseAnnualEnergyResults({ meterCsv, tabularCsv }, 100).endUses.equipmentKwh).toBe(7);
   });
+
+  const monthly = (columns: readonly string[], values: readonly string[]) => [
+    ["Date/Time", ...columns.map(name => name + " [kWh](Monthly)")].join(","),
+    ...months.map(month => [month, ...values].join(",")),
+  ].join("\n");
+
+  it("reports an incomplete category without confusing a measured zero with missing evidence", () => {
+    const read = (value: string) => parseAnnualEnergyResults(meterCsv.replaceAll("7200000", value), 100);
+    expect(read("0").warnings.join(" ")).not.toMatch(/InteriorEquipment/);
+    for (const bad of ["", "bad", "-1", "1e999"]) {
+      const report = read(bad);
+      expect(report.endUses.equipmentKwh).toBe(0);
+      expect(report.warnings.join(" ")).toMatch(/InteriorEquipment:Electricity.*unavailable/i);
+      expect(report.totalSiteKwh).toBe(120);
+    }
+    const short = parseAnnualEnergyResults(meterCsv.split("\n").slice(0, -1).join("\n"), 100);
+    expect(short.warnings.join(" ")).toMatch(/end uses.*unavailable/i);
+  });
+
+  it("requires a corresponding facility meter and both heating columns for a dual-fuel total", () => {
+    const gas = parseAnnualEnergyResults(meterCsv.replace("Electricity:Facility", "NaturalGas:Facility"), 100);
+    expect(gas.warnings.join(" ")).toMatch(/InteriorEquipment:Electricity.*Electricity:Facility/);
+    const dual = ["Electricity:Facility", "NaturalGas:Facility", "Heating:Electricity", "Cooling:Electricity"];
+    const absent = parseAnnualEnergyResults(monthly(dual, ["10", "10", "1", "2"]), 100);
+    expect(absent.endUses).toMatchObject({ heatingKwh: 0, coolingKwh: 24 });
+    expect(absent.warnings.join(" ")).toMatch(/Heating:NaturalGas.*missing/i);
+    const partial = parseAnnualEnergyResults(monthly([...dual, "Heating:NaturalGas"], ["10", "10", "1", "2", "3"]).replace("January,10,10,1,2,3", "January,10,10,1,2,"), 100);
+    expect(partial.endUses).toMatchObject({ heatingKwh: 0, coolingKwh: 24 });
+    expect(partial.warnings.join(" ")).toMatch(/Heating:NaturalGas.*unavailable/i);
+  });
+
+  it("refuses a contradictory fuel breakdown even when the annual and combined site totals could cover it", () => {
+    const csv = monthly(["Electricity:Facility", "NaturalGas:Facility", "Fans:Electricity", "Pumps:Electricity"], ["10", "30", "2", "4"]);
+    const report = parseAnnualEnergyResults(csv.replace("March,10,30,2,4", "March,10,30,8,4"), 100);
+    expect(report.endUses).toMatchObject({ fansKwh: 0, pumpsKwh: 0, electricityTotalKwh: 120, fuelTotalKwh: 360 });
+    expect(report.totalSiteKwh).toBe(480);
+    expect(report.warnings.join(" ")).toMatch(/exceed.*Electricity:Facility.*month 3/i);
+    expect(parseAnnualEnergyResults(csv, 100).endUses).toMatchObject({ fansKwh: 24, pumpsKwh: 48 });
+  });
+
+  it("counts equivalent duplicates once and rejects disagreements in either order", () => {
+    const columns = ["Electricity:Facility", "Fans:Electricity", "Fans:Electricity", "Pumps:Electricity"];
+    const read = (a: string, b: string) => parseAnnualEnergyResults(monthly(columns, ["10", a, b, "3"]), 100);
+    expect(read("2", "2").endUses.fansKwh).toBe(24);
+    for (const report of [read("1", "2"), read("2", "1")]) {
+      expect(report.endUses).toMatchObject({ fansKwh: 0, pumpsKwh: 36 });
+      expect(report.warnings.join(" ")).toMatch(/Fans:Electricity.*duplicate/);
+    }
+  });
+
+  it("does not treat an overflowing facility unit conversion as proof of a complete year", () => {
+    const csv = monthly(["Electricity:Facility", "NaturalGas:Facility", "Fans:Electricity"], ["10", "10", "1"])
+      .replace("Electricity:Facility [kWh]", "Electricity:Facility [MWh]").replace("January,10,", "January,1e308,");
+    const report = parseAnnualEnergyResults(csv, 100);
+    expect(report.incompleteYear).toBe(true);
+    expect(report.endUses.fansKwh).toBe(0);
+    expect(Number.isFinite(report.totalSiteKwh)).toBe(true);
+    expect(report.warnings.join(" ")).toMatch(/end uses.*unavailable/i);
+  });
+
+  it("never returns non-finite end uses from conversion or accumulation", () => {
+    for (const unit of ["MWh", "kWh"]) {
+      const csv = meterCsv.replace("InteriorEquipment:Electricity [J]", "InteriorEquipment:Electricity [" + unit + "]").replaceAll("7200000", "1e308");
+      const report = parseAnnualEnergyResults(csv, 100);
+      expect(report.endUses.equipmentKwh).toBe(0);
+      expect(report.warnings.join(" ")).toMatch(/InteriorEquipment:Electricity.*unavailable/i);
+      expect(report.totalSiteKwh).toBe(120);
+    }
+  });
 });

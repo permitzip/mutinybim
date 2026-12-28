@@ -952,6 +952,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     }
   }, 120_000);
 
+  it("compare-design-day-runs reports the fixture's change in watts and airflow", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["compare-design-day-runs"] ?? "", {
+      repoRoot: REPO_ROOT, start: starterModel("compare-sizing"),
+    });
+    expect(result.report).toContainEqual({
+      label: "Candidate minus baseline",
+      value: [{ space: "R", heatingW: 0, coolingW: 50, heatingAirflowM3s: 0, coolingAirflowM3s: 0 }],
+    });
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1733,6 +1743,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
   }, 120_000);
 
+  // #2323: declared simultaneous-load scenarios, read on a sample panel and placed as a live block.
+  it("panel-load-scenarios totals two declared scenarios on a sample panel and places them live on E-171", async () => {
+    const { model: m, report } = await run("panel-load-scenarios");
+    const rows = report?.find((r) => r.label === "Declared load scenarios on SC-1")?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    const [both, first] = rows.map((r) => r.simultaneousVa ?? NaN);
+    // Both: 4 receptacles x 0.75 + 300 VA; first: 2 receptacles x 1.
+    expect(both).toBeCloseTo((first ?? 0) * 2 * 0.75 + 300, 1);
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "E-171");
+    expect(sheet).toBeTruthy();
+    const words = buildSheetSceneFor(m, sheet!.id, { projectName: "Example" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+    expect(words).toContain("Both circuits");
+    expect(words).toContain(Math.round(both ?? 0).toLocaleString("en-US"));
+    expect(words).not.toContain("UNRESOLVED");
+  }, 120_000);
+
+  it("panel-load-scenarios reads LP-1's saved circuits on the Showcase without edits, the totals sheet E-170 prints", async () => {
+    const start = freshShowcase();
+    const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(demo.steps).toBe(0);
+    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    const words = buildSheetSceneFor(start, "sheet-e170-load-scenarios", { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+    for (const r of rows) expect(words).toContain(Math.round(r.simultaneousVa ?? NaN).toLocaleString("en-US"));
+    expect(demo.report?.[1]?.value).toBe("Receptacles with EF-1 starting");
+  }, 120_000);
+
   it("bollard-reader moves the device with its post", async () => {
     const { model } = await run("bollard-reader");
     expect(model.elements["demo-reader"]).toMatchObject({
@@ -2326,6 +2363,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("pcf-linework reports three pipes, separate bore units and the skipped components (#2388)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["pcf-linework"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report?.[0]?.value).toMatchObject({
+      pipes: [expect.objectContaining({ boreMm: 101.6 }), expect.objectContaining({ boreMm: 101.6 }), expect.objectContaining({ boreMm: 50.8 })],
+      skipped: { ELBOW: 1, PIPE: 1 },
+    });
+    expect(result.report?.[1]?.value).toMatchObject({ pipes: [expect.objectContaining({ start: [-319000, 722000, 3000] }), expect.anything(), expect.anything()] });
+  }, 120_000);
+
   it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -2802,6 +2849,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     // The sheet's block holds the options, so it is drawn from the model each time.
     const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.design_option_comparison");
     expect(Object.keys(Reflect.get(block ?? {}, "block")?.calc?.options ?? {})).toEqual(["option1", "option2"]);
+  });
+
+  it("design-value-report reads what each recorded decision changed, with a payback, and says why a column isn't compared (#2296)", async () => {
+    const { report, model, label } = await run("design-value-report");
+    const value = report?.find((r) => r.label === "Design value report")?.value as { basis: { overlayDigests: Record<string, string> }; rows: { decision: string; firstCost: string; annualKwh: number | string; annualEnergyCost: string; payback: string; notCompared: string[] }[]; totals: { firstCost: string; firstCostLeftOut: string[]; payback: string; paybackLeftOut: string[] } };
+    expect(value.rows.map((r) => [r.decision, r.firstCost])).toEqual([
+      ["Triple glazing on the south windows", "$1,200"],
+      ["Special window on the south wall", "not compared"],
+      ["Shading film instead of new windows", "$0"],
+    ]);
+    // Triple glazing costs more and saves energy: a payback in years. The film costs nothing extra.
+    expect(value.rows[0]?.annualKwh).toBeLessThan(0);
+    expect(value.rows[0]?.payback).toMatch(/^\d+(\.\d)? years$/);
+    expect(value.rows[1]?.payback).toBe("not compared");
+    expect(value.rows[1]?.notCompared[0]).toMatch(/^firstCost: The option changes lines the price book can't price: Special glazed window/);
+    expect(value.rows[2]?.payback).toBe("no extra first cost");
+    expect(value.totals).toEqual({ firstCost: "$1,200", firstCostLeftOut: ["dvr-dec-special"], payback: "not compared", paybackLeftOut: ["dvr-dec-special"] });
+    expect(Object.keys(value.basis.overlayDigests)).toEqual(["triple", "special", "film"]);
+    expect(label).toMatch(/^Triple glazing: \$1,200 first cost, payback \d+(\.\d)? years$/);
+    // The sheet's block holds the decisions and the opted-in prices, so it is drawn from the model each time.
+    const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.design_value_ledger");
+    expect(Object.keys(Reflect.get(block ?? {}, "block")?.calc?.options ?? {})).toEqual(["decision1", "decision2", "decision3", "currency", "electricityPerKwh", "fuelPerKwh", "showAmounts"]);
   });
 
   it("equipment-air-clearance: a unit with one service zone is reported for its air, and its declared zones find the screen", async () => {

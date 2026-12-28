@@ -123,6 +123,7 @@ describe("Showcase title blocks fit their slots", () => {
       "A-202 sheet_title",
       "E-152 sheet_title",
       "E-153 sheet_title",
+      "E-170 sheet_title",
       "G-025 contract_number",
       "G-466 sheet_title",
       "G-935 sheet_title",
