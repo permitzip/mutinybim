@@ -6770,11 +6770,16 @@ export interface RatedOpeningsSpec {
   /** Where the ratings come from: the code, its edition and table. */
   readonly source: string;
   readonly rows: readonly RatedOpeningsRow[];
+  /** Omit to review all phases. Otherwise check the completed work in this phase. */
+  readonly phaseId?: string;
+  /** With phaseId, use this drawing filter in place of Show complete. */
+  readonly phaseFilterId?: string;
   /** The most of a rated wall's length its openings may take, percent. */
   readonly maxWidthPercent?: number;
 }
 /** Ratings are hours and lengths mm. */
 export interface RatedOpenings {
+  readonly phase?: { readonly id: string; readonly name: string; readonly filterId: string; readonly filterName: string };
   readonly levelId: string; readonly source: string;
   readonly walls: readonly { readonly id: string; readonly name: string; readonly hours: number; readonly lengthMm: number; readonly openingsMm: number }[];
   /** Worst first. hours is null when no rating is written, or it doesn't read as a time. */

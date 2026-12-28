@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, elementsOfKind, hostedIds, wallLength, type BimElement, type ElementId, type Opening, type Wall } from "@permitzip/bim-kernel";
+import { elementLevel, elementsOfKind, hostedIds, organizationOf, phaseMembership, wallLength, type BimElement, type ElementId, type Opening, type Wall } from "@permitzip/bim-kernel";
 import { DOOR_FIRE_RATING_KEY, FIRE_RESISTANCE_KEY, FIRE_RESISTANCE_RATING, ratingHours } from "./ratings";
 import { valueOf } from "./values";
 
@@ -20,6 +20,10 @@ export interface RatedOpeningsRule {
   readonly levelId: string;
   readonly source: string;
   readonly rows: readonly RatedOpeningsRow[];
+  /** Omit to review all phases. Otherwise check the completed work in this phase. */
+  readonly phaseId?: string;
+  /** With phaseId, use this drawing filter in place of Show complete. */
+  readonly phaseFilterId?: string;
   /** The most of a rated wall's length its openings may take, percent. */
   readonly maxWidthPercent?: number;
 }
@@ -44,6 +48,7 @@ export interface RatedWall {
 }
 export type RatedOpeningsProblem = "wall_rating_not_read" | "no_row" | "rating_not_read" | "rating_missing" | "rating_short" | "not_allowed" | "open" | "too_wide";
 export interface RatedOpenings {
+  readonly phase?: { readonly id: string; readonly name: string; readonly filterId: string; readonly filterName: string };
   readonly levelId: ElementId;
   readonly source: string;
   readonly walls: readonly RatedWall[];
@@ -117,12 +122,24 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
   const rows = readRows(rule.rows);
   if (typeof rows === "string") return { refused: rows };
 
+  let phase: RatedOpenings["phase"];
+  if (rule.phaseId !== undefined) {
+    const org = organizationOf({ elements, connections: [] });
+    const selected = org.phases.find((p) => p.id === rule.phaseId);
+    if (!selected) return { refused: "Give a phaseId from the model's phases." };
+    const filter = org.filterById.get(rule.phaseFilterId === undefined ? "pf-complete" : rule.phaseFilterId);
+    if (!filter) return { refused: "Give a phaseFilterId from the model's phase filters." };
+    phase = { id: selected.id, name: selected.entry.name, filterId: filter.id, filterName: filter.entry.name };
+  } else if (rule.phaseFilterId !== undefined) return { refused: "Give phaseId with phaseFilterId." };
+  const inPhase = phase && phaseMembership({ elements }, { phaseId: phase.id, phaseFilterId: phase.filterId });
+
   const problems: { problem: RatedOpeningsProblem; elementIds: readonly ElementId[]; message: string }[] = [];
   const say = (problem: RatedOpeningsProblem, elementIds: readonly ElementId[], message: string): void => { problems.push({ problem, elementIds, message }); };
   const walls: RatedWall[] = [];
   const openings: RatedOpening[] = [];
   const noRow = new Map<string, ElementId[]>();
   for (const wall of wallsOn(elements, level.id)) {
+    if (inPhase && !inPhase(wall)) continue;
     const state = written(elements, wall);
     if (state === null) continue;
     const name = markOf(wall);
@@ -134,7 +151,7 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
     let openingsMm = 0;
     for (const id of hostedIds(elements, wall.id)) {
       const o = elements[id];
-      if (o?.kind !== "opening") continue;
+      if (o?.kind !== "opening" || (inPhase && !inPhase(o))) continue;
       openingsMm += o.width;
       const kind = kindOf(o);
       const row = { id: o.id, mark: markOf(o), kind, wallId: wall.id, wallHours: state.hours };
@@ -176,7 +193,7 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
   const byName = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
   const wallName = new Map(walls.map((w) => [w.id, w.name]));
   return {
-    levelId: level.id, source: rule.source.trim(),
+    levelId: level.id, source: rule.source.trim(), ...(phase ? { phase } : {}),
     walls: walls.sort((a, b) => byName(a.name, b.name)),
     openings: openings.sort((a, b) => RANK[a.status] - RANK[b.status] || byName(wallName.get(a.wallId) ?? "", wallName.get(b.wallId) ?? "") || byName(a.mark, b.mark)),
     problems, notChecked: NOT_CHECKED,

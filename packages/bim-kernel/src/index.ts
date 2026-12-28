@@ -69,6 +69,7 @@ export * from "./documents/spec-census";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
+export { phaseMembership } from "./schedules/phase";
 export * from "./schedules/definition";
 export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter } from "./schedules/filter-list";
 // The schedule engine is on `@permitzip/bim-kernel/schedules` (round 13): schedules open on demand, so the first download leaves it out.

@@ -85,6 +85,39 @@ describe("ratedOpenings", () => {
     expect(review(h, { maxWidthPercent: 24.9 }).problems[0]?.message).toBe("Openings take 25.0% of wall w's length. Example allows 24.9%.");
   });
 
+  it("applies a phase to hosts and openings before counting widths or reporting problems", () => {
+    const h = new Hall().opening("g", "window", 13, 4).opening("p", "opening", 22, 4)
+      .wall("gone", 20, { typeId: "t-1hr" }).opening("old", "door", 6, 3, undefined, "gone")
+      .wall("future", 30, { typeId: "t-1hr" });
+    h.ok({ type: "create_phase", phaseId: "later", name: "Expansion", after: "phase-new" });
+    h.ok({ type: "set_element_phases", ids: ["w", "d"], phaseCreated: "phase-existing" });
+    h.ok({ type: "set_element_phases", ids: ["g", "old", "gone"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    h.ok({ type: "set_element_phases", ids: ["future", "p"], phaseCreated: "later" });
+    const all = review(h);
+    expect(all.walls.map((w) => w.id)).toEqual(["future", "gone", "w"]);
+    expect(all.openings).toHaveLength(4);
+    const complete = review(h, { phaseId: "phase-new", maxWidthPercent: 10 });
+    expect(complete.problems).toEqual([]);
+    expect(complete.walls).toHaveLength(1);
+    expect(complete.walls[0]).toMatchObject({ id: "w", openingsMm: 3 * FT });
+    expect(complete.openings.map((o) => o.id)).toEqual(["d"]);
+    expect(review(h, { phaseId: "phase-new", phaseFilterId: "pf-existing-demo" }).openings.map((o) => o.id).sort()).toEqual(["d", "g", "old"]);
+    expect(review(h, { phaseId: "later" }).openings.map((o) => o.id).sort()).toEqual(["d", "p"]);
+    const request = { subjectId: asElementId("L1"), options: { source: "Example", rows: "1 hr/45 min/45 min", phaseId: "phase-new" } };
+    const block = ratedOpeningsSheetSpec(h.head, request);
+    if ("refused" in block) throw new Error(block.refused);
+    expect(block.sections?.[0]?.rows.map((r) => r[0])).toEqual(["D"]);
+    expect(block.reads).toEqual(expect.arrayContaining(["w", "g", "p", "gone", "future", "later"]));
+    expect(block.citations).toContainEqual(expect.objectContaining({ note: expect.stringMatching(/New construction.*Show complete/) }));
+  });
+
+  it("refuses stale phase or filter references instead of silently changing the inventory", () => {
+    const h = new Hall();
+    expect(() => review(h, { phaseId: "missing" })).toThrow(/phase/i);
+    expect(() => review(h, { phaseId: "phase-new", phaseFilterId: "missing" })).toThrow(/filter/i);
+    expect(() => review(h, { phaseFilterId: "pf-complete" })).toThrow(/phaseId/);
+  });
+
   it("prints as a block, watches every wall on the level, and refuses what it can't read", () => {
     const { head } = new Hall();
     const block = (options: Record<string, string | number | boolean>) => ratedOpeningsSheetSpec(head, { subjectId: asElementId("L1"), options });
