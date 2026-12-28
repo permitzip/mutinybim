@@ -9,14 +9,17 @@ function plainPrototype(value: object, array: boolean): boolean {
   if (proto === null) return !array;
   if (typeof proto !== "object" || Array.isArray(proto) !== array || Object.keys(proto).length) return false;
   if (!array && Object.getPrototypeOf(proto) !== null) return false;
+  if (proto === (array ? Array.prototype : Object.prototype)) return true;
   const ctor: unknown = Object.getOwnPropertyDescriptor(proto, "constructor")?.value;
-  return typeof ctor === "function" && Object.getOwnPropertyDescriptor(ctor, "prototype")?.value === proto;
+  return typeof ctor === "function" && Object.getOwnPropertyDescriptor(ctor, "prototype")?.value === proto
+    && Function.prototype.toString.call(ctor) === Function.prototype.toString.call(array ? Array : Object);
 }
 
 /** Undefined signals rejection. Check descriptors once, without invoking getters,
  * iterators or serializers. A shared reference costs its full size on each use.
  * Validation alone keeps only the active path and key lists. */
 function plainData(value: unknown, copy: boolean, limits: DataLimits): unknown {
+  if (![limits.depth, limits.entries, limits.characters].every(n => Number.isSafeInteger(n) && n >= 0)) return undefined;
   const active = new Set<object>();
   let entries = limits.entries, characters = limits.characters;
   function visit(v: unknown, depth: number): unknown {
