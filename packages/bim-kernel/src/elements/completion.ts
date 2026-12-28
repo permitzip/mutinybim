@@ -5,7 +5,7 @@ import { asElementId, type BimElement, type ElementTypeElement, type ParamValue 
 
 /**
  * Element completion (`kernel.element_completion` v1): what an add-on finishes on an element the moment it is drawn,
- * in the same edit, so one Undo takes both away. A foundation is drawn with its type and mark, never without.
+ * in the same edit, so one Undo takes both away.
  *
  * A row says which drawn elements it finishes (`applies`, cheap and pure) and what they get (`complete`): an existing
  * type to name, or a new type to add, and any values the drawing left out. It never changes what the command said:
@@ -36,7 +36,7 @@ export interface ElementTypeCompletion {
 }
 
 export interface ElementCompletionRow {
-  /** Stable id: `<trade>.<what>` (`structural.foundation_type`). */
+  /** Stable id: `<trade>.<what>` (for example, `example.item_type`). */
   readonly id: string;
   /** Whether this row finishes the drawn element. Called for every drawn element, so keep it to a field or two. */
   applies(el: BimElement): boolean;

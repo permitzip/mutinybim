@@ -1,7 +1,7 @@
 import { elementsOfKind, type BimElement, type ElementCompletion, type ElementCompletionContext, type ElementCompletionRow, type ParamValue } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { footingThicknessMm, pileLengthMm, statedFootingThicknessMm } from "./bodies";
-import { FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationFamilyOf, foundationMarkBase, foundationMarkOf, isFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
+import { FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationMarkBase, foundationMarkOf, isFoundationType, isUntouchedModelFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
 import { outlineExtent } from "./footing-outline";
 
 /**
@@ -16,7 +16,6 @@ import { outlineExtent } from "./footing-outline";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 const own = (el: BimElement, key: string): unknown => (el as { readonly values?: Readonly<Record<string, unknown>> }).values?.[key];
-const sameMm = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 1);
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -68,14 +67,16 @@ function typeValues(shape: FoundationShape, mark: string, el: BimElement, els: E
   return values;
 }
 
-const stateKey = (shape: FoundationShape): string => (shape.isPile ? FND_KEYS.penetrationMm : shape.family === "pedestal" || shape.family === "pier" ? FND_HEIGHT_KEY : FND_THICKNESS_KEY);
-
-/** The type of this shape the model already has: two foundations of one size and thickness always share it. */
-function matchingType(types: readonly BimElement[], shape: FoundationShape): string | null {
+/** Reuse only the shape the drawing would create. Two equally sized foundations
+ * can have different bars, loads or notes. Those require an explicit type choice. */
+function matchingType(types: readonly BimElement[], shape: FoundationShape, el: BimElement, elements: Elements): string | null {
+  const expected = typeValues(shape, "", el, elements);
+  const keys = Object.keys(expected);
   for (const t of types) {
-    if (foundationFamilyOf(t) !== shape.family) continue;
-    const v = (k: string): number | null => num(own(t, k));
-    if (sameMm(v(FND_KEYS.widthMm), shape.widthMm) && sameMm(v(FND_KEYS.depthMm), shape.depthMm) && sameMm(v(stateKey(shape)), shape.stateMm)) return t.id;
+    if (!isFoundationType(t) || !isUntouchedModelFoundationType(t) || !foundationMarkOf(t)) continue;
+    if (t.forKinds && !t.forKinds.includes(el.kind)) continue;
+    if (Object.keys(t.values ?? {}).length !== keys.length) continue;
+    if (keys.every((key) => key === FND_KEYS.mark || own(t, key) === expected[key])) return t.id;
   }
   return null;
 }
@@ -98,12 +99,12 @@ export function foundationCompletion(context: ElementCompletionContext, el: BimE
   const shape = foundationShapeOf(context.elements, el);
   if (!shape) return null;
   const types = [...elementsOfKind(context.elements, "element_type"), ...context.added].filter(isFoundationType);
-  const found = matchingType(types, shape);
+  const found = matchingType(types, shape, el, context.elements);
   if (found !== null) return { type: found };
   const mark = newMark(shape, types.map(foundationMarkOf).filter((m): m is string => m !== null));
   const slug = mark.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   let id = `fnd-type-${slug}`;
-  for (let n = 2; context.elements[id] || context.added.some((a) => a.id === id); n++) id = `fnd-type-${slug}-${n}`;
+  for (let n = 2; id === el.id || context.elements[id] || context.added.some((a) => a.id === id); n++) id = `fnd-type-${slug}-${n}`;
   return { type: { id, name: mark, forKinds: ["component"], classId: FOUNDATION_TYPE_CLASS, values: typeValues(shape, mark, el, context.elements) } };
 }
 

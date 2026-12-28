@@ -698,19 +698,21 @@ function completeDrawn(d: Draft, el: BimElement): BimElement {
     if (!done) continue;
     const { type, values } = done;
     if (type !== undefined && isCoreElement(out) && out.typeId === undefined && peerReads(ELEMENT_TYPES_FEATURE)) {
-      if (typeof type === "string") {
-        const found = d.working[asElementId(type)] ?? d.reader.find(asElementId(type));
-        if (found?.kind === "element_type") out = { ...out, typeId: found.id } as BimElement;
-      } else {
+      // Reserve the instance id even though the draft does not contain it yet.
+      // A proposed new record must never attach this instance to an unrelated record.
+      const id = typeof type === "string" ? type : type.id;
+      if (id === out.id) refuse("already_exists", "The type and its instance need different ids", [out.id]);
+      if (typeof type !== "string") {
+        fresh(d, id);
         const record = completionTypeRecord(type);
-        if (!(d.working[record.id] ?? d.reader.find(record.id))) {
-          d.working[record.id] = record;
-          d.touched.push(record.id);
-          d.completed.push(record);
-          d.notes.push(`Added the type ${record.name} for ${out.id}`);
-        }
-        out = { ...out, typeId: record.id } as BimElement;
+        d.working[record.id] = record;
+        d.touched.push(record.id);
+        d.completed.push(record);
+        d.notes.push(`Added the type ${record.name} for ${out.id}`);
       }
+      // Use the same kind check and tracked read as a type selected in the command.
+      const assigned = typeFor(d, id, out.kind);
+      if (assigned) out = { ...out, typeId: assigned.id } as BimElement;
     }
     if (values && isCoreElement(out)) {
       const own = (out as { values?: Readonly<Record<string, ParamValue>> }).values ?? {};

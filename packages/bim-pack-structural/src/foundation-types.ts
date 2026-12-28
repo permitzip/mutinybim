@@ -227,7 +227,8 @@ const MODEL_TYPE_KEYS: ReadonlySet<string> = new Set([FND_KEYS.family, FND_KEYS.
 
 /** A type the model made that still says only the shape: nobody added reinforcement, notes or anything else to it. */
 export const isUntouchedModelFoundationType = (t: BimElement): boolean =>
-  isModelMadeFoundationType(t) && Object.entries((t as { values?: Record<string, unknown> }).values ?? {}).every(([key, v]) => v === null || v === undefined || MODEL_TYPE_KEYS.has(key));
+  t.kind === "element_type" && isModelMadeFoundationType(t) && t.version <= 1 && !t.size && !t.classification?.length
+  && Object.keys(t.values ?? {}).every((key) => MODEL_TYPE_KEYS.has(key));
 
 /** How an instance differs from the type it names: plan size and own values that override the type's. Empty means it matches. */
 export function foundationDifferences(els: Elements, el: BimElement, units: UnitSystem = "imperial"): FoundationDifference[] {

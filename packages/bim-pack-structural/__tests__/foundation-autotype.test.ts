@@ -59,6 +59,30 @@ describe("a footing drawn with no type names one", () => {
     expect(foundationDisplayMark(m.head.elements, el(m, "f1"))).toBe("F5.0");
   });
 
+  test("a generated type never occupies the id reserved for the new instance", () => {
+    const m = twoLevels("auto-id-collision");
+    pad(m, "fnd-type-f5-0", 5 * FT);
+    const t = typeOf(m, "fnd-type-f5-0");
+    expect(t?.kind).toBe("element_type");
+    expect(t?.id).not.toBe("fnd-type-f5-0");
+    expect(marks(m)).toEqual(["F5.0"]);
+  });
+
+  it.each(["manual", "design", "model"])("size alone cannot assign a %s type's reinforcement", (source) => inPack(() => {
+    const m = twoLevels("auto-rebar");
+    m.ok({ type: "create_element_type", typeId: "reinforced", name: "Engineered", classId: "struct.foundation_type", forKinds: ["component"], values: {
+      [K.family]: "pad", [K.mark]: "F5.0", [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [K.source]: source,
+      "struct.footing_thickness_mm": 18 * IN, [K.bottomReinf]: "#6 @ 8 in",
+    } });
+    pad(m, "new", 5 * FT, { "struct.footing_thickness_mm": 18 * IN });
+    const t = typeOf(m, "new");
+    expect(t).not.toBeNull();
+    expect(t?.id).not.toBe("reinforced");
+    expect(t?.values?.[K.bottomReinf]).toBeUndefined();
+    draw(m, "explicit", "struct.footing_pad", "footing", { widthMm: 5 * FT, depthMm: 5 * FT }, {}, { typeId: "reinforced" });
+    expect(typeOf(m, "explicit")?.id).toBe("reinforced");
+  }));
+
   test("is one undo: the type goes with the footing", () => {
     const m = twoLevels("auto-undo");
     pad(m, "f1", 5 * FT);

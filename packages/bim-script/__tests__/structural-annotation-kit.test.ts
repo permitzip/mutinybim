@@ -104,10 +104,12 @@ describe("structural annotation in the script kit", () => {
     expect(await refusal((ctx) => building.annotateDeck(ctx, "s1", { gauge: "22" }), m)).toMatch(/not a structural deck/);
     // A script that catches the refusal keeps none of the call's edits, the turn of the deck before it included.
     const caught = await run((ctx) => {
+      building.turnKey(ctx, "c1", "up_right");
       expect(() => building.annotateDeck(ctx, ["d1", "s1"], { spanDirectionDeg: 0, gauge: "18" })).toThrow(/not a structural deck/);
       building.annotateBeam(ctx, "b1", { camber: units.in(0.5) });
     }, m);
     expect((caught.elements.d1 as { placement?: { spanDirectionDeg?: number } }).placement?.spanDirectionDeg).toBe(90);
+    expect(vals(caught, "c1")["struct.key_side"]).toBe("up_right");
     expect(vals(caught, "d1")["struct.deck_gauge"]).toBe("22");
   });
 
