@@ -123,6 +123,28 @@ describe("an opening with an angled edge", () => {
     expect(lb(byWall)).toBeCloseTo(lb(e.applied.dead), 1);
   });
 
+  it("carries a point on the skew header but refuses one inside the opening in the same bounding box", async () => {
+    const load = async (x: number) => {
+      let told: ReturnType<typeof structural.gravityTransferOf> | undefined;
+      const m = await floor(RECT, { ...sizes, openings: { hole1: { follow: true } } }, [hole], (ctx) => {
+        transfer(ctx, { framing: ["FF"], floorLoads: { dead: { psf: 10, source: "test: stated" } },
+          addedLoads: [{ id: "unit", on: "FF", case: "dead", lb: 480, point: at(x, 72), source: "test: stated" }] });
+        told = structural.gravityTransferOf(ctx, "GT");
+      });
+      const read = pathOf(m);
+      return { read, told: told!, reactions: lb(read.result.walls.reduce((sum, w) => sum + w.received.dead, 0)) };
+    };
+    // At y = 72 the opening starts at x = 72. The bare floor delivers (192 - 24) x 10 lb.
+    const over = await load(80);
+    expect(over.read.findings).toContainEqual(expect.objectContaining({ code: "added-load", severity: "error" }));
+    expect(over.told).toMatchObject({ complete: false, findings: expect.arrayContaining([expect.objectContaining({ message: expect.stringMatching(/not carried/) })]) });
+    expect(over.reactions).toBeCloseTo(1680, -1);
+    const on = await load(71.2);
+    expect(on.read.findings.some((f) => f.code === "added-load")).toBe(false);
+    expect(on.told.findings.some((f) => /not carried/.test(f.message))).toBe(false);
+    expect(on.reactions - over.reactions).toBeCloseTo(480, 1);
+  });
+
   it("refuses to follow a corner that hangs from nothing", async () => {
     const r = floorOf(await floor(RECT, { ...sizes, openings: { hole1: { follow: true } } }, [[[60, 36], [120, 36], [90, 60], [120, 108], [60, 108]]]));
     expect(bad(r.findings).join(" ")).toMatch(/corner inside the square frame/);
