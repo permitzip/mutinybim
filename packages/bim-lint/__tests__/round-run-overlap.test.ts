@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { cylinderOverlap } from "../src/geometry/convex";
-import { clearanceReadings, inspectClashDecision } from "../src";
+import { clearanceReadings, inspectClashDecision, type LinkedModelIndex } from "../src";
 import { config, engineFor, Model, RETURN, SUPPLY } from "./fixtures";
 
 function findings(m: Model) {
@@ -83,6 +83,31 @@ it("uses the pipe catalogue and outer jacket, keeping the contact epsilon", () =
   // At 5 mm the overlap is 0.50 mm. At 7 mm it is only 0.05 mm.
   expect(pipes(5)).toMatchObject([{ rule: "clash-hard", severity: "error" }]);
   expect(pipes(7)).toMatchObject([{ rule: "clash-soft", severity: "warning" }]);
+});
+
+it("checks the fitted outside of a linked round pipe against a native duct", () => {
+  const m = new Model();
+  m.ok({
+    type: "route_run", idPrefix: "air", levelId: "lvl-1", domain: "duct", system: SUPPLY,
+    size: { shape: "round", diameter: 600 }, elevationMm: 2000, points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }],
+  });
+  function check(gapMm: number, include = true) {
+    // A 45° offset puts the closest points halfway between the sampled corners.
+    const y = (600 + gapMm) / Math.SQRT2, z = 2000 - y;
+    const link: LinkedModelIndex = {
+      modelId: "water", label: "Water", discipline: "mep", storeys: [],
+      elements: [{
+        globalId: "main", name: "Water main", ifcClass: "IFCPIPESEGMENT", kind: "mep", storey: null,
+        box: [500, y - 300, z - 300, 3500, y + 300, z + 300],
+        straight: { from: [500, y, z], to: [3500, y, z], shape: "round", widthMm: 600, heightMm: 600 },
+      }],
+    };
+    return engineFor(m.head, [link]).check({ config: config({ include_linked: include }) }).filter(f => f.rule.startsWith("clash-"));
+  }
+  // 600 − 585 = 15 mm of overlap, while the two inscribed rings leave over 5 mm of space.
+  expect(check(-15)).toMatchObject([{ rule: "clash-hard", message: expect.stringContaining('0.591"') }]);
+  expect(check(15)).toMatchObject([{ rule: "clash-soft" }]);
+  expect(check(-15, false)).toEqual([]);
 });
 
 it("preserves shallow overlaps after rotating and translating the plan", () => {
