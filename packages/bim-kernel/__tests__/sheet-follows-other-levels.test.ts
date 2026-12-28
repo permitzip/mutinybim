@@ -37,14 +37,14 @@ function storeys(): ModelState {
 
 const model = storeys();
 /** One record written over (or a new one), what is kept carried on as every edit carries it. */
-function wrote(id: string, more: object): ModelState {
-  const elements = { ...model.elements, [id]: { id, version: 1, authoredRev: {}, ...model.elements[id], ...more } as BimElement };
-  carryRevision(model.elements, elements, [id]);
-  return { ...model, elements };
+function wrote(id: string, more: object, m = model): ModelState {
+  const elements = { ...m.elements, [id]: { id, version: 1, authoredRev: {}, ...m.elements[id], ...more } as BimElement };
+  carryRevision(m.elements, elements, [id]);
+  return { ...m, elements };
 }
-const drawn = (m: ModelState) => buildSheetSceneFor(m, SHEET, { projectName: "Test" });
+const drawn = (m: ModelState, sheetId = SHEET) => buildSheetSceneFor(m, sheetId, { projectName: "Test" });
 /** Drawn with nothing kept. */
-const redrawn = (m: ModelState) => drawn({ ...m, elements: { ...m.elements } });
+const redrawn = (m: ModelState, sheetId = SHEET) => drawn({ ...m, elements: { ...m.elements } }, sheetId);
 const above = { ...model.elements["fd-4"]?.partition };
 
 it.each<[string, () => ModelState]>([
@@ -94,4 +94,43 @@ it("counts a kind that runs through storeys when the model's add-on is the one t
   } finally {
     unbindModelPacks(model.modelId);
   }
+});
+
+describe("what a sheet shows of other sheets, views and connected work", () => {
+  const all = (m: ModelState, ...commands: Raw[]) => commands.reduce((at, c) => commit(at, c), m);
+  const crop = { min: { x: -5 * FT, y: -5 * FT }, max: { x: 60 * FT, y: 60 * FT } };
+  const section = (viewId: string, x: number): Raw => ({ type: "create_view", viewId, name: `Section ${viewId}`, viewType: "section", crop, props: { scale: 96, section: { start: { x: x * FT, y: -2 * FT }, end: { x: x * FT, y: 32 * FT }, direction: 1, depthMm: 60 * FT } } });
+  const place = (sheetId: string, viewId: string): Raw => ({ type: "place_viewport", viewportId: `vp-${viewId}`, sheetId, viewId, center: { x: 300, y: 300 } });
+  const sheet = (sheetId: string, viewId: string): Raw[] => [{ type: "create_sheet", sheetId, number: sheetId.toUpperCase(), name: "Other" }, place(sheetId, viewId)];
+  /** A riser on this level, carried on by one that belongs to a level this plan doesn't reach. */
+  const riser = (id: string, z: readonly [number, number], links: object, partition: object, levelId: string) => ({ kind: "run_segment", id, version: 1, authoredRev: {}, domain: "pipe", systemId: "sys", levelId, partition, start: { x: 20 * FT, y: 20 * FT, z: z[0] }, end: { x: 20 * FT, y: 20 * FT, z: z[1] }, size: { shape: "pipe", nominalMm: 100, material: "copper" }, links, branches: [], flow: 0 });
+  const link = (elementId: string) => ({ elementId, port: "a" });
+
+  it.each<[string, string, () => ModelState, (m: ModelState) => ModelState]>([
+    ["a section cut through its plan", SHEET, () => model, (m) => commit(m, section("cut", 20))],
+    ["a section moved across its plan", SHEET, () => commit(model, section("cut", 500)), (m) => wrote("cut", { props: { scale: 96, section: { start: { x: 20 * FT, y: 0 }, end: { x: 20 * FT, y: 20 * FT }, direction: 1, depthMm: 60 * FT } } }, m)],
+    ["the plan its section is cut on, once that is placed", "a-301", () => all(model, { type: "create_view", viewId: "v-3", name: "Level 3", viewType: "floor_plan", props: { level: "Level 3", scale: 96 }, crop }, section("cut", 20), { type: "remove_viewport", viewportId: "vp-1" }, ...sheet("a-301", "cut"), { type: "create_sheet", sheetId: "a-103", number: "A-103", name: "Plan" }), (m) => commit(m, place("a-103", "v-3"))],
+    ["a plan that grows to take in the section shown here", "a-301", () => all(model, { type: "create_view", viewId: "v-3", name: "Level 3", viewType: "floor_plan", props: { level: "Level 3", scale: 96 }, crop: { min: { x: -5 * FT, y: -5 * FT }, max: { x: 60 * FT, y: 60 * FT } } }, { type: "remove_viewport", viewportId: "vp-1" }, section("cut", 100), ...sheet("a-301", "cut"), ...sheet("a-103", "v-3")), (m) => wrote("v-3", { cropMax: { x: 200 * FT, y: 60 * FT } }, m)],
+    ["a detail newly linked to the element a tag names", SHEET, () => all(wrote("detail", { kind: "view", name: "Detail", viewType: "detail", cropMin: { x: 0, y: 0 }, cropMax: { x: 1000, y: 1000 }, props: { scale: 12 }, partition: model.elements["v-1"]?.partition }), ...sheet("p-501", "detail"), { type: "add_drawing_item", itemId: "t-detail", ownerId: "v-1", shape: "tag", points: [{ x: 50 * FT, y: 20 * FT }], tag: { elementId: "fd-1", template: "mark", leader: false, showDetailRef: true } }), (m) => wrote("detail", { props: { scale: 12, linkedElementIds: ["fd-1"] } }, m)],
+    ["the number of the sheet with the detail a tag refers to", SHEET, () => all(wrote("detail", { kind: "view", name: "Detail", viewType: "detail", cropMin: { x: 0, y: 0 }, cropMax: { x: 1000, y: 1000 }, props: { scale: 12, linkedElementIds: ["fd-1"] }, partition: model.elements["v-1"]?.partition }), ...sheet("p-501", "detail"), { type: "add_drawing_item", itemId: "t-detail", ownerId: "v-1", shape: "tag", points: [{ x: 50 * FT, y: 20 * FT }], tag: { elementId: "fd-1", template: "mark", leader: false, showDetailRef: true } }), (m) => commit(m, { type: "set_sheet_properties", sheetId: "p-501", number: "P-502" })],
+    ["the pipe a riser here is carried on by", SHEET, () => [
+      riser("r-1", [-300, 1000], { end: link("r-2") }, { ...model.elements["fd-1"]?.partition }, "lvl-1"),
+      riser("r-2", [1000, 30 * FT], { start: link("r-1") }, above, "lvl-4"),
+    ].reduce((m, el) => wrote(el.id, el, m), wrote("sys", { kind: "mep_system", name: "Cold water", systemKind: "domestic_cold_water", domain: "pipe", partition: GLOBAL_PARTITION })), (m) => wrote("r-2", { end: { x: 20 * FT, y: 20 * FT, z: 1100 } }, m)],
+    ["the section that a drawing on its cut is hosted on", "a-301", () => wrote("cad", { kind: "drawing_underlay", levelId: "lvl-1", partition: GLOBAL_PARTITION, source: { kind: "cad", fileName: "a.dxf" }, placement: { kind: "view_plane", viewId: "cut" }, calibration: { sourceOrigin: { x: 0, y: 0 }, modelOrigin: { x: 0, y: 0 }, mmPerUnit: 1, rotationDeg: 0, method: "cad_units" }, vectors: { cadUnit: "mm", layers: [{ name: "A", visible: true }], segments: [[0, 0, 5000, 3000, 0]] } }, all(model, section("cut", 20), section("same", 21), ...sheet("a-301", "same"))), (m) => wrote("cut", { props: { scale: 96, section: { start: { x: 500 * FT, y: 0 }, end: { x: 500 * FT, y: 20 * FT }, direction: 1, depthMm: 60 * FT } } }, m)],
+  ])("draws the sheet again for %s", (_name, sheetId, start, edit) => {
+    const m = start();
+    const before = drawn(m, sheetId);
+    const next = edit(m);
+    expect(redrawn(next, sheetId).primitives).not.toEqual(before.primitives);
+    expect(drawn(next, sheetId).primitives).toEqual(redrawn(next, sheetId).primitives);
+  });
+
+  it.each<[string, () => ModelState]>([
+    ["a section cut clear of its plan", () => commit(model, section("cut", 500))],
+    ["another sheet's number, with no mark here that names one", () => all(model, { type: "create_sheet", sheetId: "p-501", number: "P-501", name: "Other" })],
+  ])("keeps the sheet for %s", (_name, edit) => {
+    const before = drawn(model);
+    expect(drawn(edit()).primitives).toBe(before.primitives);
+  });
 });

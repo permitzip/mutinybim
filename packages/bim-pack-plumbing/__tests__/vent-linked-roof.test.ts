@@ -42,10 +42,10 @@ function vents(count: 1 | 2 = 1, end: "vtr" | "open" = "vtr"): VentBuilding {
   return b;
 }
 
-function lint(m: ModelState, linked: readonly LinkedSurfaceSource[], opts: { readonly config?: Partial<LintConfig>; readonly linkedGap?: LinkedGap } = {}): Finding[] {
+function lint(m: ModelState, linked: readonly LinkedSurfaceSource[], opts: { readonly config?: Partial<LintConfig>; readonly linkedGap?: LinkedGap; readonly linkedUnread?: readonly string[] } = {}): Finding[] {
   const e = new LintEngine(plumbingRules);
   e.build(m, linkedIndexesFromSources(linked));
-  return e.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue", ...opts.config }, linkedGap: opts.linkedGap }).filter((f) => f.rule === RULE || f.rule === REVIEW);
+  return e.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue", ...opts.config }, linkedGap: opts.linkedGap, linkedUnread: opts.linkedUnread }).filter((f) => f.rule === RULE || f.rule === REVIEW);
 }
 const brief = (hits: readonly Finding[]) => hits.map((f) => [f.rule, f.severity, f.subject, f.elementIds]);
 
@@ -155,7 +155,11 @@ describe("with no roof over the outlet, the message says only what was read", ()
     const words = /^The roof over vent outlet .+ was not checked: this model has none there, and linked models were not fully read$/;
     expect(message(vents().head, [], { linkedGap: "not_read" })).toMatch(words);
     expect(message(vents().head, [link([elsewhere])], { linkedGap: "not_read" })).toMatch(words);
-    expect(message(vents().head, [link([elsewhere], { partlyRead: true })])).toMatch(words);
+    // Named where the host says which, beside the ones that were read.
+    expect(message(vents().head, [link([elsewhere], { partlyRead: true })])).toMatch(/none there, and linked model "Architect" was not fully read$/);
+    expect(message(vents().head, [link([elsewhere])], { linkedUnread: ["Structure"] })).toMatch(/none there, and linked model "Structure" was not fully read$/);
+    expect(message(vents().head, [], { linkedGap: "not_read", linkedUnread: ["Structural frame, north and south wings", "Ductwork"] }))
+      .toMatch(/none there, and linked model "Structural frame, north and s…" and 1 more were not fully read$/);
   });
 
   it("linked models left out by the check's settings are said to be left out", () => {

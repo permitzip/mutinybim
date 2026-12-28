@@ -90,6 +90,7 @@ describe("RTU-81 on Showcase", () => {
     ]);
     for (const text of ["Hot gas reheat, stage 2", "1,100", "1,600", "ASSUMED", "60% RH", "65 °F"]) expect(printed).toContain(text);
     for (const g of model.gaps) expect(printed.replace(/\n/g, " ")).toContain(g.message.split(" ").slice(0, 6).join(" "));
+    expect(printed).toContain("28 Btu/lb");
   });
 
   it("says which condition a table stops short of, and by how much", () => {

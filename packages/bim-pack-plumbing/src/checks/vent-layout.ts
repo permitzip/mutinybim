@@ -22,7 +22,7 @@ import {
   type RunFitting,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import type { LinkedGap } from "@permitzip/bim-lint";
+import { firstOf, type FindingGroup, type LinkedGap } from "@permitzip/bim-lint";
 import { dist, lerp, ventPipeIndex, type P3, type SegInfo, type Tap } from "./vent-pipe-index";
 import { ventByTable } from "../calc/plumbing/vent-table";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
@@ -144,6 +144,8 @@ export interface VentLayoutFinding {
   readonly code: VentLayoutCode;
   readonly severity: "error" | "warning";
   readonly elementIds: readonly string[];
+  /** Every element of a group too long for `elementIds`, which then lists its first few. */
+  readonly group?: FindingGroup;
   /** The linked model's roof the finding was read against. */
   readonly linkedRoof?: NonNullable<RoofTopAt["linked"]>;
   readonly anchorId: string;
@@ -1125,7 +1127,7 @@ function checkVentDrainBack(net: Dwv, comps: readonly VentComponent[], out: Vent
       rule: "vent-drain-back",
       code: noDrain ? "vent_no_drain" : "vent_cannot_drain",
       severity: noDrain ? "error" : "warning",
-      elementIds: ids.slice(0, LIST_CAP),
+      ...firstOf(ids, LIST_CAP),
       anchorId: lowest.seg.id,
       systemId: comp.systemId,
       at,
@@ -1252,7 +1254,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
             ...base,
             code: "aav_other_floor",
             severity: "error",
-            elementIds: [valve.id, ...off.slice(0, LIST_CAP).map((f) => f.part.id)],
+            ...firstOf(off.map((f) => f.part.id), LIST_CAP, [valve.id]),
             message: `Air admittance valve ${name} vents ${listed(off.map((f) => f.name))} on another floor; an individual or branch valve vents only fixtures on its own floor (IPC 918.3.1)`,
             cite: `${net.rules.codeBasis} / IPC 918.3.1`,
             fixHint: "give each floor's fixtures their own valve or vent, on that floor",
@@ -1264,7 +1266,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
             ...base,
             code: "aav_not_on_branch",
             severity: "error",
-            elementIds: [valve.id, ...onStack.slice(0, LIST_CAP).map((f) => f.part.id)],
+            ...firstOf(onStack.map((f) => f.part.id), LIST_CAP, [valve.id]),
             message: `Air admittance valve ${name} vents ${listed(onStack.map((f) => f.name))}, which drain straight into a stack; an individual or branch valve vents fixtures that connect to a horizontal branch drain (IPC 918.3.1)`,
             cite: `${net.rules.codeBasis} / IPC 918.3.1`,
             fixHint: "connect the fixture to a horizontal branch drain, or vent it with a vent pipe to the open air",
@@ -1279,7 +1281,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
           ...base,
           code: "aav_too_low",
           severity: "error",
-          elementIds: [valve.id, ...served.slice(0, LIST_CAP).map((f) => f.part.id)],
+          ...firstOf(served.map((f) => f.part.id), LIST_CAP, [valve.id]),
           message: `Air admittance valve ${name} is ${net.len(Math.abs(valveAt.z - drainZ))} ${valveAt.z >= drainZ ? "above" : "below"} the drain it vents; it sits at least ${net.atLeast(need)} above the fixture drain or horizontal branch (IPC 918.4)`,
           cite: `${net.rules.codeBasis} / IPC 918.4`,
           fixHint: `raise the valve to at least ${net.atLeast(need)} above the drain it vents`,
@@ -1325,7 +1327,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
       rule: "air-admittance-valve-check",
       code: unverified ? "aav_open_air_unverified" : "aav_no_open_air_vent",
       severity: unverified ? "warning" : "error",
-      elementIds: distinct.slice(0, LIST_CAP).map((v) => v.id),
+      ...firstOf(distinct.map((v) => v.id), LIST_CAP),
       anchorId: first.id,
       systemId: comp?.systemId ?? null,
       at: { x: first.position.x, y: first.position.y, z: net.worldZ(first.levelId, first.offsetMm) },
@@ -1445,9 +1447,13 @@ function roofOverOutlet(model: Pick<ModelState, "elements">, at: P3, linked: rea
 }
 
 /** What is known not to have been read, for an outlet with no roof over it. Null: nothing says a link is missing, so nothing is said. */
-function unreadRoofWords(net: Dwv, linked: readonly LinkedSurfaceSource[], gap: LinkedGap): string | null {
+function unreadRoofWords(net: Dwv, linked: readonly LinkedSurfaceSource[], gap: LinkedGap, unread: readonly string[]): string | null {
   if (gap === "left_out") return "linked models are left out of this check";
-  if (gap === "not_read") return "linked models were not fully read";
+  if (gap === "not_read") {
+    const [first] = unread;
+    if (first === undefined) return "linked models were not fully read";
+    return `linked model "${shortName(first)}"${unread.length > 1 ? ` and ${unread.length - 1} more were` : " was"} not fully read`;
+  }
   return levelsNameUnreadLink({ elements: net.els }, linked) ? "the linked model its levels name was not read" : null;
 }
 
@@ -1488,7 +1494,7 @@ function byHandFinding(net: Dwv, { systemId, kind, roof, ends }: ByHand): VentLa
     rule: "vent-roof-review",
     code: kind === "outlet" ? "vent_terminal_linked_roof_by_hand" : "vent_pipe_linked_roof_by_hand",
     severity: "warning",
-    elementIds: sorted.slice(0, LIST_CAP).map((e) => e.id),
+    ...firstOf(sorted.map((e) => e.id), LIST_CAP),
     linkedRoof: linked,
     anchorId: first.id,
     systemId,
@@ -1595,7 +1601,7 @@ function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: 
       rule: "vent-roof-review",
       code: "vent_terminal_roof_unverified",
       severity: "warning",
-      elementIds: list.slice(0, LIST_CAP).map((u) => u.part.id),
+      ...firstOf(list.map((u) => u.part.id), LIST_CAP),
       anchorId: first.part.id,
       systemId,
       at: first.at,
@@ -1695,7 +1701,7 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
         rule: "vent-header-sizing",
         code: "vent_header_limit_unknown",
         severity: "warning",
-        elementIds: headers.slice(0, LIST_CAP).map((s) => s.seg.id),
+        ...firstOf(headers.map((s) => s.seg.id), LIST_CAP),
         anchorId: first.seg.id,
         systemId: comp.systemId,
         at: first.a,
@@ -1713,7 +1719,7 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
       rule: "vent-header-sizing",
       code: "vent_header_undersized",
       severity: "error",
-      elementIds: small.slice(0, LIST_CAP).map((s) => s.seg.id),
+      ...firstOf(small.map((s) => s.seg.id), LIST_CAP),
       anchorId: first.seg.id,
       systemId: comp.systemId,
       at: first.a,
@@ -1749,7 +1755,7 @@ function checkTrapArms(net: Dwv, limits: ReadonlyMap<number, number>, out: VentL
         rule: "fixture-drain-vertical-before-vent",
         code: "drain_vertical_before_vent",
         severity: "error",
-        elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
+        ...firstOf(f.armIds, LIST_CAP, [f.part.id]),
         message: `${what} drain drops ${net.len(f.verticalDropMm)} before any vent, so the trap can siphon; vent it above the trap weir (IPC 909.2 / 1002.1)`,
         cite: `${net.rules.codeBasis} / IPC 909.2`,
         fixHint: "vent the fixture drain before it turns down (a vent off the trap arm, above the trap weir)",
@@ -1763,7 +1769,7 @@ function checkTrapArms(net: Dwv, limits: ReadonlyMap<number, number>, out: VentL
         rule: "trap-arm-length",
         code: "trap_arm_limit_unknown",
         severity: "warning",
-        elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
+        ...firstOf(f.armIds, LIST_CAP, [f.part.id]),
         message: `Review trap arm length. No ${inchText(f.trapIn)} row in the project trap-to-vent table for ${f.name}.`,
         cite: `${net.rules.codeBasis} / project trap-to-vent table`,
         fixHint: "verify the trap size and add the adopted limit to the project table, keeping its other rows",
@@ -1776,7 +1782,7 @@ function checkTrapArms(net: Dwv, limits: ReadonlyMap<number, number>, out: VentL
         rule: "trap-arm-length",
         code: "trap_arm_too_long",
         severity: own ? "warning" : "error",
-        elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
+        ...firstOf(f.armIds, LIST_CAP, [f.part.id]),
         message: own
           ? `Estimated trap arm from the vent connector is ${net.len(f.armMm)} at ${f.name}, above ${maxFt} ft. Verify the trap weir location (${source})`
           : `${what} is ${net.len(f.armMm)} from its ${f.commonWith.length > 0 ? `common vent with ${f.commonWith.map((o) => o.name).join(", ")}` : "vent"}; a ${inchText(f.trapIn)} trap allows ${maxFt} ft (${source})`,
@@ -1792,7 +1798,7 @@ function checkTrapArms(net: Dwv, limits: ReadonlyMap<number, number>, out: VentL
         rule: "trap-arm-fall",
         code: "trap_arm_fall",
         severity: "error",
-        elementIds: [f.part.id, ...f.armIds.slice(0, LIST_CAP)],
+        ...firstOf(f.armIds, LIST_CAP, [f.part.id]),
         message: `${what} drain falls ${net.len(f.fallMm)} from trap to vent, above ${vr.trapArmMaxFallDiameters} times its diameter (${source})`,
         cite: `${net.rules.codeBasis} / ${source}`,
         fixHint: "bring the vent closer to the trap, or flatten the fixture drain to its minimum slope",
@@ -1839,7 +1845,7 @@ function checkWetVents(net: Dwv, out: VentLayoutFinding[]): void {
       rule: "wet-vent-order",
       code: "wet_vent_too_many_upstream",
       severity: "error",
-      elementIds: [...fixtures.slice(0, LIST_CAP).map((f) => f.part.id), ...(dry ? [dry] : [])],
+      ...firstOf(fixtures.map((f) => f.part.id), LIST_CAP, dry ? [dry] : []),
       anchorId: first.part.id,
       systemId: first.systemId,
       at: (first.vent as VentPoint).at,
@@ -1855,7 +1861,7 @@ function checkWetVents(net: Dwv, out: VentLayoutFinding[]): void {
       rule: "wet-vent-connections",
       code: "wet_vent_shared_connection",
       severity: "error",
-      elementIds: [...fixtures.slice(0, LIST_CAP).map((f) => f.part.id), jointId],
+      ...firstOf(fixtures.map((f) => f.part.id), LIST_CAP, [jointId]),
       anchorId: first.part.id,
       systemId: first.systemId,
       at: (first.vent as VentPoint).at,
@@ -1890,7 +1896,7 @@ function checkWetVents(net: Dwv, out: VentLayoutFinding[]): void {
         rule: "wet-vent-connections",
         code: "wet_vent_other_fixture",
         severity: "error",
-        elementIds: [other.part.id, segId, ...e.fixtures.slice(0, 3).map((f) => f.part.id)],
+        ...firstOf(e.fixtures.map((f) => f.part.id), 3, [other.part.id, segId]),
         anchorId: other.part.id,
         systemId: other.systemId,
         at: other.drainAt,
@@ -1992,7 +1998,7 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
 }
 
 /** Every venting layout check, from one walk of the model's drainage and vent piping. */
-export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null): VentLayoutAnalysis {
+export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null, linkedUnread: readonly string[] = []): VentLayoutAnalysis {
   const els = model.elements;
   const rules = rulesOverride ?? resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els));
   const net = new Dwv(els, rules, unitSystemOf(model));
@@ -2028,7 +2034,7 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
     return over;
   };
   const flagged = checkAirAdmittanceValves(net, comps, of, findings, roofAt);
-  checkVentRoofTerminals(net, comps, findings, roofAt, flagged, () => unreadRoofWords(net, linked, linkedGap));
+  checkVentRoofTerminals(net, comps, findings, roofAt, flagged, () => unreadRoofWords(net, linked, linkedGap, linkedUnread));
   checkVentHeaders(net, comps, findings);
 
   const fixtures: FixtureVenting[] = net.fixtures.map((f) => {
@@ -2061,6 +2067,6 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
 }
 
 /** The venting layout findings alone (see `analyzeVentLayout`). */
-export function checkVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null): readonly VentLayoutFinding[] {
-  return analyzeVentLayout(model, rulesOverride, linked, linkedGap).findings;
+export function checkVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null, linkedUnread: readonly string[] = []): readonly VentLayoutFinding[] {
+  return analyzeVentLayout(model, rulesOverride, linked, linkedGap, linkedUnread).findings;
 }
