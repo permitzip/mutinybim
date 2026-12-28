@@ -16,13 +16,14 @@ export const FIRE_RESISTANCE_KEY = "arch.fire_resistance";
 export const DOOR_FIRE_RATING_KEY = "arch.fire_rating";
 
 /**
- * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr" as hours; a bare number ("2") as hours;
- * null when it doesn't read as a time.
+ * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr" as hours; a small bare number ("2") as hours;
+ * null when it does not read as a time or needs a unit to disambiguate hours from minutes.
  */
 export function ratingHours(text: string): number | null {
   const r = readDurationText(text);
   if (r.s === "minutes") return r.minutes / 60;
-  return r.s === "no_unit" ? r.number : null;
+  const top = FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4;
+  return r.s === "no_unit" && r.number <= top + 1e-9 ? r.number : null;
 }
 
 /** Keep provenance tied to the parameter whose value actually supplied the rating.
@@ -58,15 +59,25 @@ const NOT_RATED = /^(?:-|nr|n\/a|na|none|no|(?:un|non[- ]?|not )rated|0+(?:\.0+)
 /**
  * The fire rating written on an element or its type: hours when it reads as one of the rating levels or less,
  * the text as written (cut to 40 characters) when it doesn't, null when none is written or it says not rated.
- * "90" with no unit reads as 90 hours, above every level, so it comes back as text.
+ * An ambiguous "90" stays text. A schedule can show an explicit time beyond the review table's
+ * range, but an opening check must flag it for review.
  */
-export function writtenFireRating(elements: Elements, el: BimElement): { readonly hours: number } | { readonly raw: string } | null {
-  const [raw] = [valueOf(el, elements, FIRE_RESISTANCE_KEY), valueOf(el, elements, DOOR_FIRE_RATING_KEY)]
-    .filter((v) => typeof v === "string" || typeof v === "number").map((v) => String(v).trim()).filter((v) => v !== "" && !NOT_RATED.test(v));
-  if (raw === undefined) return null;
+export function writtenFireRating(elements: Elements, el: BimElement, use: "schedule" | "review" = "review"): { readonly hours: number } | { readonly raw: string } | null {
+  if (!isLiveElement(el)) return null;
+  const hours = fireResistanceOf(el, elements)?.hours;
   const top = FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4;
-  const hours = FIRE_RESISTANCE_RATING.read?.(el, elements) ?? null;
-  return hours === null || hours > top + 1e-9 ? { raw: raw.slice(0, 40) } : { hours };
+  if (hours !== undefined && (use === "schedule" || hours <= top + 1e-9)) return { hours };
+  // Numeric resistance has priority only when it is a usable number. A stale text value
+  // in that field must not hide the door's actual rating text.
+  const numeric = valueOf(el, elements, FIRE_RESISTANCE_KEY);
+  const text = valueOf(el, elements, DOOR_FIRE_RATING_KEY);
+  const values = typeof numeric === "number" && Number.isFinite(numeric) && numeric > 0 ? [numeric] : [text, numeric];
+  for (const value of values) {
+    if (typeof value !== "string" && typeof value !== "number") continue;
+    const raw = String(value).trim();
+    if (raw && !NOT_RATED.test(raw)) return { raw: raw.slice(0, 40) };
+  }
+  return null;
 }
 
 export const SMOKE_BARRIER_RATING: RatingKindRow = {

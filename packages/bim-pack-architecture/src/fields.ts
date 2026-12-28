@@ -91,7 +91,7 @@ export const ARCHITECTURE_FIELD_PROVIDER: FieldProvider = {
       deps: READS_TYPE,
       read: (el, ctx) => {
         // Typed text that doesn't read as a rating prints as typed, marked, so it can't pass for a door with none.
-        const written = writtenFireRating(ctx.elements, el);
+        const written = writtenFireRating(ctx.elements, el, "schedule");
         if (written === null) return null;
         if ("raw" in written) return `${written.raw} (not read)`;
         return FIRE_RESISTANCE_RATING.format?.(written.hours) ?? `${written.hours} h`;

@@ -44,6 +44,11 @@ describe("door schedule RATING column (#1775)", () => {
     expect(printed([undefined, "", "NR", "non-rated", "0 min"])).toEqual([null, null, null, null, null]);
   });
 
+  it("requires a unit on a large number and preserves longer explicit durations", () => {
+    expect(printed(["90", "90 min", "5 hours", "300 min"])).toEqual(["90 (not read)", "1.5-hour", "5-hour", "5-hour"]);
+    expect(["90", "90 min", "5 hours", "300 min"].map(ratingHours)).toEqual([null, 1.5, 5, 5]);
+  });
+
   it("still reads a bare small number as hours", () => {
     expect(printed(["2"])).toEqual(["2-hour"]);
     expect(["1-hour", "90-minute", "1 1/2 hr", "3/4 hr", "2", "rated", "1-1/0 hr"].map(ratingHours)).toEqual([1, 1.5, 1.5, 0.75, 2, null, null]);
