@@ -147,6 +147,15 @@ test("a truck over an opening stands on the paving below, including when another
   expect((await on(false)).status).toBe("PASS");
 });
 
+test("a 7 ft car meets the raised edges of a 4 ft opening but fits through a 10 ft opening", async () => {
+  const through = async (widthFt: number) => sweep(await site((ctx) => {
+    paving(ctx, "low", -20, 80, { baseOffset: inch(6) });
+    paving(ctx, "high", -20, 80, { baseOffset: ft(2), holes: [rect(-18, 78, -widthFt / 2, widthFt / 2)] });
+  }));
+  expect((await through(4)).errors).toEqual([expect.objectContaining({ elementIds: ["site-slab-high"], message: expect.stringContaining(`stands 18" above the pavement`) })]);
+  expect((await through(10)).status).toBe("PASS");
+});
+
 test("a removed pavement cannot hide a curb on a new path or at completion", async () => {
   const log = await site((ctx) => { paving(ctx, "old", -20, 80, { baseOffset: ft(2) }); band(ctx, "curb", inch(0), inch(6)); drive(ctx); });
   const route = { centerlineFt: undefined, featureLineId: "drive" };

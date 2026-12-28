@@ -113,6 +113,10 @@ function pavementReader(model: SolidsModel, stands: (el: BimElement) => boolean,
       const rings = slab !== stored && slabIsSloped(stored) ? inspectPlanRings(stored) : null;
       const plane = rings ? { ...stored, outline: rings.outline } : slab;
       const holes = pavementOpenings(stored);
+      // A vehicle on the lower pavement can meet the raised rim of an opening.
+      for (const hole of holes ?? []) {
+        for (const edge of edgesOf(hole)) edges.push(edge);
+      }
       return { slab, top: topOf(plane), edges, holes: holes ?? [], damaged: slab !== stored || holes === null };
     });
   const surfaces = recordsOfKinds(model.elements, [GRADING_SURFACE_KIND]).filter(stands)
