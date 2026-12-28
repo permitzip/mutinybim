@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { findImpactedSheets, projectMaterialRecordId, readModelSnapshot, renderFieldBlock, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { COUNTERTOP_MEASURE_RULE, countertopReports, countertopSheetSpec, COUNTERTOP_SHEET_ID, type CountertopReport } from "../src";
@@ -81,6 +81,20 @@ describe("countertopReports", () => {
     expect(r.unsupportedM2).toBeCloseTo(1.1776 - 0.72, 6);
   });
 
+  it("checks the reach along narrow strips left beside a cutout", () => {
+    // Two base cabinets spanning x = 0–600 and 1200–1800. The two 4 mm strips
+    // along the opening still have to bridge the 600 mm gap between them.
+    const counter = { ...top(), placement: { kind: "area", outline: box(0, 0, 1800, 600), holes: [box(600, 4, 600, 592)] } } as Command;
+    const m = model(cabinet("c1", 300), cabinet("c3", 1500), counter);
+    const r = read(m, { maxReachMm: 250 });
+    expect(r.unsupportedM2).toBeCloseTo(2 * 4 * 600 / 1e6, 9);
+    expect(r.furthestMm).toBe(300);
+    expect(kinds(r)).toContain("reaches_too_far");
+    const block = countertopSheetSpec(m, { options: { maxReachMm: 250 } });
+    if ("refused" in block) throw new Error(block.refused);
+    expect(block.sections?.at(-1)?.rows).toContainEqual(["CT-1", expect.stringContaining("past the casework")]);
+  });
+
   it("reports what doesn't fit", () => {
     expect(kinds(read(model(...cabinets, top({ base: 870 }))))).toEqual(["nothing_under", "empty_cutout"]);
     expect(kinds(read(model(...cabinets, top()), { minStripMm: 120 }))).toEqual(["empty_cutout", "strip_too_thin"]);
@@ -126,6 +140,37 @@ describe("the countertop block", () => {
     expect(spec.sections?.at(-1)?.rows).toEqual([["CT-1", "Nothing stands in cutout 1."]]);
     const sheet: Command[] = [{ type: "create_sheet", sheetId: "s", number: "A-1", name: "TOPS", discipline: "architecture" } as Command, { type: "add_field_block", itemId: "b", sheetId: "s", at: { x: 20, y: 20 }, block: { template: "Tops", calc: { template: COUNTERTOP_SHEET_ID, options: {} } } } as Command];
     expect(findImpactedSheets(model(...cabinets, top(), ...sheet), model(...cabinets, top(), ...sheet, sink("sink", 900, 300, 700, 190))).map((x) => x.sheetId)).toContain("s");
+  });
+
+  it("refreshes the live material name on rename, reload and undo without watching unrelated records", () => {
+    const m = twoLevels("countertop-material");
+    const save = (id: string, name: string) => m.ok({ type: "save_catalog_entry", entry: { type: "material", id, name, category: "stone", color: "#b9d7ef" } });
+    const block = (state: ModelState) => {
+      const item = state.elements.b;
+      if (item?.kind !== "drawing_item" || !item.block) throw new Error("Missing countertop block");
+      return renderFieldBlock(state, item.block);
+    };
+    const impacted = (before: ModelState) => findImpactedSheets(before, m.head).map((s) => s.sheetId);
+    save("project.stone", "Local stone");
+    save("project.other", "Marble");
+    m.ok(top({ values: { "material.id": "project.stone" } }));
+    m.ok({ type: "create_sheet", sheetId: "s", number: "A-1", name: "TOPS", discipline: "architecture" });
+    m.ok({ type: "add_field_block", itemId: "b", sheetId: "s", at: { x: 20, y: 20 }, block: { template: "Tops", calc: { template: COUNTERTOP_SHEET_ID, options: {} } } });
+    const before = m.head;
+    expect(block(before).text).toContain("Local stone");
+    const change = save("project.stone", "River stone");
+    expect(m.head.elements.top).toEqual(before.elements.top);
+    expect(impacted(before)).toEqual(["s"]);
+    expect(block(m.head).dependsOn).toEqual(expect.arrayContaining(["project.stone", projectMaterialRecordId("project.stone")]));
+    expect(block(m.head).text).toContain("River stone");
+    const reload = readModelSnapshot(JSON.stringify(m.head), "countertop-material");
+    expect(block(reload)).toEqual(block(m.head));
+    m.ok({ type: "undo", revision: change.revision });
+    expect(impacted(reload)).toEqual(["s"]);
+    expect(block(m.head).text).toContain("Local stone");
+    const restored = m.head;
+    save("project.other", "Granite");
+    expect(impacted(restored)).toEqual([]);
   });
 
   it("refuses in words", () => {

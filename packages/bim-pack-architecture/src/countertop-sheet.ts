@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, isLiveElement, lengthText, materialIn, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, isLiveElement, isProjectAssetRef, lengthText, materialIn, projectMaterialRecordId, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { measure, measureIn } from "@permitzip/bim-units";
 import { countertopLimitProblem, countertopReports, COUNTERTOP_KIND, type CountertopOptions } from "./countertop";
@@ -27,6 +27,12 @@ export function countertopSheetSpec(model: ModelState, request: CalcSheetBuildRe
   const area = (m2: number): string => (units === "imperial" ? `${measureIn(measure("area", m2, "m2"), "ft2").toFixed(1)} sq ft` : `${m2.toFixed(2)} m²`);
   const nameOf = (id: string): string => { const el = model.elements[id]; const mark = el && "mark" in el && typeof el.mark === "string" ? el.mark.trim() : ""; const label = el?.kind === "component" ? el.typeName?.trim() : ""; return mark || label || id; };
   const name = (t: (typeof tops)[number]): string => t.mark ?? t.id;
+  // The material name comes from the project catalog even when the top stays unchanged.
+  const materialReads = (id: string | null): ElementId[] => {
+    if (!id) return [];
+    const ref = id.trim();
+    return isProjectAssetRef(ref) ? [asElementId(id), projectMaterialRecordId(ref)] : [asElementId(id)];
+  };
   const rows = tops.flatMap((t) => t.problems.map((p) => [name(t), p.message]));
   return {
     template: COUNTERTOP_SHEET_ID,
@@ -44,7 +50,7 @@ export function countertopSheetSpec(model: ModelState, request: CalcSheetBuildRe
       ...(rows.length > 0 ? [{ title: "To sort out", headers: ["Top", "What"], rows }] : []),
     ],
     result: { key: "problems", label: "To sort out" },
-    reads: [...new Set<ElementId>(tops.flatMap((t) => [t.id, t.levelId, ...t.onIds, ...t.standingIds, ...t.cutouts.flatMap((c) => c.itemIds), ...t.problems.flatMap((p) => p.ids), ...(t.materialId ? [asElementId(t.materialId)] : [])]))],
+    reads: [...new Set<ElementId>(tops.flatMap((t) => [t.id, t.levelId, ...t.onIds, ...t.standingIds, ...t.cutouts.flatMap((c) => c.itemIds), ...t.problems.flatMap((p) => p.ids), ...materialReads(t.materialId)]))],
   };
 }
 

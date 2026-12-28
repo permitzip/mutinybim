@@ -46,6 +46,15 @@ describe("building.countertop", () => {
     expect(out).toContain('"onIds":["c0","c1"]');
   });
 
+  it("measures the strips spanning the gap between two cabinets", async () => {
+    const out = await run(drawing({
+      level: "L1", underside: mm(900),
+      points: [at(-300, -300), at(1500, -300), at(1500, 300), at(-300, 300)],
+      cutouts: [{ at: at(600, 0), width: mm(600), depth: mm(592) }],
+    }, 0, 1200));
+    expect(out.report?.[0]?.value).toMatchObject([{ onIds: ["c0", "c1"], furthestMm: 300 }]);
+  });
+
   it("refuses in plain words", async () => {
     await expect(run(drawing({}, 0, 700))).rejects.toThrow(/make 2 runs, not one/);
     await expect(run(drawing({ level: "L1" }))).rejects.toThrow(/Leave out level/);

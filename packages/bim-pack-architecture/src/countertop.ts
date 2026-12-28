@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  areaConvexPieces, asElementId, clipPolygonToConvex, componentBaseMm, componentHeightMm, componentPlanOutline, distanceToOutline, elementsOfKind, instanceMaterialId, isLiveElement, lengthText, outlineAreaMm2, planAreaCoverage, planObstaclesInBand, planRings, pointInOutline, recordsOfKinds, signedPolygonArea, unitSystemOf,
+  areaConvexPieces, asElementId, clipPolygonToConvex, componentBaseMm, componentHeightMm, componentPlanOutline, distanceToOutline, elementsOfKind, forEachRingEdge, instanceMaterialId, isLiveElement, lengthText, outlineAreaMm2, planAreaCoverage, planObstaclesInBand, planRings, pointInOutline, recordsOfKinds, signedPolygonArea, unitSystemOf,
   type BimElement, type ElementId, type ElementKindItem, type MeasureRuleDef, type ModelState, type ParamValue, type PlanGraphic, type StoredAddOnElement, type Vec2,
 } from "@permitzip/bim-kernel";
 import type { PackClass } from "@permitzip/bim-pack/runtime";
@@ -196,14 +196,27 @@ function sizeOf(ring: readonly Vec2[]): { readonly lengthMm: number; readonly wi
 /** The furthest any of `regions` is from the nearest outline, found on a 10 mm grid (coarser on a huge top). */
 function furthestFrom(regions: readonly (readonly Vec2[])[], outlines: readonly (readonly Vec2[])[]): number {
   const away = (p: Vec2): number => Math.min(...outlines.map((o) => (pointInOutline(p, o) ? 0 : distanceToOutline(p, o))));
-  const areaMm2 = regions.reduce((sum, r) => sum + outlineAreaMm2(r), 0);
-  const step = Math.max(10, Math.sqrt(areaMm2 / 40_000));
-  let most = 0;
-  for (const region of regions) {
+  // The coverage sweep returns convex gaps. Sample their edges too: a thin
+  // strip beside a cutout can span two cabinets without a single grid point.
+  const boxes = regions.map((region) => {
     const xs = region.map((p) => p.x), ys = region.map((p) => p.y);
-    for (const p of region) most = Math.max(most, away(p));
-    for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) for (let y = Math.min(...ys) + step / 2; y < Math.max(...ys); y += step) {
-      if (pointInOutline({ x, y }, region)) most = Math.max(most, away({ x, y }));
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { region, x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  });
+  // Bound the actual scan, including long diagonal strips and remote origins.
+  const scan = boxes.reduce((sum, b) => sum + b.width * b.height, 0);
+  const perimeter = regions.reduce((sum, r) => sum + ringLengthMm(r), 0);
+  const step = Math.max(10, Math.sqrt(scan / 40_000), perimeter / 40_000);
+  let most = 0;
+  for (const { region, x, y, width, height } of boxes) {
+    forEachRingEdge(region, (a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const n = Math.ceil(Math.hypot(dx, dy) / step);
+      for (let i = 0; i < n; i++) most = Math.max(most, away({ x: a.x + dx * (i / n), y: a.y + dy * (i / n) }));
+    });
+    for (let i = 0; i + 0.5 < width / step; i++) for (let j = 0; j + 0.5 < height / step; j++) {
+      const p = { x: x + (i + 0.5) * step, y: y + (j + 0.5) * step };
+      if (pointInOutline(p, region)) most = Math.max(most, away(p));
     }
   }
   return most;
