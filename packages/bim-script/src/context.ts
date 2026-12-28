@@ -7,6 +7,7 @@ import {
   MAX_STORYBOOK_LIMIT,
   STORYBOOK_CHANGE_NOTE_KEY,
   bcfTopicPlans,
+  metricSetProblem,
   acceptGhostsCommand,
   commandIssueMessage,
   commandSchema,
@@ -948,6 +949,15 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           throw new ScriptRunError(`ctx.export questions is a list of 1 to ${MAX_SCRIPT_BCF_TOPICS} question ids or numbers; leave it out for every question.`);
         }
       }
+      if (target === "metrics-json" && scope.kind !== "model") throw new ScriptRunError("A metrics package export requires model scope.");
+      if (target === "metrics-json" && request.metrics === undefined) {
+        throw new ScriptRunError('A metrics package needs its metric set: ctx.export({ target: "metrics-json", scope: { kind: "model" }, metrics: { id, metrics } }).');
+      }
+      if (request.metrics !== undefined) {
+        if (target !== "metrics-json") throw new ScriptRunError('ctx.export metrics is for target "metrics-json" only.');
+        const problem = withPackSet(input.packs, () => metricSetProblem(request.metrics));
+        if (problem) throw new ScriptRunError(`ctx.export metrics: ${problem}.`);
+      }
       if (target === "bcf" && !input.slice.complete && !input.slice.reads.all) {
         const plans = bcfTopicPlans(working, request.questions === undefined ? {} : { questions: request.questions });
         checkBcfReferences(input.slice, working, plans, "ctx.export (bcf)");
@@ -985,6 +995,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
         ...(request.zones !== undefined ? { zones: request.zones.map(scriptSiteZoneCopy) } : {}),
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
+        ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
         ...(render ? { render } : {}),
       });
     },

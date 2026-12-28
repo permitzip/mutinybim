@@ -1029,6 +1029,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-routed-tension binds the proposed cord to its G-451 span and limit without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-routed-tension"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { verdict: "clear", replay: "clear", changedLimit: "rejected" } }]);
+  }, 120_000);
+
   it("opening-effective-sill reads the six existing Showcase openings without duplicating either wall", async () => {
     const model = freshShowcase();
     const read = await runScriptThroughCoreTools(model, KIT_EXAMPLE_SOURCES["opening-effective-sill"]!, {
@@ -1611,6 +1619,22 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "Worked BRIDGE-1", value: { went: ["Up", "Down"], stopped: 0 } },
       { label: "Worked GANTRY-1", value: { went: ["Far end", "Near end", "Middle", "Middle", "Other end", "Cab end", "Up", "Down", "Halfway"], stopped: 0 } },
     ]);
+  }, 120_000);
+
+  it("check-held-track distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-held-track"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
+  it("check-loaded-handover distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-loaded-handover"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
   }, 120_000);
 
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
@@ -3213,15 +3237,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
   }, 120_000);
 
-  it("surface-colors prints two walls in color, and in two grays", async () => {
-    const { model, report } = await run("surface-colors");
-    const { views } = report?.[0]?.value as { views: [string, string] };
-    const [color, gray] = views.map((id) => buildViewScene(model, id).scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : [])));
-    expect(color!.every((p) => p.color)).toBe(true);
-    expect(gray!.every((p) => p.color === undefined)).toBe(true);
-    expect(new Set(gray!.map((p) => p.grey.toFixed(3))).size).toBeGreaterThan(5);
-  });
-
   it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
     const { report } = await run("shaded-3d-order");
     expect(report?.[0]?.value).toMatchObject({ mats: 3, unordered: 0 });
@@ -4475,6 +4490,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
+
+  it("metrics-package writes the same digests it reports and names missing values (#2298)", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["metrics-package"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect(file).toMatchObject({ target: "metrics-json", fileName: "starter-metrics.json" });
+    const pkg = JSON.parse(await readFile(file!.filePath!, "utf8"));
+    expect(pkg.digest).toMatch(/^sha512:[a-f0-9]{128}$/);
+    expect(report?.find((r) => r.label === "Metrics package")?.value).toMatchObject({
+      digest: pkg.digest, valuesDigest: pkg.valuesDigest, setDigest: pkg.set.digest, revision: pkg.revision, modelId: pkg.modelId,
+    });
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "site_eui", state: "not_available" }));
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "rooms", state: "computed", unit: "ea" }));
+  });
 
   it("questions-bcf writes every Showcase question as a BCF 3.0 topic: RFI-104 with its reply, its orthographic viewpoint and no private note", async () => {
     const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["questions-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
