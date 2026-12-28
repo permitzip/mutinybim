@@ -29,6 +29,13 @@
 
 </div>
 
+## Start here
+
+- **Try it in your browser:** [open the free app](https://app.mutinybim.com). Nothing to install.
+- **Run it on your computer:** [four commands](#run-it-on-your-computer), with no account or keys.
+- **Connect your AI assistant:** [add one address](#use-it-with-claude-chatgpt-or-cursor) to Claude, ChatGPT, Cursor or Codex.
+- **Build an add-on:** [add your trade's parts, calculations and checks](#build-an-add-on) without touching the kernel.
+
 ## What it is
 
 MutinyBIM (Mutiny for short) is building information modeling software for
@@ -135,11 +142,18 @@ sign in with your Mutiny account:
 https://app.mutinybim.com/mcp
 ```
 
-In Claude Code:
+- **Claude** (claude.ai or Claude Desktop): Settings → Connectors → Add custom connector, and paste the address.
+- **ChatGPT:** Settings → Apps & Connectors → Create (developer mode), paste the address and choose OAuth.
+- **Claude Code:** `claude mcp add --transport http mutinybim https://app.mutinybim.com/mcp`
+- **Codex:** `codex plugin marketplace add permitzip/mutinybim`, then `codex plugin add mutinybim@mutinybim`.
+- **Cursor**, or any client that reads an MCP JSON config (`~/.cursor/mcp.json` for Cursor):
 
-```bash
-claude mcp add --transport http mutinybim https://app.mutinybim.com/mcp
-```
+  ```json
+  { "mcpServers": { "mutinybim": { "url": "https://app.mutinybim.com/mcp" } } }
+  ```
+
+- **No account:** run the tool server on your own computer with `npm run mcp:http`
+  and use `http://127.0.0.1:3333/mcp` as the address. It keeps its model in memory.
 
 Then ask for something, for example:
 
@@ -150,15 +164,23 @@ The assistant writes a short script and shows you a preview. The model changes
 after you approve it. The assistant can only open models you can open, and you
 use your own AI account.
 
-There are more than 250 [example scripts](packages/bim-script/examples) to
-start from. This one builds that rooftop unit:
+Start from one of the [example scripts](packages/bim-script/examples). This one
+builds that rooftop unit:
 
 ```bash
 npm run example -- rooftop-unit
 ```
 
-Setup for each assistant: [Connect Claude or another assistant](docs/guide/connect-claude.md).
-To run the tool server yourself: [Connect an AI assistant](docs/CONNECT-AN-AGENT.md).
+Every step for each assistant: [Connect Claude or another assistant](docs/guide/connect-claude.md).
+The tool server on your own computer, and the plugin for Claude Code, Codex and Cursor: [Connect an AI assistant](docs/CONNECT-AN-AGENT.md).
+
+### For AI tools
+
+- [llms.txt](llms.txt) is an index of the docs for AI tools, made from the code.
+  The [script reference](docs/reference/README.md) lists every kit function and example.
+- The [agent skills](.agents/skills) teach an assistant to design a building
+  with Mutiny, and teach coding agents in this repository how to choose a layer
+  and check a feature. Coding agents start at [AGENTS.md](AGENTS.md).
 
 ## How it is built
 
@@ -180,6 +202,58 @@ models with 250,000 elements.
 | Writing scripts | [Scripting](docs/SCRIPTING.md) |
 | Adding a trade or a firm's own tools | [Your first add-on](docs/YOUR-FIRST-ADD-ON.md) |
 | Everything else | [Docs index](docs/README.md) |
+
+<!-- counts:start -->
+<!-- Filled in by `npm run docs` from the code. Do not edit by hand. -->
+
+| In this repository | How many |
+| --- | --- |
+| [Example scripts](docs/reference/examples.md) | 600+ |
+| [Script kit functions](docs/reference/README.md) | 1,000+ |
+| [Add-ons](docs/reference/add-ons.md) | 9 |
+| [Showcase sheets](#run-it-on-your-computer) | 400+ |
+| [Packages](docs/REPOSITORY-MAP.md) | 50+ |
+<!-- counts:end -->
+
+## Build an add-on
+
+Mutiny is a platform: the kernel plus add-ons. Every trade in this repository
+is an add-on, and yours plugs in the same way, with no change to the kernel.
+An add-on can bring:
+
+- object classes and parts, with their parameters and IFC mapping
+- calculations that name their method, and checks for the coordination review
+- its own edit commands and reads, which scripts and assistants can call
+- library rows such as schedule templates, tag types and lookup tables
+- how its parts draw on plans and diagrams
+
+[Your first add-on](docs/YOUR-FIRST-ADD-ON.md) walks through a small sample,
+a planter, whose finished code is in [packages/bim-pack-tutorial](packages/bim-pack-tutorial).
+The [add-on contract](docs/ADD-ON-CONTRACT.md) lists every extension point,
+and the [add-on reference](docs/reference/add-ons.md) shows what each add-on here contributes.
+
+## Questions
+
+**Is it free?** Yes. The code is free under the Apache 2.0 license, and so is
+the [hosted app](https://app.mutinybim.com). If you connect an AI assistant,
+you pay your own AI provider; Mutiny pays for no AI and sees nothing of your AI
+account.
+
+**Can I run it on my own computer?** Yes. `npm run demo` needs no account,
+database, Docker or keys. See [Run it on your computer](#run-it-on-your-computer).
+
+**Which IFC versions does it read and write?** It reads IFC2X3, IFC4 and
+IFC 4.3 files. It writes IFC 4.3 (IFC4X3_ADD2), and a smaller IFC4 profile for
+simple walls, doors, windows, ducts and pipes. See [IFC interchange](docs/IFC-INTERCHANGE.md).
+
+**What can an assistant change without my approval?** Nothing. It previews a
+change, and the model changes only after a person approves it, as one undo
+step. In the hosted app every change waits for you. Only a tool server you run
+yourself can be started with `--approve auto`, for a local demo.
+
+**Where does my model live?** In the hosted app, on its server, in your
+account. If you run your own copy with Docker Compose, it lives in your own
+Postgres database. The demo keeps it in memory, and it is gone when you stop it.
 
 ## Contributing
 
