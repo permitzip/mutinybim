@@ -229,6 +229,7 @@ export * from "./organization/setup";
 export * from "./organization/interop";
 export * from "./site";
 export * from "./site-context-ingestion";
+export * from "./site-grid-polygon";
 export * from "./rendering-photometrics";
 export * from "./solar";
 export * from "./work-frame";
@@ -502,6 +503,7 @@ export * from "./coordination/technical-room-fit";
 export * from "./coordination/element-removals";
 export * from "./coordination/register-crosswalk";
 export * from "./coordination/pcf-reference";
+export * from "./coordination/handoff-source";
 // Field-level 3-way merge, conflict resolution & command/proposal rebase primitives.
 export { hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, MAX_MERGE_INTO_CHOICES, mergeIntoResolutionsInputSchema, mergeResolutionInputSchema, mergeResolutionsInputSchema } from "./branches/merge-types";
 export { expandMergeIntoResolutions, groupedKeepRefusal, type ExpandedMergeIntoResolutions } from "./branches/merge-into";
