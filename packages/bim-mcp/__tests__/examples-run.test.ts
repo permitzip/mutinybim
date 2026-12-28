@@ -1613,6 +1613,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-held-track distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-held-track"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-driven-arm"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -4478,6 +4486,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
+
+  it("metrics-package writes the same digests it reports and names missing values (#2298)", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["metrics-package"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect(file).toMatchObject({ target: "metrics-json", fileName: "starter-metrics.json" });
+    const pkg = JSON.parse(await readFile(file!.filePath!, "utf8"));
+    expect(pkg.digest).toMatch(/^sha512:[a-f0-9]{128}$/);
+    expect(report?.find((r) => r.label === "Metrics package")?.value).toMatchObject({
+      digest: pkg.digest, valuesDigest: pkg.valuesDigest, setDigest: pkg.set.digest, revision: pkg.revision, modelId: pkg.modelId,
+    });
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "site_eui", state: "not_available" }));
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "rooms", state: "computed", unit: "ea" }));
+  });
 
   it("questions-bcf writes every Showcase question as a BCF 3.0 topic: RFI-104 with its reply, its orthographic viewpoint and no private note", async () => {
     const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["questions-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });

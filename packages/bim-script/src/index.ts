@@ -114,10 +114,12 @@ export type { BillBasis, BillLeadTime, BillOfMaterials, BillOfMaterialsProblem, 
 export type { DesignMetrics, DesignMetricsChange, DesignMetricsCost, DesignMetricsCostInput, DesignMetricsCostUseLine, DesignMetricsLevelLine, DesignMetricsListed, DesignMetricsRates, DesignMetricsRead, DesignMetricsReadOptions, DesignMetricsUnpriced, DesignMetricsUseLine } from "./kit-design-metrics";
 export type { RecordSetCheck, RecordSetCheckInput, RecordSetManifest, RecordSetPlan, RecordSetPlanOptions, RecordSetVerifyInput } from "./kit-record-set";
 export type { AssetBasis, AssetCareInput, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterReadOptions, AssetRegisterRow, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask } from "./kit-asset-register";
+export type { Checklist, ChecklistElement, ChecklistFilter, ChecklistProblem, ChecklistRow, ChecklistScheduleInput, ChecklistTemplate, ShownOnSheet } from "./kit-checklists";
 export type { CommissioningApplies, CommissioningChecklist, CommissioningChecklistBlock, CommissioningChecklistBlockSpec, CommissioningChecklistProblem, CommissioningChecklistReadOptions, CommissioningChecklistRow, CommissioningCondition, CommissioningSkippedStep, CommissioningStep, CommissioningTarget, CommissioningTargetStatus, CommissioningTargetValue, CommissioningTemplate } from "./kit-commissioning";
 export type { MarkSafetyZoneSpec, SafetyZone, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
 export type { InstallProgress, InstallProgressProblem, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress } from "./kit-install-status";
 export type { InstallPartLine, InstallSequence, InstallSequenceInput, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepInput, InstallUnreadable } from "./kit-install-sheet";
+export type { MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSpec } from "./kit-metrics-package";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
@@ -131,6 +133,7 @@ export type { AddedLoadSpec, GravityTransferInfo, GravityTransferSpec, StatedLoa
 export type { LateralSystemInfo, LateralSystemSpec } from "./kit-lateral";
 export type { ConnectorPointInfo, ConnectorSetInfo, ConnectorSetSpec } from "./kit-connectors";
 export type { LumberGroupInfo, LumberOrderInfo, LumberOrderSpec } from "./kit-lumber-order";
+export type { WoodPieceInfo, WoodPiecesInfo, WoodPiecesSpec, WoodSchedulesInfo } from "./kit-wood-fabrication";
 export type { TrussReactionsSpec, WoodEngineeringInfo, WoodEngineeringSpec } from "./kit-wood-engineering";
 export type { WoodPanelsInfo, WoodPanelsSpec, WoodPricesSpec, WoodPurchaseInfo, WoodPurchaseSpec } from "./kit-wood-purchase";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";
@@ -160,6 +163,7 @@ export * from "./kit-thermal";
 export * from "./kit-use";
 export * from "./kit-civil";
 export type { MassingBandSpec, MassingEnvelopeSpec, MassingFit, MassingFitBreachRead, MassingFitSpec, StackFloorsSpec, StackedOption } from "./kit-massing";
+export type { AlignmentSpec, RoadReport, RoadReportSpec, RoadSectionPoint, RoadSpec, RoadStripQuantity, RoadStripSpec, RoadStripUse } from "./kit-roads";
 export type { CivilPlantCategory, CivilPlantingLayout, CivilPlantingLayoutSpec, CivilPlantingPlace } from "./civil-planting";
 export * from "./kit-rendering";
 export * from "./kit-sightlines";

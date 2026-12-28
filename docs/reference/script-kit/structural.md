@@ -104,7 +104,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.woodPrices`](#structuralwoodprices): Store prices on a purchase list: item key, supplier, product id, unit (each, pack, foot, board foot, square foot), currency, source and date, and whether each is a list price, an estimate or a quotation for a quantity.
 - [`structural.woodPricesFromCsv`](#structuralwoodpricesfromcsv): Read prices from a CSV with the columns woodPurchaseOf writes, for example a list a supplier filled in.
 - [`structural.woodPurchaseOf`](#structuralwoodpurchaseof): Read a purchase list: a line for each thing to buy with a stable key, what the model measures, what to buy and the allowance in it, its price or why it has none, totals by currency and kind of price, what is missing, and the list as CSV.
-- [`structural.woodHouseStatus`](#structuralwoodhousestatus): Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout and purchase list.
+- [`structural.woodPieces`](#structuralwoodpieces): List the pieces to cut for wood framing sets, and draw the ones with sloped or angled cuts.
+- [`structural.woodPiecesOf`](#structuralwoodpiecesof): Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
+- [`structural.issueWoodPieces`](#structuralissuewoodpieces): Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count.
+- [`structural.woodSchedulesOf`](#structuralwoodschedulesof): One register for a piece list's framing: members, trusses, connections, anchors, shear walls, braced wall lines, diaphragms, sheathing, fire blocking and services through framing.
+- [`structural.woodHouseStatus`](#structuralwoodhousestatus): Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout, purchase list and piece list.
 - [`structural.woodTakeoff`](#structuralwoodtakeoff): What a wood house is built from, counted from its sets: lumber (its lumber order's own plan, or net lengths when there is none), engineered wood, trusses, wall, floor and roof faces to sheathe, connectors by model, anchors, fire blocks, draftstopping and gypsum board under stairs. missing lists what could not be counted and what would supply it: nothing is written as zero for want of knowing.
 - [`structural.woodCutList`](#structuralwoodcutlist): One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker.
 - [`structural.framingCuts`](#structuralframingcuts): What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1.
@@ -3395,13 +3399,13 @@ export default defineScript({
 
 ## structural.lateralSystem
 
-Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: "asd" | "strength", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion; semi_rigid: solved both ways and the larger taken everywhere, SDPWS 4.1.7.3), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level, never computed), an optional eccentricity { ratio, source } for accidental torsion (rigid and semi_rigid, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: "perforated", 4.3.5.6, or "ftao", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. A wall of gypsum board alone states sdpws.gypsum { endJointsStaggered, edgeDistanceIn } with vn and ga of Table 4.3C (4.3.7.5: 2:1 blocked, 1.5:1 not, no seismic in SDC E or F). A diaphragm of Table 4.2B states sdpws.highLoad, whose conditions (4.2.8.1.2) are checked. A floor opening in a diaphragm gets the unit shear beside it and the tie force along its edges by statics; openingTie { lb, source } is what the strap there can carry. anchorSlip.atLb lets a force transfer wall's deflection be worked out (APA T555). Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.
+Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: "asd" | "strength", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion; semi_rigid: solved both ways and the larger taken everywhere, SDPWS 4.1.7.3), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level), an optional eccentricity { ratio, source } for accidental torsion (rigid and semi_rigid, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: "perforated", 4.3.5.6, or "ftao", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: loads works the story forces out from the model on every read, in place of typing them (leave forces {}): wind.x / .y { wallPsf, roofPsf } with one source is the net pressure on the projected face, half a story down and up plus the roof's own height, nothing taken as sheltered; seismic { cs, k, floorPsf, roofPsf, wallPsf?, source } shares cs times the weight by weight times height to the power k; every pressure, coefficient and weight is yours, at the system's basis; deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. A wall of gypsum board alone states sdpws.gypsum { endJointsStaggered, edgeDistanceIn } with vn and ga of Table 4.3C (4.3.7.5: 2:1 blocked, 1.5:1 not, no seismic in SDC E or F). A diaphragm of Table 4.2B states sdpws.highLoad, whose conditions (4.2.8.1.2) are checked. A floor opening in a diaphragm gets the unit shear beside it and the tie force along its edges by statics; openingTie { lb, source } is what the strap there can carry. anchorSlip.atLb lets a force transfer wall's deflection be worked out (APA T555). Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.
 
 ```ts
 lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
 ```
 
-Topics: structural, wood, lateral, shear wall, braced wall line, braced wall panel, diaphragm, flexible diaphragm, rigid diaphragm, torsion, accidental torsion, collector, drag strut, chord, overturning, hold-down, uplift, anchor bolt, sill anchorage, perforated shear wall, force transfer around openings, FTAO, open front, cantilevered diaphragm, story drift, torsional irregularity, soft story, toe-nail, wind, seismic, story force, base shear, discontinuity, segment, aspect ratio, foundation reactions, multi-story, residential, ASCE 7, SDPWS
+Topics: structural, wood, lateral, shear wall, braced wall line, braced wall panel, diaphragm, flexible diaphragm, rigid diaphragm, torsion, accidental torsion, collector, drag strut, chord, overturning, hold-down, uplift, anchor bolt, sill anchorage, perforated shear wall, force transfer around openings, FTAO, open front, cantilevered diaphragm, story drift, torsional irregularity, soft story, toe-nail, wind, seismic, story force, wind pressure, seismic weight, base shear, discontinuity, segment, aspect ratio, foundation reactions, multi-story, residential, ASCE 7, SDPWS
 
 <details><summary>Example script</summary>
 
@@ -15049,13 +15053,13 @@ export default defineScript({
 
 ## structural.woodPanels
 
-State how panels are laid on wood framing: the panel, its strength axis, stagger, start, gap, saw cut and fasteners, for the outside or inside of walls, both sides, or the top of floors and roofs. Panels, cuts, joints and nails are worked out on every read from the framing's own members and openings. Nothing about the panel or its nailing is assumed.
+State how panels are laid on wood framing: the panel, its strength axis, stagger, start, gap, saw cut and fasteners, for the outside or inside of walls, both sides, or the top of floors and roofs. Panels, cuts, joints and nails are worked out on every read from the framing's own members and openings. Nothing about the panel or its nailing is assumed. A plan or an elevation at medium detail draws the joints, and at fine detail each nail too. The calculation block struct.wood_panel_schedule prints the cutting plan, or with { show: "fasteners" } the nails on each panel.
 
 ```ts
 woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string
 ```
 
-Topics: structural, wood, sheathing, panel, plywood, OSB, gypsum, subfloor, roof deck, panel layout, nailing, nails, screws, fasteners, cutting plan, offcut, waste, takeoff, residential
+Topics: structural, wood, sheathing, panel, plywood, OSB, gypsum, subfloor, roof deck, panel layout, nailing, nailing pattern, nail drawing, nails, screws, fasteners, cutting plan, offcut, waste, takeoff, residential
 
 <details><summary>Example script</summary>
 
@@ -15071,7 +15075,8 @@ Topics: structural, wood, sheathing, panel, plywood, OSB, gypsum, subfloor, roof
  * 2. Lay the panels (structural.woodPanels): wall sheathing on end, starting on
  *    the framing, a floor deck and a roof deck across it. Each panel is cut to
  *    the openings and rakes in the model. Joints with no framing behind them
- *    are given in inches: that is the blocking the wall still needs.
+ *    are given in inches: that is the blocking the wall still needs. A plan
+ *    at fine detail draws every nail where it is counted.
  * 3. State the lumber and the nailing between members, and read one purchase
  *    list (structural.woodPurchase). Each nail is counted where it goes.
  * 4. Add prices. One is a quotation for a stated number of panels.
@@ -15083,7 +15088,7 @@ Topics: structural, wood, sheathing, panel, plywood, OSB, gypsum, subfloor, roof
  *
  * Run it: `npm run example -- wood-panels-and-purchase`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -15144,6 +15149,7 @@ export default defineScript({
       };
     };
     ctx.report("1. Panels", laid());
+    documents.planView(ctx, { name: "WP Floor Panel Nailing", level: l2, discipline: "structure", scale: 24, detailLevel: "fine" });
 
     // 3. Lumber, nails between members, and the list.
     const stockIn = [96, 120, 144, 168, 192, 240];
@@ -15223,7 +15229,8 @@ Topics: structural, wood, sheathing, panel, plywood, OSB, gypsum, subfloor, roof
  * 2. Lay the panels (structural.woodPanels): wall sheathing on end, starting on
  *    the framing, a floor deck and a roof deck across it. Each panel is cut to
  *    the openings and rakes in the model. Joints with no framing behind them
- *    are given in inches: that is the blocking the wall still needs.
+ *    are given in inches: that is the blocking the wall still needs. A plan
+ *    at fine detail draws every nail where it is counted.
  * 3. State the lumber and the nailing between members, and read one purchase
  *    list (structural.woodPurchase). Each nail is counted where it goes.
  * 4. Add prices. One is a quotation for a stated number of panels.
@@ -15235,7 +15242,7 @@ Topics: structural, wood, sheathing, panel, plywood, OSB, gypsum, subfloor, roof
  *
  * Run it: `npm run example -- wood-panels-and-purchase`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -15296,6 +15303,7 @@ export default defineScript({
       };
     };
     ctx.report("1. Panels", laid());
+    documents.planView(ctx, { name: "WP Floor Panel Nailing", level: l2, discipline: "structure", scale: 24, detailLevel: "fine" });
 
     // 3. Lumber, nails between members, and the list.
     const stockIn = [96, 120, 144, 168, 192, 240];
@@ -15375,7 +15383,8 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  * 2. Lay the panels (structural.woodPanels): wall sheathing on end, starting on
  *    the framing, a floor deck and a roof deck across it. Each panel is cut to
  *    the openings and rakes in the model. Joints with no framing behind them
- *    are given in inches: that is the blocking the wall still needs.
+ *    are given in inches: that is the blocking the wall still needs. A plan
+ *    at fine detail draws every nail where it is counted.
  * 3. State the lumber and the nailing between members, and read one purchase
  *    list (structural.woodPurchase). Each nail is counted where it goes.
  * 4. Add prices. One is a quotation for a stated number of panels.
@@ -15387,7 +15396,7 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  *
  * Run it: `npm run example -- wood-panels-and-purchase`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -15448,6 +15457,7 @@ export default defineScript({
       };
     };
     ctx.report("1. Panels", laid());
+    documents.planView(ctx, { name: "WP Floor Panel Nailing", level: l2, discipline: "structure", scale: 24, detailLevel: "fine" });
 
     // 3. Lumber, nails between members, and the list.
     const stockIn = [96, 120, 144, 168, 192, 240];
@@ -15527,7 +15537,8 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  * 2. Lay the panels (structural.woodPanels): wall sheathing on end, starting on
  *    the framing, a floor deck and a roof deck across it. Each panel is cut to
  *    the openings and rakes in the model. Joints with no framing behind them
- *    are given in inches: that is the blocking the wall still needs.
+ *    are given in inches: that is the blocking the wall still needs. A plan
+ *    at fine detail draws every nail where it is counted.
  * 3. State the lumber and the nailing between members, and read one purchase
  *    list (structural.woodPurchase). Each nail is counted where it goes.
  * 4. Add prices. One is a quotation for a stated number of panels.
@@ -15539,7 +15550,7 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  *
  * Run it: `npm run example -- wood-panels-and-purchase`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -15600,6 +15611,7 @@ export default defineScript({
       };
     };
     ctx.report("1. Panels", laid());
+    documents.planView(ctx, { name: "WP Floor Panel Nailing", level: l2, discipline: "structure", scale: 24, detailLevel: "fine" });
 
     // 3. Lumber, nails between members, and the list.
     const stockIn = [96, 120, 144, 168, 192, 240];
@@ -15679,7 +15691,8 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  * 2. Lay the panels (structural.woodPanels): wall sheathing on end, starting on
  *    the framing, a floor deck and a roof deck across it. Each panel is cut to
  *    the openings and rakes in the model. Joints with no framing behind them
- *    are given in inches: that is the blocking the wall still needs.
+ *    are given in inches: that is the blocking the wall still needs. A plan
+ *    at fine detail draws every nail where it is counted.
  * 3. State the lumber and the nailing between members, and read one purchase
  *    list (structural.woodPurchase). Each nail is counted where it goes.
  * 4. Add prices. One is a quotation for a stated number of panels.
@@ -15691,7 +15704,7 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  *
  * Run it: `npm run example -- wood-panels-and-purchase`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -15752,6 +15765,7 @@ export default defineScript({
       };
     };
     ctx.report("1. Panels", laid());
+    documents.planView(ctx, { name: "WP Floor Panel Nailing", level: l2, discipline: "structure", scale: 24, detailLevel: "fine" });
 
     // 3. Lumber, nails between members, and the list.
     const stockIn = [96, 120, 144, 168, 192, 240];
@@ -15831,7 +15845,8 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  * 2. Lay the panels (structural.woodPanels): wall sheathing on end, starting on
  *    the framing, a floor deck and a roof deck across it. Each panel is cut to
  *    the openings and rakes in the model. Joints with no framing behind them
- *    are given in inches: that is the blocking the wall still needs.
+ *    are given in inches: that is the blocking the wall still needs. A plan
+ *    at fine detail draws every nail where it is counted.
  * 3. State the lumber and the nailing between members, and read one purchase
  *    list (structural.woodPurchase). Each nail is counted where it goes.
  * 4. Add prices. One is a quotation for a stated number of panels.
@@ -15843,7 +15858,7 @@ Topics: structural, wood, purchase, purchasing, price, cost, quote, supplier, na
  *
  * Run it: `npm run example -- wood-panels-and-purchase`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -15904,6 +15919,7 @@ export default defineScript({
       };
     };
     ctx.report("1. Panels", laid());
+    documents.planView(ctx, { name: "WP Floor Panel Nailing", level: l2, discipline: "structure", scale: 24, detailLevel: "fine" });
 
     // 3. Lumber, nails between members, and the list.
     const stockIn = [96, 120, 144, 168, 192, 240];
@@ -15959,9 +15975,409 @@ export default defineScript({
 
 </details>
 
+## structural.woodPieces
+
+List the pieces to cut for wood framing sets, and draw the ones with sloped or angled cuts. Pieces with the same cuts share a mark. Lengths, saw angles, seats and hip backing are worked out on every read from where each member stands and what it meets; no angle is typed. With the id of a list, rewrites it and keeps what was issued.
+
+```ts
+woodPieces(ctx: ScriptContext, spec: WoodPiecesSpec): string
+```
+
+Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut angle, bevel, birdsmouth, plumb cut, cheek cut, seat cut, hip, valley, jack rafter, rafter, schedule, revision, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The pieces to cut for a hip roof and its walls.
+ *
+ * A 30 ft x 22 ft building, 6/12 hip roof, 12 in. eaves.
+ *
+ * 1. Frame the four walls and the roof from stated lumber.
+ * 2. List the pieces (structural.woodPieces). Pieces with the same cuts share
+ *    a mark. Each is drawn with its plumb, cheek and seat cuts, and the hips
+ *    with their backing. No angle is typed: at 6/12 a jack comes out marked at
+ *    26.6 degrees with the saw at 45, and a hip at 19.5.
+ * 3. Read every schedule in one register (structural.woodSchedulesOf). What
+ *    the model has nothing for is named, not left out.
+ * 4. Issue the list as revision A. Then change the rafter spacing: the list
+ *    says which marks are new, which changed in number and which are gone.
+ *
+ * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
+ *
+ * Run it: `npm run example -- wood-pieces`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building.
+const X0 = 2300 * 12;
+const Y0 = -420 * 12;
+const L = 360;
+const W = 264;
+const E = 2.75;
+const WALL_H = 96;
+const SOURCE = "SAMPLE structural notes S-001";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Frame a 30 ft x 22 ft building with a hip roof, list and draw the pieces to cut, issue the list, and show what a change does to it. SAMPLE lumber." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "PC Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(WALL_H) });
+    const walls = [wall([E, E], [L - E, E]), wall([E, W - E], [L - E, W - E]), wall([E, E], [E, W - E]), wall([L - E, E], [L - E, W - E])];
+    building.door(ctx, { wall: walls[0] ?? "", along: ft(8), width: inch(36), height: inch(80) });
+    const roof = building.roof(ctx, {
+      level, shape: { form: "hip", rises: [0.5, 0.5, 0.5, 0.5] }, thickness: inch(1), baseOffset: inch(WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6),
+      points: [at(-12, -12), at(L + 12, -12), at(L + 12, W + 12), at(-12, W + 12)],
+    });
+
+    // 1. Framing.
+    const wallSets = walls.map((w) => structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1 }));
+    const frame = (spacing: number, id?: string) => structural.frameRoof(ctx, { roof, rafterSize: "2x8", hipSize: "2x10", spacing: inch(spacing), supports: walls, ridge: { kind: "board", size: "2x10" }, ...(id ? { id } : {}) });
+    const roofSet = frame(16);
+    structural.lumberOrder(ctx, {
+      sets: [...wallSets, roofSet], kerfIn: 0.125,
+      materials: [{ id: "framing", sizes: ["2x6", "2x8", "2x10"], species: "SPF", grade: "No. 2", stockIn: [96, 120, 144, 168, 192, 240], source: SOURCE }],
+      joined: { roles: ["bottom_plate", "top_plate"], minPieceIn: 48, source: "SAMPLE note: joints as detailed" },
+    });
+
+    // 2. The pieces.
+    const list = structural.woodPieces(ctx, { framing: [...wallSets, roofSet], draw: { roles: ["rafter", "jack_rafter", "hip_rafter"] } });
+    const say = (keep: (role: string) => boolean) => structural.woodPiecesOf(ctx, list).pieces.filter((p) => keep(p.role)).map((p) =>
+      `${p.mark}: ${p.count} x ${p.size} ${p.role.replace(/_/g, " ")} from ${p.cutFromIn} in.; ${p.ends.map((e) => e.words).join(" / ")}${p.seats.map((s) => `; seat ${s.seatIn} in., heel ${s.heelIn} in.`).join("")}${p.backing ? `; back ${p.backing.deg.join(" and ")} deg or drop ${p.backing.dropIn} in.` : ""}`);
+    const info = structural.woodPiecesOf(ctx, list);
+    ctx.report("1. Roof pieces", say((r) => r.includes("rafter") || r.startsWith("ridge")));
+    ctx.report("2. Wall pieces", say((r) => !r.includes("rafter") && !r.startsWith("ridge")));
+    ctx.report("3. Open items", info.findings.map((f) => `${f.severity}: ${f.message}`));
+
+    // 3. The register.
+    const all = structural.woodSchedulesOf(ctx, list);
+    ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
+    if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
+
+    // 4. Issue it, then change the roof.
+    structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
+    ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    frame(24, roofSet);
+    const after = structural.woodPiecesOf(ctx, list);
+    ctx.report("6. After the rafters went to 24 in.", {
+      stale: after.stale, new: after.pieces.filter((p) => p.revision === "new").map((p) => p.mark), count: after.pieces.filter((p) => p.revision === "changed_count").map((p) => p.mark), gone: after.gone.map((g) => g.mark),
+    });
+    ctx.label("Pieces to cut for a hip roof and its walls. SAMPLE lumber, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.woodPiecesOf
+
+Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
+
+```ts
+woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo
+```
+
+Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut angle, bevel, birdsmouth, plumb cut, cheek cut, seat cut, hip, valley, jack rafter, rafter, schedule, revision, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The pieces to cut for a hip roof and its walls.
+ *
+ * A 30 ft x 22 ft building, 6/12 hip roof, 12 in. eaves.
+ *
+ * 1. Frame the four walls and the roof from stated lumber.
+ * 2. List the pieces (structural.woodPieces). Pieces with the same cuts share
+ *    a mark. Each is drawn with its plumb, cheek and seat cuts, and the hips
+ *    with their backing. No angle is typed: at 6/12 a jack comes out marked at
+ *    26.6 degrees with the saw at 45, and a hip at 19.5.
+ * 3. Read every schedule in one register (structural.woodSchedulesOf). What
+ *    the model has nothing for is named, not left out.
+ * 4. Issue the list as revision A. Then change the rafter spacing: the list
+ *    says which marks are new, which changed in number and which are gone.
+ *
+ * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
+ *
+ * Run it: `npm run example -- wood-pieces`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building.
+const X0 = 2300 * 12;
+const Y0 = -420 * 12;
+const L = 360;
+const W = 264;
+const E = 2.75;
+const WALL_H = 96;
+const SOURCE = "SAMPLE structural notes S-001";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Frame a 30 ft x 22 ft building with a hip roof, list and draw the pieces to cut, issue the list, and show what a change does to it. SAMPLE lumber." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "PC Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(WALL_H) });
+    const walls = [wall([E, E], [L - E, E]), wall([E, W - E], [L - E, W - E]), wall([E, E], [E, W - E]), wall([L - E, E], [L - E, W - E])];
+    building.door(ctx, { wall: walls[0] ?? "", along: ft(8), width: inch(36), height: inch(80) });
+    const roof = building.roof(ctx, {
+      level, shape: { form: "hip", rises: [0.5, 0.5, 0.5, 0.5] }, thickness: inch(1), baseOffset: inch(WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6),
+      points: [at(-12, -12), at(L + 12, -12), at(L + 12, W + 12), at(-12, W + 12)],
+    });
+
+    // 1. Framing.
+    const wallSets = walls.map((w) => structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1 }));
+    const frame = (spacing: number, id?: string) => structural.frameRoof(ctx, { roof, rafterSize: "2x8", hipSize: "2x10", spacing: inch(spacing), supports: walls, ridge: { kind: "board", size: "2x10" }, ...(id ? { id } : {}) });
+    const roofSet = frame(16);
+    structural.lumberOrder(ctx, {
+      sets: [...wallSets, roofSet], kerfIn: 0.125,
+      materials: [{ id: "framing", sizes: ["2x6", "2x8", "2x10"], species: "SPF", grade: "No. 2", stockIn: [96, 120, 144, 168, 192, 240], source: SOURCE }],
+      joined: { roles: ["bottom_plate", "top_plate"], minPieceIn: 48, source: "SAMPLE note: joints as detailed" },
+    });
+
+    // 2. The pieces.
+    const list = structural.woodPieces(ctx, { framing: [...wallSets, roofSet], draw: { roles: ["rafter", "jack_rafter", "hip_rafter"] } });
+    const say = (keep: (role: string) => boolean) => structural.woodPiecesOf(ctx, list).pieces.filter((p) => keep(p.role)).map((p) =>
+      `${p.mark}: ${p.count} x ${p.size} ${p.role.replace(/_/g, " ")} from ${p.cutFromIn} in.; ${p.ends.map((e) => e.words).join(" / ")}${p.seats.map((s) => `; seat ${s.seatIn} in., heel ${s.heelIn} in.`).join("")}${p.backing ? `; back ${p.backing.deg.join(" and ")} deg or drop ${p.backing.dropIn} in.` : ""}`);
+    const info = structural.woodPiecesOf(ctx, list);
+    ctx.report("1. Roof pieces", say((r) => r.includes("rafter") || r.startsWith("ridge")));
+    ctx.report("2. Wall pieces", say((r) => !r.includes("rafter") && !r.startsWith("ridge")));
+    ctx.report("3. Open items", info.findings.map((f) => `${f.severity}: ${f.message}`));
+
+    // 3. The register.
+    const all = structural.woodSchedulesOf(ctx, list);
+    ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
+    if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
+
+    // 4. Issue it, then change the roof.
+    structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
+    ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    frame(24, roofSet);
+    const after = structural.woodPiecesOf(ctx, list);
+    ctx.report("6. After the rafters went to 24 in.", {
+      stale: after.stale, new: after.pieces.filter((p) => p.revision === "new").map((p) => p.mark), count: after.pieces.filter((p) => p.revision === "changed_count").map((p) => p.mark), gone: after.gone.map((g) => g.mark),
+    });
+    ctx.label("Pieces to cut for a hip roof and its walls. SAMPLE lumber, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.issueWoodPieces
+
+Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count. Later changes to the framing then show as new marks, other counts and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.
+
+```ts
+issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void
+```
+
+Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut angle, bevel, birdsmouth, plumb cut, cheek cut, seat cut, hip, valley, jack rafter, rafter, schedule, revision, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The pieces to cut for a hip roof and its walls.
+ *
+ * A 30 ft x 22 ft building, 6/12 hip roof, 12 in. eaves.
+ *
+ * 1. Frame the four walls and the roof from stated lumber.
+ * 2. List the pieces (structural.woodPieces). Pieces with the same cuts share
+ *    a mark. Each is drawn with its plumb, cheek and seat cuts, and the hips
+ *    with their backing. No angle is typed: at 6/12 a jack comes out marked at
+ *    26.6 degrees with the saw at 45, and a hip at 19.5.
+ * 3. Read every schedule in one register (structural.woodSchedulesOf). What
+ *    the model has nothing for is named, not left out.
+ * 4. Issue the list as revision A. Then change the rafter spacing: the list
+ *    says which marks are new, which changed in number and which are gone.
+ *
+ * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
+ *
+ * Run it: `npm run example -- wood-pieces`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building.
+const X0 = 2300 * 12;
+const Y0 = -420 * 12;
+const L = 360;
+const W = 264;
+const E = 2.75;
+const WALL_H = 96;
+const SOURCE = "SAMPLE structural notes S-001";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Frame a 30 ft x 22 ft building with a hip roof, list and draw the pieces to cut, issue the list, and show what a change does to it. SAMPLE lumber." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "PC Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(WALL_H) });
+    const walls = [wall([E, E], [L - E, E]), wall([E, W - E], [L - E, W - E]), wall([E, E], [E, W - E]), wall([L - E, E], [L - E, W - E])];
+    building.door(ctx, { wall: walls[0] ?? "", along: ft(8), width: inch(36), height: inch(80) });
+    const roof = building.roof(ctx, {
+      level, shape: { form: "hip", rises: [0.5, 0.5, 0.5, 0.5] }, thickness: inch(1), baseOffset: inch(WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6),
+      points: [at(-12, -12), at(L + 12, -12), at(L + 12, W + 12), at(-12, W + 12)],
+    });
+
+    // 1. Framing.
+    const wallSets = walls.map((w) => structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1 }));
+    const frame = (spacing: number, id?: string) => structural.frameRoof(ctx, { roof, rafterSize: "2x8", hipSize: "2x10", spacing: inch(spacing), supports: walls, ridge: { kind: "board", size: "2x10" }, ...(id ? { id } : {}) });
+    const roofSet = frame(16);
+    structural.lumberOrder(ctx, {
+      sets: [...wallSets, roofSet], kerfIn: 0.125,
+      materials: [{ id: "framing", sizes: ["2x6", "2x8", "2x10"], species: "SPF", grade: "No. 2", stockIn: [96, 120, 144, 168, 192, 240], source: SOURCE }],
+      joined: { roles: ["bottom_plate", "top_plate"], minPieceIn: 48, source: "SAMPLE note: joints as detailed" },
+    });
+
+    // 2. The pieces.
+    const list = structural.woodPieces(ctx, { framing: [...wallSets, roofSet], draw: { roles: ["rafter", "jack_rafter", "hip_rafter"] } });
+    const say = (keep: (role: string) => boolean) => structural.woodPiecesOf(ctx, list).pieces.filter((p) => keep(p.role)).map((p) =>
+      `${p.mark}: ${p.count} x ${p.size} ${p.role.replace(/_/g, " ")} from ${p.cutFromIn} in.; ${p.ends.map((e) => e.words).join(" / ")}${p.seats.map((s) => `; seat ${s.seatIn} in., heel ${s.heelIn} in.`).join("")}${p.backing ? `; back ${p.backing.deg.join(" and ")} deg or drop ${p.backing.dropIn} in.` : ""}`);
+    const info = structural.woodPiecesOf(ctx, list);
+    ctx.report("1. Roof pieces", say((r) => r.includes("rafter") || r.startsWith("ridge")));
+    ctx.report("2. Wall pieces", say((r) => !r.includes("rafter") && !r.startsWith("ridge")));
+    ctx.report("3. Open items", info.findings.map((f) => `${f.severity}: ${f.message}`));
+
+    // 3. The register.
+    const all = structural.woodSchedulesOf(ctx, list);
+    ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
+    if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
+
+    // 4. Issue it, then change the roof.
+    structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
+    ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    frame(24, roofSet);
+    const after = structural.woodPiecesOf(ctx, list);
+    ctx.report("6. After the rafters went to 24 in.", {
+      stale: after.stale, new: after.pieces.filter((p) => p.revision === "new").map((p) => p.mark), count: after.pieces.filter((p) => p.revision === "changed_count").map((p) => p.mark), gone: after.gone.map((g) => g.mark),
+    });
+    ctx.label("Pieces to cut for a hip roof and its walls. SAMPLE lumber, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.woodSchedulesOf
+
+One register for a piece list's framing: members, trusses, connections, anchors, shear walls, braced wall lines, diaphragms, sheathing, fire blocking and services through framing. Each row has its id, set, quantity, size, source, design status and revision status, read from the set that owns it. none names what the model has nothing for.
+
+```ts
+woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
+```
+
+Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut angle, bevel, birdsmouth, plumb cut, cheek cut, seat cut, hip, valley, jack rafter, rafter, schedule, revision, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The pieces to cut for a hip roof and its walls.
+ *
+ * A 30 ft x 22 ft building, 6/12 hip roof, 12 in. eaves.
+ *
+ * 1. Frame the four walls and the roof from stated lumber.
+ * 2. List the pieces (structural.woodPieces). Pieces with the same cuts share
+ *    a mark. Each is drawn with its plumb, cheek and seat cuts, and the hips
+ *    with their backing. No angle is typed: at 6/12 a jack comes out marked at
+ *    26.6 degrees with the saw at 45, and a hip at 19.5.
+ * 3. Read every schedule in one register (structural.woodSchedulesOf). What
+ *    the model has nothing for is named, not left out.
+ * 4. Issue the list as revision A. Then change the rafter spacing: the list
+ *    says which marks are new, which changed in number and which are gone.
+ *
+ * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
+ *
+ * Run it: `npm run example -- wood-pieces`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building.
+const X0 = 2300 * 12;
+const Y0 = -420 * 12;
+const L = 360;
+const W = 264;
+const E = 2.75;
+const WALL_H = 96;
+const SOURCE = "SAMPLE structural notes S-001";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Frame a 30 ft x 22 ft building with a hip roof, list and draw the pieces to cut, issue the list, and show what a change does to it. SAMPLE lumber." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "PC Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(WALL_H) });
+    const walls = [wall([E, E], [L - E, E]), wall([E, W - E], [L - E, W - E]), wall([E, E], [E, W - E]), wall([L - E, E], [L - E, W - E])];
+    building.door(ctx, { wall: walls[0] ?? "", along: ft(8), width: inch(36), height: inch(80) });
+    const roof = building.roof(ctx, {
+      level, shape: { form: "hip", rises: [0.5, 0.5, 0.5, 0.5] }, thickness: inch(1), baseOffset: inch(WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6),
+      points: [at(-12, -12), at(L + 12, -12), at(L + 12, W + 12), at(-12, W + 12)],
+    });
+
+    // 1. Framing.
+    const wallSets = walls.map((w) => structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1 }));
+    const frame = (spacing: number, id?: string) => structural.frameRoof(ctx, { roof, rafterSize: "2x8", hipSize: "2x10", spacing: inch(spacing), supports: walls, ridge: { kind: "board", size: "2x10" }, ...(id ? { id } : {}) });
+    const roofSet = frame(16);
+    structural.lumberOrder(ctx, {
+      sets: [...wallSets, roofSet], kerfIn: 0.125,
+      materials: [{ id: "framing", sizes: ["2x6", "2x8", "2x10"], species: "SPF", grade: "No. 2", stockIn: [96, 120, 144, 168, 192, 240], source: SOURCE }],
+      joined: { roles: ["bottom_plate", "top_plate"], minPieceIn: 48, source: "SAMPLE note: joints as detailed" },
+    });
+
+    // 2. The pieces.
+    const list = structural.woodPieces(ctx, { framing: [...wallSets, roofSet], draw: { roles: ["rafter", "jack_rafter", "hip_rafter"] } });
+    const say = (keep: (role: string) => boolean) => structural.woodPiecesOf(ctx, list).pieces.filter((p) => keep(p.role)).map((p) =>
+      `${p.mark}: ${p.count} x ${p.size} ${p.role.replace(/_/g, " ")} from ${p.cutFromIn} in.; ${p.ends.map((e) => e.words).join(" / ")}${p.seats.map((s) => `; seat ${s.seatIn} in., heel ${s.heelIn} in.`).join("")}${p.backing ? `; back ${p.backing.deg.join(" and ")} deg or drop ${p.backing.dropIn} in.` : ""}`);
+    const info = structural.woodPiecesOf(ctx, list);
+    ctx.report("1. Roof pieces", say((r) => r.includes("rafter") || r.startsWith("ridge")));
+    ctx.report("2. Wall pieces", say((r) => !r.includes("rafter") && !r.startsWith("ridge")));
+    ctx.report("3. Open items", info.findings.map((f) => `${f.severity}: ${f.message}`));
+
+    // 3. The register.
+    const all = structural.woodSchedulesOf(ctx, list);
+    ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
+    if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
+
+    // 4. Issue it, then change the roof.
+    structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
+    ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    frame(24, roofSet);
+    const after = structural.woodPiecesOf(ctx, list);
+    ctx.report("6. After the rafters went to 24 in.", {
+      stale: after.stale, new: after.pieces.filter((p) => p.revision === "new").map((p) => p.mark), count: after.pieces.filter((p) => p.revision === "changed_count").map((p) => p.mark), gone: after.gone.map((g) => g.mark),
+    });
+    ctx.label("Pieces to cut for a hip roof and its walls. SAMPLE lumber, not for construction.");
+  },
+});
+```
+
+</details>
+
 ## structural.woodHouseStatus
 
-Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout and purchase list. Each row is pass, fail, stale, incomplete, unsupported, not_started or review_required, with why; the house takes the worst. framing: its framing sets, or a lumber order, gravity load transfer or fire blocking set that lists them. Every state is read from the set or check that owns it as the model is now. A stage with no set reads not_started, and a member with no saved design is named. A pass means the checks made are within their limits, never an approval.
+Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout, purchase list and piece list. Each row is pass, fail, stale, incomplete, unsupported, not_started or review_required, with why; the house takes the worst. framing: its framing sets, or a lumber order, gravity load transfer or fire blocking set that lists them. Every state is read from the set or check that owns it as the model is now. A stage with no set reads not_started, and a member with no saved design is named. A pass means the checks made are within their limits, never an approval.
 
 ```ts
 woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo
