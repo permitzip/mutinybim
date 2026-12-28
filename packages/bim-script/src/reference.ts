@@ -14151,7 +14151,7 @@ export interface CivilSanitaryHydraulicsSpec {
 export interface CivilSiteDiagnosticsSpec {
   /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
   readonly surfaceId?: string;
-  /** For storm pipes with no minimum cover of their own or their system's. Default 2 ft. */
+  /** For storm pipes with no minimum cover of their own or their system's. Default 2.5 ft. */
   readonly minCoverFt?: number;
   /** Clear height where a storm pipe crosses another system's run. Default 18 in. */
   readonly minVerticalClearanceIn?: number;
