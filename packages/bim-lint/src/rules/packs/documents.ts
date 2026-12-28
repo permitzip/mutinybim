@@ -26,7 +26,7 @@ import { p3 } from "../../geometry/convex";
 import { clip } from "../format";
 import { emitNotChecked } from "../not-checked";
 import { elementName } from "../../shapes";
-import type { RuleDef } from "../registry";
+import { firstOf, type RuleDef } from "../registry";
 
 /**
  * Drawing and sheet checks: what prints must be the project's real data and
@@ -255,11 +255,11 @@ export const documentRules: readonly RuleDef[] = [
       const shown = [...hits.filter((f) => !f.dense), ...hits.filter((f) => f.dense)];
       const dense = proof.views.filter((v) => v.dense).map((v) => v.viewId);
       const first = shown.slice(0, 2).map((f) => `${f.message.replace(/^estimated boxes of /, "").replace(/ collide:.*$/, "")} at ${Math.round(f.at.x)}, ${Math.round(f.at.y)} mm`);
-      const ids = [...new Set([el.id, ...shown.flatMap((f) => f.ids)])].slice(0, 12);
+      const labels = [...new Set(shown.flatMap((f) => f.ids))].filter((id) => id !== el.id);
       ctx.emit({
         rule: "labels-collide-on-sheet",
         severity: "warning",
-        elementIds: ids,
+        ...firstOf(labels, 11, [el.id]),
         at: noAt(),
         message: clip(`Sheet ${el.number}: ${proof.crowdedLabels} labels in ${hits.length} collisions (estimated text boxes)${dense.length > 0 ? `, ${dense.length} dense view${dense.length === 1 ? "" : "s"} (${dense.join(", ")})` : ""}; ${first.join("; ")}`),
         fix: { tool: "bim_run_script", hint: "move the tags apart, or place the view at a larger scale" },

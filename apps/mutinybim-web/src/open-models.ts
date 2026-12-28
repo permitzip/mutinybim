@@ -27,8 +27,10 @@ export interface OpenModelLimits {
   readonly largeFileBytes: number;
   /** What an open model takes on the heap for each byte of its file. */
   readonly keptPerFileByte: number;
-  /** What reading one takes: its text, at up to two bytes a character, and what is made of it. */
+  /** The most reading one is taken to need: what is made of it, and the text of the pieces not collected yet. */
   readonly readPerFileByte: number;
+  /** No file is taken to need more than this share of the heap's limit before it is read. How much one really takes shows as it is read. */
+  readonly largestShare: number;
 }
 
 const callable = (value: unknown): value is () => unknown => typeof value === "function";
@@ -59,6 +61,7 @@ export const OPEN_MODEL_LIMITS: OpenModelLimits = {
   largeFileBytes: 8 * MiB,
   keptPerFileByte: 3,
   readPerFileByte: 6,
+  largestShare: 0.5,
 };
 
 /** Shown as it is: the model is fine, and there is no room to open it now. */

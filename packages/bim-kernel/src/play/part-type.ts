@@ -1,14 +1,17 @@
 import { avatarOf, AVATAR_BEHAVIOR, partAvatarSchema, type AvatarPose } from "../part-model/avatar";
 import { broughtPictures } from "../materials/part-materials";
-import { MESH_FILE_FORMAT } from "../part-model/mesh-file";
+import { MESH_FILE_FORMAT, visualFileNamed } from "../part-model/mesh-file";
+import { visualFileIn } from "../part-model/visual-file";
 import { formulaNames, parseFormula } from "../part-model/formula";
 import type { AnyPartModel } from "../part-model/schema-3";
 import { PART_BEHAVIOR_POINT } from "../part-model/behavior-point";
 import type { PartBehavior } from "../part-model/behaviors";
 import type { PartPosition } from "../part-model/clearance";
+import { PART_VISUAL_PARAM, PART_VISUAL_POINT, partVisual } from "../part-visual";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { OPENING_ACCESSORY_PARAM, OPENING_WRAP_OFFSET, OPENING_WRAP_PARAMS, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
+import { OPENING_ACCESSORY_PARAM, OPENING_WRAP_OFFSET, OPENING_WRAP_PARAMS, partVisualAssetSchema, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
+import type { PlayContext } from "./face";
 import { playMaterial } from "./material";
 import { namedOnly, sentOf, travels, type Decided } from "./named";
 import { playValueKept } from "./values";
@@ -96,13 +99,35 @@ function playedBehaviors(stored: readonly PartBehavior[]): PartBehavior[] {
   });
 }
 
+/** Whether the model's own record names this file; `look`: as a part's detailed look, and not as its shape. */
+export type Given = (digest: string, look?: boolean) => boolean;
+
 /**
  * Drawn all or partly from a file guests can't have. They get what travels inside the definition, and a stored file the
  * model's own record names (`given`), a solid's or a surface's that bends, which their page asks for by its digest.
  */
-export function hasOutsideFile(def: PartTypeDefinition, given: (digest: string) => boolean): boolean {
-  if (def.visualAsset !== undefined && !travels(def.visualAsset.uri)) return true;
+export function hasOutsideFile(def: PartTypeDefinition, given: Given): boolean {
+  const look = visualFileIn(def);
+  if (def.visualAsset !== undefined && !travels(def.visualAsset.uri) && (look === null || !given(look, true))) return true;
   return def.model?.features.some((f) => (f.kind === "skin" ? f.surface !== undefined && !given(f.surface.contentHash) : f.kind === "imported" && !(f.body.format === MESH_FILE_FORMAT && given(f.body.contentHash)))) ?? false;
+}
+
+/** Where a guest's copy says a detailed look is: only its digest does. No page takes this for an address, one from before looks were kept with a model included. */
+const BY_DIGEST = "stored:";
+
+/** The detailed look a guest gets: one that travels inside the type, or one that is kept with the model, by its digest alone. */
+function playedLook(def: PartTypeDefinition): PartTypeDefinition["visualAsset"] {
+  const { visualAsset } = def;
+  if (!visualAsset || travels(visualAsset.uri)) return visualAsset;
+  return visualFileIn(def) === null ? undefined : { ...visualAsset, uri: BY_DIGEST };
+}
+
+/** A guest's part type without a look the model has no record of: any script can write a digest, and the page would only ask for what it can't have. */
+export function withKeptLook(played: PartTypeDefinition, elements: PlayContext["elements"]): PartTypeDefinition {
+  const look = visualFileIn(played);
+  if (look === null || visualFileNamed(elements, look)) return played;
+  const { visualAsset: _not, ...plain } = played;
+  return plain;
 }
 
 interface PlayedPartType {
@@ -114,6 +139,24 @@ interface PlayedPartType {
 const played = new WeakMap<PartTypeDefinition, { readonly words: ReadonlySet<string>; readonly packs: PackSet; readonly type: PlayedPartType }>();
 
 /**
+ * Only a registered look can travel, with its numeric dimensions. A type-only
+ * drawing can also read a private shop record. Send its rendered mesh alone
+ * in that case, never the record or a file address.
+ */
+function guestVisual(def: PartTypeDefinition, packs: PackSet) {
+  const id = def.typeValues[PART_VISUAL_PARAM.name];
+  if (def.visualAsset || typeof id !== "string") return;
+  const row = packs.items(PART_VISUAL_POINT).find((item) => item.id === id);
+  if (!row) return;
+  const params = [...def.typeParams, ...def.instanceParams];
+  if (row.reads.every((name) => params.some((p) => p.name === name && ["length", "number", "angle"].includes(p.kind)))) return { row };
+  if (row.reads.some((name) => !def.typeParams.some((p) => p.name === name))) return;
+  const asset = partVisualAssetSchema.safeParse(partVisual(def, { values: {} }, packs));
+  if (asset.success && asset.data.uri.startsWith("data:")) return { asset: asset.data };
+  return undefined;
+}
+
+/**
  * A part type as a guest gets it: its shape, how it moves, what a person can
  * do with it and what that is called, with only the parameters those read. Its
  * description, source, connections' loads, clearances, drawings' symbols and
@@ -123,9 +166,10 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
   const made = played.get(def);
   const packs = activePackSet();
   if (made?.words === words && made.packs === packs) return made.type;
-  const { hosting, datumFrames, visualAsset, model, positions, interactions, behaviors, materials } = def;
+  const { hosting, datumFrames, model, positions, interactions, behaviors, materials } = def;
   const does = behaviors && playedBehaviors(behaviors);
-  const brought = broughtPictures(def);
+  const visual = guestVisual(def, packs);
+  const brought = broughtPictures(def), visualAsset = playedLook(def) ?? visual?.asset;
   const drawn = namedOnly(storedPartTypeDefinitionSchema, {
     // People pick who to walk as by name. Any other part shows what its interactions are called, never its product.
     ...(avatarOf(def) ? { familyName: def.familyName, typeName: def.typeName } : { familyName: "Part", typeName: "Part" }),
@@ -140,7 +184,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
     tagFields: [],
     source: { kind: "builtin", libraryVersion: "guest" },
     ...(model ? { model: playedModel(model) } : {}),
-    ...(visualAsset && travels(visualAsset.uri) ? { visualAsset } : {}),
+    ...(visualAsset ? { visualAsset } : {}),
     ...(datumFrames ? { datumFrames } : {}),
     ...(positions ? { positions: positions.map((p) => ({ ...sentOf(p, POSITION), envelopes: [] })) } : {}),
     ...(interactions ? { interactions } : {}),
@@ -148,7 +192,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
   }) as PartTypeDefinition;
   const params = new Map([...def.typeParams, ...def.instanceParams].map((p) => [p.name, p]));
   const kept = new Set<string>();
-  const queue = [...referencedParams(drawn), ...wordsIn({ positions: drawn.positions, interactions: drawn.interactions, does }), ...words, ...NAMED, ...[...params.keys()].filter(playValueKept)];
+  const queue = [...(visual?.row?.reads ?? []), ...referencedParams(drawn), ...wordsIn({ positions: drawn.positions, interactions: drawn.interactions, does }), ...words, ...NAMED, ...[...params.keys()].filter(playValueKept)];
   for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
     const param = params.get(name);
     if (!param || kept.has(name)) continue;
@@ -156,13 +200,19 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
     if (param.formula) queue.push(...formulaNames(parseFormula(param.formula)));
   }
   const keep = (list: readonly ParamDef[]) => list.filter((p) => kept.has(p.name)).map((p) => ({ ...sentOf(p, PARAM), label: p.name }));
+  const typeParams = keep(def.typeParams);
+  const typeValues = Object.fromEntries(Object.entries(def.typeValues).filter(([key]) => kept.has(key)));
+  if (visual?.row && !kept.has(PART_VISUAL_PARAM.name)) {
+    typeParams.push({ ...PART_VISUAL_PARAM });
+    typeValues[PART_VISUAL_PARAM.name] = visual.row.id;
+  }
   const type: PlayedPartType = {
     definition: {
       ...drawn,
       ...(does ? { behaviors: does } : {}),
-      typeParams: keep(def.typeParams),
+      typeParams,
       instanceParams: keep(def.instanceParams),
-      typeValues: Object.fromEntries(Object.entries(def.typeValues).filter(([key]) => kept.has(key))),
+      typeValues,
     },
     values: kept,
   };
