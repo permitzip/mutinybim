@@ -63,7 +63,7 @@ describe("bim-script markups kit & ctx.render", () => {
     },
   );
 
-  it("leaves both marks intact when a script catches a Map filter refusal", async () => {
+  it("leaves both marks intact after malformed kit filters and hidden raw filters", async () => {
     const model = runCmd(makeModel(), { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101",
       points: [{ x: 40, y: 30 }], markup: { status: "resolved" } });
     const script = defineScript({
@@ -77,6 +77,12 @@ describe("bim-script markups kit & ctx.render", () => {
             ctx.report("refusal", String(error));
           }
         }
+        const clear = { type: "clear_sheet_markups", sheetId: "sheet-m101" } as const;
+        try {
+          ctx.edit(Object.defineProperty(clear, "status", { value: "resolved" }));
+        } catch (error) {
+          ctx.report("refusal", String(error));
+        }
         ctx.report("remaining", markups.list(ctx, "M-101").map(m => [m.id, m.status]));
       },
     });
@@ -84,6 +90,7 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(output).toMatchObject({ steps: 0, report: [
       { value: expect.stringMatching(/markups\.clear.*plain/) },
       { value: expect.stringMatching(/markups\.clear.*plain/) },
+      { value: expect.stringMatching(/clear_sheet_markups.*valid edit/) },
       { value: expect.arrayContaining([["mk-1", "open"], ["done", "resolved"]]) },
     ] });
   });

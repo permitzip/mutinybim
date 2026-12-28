@@ -52,12 +52,18 @@ describe("sheet review markups", () => {
   it("validates the raw command, batch and envelope before a filter can be lost", () => {
     const base = { type: "clear_sheet_markups", sheetId: "sheet-m101" } as const;
     const request = { idempotencyKey: "review-clear", baseRevision: 0, actor: { kind: "agent", id: "agent:review", name: "Tester" }, cites: ["test"], clientSessionId: "reviewer" };
-    for (const fields of [{ status: "open" }, { statuses: ["unsupported"] }, { statuses: [] }, { statuses: null }]) {
-      const wrong = { ...base, ...fields };
+    const getter = jest.fn(() => ["resolved"]);
+    for (const wrong of [
+      { ...base, status: "open" }, { ...base, statuses: ["unsupported"] }, { ...base, statuses: [] },
+      { ...base, statuses: null }, { ...base, statuses: undefined },
+      Object.defineProperty({ ...base }, "status", { value: "resolved" }),
+      Object.defineProperty({ ...base }, "statuses", { get: getter, enumerable: true }),
+    ]) {
       expect(commandSchema.safeParse(wrong).success).toBe(false);
       expect(commandSchema.safeParse({ type: "batch_edits", commands: [wrong] }).success).toBe(false);
       expect(commandRequestSchema.safeParse({ ...request, command: wrong }).success).toBe(false);
     }
+    expect(getter).not.toHaveBeenCalled();
     for (const command of [base, { ...base, statuses: ["open", "addressed"] }]) {
       expect(commandRequestSchema.parse({ ...request, command })).toEqual({ ...request, command });
     }
