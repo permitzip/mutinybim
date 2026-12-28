@@ -51,6 +51,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
+- [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
+- [`civil.placeMassingFit`](#civilplacemassingfit): Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them.
 - [`civil.featureLineExchange`](#civilfeaturelineexchange): Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none.
 - [`civil.placeFeatureLineExchange`](#civilplacefeaturelineexchange): Places a live table of feature lines as an IFC file states them on a sheet (calculation block civil.feature_line_exchange): each line written as a 3D curve with its points, low and high heights and 3D length, and each line without one with the reason, as civil.featureLineExchange reads them.
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
@@ -1502,6 +1504,164 @@ export default defineScript({
       block,
       before: { units: before.units, binding: before.binding },
       after: { units: after.units, binding: after.binding, bindingMessage: after.bindingMessage },
+    });
+  },
+});
+```
+
+</details>
+
+## civil.massingFit
+
+Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap. Each breach says by how much and where (floor outside the setbacks as plan pieces, by storey). A slab with use struct.roof* is the roof: it sets the top and is not floor area. A control not stated leaves its check open (envelope unknown, unless another check fails); a slab that can't be measured is named, not dropped. Needs every slab and zone in the script's reads. Writes nothing.
+
+```ts
+massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
+```
+
+Topics: civil, massing fit, massing option, zoning envelope, setbacks, height cap, lot coverage, far, breach, target area, C-121
+
+Search phrases: massing fit zoning envelope, does my massing fit the zoning, check massing against setbacks height far
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeMassingFit
+
+Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them. The block stores the group, the parcel and the stated controls, never the figures, so moving, adding or deleting a floor, editing the parcel or setback zone, or an undo, shows the next time the sheet draws or prints. Returns the block's id.
+
+```ts
+placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+```
+
+Topics: civil, massing fit, live sheet, calculation block, massing options sheet, C-121
+
+Search phrases: put the massing fit on a sheet, live massing table
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
     });
   },
 });

@@ -144,7 +144,7 @@ import {
 } from "./alignment-export";
 import { facilityLevelWriter, inferFacility, writeFacilityRoot, type IfcFacilityExportSpec } from "./facility-tree";
 import { sortGridAxes } from "./grid-axes";
-import { derivedIfcGuid, ifcGuidToUuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid, uuidV5 } from "./guid";
+import { derivedIfcGuid, ifcGuidToUuid, importedIfcGlobalId, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid, uuidV5 } from "./guid";
 import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
@@ -559,14 +559,8 @@ function namedElementType(els: ModelState["elements"], el: BimElement): Extract<
   return type?.kind === "element_type" ? type : null;
 }
 
-/** The GlobalId an element was imported with (`provenance.ifcGlobalId`; levels: their storey's). */
-function importedGlobalId(el: BimElement): string | null {
-  const prov: unknown = Reflect.get(el, "provenance");
-  const fromProv: unknown = typeof prov === "object" && prov !== null ? Reflect.get(prov, "ifcGlobalId") : undefined;
-  if (isIfcGuid(fromProv)) return fromProv;
-  if (el.kind === "level" && isIfcGuid(el.source?.storeyId)) return el.source.storeyId;
-  return null;
-}
+/** The GlobalId an element was imported with (`provenance.ifcGlobalId`; levels: their storey's): the kernel's rule, shared with the BCF import preview. */
+const importedGlobalId = (el: BimElement): string | null => importedIfcGlobalId(el);
 
 /** What a record is called in a message: its kind in words and, when it has one, its mark, name, label or number. */
 function recordWords(el: { readonly kind: string }): string {
@@ -1023,6 +1017,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       console.error(`[bim-ifc] a record's writer threw; the record ${what} left out of the file`, { elementId: el.id, kind: el.kind, err });
       g.dropFrom(from);
       geo.dropFrom(from);
+      if (axisContext && axisContext.ref > from) axisContext = undefined;
       guids.undo();
       warnings.length = warned;
       Object.assign(counts, before);
@@ -1049,6 +1044,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const context = g.add("IFCGEOMETRICREPRESENTATIONCONTEXT", [$, str("Model"), { int: 3 }, real(1e-5), world, g.add("IFCDIRECTION", [list([real(north.x), real(north.y)])])]);
   const bodyContext = g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Body"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]);
   const geo = new GeometryWriter(g, bodyContext);
+  let axisContext: StepRef | undefined;
   const siteRecord = els["site"];
   if (siteRecord?.kind === "site") {
     if (!northKnown) warn(`${siteRecord.id}: the site's true north is not a number, so the file is written with plan north as true north. Set true north again, then export again.`);
@@ -1428,6 +1424,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
+  const nativeRoundParts = new Set<string>();
   const materialMembers = new Map<string, StepRef[]>();
   /** One IfcMaterial per name, shared by the plain associations and the layer sets. */
   const materialRefs = new Map<string, StepRef>();
@@ -1704,7 +1701,38 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         let body: StepRef | null = null;
         if (type) {
           try {
-            if (type.definition.model && partModelReady(type.definition)) {
+            const rules = cls.classId === el.classId && cls.classId ? registry.getClass(cls.classId)?.ifc?.import?.options : undefined;
+            const nativeSystem = rules?.nativeRoundPartSystem;
+            const native = typeof nativeSystem === "string" && rules?.nativeRoundPartCategory === type.definition.category &&
+              !type.definition.model && !el.mount;
+            const shape = native ? resolveGeometry(type.definition, el.values) : [];
+            const primitive = shape.length === 1 ? shape[0] : undefined;
+            const connectors = native ? resolveConnectors(type.definition, el.values) : [];
+            const service = typeof nativeSystem === "string" ? services.byId.get(nativeSystem) : undefined;
+            if (primitive?.kind === "cylinder" && primitive.axis === "z" && service?.ifc.system === "IfcDistributionSystem" &&
+                predefinedTypes("IfcDistributionSystem").has(service.ifc.predefinedType) && connectors.length > 0 &&
+                connectors.length === type.definition.connectors.length && connectors.every((c) => c.domain === service.connector &&
+                  c.systemKind === nativeSystem && c.shape === "round" && (c.diameter ?? 0) > 0)) {
+              const [x, y, z] = primitive.center;
+              body = geo.sweep({ x, y, z: z - primitive.height / 2 }, { x, y, z: z + primitive.height / 2 },
+                { diameter: primitive.radius * 2 });
+              if (body && cls.classId) {
+                nativeRoundParts.add(el.id);
+                bag.set("MutinyBIM_Element", { kind: "text", name: "Class", value: cls.classId });
+                bag.set("MutinyBIM_Part", { kind: "text", name: "Class", value: cls.classId });
+                bag.set("MutinyBIM_Part", { kind: "text", name: "Category", value: type.definition.category });
+                bag.set("MutinyBIM_Part", { kind: "number", name: "ConnectorCount", value: connectors.length });
+                // The class has its own instance fields beside the part type's parameters.
+                const classValues: Record<string, ParamValue> = {};
+                for (const field of parameterRegistry.fieldsFor(cls.classId)) {
+                  if (!field.key || field.binding !== "instance" || !field.ifc || !("pset" in field.ifc)) continue;
+                  const value = el.values[field.key];
+                  if (value !== undefined) classValues[field.key] = value;
+                }
+                parameterValues(bag, classValues, undefined, cls.entity);
+              }
+            }
+            if (!body && type.definition.model && partModelReady(type.definition)) {
               // The same solid the screen, sheets and clash read; its feature boxes are for picking only.
               // One item per rigid piece: a part that doesn't move has one, a part that moves one per body.
               const bodies = partBodyMeshes(type.definition, el.values, "fine");
@@ -1714,7 +1742,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
               if (file && !fileMesh) throw new Error("Its mesh file has no body to write.");
               body = fileMesh ? geo.meshes([{ positions: mountedPositions(fileMesh.positions, el.mount), indices: fileMesh.indices }], true, true)
                 : geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
-            } else {
+            } else if (!body) {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
               const solids = resolveGeometry(type.definition, el.values);
               // One upright prism or cylinder, placed as drawn, is written as itself; anything else as its box.
@@ -1880,15 +1908,20 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const bounds = s.shape === "conduit" ? conduitEnds(el) : el.domain === "profile" ? straightPiece(els, el) : measuredRunPiece(els, el);
       if (bounds !== el) segmentEnds.set(el.id, bounds);
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
+      const flexible = !!el.flex && el.size.shape === "round" && cls.entity === "IfcDuctSegment";
       const body = el.flex
         ? (() => {
             const mesh = fittingMesh({ family: null, tubes: [{ rings: flexRings(el), faceted: false }], plates: [], faces: {}, takeoffs: {} });
-            return geo.mesh(mesh.positions, mesh.indices, false);
+            const axis = flexible ? {
+              context: axisContext ??= g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Axis"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]),
+              points: flexPoints(el),
+            } : undefined;
+            return geo.mesh(mesh.positions, mesh.indices, false, axis);
           })()
         : s.shape === "rect" && s.openWallMm !== undefined
           ? geo.sweepOpenSection(bounds.start, bounds.end, s.width, s.height, s.openWallMm)
           : geo.sweep(bounds.start, bounds.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined);
-      product = writeElement(el, cls, name, null, placement, body);
+      product = writeElement(el, flexible ? { ...cls, predefinedType: "FLEXIBLESEGMENT" } : cls, name, null, placement, body);
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
         const path = `run.${dimension}`;
@@ -2898,6 +2931,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           props.push({ kind: "text", name: RATED_VOLTAGES, value: ratings });
         }
         sharePortSet(port, CONNECTOR_SET, props);
+        if (nativeRoundParts.has(el.id)) {
+          sharePortSet(port, "MutinyBIM_Port", [
+            { kind: "text", name: "ConnectorId", value: c.id },
+            { kind: "text", name: "SystemKind", value: c.systemKind },
+          ]);
+        }
       }
       for (const [connector, link] of Object.entries(el.links ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) connections.push([`${el.id}|${connector}`, `${link.elementId}|${link.port}`]);
     } else if (el.kind === "run_segment") {
