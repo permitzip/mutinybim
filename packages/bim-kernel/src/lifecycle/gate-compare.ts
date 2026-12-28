@@ -25,7 +25,7 @@ export interface GateSummary {
   /** What a person reads ("Construction documents", "As built at handover"). */
   readonly label: string;
   readonly purpose: string;
-  /** The copy it was frozen on (`main` for the main copy). */
+  /** The lineage label recorded at freeze time. This does not create a copy. */
   readonly lineageId: string;
   readonly revision: number;
   /** Who froze it: their display name, else their subject. */

@@ -56,7 +56,9 @@ describe("Showcase G-963: design record against as-built", () => {
     const text = block(model);
     expect(text).toContain("G963-OFFICE | Count | 4 ea | 5 ea | +1 ea | not recorded +1 ea");
     expect(text).toContain("G963-OFFICE | Length | 100 ft | 120 ft | +20 ft | not recorded +20 ft");
-    expect(text).toMatch(/frozen on different copies/);
+    expect(text).toContain("lineage main,");
+    expect(text).toContain("lineage as-built,");
+    expect(text).toContain("different recorded lineages");
     const svg = page(model);
     expect(svg).toContain("DESIGN RECORD AGAINST AS-BUILT (LIVE FROM THE TWO GATES)");
     expect(svg).toContain("G963-OFFICE");
@@ -87,6 +89,7 @@ describe("Showcase G-963: design record against as-built", () => {
     const same = { ...model, elements: { ...model.elements, [g.id]: { ...g, gate: design.gate, digest: design.digest } } } as unknown as ModelState;
     expect(block(same)).toContain("Lines that differ = 0");
     expect(block(same)).toContain("No quantity differs");
+    expect(block(same)).toContain("same recorded lineage");
   });
 
   it("prints without findings", () => {

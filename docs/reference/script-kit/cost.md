@@ -29,7 +29,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.versionDelta`](#costversiondelta): The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set).
 - [`cost.quantityChange`](#costquantitychange): The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds).
 - [`cost.quantityChangeBlock`](#costquantitychangeblock): A live quantity change table for a sheet (Showcase G-935), with the elements counted per kind beside it.
-- [`cost.gates`](#costgates): The model's gates (#2261): each frozen stage, oldest revision first, with its id, stage, label, purpose, the copy it was frozen on (lineageId), revision, who froze it (frozenBy) and when (frozenAt), its digest, intact (whether the record still matches that digest) and how many quantity lines it holds.
+- [`cost.gates`](#costgates): The model's gates (#2261): each frozen stage, oldest revision first, with its id, stage, label, purpose, the recorded lineage label (lineageId), revision, who froze it (frozenBy) and when (frozenAt), its digest, intact (whether the record still matches that digest) and how many quantity lines it holds.
 - [`cost.compareGates`](#costcomparegates): Two frozen gates compared quantity by quantity (#2261, Showcase G-963): the design record against the as-built, or any two gates, by record id (cost.gates).
 - [`cost.gateComparisonBlock`](#costgatecomparisonblock): A live gate comparison table for a sheet (Showcase G-963).
 - [`cost.bidPackages`](#costbidpackages): Split the model's work into bid packages by trade and check that every takeoff line lands in exactly one.
@@ -1314,7 +1314,7 @@ export default defineScript({
 
 ## cost.gates
 
-The model's gates (#2261): each frozen stage, oldest revision first, with its id, stage, label, purpose, the copy it was frozen on (lineageId), revision, who froze it (frozenBy) and when (frozenAt), its digest, intact (whether the record still matches that digest) and how many quantity lines it holds. A gate is written when a person freezes a stage (freeze_stage); this only reads them. Pass two ids to cost.compareGates. Needs reads: { all: true }.
+The model's gates (#2261): each frozen stage, oldest revision first, with its id, stage, label, purpose, the recorded lineage label (lineageId), revision, who froze it (frozenBy) and when (frozenAt), its digest, intact (whether the record still matches that digest) and how many quantity lines it holds. A gate is written when a person freezes a stage (freeze_stage); this only reads them. Pass two ids to cost.compareGates. Needs reads: { all: true }.
 
 ```ts
 gates(ctx: ScriptContext): readonly GateSummary[]
@@ -1370,7 +1370,7 @@ export default defineScript({
 
 ## cost.compareGates
 
-Two frozen gates compared quantity by quantity (#2261, Showcase G-963): the design record against the as-built, or any two gates, by record id (cost.gates). Each line that differs has group, label, measure, unit, before, after, delta and byBasis (the same split by basis: measured, assumed, not_recorded...), largest change first; sameLineage says whether both were frozen on one copy; from and to are the two gates' summaries. With price: { sourceId, reader, sources? } both gates' quantities are priced with your own list in your process: cost lists each basis's before and after in minor units, and unpriced the groups the list has no price for. Nothing is stored. A gate not in the model, a record that isn't a gate, the same gate twice and a gate whose record no longer matches the digest it was frozen with are refused in words. Read only. Needs reads: { all: true }.
+Two frozen gates compared quantity by quantity (#2261, Showcase G-963): the design record against the as-built, or any two gates, by record id (cost.gates). Each line that differs has group, label, measure, unit, before, after, delta and byBasis (the same split by basis: measured, assumed, not_recorded...), largest change first; sameLineage says whether the recorded lineage IDs match; from and to are the two gates' summaries. With price: { sourceId, reader, sources? } both gates' quantities are priced with your own list in your process: cost lists each basis's before and after in minor units, and unpriced the groups the list has no price for. Nothing is stored. A gate not in the model, a record that isn't a gate, the same gate twice and a gate whose record no longer matches the digest it was frozen with are refused in words. Read only. Needs reads: { all: true }.
 
 ```ts
 compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison

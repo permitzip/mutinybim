@@ -67,7 +67,7 @@ function changeWords(def: MeasureDef, delta: number, display: "us" | "metric"): 
 }
 
 function gateWords(g: GateSummary): string {
-  return `${g.label} (${g.id}, revision ${g.revision}, on ${g.lineageId}, frozen ${g.frozenAt.slice(0, 10)} by ${g.frozenBy})`;
+  return `${g.label} (${g.id}, revision ${g.revision}, lineage ${g.lineageId}, frozen ${g.frozenAt.slice(0, 10)} by ${g.frozenBy})`;
 }
 
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
@@ -85,7 +85,7 @@ export function gateComparisonSheetSpec(model: Pick<ModelState, "elements" | "se
   const basis = [
     `from ${gateWords(cmp.from)}`,
     `to ${gateWords(cmp.to)}`,
-    cmp.sameLineage ? "both frozen on the same copy" : "frozen on different copies",
+    cmp.sameLineage ? "same recorded lineage" : "different recorded lineages",
     "quantities only: no gate stores money",
   ].join("; ");
   return {

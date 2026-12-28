@@ -341,7 +341,6 @@ function gateIdsOf(helper: string, spec: unknown, usage: string): { readonly fro
   const { from, to } = spec as { from?: unknown; to?: unknown };
   for (const [key, value] of [["from", from], ["to", to]] as const) {
     if (typeof value !== "string" || value.trim() === "") throw new ScriptRunError(`${helper}: ${key} must be a gate's record id, as cost.gates lists it.`);
-    if (value.includes(",")) throw new ScriptRunError(`${helper}: ${key} names one gate; ${JSON.stringify(value)} has a comma.`);
   }
   return { from: (from as string).trim(), to: (to as string).trim() };
 }
@@ -848,14 +847,8 @@ export const cost = {
     );
   },
   /**
-   * A live quantity change block for a sheet: pass `template` and `options` to `documents.placeCalcBlock`. The block
-   * stores only the two issue names and the elements the later issue added; each time the sheet draws or prints it
-   * measures them again (`cost.quantityChange`), so an edit to one of them, or its undo, changes the printed lines.
-   * The block says in its own rows that the earlier issue is the model without those elements, not a saved copy.
-   */
-  /**
-   * The model's gates (#2261): each frozen stage, oldest revision first, with its stage, label, purpose, the copy
-   * it was frozen on, the revision, who froze it and when, its digest, whether the record still matches that digest
+   * The model's gates (#2261): each frozen stage, oldest revision first, with its stage, label, purpose, the
+   * recorded lineage label, the revision, who froze it and when, its digest, whether the record still matches that digest
    * (`intact`) and how many quantity lines it holds. A gate is written when a person freezes a stage
    * (`freeze_stage`); this only reads them. Needs the complete model (reads: { all: true }).
    */
@@ -866,7 +859,7 @@ export const cost = {
    * Two frozen gates compared, quantity by quantity (#2261): the design record against the as-built, or any two
    * gates of the model, by their record ids (`cost.gates`). Each line that differs has the group, measure, unit,
    * total before and after, the change and the same split by basis (measured, assumed, not recorded...), largest
-   * change first. `sameLineage` says whether both were frozen on one copy. With `price: { sourceId, reader }` both
+   * change first. `sameLineage` says whether the recorded lineage IDs match. With `price: { sourceId, reader }` both
    * gates' quantities are priced with your own list in your process (`cost`, by basis, in minor units; groups the
    * list has no price for are in `unpriced`); nothing is stored. A gate that isn't in the model, the same gate twice,
    * or a gate whose record no longer matches the digest it was frozen with is refused in words. Read only. Needs the
@@ -913,6 +906,12 @@ export const cost = {
     if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);
     return { template: GATE_COMPARISON_SHEET_ID, options };
   },
+  /**
+   * A live quantity change block for a sheet: pass `template` and `options` to `documents.placeCalcBlock`. The block
+   * stores only the two issue names and the elements the later issue added; each time the sheet draws or prints it
+   * measures them again (`cost.quantityChange`), so an edit to one of them, or its undo, changes the printed lines.
+   * The block says in its own rows that the earlier issue is the model without those elements, not a saved copy.
+   */
   quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock {
     const helper = "cost.quantityChangeBlock";
     if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError(`${helper}({ from, to, added }) takes the two issue names and the elements the later one added.`);

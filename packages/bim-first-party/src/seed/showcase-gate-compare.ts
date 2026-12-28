@@ -105,7 +105,7 @@ export function showcaseGateCompareSheet(): readonly Command[] {
         { runs: [{ text: "SHOWCASE: WHAT WAS BUILT AGAINST WHAT WAS DRAWN", bold: true }] },
         { runs: [{ text: "The site office was drawn with four walls and the construction documents stage was frozen: that gate keeps the model's quantities by basis. A partition was added on site, then the second gate was frozen with the as-built lineage label." }] },
         { runs: [{ text: "The table compares the two gates each time the sheet is drawn. The site office's walls carry their own cost code, so their lines show one more wall, its length and its face area, with the basis each value rests on. Quantities only: a gate stores no money." }] },
-        { runs: [{ text: "Run it: cost.gates(ctx) lists the gates. cost.compareGates(ctx, { from: \"gate-g963-design-record\", to: \"gate-g963-as-built\" }) returns the same lines, and price: { sourceId, reader } prices both gates with your own list. The gate-compare example runs both." }] },
+        { runs: [{ text: "The gate-compare example lists the frozen gates with cost.gates(ctx) and compares their quantities with cost.compareGates(ctx, { from, to }). To price both gates privately, add price: { sourceId, reader } to the comparison options and use your own price list." }] },
       ],
     },
   ];
