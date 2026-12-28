@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  areaConvexPieces, asElementId, clipPolygonToConvex, componentBaseMm, componentHeightMm, componentPlanOutline, distanceToOutline, elementsOfKind, instanceMaterialId, isLiveElement, outlineAreaMm2, planAreaCoverage, planObstaclesInBand, planRings, pointInOutline, recordsOfKinds, signedPolygonArea,
+  areaConvexPieces, asElementId, clipPolygonToConvex, componentBaseMm, componentHeightMm, componentPlanOutline, distanceToOutline, elementsOfKind, instanceMaterialId, isLiveElement, lengthText, outlineAreaMm2, planAreaCoverage, planObstaclesInBand, planRings, pointInOutline, recordsOfKinds, signedPolygonArea, unitSystemOf,
   type BimElement, type ElementId, type ElementKindItem, type MeasureRuleDef, type ModelState, type ParamValue, type PlanGraphic, type StoredAddOnElement, type Vec2,
 } from "@permitzip/bim-kernel";
 import type { PackClass } from "@permitzip/bim-pack/runtime";
@@ -120,8 +120,6 @@ export const COUNTERTOP_MEASURE_RULE: MeasureRuleDef = {
   },
 };
 
-const FIXTURE_KINDS: ReadonlySet<string> = new Set(["component", "part"]);
-
 export type CountertopProblemKind = "nothing_under" | "reaches_too_far" | "empty_cutout" | "strip_too_thin" | "runs_into" | "no_material" | "unread";
 
 export interface CountertopCutout {
@@ -211,10 +209,28 @@ function furthestFrom(regions: readonly (readonly Vec2[])[], outlines: readonly 
   return most;
 }
 
+/** A shape that can't be read matters only for a fixture this close, mm: ground, or a machine across the site, isn't in a top. */
+const NEAR_MM = 5000;
+const fixtureNear = (el: BimElement | undefined, outline: readonly Vec2[]): boolean =>
+  (el?.kind === "component" || el?.kind === "part") && (pointInOutline(el.position, outline) || distanceToOutline(el.position, outline) <= NEAR_MM);
+
+/** Reads a level's bodies once for each height band, however many tops share it. */
+type BandReader = (levelId: string, bottomMm: number, topMm: number) => ReturnType<typeof planObstaclesInBand>;
+function bandReader(model: ModelState): BandReader {
+  const read = new Map<string, ReturnType<typeof planObstaclesInBand>>();
+  return (levelId, bottomMm, topMm) => {
+    const key = `${levelId} ${bottomMm} ${topMm}`;
+    const found = read.get(key) ?? planObstaclesInBand(model, levelId, { bottomMm, topMm });
+    read.set(key, found);
+    return found;
+  };
+}
+
 const some = (ids: readonly string[]): string => `${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ` and ${ids.length - 3} more` : ""}`;
 
-function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, options: CountertopOptions): CountertopReport {
+function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, options: CountertopOptions, inBand: BandReader): CountertopReport {
   const topMm = top.baseOffsetMm + top.thicknessMm;
+  const long = (mm: number): string => lengthText(mm, unitSystemOf(model));
   const holes = top.holes ?? [];
   const solid = areaConvexPieces(top.outline, holes);
   const holePieces = holes.map((h) => areaConvexPieces(h));
@@ -236,14 +252,14 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
   else {
     unsupportedM2 = measureIn(cover.uncoveredArea, "m2");
     furthestMm = Math.round(furthestFrom(cover.regions.map((r) => r.outline.map((p) => ({ x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm") }))), outlines));
-    if (options.maxReachMm !== undefined && furthestMm > options.maxReachMm + 0.5) say("reaches_too_far", ids(under.map((c) => c.id)), `It reaches ${furthestMm} mm past the casework under it. The most you allow is ${Math.round(options.maxReachMm)} mm.`);
+    if (options.maxReachMm !== undefined && furthestMm > options.maxReachMm + 0.5) say("reaches_too_far", ids(under.map((c) => c.id)), `It reaches ${long(furthestMm)} past the casework under it. The most you allow is ${long(options.maxReachMm)}.`);
   }
 
   const skip = new Set<string>([el.id, ...under.map((c) => c.id)]);
   const level = model.elements[top.levelId];
   const floorMm = level?.kind === "level" ? level.elevationMm : 0;
-  const round = planObstaclesInBand(model, top.levelId, { bottomMm: top.baseOffsetMm - BELOW_MM, topMm: topMm + ABOVE_MM });
-  const inside = planObstaclesInBand(model, top.levelId, { bottomMm: top.baseOffsetMm + Math.min(1, top.thicknessMm / 4), topMm: topMm - Math.min(1, top.thicknessMm / 4) });
+  const round = inBand(top.levelId, top.baseOffsetMm - BELOW_MM, topMm + ABOVE_MM);
+  const inside = inBand(top.levelId, top.baseOffsetMm + Math.min(1, top.thicknessMm / 4), topMm - Math.min(1, top.thicknessMm / 4));
   const cutouts = holes.map((hole, i): CountertopCutout => {
     const itemIds = ids(round.obstacles.filter((o) => !skip.has(o.id) && sharedMm2(o.outline, holePieces[i] ?? []) > TOUCH_MM2).map((o) => o.id));
     const size = sizeOf(hole);
@@ -251,7 +267,7 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
   });
   cutouts.forEach((c, i) => {
     if (c.itemIds.length === 0) say("empty_cutout", [], `Nothing stands in cutout ${i + 1}.`);
-    if (options.minStripMm !== undefined && c.stripMm < options.minStripMm - 0.5) say("strip_too_thin", [], `Only ${Math.round(c.stripMm)} mm of top is left beside cutout ${i + 1}. The least you allow is ${Math.round(options.minStripMm)} mm.`);
+    if (options.minStripMm !== undefined && c.stripMm < options.minStripMm - 0.5) say("strip_too_thin", [], `Only ${long(c.stripMm)} of top is left beside cutout ${i + 1}. The least you allow is ${long(options.minStripMm)}.`);
   });
   const shared = new Map<string, { solid: number; hole: number }>();
   for (const o of inside.obstacles) {
@@ -264,8 +280,7 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
   if (into.length > 0) say("runs_into", into, `${some(into)} ${into.length === 1 ? "runs" : "run"} into the top where there is no cutout.`);
   const inCutouts = new Set<string>(cutouts.flatMap((c) => c.itemIds));
   const standingIds = ids(round.obstacles.filter((o) => !skip.has(o.id) && !inCutouts.has(o.id) && !into.includes(asElementId(o.id)) && o.zMm !== undefined && Math.abs(o.zMm.bottom - floorMm - topMm) <= BELOW_MM && sharedMm2(o.outline, solid) > 0).map((o) => o.id));
-  // Ground and other shapes with no box on the level are unread too. Only a fixture could be in or on a top.
-  const unread = ids([...new Set([...round.unread, ...inside.unread])].filter((id) => !skip.has(id) && FIXTURE_KINDS.has(model.elements[id]?.kind ?? "")));
+  const unread = ids([...new Set([...round.unread, ...inside.unread])].filter((id) => !skip.has(id) && fixtureNear(model.elements[id], top.outline)));
   if (unread.length > 0) say("unread", unread, `${some(unread)} on this level couldn't be read, so ${unread.length === 1 ? "it isn't" : "they aren't"} in this list.`);
   const materialId = instanceMaterialId(el) || null;
   if (materialId === null) say("no_material", [], "No material is given.");
@@ -283,5 +298,6 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
 export function countertopReports(model: ModelState, options: CountertopOptions = {}): readonly CountertopReport[] | { readonly refused: string } {
   for (const id of options.ids ?? []) if (!asCountertop(model.elements[id])) return { refused: `${id} isn't a countertop in this model.` };
   const all = options.ids ? [...new Set(options.ids)].flatMap((id) => model.elements[id] ?? []) : recordsOfKinds(model.elements, [COUNTERTOP_KIND]).filter(isLiveElement);
-  return all.flatMap((el) => { const top = asCountertop(el); return top ? [reportOne(model, el, top, options)] : []; }).sort((a, b) => (a.mark ?? a.id).localeCompare(b.mark ?? b.id, "en", { numeric: true }));
+  const inBand = bandReader(model);
+  return all.flatMap((el) => { const top = asCountertop(el); return top ? [reportOne(model, el, top, options, inBand)] : []; }).sort((a, b) => (a.mark ?? a.id).localeCompare(b.mark ?? b.id, "en", { numeric: true }));
 }

@@ -25,7 +25,7 @@ export function countertopSheetSpec(model: ModelState, request: CalcSheetBuildRe
   const units = unitSystemOf(model);
   const long = (mm: number): string => lengthText(mm, units);
   const area = (m2: number): string => (units === "imperial" ? `${measureIn(measure("area", m2, "m2"), "ft2").toFixed(1)} sq ft` : `${m2.toFixed(2)} m²`);
-  const nameOf = (id: string): string => { const el = model.elements[id]; const mark = el && "mark" in el && typeof el.mark === "string" ? el.mark.trim() : ""; return mark || id; };
+  const nameOf = (id: string): string => { const el = model.elements[id]; const mark = el && "mark" in el && typeof el.mark === "string" ? el.mark.trim() : ""; const label = el?.kind === "component" ? el.typeName?.trim() : ""; return mark || label || id; };
   const name = (t: (typeof tops)[number]): string => t.mark ?? t.id;
   const rows = tops.flatMap((t) => t.problems.map((p) => [name(t), p.message]));
   return {
