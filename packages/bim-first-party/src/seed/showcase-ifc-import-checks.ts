@@ -47,7 +47,7 @@ export const IFC_IMPORT_CHECKS_SYSTEM_ID = id(IFC_IMPORT_CHECKS_SYSTEM);
 export const IFC_IMPORT_CHECKS_ORIGIN = { x: -300_000, y: 400_000 } as const;
 const X0 = IFC_IMPORT_CHECKS_ORIGIN.x;
 const Y0 = IFC_IMPORT_CHECKS_ORIGIN.y;
-// 203 (8"), a thickness the Showcase's plain "Wall" rows already have, so A-103's wall type schedule gains no row.
+// 203 (8"), the same thickness as the plain walls on campus. The study group stays out of campus quantities.
 const THICK = 203;
 
 const pt = (x: number, y: number, z: number): ImportPoint => ({ x: X0 + x, y: Y0 + y, z });

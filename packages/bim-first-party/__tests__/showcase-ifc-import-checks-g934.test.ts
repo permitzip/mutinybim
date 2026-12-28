@@ -7,6 +7,7 @@
  */
 import { validateModel, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
+import { isShowcaseStudyGroup } from "../src/seed/showcase-takeoff";
 import { IFC_IMPORT_CHECKS_IDS, IFC_IMPORT_CHECKS_ORIGIN, IFC_IMPORT_CHECKS_SHOWCASE_SHEET, IFC_IMPORT_CHECKS_SYSTEM_ID } from "../src/seed/showcase-ifc-import-checks";
 
 const model: ModelState = createShowcaseDemoModel("showcase-g934");
@@ -23,6 +24,13 @@ it("lands the two walls, two slabs and the duct in its system", () => {
   expect(model.elements[IFC_IMPORT_CHECKS_IDS.floor]?.kind).toBe("slab");
   expect(model.elements[IFC_IMPORT_CHECKS_IDS.sunken]?.kind).toBe("slab");
   expect(model.elements[IFC_IMPORT_CHECKS_IDS.duct]).toMatchObject({ kind: "run_segment", systemId: IFC_IMPORT_CHECKS_SYSTEM_ID });
+});
+
+it("keeps the imported examples out of the campus wall inventory and quantity takeoffs", () => {
+  for (const id of Object.values(IFC_IMPORT_CHECKS_IDS)) {
+    const el = model.elements[id];
+    expect(isShowcaseStudyGroup(el && "groupId" in el ? el.groupId : undefined)).toBe(true);
+  }
 });
 
 it("puts G-934 in the sheet list once, its table read from the receipt's object checks", () => {
