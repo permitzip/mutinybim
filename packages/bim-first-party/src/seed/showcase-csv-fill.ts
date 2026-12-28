@@ -87,7 +87,7 @@ export function showcaseCsvFillSetup(): readonly Command[] {
       type: "create_sheet",
       sheetId: CSV_FILL_SHEET,
       number: "G-467",
-      name: "SCHEDULE CELLS FROM A PASTED CSV",
+      name: "CSV SCHEDULE EDITS",
       discipline: "general",
       group: "Coordination",
       sortOrder: 8467,
