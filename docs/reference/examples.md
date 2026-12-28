@@ -13965,13 +13965,15 @@ export default defineScript({
     }
     // Lifted where the carriage met it, 930 ahead of the truck. Then back by the forks' own length and 30 more.
     const from = crate.position.y - 500 - 930 - 1100 - truck.position.y;
-    for (const [label, pieces] of [["Empty", TRUCK], ["With CRATE-1 on its forks", [...TRUCK, CRATE]]] as const) {
-      const { state, contacts, firstContact, clearBeforeMm, unresolved } = await checks.move(ctx, {
-        kind: "vehicle", levelId: truck.levelId, vehicle: { wheelbase: mm(1300), maxSteerDeg: 40, pieces },
-        start: { x: mm(truck.position.x), y: mm(truck.position.y + from), headingDeg: 90 },
-        // Backward through the gate, short of FORKLIFT-3 where it stands.
-        segments: [{ kind: "straight", length: mm(3500 - from) }],
-      });
+    const drive = (pieces: readonly (typeof TRUCK[number] | typeof CRATE)[]) => ({
+      kind: "vehicle", levelId: truck.levelId, vehicle: { wheelbase: mm(1300), maxSteerDeg: 40, pieces },
+      start: { x: mm(truck.position.x), y: mm(truck.position.y + from), headingDeg: 90 },
+      // Backward through the gate, short of FORKLIFT-3 where it stands.
+      segments: [{ kind: "straight", length: mm(3500 - from) }],
+    } as const);
+    const [empty, loaded] = await checks.move(ctx, [drive(TRUCK), drive([...TRUCK, CRATE])]);
+    for (const [label, answer] of [["Empty", empty], ["With CRATE-1 on its forks", loaded]] as const) {
+      const { state, contacts, firstContact, clearBeforeMm, unresolved } = answer;
       const hit = contacts[0];
       const position = (travelMm: number) => Math.round((from + Math.sign(3500 - from) * travelMm) * 100) / 100;
       ctx.report(label, {
@@ -21863,6 +21865,50 @@ export default defineScript({
       options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 130, startYMm: 210, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 },
     });
     ctx.label("Tile layout for a sample floor");
+  },
+});
+```
+
+## Draw a countertop with a sink cutout
+
+Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.
+
+Run it: `npm run example -- countertop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/countertop.ts`](../../packages/bim-script/examples/countertop.ts).
+
+```ts
+/**
+ * A countertop over three cabinets with a sink cutout, checked before and after the sink goes in, and a live block.
+ *
+ * The top takes its height, depth and line from the cabinets. What is under it and in its cutouts is read from where
+ * things stand. The overhang, strip and thickness are yours: none is assumed. Nothing here checks its strength.
+ *
+ * Run it: `npm run example -- countertop`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1144", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a countertop over three sample cabinets and list it on a new sheet." });
+    const level = building.level(ctx, { name: "Countertop sample level", elevation: units.ft(500) });
+    const cabinets = [300, 900, 1500].map((x, i) => building.furniture(ctx, { id: `counter-base-${i + 1}`, category: "casework", level, at: at(x, 300), width: mm(600), depth: mm(600), height: mm(860), label: "Base cabinet" }));
+    const top = building.countertop(ctx, {
+      casework: cabinets, overhang: { start: mm(20), end: mm(20), right: mm(40) }, thickness: mm(30), material: "architecture.quartz_counter", mark: "CT-1",
+      cutouts: [{ at: at(900, 300), width: mm(500), depth: mm(400) }],
+    });
+    const limits = { maxReach: mm(150), minStrip: mm(75) };
+    const tell = (title: string) => ctx.report(title, building.countertopReport(ctx, { ids: [top], ...limits }).map((t) => ({ areaM2: Number(t.areaM2.toFixed(3)), outerEdgeMm: t.outerEdgeMm, furthestMm: t.furthestMm, cutouts: t.cutouts, problems: t.problems.map((p) => p.message) })));
+    tell("Before the sink");
+    building.furniture(ctx, { id: "counter-sink", level, at: at(900, 300), width: mm(480), depth: mm(380), height: mm(190), baseOffset: mm(700), label: "Sink" });
+    tell("With the sink in");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COUNTERTOPS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.countertops", { x: mm(20), y: mm(20) }, { title: "SAMPLE COUNTERTOP", options: { ids: top, maxReachMm: 150, minStripMm: 75 } });
   },
 });
 ```

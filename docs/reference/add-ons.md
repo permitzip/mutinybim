@@ -200,11 +200,11 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 9 |
+| Calculation sheets | 10 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 19 |
-| Element kinds | 8 |
+| Element classes | 20 |
+| Element kinds | 9 |
 | Field providers | 1 |
 | Form schedules | 8 |
 | IFC import rules | 3 |
@@ -213,7 +213,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Lint rules | 27 |
 | Material layer sets | 9 |
 | Materials | 43 |
-| Measure rules | 1 |
+| Measure rules | 2 |
 | Pack reads | 1 |
 | Parameter sets | 2 |
 | Plan graphics by class | 4 |
