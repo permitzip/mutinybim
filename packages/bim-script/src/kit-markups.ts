@@ -4,7 +4,6 @@ import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
   buildSheetBaseScene,
-  cropIsOn,
   documentIndex,
   layoutMarkupLabels,
   markupBounds,
@@ -13,6 +12,7 @@ import {
   markupViewportContext,
   sheetPaperSize,
   sheetViewports,
+  viewFrameSource,
   type DrawingItem,
   type MarkupLabel,
   type MarkupKind,
@@ -58,23 +58,25 @@ function sheetMarkupsOf(model: ModelState, sheetId: string, status: MarkupStatus
   return items.filter((item) => (item.markup?.status ?? "open") === status);
 }
 
-// An uncropped plan is centred on its visible geometry. Missing even one grid
-// can move that centre, including when a partial read still finds a hit.
+// A partial read can still locate fixed frames, and ordinary fitted
+// details when it includes all their drawing items.
 function markupHitsOnSheet(ctx: ScriptContext, model: ModelState, sheet: Sheet) {
   const hits = (item: DrawingItem) => markupViewportContext(model, sheet.id, item);
   const slice = sliceOf(ctx);
   if (!slice || (slice.complete && !slice.areaOnly)) return hits;
   const placed = sheetViewports(model, sheet);
-  const omitted = new Set<string>(placed.filter(({ view }) =>
-    (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") && !cropIsOn(view),
-  ).map(({ viewport }) => viewport.id));
+  const omitted = new Set<string>();
+  for (const { viewport, view } of placed) {
+    const source = viewFrameSource(view);
+    if (source === "model" || (source === "drawing_items" && !sliceHoldsAll(slice, "drawing_item"))) omitted.add(viewport.id);
+  }
   if (!omitted.size) return hits;
   const seen = reportKeys(ctx);
-  if (!comparingResults(ctx) && !seen.has("partial-markup-plans")) {
-    ctx.report("Markup viewport coverage", "Uncropped plans were omitted from markup locations because their centres depend on model geometry. Use reads: { all: true } without a level or zone filter to include them.");
-    seen.add("partial-markup-plans");
+  if (!comparingResults(ctx) && !seen.has("partial-markup-frames")) {
+    ctx.report("Markup viewport coverage", "Some viewport locations were omitted because their frames depend on missing model geometry or drawing items. Use reads: { all: true } without a level or zone filter to include them.");
+    seen.add("partial-markup-frames");
   }
-  return (item: DrawingItem) => omitted.size === placed.length ? [] : hits(item).filter(hit => !omitted.has(hit.viewportId));
+  return (item: DrawingItem) => omitted.size === placed.length ? [] : markupViewportContext(model, sheet.id, item, omitted);
 }
 
 function unionBounds(items: readonly DrawingItem[], labels: readonly MarkupLabel[] = []): { readonly min: Vec2; readonly max: Vec2 } | null {

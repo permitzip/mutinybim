@@ -5390,13 +5390,14 @@ function markupFrame(model: ModelState, viewport: Viewport, view: ViewElement) {
  * its paper-mm points into each viewport's model coordinates (mm), so agents
  * get the original stroke vertices mapped to model millimetres.
  */
-export function markupViewportContext(model: ModelState, sheetId: string, item: Pick<DrawingItem, "points" | "markup">): MarkupViewportHit[] {
+export function markupViewportContext(model: ModelState, sheetId: string, item: Pick<DrawingItem, "points" | "markup">, omitted?: ReadonlySet<string>): MarkupViewportHit[] {
   const sheet = model.elements[sheetId];
   if (!sheet || sheet.kind !== "sheet" || sheet.deleted) return [];
   const bounds = markupBounds(item);
   if (!bounds) return [];
   const hits: MarkupViewportHit[] = [];
   for (const { viewport, view } of sheetViewports(model, sheet)) {
+    if (omitted?.has(viewport.id)) continue;
     const { frame, region, outline } = markupFrame(model, viewport, view);
     const { min, max } = region;
     if (bounds.max.x < min.x || bounds.min.x > max.x || bounds.max.y < min.y || bounds.min.y > max.y) continue;

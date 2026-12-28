@@ -805,7 +805,7 @@ Task: sheet markups
 
 Find every sheet with human felt-tip marker redlines, render the sheet PNG images (full sheet + zoomed crop) directly in bim_run_script, read sampled model coordinates for every viewport the ink touches, and yellow-line markups as addressed once modeled.
 
-1. Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: ["sheet", "viewport", "view", "drawing_item"] }). For uncropped plans use reads: { all: true } so the model geometry locates the viewport.
+1. Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: ["sheet", "viewport", "view", "drawing_item"] }). For views that fit model geometry, including uncropped plans and sections, use reads: { all: true } to locate the viewport.
 2. Before printing or after rebasing, run markups.orphaned(ctx) with reads: { all: true } to identify review notes that have lost their sheet.
 3. Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for model bounds and up to 16 sampled points (ft) per viewport.
 4. Inspect the returned PNG images directly, model the requested revisions (routes, equipment, tags), and yellow-line the handled strokes with markups.markAddressed(ctx, ids, { note }).

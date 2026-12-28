@@ -54,7 +54,7 @@ export default defineScript({
 
 ## markups.sheetsWithMarkups
 
-Lists every sheet in the drawing set that carries review markups matching status (default "open"), with counts, paper bounds, and overlapped viewports. Use reads: { all: true } to include uncropped plans in viewport matches.
+Lists every sheet in the drawing set that carries review markups matching status (default "open"), with counts, paper bounds, and overlapped viewports. Use reads: { all: true } to include all viewport matches, including uncropped plans and sections.
 
 ```ts
 sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedSheetSummary[]
@@ -80,7 +80,7 @@ export default defineScript({
 
 ## markups.list
 
-Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Use reads: { all: true } for uncropped plans. Partial reads omit those viewport matches and retain the marks. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
+Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Use reads: { all: true } for frames that depend on model geometry, including uncropped plans and sections. Partial reads omit uncertain matches and retain the marks. Ordinary uncropped details need all drawing items. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
 
 ```ts
 list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all" }): readonly SheetMarkupSummary[]

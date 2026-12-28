@@ -76,6 +76,47 @@ function makeModelWithSheetMarkups(): ModelState {
 }
 
 describe("script slice markup hydration and partial-slice guards", () => {
+  const review = async (model: ModelState, all = false, includeItems = true) => {
+    const reads = all ? { all: true } : { kinds: ["sheet", "viewport", "view", ...(includeItems ? ["drawing_item"] : [])] };
+    const script = defineScript({
+      kind: "layout", reads, parameters: {},
+      run(ctx) {
+        ctx.report("sheets", markups.sheetsWithMarkups(ctx));
+        ctx.report("items", markups.list(ctx, "E-203"));
+      },
+    });
+    return (await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "plan-centre" })).report;
+  };
+
+  it.each(["section", "detail"] as const)("withholds a fitted %s without its source data and keeps the fixed plan", async (viewType) => {
+    let m = makeModelWithSheetMarkups();
+    m = runCmd(m, { type: "create_level", levelId: "high", name: "Roof", elevationMm: 32000 });
+    const section = { start: { x: 0, y: 0 }, end: { x: 10000, y: 0 }, direction: 1, depthMm: 3000 } as const;
+    m = runCmd(m, { type: "create_view", viewId: "other", name: "Fitted view", viewType,
+      props: viewType === "section" ? { scale: 48, level: "Level 1", section } : { scale: 48 } });
+    if (viewType === "detail") {
+      m = runCmd(m, { type: "add_drawing_item", itemId: "offset", ownerId: "other", shape: "line",
+        points: [{ x: 20000, y: 10000 }, { x: 30000, y: 10000 }] });
+    }
+    m = runCmd(m, { type: "place_viewport", viewportId: "vp-other", sheetId: "sheet-e203", viewId: "other", center: { x: 300, y: 250 } });
+    m = runCmd(m, { type: "set_view_crop", viewId: "other", cropView: false, keepViewportCenter: true });
+    const plan = { viewportId: "vp-e203" };
+    const fitted = { viewportId: "vp-other" };
+    const partial = [
+      { label: "Markup viewport coverage", value: expect.stringContaining("all: true") },
+      { label: "sheets", value: [{ viewports: [plan] }] },
+      { label: "items", value: [{ viewports: [plan] }] },
+    ];
+    expect(await review(m, false, false)).toMatchObject(partial);
+    const full = await review(m, true);
+    expect(full).toMatchObject([
+      { label: "sheets", value: [{ viewports: [plan, fitted] }] },
+      { label: "items", value: [{ viewports: [plan, fitted] }] },
+    ]);
+    if (viewType === "detail") expect(await review(m)).toEqual(full);
+    else expect(await review(m)).toMatchObject(partial);
+  });
+
   it("keeps the review note without guessing an uncropped plan's centre from a partial read", async () => {
     const grid = commandSchema.parse({
       type: "create_element", elementId: "grid-a", kind: "grid", levelId: "lvl-1", label: "A",
@@ -85,17 +126,6 @@ describe("script slice markup hydration and partial-slice guards", () => {
     const added = withUpgradePolicy(() => true, () => executeCommand(fixed, grid));
     if (!added.ok) throw new Error(added.error.message);
     const fitted = runCmd(added.model, { type: "set_view_crop", viewId: "view-e203", cropView: false, keepViewportCenter: true });
-    const review = async (model: ModelState, all = false) => {
-      const reads = all ? { all: true } : { kinds: ["sheet", "viewport", "view", "drawing_item"] };
-      const script = defineScript({
-        kind: "layout", reads, parameters: {},
-        run(ctx) {
-          ctx.report("sheets", markups.sheetsWithMarkups(ctx));
-          ctx.report("items", markups.list(ctx, "E-203"));
-        },
-      });
-      return (await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "plan-centre" })).report;
-    };
     expect(await review(fitted)).toMatchObject([
       { label: "Markup viewport coverage", value: expect.stringContaining("all: true") },
       { label: "sheets", value: [{ openCount: 1, viewports: [] }] },
