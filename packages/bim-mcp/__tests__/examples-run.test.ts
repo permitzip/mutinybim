@@ -308,6 +308,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2303: the coverage read finds the type with no submittal, the resent item pending again and the dropped one.
+  it("submittal-coverage reads what has a submittal, what doesn't and what a resubmittal dropped", async () => {
+    const result = await run("submittal-coverage");
+    expect(ofKind(result.model, "submittal")).toHaveLength(2);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Submittal coverage"]).toMatchObject({
+      totals: { inScope: 4, submitted: 3, approved: 1, open: 2, notSubmitted: 1 },
+      notSubmitted: ["Exhaust fan"],
+      notReviewed: ["Fan coil FCU-1, new coil (revision 2)", "Duct heater DH-1 (revision 2)"],
+      droppedOnResubmittal: ["Fan coil FCU-2: revise_and_resubmit on revision 1, missing from revision 2"],
+    });
+    expect((report["Submittal coverage"] as { notInDesign: string[] }).notInDesign).toEqual([expect.stringMatching(/^Duct heater DH-1 names .*, which the model doesn't have$/)]);
+  }, 120_000);
+
   // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
   it("pipe-grade-chain previews the inverts, then the grade it applies matches the preview", async () => {
     const result = await run("pipe-grade-chain");

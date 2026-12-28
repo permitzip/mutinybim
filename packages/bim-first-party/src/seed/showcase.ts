@@ -77,6 +77,7 @@ import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withMo
 import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
+import { showcaseSubmittalCoverageRecords, showcaseSubmittalCoverageSheet } from "./showcase-submittal-coverage";
 import { showcaseAssetRegister } from "./showcase-asset-register";
 import { showcaseInspectionChecklist } from "./showcase-inspection-checklist";
 import { showcaseCommissioningSheet } from "./showcase-commissioning";
@@ -8534,6 +8535,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, assignDataHallMepStageCommands(m));
   // E-153 (#2285): lead times stored on the Building B equipment types and a live bill of materials schedule.
   m = runCmds(m, showcaseBillOfMaterials(m));
+  // M-154: which data hall mechanical equipment has a submittal (#2303), beside SUB-26-01.
+  m = runCmds(m, showcaseSubmittalCoverageRecords());
+  m = runCmds(m, showcaseSubmittalCoverageSheet(m));
 
   // =========================================================================
   // WAVE 3 — Project Operating Schedule, Shared Performance Curve, Composable

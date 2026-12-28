@@ -5942,10 +5942,18 @@ export default defineScript({
   },
   {
     name: "documents.addSubmittal",
-    summary: "Record a vendor submittal package offered for model elements and requirement references.",
-    signature: "addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string",
+    summary: "Record a vendor submittal package offered for model elements, types and requirement references. Each item may name its own elements, types or requirements (offeredFor); otherwise it is offered for the submittal's. A resubmittal is a new submittal with a later revision that supersedes the earlier one: documents.linkRecords(ctx, newId, { target: { kind: \"submittal\", id: oldId }, relation: \"supersedes\" }).",
+    signature: "addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly offeredFor?: SubmittalBasisSpec; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string",
     example: layout(`    ctx.note({ publicNote: "Log equipment submittal" });\n    const subId = documents.addSubmittal(ctx, { title: "SUB-01 CRAH Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "crah-1", label: "300 kW Downflow CRAH" }] });\n    ctx.report("Submittal", subId);`, "{}"),
     topics: ["submittal", "cut sheet", "vendor", "construction admin", "shop drawing"],
+  },
+  {
+    name: "documents.submittalCoverage",
+    summary: "Which products and requirements have a submittal (#2303). scope says what should be submitted: typeIds, elementIds, categories (part categories such as mechanical_equipment), classes, requirementRefs, or any mix; nothing is inferred from a specification. Each entry is covered when a current submittal or item names it (the type, one of its elements, or the requirement key), whatever its review says: the review states are listed beside it, and approved is a separate flag. An approved substitution alone reads covered: \"divergence\". A requirement is met only by a submittal naming the key itself. Also lists notInDesign (items naming ids the model doesn't have, or nothing in scope), notReviewed (pending items with their submittal and revision; records carry no dates, so no age), and droppedOnResubmittal: items sent back (revise_and_resubmit, rejected) on a revision that no later revision has. Revisions are separate records: the newer one supersedes the older through documents.linkRecords with relation \"supersedes\". Items match across revisions by the earlier item's most specific reference (elements, then types, then requirements); a match on a shared type or requirement alone lands in resubmittalsToCheck. Totals: inScope, submitted, approved, open, notSubmitted. Reads only; it never sets a review state. Set reads: { all: true }.",
+    signature: "submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage",
+    example: kitExampleSource("submittal-coverage"),
+    searchPhrases: ["which products have no submittal", "check the submittal log against the design", "submittal coverage", "which submittal items are still pending", "what did the resubmittal leave out"],
+    topics: ["submittal", "submittal log", "submittal register", "coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"],
   },
   {
     name: "documents.recordDivergence",
