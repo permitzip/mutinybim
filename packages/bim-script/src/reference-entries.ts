@@ -2956,6 +2956,13 @@ export default defineScript({
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "building.ratedOpenings",
+    summary: "Check every opening in one level's fire-rated walls. It finds the walls with a fire resistance on them or their type, and holds each door and window in them to the rating you give for that wall in rows, with source. No rating is built in. A window or door may be \"not allowed\". It also lists open holes nothing rated fills, a rating that doesn't read as a time (90 with no unit is 90 hours, not minutes), a wall rating with no row, and walls whose openings take more of their length than maxWidthPercent. notChecked lists what it never looks at, such as closers and labels: the Openings add-on checks a door's hardware. Write a window's rating with values: { \"arch.fire_rating\": \"45 min\" }. The live sheet block architecture.rated_openings prints it. Both include all phases by default. Give phaseId for completed work in that phase. To match a drawing, also give its phaseFilterId. The filter applies to walls and openings before widths and ratings are checked.",
+    signature: "ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings",
+    topics: ["fire window", "window fire rating", "fire rated glazing", "opening protective", "openings in rated wall", "fire door rating", "unprotected opening", "A-1136"],
+    example: kitExampleSource("rated-openings"),
+  },
+  {
     name: "building.roomFinishSchedule",
     summary: "A room finish schedule for one level: each room's floor, wall and ceiling finish and how much of it, in m². Nothing is typed into the room. The floor is what shows from above (a floor finish, else the top face of the slab), within 300 mm of the level. Walls are the faces cost.roomWallFinishes measures, less openings. The ceiling is what shows from below, with its height, so a cloud hides the ceiling over it. problems lists a surface with no material, a material the model doesn't have, floor or ceiling that isn't drawn, and wall faces that can't be read. A ceiling's display default is never reported as its finish. Base and trim aren't listed. The live sheet block architecture.room_finishes prints it, with options rooms (\"101, 102\") and areas (true or false).",
     signature: "roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule",
@@ -4337,6 +4344,13 @@ export default defineScript({
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
     example: kitExampleSource("check-held-track"),
     topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"],
+  },
+  {
+    name: "checks.loadedHandover",
+    summary: "Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.",
+    signature: "loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>",
+    example: kitExampleSource("check-loaded-handover"),
+    topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"],
   },
   {
     name: "checks.drivenMotion",

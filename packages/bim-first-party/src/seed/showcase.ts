@@ -256,6 +256,7 @@ import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
 import { showcaseCombustionAir } from "./showcase-combustion-air";
+import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -298,6 +299,7 @@ import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEng
 import { showcaseStructuralVisuals } from "./showcase-structural-visuals";
 import { showcaseComplexFraming, showcaseComplexFramingSheets } from "./showcase-complex-framing";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
+import { showcaseWoodPieces, showcaseWoodPiecesSheets } from "./showcase-wood-pieces";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
@@ -9071,6 +9073,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSavedSliderSheet());
   // P-135: the air room 101 gives its gas water heater.
   m = runCmds(m, showcaseCombustionAir());
+  // A-1136: the openings in Level 1's fire-rated walls, checked.
+  m = runCmds(m, showcaseRatedOpenings());
   // A-1137: the finishes of the building's own rooms.
   m = runCmds(m, showcaseFinishSchedule());
   // P-134: the building's own hot water return, followed.
@@ -9225,6 +9229,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-646 to S-648: roofs of two pitches, a curved and a sloped floor, and a raked wall with a dormer on the rafters.
   m = runCmds(m, showcaseComplexFraming());
   m = runCmds(m, showcaseComplexFramingSheets(m));
+  // S-652 and S-653: a hip roof's pieces drawn to cut, and every schedule of S-613's house in one register.
+  m = runCmds(m, showcaseWoodPieces());
+  m = runCmds(m, showcaseWoodPiecesSheets(m));
   // S-649 and S-650: whole services moved past wood framing together, and services measured by their real shape.
   m = runCmds(m, showcaseServiceNetworks());
   m = runCmds(m, showcaseServiceNetworksSheets());

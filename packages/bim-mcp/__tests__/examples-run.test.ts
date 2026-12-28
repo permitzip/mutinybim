@@ -1621,6 +1621,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
   }, 120_000);
 
+  it("check-loaded-handover distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-loaded-handover"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-driven-arm"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
