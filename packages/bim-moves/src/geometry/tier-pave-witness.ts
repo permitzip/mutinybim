@@ -8,8 +8,7 @@
  */
 
 
-import { isWitnessData } from "./witness-data";
-import { canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
+import { isPlainData, canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 // Checked internal array access. Missing proof data never becomes a number.
@@ -389,7 +388,7 @@ function readProof(f: TierFixture, proof: TierProof): TierSummary {
 /** Pass the receiving fixture to distinguish a valid proof of an old question. */
 export function checkTierWitness(input: unknown, receiving?: TierFixture): TierCheck {
   try {
-    assertProof(isWitnessData(input), "non-json");
+    assertProof(isPlainData(input), "non-json");
     const parsed = tierWitnessSchema.safeParse(input);
     if (!parsed.success) return { status: "rejected", reason: "schema" };
     const w = parsed.data;

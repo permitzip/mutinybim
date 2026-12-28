@@ -70,7 +70,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 120 |
-| Calculation sheets | 9 |
+| Calculation sheets | 10 |
 | Calculations | 16 |
 | Catalog record types | 2 |
 | Commands | 4 |
@@ -94,7 +94,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
-| Pack reads | 6 |
+| Pack reads | 7 |
 | Parameter sets | 1 |
 | Pipe products | 16 |
 | Pipe run checks | 2 |
@@ -200,11 +200,11 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 9 |
+| Calculation sheets | 11 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 19 |
-| Element kinds | 8 |
+| Element classes | 20 |
+| Element kinds | 9 |
 | Field providers | 1 |
 | Form schedules | 8 |
 | IFC import rules | 3 |
@@ -213,7 +213,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Lint rules | 27 |
 | Material layer sets | 9 |
 | Materials | 43 |
-| Measure rules | 1 |
+| Measure rules | 2 |
 | Pack reads | 1 |
 | Parameter sets | 2 |
 | Plan graphics by class | 4 |
@@ -233,31 +233,31 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 20 |
-| Block dependencies | 27 |
+| Block dependencies | 28 |
 | Bodies by class | 25 |
-| Built-in part types | 63 |
-| Calculation sheets | 29 |
+| Built-in part types | 83 |
+| Calculation sheets | 31 |
 | Calculations | 48 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Detailed part models | 63 |
-| Element classes | 50 |
+| Detailed part models | 83 |
+| Element classes | 51 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 57 |
-| Materials | 8 |
+| Lint rules | 59 |
+| Materials | 12 |
 | Measure rules | 8 |
 | Network adapters | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 30 |
+| Plan graphics by class | 31 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |

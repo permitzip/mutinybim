@@ -24,7 +24,8 @@ interface Gltf {
 }
 
 /** The file as its own numbers, in the part's millimetres with z up. */
-function open(uri: string) {
+type Point = [number, number, number];
+function open(uri: string, triangle?: (material: string, a: Point, b: Point, c: Point) => void) {
   const bytes = Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64");
   expect(bytes.readUInt32LE(0)).toBe(0x46546c67);
   expect(bytes.readUInt32LE(4)).toBe(2);
@@ -54,6 +55,7 @@ function open(uri: string) {
       const [a, b, c] = [0, 1, 2].map((k) => turn(pos, idx[i + k] ?? -1).map((v) => v * 1000)) as [number, number, number][];
       const n = turn(nrm, idx[i] ?? -1);
       if (!a || !b || !c) continue;
+      triangle?.(gltf.materials[p.material]?.name ?? "", a, b, c);
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       const x = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
       const area = Math.hypot(...x);
@@ -108,7 +110,7 @@ describe("every structural piece", () => {
 describe("the catalog", () => {
   it("lists every piece once, with its type, sizes basis, origin and license", () => {
     const rows = STRUCTURAL_VISUAL_ASSETS;
-    expect(rows).toHaveLength(63);
+    expect(rows).toHaveLength(83);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
     expect(new Set(allVisualAssets().map((r) => r.id)).size).toBe(allVisualAssets().length);
     expect(visualAssetRowProblems(rows)).toEqual([]);
@@ -137,7 +139,7 @@ describe("the catalog", () => {
       const made = jest.spyOn(Sculpture.prototype, "toGlb");
       const fresh = jest.requireActual<typeof import("../src/visual-assets")>("../src/visual-assets");
       const read = fresh.STRUCTURAL_VISUAL_ASSETS.map(({ name, category, componentType, materialIds, origin, boundsMm }) => ({ name, category, componentType, materialIds, origin, boundsMm }));
-      expect(read).toHaveLength(63);
+      expect(read).toHaveLength(83);
       expect(made).not.toHaveBeenCalled();
       expect(fresh.STRUCTURAL_VISUAL_ASSETS[0]?.uri).toContain("data:");
       expect(made).toHaveBeenCalledTimes(1);
@@ -156,6 +158,65 @@ describe("sizes", () => {
     expect(m.max[0]).toBeCloseTo(6000, 0);
     const short = mustOpen(uriOf("i-joist"));
     expect([m.max[1], m.max[2]]).toEqual([short.max[1], short.max[2]]);
+  });
+
+  it("keeps a block's section when it is made longer, and a long bar inside the triangle budget", () => {
+    const [a, b] = [mustOpen(uriOf("cmu-unit")), mustOpen(uriOf("cmu-unit", { length: 600 }))];
+    expect(b.max[0]).toBeCloseTo(600, 1);
+    expect([b.max[1], b.max[2]]).toEqual([a.max[1], a.max[2]]);
+    // The same section at both lengths: more length is more cell, so the solid share of the unit goes down.
+    expect(b.volume / (600 * a.max[1]! * a.max[2]!)).toBeLessThan(a.volume / (a.max[0]! * a.max[1]! * a.max[2]!));
+    // Ribs are capped so a long bar stays inside the triangle budget; it is still valid and reaches its length.
+    const long = mustOpen(uriOf("rebar-straight", { length: 12000 }));
+    expect(long.max[0]).toBeCloseTo(12000, 0);
+    expect(long.broken + long.inward).toBe(0);
+    expect(long.triangles).toBeLessThan(9000);
+  });
+
+  it("lays a block wall in running bond, and a tie too small for its bar keeps the plain body", () => {
+    const wall = mustOpen(uriOf("reinforced-cmu-wall"));
+    expect(wall.broken + wall.inward).toBe(0);
+    expect(wall.triangles).toBeGreaterThan(400);
+    expect(uriOf("rebar-tie", { width: 60 })).toBeUndefined();
+  });
+
+  it("shows the bar, grout and open core from above the fourth course", () => {
+    const probes = [[100, 1], [140, 10], [304, 1], [203.2, 0], [100, 85]] as const;
+    const hits = probes.map(() => ({ z: -Infinity, material: "" }));
+    // Cast vertical rays at the actual GLB triangles. The highest face at each point is the visible one.
+    open(uriOf("reinforced-cmu-wall")!, (material, a, b, c) => {
+      if (a[2] !== b[2] || a[2] !== c[2]) return;
+      probes.forEach(([x, y], i) => {
+        const side = (p: Point, q: Point) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const hit = hits[i]!;
+        if (a[2] > hit.z && side(a, b) >= 0 && side(b, c) >= 0 && side(c, a) >= 0) hits[i] = { z: a[2], material };
+      });
+    });
+    expect(hits[0]).toEqual({ material: "reinforcing_bar", z: expect.closeTo(802.0375, 2) });
+    expect(hits[1]).toEqual({ material: "grout_bed", z: expect.closeTo(798.0375, 2) });
+    expect(hits[2]?.material).toMatch(/^cmu_face/);
+    expect(hits[2]?.z).toBeCloseTo(604.8375, 2); // The solid unit one course down.
+    expect(hits[3]?.material).toBe("mortar_joint");
+    expect(hits[4]?.material).toBe("cmu_bed");
+  });
+
+  it.each([25, 41.3, 100])("keeps both faces and the strap screwed to the stud with a %s mm flange", (flange) => {
+    const h = 2438.4, back = 88.9 + 0.8 + 2 * 0.88;
+    const screws: Point[] = [];
+    open(uriOf("cfs-wall-bay", { flange })!, (material, a, b, c) => {
+      if (material === "zinc_fastener") screws.push(a, b, c);
+    });
+    for (const stud of [40, 446.4]) {
+      const left = Math.max(0, stud - flange);
+      for (const [y, z] of [[0, 14], [0, h - 14], [back, 14], [back, h - 14], [0.4, h / 2]] as const) {
+        const xs = screws.filter(([x, py, pz]) => Math.abs(x - stud) < 101 && Math.abs(py - y) < 2 && Math.abs(pz - z) < 4).map(([x]) => x);
+        expect(xs.length).toBeGreaterThan(0);
+        const lo = Math.min(...xs), hi = Math.max(...xs);
+        expect(lo).toBeGreaterThan(left);
+        expect(hi).toBeLessThan(stud);
+        expect((lo + hi) / 2).toBeCloseTo((left + stud) / 2, 2);
+      }
+    }
   });
 
   it("adds nails to a longer strap and never stretches a hole", () => {
