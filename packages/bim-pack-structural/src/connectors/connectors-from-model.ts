@@ -411,7 +411,7 @@ export function compareConnectors(elements: Elements, el: BimElement, connection
   const copied = new Set(Object.values(library).flatMap((p) => (p.from ? [recordKey(p.from.catalog, p.from.model)] : [])));
   const tried: { readonly productId: string | null; readonly catalog: string | null; readonly product: ConnectorProduct }[] =
     Object.entries(library).map(([productId, product]) => ({ productId, catalog: product.from?.catalog ?? null, product }));
-  for (const id of catalogs) {
+  for (const id of new Set(catalogs)) {
     const at = elements[id];
     const catalog = at && isConnectorCatalog(at) ? readConnectorCatalog(at).catalog : null;
     for (const name of Object.keys(catalog?.records ?? {})) {

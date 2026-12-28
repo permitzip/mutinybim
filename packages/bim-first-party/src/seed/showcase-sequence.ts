@@ -87,7 +87,7 @@ const ROOFTOP_BODY = definition("Electric heat, hot gas reheat", "Rooftop unit",
 /** A made-up 4 ton table, so the energy model has a real coil and reheat to run. It dries only with both compressors running, as many two-stage units do. */
 const CAPACITY = syntheticCapacity("Synthetic table SYN-RTU-4R, not a manufacturer's data", [{ cfm: 1100, btuh: 30_000 }, { cfm: 1600, btuh: 48_000 }], 2);
 /** The room humidity that starts dehumidification: one number for the sequence and the energy model. */
-const HUMIDITY_SETPOINT_PCT = 60;
+export const HUMIDITY_SETPOINT_PCT = 60;
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...ROOFTOP_BODY,
   curves: CAPACITY.curves,

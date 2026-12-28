@@ -204,7 +204,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Element classes | 19 |
 | Element kinds | 8 |
 | Field providers | 1 |
-| Form schedules | 4 |
+| Form schedules | 5 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |

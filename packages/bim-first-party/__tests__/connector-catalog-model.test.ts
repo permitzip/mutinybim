@@ -47,6 +47,17 @@ describe("connector catalog", () => {
     expect(reads(CONNECTOR_COMPARISON_SHEET_ID)).toContain(other);
     expect(reads(CONNECTOR_SHEET_ID)).not.toContain(other);
   });
+  it("tries each catalog once and keeps matching names from separate catalogs", () => {
+    const a = asElementId("first-copy"), b = asElementId("second-copy");
+    const source = end.elements[catalog]!;
+    const elements = { ...end.elements, [a]: { ...source, id: a }, [b]: { ...source, id: b } };
+    const compare = (ids: string[]) => compareConnectors(elements, elements[set]!, "H1", ids)!;
+    const once = compare([a]);
+    expect(once.some((row) => row.catalog === a && row.productId === null)).toBe(true);
+    expect(compare([a, a])).toEqual(once);
+    const both = compare([a, b, a]).filter((row) => row.model === "SAMPLE-C210-2" && row.productId === null);
+    expect(both.map((row) => row.catalog).sort()).toEqual([a, b]);
+  });
   it("changes no design when a catalog is rewritten, and says so", async () => {
     const m = await run(end, (ctx) => {
       const c = structural.connectorCatalogs(ctx)[0]!;
