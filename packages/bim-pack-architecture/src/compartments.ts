@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  ancestorsOf, asElementId, boundarySegmentsOnLevel, containsPoint, elementsOfKind, elementValueSource, hostLineOf, hostVoidsOf, isBuildingStoryLevel, isRoofDatumLevel, isLiveElement, modelLevels, outlineCentroid, sideBeyondEdge, signedPolygonArea, spaceAt, spaceBoundaryFacts, wallBodyProfile, wallProfileAt, WALL_JOIN_ROW, zoneBoundsOf,
+  ancestorsOf, asElementId, boundarySegmentsOnLevel, clipSegmentToPolygon, containsPoint, elementsOfKind, elementValueSource, hostLineOf, hostVoidsOf, isBuildingStoryLevel, isRoofDatumLevel, isLiveElement, modelLevels, outlineCentroid, sideBeyondEdge, signedPolygonArea, slabMaterialProblem, slabTopAt, spaceAt, spaceBoundaryFacts, wallBodyProfile, wallProfileAt, WALL_JOIN_ROW, zoneBoundsOf,
   type BimElement, type ElementId, type Level, type ModelState, type Space, type Vec2, type Zone,
 } from "@permitzip/bim-kernel";
 import { ratingOf, ratingSourceOf } from "@permitzip/bim-kernel/rated-routes";
+import { insideSlab, slabRings } from "./building-code-geometry";
 import { FIRE_RESISTANCE_RATING } from "./ratings";
 
 /**
@@ -161,18 +162,52 @@ function gapAbove(model: ModelState, levels: readonly Level[], wall: BimElement,
   const line = { x: wall.end.x - wall.start.x, y: wall.end.y - wall.start.y }, len = Math.hypot(line.x, line.y);
   if (len < 1e-6) return null;
   const along = (p: Vec2): number => ((p.x - wall.start.x) * line.x + (p.y - wall.start.y) * line.y) / len;
-  const s = [along(piece.a), along(piece.b)].map((v) => Math.max(0, Math.min(len, v)));
-  const lo = Math.min(...s), hi = Math.max(...s), profile = wallBodyProfile(wall);
-  const tops = (profile ? [wallProfileAt(profile, lo).topMm, wallProfileAt(profile, hi).topMm, ...profile.filter((p) => p.atMm > lo && p.atMm < hi).map((p) => p.topMm)] : [wall.height]).map((top) => own.elevationMm + top);
+  const profile = wallBodyProfile(wall);
+  const start = along(piece.a), run = along(piece.b) - start;
+  if (Math.abs(run) < 1e-6) return null;
+  const at = (t: number) => ({ x: piece.a.x + (piece.b.x - piece.a.x) * t, y: piece.a.y + (piece.b.y - piece.a.y) * t });
+  const top = (t: number) => own.elevationMm + (profile ? wallProfileAt(profile, Math.max(0, Math.min(len, start + t * run))).topMm : wall.height);
   const here = model.elements[piece.levelId];
   const higher = levels.filter((l) => here?.kind === "level" && l.elevationMm > here.elevationMm + 1);
   // The top floor's walls run up to the roof level. A porch roof below the next floor isn't what's above.
   const above = higher.find(isBuildingStoryLevel) ?? higher[0];
-  if (!above || tops.length === 0) return null;
-  const mid = { x: (piece.a.x + piece.b.x) / 2, y: (piece.a.y + piece.b.y) / 2 };
-  // A floor drawn over the wall takes up its thickness. With none drawn, the gap runs to the level itself.
-  const floor = elementsOfKind(model.elements, "slab").filter((slab) => slab.placement?.kind === "area" && slab.placement.levelId === above.id && isLiveElement(slab) && (containsPoint(slab.outline, mid))).reduce((most, slab) => Math.max(most, slab.thickness), 0);
-  return Math.round(above.elevationMm - floor - Math.min(...tops));
+  if (!above) return null;
+  // Split at every profile change, slab edge and opening. A slab covering
+  // just the middle must not hide a gap along the rest of the boundary.
+  const cuts = new Set([0, 1]);
+  const cut = (station: number) => { const t = (station - start) / run; if (t > 0 && t < 1) cuts.add(t); };
+  for (const p of profile ?? []) cut(p.atMm);
+  const floors = elementsOfKind(model.elements, "slab").filter(slab =>
+    slab.placement?.kind === "area" && slab.placement.levelId === above.id && isLiveElement(slab));
+  for (const floor of floors) {
+    const { outline, holes } = slabRings(floor);
+    const covered = clipSegmentToPolygon(piece.a, piece.b, outline);
+    if (!covered.length) continue;
+    // A registered cutter can depend on other records. Do not assume material
+    // under the boundary when the kernel cannot establish the occupied region.
+    if (slabMaterialProblem(model.elements, floor)) return null;
+    for (const span of [...covered, ...holes.flatMap(ring => clipSegmentToPolygon(piece.a, piece.b, ring))]) {
+      for (const end of span) cut(along(end));
+    }
+  }
+  let worst = -Infinity;
+  const stations = [...cuts].sort((a, b) => a - b);
+  for (const [i, t] of stations.entries()) {
+    const end = stations[i + 1];
+    if (end === undefined || end - t < 1e-10) continue;
+    const mid = at((t + end) / 2);
+    const covering = floors.filter(floor => insideSlab(floor, mid.x, mid.y));
+    const gap = (u: number) => above.elevationMm - top(u) +
+      (covering.length ? Math.min(...covering.map(floor => slabTopAt(floor, at(u)) - floor.thickness)) : 0);
+    worst = Math.max(worst, gap(t), gap(end));
+    // At overlapping slopes the lower face can change between the two ends.
+    for (const [k, a] of covering.entries()) for (const b of covering.slice(k + 1)) {
+      const difference = (u: number) => slabTopAt(a, at(u)) - a.thickness - slabTopAt(b, at(u)) + b.thickness;
+      const x = difference(t), y = difference(end);
+      if (x * y < 0) worst = Math.max(worst, gap(t + (end - t) * x / (x - y)));
+    }
+  }
+  return Number.isFinite(worst) ? Math.round(worst) : null;
 }
 
 function lookBeyond(model: ModelState, members: readonly Member[], own: Member, piece: Piece): { readonly inside: boolean; readonly beyond: readonly CompartmentBeyond[] } {
@@ -214,8 +249,9 @@ function holesIn(model: ModelState, wallId: ElementId, piece: Piece, options: Co
   const along = (p: Vec2): number => ((p.x - line.start.x) * (line.end.x - line.start.x) + (p.y - line.start.y) * (line.end.y - line.start.y)) / len;
   const lo = Math.min(along(piece.a), along(piece.b)), hi = Math.max(along(piece.a), along(piece.b));
   return hostVoidsOf(model.elements, wallId).flatMap((v): CompartmentOpening[] => {
-    const xs = v.profile.map((p) => p.x), centre = (Math.min(...xs) + Math.max(...xs)) / 2, el = model.elements[v.elementId];
-    if (!el || centre < lo || centre > hi) return [];
+    const xs = v.profile.map((p) => p.x), el = model.elements[v.elementId];
+    // A door or hole can straddle a division between two stretches of wall.
+    if (!el || Math.max(...xs) <= lo || Math.min(...xs) >= hi) return [];
     const rating = rated(model.elements, el, options.evidenceKey);
     const issues: CompartmentIssue[] = [];
     if (v.role === "open") issues.push("open_hole");

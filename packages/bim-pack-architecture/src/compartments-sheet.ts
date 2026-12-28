@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, isLiveElement, lengthText, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, isLiveElement, lengthText, slabCutKinds, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { formatRating } from "@permitzip/bim-kernel/rated-routes";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { compartmentReport, type CompartmentBeyond, type CompartmentIssue, type CompartmentOptions, type CompartmentRating } from "./compartments";
@@ -40,7 +40,7 @@ export function compartmentSheetSpec(model: ModelState, request: CalcSheetBuildR
       case "no_rating": return "No fire rating given";
       case "under_rated": return `${r.hours === null ? "Unrated" : hours(r.hours)}, less than the ${needed === undefined ? "hours" : hours(needed)} you gave`;
       case "stops_short": return `Stops ${long(gap ?? 0)} below the floor above`;
-      case "height_unknown": return "No floor above to check its height against";
+      case "height_unknown": return "Wall height could not be checked against the floor above";
       case "no_evidence": return "Rated, but its source isn't given";
       case "open_hole": return "An open hole: nothing fills it";
     }
@@ -89,5 +89,8 @@ export const COMPARTMENT_SHEET: CalcSheetTemplateRow = {
   discipline: "architecture",
   build: (model, request) => compartmentSheetSpec(model, request),
   // A wall, door, room or floor added later has no id to watch yet.
-  additionalReads: () => (el: BimElement) => isLiveElement(el) && READ_KINDS.has(el.kind),
+  additionalReads: () => {
+    const cuts = slabCutKinds();
+    return (el: BimElement) => isLiveElement(el) && (READ_KINDS.has(el.kind) || cuts.includes(el.kind));
+  },
 };

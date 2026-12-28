@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { HOST_VOID_POINT, type BimElement, findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { compartmentReport, compartmentSheetSpec, COMPARTMENT_SHEET_ID, type Compartment, type CompartmentOptions, type CompartmentReport } from "../src";
+import { ARCHITECTURE_PACK, compartmentReport, compartmentSheetSpec, COMPARTMENT_SHEET_ID, type Compartment, type CompartmentOptions, type CompartmentReport } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -66,6 +67,47 @@ describe("compartmentReport", () => {
     expect(c(3750)).toMatchObject({ gapAboveMm: 250, issues: ["stops_short"] });
     expect(c(3750, floor)).toMatchObject({ gapAboveMm: 0, issues: [] });
     expect(c(3700, floor)).toMatchObject({ gapAboveMm: 50, issues: ["stops_short"] });
+  });
+
+  it("measures the largest gap across a partial, offset or pierced floor", () => {
+    const ring = (y0: number, y1: number, left = 5200, right = 6800) =>
+      [{ x: left, y: y0 }, { x: right, y: y0 }, { x: right, y: y1 }, { x: left, y: y1 }];
+    const scene = (placement: object, baseOffsetMm = 0) => {
+      const floor = { type: "create_element", kind: "slab", elementId: "f2", levelId: "L2", size: { thicknessMm: 250 },
+        baseOffsetMm, placement: { kind: "area", outline: ring(-100, 5100), ...placement } } as unknown as Command;
+      return model(...shell(wall("p12", [6000, 0], [6000, 5000], 3750)), zone("A", ["r1"]), floor);
+    };
+    const gap = (m: ModelState) => side(only(read(m)), "p12");
+    const sheet = (m: ModelState) => {
+      const spec = compartmentSheetSpec(m, { template: COMPARTMENT_SHEET_ID, options: {} } as never);
+      if ("refused" in spec) throw new Error(spec.refused);
+      return spec.sections?.find(s => s.title === "To sort out")?.rows.find(r => r[1] === "p12")?.[2];
+    };
+    const intact = scene({});
+    expect(gap(intact)).toMatchObject({ gapAboveMm: 0, issues: [] });
+    expect(sheet(intact)).toBeUndefined();
+    expect(gap(scene({}, 125))).toMatchObject({ gapAboveMm: 125, issues: ["stops_short"] });
+    for (const floor of [scene({ outline: ring(2000, 3000) }), scene({ holes: [ring(800, 1200, 5600, 6400)] }), scene({ holes: [ring(0, 5000, 5500, 6500)] })]) {
+      expect(gap(floor)).toMatchObject({ gapAboveMm: 250, issues: ["stops_short"] });
+      expect(sheet(floor)).toMatch(/Stops .* below the floor above/);
+    }
+    const pack = definePack({ id: "zz", name: "Shaft", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
+      contribute(HOST_VOID_POINT, [{ kind: "zz.shaft", label: "Shaft", hostKinds: ["slab"], voidOf: () => null }]),
+    ]);
+    const shaft = { kind: "zz.shaft", id: "shaft", version: 1, authoredRev: {}, hostId: "f2" } as unknown as BimElement;
+    withPackSet(PackSet.create([ARCHITECTURE_PACK, pack]), () => {
+      const cut = { ...intact, elements: { ...intact.elements, shaft } };
+      expect(gap(cut)).toMatchObject({ gapAboveMm: null, issues: ["height_unknown"] });
+      expect(sheet(cut)).toMatch(/height/i);
+    });
+  });
+
+  it("lists a door crossing the end of an outline even when its centre is outside", () => {
+    const drawn = { type: "create_zone", zoneId: "D", name: "D", purpose: "fire_area", outline: { levelId: "L1",
+      outline: [{ x: 100, y: 100 }, { x: 5900, y: 100 }, { x: 5900, y: 2500 }, { x: 100, y: 2500 }] } } as unknown as Command;
+    const door = { type: "add_architecture", levelId: "L1", walls: [], rooms: [], casework: [],
+      openings: [{ openingId: "door", wallId: "p12", kind: "door", offsetMm: 2600, widthMm: 900, heightMm: 2100, mark: "D" }] } as unknown as Command;
+    expect(side(only(read(model(...shell(), door, drawn))), "p12").openings).toMatchObject([{ id: "door", issues: ["no_rating"] }]);
   });
 
   it("lists doors and holes in the wall on their own ratings", () => {
