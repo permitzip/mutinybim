@@ -1549,6 +1549,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["switched lighting", "switch to switch", "branch power", "switch legs", "documents.setCircuitGraphics", "showSwitchedFixturePower"],
   },
   {
+    name: "electrical-plan-symbols",
+    title: "Review electrical symbols against the drawing legend",
+    builds: "Checks for boxed disconnect labels and overlapping downlight symbols. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
+    fixture: "showcase",
+    topics: ["electrical-plan-symbol-review", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
@@ -1883,7 +1890,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "civil-detention-closure",
     title: "Detention volume closure",
-    builds: "Runs a synthetic bounded detention basin and an undersized storage table through the actual Civil calculation. Reports the signed residual and a clear refusal instead of inventing overflow. Changes nothing.",
+    builds: "Runs a synthetic bounded detention basin and an undersized storage table through the actual Civil calculation. Reports the signed residual and a clear refusal instead of inventing overflow, plus a shifted circular chamber numerical control. Changes nothing.",
     topics: ["civil", "detention", "stormwater", "volume balance", "modified puls", "storage capacity"],
   },
   {

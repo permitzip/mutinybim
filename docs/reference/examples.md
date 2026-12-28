@@ -27946,6 +27946,31 @@ export default defineScript({
 });
 ```
 
+## Review electrical symbols against the drawing legend
+
+Checks for boxed disconnect labels and overlapping downlight symbols. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
+
+Run it: `npm run example -- electrical-plan-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/electrical-plan-symbols.ts`](../../packages/bim-script/examples/electrical-plan-symbols.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Compare the source PDF's legend, schedules and plan with the rendered sheet.
+// This report cannot see the reference or decide which symbol a project requires.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["electrical-plan-symbol-review"], maxFindings: 20 });
+    ctx.report("Electrical symbols for visual review", {
+      total: review.total, findings: review.findings, notChecked: review.not_checked, warning: review.warning,
+    });
+  },
+});
+```
+
 ## Check lighting control symbols
 
 Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.
@@ -32083,13 +32108,13 @@ export default defineScript({
 
 ## Detention volume closure
 
-Runs a synthetic bounded detention basin and an undersized storage table through the actual Civil calculation. Reports the signed residual and a clear refusal instead of inventing overflow. Changes nothing.
+Runs a synthetic bounded detention basin and an undersized storage table through the actual Civil calculation. Reports the signed residual and a clear refusal instead of inventing overflow, plus a shifted circular chamber numerical control. Changes nothing.
 
 Run it: `npm run example -- civil-detention-closure`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-detention-closure.ts`](../../packages/bim-script/examples/civil-detention-closure.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-// Compare two synthetic detention routing inputs through the registered calculation.
+// Compare synthetic detention routing inputs through the registered calculation.
 // No modeled water, construction, or site design changes.
 import { civil, defineScript } from "@permitzip/bim-script";
 
@@ -32110,12 +32135,22 @@ export default defineScript({
       basin: { kind: "pond", stages: [{ stage_ft: 0, area_ft2: 1 }, { stage_ft: 1, area_ft2: 1 }] },
       outlets: [{ kind: "weir_rectangular", crest_ft: 2, length_ft: 1 }],
     });
+    // A shifted chamber with a synthetic near-zero positive stone void ratio
+    // exposes cancellation at its nearly dry circular segment.
+    const shiftedChamber = civil.detentionRouting(ctx, {
+      ...common, area: 0.001, dtMin: 1,
+      basin: { kind: "underground_chambers", invert_ft: 0.15, count: 1, diameter_ft: 1, length_ft: 100, stone_void_ratio: 1e-15 },
+      outlets: [{ kind: "orifice_circular", invert_ft: 0.15, diameter_ft: 0.01 }],
+    });
     ctx.report("Modeled storage range", bounded.ok
       ? { ok: true, values: bounded.run.values, steps: bounded.run.steps }
       : { ok: false, reason: bounded.reason });
     ctx.report("Insufficient modeled storage", unsupported.ok
       ? { ok: true, values: unsupported.run.values }
       : { ok: false, reason: unsupported.reason });
+    ctx.report("Shifted chamber numerical control", shiftedChamber.ok
+      ? { ok: true, values: shiftedChamber.run.values }
+      : { ok: false, reason: shiftedChamber.reason });
   },
 });
 ```
