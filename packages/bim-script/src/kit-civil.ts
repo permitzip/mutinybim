@@ -10,6 +10,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
+import { drawAlignment, layRoad, reportRoad, type AlignmentSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
 import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
 /**
@@ -1492,6 +1493,27 @@ export const civil = {
   /** Compare native evidence to exact supplied site criteria. A match is not engineering sign-off. */
   siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport {
     return ctx.read("civil.site_constraints", { ...spec, rules: spec.rules.map(siteConstraintIn) });
+  },
+
+  /**
+   * Draws a stationed centreline (`civil.alignment`): straights and tangent curves on a level, with a height profile.
+   * `civil.road` lays strips along it. Returns its id.
+   */
+  alignment(ctx: ScriptContext, spec: AlignmentSpec): string {
+    return drawAlignment(ctx, spec);
+  },
+
+  /**
+   * Lays a road along a centreline from a list of strips on each side. Each strip is an element with its own material
+   * and quantities, and its shape is worked out from the centreline each time. Returns the road's id.
+   */
+  road(ctx: ScriptContext, spec: RoadSpec): string {
+    return layRoad(ctx, spec);
+  },
+
+  /** A road's lengths, areas, volumes and cross-section heights, and what is missing or can't be drawn. Edits nothing. */
+  roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport {
+    return reportRoad(ctx, spec);
   },
 
   /**

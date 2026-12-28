@@ -29,11 +29,13 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`change_elevation`](#change_elevation) | kernel |
 | [`civil.bucket_cut`](#civilbucket_cut) | add-on |
 | [`civil.build_grading_surface`](#civilbuild_grading_surface) | add-on |
+| [`civil.create_alignment`](#civilcreate_alignment) | add-on |
 | [`civil.create_feature_line`](#civilcreate_feature_line) | add-on |
 | [`civil.create_spot_elevation`](#civilcreate_spot_elevation) | add-on |
 | [`civil.create_terrain_wall_contact`](#civilcreate_terrain_wall_contact) | add-on |
 | [`civil.import_landxml_pipe_networks`](#civilimport_landxml_pipe_networks) | add-on |
 | [`civil.import_landxml_surfaces`](#civilimport_landxml_surfaces) | add-on |
+| [`civil.layout_road`](#civillayout_road) | add-on |
 | [`civil.layout_storm`](#civillayout_storm) | add-on |
 | [`clear_classification`](#clear_classification) | kernel |
 | [`clear_group_typical`](#clear_group_typical) | kernel |
@@ -487,6 +489,15 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - compositeBaseSurfaceId?: string
 - levelId?: string
 
+## civil.create_alignment
+
+- id: string
+- name: string
+- levelId: string
+- points: { x: number; y: number; radiusMm?: number }[]
+- startStationMm?: number
+- profile?: { stationMm: number; elevationMm: number }[]
+
 ## civil.create_feature_line
 
 - id?: string
@@ -536,6 +547,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - landXml: string
 - roles?: object
 - levelId?: string
+
+## civil.layout_road
+
+- roadId: string
+- name: string
+- alignmentId: string
+- fromStationMm?: number
+- toStationMm?: number
+- left: { use: "lane"|"shoulder"|"parking"|"cycle_lane"|"median"|"gutter"|"curb"|"sidewalk"|"verge"; name?: string; widthMm: number; fallPct?: number; stepMm?: number; depthMm?: number; materialId?: string }[]
+- right: { use: "lane"|"shoulder"|"parking"|"cycle_lane"|"median"|"gutter"|"curb"|"sidewalk"|"verge"; name?: string; widthMm: number; fallPct?: number; stepMm?: number; depthMm?: number; materialId?: string }[]
+- replace?: boolean
 
 ## civil.layout_storm
 

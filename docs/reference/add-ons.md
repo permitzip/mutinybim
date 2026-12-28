@@ -278,21 +278,22 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 3 |
+| Calculation sheets | 4 |
 | Calculations | 17 |
-| Commands | 8 |
-| Element classes | 48 |
-| Element kinds | 4 |
+| Commands | 10 |
+| Element classes | 51 |
+| Element kinds | 5 |
 | Existing conditions | 2 |
 | Field providers | 1 |
 | Form schedules | 4 |
-| Lint rules | 27 |
+| Lint rules | 28 |
 | Materials | 38 |
-| Measure rules | 3 |
+| Measure rules | 4 |
 | Network adapters | 1 |
-| Pack reads | 18 |
+| Pack reads | 19 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
+| Plan graphics by class | 1 |
 | Services | 7 |
 | Sheet chart kinds | 1 |
 | View graphics | 1 |
