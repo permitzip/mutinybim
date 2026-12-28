@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { executeCommand, type ModelState } from "@permitzip/bim-kernel";
+import { executeCommand, runNodeConnected, type ModelState } from "@permitzip/bim-kernel";
 import { supplyReview, traceAirflow } from "../src/automation/airflow";
 import { airModel } from "./m14-air-fixtures";
 
@@ -23,9 +23,15 @@ it("keeps the trunk diffuser but withholds a supply total after a branch elbow i
 
   const elbow = model.elements["br-f1"];
   if (elbow?.kind !== "run_fitting" || !elbow.ports[1]?.link) throw Error("Missing connected branch elbow");
+  expect(runNodeConnected(model.elements, elbow.id)).toBe(true);
   const end = { elementId: elbow.id, port: elbow.ports[1].id };
   const opened = executeCommand(model, { type: "disconnect_run", ...end });
   if (!opened.ok) throw Error(opened.error.message);
+  expect(runNodeConnected(opened.model.elements, elbow.id)).toBe(false);
+  // Stale one-way topology still has a link at every port on the elbow.
+  const stale = { ...opened.model.elements, [elbow.id]: elbow };
+  expect(runNodeConnected(stale, elbow.id)).toBe(false);
+  expect(review({ ...opened.model, elements: stale }).connectedCfm).toBeNull();
   const after = review(opened.model);
   expect(after.outlets).toEqual([before.outlets[0]]);
   expect(after.connectedCfm).toBeNull();
