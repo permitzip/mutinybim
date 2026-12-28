@@ -4633,8 +4633,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const [file] = exported ?? [];
     expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones.geojson"]);
     const listed = report?.find((r) => r.label === "Site safety zones")?.value as { zone: string; kind: string }[];
-    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
-    expect(file?.metadata).toMatchObject({ counts: { zones: 6, restricted: 2, hazard: 1, muster: 1, level_boundary: 2 } });
+    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: 7, restricted: 3, hazard: 1, muster: 1, level_boundary: 2 } });
     expect(String(file?.metadata?.summary)).toContain("EPSG:2283");
     const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { type: string; crs: { properties: { name: string } }; mutinybim: { model_revision: number }; features: { geometry: { type: string }; properties: { name: string } }[] };
     expect(geo.type).toBe("FeatureCollection");
@@ -4663,6 +4663,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const { model } = await runExample(script(all, `(ctx.note({ publicNote: "Make the stockpile a restricted zone." }), civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted", replace: true }))`), { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect((model.elements["esc-stockpile-1"] as unknown as { values: Record<string, unknown> }).values["site_safety.zone"]).toBe("restricted");
   }, 240_000);
+
+  it("site-safety-zone-series lists Showcase's zones period by period and writes the zone file for the day asked, as C-129 lists them", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zone-series"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const periods = report?.find((r) => r.label === "Site safety zones by period")?.value as { from: string; until: string; stages: string[]; zones: string[] }[];
+    expect(periods[0]).toMatchObject({ from: "start", until: "2026-03-31", stages: [] });
+    expect(periods[1]).toMatchObject({ from: "2026-04-01", until: "2026-06-15", stages: ["E&SC Stage 1 — Initial Clearing & Grading"] });
+    expect(periods[1]!.zones).toContain("Excavation E-1 edge");
+    expect(periods[0]!.zones).not.toContain("Excavation E-1 edge");
+    expect(periods.at(-1)).toMatchObject({ until: "on", stages: [] });
+    // 2026-05-01 falls in E&SC Stage 1: the excavation is in force and names the stage it follows.
+    const inForce = report?.find((r) => r.label === "In force on 2026-05-01")?.value as { zone: string; stage: string | null; window: string }[];
+    expect(inForce.find((z) => z.zone === "Excavation E-1 edge")).toEqual({ zone: "Excavation E-1 edge", kind: "restricted", window: "2026-04-01 to 2026-06-15", stage: "E&SC Stage 1 — Initial Clearing & Grading" });
+    expect(inForce.map((z) => z.zone)).not.toContain("Tower crane TC-1 swing");
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones-2026-04-01.geojson"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: inForce.length } });
+    const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { crs: { properties: { name: string } }; features: { properties: { name: string; stage?: string; stage_id?: string; from?: string; to?: string } }[] };
+    expect(geo.crs.properties.name).toBe("urn:ogc:def:crs:EPSG::2283");
+    expect(geo.features.find((f) => f.properties.name === "Excavation E-1 edge")?.properties).toMatchObject({ from: "2026-04-01", to: "2026-06-15", stage: "E&SC Stage 1 — Initial Clearing & Grading", stage_id: "esc-stage-1" });
+  }, 120_000);
 
   it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
     const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });

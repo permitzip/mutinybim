@@ -369,6 +369,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
+import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
@@ -10690,6 +10691,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCommissioningSheet());
   // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
   m = runCmds(m, showcaseSiteSafetyZones(H1));
+  m = runCmds(m, showcaseSiteSafetySeries(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
   // M-620 to M-622 (#2293): the data hall supply header in prefab spools, one live sheet per spool with its cut list.

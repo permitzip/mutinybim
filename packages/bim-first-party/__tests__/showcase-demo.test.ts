@@ -1664,6 +1664,7 @@ describe("createShowcaseDemoModel", () => {
       "C-123",
       "C-126",
       "C-128",
+      "C-129",
       "C-131",
       "C-133",
       "C-301",
@@ -2855,6 +2856,11 @@ describe("createShowcaseDemoModel", () => {
         // One live table: the site safety zones as the GeoJSON zone file writes them (showcase-site-safety-zones.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-129") {
+        // One live table: the C-120 zones period by period over the 4D schedule (showcase-site-safety-series.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c129-site-safety-series")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-063") {
         // Two live tables: the G-0 sheets, its own row among them, and the plans by discipline (showcase-drawing-index-g063.test.ts).

@@ -10468,8 +10468,10 @@ export interface ScriptSiteZone {
   readonly polygons: readonly (readonly { readonly x: number; readonly y: number }[])[];
   readonly bottomMm: number;
   readonly topMm: number | null;
-  /** ISO 8601 dates or date-times from site_safety.from / site_safety.to. */
+  /** ISO 8601 dates or date-times from site_safety.from / site_safety.to, or the planned dates of the stage it follows. */
   readonly window?: { readonly from?: string; readonly to?: string };
+  /** The construction stage whose planned dates are the window (site_safety.stage), when it follows one. */
+  readonly stage?: { readonly id: string; readonly name: string };
   /** The zone, spaces or slabs the feature was read from. */
   readonly sourceIds: readonly string[];
 }
@@ -10486,6 +10488,21 @@ export interface SafetyZoneSet {
   readonly basisProblem?: string;
   /** Marked elements that could not be read, each with the reason. */
   readonly skipped: readonly string[];
+}
+/** \`civil.safetyZoneSeries\`: one period, the zones in force on every day of it. Pass it to documents.exportModel as zones. */
+export interface SafetyZonePeriod {
+  /** First day, YYYY-MM-DD; null for the opening period. */
+  readonly from: string | null;
+  /** Last day, YYYY-MM-DD; null for the last period, which runs on. */
+  readonly until: string | null;
+  /** Construction stages planned on site on every day of the period. */
+  readonly stages: readonly { readonly id: string; readonly name: string }[];
+  readonly items: readonly SafetyZone[];
+}
+export interface SafetyZoneSeries {
+  readonly periods: readonly SafetyZonePeriod[];
+  /** Every zone read, in force or not, as civil.safetyZones returns them. */
+  readonly zones: SafetyZoneSet;
 }
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
@@ -10517,8 +10534,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";
-  /** Format "site-zones-geojson" only: the result of civil.safetyZones, or its items. */
-  readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
+  /** Format "site-zones-geojson" only: the result of civil.safetyZones, a period of civil.safetyZoneSeries, or their items. */
+  readonly zones?: SafetyZoneSet | SafetyZonePeriod | readonly ScriptSiteZone[];
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
   /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
