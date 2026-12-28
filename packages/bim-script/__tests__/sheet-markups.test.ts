@@ -46,7 +46,6 @@ describe("bim-script markups kit & ctx.render", () => {
   );
 
   it.each([
-    ["Map", new Map([["status", "resolved"]])],
     ["Set", new Set(["resolved"])],
     ["inherited key", Object.create({ statuses: ["open"] }) as unknown],
     ["undefined status", { status: undefined }],
@@ -63,6 +62,31 @@ describe("bim-script markups kit & ctx.render", () => {
         .rejects.toThrow(/markups\.clear/);
     },
   );
+
+  it("leaves both marks intact when a script catches a Map filter refusal", async () => {
+    const model = runCmd(makeModel(), { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101",
+      points: [{ x: 40, y: 30 }], markup: { status: "resolved" } });
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const map = new Map([["status", "resolved"]]);
+        for (const filter of [map, Object.assign(new Map(map), { status: "resolved" })]) {
+          try {
+            markups.clear(ctx, "M-101", filter as { status?: "resolved" });
+          } catch (error) {
+            ctx.report("refusal", String(error));
+          }
+        }
+        ctx.report("remaining", markups.list(ctx, "M-101").map(m => [m.id, m.status]));
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "caught" });
+    expect(output).toMatchObject({ steps: 0, report: [
+      { value: expect.stringMatching(/markups\.clear.*plain/) },
+      { value: expect.stringMatching(/markups\.clear.*plain/) },
+      { value: expect.arrayContaining([["mk-1", "open"], ["done", "resolved"]]) },
+    ] });
+  });
 
   it("keeps a valid clear filter scoped and still allows an explicit sheet-wide clear", async () => {
     const model = runCmd(makeModel(), { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101",
