@@ -1,4 +1,4 @@
-import { elevationText, elementsOfKind, paperTextWidth, type Beam, type BimElement, type PlanGraphic, type PlanGraphicsContext, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { draftingItemShown, elevationText, elementsOfKind, paperTextWidth, type Beam, type BimElement, type PlanGraphic, type PlanGraphicsContext, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { beamTosMm, relativeOffsetText, structuralAnnotationOf, tosOffsetFor } from "./annotation-model";
 import { footingPlanFootprint, footingPlanOutline, footingTopMm, pedestalOutline } from "./bodies";
 import { columnKeyLines } from "./foundation-annotation";
@@ -120,7 +120,7 @@ const layouts = new WeakMap<object, Map<string, KeyLayout>>();
 function keyLayout(ctx: PlanGraphicsContext): KeyLayout {
   const byPlan = layouts.get(ctx.elements) ?? new Map<string, KeyLayout>();
   layouts.set(ctx.elements, byPlan);
-  const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}`;
+  const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}|${ctx.viewId ?? ""}`;
   const hit = byPlan.get(cacheKey);
   if (hit) return hit;
   const here = (el: { readonly placement?: { readonly levelId?: string } }) => !ctx.levelId || el.placement?.levelId === ctx.levelId;
@@ -533,33 +533,46 @@ const noteLayouts = new WeakMap<object, Map<string, ReadonlyMap<string, NoteSpot
 function noteLayout(ctx: PlanGraphicsContext): ReadonlyMap<string, NoteSpot> {
   const byPlan = noteLayouts.get(ctx.elements) ?? new Map<string, ReadonlyMap<string, NoteSpot>>();
   noteLayouts.set(ctx.elements, byPlan);
-  const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}`;
+  const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}|${ctx.viewId ?? ""}`;
+  const noted = slabsNotedBySymbol(ctx);
   const hit = byPlan.get(cacheKey);
   if (hit) return hit;
   const area = (x: Slab) => { const b = boundsOf(x.outline); return (b.maxX - b.minX) * (b.maxY - b.minY); };
   const spots = new Map<string, NoteSpot>();
   for (const x of elementsOfKind(ctx.elements, "slab").filter((x) => !ctx.levelId || (x.placement?.kind === "area" && x.placement.levelId === ctx.levelId)).sort((a, b) => area(a) - area(b))) {
-    const n = slabNoteOf(x, ctx);
+    const n = noted.has(x.id) ? null : slabNoteOf(x, ctx);
     if (n) spots.set(x.id, noteSpot(x, ctx, n, [...spots.values()].map((v) => v.box)));
   }
   byPlan.set(cacheKey, spots);
   return spots;
 }
 
-/** A composite deck symbol placed on this floor and linked to the slab already notes it, and a second note would say it twice. */
-function hasCompositeSymbol(el: Slab, ctx: PlanGraphicsContext): boolean {
-  const level = ctx.levelId ? ctx.elements[ctx.levelId] : undefined;
-  return elementsOfKind(ctx.elements, "drawing_item").some((item) => {
-    if (item.component?.symbolId !== DECK_COMPOSITE_SYMBOL || item.component.options?.["linkedSlab"] !== el.id) return false;
-    const view = ctx.elements[item.ownerId];
-    return level?.kind === "level" && view?.kind === "view" && view.props?.level === level.name;
-  });
+const compositeSlabs = new WeakMap<object, Map<string, ReadonlySet<string>>>();
+
+/**
+ * The slabs a composite deck symbol on this view notes already: a second note would say it twice. Only a symbol this view
+ * draws counts, so one placed on another plan of the floor, hidden or switched off leaves the slab its note.
+ */
+function slabsNotedBySymbol(ctx: PlanGraphicsContext): ReadonlySet<string> {
+  const byView = compositeSlabs.get(ctx.elements) ?? new Map<string, ReadonlySet<string>>();
+  compositeSlabs.set(ctx.elements, byView);
+  const view = ctx.viewId ? ctx.elements[ctx.viewId] : undefined;
+  if (view?.kind !== "view") return new Set();
+  const hit = byView.get(view.id);
+  if (hit) return hit;
+  const noted = new Set<string>();
+  for (const item of elementsOfKind(ctx.elements, "drawing_item")) {
+    const linked = item.component?.options?.["linkedSlab"];
+    if (item.ownerId === view.id && item.component?.symbolId === DECK_COMPOSITE_SYMBOL && typeof linked === "string" && draftingItemShown(view, item)) noted.add(linked);
+  }
+  byView.set(view.id, noted);
+  return noted;
 }
 
 export function slabPlanKey(el: BimElement, ctx: PlanGraphicsContext): readonly PlanGraphic[] | null {
   // A floor is on every plan; only a structural one says what it is made of.
   if (el.kind !== "slab" || el.outline.length < 3 || ctx.discipline !== "structure") return null;
-  if (hasCompositeSymbol(el, ctx)) return [];
+  if (slabsNotedBySymbol(ctx).has(el.id)) return [];
   const n = slabNoteOf(el, ctx);
   if (!n) return null;
   const { head, lines, w, headH, boxH, span, markerH } = n;

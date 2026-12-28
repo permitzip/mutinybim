@@ -115,6 +115,7 @@ import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { insulationHiddenInView } from "../view-categories";
+export { draftingItemShown } from "../view-categories";
 import { elementCategoryChain, elementLook, elementViewCategory, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
@@ -636,7 +637,7 @@ export function planCutHeights(model: ModelState, view: Pick<ViewElement, "viewT
 export function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
   const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
-    ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
+    ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}), viewId: view.id,
     standing: organizationStanding(model, view),
   });
   return { ...ctx, ...planCutHeights(model, view) };

@@ -18,7 +18,7 @@ import type { Pen } from "./sheet";
  */
 
 /** What `drawing` and `detail` a plan graphics face is asked for, over one model. */
-export function planGraphicsContext(model: ModelState, opts: { readonly scale: number; readonly levelId: string; readonly detail: PlanGraphicsContext["detail"]; readonly drawing: PlanGraphicsContext["drawing"]; readonly lookingUp?: boolean; readonly discipline?: string; readonly viewHints?: ViewGraphicsHints; readonly standing?: PhaseStanding }): PlanGraphicsContext {
+export function planGraphicsContext(model: ModelState, opts: { readonly scale: number; readonly levelId: string; readonly detail: PlanGraphicsContext["detail"]; readonly drawing: PlanGraphicsContext["drawing"]; readonly lookingUp?: boolean; readonly discipline?: string; readonly viewId?: string; readonly viewHints?: ViewGraphicsHints; readonly standing?: PhaseStanding }): PlanGraphicsContext {
   return {
     elements: model.elements,
     unitSystem: unitSystemOf(model),
@@ -28,6 +28,7 @@ export function planGraphicsContext(model: ModelState, opts: { readonly scale: n
     drawing: opts.drawing,
     lookingUp: opts.lookingUp ?? false,
     ...(opts.discipline ? { discipline: opts.discipline } : {}),
+    ...(opts.viewId ? { viewId: opts.viewId } : {}),
     ...(opts.viewHints ? { viewHints: opts.viewHints } : {}),
     ...(opts.standing ? { standing: opts.standing } : {}),
     connectedTo: (ref: ConnectorRef) => {

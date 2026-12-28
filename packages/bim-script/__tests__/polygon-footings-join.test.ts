@@ -238,6 +238,17 @@ describe("polygon footings and join", () => {
       expect(comp(kept.model, "F1").values?.["material.id"]).toBeUndefined();
     });
 
+    it("still refuses a copy of a model-made type that someone has added reinforcement to", async () => {
+      const made = (id: string, extra: object): Command => ({ type: "create_element_type", typeId: id, name: id, classId: "struct.foundation_type", forKinds: ["component"], values: { "struct.fnd_family": "pad", "struct.fnd_mark": id, "struct.fnd_width_mm": 1200, "struct.fnd_depth_mm": 1200, "struct.footing_thickness_mm": 18 * IN, "struct.fnd_source": "model", ...extra } }) as Command;
+      const assign = (ids: string, typeId: string): Command => ({ type: "set_element_type", elementIds: [ids], typeId }) as Command;
+      const m0 = await twoFootings();
+      const same = applyAll(m0, [made("A", {}), made("B", {}), assign("F1", "A"), assign("F2", "B")]);
+      expect((await join(same, { footings: ["F1", "F2"] })).result.id).toBe("F1");
+      const changed = applyAll(m0, [made("A", {}), made("B", { "struct.fnd_bottom_reinf": "#5 AT 12" }), assign("F1", "A"), assign("F2", "B")]);
+      await expect(join(changed, { footings: ["F1", "F2"] })).rejects.toThrow(/F2 has type B, F1 has A.*keepSurvivor/);
+      expect((await join(changed, { footings: ["F1", "F2"], onConflict: "keepSurvivor" })).result.overridden).toEqual(["F2 has type B, F1 has A"]);
+    });
+
     it("refuses footings that don't touch, meet at a corner only, or would enclose a hole, and says why", async () => {
       const m = await apply(empty(), (ctx) => {
         const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });

@@ -112,6 +112,8 @@ export interface PlanGraphicsContext {
   readonly cutHeightMmOf?: (el: BimElement) => number;
   /** The view's discipline id when set. */
   readonly discipline?: string;
+  /** The view being drawn, for a face that depends on what is placed on that view. Absent when no view is being drawn. */
+  readonly viewId?: string;
   /**
    * The drawing view's add-on settings (`ViewProps` as resolved through its
    * template), passed through as stored: a pack's face reads only the record

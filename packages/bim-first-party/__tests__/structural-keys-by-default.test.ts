@@ -54,6 +54,23 @@ describe("structural keys with nothing asked for", () => {
   });
 });
 
+describe("a slab a composite deck symbol notes", () => {
+  it("loses its own note only on a view that draws the symbol", () => withPackSet(PackSet.create([...installedFirstPartyPacks()]), () => withUpgradePolicy(() => true, () => {
+    let m: ModelState = { modelId: "composite", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const run = (c: unknown) => {
+      const r = executeCommand(m, c as Command);
+      if (!r.ok) throw new Error(r.error.message);
+      m = { ...r.model, revision: (m.revision + 1) as Revision };
+    };
+    run({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    run({ type: "create_element", elementId: "s", kind: "slab", levelId: "L1", placement: { kind: "area", outline: area(0) }, size: { thicknessMm: 6 * 25.4 } });
+    for (const viewId of ["with", "other", "hidden"]) run({ type: "create_view", viewId, name: viewId, viewType: "floor_plan", props: { level: "Level 1", scale: 96, discipline: "structure", ...(viewId === "hidden" ? { hiddenElementIds: ["sym-hidden"] } : {}) } });
+    for (const [itemId, ownerId] of [["sym", "with"], ["sym-hidden", "hidden"]]) run({ type: "add_drawing_item", itemId, ownerId, shape: "component", points: [at(15, 15)], component: { symbolId: "structural.deck_composite", options: { linkedSlab: "s" } } });
+    const notes = ["with", "other", "hidden"].map((viewId) => (sceneToSvg(buildViewScene(m, viewId).scene).match(/CONC SLAB REINF/g) ?? []).length);
+    expect(notes).toEqual([0, 1, 1]);
+  })));
+});
+
 describe("a column is named only on the plan of the level it starts on", () => {
   type Piece = { from: "L1" | "L2" | "R"; section: string; base?: number; height: number };
   // Level 1 at 0 ft, Level 2 at 12 ft, Roof at 24 ft, Parapet at 32 ft.

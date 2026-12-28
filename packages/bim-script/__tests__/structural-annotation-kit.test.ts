@@ -87,7 +87,7 @@ describe("structural annotation in the script kit", () => {
       const outline = [p(0, 0), p(30, 0), p(30, 20), p(0, 20)];
       building.floor(ctx, { id: "s1", level: "L1", points: outline, thickness: units.in(5) });
     }, await frame());
-    const deck = { ...m0, elements: { ...m0.elements, d1: { ...m0.elements.s1!, id: "d1", classId: "struct.roof_deck", thickness: 38.1 } } } as unknown as ModelState;
+    const deck = { ...m0, elements: { ...m0.elements, d1: { ...m0.elements.s1!, id: "d1", classId: "struct.roof_deck", classSource: undefined, thickness: 38.1 } } } as unknown as ModelState;
     const m = await run((ctx) => {
       building.annotateDeck(ctx, "d1", { profile: "1.5B", gauge: "22", spanDirectionDeg: 90, reference: "S0.02" });
       building.annotateSlab(ctx, "s1", { tag: "short", barSize: "#4", barSpacing: units.in(12), barDirection: "EW", barLayer: "top" });
@@ -102,6 +102,13 @@ describe("structural annotation in the script kit", () => {
     expect(vals(await run((ctx) => building.turnKey(ctx, "c1", null), m), "c1")["struct.key_side"] ?? null).toBeNull();
     expect(await refusal((ctx) => building.turnKey(ctx, "b1", "up_left"), m)).toMatch(/not a column or a foundation/);
     expect(await refusal((ctx) => building.annotateDeck(ctx, "s1", { gauge: "22" }), m)).toMatch(/not a structural deck/);
+    // A script that catches the refusal keeps none of the call's edits, the turn of the deck before it included.
+    const caught = await run((ctx) => {
+      expect(() => building.annotateDeck(ctx, ["d1", "s1"], { spanDirectionDeg: 0, gauge: "18" })).toThrow(/not a structural deck/);
+      building.annotateBeam(ctx, "b1", { camber: units.in(0.5) });
+    }, m);
+    expect((caught.elements.d1 as { placement?: { spanDirectionDeg?: number } }).placement?.spanDirectionDeg).toBe(90);
+    expect(vals(caught, "d1")["struct.deck_gauge"]).toBe("22");
   });
 
   it("sets a view's compact notation and a reference TOS from a level and offset", async () => {

@@ -222,6 +222,13 @@ export interface FoundationDifference {
 /** Whether the model made this type from a foundation's own size, rather than an engineer choosing it. */
 export const isModelMadeFoundationType = (t: BimElement): boolean => isFoundationType(t) && own(t, FND_KEYS.source) === "model";
 
+/** Everything the model writes on a type it makes from a foundation's own shape (`typeValues`, `proposeFoundationTypes`). */
+const MODEL_TYPE_KEYS: ReadonlySet<string> = new Set([FND_KEYS.family, FND_KEYS.mark, FND_KEYS.widthMm, FND_KEYS.depthMm, FND_KEYS.penetrationMm, FND_KEYS.source, FND_THICKNESS_KEY, FND_HEIGHT_KEY, FND_SHAPE_KEY, "struct.pile_length_mm"]);
+
+/** A type the model made that still says only the shape: nobody added reinforcement, notes or anything else to it. */
+export const isUntouchedModelFoundationType = (t: BimElement): boolean =>
+  isModelMadeFoundationType(t) && Object.entries((t as { values?: Record<string, unknown> }).values ?? {}).every(([key, v]) => v === null || v === undefined || MODEL_TYPE_KEYS.has(key));
+
 /** How an instance differs from the type it names: plan size and own values that override the type's. Empty means it matches. */
 export function foundationDifferences(els: Elements, el: BimElement, units: UnitSystem = "imperial"): FoundationDifference[] {
   const t = foundationTypeOf(els, el);
@@ -579,7 +586,7 @@ export function planDuplicateFoundationType(els: Elements, typeId: string): Foun
   const next = family === "pier" || family === "pedestal" || family === "pile_cap" ? (foundationMarkBase(family, {}, used) ?? refuse("Give this type a new mark before making a copy.")) : nextFoundationMark(used, base);
   const id = freshTypeId(els, `${typeId}-alt`);
   return {
-    commands: [{ type: "create_element_type", typeId: id, name: next, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { ...((t as { values?: Record<string, unknown> }).values ?? {}), [FND_KEYS.mark]: next } }],
+    commands: [{ type: "create_element_type", typeId: id, name: next, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { ...((t as { values?: Record<string, unknown> }).values ?? {}), [FND_KEYS.mark]: next, [FND_KEYS.source]: "manual" } }],
     summary: `Adds the type ${next} as a copy of ${mark}. ${mark} and its ${foundationInstances(els, typeId).length} instance(s) are unchanged.`,
     instanceIds: [],
   };

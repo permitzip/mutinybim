@@ -1,4 +1,4 @@
-import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, outlineText, polygonArea, footingPlanOutline, readFootingButts, readFootingOutline, readFootingSteps, drawnFootingThicknessMm, isModelMadeFoundationType, stepsText, stepsVolumeMm3, toLocal, toWorld, type FootingStep } from "@permitzip/bim-pack-structural";
+import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, outlineText, polygonArea, footingPlanOutline, readFootingButts, readFootingOutline, readFootingSteps, drawnFootingThicknessMm, isUntouchedModelFoundationType, stepsText, stepsVolumeMm3, toLocal, toWorld, type FootingStep } from "@permitzip/bim-pack-structural";
 import { fineLengthText, unitSystemOf, unionPlanOutlines, unionPlanRegion, type BimElement, type Command } from "@permitzip/bim-kernel";
 import { onWorkingIfAny } from "./working";
 import { measureIn, type Measure } from "@permitzip/bim-units";
@@ -174,8 +174,8 @@ export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFo
 
   // Class, type and material: transparent conflicts.
   const material = (f: Footing) => (typeof f.values?.["material.id"] === "string" ? f.values["material.id"] : null);
-  // A type the model made from a footing's own size says only that size, which a join is there to change: nobody chose it.
-  const madeFromSize = (f: Footing) => { const t = f.typeId === undefined ? undefined : ctx.model.find(f.typeId); return t !== undefined && isModelMadeFoundationType(t); };
+  // A type the model made from a footing's own size, and nobody has added to, says only that size, which a join is there to change: nobody chose it.
+  const madeFromSize = (f: Footing) => { const t = f.typeId === undefined ? undefined : ctx.model.find(f.typeId); return t !== undefined && isUntouchedModelFoundationType(t); };
   const conflicts: string[] = [];
   for (const f of footings) {
     if (f === survivor) continue;
