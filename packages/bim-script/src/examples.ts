@@ -1087,6 +1087,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "furniture-list", title: "Check a furniture schedule and a supplier's list against the model", builds: "A meeting room with a table, chairs, two cabinets and a furniture schedule. The check finds a missing chair, a doubled chair and a cabinet with no mark, then passes once they are fixed.", topics: ["furniture schedule", "casework schedule", "FF&E", "furniture count", "duplicate furniture", "live block", "A-1158"] },
   { name: "submittal-coverage", title: "Check a submittal log against the design: what has a submittal, what doesn't, what is still open", builds: "Two fan coils, a pump and an exhaust fan, and a submittal with two revisions. The read finds the exhaust fan with no submittal, a resent fan coil pending again, a sent-back fan coil the resubmittal dropped, and an item naming a deleted type.", topics: ["submittal", "submittal log", "submittal coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"] },
   { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
+  { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -2829,7 +2830,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-sheet-set",
     title: "Structural sheet set in reading order",
-    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.",
+    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, a plan of each level with structure (other trades halftone), frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. Elevation and detail sheets start empty.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "general notes", "framing plan", "structural details", "overall 3D view"],
   },
   {

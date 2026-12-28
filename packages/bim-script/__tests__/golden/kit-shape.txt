@@ -261,6 +261,7 @@ building.stemWallRun :: stemWallRun(ctx: ScriptContext, spec: StemWallRunSpec): 
 building.stile :: stile(ctx: ScriptContext, doorId: string): number
 building.storeyWallFacePartCopy :: storeyWallFacePartCopy(ctx: ScriptContext, spec: StoreyWallFacePartCopySpec): StoreyWallFacePartCopyReview
 building.structuralWall :: structuralWall(ctx: ScriptContext, spec: StructuralWallSpec): string
+building.sunHours :: sunHours(ctx: ScriptContext, spec: SunHoursSpec): SunHoursResult
 building.supportedBy :: supportedBy(ctx: ScriptContext, element: string): { readonly supports: readonly string[]; readonly unresolved: readonly string[] }
 building.supports :: supports(ctx: ScriptContext, element: string, supports: readonly string[]): void
 building.surfaceElevation :: surfaceElevation(ctx: ScriptContext, spec: SurfaceElevationSpec): SurfaceSample | null

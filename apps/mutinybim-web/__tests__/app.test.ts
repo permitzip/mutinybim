@@ -593,6 +593,15 @@ test("private copy creators can grant, change and revoke named access without ch
     expect(stillMain.session.model().elements["team-pin"]).toBeUndefined();
     const authorAgain = await track(1, copyId);
     expect(authorAgain.session.model().elements["team-pin"]).toMatchObject({ name: "Team datum" });
+
+    // Share just the nested copy after revoking the parent. The fork stays readable over /sync.
+    const child = await makeCopy(authorAgain.session, "Shared detail");
+    expect((await post(`${settings}/${child}`, { email: emails[2]!, copy_access: "read" }, creator)).status).toBe(303);
+    const { session } = await track(2, `${baseId}~${child}`);
+    const state = { type: "state_at" as const, revision: "head" as const, ids: ["team-pin"] };
+    expect(await session.request(state)).toMatchObject({ type: "state_at_result", elements: { "team-pin": { name: "Team datum" } } });
+    expect(await session.request({ ...state, model: "main" })).toMatchObject({ type: "request_refused" });
+    expect(await session.request({ type: "history_log" })).toMatchObject({ type: "request_refused" });
   } finally { for (const session of sessions) session.close(); }
 }, 60_000);
 

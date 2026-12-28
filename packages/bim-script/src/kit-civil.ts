@@ -2304,7 +2304,8 @@ export const civil = {
    * Fills one bed (a landscape bed zone, or a slab such as `groundcover`) with one plant, or a `mix` by weight, at a set spacing, on a
    * square or triangular pattern, clear of the bed's edge, its holes and any `exclusions`. By default it only
    * returns the places; `create: true` places them with `plant` and adds them to the plant schedule. Running it
-   * again places nothing twice: a place with a plant closer than one spacing is reported as taken.
+   * again places nothing twice: a place with a plant closer than one spacing minus twice the scatter distance (zero by default) is reported as taken. `scatter` moves
+   * each plant off the grid by a seed, the same way every time.
    */
   plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout {
     return plantingLayout(ctx, spec, {
