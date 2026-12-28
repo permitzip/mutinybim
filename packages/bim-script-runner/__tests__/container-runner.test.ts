@@ -11,9 +11,9 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { made } from "../../bim-kernel/__tests__/fixtures/reed";
+import { made, reed } from "../../bim-kernel/__tests__/fixtures/reed";
 import { requestFileFor } from "../src/result";
-import { DEFAULT_SETTINGS, meshFileBodies, meshFileOf, meshFileRecord } from "@permitzip/bim-kernel";
+import { asElementId, type PartTypeElement, readSkinFile, DEFAULT_SETTINGS, meshFileBodies, meshFileOf, meshFileRecord } from "@permitzip/bim-kernel";
 import { DISCOVERY_CAPS, RUNNER_CONTRACT, SLICE_FORMAT, type ModelSlice } from "@permitzip/bim-script";
 import { CONTAINER_PROBE_REPORT_SCHEMA, ContainerScriptRunner, containerArgs, containerMemoryMb, containerProbeProblem, containerStartWords, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
@@ -403,7 +403,7 @@ it("passes only the named model’s complete, in-budget solid files outside the 
   }
 });
 
-it("keeps skin and picture bytes out of the runner, naming withheld surfaces only for a complete authorized slice", () => {
+it("only sends geometry for referenced surfaces on a complete authorized slice, with pictures removed", () => {
   const file = made();
   const record = meshFileRecord(file.info);
   const slice = { ...EMPTY, modelId: "reed", complete: true as const, elements: { [record.id]: record } };
@@ -413,6 +413,29 @@ it("keeps skin and picture bytes out of the runner, naming withheld surfaces onl
     expect(send(slice)).toEqual({ ...REQUEST, slice });
     expect(meshFileBodies.add(slice.modelId, file.info.digest, file.bytes)).toBeNull();
     expect(send(slice)).toEqual({ ...REQUEST, slice: { ...slice, exportUnavailableSurfaces: [file.info.digest] } });
+    const type: PartTypeElement = { id: asElementId("type"), kind: "part_type", version: 1, authoredRev: {}, definition: reed(file) };
+    const named = { ...slice, elements: { ...slice.elements, [type.id]: type } };
+    const request = send(named);
+    if (!("modelSurfaces" in request) || request.modelSurfaces?.length !== 1) throw new Error("Missing surface geometry");
+    const [original, digest, encoded] = request.modelSurfaces[0]!;
+    expect(original).toBe(file.info.digest);
+    expect(digest).not.toBe(original);
+    const bytes = Buffer.from(encoded, "base64");
+    expect(bytes.includes(Buffer.from(file.pictures[0]!))).toBe(false);
+    const geometry = readSkinFile(digest, bytes);
+    if (typeof geometry === "string") throw new Error(geometry);
+    expect(geometry.pictures).toEqual([]);
+    expect(geometry.info.materials[0]!.picture).toBeUndefined();
+    expect(geometry.info.source).toEqual(file.info.source);
+    expect(geometry.positions).toEqual(file.positions);
+    expect(geometry.indices).toEqual(file.indices);
+    expect(geometry.boneIndex).toEqual(file.boneIndex);
+    expect(geometry.boneWeight).toEqual(file.boneWeight);
+    expect(requestFileFor({ ...REQUEST, slice: named }, { ...RUNNER_CONTRACT, memoryMb: 0 }).run)
+      .toEqual({ ...REQUEST, slice: { ...named, exportMeshLimit: true } });
+    for (const input of [{ ...named, modelId: "other" }, { ...named, complete: undefined }, { ...named, areaOnly: true as const }]) {
+      expect(send(input)).toEqual({ ...REQUEST, slice: input });
+    }
     for (const input of [{ ...slice, modelId: "other" }, { ...slice, elements: {} }, { ...slice, complete: undefined }, { ...slice, areaOnly: true as const }]) {
       expect(send(input)).toEqual({ ...REQUEST, slice: input });
     }
