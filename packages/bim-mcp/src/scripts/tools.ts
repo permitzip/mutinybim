@@ -146,7 +146,7 @@ import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from 
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -2957,14 +2957,15 @@ function analysesAfterSave(
     }
     try {
       const savedModel = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
-      const rawResults = await helpers.runAnalyses({
+      const { runAnalyses } = helpers;
+      const rawResults = await duringAnalyses(() => runAnalyses({
         extra,
         projectId: args.project_id,
         modelId: args.model_id,
         model: savedModel,
         requests,
         dryRun: false,
-      });
+      }));
       const { results } = await applyAnalysisWritebacks({
         helpers,
         server,
@@ -3952,14 +3953,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             try {
               // bim_run_script is READ_ONLY_TOOL: always run external analyses in dryRun mode
               // and never mutate the saved model here. Writeback lands only via bim_apply_output.
-              const rawResults = await helpers.runAnalyses({
+              const { runAnalyses } = helpers;
+              const rawResults = await duringAnalyses(() => runAnalyses({
                 extra,
                 projectId: args.project_id,
                 modelId: effectiveModelId,
                 model: run.head,
                 requests: analysisRequests,
                 dryRun: true,
-              });
+              }));
               analysisResults = rawResults.map((res, idx) => {
                 const req = analysisRequests[idx];
                 if (res.status === "completed" && req?.writeback === true) {
@@ -4883,14 +4885,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }, exports, undefined, pin, args.output_hash, analyses);
           const declined = await gate(helpers, server, extra, baseProposal, unattempted, freshness(run.head, normArgs));
           if (declined) return declined;
-          const rawResults = await helpers.runAnalyses({
+          const { runAnalyses } = helpers;
+          const rawResults = await duringAnalyses(() => runAnalyses({
             extra,
             projectId: normArgs.project_id,
             modelId: normArgs.model_id,
             model: run.head,
             requests: analyses,
             dryRun: false,
-          });
+          }));
           const applied = await applyAnalysisWritebacks({
             helpers,
             server,

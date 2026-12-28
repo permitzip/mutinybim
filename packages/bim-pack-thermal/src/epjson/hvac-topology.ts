@@ -183,6 +183,8 @@ export interface HvacTopologyAirLoopSummary {
   readonly chwPlantLoopName?: string;
   readonly hwPlantLoopName?: string;
   readonly scheduleName: string;
+  /** A packaged unit's sections that state a schedule of their own, even when it is the same one as the unit's. */
+  readonly ownSchedules?: readonly ("fan" | "heating_coil" | "cooling_coil")[];
   readonly curveNames: readonly string[];
 }
 
@@ -2635,11 +2637,19 @@ export function compileHvacTopologyToEpJson(
         },
       });
     }
+    // A key that names no schedule fell back to the unit's, with a warning.
+    const states = (key: string | undefined): boolean => key !== undefined && ctx.compiledSchedules.has(key);
+    const ownSchedules = [
+      ...(states(fanSec?.scheduleKey) ? ["fan" as const] : []),
+      ...(states(heatSec?.scheduleKey) ? ["heating_coil" as const] : []),
+      ...(states(coolSec?.scheduleKey) ? ["cooling_coil" as const] : []),
+    ];
     airLoopSummaries.push({
       name: loopName,
       equipmentId: rp.part.id,
       equipmentMark: rp.part.mark,
       kind: rp.kind === "rtu" ? "rtu" : "ahu",
+      ...(ownSchedules.length > 0 ? { ownSchedules } : {}),
       servedZoneNames: zoneNames,
       coolingCoilType,
       ...(heatingCoilType ? { heatingCoilType } : {}),
