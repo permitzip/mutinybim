@@ -6,7 +6,7 @@ import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { CIVIL_PACK_ID } from "./ids";
 import { duplicateTinFootprint, overlappingTinFaces } from "./tin-face-footprints";
-import { cutFillAlong, gradedMesh, gradeRoad, ROAD_GROUND_HEIGHTS, type GradedRoad, type GradedSection, type GradedSide } from "./road-ground";
+import { cutFillAlong, gradedMesh, gradeRoad, ROAD_GROUND_HEIGHTS, roadStationSpacing, type GradedRoad, type GradedSection, type GradedSide } from "./road-ground";
 import { alignmentPath, ROAD_STRIP_KIND, roadStrips } from "./roads";
 import { civilStationText } from "./stationing";
 import { decodeGradingRecord, GRADING_SURFACE_KIND, gradingSurfaceRecord, type GradingSurface } from "./surfaces";
@@ -23,12 +23,12 @@ export const ROAD_SURFACE_STALE_RULE = "civil.road_surface_out_of_date";
 
 const id = z.string().trim().min(1).max(120);
 const slopes = z.strictObject({ cutRun: z.number().min(0.1).max(20), fillRun: z.number().min(0.1).max(20), maxDistanceMm: z.number().min(100).max(200_000) });
-const askShape = { roadId: id, groundId: id, at: z.enum(ROAD_GROUND_HEIGHTS).optional(), everyMm: z.number().min(500).max(1_000_000).optional() };
+const askShape = { roadId: id, groundId: id, at: z.enum(ROAD_GROUND_HEIGHTS).optional(), everyMm: roadStationSpacing.optional() };
 const askInput = z.strictObject({ ...askShape, slopes: slopes.optional() });
 export const gradeRoadSchema = z.strictObject({ type: z.literal(GRADE_ROAD), surfaceId: id, name: id, ...askShape, slopes: slopes.optional(), replace: z.boolean().optional() });
 
 /** What a graded surface was built from. Kept on it, so it can be worked out again and compared. */
-const builtFrom = z.object({ ...askShape, slopes: slopes.optional(), everyMm: z.number() });
+const builtFrom = z.object({ ...askShape, slopes: slopes.optional(), everyMm: roadStationSpacing });
 type BuiltFrom = z.output<typeof builtFrom>;
 
 export interface RoadGroundSide {
@@ -98,7 +98,7 @@ function stretches(graded: GradedRoad, units: Units): RoadGroundReport["notCompa
 }
 
 export function roadGroundReport(model: ModelState, input: z.output<typeof askInput>): RoadGroundReport | { readonly refused: string } {
-  const graded = gradeRoad(model, input, true);
+  const graded = gradeRoad(model, input);
   if ("refused" in graded) return graded;
   const units = unitSystemOf(model);
   const notCompared = [...stretches(graded, units)];

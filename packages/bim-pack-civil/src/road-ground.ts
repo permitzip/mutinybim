@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { asElementId, isLiveElement, type ElementId, type ModelState, type Vec2, unitSystemOf } from "@permitzip/bim-kernel";
+import { z } from "zod";
 import { offsetPoint, roadStationAt, roadStations, type RoadPath, type RoadStation } from "./road-geometry";
 import { pathOfStrip, roadStrips, stripProblem, stripSection } from "./roads";
 import { civilStationText } from "./stationing";
@@ -144,8 +145,10 @@ const listed = (names: readonly string[]): string => names.join(", ");
 /** Volumes are worked on sections at most this far apart, so a slope that tapers to nothing isn't overstated. */
 export const VOLUME_STEP_MM = 900;
 
-/** Every cross-section of a road down to the ground, or why there are none. `close` adds sections between those asked for. */
-export function gradeRoad(model: ModelState, ask: RoadGroundAsk, close = false): GradedRoad | { readonly refused: string } {
+export const roadStationSpacing = z.number().min(500).max(1_000_000);
+
+/** The read, stored mesh and freshness check all need the same intermediate sections. */
+export function gradeRoad(model: ModelState, ask: RoadGroundAsk): GradedRoad | { readonly refused: string } {
   const { elements } = model;
   const units: Units = unitSystemOf(model);
   const strips = roadStrips(elements, ask.roadId);
@@ -183,10 +186,11 @@ export function gradeRoad(model: ModelState, ask: RoadGroundAsk, close = false):
   if (!rightEdge || !leftEdge) return { refused: `${first.roadName} has no strips.` };
 
   const everyMm = ask.everyMm ?? (units === "metric" ? 10_000 : 7620);
+  if (!roadStationSpacing.safeParse(everyMm).success) return { refused: "Space road sections between 500 and 1,000,000 mm apart." };
   const own = roadStations(road);
   const length = road.toMm - road.fromMm;
   // Past 3 km the close sections spread out, to keep the work bounded.
-  const step = close ? everyMm / Math.max(1, Math.ceil(everyMm / Math.max(VOLUME_STEP_MM, length / (MAX_SECTIONS * 0.75)))) : everyMm;
+  const step = everyMm / Math.max(1, Math.ceil(everyMm / Math.max(VOLUME_STEP_MM, length / (MAX_SECTIONS * 0.75))));
   const count = Math.floor(length / step);
   if (!own || own.length + count > MAX_SECTIONS) return { refused: `That is more than ${MAX_SECTIONS} sections. Space them further apart.` };
   const at = new Map(own.map((s) => [s.stationMm, s]));

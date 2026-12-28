@@ -131,7 +131,36 @@ describe("a road against the ground", () => {
     expect(Math.abs((r.notCompared[0]?.fromStationMm ?? 0) - 60.5 * M)).toBeLessThan(500);
     expect(r.notCompared[0]?.message).toBe("From STA 0+060.833 m to STA 0+100.000 m, the ground surface doesn't reach across the section.");
     expect(r.stations[2]?.cutM2).toBeCloseTo(11.28, 9);
-    expect(refusal(m, GRADE)).toContain("At STA 0+070.000 m the ground surface doesn't reach the right slope.");
+    expect(refusal(m, GRADE)).toContain("At STA 0+060.833 m the ground surface doesn't reach the right slope.");
+  });
+
+  it("catches a missed slope landing between listed stations on read, write and refresh", () => {
+    const base = ground(0, 0, 0, 0, 20);
+    const ridge = { ...base, spotPoints: [0, 5, 10].flatMap(x => [-20, 20].map(y => ({
+      xMm: x * M, yMm: y * M, elevationMm: x === 5 ? 5 * M : 0,
+    }))) };
+    const specification = { ...GRADE, everyMm: 10 * M, slopes: { ...SLOPES, maxDistanceMm: 5 * M } };
+    const original = model("rg-ridge", LEVEL, base, line([{ x: 0, y: 0 }, { x: 10 * M, y: 0 }]), road(), specification);
+    expect(stale(original)).toEqual([]);
+    const raised = commit(original, ridge);
+    const r = report(raised, { everyMm: specification.everyMm, slopes: specification.slopes });
+    expect(r.stations).toHaveLength(2);
+    expect(r.cutM3).toBeNull();
+    expect(r.notCompared[0]?.why).toBe("no_landing");
+    expect(refusal(raised, { ...specification, replace: true })).toContain("doesn't meet the ground");
+    expect(stale(raised)[0]).toContain("doesn't meet the ground");
+    expect(r.surfaces[0]?.fits).toBe(false);
+  });
+
+  it("rejects malformed stored and direct intervals before visiting stations", () => {
+    const id = asElementId("fg");
+    const fg = cutting.elements[id]!;
+    for (const everyMm of [0, -10, 499, 1_000_001, Infinity, NaN]) {
+      const broken = { ...cutting, elements: { ...cutting.elements, [id]: { ...fg, fromRoad: { ...GRADE, everyMm } } } } as ModelState;
+      expect(report(broken).surfaces).toEqual([]);
+      expect(refusal(broken, { ...GRADE, replace: true })).toContain("wasn't graded from a road");
+      expect(withModelStatePacks(cutting, () => roadGroundReport(cutting, { roadId: "mill", groundId: "eg", everyMm }))).toHaveProperty("refused");
+    }
   });
 
   it("refuses what it can't grade", () => {
