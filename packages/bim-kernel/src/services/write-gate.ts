@@ -367,6 +367,7 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   },
   {
     feature: PARTS_EXTENDED_GEOMETRY_FEATURE,
+    guardUndo: true,
     needed: (d) => d.geometry.length > LEGACY_PART_GEOMETRY_LIMIT,
     unchanged: (n, p) => sameCanonicalJson(n.geometry, p.geometry),
     cant: `stores at most ${LEGACY_PART_GEOMETRY_LIMIT} simple solids per part`,
