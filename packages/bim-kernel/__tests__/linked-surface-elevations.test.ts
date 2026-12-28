@@ -58,6 +58,27 @@ test("a re-ordered read at the same revision still sees the opening", () => {
   expect(ask([other, deck])).toMatchObject({ floor: null });
 });
 
+test("a repeated GlobalId cannot swap a nearby roof with a distant one", () => {
+  const other: LinkedSurfaceElement = { ...deck, box: [20000, 0, 4000, 30000, 4000, 5200],
+    trianglesMm: deck.trianglesMm!.map((v, i) => i % 3 === 0 ? v + 20000 : v) };
+  for (const elements of [[deck, other], [other, deck]]) {
+    const sources = [{ ...link(deck), revision: "repeated-id", elements }];
+    const point = { x: 1000, y: 2000 };
+    expect(highestRoofTopAt(model, point, sources)).toBe(4300);
+    expect(surfacesAt(model, { point, elevationMm: 6000 }, sources)).toMatchObject({ floor: { elevationMm: 4300 } });
+  }
+});
+
+test("coincident bounds and repeated IDs still identify the face over an opening", () => {
+  const solid = { ...deck, name: "Continuous deck", trianglesMm: [4000, 4200].flatMap(base => panel(0, 10000, base)) };
+  for (const elements of [[deck, solid], [solid, deck]]) {
+    const sources = [{ ...link(deck), revision: "coincident", elements }];
+    expect(surfacesAt(model, { point: { x: 5000, y: 2000 }, elevationMm: 0 }, sources)).toMatchObject({
+      structureAbove: { elevationMm: 4500, source: { name: "Continuous deck" } },
+    });
+  }
+});
+
 test("a bounds-only read uses its own hull even on a warm revision grid", () => {
   const bounds = { ...deck, trianglesMm: undefined };
   expect(at(8000, 6000, bounds).floor?.elevationMm).toBe(5200);

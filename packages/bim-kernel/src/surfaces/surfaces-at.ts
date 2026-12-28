@@ -194,6 +194,7 @@ const DISAGREE_MM = 25;
 interface LinkedFace {
   readonly kind: "slab" | "roof" | "covering";
   readonly index: number;
+  readonly box: LinkedSurfaceElement["box"];
   readonly outline: readonly Vec2[];
   readonly bottom: number;
   readonly top: number;
@@ -242,7 +243,7 @@ function linkedFaces(source: LinkedSurfaceSource): LinkedFace[] {
     if (e.kind !== "slab" && e.kind !== "roof" && e.kind !== "covering") continue;
     const [x0, y0, z0, x1, y1, z1] = e.box;
     const outline = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-    out.push({ kind: e.kind, index, outline, bottom: z0, top: z1, origin: { kind: "linked", modelId: source.modelId, modelLabel: source.label, globalId: e.globalId, name: e.name || e.ifcClass, ifcClass: e.ifcClass } });
+    out.push({ kind: e.kind, index, box: e.box, outline, bottom: z0, top: z1, origin: { kind: "linked", modelId: source.modelId, modelLabel: source.label, globalId: e.globalId, name: e.name || e.ifcClass, ifcClass: e.ifcClass } });
   }
   return out;
 }
@@ -261,12 +262,20 @@ function insideLinkedHull(flat: readonly number[] | undefined, point: Vec2): boo
   return containsPoint(hull, point);
 }
 
+// Some files repeat a GlobalId. Check every occurrence field the grid reuses
+// before pairing a cached candidate with the current read's faces or hull.
+function matchesLinkedFace(face: LinkedFace, element: LinkedSurfaceElement | undefined): boolean {
+  return element !== undefined && element.globalId === face.origin.globalId && element.kind === face.kind
+    && element.ifcClass === face.origin.ifcClass && (element.name || element.ifcClass) === face.origin.name
+    && (element.box === face.box || face.box.every((value, i) => value === element.box[i]));
+}
+
 function linkedFacesAt(source: LinkedSurfaceSource, point: Vec2): LinkedFace[] {
   const result: LinkedFace[] = [];
   let hits = linkedFaceGrid(source).at(point);
   // A re-ordered read has different array offsets. Rebuild its spatial index
   // once instead of silently substituting a box for another occurrence.
-  if (hits.some(face => source.elements[face.index]?.globalId !== face.origin.globalId)) {
+  if (hits.some(face => !matchesLinkedFace(face, source.elements[face.index]))) {
     const local = new OutlineGrid(GRID_MM, containsPoint, linkedFaces(source));
     facesBySource.set(source, local);
     hits = local.at(point);
