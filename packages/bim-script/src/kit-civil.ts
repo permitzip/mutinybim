@@ -1,4 +1,5 @@
 import { optionPieces, type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { massingFitReadInput, readMassingFit, type MassingFit, type MassingFitSpec } from "./kit-massing";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -1532,6 +1533,47 @@ export const civil = {
       title: options.title ?? "SITE YIELD STUDY",
       caption: `Site yield study, ${parcelId}`,
       options: yieldSheetOptions(input),
+      ...(options.id !== undefined ? { id: options.id } : {}),
+      ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
+    });
+  },
+
+  /**
+   * Massing fit: one massing option, the slabs in `spec.group`, against the parcel's zoning envelope, the same one
+   * `civil.yieldStudy` reads. Checks every floor is inside the setback zone, the top (lowest floor to highest slab)
+   * under the height cap, the footprint under the coverage cap and the gross area under the FAR cap, and reports each
+   * breach with by how much and where (the floor outside the setbacks as plan pieces). A slab with use
+   * `struct.roof*` is the roof: it sets the top and is not floor area. A control not stated leaves its check open, so
+   * the envelope is "unknown" unless another check fails; a slab that can't be measured is named, not dropped. Needs
+   * every slab and zone in the script's reads (a level- or zone-limited read is refused). Writes nothing.
+   */
+  massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit {
+    return readMassingFit(ctx, parcelId, spec, "civil.massingFit");
+  },
+
+  /**
+   * Places one option's massing fit on a sheet as a live calculation block (`civil.massing_fit`): storeys, height,
+   * footprint, gross area against the target, each envelope check and every breach. The block stores the group, the
+   * parcel and the stated controls, never the figures: each time the sheet draws or prints it checks the option again,
+   * so moving, adding or deleting a floor, editing the parcel or setback zone, or an undo, shows on the sheet. Returns
+   * the block's id.
+   */
+  placeMassingFit(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    parcelId: string,
+    spec: MassingFitSpec,
+    options: { readonly id?: string; readonly title?: string; readonly textSize?: Measure } = {},
+  ): string {
+    assertKnownOptions(options, YIELD_BLOCK_OPTIONS, "civil.placeMassingFit");
+    const input = massingFitReadInput(ctx, parcelId, spec, "civil.placeMassingFit");
+    const flat = yieldSheetOptions({ parcelId, display: input.display, controls: input.controls ?? {}, floorToFloor: {}, ...(input.buildableZoneId !== undefined ? { buildableZoneId: input.buildableZoneId } : {}) });
+    return documents.placeCalcBlock(ctx, sheet, "civil.massing_fit", at, {
+      subjectId: input.groupId,
+      title: options.title ?? "MASSING FIT",
+      caption: `Massing fit, ${input.groupId} on ${parcelId}`,
+      options: { ...flat, parcelId, ...(input.targetGrossMm2 !== undefined ? { targetGrossMm2: input.targetGrossMm2 } : {}) },
       ...(options.id !== undefined ? { id: options.id } : {}),
       ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
     });

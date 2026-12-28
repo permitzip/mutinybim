@@ -77,6 +77,7 @@ barriers.review :: review(ctx: ScriptContext, spec?: BarrierReviewSpec): Barrier
 branches.approvals :: approvals(ctx: ScriptContext): BranchApprovals
 branches.checkout :: checkout(ctx: ScriptContext, spec: BranchCheckoutSpec): void
 branches.close :: close(ctx: ScriptContext, spec: BranchCloseSpec): void
+branches.compareToBase :: compareToBase(ctx: ScriptContext, spec?: CompareToBaseSpec): CompareToBaseReviewResult
 branches.create :: create(ctx: ScriptContext, spec: BranchCreateSpec): void
 branches.current :: current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null
 branches.discardChanges :: discardChanges(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly reason?: string }): void
@@ -136,6 +137,8 @@ building.grid :: grid(ctx: ScriptContext, spec: GridSpec): string
 building.gridIntersection :: gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }
 building.groupAssignmentReview :: groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview
 building.hollowMetalFrame :: hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo
+building.hollowMetalFrameInputs :: hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null
+building.hollowMetalFrameWalls :: hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }
 building.hollowMetalWallChange :: hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
 building.hollowRectangle :: hollowRectangle(ctx: ScriptContext, spec: { readonly for: "beam" | "column"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure }): { readonly outline: readonly PlanPoint[]; readonly sectionHole: readonly PlanPoint[] }
 building.inspectAssembly :: inspectAssembly(ctx: ScriptContext, elementOrTypeId: string): AssemblyThermalInspection
@@ -166,6 +169,7 @@ building.openingHole :: openingHole(ctx: ScriptContext, openingId: string): Open
 building.openingSill :: openingSill(ctx: ScriptContext, openingId: string): number
 building.passageBottleneckEvidence :: passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
 building.pathOfTravel :: pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
+building.pathOfTravelInPhases :: pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
 building.pedestal :: pedestal(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly height: Measure; readonly shape?: "rectangular" | "round"; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
 building.phaseStatus :: phaseStatus(ctx: ScriptContext, ids: readonly string[], phase: string): Readonly<Record<string, "new" | "existing" | "demolished" | "temporary" | "future" | "gone">>
 building.pile :: pile(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly diameter: Measure; readonly length?: Measure; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
@@ -234,6 +238,7 @@ building.space :: space(ctx: ScriptContext, spec: { level: string; number: strin
 building.spaceBoundaries :: spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport
 building.spaceInWalls :: spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string
 building.spaceUses :: spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]
+building.stackFloors :: stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption
 building.stair :: stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly tread?: Measure; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
 building.steelTruss :: steelTruss(ctx: ScriptContext, spec: SteelTrussSpec): WoodTrussInfo
 building.stemWall :: stemWall(ctx: ScriptContext, spec: StemWallSpec): string
@@ -330,8 +335,10 @@ civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacit
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
 civil.layoutStorm :: layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void
 civil.markSafetyZone :: markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: "restricted" | "hazard" | "muster" | "level_boundary"; from?: string; to?: string; replace?: boolean }): readonly string[]
+civil.massingFit :: massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
 civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
+civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
 civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview
@@ -446,6 +453,7 @@ documents.addCodeReference :: addCodeReference(ctx: ScriptContext, spec: { reado
 documents.addQuestion :: addQuestion(ctx: ScriptContext, spec: { readonly id?: string; readonly number?: string; readonly type?: "question" | "assumption" | "field_verify"; readonly text: string; readonly askOf: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } }; readonly documentRefs?: readonly { readonly kind: "sheet" | "view" | "detail"; readonly id: string; readonly detail?: string }[]; readonly blocksIssue?: boolean; readonly closeBy?: string }): string
 documents.addSubmittal :: addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string
 documents.alignmentGuides :: alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
+documents.applyBcfImport :: applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string; topics?: readonly string[] }): BcfImportApplied
 documents.applyDecisionTemplate :: applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
 documents.applyNativeStageDateRebase :: applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview
 documents.applyViewTemplate :: applyViewTemplate(ctx: ScriptContext, viewRef: string | readonly string[], templateRef: string | null, opts?: DetachViewTemplateOptions): void
@@ -559,6 +567,7 @@ documents.pointIn3dView :: pointIn3dView(ctx: ScriptContext, view: string, targe
 documents.portableDisciplineBrief :: portableDisciplineBrief(input: unknown): { readonly brief: { readonly sha256: string; readonly readiness: string; readonly confirmed: readonly object[]; readonly missing: readonly object[] }; readonly markdown: string }
 documents.prepareQuestionExchange :: prepareQuestionExchange(ctx: ScriptContext, choice: QuestionExchangeSelection): QuestionExchangePacket
 documents.prepareQuestionExchangeResponse :: prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse
+documents.previewBcfImport :: previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string }): BcfImportPlan
 documents.previewProjectTemplate :: previewProjectTemplate(template: unknown, projectId: string, enableOptional?: readonly string[]): { readonly projectId: string; readonly deliverables: readonly { readonly number: string; readonly state: string }[]; readonly folders: readonly { readonly path: string }[]; readonly liveEvidence: readonly never[]; readonly history: readonly never[]; readonly values: object }
 documents.previewPublicationMetadata :: previewPublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput): PublicationMetadataReview
 documents.previewScheduleRebase :: previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown; readonly logic?: unknown }): ScheduleRebasePreview
@@ -748,6 +757,7 @@ games.simulate :: simulate(ctx: ScriptContext, view: string, options?: { readonl
 games.trips :: trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer
 ifc.fittingInsulation :: fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
+ifc.flex :: flex(ctx: ScriptContext, runId: string): IfcFlexRead | null
 ifc.holes :: holes(ctx: ScriptContext, hostId: string): IfcHolesRead
 ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]
 ifc.keptSets :: keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead

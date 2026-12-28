@@ -156,6 +156,26 @@ describe("the shared clearance reading (clearanceGap)", () => {
 });
 
 describe("clearanceReadings: what a sheet prints for one element", () => {
+  it("prints zero gap for overlapping round ducts even when the sampled flats are apart", () => {
+    // 609.6 mm across the two radii, 594.6 mm between axes. At 45 degrees
+    // the flats still have 2 × FACET − 15 ≈ 5.77 mm between them.
+    const m = diagonalPair(ROUND, -15);
+    expect(rulesFired(m.head, []).get("clash-hard")).toHaveLength(1);
+    for (const id of ["ra-s1", "sa-s1"]) {
+      expect(clearanceReadings(m.head.elements, id).readings).toMatchObject([{ gapMm: 0, leastMm: 0 }]);
+    }
+  });
+
+  it("keeps touching barrels distinct from a penetrating pair for route checks", () => {
+    const gap = (mm: number) => {
+      const { elements } = sidePair(mm).head;
+      const pieces = (id: string) => elementShape(elements, elements[id]!, () => 0)!.pieces();
+      return clearanceGap(pieces("ra-s1"), pieces("sa-s1"), 25.4);
+    };
+    expect(gap(0)).toMatchObject({ kind: "gap", gapMm: 0, leastMm: 0 });
+    expect(gap(-1)).toEqual({ kind: "overlap" });
+  });
+
   it("gives the same range as the check, the least first, and nothing past the clearance", () => {
     const m = diagonalPair(ROUND, 15);
     const { readings, unread } = clearanceReadings(m.head.elements, "ra-s1");

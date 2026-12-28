@@ -128,6 +128,7 @@ import {
   planAutoTopDescription,
   planReachRange,
   prepareQuestionExchangePacket,
+  type BcfImportPlan,
   type BcfTopicPlan,
   prepareQuestionExchangeResponse,
   polygonBounds,
@@ -345,7 +346,7 @@ import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignVa
 import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
-import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
+import { applyBcfImportIn, bcfQuestionsForExport, previewBcfImportIn, readBcfTopics, type BcfImportApplied, type BcfImportScriptOptions } from "./kit-bcf";
 import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
 export type { PcfLineworkRead, PcfLineworkSpec, PlacePcfLineworkOptions } from "./pcf-reads";
 import { safetyZonesForExport, type SafetyZoneSet } from "./kit-site-zones";
@@ -2391,6 +2392,8 @@ const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true, zones: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
+const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
+const BCF_IMPORT_APPLY_OPTIONS = knownOptionKeys<BcfImportScriptOptions>({ projectId: true, topics: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
@@ -4853,6 +4856,30 @@ export const documents = {
   bcfTopics(ctx: ScriptContext, opts: { readonly questions?: readonly string[] } = {}): readonly BcfTopicPlan[] {
     assertKnownOptions(opts, BCF_TOPIC_OPTIONS, "documents.bcfTopics");
     return readBcfTopics(ctx, opts.questions, "documents.bcfTopics");
+  },
+  /**
+   * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
+   * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
+   * GUID (the one an earlier import stored, or the one documents.exportModel's bcf file gave it) or becomes a new
+   * question; its IFC GlobalIds are matched to elements by the rules the IFC export uses, and the ones this model
+   * doesn't have are named (`unmatchedGlobalIds`). A comment already in the question's thread is named, not repeated.
+   * A status the file changed is reported in `differences`, never applied. Entries the file can't give (a damaged
+   * XML file, an unsafe path, a bad GUID or date) are listed in `problems`. Read all. `projectId`: the project id the
+   * exports used (default: the model id). Apply it with documents.applyBcfImport.
+   */
+  previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts: { readonly projectId?: string } = {}): BcfImportPlan {
+    assertKnownOptions(opts, BCF_IMPORT_PREVIEW_OPTIONS, "documents.previewBcfImport");
+    return previewBcfImportIn(ctx, file, opts, "documents.previewBcfImport");
+  },
+  /**
+   * Queues what documents.previewBcfImport shows, as ordinary edits for the person to approve: a new question per
+   * topic to create (on its matched elements, keeping the topic GUID so the next import finds it, with the GlobalIds
+   * not in this model written into its text) and a reply per new comment. A matched question's text, status and
+   * subjects are never changed. `topics` limits it to some topic GUIDs (an empty list is refused, an unknown one too).
+   */
+  applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts: { readonly projectId?: string; readonly topics?: readonly string[] } = {}): BcfImportApplied {
+    assertKnownOptions(opts, BCF_IMPORT_APPLY_OPTIONS, "documents.applyBcfImport");
+    return applyBcfImportIn(ctx, file, opts, "documents.applyBcfImport");
   },
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {

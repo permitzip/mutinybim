@@ -45,7 +45,7 @@ import {
   savedStagedRun,
   savedVentilation,
   synthesizeClimateZoneEpw,
-  validateEpJsonDocument,
+  validateCompiledEpJson,
   verifyEquipmentCutSheet,
   type AnnualRunPeriodOptions,
   type BuildingTerrain,
@@ -736,7 +736,7 @@ export const thermal = {
         ...(opts.roomCapacitance !== undefined ? { roomCapacitance: opts.roomCapacitance } : {}),
       };
       const compiled = compileOrRefuse("thermal.compileEpJson", model, compileOpts);
-      const validation = validateEpJsonDocument(compiled.epJson);
+      const validation = validateCompiledEpJson(compiled);
 
       const maxAssemblies = Math.max(
         1,
