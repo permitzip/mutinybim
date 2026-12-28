@@ -39,11 +39,11 @@ export interface SubmittalCoverageScope {
   readonly typeIds?: readonly string[];
   /** Single elements, read on their own. */
   readonly elementIds?: readonly string[];
-  /** Part categories (`mechanical_equipment`) or an element's own category. Elements with a type are read by their type. */
+  /** Part categories or an element's own category. Elements with a type are read by their type. */
   readonly categories?: readonly string[];
-  /** Class ids (`mech.equipment`) or any class they extend. Elements with a type are read by their type. */
+  /** Class ids or any class they extend. Elements with a type are read by their type. */
   readonly classes?: readonly string[];
-  /** Requirement keys (`CSI 23 64 26`) or requirement ids. Met only by a submittal that names the key. */
+  /** Requirement keys or requirement ids. Met only by a submittal that names the key. */
   readonly requirementRefs?: readonly string[];
 }
 
