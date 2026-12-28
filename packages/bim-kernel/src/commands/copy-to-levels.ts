@@ -5,6 +5,9 @@ import { finish, guard, refuse, type ExecuteResult, type IntentPredicate } from 
 import { CEILINGS_NOT_YET, ceilingsWritable } from "../ceilings/feature";
 import type { Ceiling } from "../ceilings/types";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
+import { knownOpenValue } from "../elements/read";
+import { packParameterByKey } from "../fields/pack-parameters";
+import { pathPieces } from "../placement/geometric-math";
 import { peerReads } from "../elements/feature";
 import { TrackedReader, type KernelErrorCode } from "../model";
 import { integrityPortsOf, jointIntegrityIssues, openPortIndex } from "../connections/integrity";
@@ -18,7 +21,7 @@ import { draftElements, elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type ElementId, type Level, type ModelState, type PartInstance } from "../types";
 import type { LinePlacement } from "../placement/geometric";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
-import { openingSillMm } from "../hosting/rows";
+import { OPENING_SILL_KEY, openingSillMm } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import type { Opening, Wall } from "../types";
 import { documentIndex } from "./views";
@@ -222,6 +225,7 @@ function copyable(el: BimElement): Copyable {
     case "opening":
       notStaged(el);
       if (el.kind === "wall") straightWall(el);
+      else if (!knownOpenValue(el)) refuse("wrong_kind", `${labelOf(el)} isn't a supported opening for copy to levels; choose only doors and windows in the copied walls`, [el.id]);
       return el;
     default:
       return refuse("wrong_kind", `${el.id} is a ${el.kind}; copy to levels takes placed parts, run segments, run fittings, ceilings or soffits, walls and the doors and windows in them`, [el.id]);
@@ -241,6 +245,15 @@ function straightWall(el: Wall): LinePlacement {
   if (p?.kind !== "line") return refuse("unsupported_geometry", `${labelOf(el)} has no straight line saved; only a straight wall copies to other levels`, [el.id]);
   if (el.bodyProfile || p.startOffsetMm !== p.endOffsetMm || (p.rollDeg ?? 0) !== 0) refuse("unsupported_geometry", `${labelOf(el)} has a sloped or stepped base or top; only a straight wall of one height copies to other levels`, [el.id]);
   if (p.topLevelId !== undefined || p.topOffsetMm !== undefined || p.topSurface || p.baseSurface) refuse("unsupported_geometry", `${labelOf(el)} has its top or base attached to a level or surface; detach it, or draw it on the other level`, [el.id]);
+  // A fixed support can be recorded only in a pack value, without a bound base.
+  // A storey copy cannot infer a new support. Ordinary text is never a reference.
+  const parameters = packParameterByKey();
+  for (const [key, value] of Object.entries(el.values ?? {})) {
+    const parameter = parameters.get(key);
+    if (parameter?.copyReference && typeof value === "string" && value.trim()) {
+      refuse("invalid_value", `${labelOf(el)} has a ${parameter.label} relationship (${value}); clear it before copying the wall to another level`, [el.id]);
+    }
+  }
   return p;
 }
 
@@ -257,17 +270,17 @@ export function copySourceLevelId(elements: Readonly<Record<string, BimElement>>
 /** Tolerance for two wall lines being the same line, mm. */
 const SAME_LINE_MM = 1;
 
-/** Whether `other` lies on `wall`'s plan line and overlaps it by more than the tolerance. */
-function sharesLine(wall: Wall, other: Wall): boolean {
+/** Whether the straight segment lies on `wall`'s plan line and overlaps it by more than the tolerance. */
+function sharesLine(wall: Wall, start: Wall["start"], end: Wall["end"]): boolean {
   const dx = wall.end.x - wall.start.x;
   const dy = wall.end.y - wall.start.y;
   const len = Math.hypot(dx, dy);
   if (len <= SAME_LINE_MM) return false;
   const along = (p: { x: number; y: number }) => ((p.x - wall.start.x) * dx + (p.y - wall.start.y) * dy) / len;
   const across = (p: { x: number; y: number }) => Math.abs(((p.x - wall.start.x) * dy - (p.y - wall.start.y) * dx) / len);
-  if (across(other.start) > SAME_LINE_MM || across(other.end) > SAME_LINE_MM) return false;
-  const a = along(other.start);
-  const b = along(other.end);
+  if (across(start) > SAME_LINE_MM || across(end) > SAME_LINE_MM) return false;
+  const a = along(start);
+  const b = along(end);
   return Math.min(len, Math.max(a, b)) - Math.max(0, Math.min(a, b)) > SAME_LINE_MM;
 }
 
@@ -320,6 +333,8 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
   // An opening goes with its wall; one copied without it has nothing to sit in.
   for (const el of sources) {
     if (el.kind !== "opening") continue;
+    // The preview and applied report both resolve an inherited sill from the live type.
+    if (el.typeId && el.values?.[OPENING_SILL_KEY] === undefined) reader.find(el.typeId);
     const host = reader.find(el.hostId);
     if (host?.kind !== "wall") refuse("wrong_kind", `${labelOf(el)} sits in ${el.hostId}, which isn't a wall; copy to levels takes doors and windows in walls`, [el.id]);
     if (!inSet.has(el.hostId)) refuse("invalid_value", `${labelOf(el)} sits in ${el.hostId}, which isn't being copied; add its wall to the copy`, [el.id, el.hostId]);
@@ -344,12 +359,12 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
       refuse("invalid_value", `${labelOf(el)} is hosted on ${el.host.segmentId}, which isn't being copied; add its host segment to the copy`, [el.id, el.host.segmentId]);
     }
   }
-  const targetIds = new Set<string>();
+  const targetLevels = new Map<string, Level>();
   const targets = command.targets.map((t) => {
     const level = levelOfId(t.levelId, "Target level");
     if (level.id === source.id) refuse("invalid_value", `${level.name} is the level the elements are on; choose another level to copy them to`, [level.id]);
-    if (targetIds.has(level.id)) refuse("invalid_value", `${level.name} is listed twice; list each target level once`, [level.id]);
-    targetIds.add(level.id);
+    if (targetLevels.has(level.id)) refuse("invalid_value", `${level.name} is listed twice; list each target level once`, [level.id]);
+    targetLevels.set(level.id, level);
     return { t, level };
   });
 
@@ -370,10 +385,14 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
     for (const other of elementsOfKind(model.elements, "wall")) {
       if (inSet.has(other.id)) continue;
       const on = copySourceLevelId(model.elements, other);
-      const target = targets.find(({ level }) => level.id === on);
+      const target = on && targetLevels.get(on);
       if (!target) continue;
-      const hit = walls.find((w) => sharesLine(w, other));
-      if (hit) refuse("already_exists", `${labelOf(other)} is already on ${labelOf(hit)}'s line on ${target.level.name}; remove it or leave ${target.level.name} out`, [other.id, hit.id]);
+      // Compare the actual straight runs once per target wall. An arc's chord is not a wall.
+      const runs = other.placement?.kind === "path"
+        ? pathPieces(other.placement).filter((piece) => piece.kind === "line")
+        : [{ from: other.start, to: other.end }];
+      const hit = walls.find((w) => runs.some(({ from, to }) => sharesLine(w, from, to)));
+      if (hit) refuse("already_exists", `${labelOf(other)} is already on ${labelOf(hit)}'s line on ${target.name}; remove it or leave ${target.name} out`, [other.id, hit.id]);
     }
   }
   const leftBehind = leftBehindOf(model, sources, inSet);

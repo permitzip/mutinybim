@@ -24,8 +24,8 @@ function apply(m: ModelState, cmds: readonly Command[]): ModelState {
   });
 }
 
-async function run(m: ModelState, body: (ctx: ScriptContext) => void): Promise<ModelState> {
-  const script = defineScript({ kind: "layout", reads: READS, parameters: {}, run: body });
+async function run(m: ModelState, body: (ctx: ScriptContext) => void, reads: typeof READS & { ids?: string[] } = READS): Promise<ModelState> {
+  const script = defineScript({ kind: "layout", reads, parameters: {}, run: body });
   const r = await runScript(script, { slice: { ...sliceModel(m, script.manifest.reads), features: Object.values(PROTOCOL_FEATURES) }, values: {}, scriptHash: "copy-wall-test" });
   if (r.kind === "edits") return apply(m, r.batches);
   throw new Error(`unexpected script result ${r.kind}: ${JSON.stringify(r).slice(0, 400)}`);
@@ -44,6 +44,10 @@ describe("building.copyToLevels with walls (#2325)", () => {
       building.window(ctx, { id: "win-1c-2", wall, along: ft(20), width: units.in(36), height: units.in(48), sill: ft(3), mark: "1C-W2" });
     });
     const wallId = Object.values(setup.elements).find((el) => el.kind === "wall")?.id as string;
+    // A partial wall read used to say nothing stayed behind, even with an unselected window.
+    await expect(run(setup, (ctx) => {
+      building.copyToLevels(ctx, { ids: [wallId], levels: ["Level 2"], fromToken: "1c" });
+    }, { levels: true, kinds: ["wall"] })).rejects.toThrow(/opening.*part.*drawing_item/);
     let result: CopyToLevelsResult | undefined;
     const next = await run(setup, (ctx) => {
       result = building.copyToLevels(ctx, { ids: [wallId, "d-1c-1", "win-1c-1"], levels: ["Level 2"], fromToken: "1c" });
@@ -61,6 +65,11 @@ describe("building.copyToLevels with walls (#2325)", () => {
     expect(up?.openings.map((o) => [o.copyId, Math.round(o.sillMm)])).toEqual([["d-2c-1", 0], ["win-2c-1", 914]]);
     expect(result?.leftBehind).toEqual([expect.objectContaining({ id: "win-1c-2", kind: "unselected_opening" })]);
     expect(next.elements["win-2c-2"]).toBeUndefined();
+
+    // The copied wall now occupies this line on Level 2. Reading only the source by id hides that collision.
+    const again = (ctx: ScriptContext) => void building.copyToLevels(ctx, { ids: [wallId], levels: [{ level: "Level 2", idMap: { [wallId]: "another-wall" } }] });
+    await expect(run(next, again, { levels: true, kinds: ["opening", "part", "drawing_item"], ids: [wallId] })).rejects.toThrow(/wall.*reads.kinds/);
+    await expect(run(next, again)).rejects.toThrow(/already on.*line/);
   });
 
   it("picks walls and openings by prefix", async () => {
