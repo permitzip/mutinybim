@@ -20,7 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
 - [`building.levelAreaCoverage`](#buildinglevelareacoverage): Review selected saved native levels, slabs and spaces.
-- [`building.floorRoomCoverage`](#buildingfloorroomcoverage): Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces.
+- [`building.floorRoomCoverage`](#buildingfloorroomcoverage): Read-only plan evidence for one straight-edged slab and 1 to 64 explicitly named rooms or spaces.
 - [`building.roofType`](#buildingrooftype): Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id.
 - [`building.roof`](#buildingroof): A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id.
 - [`building.rafterInsulation`](#buildingrafterinsulation): Place insulation between two straight parallel beams, flush with their undersides.
@@ -94,6 +94,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.daylight`](#buildingdaylight): A daylight study of rooms, typed: per room the mean and minimum daylight factor (meanDf, minDf as fractions, 0.02 = 2 %) under a CIE overcast sky, the illuminance on a workplane grid (mean, minimum, maximum and every point as measures), and shareAboveThreshold: the share of grid points at or above a threshold you supply (threshold: { daylightFactor } or { illuminance }; no rating-scheme threshold is built in). sky: "overcast" (default) or { kind: "sunny", at: "2027-03-21T12:00" }, the sun placed from the site's location at that local standard time (sky.sun gives altitude and azimuth).
 - [`building.countertop`](#buildingcountertop): Draws a countertop or vanity top with its cutouts and returns its id.
 - [`building.countertopReport`](#buildingcountertopreport): Reads each countertop (building.countertop) as it stands now: net and gross area in m2, volume, outer and cutout edge lengths, the casework whose top meets its underside, how much of it has no casework under it and how far its furthest spot reaches, each cutout's size, its narrowest strip and the elements standing in it, and what stands on top. problems names a top with nothing under it, an empty cutout, something running into the top where there is no cutout, a missing material, and, if you give maxReach or minStrip, a longer reach or a thinner strip.
+- [`building.spaceAdjacency`](#buildingspaceadjacency): Read only.
+- [`building.roomProgramComparison`](#buildingroomprogramcomparison): Read only.
 - [`building.furnitureList`](#buildingfurniturelist): Counts the furniture and casework placed in the model by mark, name, size and product, with their ids and rooms, and says what doesn't add up. problems names pieces with no mark or product, pieces in no room, one mark on different pieces, two marks on the same piece, and two pieces on one spot.
 - [`building.compartment`](#buildingcompartment): Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it.
 - [`building.compartmentReport`](#buildingcompartmentreport): Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating.
@@ -838,31 +840,57 @@ export default defineScript({
 
 ## building.floorRoomCoverage
 
-Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab and up to 64 rectangles per result, without judging whether overlaps are intentional. Any unread, unsupported or open room leaves coverage not checked. For large reads, report the area totals separately from the sample rectangles.
+Read-only plan evidence for one straight-edged slab and 1 to 64 explicitly named rooms or spaces. The slab can be notched or L-shaped, have openings (taken out of its area), have diagonal edges, or slope in one plane. Rooms are read from their own outlines, less their own holes. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script; if a pack registers cuts hosted on slabs, read those kinds too. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab, without judging whether overlaps are intentional. Each result samples up to 64 regions (24 with diagonal edges); a region with diagonal edges also gives its outline. On a sloped slab, areas stay horizontal and slabSurface and each region's surfaceArea give the same areas on the slab face. Any unread, unsupported or open room leaves coverage not checked. Curved or multi-plane faces, more than 512 corners and very many diagonal crossings are refused. For large reads, report the area totals separately from the sample regions.
 
 ```ts
 floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage
 ```
 
-Topics: room coverage, unclaimed slab area, room overlap, plan check, space coverage
+Topics: room coverage, unclaimed slab area, room overlap, plan check, space coverage, slab openings, L-shaped slab, diagonal edge, sloped slab, surface area
 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+// Which part of a slab no room claims, and where rooms overlap, on slabs that are not boxes:
+// an L-shaped slab with a stair opening, a slab with a diagonal edge and a sloped slab.
+// Set showcase to true to read the saved Level 2 slab, its openings and the four Level 2 spaces on G-468 without editing.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ring = (points: readonly (readonly [number, number])[]) => points.map(([x, y]) => ({ x: units.mm(x), y: units.mm(y) }));
+const rect = (x0: number, x1: number, y0: number, y1: number) => ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
-  parameters: {},
-  run(ctx) {
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase Level 2 slab without edits", default: false } },
+  run(ctx, { showcase }) {
+    ctx.label("Check room coverage on slabs of any outline");
+    if (showcase) {
+      ctx.report("Level 2 slab, its openings and four spaces", building.floorRoomCoverage(ctx, "slab-l2-main", ["sp-201", "sp-202", "sp-203", "sp-204"]));
+      return;
+    }
+    ctx.note({ publicNote: "Build three sample slabs and their rooms, then read each slab's room coverage." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
-    const rect = (x0: number, x1: number) => [{ x: units.mm(x0), y: units.mm(0) }, { x: units.mm(x1), y: units.mm(0) }, { x: units.mm(x1), y: units.mm(2000) }, { x: units.mm(x0), y: units.mm(2000) }];
-    const floor = building.floor(ctx, { level, points: rect(0, 10000), thickness: units.mm(200) });
-    const a = building.room(ctx, { level, name: "Office", number: "101", outline: rect(0, 6000) });
-    const b = building.room(ctx, { level, name: "Library", number: "102", outline: rect(4000, 8000) });
-    const coverage = building.floorRoomCoverage(ctx, floor, [a, b]);
-    // The sample has 4 m² unclaimed and 4 m² claimed by both rooms.
-    ctx.report("Floor coverage for the supplied rooms", coverage);
+    const t = units.mm(200);
+    // 64 m² L-shaped slab less a 2 m² stair opening. The notch room sits off the slab.
+    const lSlab = building.floor(ctx, { level, thickness: t, points: ring([[0, 0], [10000, 0], [10000, 4000], [6000, 4000], [6000, 8000], [0, 8000]]),
+      holes: [rect(1000, 3000, 5000, 6000)] });
+    const office = building.room(ctx, { level, name: "Office", number: "101", outline: rect(0, 6000, 0, 8000) });
+    const studio = building.room(ctx, { level, name: "Studio", number: "102", outline: rect(4000, 9000, 0, 4000) });
+    const notch = building.room(ctx, { level, name: "Terrace", number: "103", outline: rect(7000, 9000, 5000, 7000) });
+    ctx.report("L-shaped slab with a stair opening", building.floorRoomCoverage(ctx, lSlab, [office, studio, notch]));
+
+    // 92 m² slab with one diagonal edge. The bay is cut by it; the corner room is a triangle.
+    const diagonal = building.floor(ctx, { level, thickness: t, points: ring([[20000, 0], [30000, 0], [30000, 6000], [26000, 10000], [20000, 10000]]) });
+    const corner = building.room(ctx, { level, name: "Corner", number: "104", outline: ring([[20000, 0], [30000, 0], [20000, 10000]]) });
+    const bay = building.room(ctx, { level, name: "Bay", number: "105", outline: rect(24000, 30000, 4000, 10000) });
+    ctx.report("Slab with a diagonal edge", building.floorRoomCoverage(ctx, diagonal, [corner, bay]));
+
+    // 50 m² in plan, rising 3 in 4: every area is 1.25 times larger on the slab face.
+    const ramp = building.floor(ctx, { level, thickness: t, points: rect(40000, 50000, 0, 5000), slope: { directionDeg: 0, pitch: 0.75 } });
+    const landing = building.room(ctx, { level, name: "Ramp room", number: "106", outline: rect(40000, 46000, 0, 5000) });
+    ctx.report("Sloped slab", building.floorRoomCoverage(ctx, ramp, [landing]));
   },
 });
 ```
@@ -3896,6 +3924,154 @@ export default defineScript({
 
 </details>
 
+## building.spaceAdjacency
+
+Read only. For 1 to 64 named pairs of spaces { a, b, relation }, with relation "required", "preferred" or "prohibited", says what lies between them on plan (nothing, a wall, or a room separator line) and lists the doors and empty openings from the floor up in a shared wall. Windows and small or high openings such as duct holes don't count, and a shared wall alone is not a connection. A room separator counts as a connection. Each pair gets outcome met, not_met or violated, and a blocker in words when it fails, naming the wall. Built on the analytical space boundaries (building.spaceBoundaries). Read levels and the kinds space, wall, opening, space_separator, ceiling, slab and roof (or reads.all); otherwise, or for a space with no closed outline, the report is not_checked with the reason, never a guess. A modeled connection is not an egress or passability finding.
+
+```ts
+spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacencyPair[]): SpaceAdjacencyReport
+```
+
+Topics: adjacency, space adjacency, room relationships, door between rooms, shared wall, required, preferred, prohibited, brief, program, A-1165
+
+Search phrases: do these rooms connect, check required adjacencies, which rooms must not open onto each other, is there a door between two rooms
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check which rooms connect, against a made-up brief.
+ *
+ * By default it draws three sample rooms in a row on their own level: a door
+ * in the wall between the first two, and only a window in the wall between
+ * the second and third. It then checks two required links (one met, one
+ * blocked by the wall with no door) and one prohibited link.
+ *
+ * With `showcase` on, it edits nothing and checks the Level 1 rooms on the
+ * Showcase as sheet A-1165 does.
+ *
+ * Run: npm run example -- space-adjacency
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space", "wall", "opening", "space_separator", "ceiling", "slab", "roof"] },
+  parameters: { showcase: { type: "boolean", label: "Check the Showcase Level 1 rooms (A-1165) and edit nothing", default: false } },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      ctx.report("Level 1 adjacency (A-1165)", building.spaceAdjacency(ctx, [
+        { a: "sp-103", b: "sp-104", relation: "required" },
+        { a: "sp-101", b: "sp-102", relation: "required" },
+        { a: "sp-104", b: "sp-105", relation: "preferred" },
+        { a: "sp-101", b: "sp-103", relation: "prohibited" },
+      ]));
+      return;
+    }
+    ctx.note({ publicNote: "Draw three sample rooms on their own level to show which rooms connect." });
+    const level = building.level(ctx, { name: "Adjacency sample", elevation: units.mm(0) });
+    // Clear of anything else in the model.
+    const p = (x: number, y: number) => ({ x: units.mm(900_000 + x), y: units.mm(900_000 + y) });
+    const size = { level, height: units.mm(3000) };
+    building.walls(ctx, { ...size, thickness: units.mm(200), closed: true, points: [p(0, 0), p(9000, 0), p(9000, 4000), p(0, 4000)] });
+    const first = building.walls(ctx, { ...size, thickness: units.mm(100), points: [p(3000, 0), p(3000, 4000)] });
+    const second = building.walls(ctx, { ...size, thickness: units.mm(100), points: [p(6000, 0), p(6000, 4000)] });
+    const reception = building.spaceInWalls(ctx, { level, inside: p(1500, 2000), number: "S1", name: "Reception" });
+    const office = building.spaceInWalls(ctx, { level, inside: p(4500, 2000), number: "S2", name: "Office" });
+    const store = building.spaceInWalls(ctx, { level, inside: p(7500, 2000), number: "S3", name: "Store" });
+    building.door(ctx, { wall: first.element(1), along: units.mm(2000), width: units.mm(900), height: units.mm(2100) });
+    // A window is no way through: the office and the store share a wall but do not connect.
+    building.window(ctx, { wall: second.element(1), along: units.mm(2000), width: units.mm(1200), height: units.mm(1000), sill: units.mm(1000) });
+    ctx.label("Draw three sample rooms and check which ones connect");
+    ctx.report("Sample adjacency", building.spaceAdjacency(ctx, [
+      { a: reception, b: office, relation: "required" },
+      { a: office, b: store, relation: "required" },
+      { a: reception, b: store, relation: "prohibited" },
+    ]));
+  },
+});
+```
+
+</details>
+
+## building.roomProgramComparison
+
+Read only. Compares a named brief of up to 16 targets { use: { libraryId, useId }, requiredCount?, targetAreaPerSpace? } with up to 64 supplied space IDs. Matches by space use (library and ID), never by room name. Each row counts and measures the supplied spaces of that use and gives the count difference; each space is measured (with its area against the target), outside_program, or not_checked with a reason (unread, not_a_space, no_use, unplaced, unreviewed_detection, open_boundary, unsupported_bounds, invalid_outline). A row's actualCount is null when a space not checked could change it, so a partial count never looks complete. Only the supplied spaces are counted, not the whole model. Space uses from the built-in catalog have libraryId "builtin:space-uses".
+
+```ts
+roomProgramComparison(ctx: ScriptContext, spec: RoomProgramSpec): RoomProgramComparison
+```
+
+Topics: room program, space program, brief, room counts, target area, planned versus modeled, space use, A-1165
+
+Search phrases: compare rooms with the brief, check the room program, how many offices does the brief need, room areas against targets
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare rooms with a brief's counts and areas.
+ *
+ * By default it draws four sample rooms on their own level (two offices, a
+ * meeting room and a room with no use set) and compares them with a made-up
+ * brief that asks for three offices of 18 m² and one meeting room of 15 m².
+ * The room with no use can't be counted, so each count stays null rather
+ * than looking complete. The report gives each room's area against its target.
+ *
+ * With `showcase` on, it edits nothing and compares the Level 1 rooms on the
+ * Showcase with the brief on sheet A-1165.
+ *
+ * Run: npm run example -- room-program
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const uses = (useId: string) => ({ libraryId: "builtin:space-uses", useId });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space"] },
+  parameters: { showcase: { type: "boolean", label: "Compare the Showcase Level 1 rooms (A-1165) and edit nothing", default: false } },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      ctx.report("Level 1 program (A-1165)", building.roomProgramComparison(ctx, {
+        name: "Level 1 brief (made up)",
+        targets: [
+          { use: uses("office_space"), requiredCount: 3, targetAreaPerSpace: units.of("area", 40, "m2") },
+          { use: uses("toilet_public"), requiredCount: 2, targetAreaPerSpace: units.of("area", 12, "m2") },
+          { use: uses("storage"), requiredCount: 1, targetAreaPerSpace: units.of("area", 30, "m2") },
+        ],
+        actualSpaceIds: ["sp-101", "sp-102", "sp-103", "sp-104", "sp-105"],
+      }));
+      return;
+    }
+    ctx.note({ publicNote: "Draw four sample rooms on their own level to compare them with a made-up brief." });
+    const level = building.level(ctx, { name: "Program sample", elevation: units.m(0) });
+    // Clear of anything else in the model.
+    const p = (x: number, y: number) => ({ x: units.m(950 + x), y: units.m(950 + y) });
+    const rect = (x0: number, x1: number, y1: number) => [p(x0, 0), p(x1, 0), p(x1, y1), p(x0, y1)];
+    const spaces = [
+      building.space(ctx, { level, number: "P1", name: "Office", use: "office_space", outline: rect(0, 5, 4) }),
+      building.space(ctx, { level, number: "P2", name: "Office", use: "office_space", outline: rect(5, 9, 4) }),
+      building.space(ctx, { level, number: "P3", name: "Meeting", use: "conference_meeting", outline: rect(9, 13, 3) }),
+      building.space(ctx, { level, number: "P4", name: "Office?", outline: rect(13, 17, 3) }),
+    ];
+    ctx.label("Draw four sample rooms and compare them with a brief");
+    ctx.report("Sample program", building.roomProgramComparison(ctx, {
+      name: "Sample brief (made up)",
+      targets: [
+        { use: uses("office_space"), requiredCount: 3, targetAreaPerSpace: units.of("area", 18, "m2") },
+        { use: uses("conference_meeting"), requiredCount: 1, targetAreaPerSpace: units.of("area", 15, "m2") },
+      ],
+      actualSpaceIds: spaces,
+    }));
+  },
+});
+```
+
+</details>
+
 ## building.furnitureList
 
 Counts the furniture and casework placed in the model by mark, name, size and product, with their ids and rooms, and says what doesn't add up. problems names pieces with no mark or product, pieces in no room, one mark on different pieces, two marks on the same piece, and two pieces on one spot. Give `expected`, the lines of a supplier's or owner's list, to find counts and products that differ and lines on one side only. Give `schedule`, a schedule view's id, to find placed pieces it leaves out. Product is the manufacturer and model on the piece or its type. A blank stays blank and is never guessed. `rooms` or `ids` narrow it, and ids can name placed library parts, which aren't counted otherwise. It checks and edits nothing: print the schedule itself with documents.schedule and classes: ["arch.component"]. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.furniture_list", at, { options: { spaceIds, expected: "T-1 = 1; C-1 = 4 = Sample Co. C100" } }). Set reads: { all: true }.
@@ -4360,7 +4536,7 @@ export default defineScript({
 
 ## building.moveWall
 
-Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.
+Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. Doors and windows in the moved wall keep their distance from its start. Those in a joined wall that gets longer or shorter along its own line keep their place in plan, and the move is refused if one would no longer fit; in a joined wall that turns they keep their distance from its start. See move-wall-beside-door.
 
 ```ts
 moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void
@@ -4531,7 +4707,7 @@ export default defineScript({
 
 ## building.moveWallEnd
 
-Stretch or move one end of a wall (`"start" | "end"`) to a plan point, carrying joined corners unless `disjoin: true`. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.
+Stretch or move one end of a wall (`"start" | "end"`) to a plan point, carrying joined corners unless `disjoin: true`. In a wall that gets longer or shorter along its own line, this one or a joined one, doors and windows keep their place in plan; if this wall turns, they can shift. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.
 
 ```ts
 moveWallEnd(ctx: ScriptContext, wallId: string, end: "start" | "end", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void

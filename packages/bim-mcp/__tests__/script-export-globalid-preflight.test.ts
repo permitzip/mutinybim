@@ -179,7 +179,7 @@ describe("a chosen slab whose generated GlobalId an import already holds", () =>
     }
   }, 120_000);
 
-  it("refuses a report when the host IFC uses Reed's surface file outside the isolated runner", async () => {
+  it("matches the host IFC warnings for Reed with and without a loaded surface", async () => {
     const host = starterModel("reed");
     const file = made();
     const record = meshFileRecord(file.info);
@@ -209,15 +209,14 @@ describe("a chosen slab whose generated GlobalId an import already holds", () =>
         ].join("\n"),
       } });
       // The same records with no loaded surface really do write a warning.
-      // Only the model with a host-side shape must refuse the isolated preview.
       const unavailable = { ...model, modelId: "reed-without-file" };
       await models.seed(unavailable);
       const missing = await check(unavailable.modelId);
       expect(missing.report).toContainEqual({ label: "warnings", value: expect.arrayContaining([expect.stringMatching(/reed-1.*no body/i)]) });
       await models.seed(model);
       const answer = await check(model.modelId);
-      expect(answer).toMatchObject({ message: expect.stringMatching(/reed-1.*surface file.*host/i) });
-      expect(answer.report).toBeUndefined();
+      expect(answer.report).toContainEqual({ label: "warnings", value: out.report.warnings });
+      expect(missing.apply_with).toBeUndefined();
       expect(answer.apply_with).toBeUndefined();
       expect(exporterCalls).toBe(calls);
     } finally {

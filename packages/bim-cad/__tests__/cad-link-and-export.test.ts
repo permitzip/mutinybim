@@ -649,6 +649,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(Math.max(leaf.start.x, leaf.end.x) + leaf.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
       offCampus.push(leaf.id);
     }
+    // The two G-934 imported walls are west of the survey, including both faces.
+    for (const id of ["imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", "imp.showcase-ifc-checks.0cHeCkWaLlTwIcE0dQX3x2"]) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall" || wall.groupId !== "group-g934-ifc-import-checks") throw new Error(`Missing G-934 wall ${id}`);
+      expect(Math.max(wall.start.x, wall.end.x) + wall.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
+      offCampus.push(wall.id);
+    }
     // G-451's door stands in its own two walls, drawn twice, far north of the building.
     for (const id of ["hinge", "strike", "hinge-stopped", "strike-stopped"].map((name) => `showcase-moves-wall-${name}`)) {
       const wall = showcase.elements[id];
@@ -661,6 +668,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       const wall = showcase.elements[id];
       if (wall?.kind !== "wall") throw new Error(`Missing G-459 wall ${id}`);
       expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
+    // G-963's site office and its new partition are east of the campus survey.
+    for (const id of ["s", "e", "n", "w", "partition"].map((side) => `g963-wall-${side}`)) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall" || wall.groupId !== "group-g963-site-office") throw new Error(`Missing G-963 wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
       offCampus.push(wall.id);
     }
     // S-602's girt runs along a wall of its own, on that sheet's strip far east of the building.
