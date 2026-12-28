@@ -11764,7 +11764,7 @@ export interface CombustionAirReview {
   /** Enough when either way is enough. */
   readonly status: "enough" | "short" | "not_known" | "nothing_to_check";
   readonly problems: readonly {
-    readonly problem: "input_missing" | "height_missing" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
+    readonly problem: "input_missing" | "height_missing" | "floor_area_unknown" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
@@ -14051,6 +14051,56 @@ export interface StackedOption {
   readonly bands: readonly { readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure; readonly floorArea: Measure; readonly slabIds: readonly string[] }[];
   readonly target: { readonly area: Measure; readonly difference: Measure; readonly met: boolean } | null;
   readonly envelope: "inside" | "outside" | "unknown"; readonly breaches: readonly MassingFitBreachRead[]; readonly fit: MassingFit | null;
+}
+/** Where a street extract came from. All three are printed with the streets. */
+export interface CivilStreetSource {
+  /** The credit the source asks for. OpenStreetMap: "© OpenStreetMap contributors". */
+  readonly attribution: string;
+  /** Its license. OpenStreetMap: "ODbL 1.0". */
+  readonly license: string;
+  /** The day the data was exported, YYYY-MM-DD. */
+  readonly extractedOn: string;
+}
+export interface CivilStreetReferenceSpec {
+  readonly id: string;
+  readonly name: string;
+  /** An OpenStreetMap export as GeoJSON: its text, or the parsed object. Nothing is downloaded. */
+  readonly geoJson: string | object;
+  readonly source: CivilStreetSource;
+  /** Streets are cut to a circle this far around the site's base point. At most 2 km. */
+  readonly radius: Measure;
+  /** Only these highway values, such as "primary" or "residential". Leave out for every built one. */
+  readonly roadClasses?: readonly string[];
+  readonly level?: string;
+  /** Put this extract in place of the one with the same id. */
+  readonly replace?: boolean;
+}
+export interface CivilReferenceStreet {
+  /** The way in the source, such as "way/123". */
+  readonly sourceId: string;
+  /** Null when the source gives no name. */
+  readonly name: string | null;
+  /** The highway value in the source. */
+  readonly roadClass: string;
+  readonly length: Measure;
+  /** The parts inside the circle, as plan points. No elevations: the source has none for this site. */
+  readonly paths: readonly (readonly PlanPoint[])[];
+}
+export interface CivilStreetReference {
+  readonly id: string;
+  readonly name: string;
+  readonly source: CivilStreetSource;
+  readonly radius: Measure;
+  /** "site_changed": the site's location, true north or base point has changed since. Import the streets again. */
+  readonly status: "current" | "site_changed";
+  /** Always false. A street reference is someone else's map. */
+  readonly surveyed: false;
+  readonly placedWith: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly trueNorthDeg: number; readonly basePoint: PlanPoint };
+  /** The most the flat map can shift a point inside the circle. The source's own error is not known. */
+  readonly flatMapError: Measure;
+  readonly streets: readonly CivilReferenceStreet[];
+  /** What in the file was not placed, by reason. */
+  readonly leftOut: { readonly outside: number; readonly notBuilt: number; readonly otherClass: number; readonly noId: number; readonly unreadable: number };
 }
 /** Omit featureLineIds for every feature line, or pass [] for none. */
 export interface CivilFeatureLineExchangeSpec { readonly featureLineIds?: readonly string[] }

@@ -801,6 +801,9 @@ function supportIssues(def: PartTypeDefinition): PartIssue[] {
 /** Everything wrong with a type definition, beyond its JSON shape. Empty when it is usable. */
 /** Why a part type can't be saved, in plain words; lengths in `units` (the model's, `unitSystemOf`), feet and inches without one. */
 export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): PartIssue[] {
+  // Typed callers can save or place a type without passing through the wire schema.
+  if (def.geometry.length > PART_GEOMETRY_LIMIT)
+    return [{ field: "geometry", message: `Use at most ${PART_GEOMETRY_LIMIT} simple solids in a part type.` }];
   const issues: PartIssue[] = [];
   const all = [...def.typeParams, ...def.instanceParams];
   const names = new Set<string>();
