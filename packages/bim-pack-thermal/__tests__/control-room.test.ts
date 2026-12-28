@@ -113,7 +113,9 @@ describe("the room that runs a unit serving several", () => {
     const placed = place("T-1", "thermostat", "B");
     const wire = link("rtu-1", "t-1");
     const planned = { ...placed, planned: { spaceHint: id("C") } };
-    expect(control(planned, wire)).toMatchObject({ room: "C", basis: "thermostat" });
+    expect(control(planned, wire)).toMatchObject({ room: "C", basis: "thermostat", detail: expect.stringContaining("planned, room assigned") });
+    expect(control(planned)).toMatchObject({ room: "C", basis: "thermostat", detail: expect.stringContaining("assigned to it") });
+    expect(control(placed, wire).detail).not.toContain("planned");
     expect(control(placed, wire)).toMatchObject({ room: "B", basis: "thermostat" });
   });
 

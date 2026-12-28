@@ -1853,9 +1853,11 @@ export function compileHvacTopologyToEpJson(
       const runs = runBy(stat, rp.part.id);
       return [{ ...stat, zone, via: runs.get(rp.part.id), runsOther: runs.size > 0 && !runs.has(rp.part.id) }];
     });
+    // A room assignment is usable for simulation before the sensor has a physical location.
+    const controlMark = (t: PlacedStat) => placementOf(t.part).state === "planned" ? `${t.mark} (planned, room assigned)` : t.mark;
     const named = (list: readonly PlacedStat[]): string => {
       const kinds = [...new Set(list.map((t) => t.what))];
-      const marks = list.map((t) => t.mark).join(", ");
+      const marks = list.map(controlMark).join(", ");
       return kinds.length === 1 ? `${kinds.join("")}${list.length > 1 ? "s" : ""} ${marks}` : `sensors ${marks}`;
     };
     // Wired to the unit's own controller comes before sharing a panel with it.
@@ -1876,12 +1878,12 @@ export function compileHvacTopologyToEpJson(
       const thermostats = free.filter((t) => t.what === "thermostat");
       const lone = thermostats.length > 0 ? thermostats : free;
       const [sensor] = lone;
-      if (sensor && lone.length === 1) return { zone: sensor.zone, basis: "thermostat", detail: `${named(lone)} is in it` };
+      if (sensor && lone.length === 1) return { zone: sensor.zone, basis: "thermostat", detail: placementOf(sensor.part).state === "planned" ? `${named(lone)} is assigned to it` : `${named(lone)} is in it` };
     }
     // Sensors in several rooms are linked to it: only those rooms can run it.
     const among = linkedZones.length > 0 ? linkedZones : servedZones;
-    const ofRooms = linkedZones.length > 0 ? ` of the ${linkedZones.length} rooms with linked sensors (${linked.map((t) => t.mark).join(", ")})` : "";
-    const noSensor = linkedZones.length > 0 ? "" : inRooms.length === 0 ? "no thermostat or room temperature sensor modelled in its rooms" : `${named(inRooms)} ${inRooms.length === 1 ? "is" : "are"} in its rooms but not linked to it`;
+    const ofRooms = linkedZones.length > 0 ? ` of the ${linkedZones.length} rooms with linked sensors (${linked.map(controlMark).join(", ")})` : "";
+    const noSensor = linkedZones.length > 0 ? "" : inRooms.length === 0 ? "no thermostat or room temperature sensor modelled in its rooms" : `${named(inRooms)} ${inRooms.length === 1 ? "is" : "are"}${inRooms.some(t => placementOf(t.part).state === "planned") ? " assigned to" : " in"} its rooms but not linked to it`;
     const because = (...reasons: readonly string[]): string => reasons.filter(Boolean).map((r) => `; ${r}`).join("");
     const byArea = (a: HvacTopologyZoneInput, b: HvacTopologyZoneInput): number => (b.floorAreaM2 ?? 0) - (a.floorAreaM2 ?? 0) || byLex(a.zoneName, b.zoneName);
     const loads = among.flatMap((z) => {
