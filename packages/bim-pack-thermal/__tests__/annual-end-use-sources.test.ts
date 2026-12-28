@@ -41,4 +41,14 @@ describe("the same annual end uses in worker JSON and EnergyPlus CSV", () => {
       },
     });
   });
+
+  it("reads a measured alias after a damaged primary and keeps the first valid zero", () => {
+    const endUses = {
+      lightingKwh: "", interiorLightingKwh: 0, lighting: 9,
+      equipmentKwh: "bad", interiorEquipmentKwh: " ", equipment: 4,
+    };
+    expect(parseAnnualEnergyResults({ summaryJson: { endUses }, tabularCsv: table }, 100)).toMatchObject({
+      source: "energyplus_json", endUses: { lightingKwh: 0, equipmentKwh: 4 }, totalSiteKwh: 69,
+    });
+  });
 });
