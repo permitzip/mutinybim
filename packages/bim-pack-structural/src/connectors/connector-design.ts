@@ -80,12 +80,18 @@ export function capacityFor(p: ConnectorProduct, d: ConnectorDemand, sg: number 
   return { demand: d, capacity: best.lb, ratio, status: ratio <= 1 + 1e-9 ? "ok" : "over", how: `${best.lb} lb ${d.direction} at ${p.basis === "asd" ? "load duration" : "time effect factor"} ${best.f}${best.sg === undefined ? "" : `, wood SG ${best.sg} or more`} (${best.source ?? p.source})` };
 }
 
-export interface ConnectorIssue { readonly code: string; readonly severity: "error" | "warning" | "info"; readonly message: string }
+export interface ConnectorIssue {
+  readonly code: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly message: string;
+  /** Only an individual product rating has its own directional check and ratio. */
+  readonly overload?: "product" | "interaction" | "anchorage";
+}
 
 /** One place a connector goes, as read from the framing. */
 export interface ConnectionPoint {
   readonly id: string;
-  readonly kind: "member_end" | "post_top" | "post_base" | "chord";
+  readonly kind: "member_end" | "post_top" | "post_base" | "chord" | "wall_tie";
   readonly label: string;
   /** Actual inches of the carried member; null where it isn't read. */
   readonly widthIn: number | null;
@@ -98,6 +104,8 @@ export interface ConnectionPoint {
   readonly demands: readonly ConnectorDemand[];
   /** Why the path gives this point no demand. */
   readonly noDemand: string | null;
+  /** A roof uplift set reads this point, and no case lifts it. */
+  readonly heldDown?: boolean;
 }
 
 /** What each kind of connector can be put on, and the direction it has to be checked in. */
@@ -106,14 +114,14 @@ const USE: Readonly<Record<ConnectorApplication, { readonly on: readonly Connect
   beam_to_post: { on: ["member_end", "post_top"], needs: ["down"] },
   post_cap: { on: ["post_top", "member_end"], needs: ["down"] },
   post_base: { on: ["post_base"], needs: ["down"] },
-  hold_down: { on: ["chord"], needs: ["up"] },
-  strap: { on: ["member_end", "post_top", "post_base", "chord"], needs: [] },
-  tie: { on: ["member_end", "post_top", "post_base", "chord"], needs: [] },
+  hold_down: { on: ["chord", "wall_tie"], needs: ["up"] },
+  strap: { on: ["member_end", "post_top", "post_base", "chord", "wall_tie"], needs: [] },
+  tie: { on: ["member_end", "post_top", "post_base", "chord", "wall_tie"], needs: [] },
   roof_to_wall: { on: ["member_end"], needs: ["up"] },
-  anchor: { on: ["post_base", "chord"], needs: ["up"] },
-  fastener_assembly: { on: ["member_end", "post_top", "post_base", "chord"], needs: [] },
+  anchor: { on: ["post_base", "chord", "wall_tie"], needs: ["up"] },
+  fastener_assembly: { on: ["member_end", "post_top", "post_base", "chord", "wall_tie"], needs: [] },
 };
-const WORDS: Readonly<Record<ConnectionPoint["kind"], string>> = { member_end: "a member end", post_top: "a post's top", post_base: "a post's base", chord: "a shear wall chord" };
+const WORDS: Readonly<Record<ConnectionPoint["kind"], string>> = { member_end: "a member end", post_top: "a post's top", post_base: "a post's base", chord: "a shear wall chord", wall_tie: "a stud line that lifts" };
 
 // A named combination acts at once. Resolve its resultant in each direction
 // before selecting a rating, applying an interaction rule or checking the anchor.
@@ -145,7 +153,7 @@ function fastenerTotals(rows: readonly ConnectorFastener[]): Map<string, Connect
 
 export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection, "fasteners" | "service" | "anchorage" | "sg" | "restrictionsMet">, pt: ConnectionPoint): { readonly checks: readonly ConnectorCheck[]; readonly issues: readonly ConnectorIssue[] } {
   const issues: ConnectorIssue[] = [];
-  const add = (code: string, severity: ConnectorIssue["severity"], message: string) => issues.push({ code, severity, message });
+  const add = (code: string, severity: ConnectorIssue["severity"], message: string, overload?: ConnectorIssue["overload"]) => issues.push({ code, severity, message, ...(overload ? { overload } : {}) });
   const usable = p.use.filter((u) => USE[u].on.includes(pt.kind) && !(u === "joist_hanger" && !pt.hung) && !(u === "roof_to_wall" && pt.hung));
   if (!usable.length) {
     const seat = p.use.includes("joist_hanger") && pt.kind === "member_end" && !pt.hung;
@@ -186,17 +194,23 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
   if (p.restrictions?.length && !c.restrictionsMet) add("restriction-open", "warning", `holds only where its source's conditions are met, and the connection doesn't say they are: ${p.restrictions.join("; ")}`);
 
   // Demand against capacity, direction by direction.
-  const all = simultaneousLoads(pt.demands);
+  // A roof tie on a rafter that sits on its support: the downward load goes into the support, not the tie.
+  const seated = !pt.hung && usable.length > 0 && usable.every((u) => u === "roof_to_wall") && !p.capacities.some((k) => k.direction === "down");
+  if (seated && pt.demands.some((d) => d.direction === "down")) add("bears-on-seat", "info", "holds against uplift only: the downward load bears on the support, and the wood's bearing there is not checked here");
+  const all = simultaneousLoads(seated ? pt.demands.filter((d) => d.direction !== "down") : pt.demands);
   let checks = all.map((d) => capacityFor(p, d, c.sg?.value ?? null));
   // Dead load alone rarely governs (NDS 2.3.2: only where D/0.9 is the greatest). Where it can't, its missing 0.9 value is not asked for.
   const governs = (d: ConnectorDemand) => all.every((o) => o === d || o.direction !== d.direction || o.basis !== d.basis || o.duration === null || d.lb / (d.duration ?? 1) >= o.lb / o.duration - 1e-9);
   checks = checks.filter((k) => !(k.status === "not_stated" && k.demand.name === "D" && k.demand.basis === "asd" && k.demand.duration === 0.9 && all.length > 1 && !governs(k.demand)));
-  if (pt.noDemand && !all.length) add("demand-missing", "warning", `has no demand to check: ${pt.noDemand}`);
+  const lifted = all.some((d) => d.direction === "up");
+  if (pt.heldDown && !lifted) add("held-down", "info", "is not lifted by any stated case: the dead load allowed against it holds it down");
+  if (seated && pt.demands.length && !all.length && !pt.heldDown) add("demand-missing", "warning", "has no up demand: state it with its source, since it is what this connector is for");
+  if (pt.noDemand && !all.length && !pt.heldDown) add("demand-missing", "warning", `has no demand to check: ${pt.noDemand}`);
   for (const dir of new Set(usable.flatMap((u) => USE[u].needs))) {
-    if (all.length && !all.some((d) => d.direction === dir)) add("demand-missing", "warning", `has no ${dir} demand: state it with its source, since it is what this connector is for`);
+    if (all.length && !all.some((d) => d.direction === dir) && !(dir === "up" && pt.heldDown)) add("demand-missing", "warning", `has no ${dir} demand: state it with its source, since it is what this connector is for`);
   }
   for (const k of checks) {
-    if (k.status === "over") add("over-capacity", "error", `${k.demand.name}: ${Math.round(k.demand.lb)} lb ${k.demand.direction} is over its ${k.how}`);
+    if (k.status === "over") add("over-capacity", "error", `${k.demand.name}: ${Math.round(k.demand.lb)} lb ${k.demand.direction} is over its ${k.how}`, "product");
     else if (k.status !== "ok") add(k.status === "refused" ? "basis-mismatch" : loadFactorOf(k.demand.basis, k.demand) === null ? "demand-duration" : "capacity-missing", "error", `${k.demand.name}: ${Math.round(k.demand.lb)} lb ${k.demand.direction} is not checked, since ${k.how}`);
   }
   // Two directions at once.
@@ -205,7 +219,7 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
     if (new Set(now.map((k) => k.demand.direction)).size < 2) continue;
     if (!p.interaction) { add("interaction-missing", "error", `${name} loads it in ${now.map((k) => k.demand.direction).join(" and ")} at once, and its source's interaction rule is not stated`); continue; }
     const sum = now.reduce((t, k) => t + (k.ratio ?? 0), 0);
-    if (sum > 1 + 1e-9) add("over-capacity", "error", `${name}: ${now.map((k) => `${k.demand.direction} ${(k.ratio ?? 0).toFixed(2)}`).join(" + ")} = ${sum.toFixed(2)} is over 1 (${p.interaction.source})`);
+    if (sum > 1 + 1e-9) add("over-capacity", "error", `${name}: ${now.map((k) => `${k.demand.direction} ${(k.ratio ?? 0).toFixed(2)}`).join(" + ")} = ${sum.toFixed(2)} is over 1 (${p.interaction.source})`, "interaction");
   }
 
   // The concrete is another check, by another standard.
@@ -218,7 +232,7 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
       if (cap === undefined) { add("anchorage-unverified", "warning", `${dir === "up" ? "tension" : "shear"} goes into ${pt.to.id}: the connector's rating is not the anchor's. State the anchorage's own capacity and its source (steel, breakout, pullout, edge distance)`); continue; }
       for (const d of ds) {
         if (d.basis !== c.anchorage?.basis) add("basis-mismatch", "error", `the anchorage is stated in ${c.anchorage?.basis.toUpperCase()} and ${d.name} is ${d.basis.toUpperCase()}`);
-        else if (d.lb > cap * (1 + 1e-9)) add("over-capacity", "error", `${d.name}: ${Math.round(d.lb)} lb ${d.direction} is over the anchorage's stated ${cap} lb (${c.anchorage.source})`);
+        else if (d.lb > cap * (1 + 1e-9)) add("over-capacity", "error", `${d.name}: ${Math.round(d.lb)} lb ${d.direction} is over the anchorage's stated ${cap} lb (${c.anchorage.source})`, "anchorage");
       }
     }
   }

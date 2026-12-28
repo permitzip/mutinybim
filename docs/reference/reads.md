@@ -65,7 +65,9 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.sequence` | Sequence of operation |
 | `mechanical.sequence_starter` | Starter sequence of operation |
 | `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
+| `plumbing.review_appliance_vent` | Review an appliance's exhaust and combustion air pipes |
 | `plumbing.review_combustion_air` | Review the air a room gives its gas appliances |
+| `plumbing.review_expansion_tank` | Review a thermal expansion tank |
 | `plumbing.review_hot_water_loop` | Review a water heater's return and the pipe to each outlet |
 | `plumbing.review_indirect_waste` | Review indirect waste discharge |
 | `plumbing.review_roof_drainage` | Review a roof's drains and overflow |

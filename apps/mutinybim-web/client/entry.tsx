@@ -15,6 +15,7 @@ import { hostedReferences } from './ifc-references'
 import { modelPictures } from './model-pictures'
 import { modelMeshFiles, noLinkedModels, walkPeople } from './mesh-files'
 import { uploadFile } from './upload'
+import { withoutUnsavedRecords } from './local-ports'
 import { meetingRelay } from './meeting-relay'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { EditorHostProvider } from '@permitzip/bim-editor/host'
@@ -133,7 +134,7 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
     },
   },
 } : {}
-const localHost = { ...editor, data: { ...editor.data, ...uploadPorts } }
+const localHost = { ...editor, data: { ...withoutUnsavedRecords(editor.data), ...uploadPorts } }
 const approvals = new Approvals()
 const host = {
   ...localHost,

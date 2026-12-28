@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Independent reader for a declared ordered sequence of load holders. */
-import { canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
+import { isPlainData, canonicalJson, sameCanonicalJson, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 export const handoverDigest = (value: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(value)));
@@ -43,32 +43,6 @@ type Band = readonly [number, number];
 const obj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const known = (v: Obj, keys: readonly string[]) => Object.keys(v).every(k => keys.includes(k));
 const exact = (v: Obj, keys: readonly string[]) => Object.keys(v).length === keys.length && known(v, keys);
-/** Check both sides of the wire before accessing values or invoking serialization. */
-export function handoverData(v: unknown): boolean {
-  if (v === null || typeof v === "string" || typeof v === "boolean") return true;
-  if (typeof v === "number") return Number.isFinite(v);
-  if (typeof v !== "object" || "toJSON" in v) return false;
-  if (Array.isArray(v)) {
-    // A dense array has exactly its indexed data fields followed by length.
-    // JSON would silently omit symbols, hidden properties and named claims.
-    const keys = Reflect.ownKeys(v);
-    return keys.length === v.length + 1 && keys.every((key, i) => {
-      if (i === v.length) return key === "length";
-      const field = Object.getOwnPropertyDescriptor(v, key);
-      return key === String(i) && field?.enumerable && "value" in field && handoverData(field.value);
-    });
-  }
-  if (!obj(v)) return false;
-  // The script runner has its own Object.prototype. Accept plain records
-  // across realms, still excluding class instances and inherited fields.
-  const prototype: unknown = Object.getPrototypeOf(v);
-  if (prototype !== null && (!obj(prototype) || Object.getPrototypeOf(prototype) !== null
-    || !Object.hasOwn(prototype, "constructor") || Object.keys(prototype).length)) return false;
-  return Reflect.ownKeys(v).every(key => {
-    const field = Object.getOwnPropertyDescriptor(v, key);
-    return typeof key === "string" && field?.enumerable && "value" in field && handoverData(field.value);
-  });
-}
 const requestKeys = ["domain", "loadN", "holders"];
 const holderKeys = ["id", "engages", "releases", "capacityN"];
 
@@ -79,7 +53,7 @@ function pair(v: unknown, cap = 1e8): v is Band {
   const [lo, hi] = entries;
   return finite(lo, cap) && finite(hi, cap) && lo <= hi;
 }
-const eq = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+const eq = sameCanonicalJson;
 const bits = new DataView(new ArrayBuffer(8));
 function up(x: number) {
   if (x === 0) return Number.MIN_VALUE;
@@ -100,7 +74,7 @@ export function checkLoadedHandoverWitness(value: unknown): { accepted: boolean;
   const pass = { accepted: true, reason: null };
   const fail = (reason: string) => ({ accepted: false, reason });
   try {
-    if (!handoverData(value)) return fail("shape");
+    if (!isPlainData(value)) return fail("shape");
     const parsed = z.union([envelope, unsupported]).safeParse(value);
     if (!parsed.success) return fail("shape");
     const { schema, kind, request, result, travelDigest, obstacleDigest, digest, storedDigest } = parsed.data;
@@ -172,7 +146,11 @@ export function checkLoadedHandoverWitness(value: unknown): { accepted: boolean;
  * Supply the current declaration separately to prevent a stale receipt being treated as current. */
 export function checkLoadedHandoverForRequest(value: unknown, expected: unknown): { accepted: boolean; reason: string | null } {
   try {
-    if (!handoverData(expected) || !obj(value) || !eq(value.request, expected)) return { accepted: false, reason: "request-mismatch" };
-    return checkLoadedHandoverWitness(value);
+    const mismatch = { accepted: false, reason: "request-mismatch" };
+    if (!isPlainData(expected) || !obj(value)) return mismatch;
+    // Validate the receipt before comparing its request. Reading request first can invoke a getter.
+    const checked = checkLoadedHandoverWitness(value);
+    if (!checked.accepted) return checked;
+    return eq(value.request, expected) ? checked : mismatch;
   } catch { return { accepted: false, reason: "malformed" }; }
 }
