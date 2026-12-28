@@ -118,7 +118,14 @@ it("preserves a shared two-room chart when a run includes only its first room", 
   const both = { rooms: [...params.rooms, { id: second, label: "Office" }], limitF: 76 };
   const m = fixture({ ...typed, source: "thermal.annual_comfort", params: both });
   const solo = fixture({ ...typed, source: "thermal.annual_comfort", params });
-  let model = { ...m, elements: { ...m.elements, r2: { ...m.elements.r1, id: second, name: "Office", number: "2" }, solo: { ...solo.elements.v, id: "solo", name: "Solo" } } } as ModelState;
+  const room = m.elements.r1;
+  const view = solo.elements.v;
+  if (room?.kind !== "space" || view?.kind !== "view") throw new Error("Missing room or solo chart");
+  let model: ModelState = { ...m, elements: {
+    ...m.elements,
+    r2: { ...room, id: second, name: "Office", number: "2" },
+    solo: { ...view, id: asElementId("solo"), name: "Solo" },
+  } };
   const warnings: string[] = [];
   expect(comfortRequests(model, new Map([["Studio", id]]), warnings)).toEqual([]);
   expect(warnings).toContainEqual(expect.stringContaining("Shared rooms"));
