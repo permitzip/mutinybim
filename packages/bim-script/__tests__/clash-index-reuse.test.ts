@@ -9,7 +9,7 @@
 import type { TriangleMesh } from "@permitzip/bim-geometry";
 import { addImportedBodyFallback, exampleFoldingLeaves, isPartModel3, type PartTypeDefinition, CLASS_POINT, CLASS_SOLIDS_POINT, DEFAULT_SETTINGS, executeCommand, importedBodiesChanged, withUpgradePolicy, type BimElement, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { modelInForce, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { finish, lintEdit, LintEngine, readLintConfig } from "@permitzip/bim-lint";
+import { finish, lintEdit, LintEngine, mergeProposalChecks, mergeProposalChecksAsync, ProposalCheckReuse, readLintConfig } from "@permitzip/bim-lint";
 import { landedDiff, verifyLanded, verifyLandedInTurns, type VerifyLandedInput } from "../src";
 import { clashSteps, type ClashIndexReuse } from "../src/kit-checks";
 
@@ -296,7 +296,7 @@ describe("the check after a save", () => {
   });
 });
 
-it("updates a clash box when a vendor body becomes available in this model without a global file event", () => {
+it("updates a clash box when a vendor body becomes available in this model without a global file event", async () => {
   const folding = exampleFoldingLeaves();
   const { model } = folding;
   if (!model || !isPartModel3(model)) throw new Error("folding leaves have bodies");
@@ -310,6 +310,34 @@ it("updates a clash box when a vendor body becomes available in this model witho
     const demo = changed(base, (records) => {
       if (records.cabinet) records.cabinet.definition = def;
     });
+    const reach = changed(demo, (records) => {
+      for (const id of Object.keys(records)) if (id.startsWith("p-") && id !== "p-0") delete records[id];
+      if (!records.w1) throw new Error("missing obstacle");
+      records.w1.start = { x: 9000, y: -500 };
+      records.w1.end = { x: 9000, y: 500 };
+    });
+    const ids = ["p-0"];
+    const reuse = new ProposalCheckReuse();
+    const fresh = () => mergeProposalChecks(reach, ids);
+    const keptCheck = () => mergeProposalChecks(reach, ids, { reuse });
+    const baseline = keptCheck();
+    expect(baseline.top.some(f => f.check === "clash" && f.elementIds.includes("w1"))).toBe(false);
+    expect(keptCheck()).toEqual(baseline);
+    expect(reuse.work.reused).toBe(1);
+    loadedFor = reach.modelId;
+    const loaded = fresh();
+    expect(loaded.top.some(f => f.check === "clash" && f.elementIds.includes("w1"))).toBe(true);
+    expect(keptCheck()).toEqual(loaded);
+    loadedFor = null;
+    expect(keptCheck()).toEqual(fresh());
+    expect(keptCheck()).toEqual(baseline);
+    const remote = new ProposalCheckReuse();
+    await mergeProposalChecksAsync(reach, ids, { reuse: remote, run: async () => {
+      loadedFor = reach.modelId;
+      return baseline;
+    } });
+    expect(mergeProposalChecks(reach, ids, { reuse: remote })).toEqual(loaded);
+    loadedFor = null;
     const read = (previous?: LintEngine) => withModelStatePacks(demo, () => {
       const engine = new LintEngine();
       finish(engine.buildSteps(demo, [], previous && { engine: previous, changedIds: new Set<string>() }));

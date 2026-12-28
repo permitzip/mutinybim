@@ -7,7 +7,7 @@ import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, se
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
-import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
+import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, steelTruss as steelTrussImpl, type SteelTrussSpec, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
 import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
@@ -204,11 +204,12 @@ import { passageBottleneckEvidence } from "./passage-evidence";
 import { foundationAnchors } from "./kit-foundation-anchors";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
+import { roomConstraints } from "./kit-room-constraints";
 import { turningSpace } from "./kit-turning-space";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
-import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { ScriptReadError, sliceHoldsAll, unreadLinksWords } from "./slice";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
@@ -1841,7 +1842,7 @@ export interface SetPartClassSpec {
   readonly parts?: string | PlacedPart | readonly (string | PlacedPart)[];
   /** A part type: every part of it placed so far takes the class. */
   readonly type?: string;
-  /** A class id the model knows (`"struct.framing_part"`: building structure; `"arch.roof_part"`: goes with the roof), or null to clear the part's own class. */
+  /** A class id the model knows (`"struct.framing_part"`: building structure; `"struct.cast_in_part"`: steel cast in concrete, shown in a section that cuts it; `"arch.roof_part"`: goes with the roof), or null to clear the part's own class. */
   readonly classId: string | null;
 }
 const SET_PART_CLASS_OPTIONS = knownOptionKeys<SetPartClassSpec>({ parts: true, type: true, classId: true });
@@ -2062,6 +2063,8 @@ export const building = {
   materialFlow,
   /** Routes a person can take across one level past what stands there, each checked exactly: length, narrowest width and what bounds it. Read-only. */
   pathOfTravel,
+  /** What a layout in one room works round: outline, doors with their swings and clear paths, windows, what stands on the floor, and keep-clear zones with what stands in each. Read-only. */
+  roomConstraints,
   turningSpace,
   compareMaterialFlowAlternatives,
   /** Checked dimensions, axis slopes, rectangular 3D members and section intersections. No model edit. */
@@ -2200,7 +2203,8 @@ export const building = {
       ),
     );
     if (!result.ok) throw new ScriptRunError(result.reason);
-    return result;
+    const unread = unreadLinksWords(sliceOf(ctx)?.linkedUnread);
+    return unread ? { ...result, notes: [...result.notes, unread] } : result;
   },
   /** What syncing levels to these storeys would do (add, update, match, unchanged), without changing anything. */
   levelSyncPlan(ctx: ScriptContext, spec: LevelSyncSpec): LevelSyncPlan {
@@ -2384,11 +2388,19 @@ export const building = {
   woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo {
     return woodTrussImpl(ctx, spec);
   },
-  /** Places a run of one wood truss at a spacing, its seat `height` over the level. Returns the ids in order; each truss is an ordinary part to move, copy or delete. */
+  /**
+   * A prefabricated cold-formed steel truss from its shop drawing: as `woodTruss`, with `sections` (C-section designations)
+   * in place of lumber and no connector plates. Place it with `building.placeWoodTrusses`, then check its fit and stated
+   * loads with `structural.steelRoof` or `structural.steelFloor`.
+   */
+  steelTruss(ctx: ScriptContext, spec: SteelTrussSpec): WoodTrussInfo {
+    return steelTrussImpl(ctx, spec);
+  },
+  /** Places a run of one truss, wood or steel, at a spacing, its seat `height` over the level. Returns the ids in order; each truss is an ordinary part to move, copy or delete. */
   placeWoodTrusses(ctx: ScriptContext, spec: PlaceWoodTrussesSpec): readonly string[] {
     return placeWoodTrussesImpl(ctx, spec);
   },
-  /** Everything stored for a wood truss, by its type or a placed truss. */
+  /** Everything stored for a wood or steel truss, by its type or a placed truss. */
   woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord {
     return woodTrussDataImpl(ctx, id);
   },

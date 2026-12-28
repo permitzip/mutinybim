@@ -2,9 +2,9 @@ import { z } from "zod";
 import { isRegistryIdShape } from "../ids";
 import type { RunPoint } from "../routing/types";
 import { WALK_ROLE_MAX_PEOPLE, type WalkGame } from "./game";
-import type { WalkFoot, WalkGameEffect, WalkGamePlay } from "./game-play";
+import type { WalkFoot, WalkGameEffect, WalkGamePlay, WalkStands } from "./game-play";
 import { readWalkState, walkSoundMark, walkSoundsOf, WalkStateSent, WALK_STATE_MAX_ENTRIES, WALK_STATE_MAX_KEY_CHARS, type WalkGameState, type WalkStateValue } from "./round";
-import { walkRoleOf, WALK_GAME_MAX_SECONDS, WALK_SAY_MAX_CHARS } from "./words";
+import { walkRoleOf, WALK_GAME_MAX_SECONDS, WALK_SAY_MAX_CHARS, WALK_USE_MAX_CHARS } from "./words";
 
 /** Whoever runs a round tells what changed at most this often, and that they are still there at least this often. */
 const TELL_MS = 125;
@@ -71,10 +71,12 @@ const askSchema = z.object({
   me: token,
   /** They have none of it, or missed an update. */
   all: z.literal(1).optional(),
-  /** What they did, numbered: come in (as a role), only watch, play again, take a thing, set down what they have. */
+  /** What they did, numbered: come in (as a role), only watch, play again, take a thing, set down what they have, lean it on its foot somewhere, try what can't be done. */
   did: z.array(z.union([
     z.tuple([count, z.enum(["in", "out", "again"]), seat]),
     z.tuple([count, z.enum(["take", "put"]), z.string().max(200), spot, spot, spot]),
+    z.tuple([count, z.literal("try"), z.string().max(200), z.string().max(WALK_USE_MAX_CHARS)]),
+    z.tuple([count, z.literal("lean"), z.string().max(200), spot, spot, spot, spot, spot, spot, z.number().min(-720).max(720), z.number().min(0).max(90)]),
   ])).max(MAX_ASKS).optional(),
   /** They ran it, and can't go on, or it is over for good. */
   bye: z.enum(["on", "end"]).optional(),
@@ -320,6 +322,16 @@ export class WalkRound {
     return this.act("put", partId, at, now);
   }
 
+  /** Lean this on its foot there. */
+  leanIt(partId: string, at: RunPoint, stands: WalkStands, now: number): boolean {
+    return this.does([++this.asked, "lean", partId, ...whole(at), ...whole(stands.at), Math.round(stands.turnDeg * 10) / 10, Math.round(stands.tiltDeg * 10) / 10], now);
+  }
+
+  /** They tried this and couldn't. `interaction` absent: to pick it up, or to stand it somewhere. False: nothing is known to stop it. */
+  tried(partId: string, interaction: string | undefined, now: number): boolean {
+    return this.play?.stopOf(partId, interaction, this.seat() ?? undefined) ? this.does([++this.asked, "try", partId, interaction ?? ""], now) : false;
+  }
+
   /** What someone else in the walk says of this round. `runs`: the server lets them run it. */
   hear(from: string, said: string, runs: boolean, now: number): void {
     if (runs) {
@@ -493,8 +505,11 @@ export class WalkRound {
   }
 
   private act(what: "take" | "put", partId: string, at: RunPoint, now: number): boolean {
+    return this.does([++this.asked, what, partId, ...whole(at)], now);
+  }
+
+  private does(act: Did, now: number): boolean {
     if (this.seat() === null || !this.play) return false;
-    const act: Did = [++this.asked, what, partId, ...whole(at)];
     if (this.runs) return this.carryOut(this.me, act);
     this.did(act, now);
     return true;
@@ -532,10 +547,16 @@ export class WalkRound {
       case "again":
         this.again ||= !play.playing();
         return true;
+      case "try":
+        return who ? play.tried(act[2], act[3] || undefined, who) : false;
+      case "lean": {
+        const [, , partId, x, y, z, footX, footY, footZ, turnDeg, tiltDeg] = act;
+        return who ? play.putDown(who, { x, y, z }, partId, { at: { x: footX, y: footY, z: footZ }, turnDeg, tiltDeg }) : false;
+      }
       default: {
         const [, what, partId, x, y, z] = act;
         if (!who) return false;
-        return what === "take" ? play.pickUp(who, partId, { x, y, z }) : play.carriedBy(who)?.partId === partId && play.putDown(who, { x, y, z });
+        return what === "take" ? play.pickUp(who, partId, { x, y, z }) : play.putDown(who, { x, y, z }, partId);
       }
     }
   }

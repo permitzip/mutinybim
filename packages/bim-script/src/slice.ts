@@ -133,6 +133,14 @@ export interface SliceBranchProposal {
   readonly checks?: MergeProposalChecks;
 }
 
+/** One later issue and the sheets it issued next. No storage keys, download links or actor details. */
+const issuedAgainRowSchema = z.object({
+  id: z.string().min(1), name: z.string(), every: z.boolean(),
+  nextId: z.string().min(1), nextName: z.string(), issuedAt: z.string(),
+  sheets: z.array(z.string().min(1).max(60)).min(1).max(500),
+});
+export type IssuedAgainRow = z.infer<typeof issuedAgainRowSchema>;
+
 export interface ModelSlice {
   readonly format: typeof SLICE_FORMAT;
   readonly version: 1;
@@ -217,6 +225,10 @@ export interface ModelSlice {
   /** Only a host with a complete, untruncated inventory may attest this. */
   readonly moveLinkInventoryComplete?: true;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
+  /** The model has linked models the host couldn't read, or `linkedSources` holds only part of them. */
+  readonly linkedIncomplete?: true;
+  /** Names of the linked models the host couldn't read. They are not in `linkedSources`. */
+  readonly linkedUnread?: readonly string[];
   readonly linkedSamples?: readonly LinkedPointSample[];
   /**
    * `reads.pointClouds`: the linked point clouds the host read for this run, each a bounded sample in model mm with
@@ -228,6 +240,7 @@ export interface ModelSlice {
   readonly undo?: ScriptUndoHistory;
   /** `reads.versionDelta`: the quantity change between two saved versions, read by the host, or why it couldn't be read (#2274). */
   readonly versionDelta?: ScriptVersionDelta;
+  readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: the construction stage of the named elements at saved revisions, read by the host, or why it couldn't be read (#2350). */
   readonly stageAt?: ScriptStageAt;
 }
@@ -328,6 +341,10 @@ export interface SliceModelOptions {
   /** Only a host with a complete, untruncated inventory may attest this. */
   readonly moveLinkInventoryComplete?: true;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
+  /** The model has linked models the host couldn't read, or `linkedSources` holds only part of them. */
+  readonly linkedIncomplete?: true;
+  /** Names of the linked models the host couldn't read. They are not in `linkedSources`. */
+  readonly linkedUnread?: readonly string[];
   readonly linkedSamples?: readonly LinkedPointSample[];
   /** `reads.pointClouds`: the linked point clouds the host read, with their samples. */
   readonly pointClouds?: readonly ScanCloud[];
@@ -338,6 +355,7 @@ export interface SliceModelOptions {
   readonly undo?: ScriptUndoHistory;
   /** `reads.versionDelta`: what the host read between the two saved versions (or why it couldn't). */
   readonly versionDelta?: ScriptVersionDelta;
+  readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: what the host read of the named elements' stages at saved revisions (or why it couldn't). */
   readonly stageAt?: ScriptStageAt;
 }
@@ -440,8 +458,17 @@ const linkedSurfaceElementSchema = z.object({
   footprintSource: z.string().min(1).max(40).optional(),
 });
 
+/** The most unread linked models a slice names. */
+export const MAX_SLICE_UNREAD_LINKS = 32;
+/** What a check says of linked models the host couldn't read, or undefined when it read them all. */
+export function unreadLinksWords(labels: readonly string[] | undefined): string | undefined {
+  if (!labels?.length) return undefined;
+  const more = labels.length > 4 ? ` and ${labels.length - 4} more` : "";
+  return `Linked models not read: ${labels.slice(0, 4).map((label) => `"${label}"`).join(", ")}${more}. Nothing was checked against ${labels.length === 1 ? "it" : "them"}.`;
+}
 const linkedSurfaceSourceSchema = z.object({
   verifiedEmpty: z.literal(true).optional(),
+  partlyRead: z.literal(true).optional(),
   linkId: z.string().min(1).max(200).optional(),
   versionId: z.string().min(1).max(200).optional(),
   modelId: z.string().min(1).max(200),
@@ -527,6 +554,8 @@ export const modelSliceSchema = z.object({
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
+  linkedIncomplete: z.literal(true).optional(),
+  linkedUnread: z.array(z.string().max(400)).max(MAX_SLICE_UNREAD_LINKS).optional(),
   linkedSamples: z.array(linkedPointSampleSchema).max(32).optional(),
   pointClouds: z.array(scanCloudSchema).max(8).optional(),
   undo: z.union([
@@ -536,6 +565,7 @@ export const modelSliceSchema = z.object({
     }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
+  issuedAgain: z.array(issuedAgainRowSchema).max(5000).optional(),
   versionDelta: z.union([
     z.object({
       modelId: z.string().min(1).max(200),
@@ -1087,9 +1117,12 @@ function sliceNow(
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
     ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),
     ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
+    ...(options.linkedIncomplete ? { linkedIncomplete: true as const } : {}),
+    ...(options.linkedUnread && options.linkedUnread.length > 0 ? { linkedUnread: options.linkedUnread } : {}),
     ...(reads.linkedPoints && options.linkedSamples ? { linkedSamples: options.linkedSamples } : {}),
     ...(reads.pointClouds && options.pointClouds ? { pointClouds: options.pointClouds } : {}),
     ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
+    ...(reads.issuedAgain && options.issuedAgain ? { issuedAgain: options.issuedAgain } : {}),
     ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
   };

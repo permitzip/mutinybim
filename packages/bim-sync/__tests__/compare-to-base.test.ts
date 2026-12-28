@@ -45,12 +45,18 @@ it("compares options branched from the saved base, refuses others and changes no
     };
     const digest = () => Promise.all([BASE, west.modelId, east.modelId, later.modelId].map(async (id) => lineageStateDigest(await (await env.host.open(id))!.store.head())));
     const before = await digest();
-    for (const id of [BASE, west.modelId]) {
+    for (const malformed of [
+      { id: "sd-1" },
+      { id: "sd-1", kind: "terminal", version: 1 },
+      { id: "sd-1", kind: "terminal", version: 1, authoredRev: {} },
+      { id: "sd-1", kind: "wall", version: 1, authoredRev: {} },
+      { id: "sd-1", kind: "unregistered.part", version: 1, authoredRev: {} },
+    ]) for (const id of [BASE, west.modelId]) {
       const client = readers.get(id)!;
       const direct = client.request.bind(client);
       const spy = jest.spyOn(client, "request").mockImplementation(async (message) => {
         const reply = await direct(message);
-        return reply.type === "state_at_result" ? { ...reply, elements: { ...reply.elements, "sd-1": { id: "sd-1" } as never } } : reply;
+        return reply.type === "state_at_result" ? { ...reply, elements: { ...reply.elements, "sd-1": malformed as never } } : reply;
       });
       const invalid = await readCompareToBase(readers, spec);
       spy.mockRestore();

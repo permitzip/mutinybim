@@ -581,6 +581,14 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       script: { source: levelScript("level-branch-676", "Branch Only 676", 44000), reads: { levels: true } },
     });
     expect(await call("bim_apply_output", (branchEditPreview.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    // The branch also tries the level Main is about to make, and drops it.
+    for (const source of [
+      levelScript("level-main-676", "Tried here 676", 48000),
+      levelScript("level-main-676", "Tried here 676", 48000).replace(/ctx\.edit\(.*\);/, 'ctx.edit({ type: "delete_elements", ids: ["level-main-676"], policy: "refuse" });'),
+    ]) {
+      const preview = await call("bim_run_script", { model_id: "demo", script: { source, reads: { levels: true } } });
+      expect(await call("bim_apply_output", (preview.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    }
 
     const mainEditPreview = await call("bim_run_script", {
       model_id: "demo",
@@ -615,6 +623,9 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       base_revision: mainHeadAfter,
       main_head: mainHeadAfter,
       branch: { id: branchId, base_revision: mainHeadAfter },
+      // Nothing shows Main got its level from this branch, so it comes in, and the answer says so.
+      not_deleted: [{ elementId: "level-main-676", name: "Main Ahead 676" }],
+      message: expect.stringContaining("Delete it there again if it should go."),
     });
 
     // Branch now has BOTH Main's level-main-676 AND its own level-branch-676; Main does NOT have level-branch-676.

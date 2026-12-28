@@ -1,9 +1,12 @@
 import {
-  branchModelId, compareElementsToBase, compareToBaseSelectionProblem, isBranchId,
+  branchModelId, compareElementsToBase, compareToBaseSelectionProblem, elementKindTable, isBranchId, isClassifiedElement, isCoreElement,
+  isLiveElement, kindRowOf, kindShapeAccepts, readClassifiedElement, readCoreElement,
   type CompareToBaseInterface, type CompareToBaseOption, type CompareToBaseOptionRefusal, type CompareToBasePin, type CompareToBaseReview,
 } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { ROOT_LINEAGE_ID } from "@permitzip/bim-kernel/lineages";
+import { modelPackSet, modelStatePackSet } from "@permitzip/bim-kernel/packs";
+import type { BranchServerMessage } from "./protocol";
 import type { SyncClient } from "../client";
 
 const stateReply = z.object({
@@ -11,10 +14,27 @@ const stateReply = z.object({
   revision: z.number().int().nonnegative(),
   elements: z.record(z.string(), z.object({
     id: z.string().min(1), kind: z.string().trim().min(1), version: z.number().int().nonnegative(),
+    authoredRev: z.record(z.string(), z.number().int().nonnegative()), deleted: z.boolean().optional(),
   }).nullable()),
 });
 
 type Reader = Pick<SyncClient, "confirmedModel" | "request" | "lineageRequest">;
+
+// Check the stored fields without substituting a parsed copy that drops fields a newer peer wrote.
+function readableState(reader: Reader, reply: BranchServerMessage): boolean {
+  const model = reader.confirmedModel();
+  if (!model || reply.type !== "state_at_result" || !stateReply.safeParse(reply).success) return false;
+  const kinds = elementKindTable(modelStatePackSet(model) ?? modelPackSet(model.modelId) ?? undefined);
+  return Object.entries(reply.elements).every(([id, record]) => {
+    if (record === null) return true;
+    if (record.id !== id) return false;
+    if (!isLiveElement(record)) return true;
+    if (isCoreElement(record)) return readCoreElement(record).ok;
+    if (isClassifiedElement(record)) return readClassifiedElement(record).ok;
+    const row = kindRowOf(record.kind, kinds);
+    return !!row && kindShapeAccepts(row, record) && (!row.read || row.read(record).ok);
+  });
+}
 
 export interface CompareToBaseSpec {
   /** The model family every reader must come from. The host supplies it, never the script. */
@@ -95,7 +115,7 @@ export async function readCompareToBase(readers: ReadonlyMap<string, Reader> | W
   const reference = await use(baseModel, async (reader) => {
     if (await savedOn(reader, baseModel, base, false) !== "ok") return null;
     const at = await reader.request({ type: "state_at", revision: base.revision, ids });
-    if (!stateReply.safeParse(at).success || await savedOn(reader, baseModel, base, false) !== "ok") return null;
+    if (!readableState(reader, at) || await savedOn(reader, baseModel, base, false) !== "ok") return null;
     return at.type === "state_at_result" && at.revision === base.revision && reader.confirmedModel()?.modelId === baseModel ? at.elements : null;
   });
   if (!reference) return { state: "not_reviewed", reason: "base" };
@@ -115,7 +135,7 @@ export async function readCompareToBase(readers: ReadonlyMap<string, Reader> | W
       if (found === "missing") return refuse("unavailable");
       if (found === "not_head") return refuse("saved_head");
       const at = await reader.request({ type: "state_at", revision: saved.revision, ids });
-      if (!stateReply.safeParse(at).success || at.type !== "state_at_result" || at.revision !== saved.revision) return refuse("unavailable");
+      if (!readableState(reader, at) || at.type !== "state_at_result" || at.revision !== saved.revision) return refuse("unavailable");
       // A save landing during the read moves the head: the base proof above no longer holds.
       if (await savedOn(reader, modelId, saved, true) !== "ok" || reader.confirmedModel()?.modelId !== modelId) return refuse("saved_head");
       return { id, state: "compared", saved, ...compareElementsToBase(reference, at.elements, ids, interfaces) };
