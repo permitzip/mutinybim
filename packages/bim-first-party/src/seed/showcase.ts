@@ -328,6 +328,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
+import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -3684,7 +3685,7 @@ function buildShowcase(modelId: string): ModelState {
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
     VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
-    MEDITERRANEAN_DRAIN_SYSTEM, ...SERVICE_NETWORKS_DRAINS, PIPE_GRADE_SYSTEM,
+    MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM, ...SERVICE_NETWORKS_DRAINS,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
   // an SLC for the initiating devices and an NAC for the notification appliance. Free-standing in the open
@@ -10448,6 +10449,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
   m = runCmds(m, showcaseSimilarSpacesSheet());
+  // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
+  m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
   m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.

@@ -282,3 +282,30 @@ it("measures a turned upright IFC duct and checks the required gap when only a b
   expect(far.contacts).toEqual([]);
   expect(far.links[0]).toMatchObject({ measured: 0, near: 0 });
 }, 120_000);
+
+it("keeps the clearance to a linked pipe however short a detour is allowed", async () => {
+  const main = (await link("feet")).map((s) => ({ ...s, elements: s.elements.filter((e) => e.globalId === AWAY) }));
+  const level = Object.values(house.elements).find((e) => e.kind === "level")!.id, od = 1.125;
+  /** A free 60 in run across the linked pipe, its own pipe `gap` in clear above it, asked to keep 10 in. */
+  const ask = async (gap: number, reach: number, sources = main) => {
+    const height = inch(72 + od + gap);
+    const m = await run(house, (ctx) => { routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: "s-free", kind: "domestic_cold_water", name: "Free" }, height, points: [{ x: inch(72), y: inch(42) }, { x: inch(72), y: inch(102) }] }); });
+    const id = Object.values(m.elements).find((e) => e.kind === "run_segment" && !house.elements[e.id])!.id;
+    let out: { readonly route: string; readonly network: string; readonly basis: string } | undefined;
+    await run(m, (ctx) => {
+      const spec = { clearance: inch(10), reach: inch(reach) };
+      const network = structural.suggestNetworkRoutes(ctx, { ...spec, of: [id], maxTries: 5 });
+      out = { route: structural.suggestServiceRoutes(ctx, { ...spec, run: id }).status, network: network.status, basis: network.basis };
+      ctx.report("Read", 1);
+    }, sources);
+    return out!;
+  };
+  for (const reach of [48, 1]) {
+    const near = await ask(8, reach);
+    expect([reach, near.route === "not_needed", near.network === "not_needed"]).toEqual([reach, false, false]);
+    expect(await ask(12, reach)).toMatchObject({ route: "not_needed", network: "not_needed" });
+  }
+  // The answer rests on it too, so it is stale once the link moves.
+  const lower = main.map((s) => ({ ...s, elements: s.elements.map((e) => ({ ...e, box: e.box.map((v, k) => (k % 3 === 2 ? v - 10 : v)) as unknown as typeof e.box, straight: undefined })) }));
+  expect((await ask(8, 1, lower)).basis).not.toBe((await ask(8, 1)).basis);
+}, 120_000);

@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/** Cells of a CSV text, quotes and doubled quotes as RFC 4180 has them; or the row an open quote starts on. */
-export function csvCells(text: string): string[][] | number {
+/** Why a CSV text can't be read, and the row the quoted cell at fault starts on. */
+export interface CsvProblem { readonly row: number; readonly why: string }
+
+/** Cells of a CSV text, quotes and doubled quotes as RFC 4180 has them. Nothing but spaces may follow a closing quote: `"640"0` is refused, never read as 6400. */
+export function csvCells(text: string): string[][] | CsvProblem {
   const rows: string[][] = [[]];
   let cell = "";
   let quoted = false;
+  let closed = false;
   let from = 1;
   const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const endCell = () => { rows[rows.length - 1]?.push(cell); cell = ""; };
+  const endCell = () => { rows[rows.length - 1]?.push(cell); cell = ""; closed = false; };
   for (let i = 0; i < src.length; i++) {
     const ch = src.charAt(i);
     if (quoted) {
       if (ch !== '"') cell += ch;
-      else if (src.charAt(i + 1) === '"') { cell += ch; i++; } else quoted = false;
+      else if (src.charAt(i + 1) === '"') { cell += ch; i++; } else { quoted = false; closed = true; }
+    } else if (closed && ch !== "," && ch !== "\n") {
+      if (ch.trim()) return { row: from, why: "has text after a closing quote" };
     } else if (ch === '"' && !cell.trim()) { quoted = true; cell = ""; from = rows.length; } else if (ch === ",") endCell();
     else if (ch === "\n") { endCell(); rows.push([]); } else cell += ch;
   }
-  if (quoted) return from;
-  if (cell || rows[rows.length - 1]?.length) endCell(); else rows.pop();
+  if (quoted) return { row: from, why: "opens a quote that is never closed" };
+  if (cell || closed || rows[rows.length - 1]?.length) endCell(); else rows.pop();
   return rows;
 }
 

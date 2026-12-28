@@ -193,6 +193,7 @@ building.roofOpening :: roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): 
 building.roofType :: roofType(ctx: ScriptContext, spec: RoofTypeSpec): string
 building.room :: room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string
 building.roomAssemblyProvenance :: roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport
+building.roomConstraints :: roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]

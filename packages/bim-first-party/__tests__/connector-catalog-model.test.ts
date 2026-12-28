@@ -47,6 +47,17 @@ describe("connector catalog", () => {
     expect(reads(CONNECTOR_COMPARISON_SHEET_ID)).toContain(other);
     expect(reads(CONNECTOR_SHEET_ID)).not.toContain(other);
   });
+  it("tries each catalog once and keeps matching names from separate catalogs", () => {
+    const a = asElementId("first-copy"), b = asElementId("second-copy");
+    const source = end.elements[catalog]!;
+    const elements = { ...end.elements, [a]: { ...source, id: a }, [b]: { ...source, id: b } };
+    const compare = (ids: string[]) => compareConnectors(elements, elements[set]!, "H1", ids)!;
+    const once = compare([a]);
+    expect(once.some((row) => row.catalog === a && row.productId === null)).toBe(true);
+    expect(compare([a, a])).toEqual(once);
+    const both = compare([a, b, a]).filter((row) => row.model === "SAMPLE-C210-2" && row.productId === null);
+    expect(both.map((row) => row.catalog).sort()).toEqual([a, b]);
+  });
   it("changes no design when a catalog is rewritten, and says so", async () => {
     const m = await run(end, (ctx) => {
       const c = structural.connectorCatalogs(ctx)[0]!;
@@ -98,6 +109,24 @@ describe("connector catalog", () => {
     };
     expect(await compare("SAMPLE-C210-2")).toBe(true);
     expect(await compare("SAMPLE-B210-2")).toBe(false);
+  });
+  it("keeps a catalog's record apart from a library product that has its name", async () => {
+    const [B, C] = ["SAMPLE-B210-2", "SAMPLE-C210-2"], as = `${catalog}|${C}`;
+    const m = await run(end, (ctx) => {
+      structural.adoptConnector(ctx, set, { catalog, model: B!, as });
+      structural.chooseConnector(ctx, set, { connection: "H1", product: as, restrictionsMet: "detail 3/S-501" });
+    });
+    const rows = compareConnectors(m.elements, m.elements[set]!, "H1")!;
+    expect(rows.find((r) => r.productId === as)).toMatchObject({ model: B, fits: true });
+    const record = rows.filter((r) => r.productId === null && r.model === C);
+    // What was confirmed for B says nothing of C's own condition.
+    expect(record).toEqual([expect.objectContaining({ catalog, fits: false, why: expect.arrayContaining([expect.stringMatching(/Header at least 3 in\. thick/)]) })]);
+    // Nor does a word given for a product with the name a trial goes by.
+    const named = await run(end, (ctx) => {
+      structural.adoptConnector(ctx, set, { catalog, model: B!, as: "catalog record" });
+      structural.chooseConnector(ctx, set, { connection: "H1", product: "catalog record", restrictionsMet: "detail 3/S-501" });
+    });
+    expect(compareConnectors(named.elements, named.elements[set]!, "H1")!.find((r) => r.model === C)?.fits).toBe(false);
   });
   it("prints the records with their document, and the comparison with nothing chosen for anyone", () => {
     const cat = connectorCatalogSheetSpec(end, { template: CONNECTOR_CATALOG_SHEET_ID, subjectId: catalog } as never);

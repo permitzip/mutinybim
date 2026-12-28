@@ -47,7 +47,7 @@ export interface AddedLoadSpec {
   readonly from?: Measure;
   readonly to?: Measure;
   readonly at?: Measure;
-  /** On a floor or roof framing set: where in plan. The member under it takes it, or the two either side share it. */
+  /** On a floor or roof framing set: where in plan. The member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, which is an error finding. */
   readonly point?: { readonly x: Measure; readonly y: Measure };
   readonly source: string;
 }

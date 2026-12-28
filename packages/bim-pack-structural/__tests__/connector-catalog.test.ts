@@ -46,6 +46,9 @@ describe("a table of records", () => {
     expect(connectorRecordsFromCsv(`${HEAD},capacity_kn\n`)).toEqual({ refusedFile: expect.stringContaining('"capacity_kn"') });
     expect(connectorRecordsFromCsv("model,use\nA,strap")).toEqual({ refusedFile: expect.stringContaining("no basis, direction, capacity_lb, fasteners column") });
     expect(connectorRecordsFromCsv(`${HEAD}\nA,"strap,asd`)).toEqual({ refusedFile: "row 2 opens a quote that is never closed." });
+    const rated = (lb: string) => connectorRecordsFromCsv(`${HEAD}\nA1,joist_hanger,asd,down,${lb},1,,,,,${NAILS},,`);
+    expect(rated('"640"0')).toEqual({ refusedFile: "row 2 has text after a closing quote." });
+    expect(rated('"640"')).toMatchObject({ records: { A1: { capacities: [{ lb: 640 }] } }, refused: [] });
     expect(connectorRecordsFromCsv(`${HEAD},sg\n`)).toEqual({ refusedFile: "its header names a column twice." });
   });
   it("reads a spreadsheet's own line ends and byte order mark", () => {

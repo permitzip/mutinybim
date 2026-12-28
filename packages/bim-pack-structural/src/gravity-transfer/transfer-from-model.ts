@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaRingsProblem, beamTopZ, beamVerticalDepthMm, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, quantityText, signedPolygonArea, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, beamTopZ, beamVerticalDepthMm, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, pointInPolygon, quantityText, signedPolygonArea, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { wallCornerReach } from "../wood-framing/wall-corner";
 import { frameSupportsOf, type FrameSupports } from "../frame";
 import { foundationPad, foundationsUnder } from "../load-path";
@@ -7,9 +7,9 @@ import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
 import { roofFramingOf, type PlacedRoofMember, type RoofLoadedArea } from "../wood-roof/roof-framing-from-model";
+import type { RoofTrussFit } from "../truss-fit";
 import { framedSurfaceOf } from "../wood-roof/framed-surface";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
-import type { RoofTrussFit } from "../truss-fit";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
 import {
   addForces, byCase, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
@@ -36,7 +36,7 @@ import { GRAVITY_TRANSFER_CLASS, isGravityTransfer, readTransferSettings, type G
  *   blocking, is assumed to pass the load and is not checked), then a floor
  *   member of a listed framing set under it (the load is a point load on that
  *   member; between two parallel members, it is shared by the lever rule, the
- *   deck spreading it), then a footing (the load path's footprint and
+ *   deck spreading it, where there is deck: not over an opening), then a footing (the load path's footprint and
  *   elevation rules), then a steel or concrete beam or column (handed off).
  *   A beam carries only what lands on its top: within its section's width
  *   (its drawn outline's box, else its stated width) of its line, between its
@@ -216,7 +216,7 @@ interface Group {
   readonly p0: Vec2;
   readonly p1: Vec2;
   readonly widthMm: number;
-  readonly outline: readonly Vec2[];
+  readonly footprints: readonly (readonly Vec2[])[];
   readonly baseZ: number;
   readonly topZ: number;
   readonly ends: readonly [EndSupport, EndSupport];
@@ -279,7 +279,7 @@ function groupPlies(setId: string, set: "floor" | "roof", plies: readonly Ply[])
       out.push({
         id: lead.id, label: run.length > 1 ? `${lead.key} (${lead.assembly ?? `${run.length} plies`})` : lead.key, setId, set, role: lead.role, keys: run.map((p) => p.key), bearsOn: lead.bearsOn,
         ...(lead.openingId ? { openingId: lead.openingId } : {}), ...(lead.girderId ? { girderId: lead.girderId } : {}), ...(lead.facetId ? { facetId: lead.facetId } : {}),
-        p0: c0, p1: c1, widthMm: width, outline: run.flatMap((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), ends: lead.ends,
+        p0: c0, p1: c1, widthMm: width, footprints: run.map((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), ends: lead.ends,
         ...(lead.between ? { between: lead.between } : {}), ...(lead.overhang ? { overhang: lead.overhang } : {}), ...(lead.top ? { top: lead.top } : {}),
       });
       run = [];
@@ -901,8 +901,9 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   const spanGrid = new Grid<SpanNode>(4000);
   for (const s of spans) {
     const g = groups.find((x) => x.id === s.id) as Group;
-    const xs = g.outline.map((p) => p.x);
-    const ys = g.outline.map((p) => p.y);
+    const corners = g.footprints.flat();
+    const xs = corners.map((p) => p.x);
+    const ys = corners.map((p) => p.y);
     spanGrid.add(s, { x: Math.min(...xs) - DECK_SPREAD_MM, y: Math.min(...ys) - DECK_SPREAD_MM }, { x: Math.max(...xs) + DECK_SPREAD_MM, y: Math.max(...ys) + DECK_SPREAD_MM });
   }
   const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -910,12 +911,23 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   const deckedSpan = (s: SpanNode) => (groupById.get(s.id)?.set === "floor" ? FLOOR_AREA_ROLES : ROOF_AREA_ROLES).has(s.role);
   /** A member's top at a point: a rafter's is on its slope. */
   const topAt = (s: SpanNode, at: Vec2): number => { const top = groupById.get(s.id)?.top; return top ? planeZ(top, at) : s.topZ; };
-  /** The member of `zone` right under a point, or the two either side, with each one's share. */
+  /** Whether a member's own floor or roof has deck at a point: inside its edge and in none of its openings. */
+  const deckAt = (s: SpanNode, at: Vec2): boolean => {
+    const g = groupById.get(s.id) as Group;
+    const shape = outlines.get(g.setId);
+    if (!shape) return false;
+    // In a joined roof each plane has its own host, with that host's openings.
+    const mine = shape.areas?.get(g.facetId ?? "");
+    const rings = mine ? [...mine.loaded, ...mine.covered] : [shape.outline];
+    const holes = mine ? facetHoles.get(mine.hostId) ?? [] : shape.holes;
+    return rings.some((r) => pointInPolygon(at, r, PLAN_SLACK_MM)) && !holes.some((h) => pointInPolygon(at, h, 0));
+  };
+  /** The member of `zone` right under a point, or the two either side where there is deck to spread the load, with each one's share. */
   const membersUnder = (zone: readonly SpanNode[], at: Vec2): { readonly s: SpanNode; readonly share: number; readonly via: TransferVia }[] => {
     for (const s of zone) {
       const g = groupById.get(s.id) as Group;
-      const o = onSegment(g.p0, g.p1, at);
-      if (o.off <= g.widthMm / 2 + PLAN_SLACK_MM && o.s >= 0 && o.s <= o.length) return [{ s, share: 1, via: "through_floor" }];
+      // A skew cut can put empty space inside the group's box. Keep each ply's actual ends and edges.
+      if (g.footprints.some((ring) => pointInPolygon(at, ring, PLAN_SLACK_MM))) return [{ s, share: 1, via: "through_floor" }];
     }
     let left: { s: SpanNode; d: number } | null = null;
     let right: { s: SpanNode; d: number } | null = null;
@@ -929,7 +941,8 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       if (side >= 0 && (!left || o.off < left.d)) left = { s, d: o.off };
       if (side < 0 && (!right || o.off < right.d)) right = { s, d: o.off };
     }
-    if (!left || !right) return [];
+    // Over an opening nothing takes the load to the members either side of it.
+    if (!left || !right || !deckAt(left.s, at) || !deckAt(right.s, at)) return [];
     const total = left.d + right.d;
     return [{ s: left.s, share: right.d / total, via: "deck_spread" }, { s: right.s, share: left.d / total, via: "deck_spread" }];
   };
@@ -1000,7 +1013,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       const at = { x: l.x_mm, y: l.y_mm };
       const under = seen.has(l.on) ? membersUnder(spanGrid.at(at).filter((s) => s.setId === l.on), at) : [];
       if (!under.length) {
-        findings.push({ code: "added-load", severity: "error", ids: [el.id, ...(elements[l.on] ? [l.on] : [])], at, message: seen.has(l.on) ? `Added load ${l.id} at (${len(at.x)}, ${len(at.y)}) is on no member of ${l.on}, nor between two: it is not carried.` : `Added load ${l.id} is on ${l.on}, which is not framing this transfer carries: it is not carried.` });
+        findings.push({ code: "added-load", severity: "error", ids: [el.id, ...(elements[l.on] ? [l.on] : [])], at, message: seen.has(l.on) ? `Added load ${l.id} at (${len(at.x)}, ${len(at.y)}) is on no member of ${l.on}, nor on deck between two: it is not carried.` : `Added load ${l.id} is on ${l.on}, which is not framing this transfer carries: it is not carried.` });
         continue;
       }
       for (const u of under) added.push({ id: l.id, label: `added load ${l.id}`, at, z: topAt(u.s, at), target: { kind: "node", id: u.s.id }, load: byCase((c) => (c === l.case ? (l.lb ?? 0) * LBF * u.share * (l.case === "wind_up" ? -1 : 1) : 0)), concentrated: true });

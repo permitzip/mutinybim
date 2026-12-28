@@ -229,7 +229,7 @@ function fallProblems(elements: Elements, ids: readonly string[], least: number 
 }
 
 /** Own pieces that aren't joined and stand closer than the clearance. Swept along x, so a big network isn't read pair by pair. */
-function ownMeetings(elements: Elements, ids: readonly string[], clearMm: number): BuiltConflict[] {
+function ownMeetings(elements: Elements, ids: readonly string[], clearMm: number) {
   const near = new Map(ids.map((id) => { const e = elements[id]; const one = e ? joinedTo(elements, e) : []; return [id, new Set([...one, ...one.flatMap((n) => { const o = elements[n]; return o ? joinedTo(elements, o) : []; })])]; }));
   const shapes = ids.flatMap((id) => { const e = elements[id], s = e && elementShape(elements, e, () => null); return s ? [{ id, box: s.box, s }] : []; }).sort((a, b) => a.box.min.x - b.box.min.x);
   const out: BuiltConflict[] = [];
@@ -245,11 +245,16 @@ function ownMeetings(elements: Elements, ids: readonly string[], clearMm: number
       out.push({ ids: [a.id, b.id], key: `own|${[a.id, b.id].sort().join("|")}`, framing: false, text: gap <= 0 ? "two of the services named run into each other" : "two of the services named are closer than the clearance stated" });
     }
   });
-  return out;
+  return { conflicts: out, boxes: shapes.map((s) => s.box) };
 }
 
-interface Work { readonly before: ModelState; readonly own: readonly string[]; readonly around: Around; readonly clearMm: number; readonly reach: number; readonly least: number | null; readonly rules: readonly HoleRule[] | undefined; readonly was: ReadonlySet<string>; readonly signature: string; readonly barriers: ReturnType<typeof barriersOf>; readonly rated: ReadonlyMap<string, string>; readonly ratedNow: ReadonlySet<string> }
-interface Read { readonly checkedProjectRules: boolean; readonly ids: readonly string[]; readonly conflicts: readonly BuiltConflict[]; readonly contacts: readonly ServiceContact[]; readonly notes: readonly string[] }
+interface Neighborhood {
+  readonly around: Around;
+  readonly barriers: ReturnType<typeof barriersOf>;
+  readonly rated: ReadonlyMap<string, string>;
+}
+interface Work extends Neighborhood { readonly forPlacement: (boxes: readonly Aabb[]) => Neighborhood; readonly before: ModelState; readonly own: readonly string[]; readonly clearMm: number; readonly reach: number; readonly least: number | null; readonly rules: readonly HoleRule[] | undefined; readonly was: ReadonlySet<string>; readonly signature: string; readonly ratedNow: ReadonlySet<string> }
+interface Read { readonly nearby: Neighborhood; readonly checkedProjectRules: boolean; readonly ids: readonly string[]; readonly conflicts: readonly BuiltConflict[]; readonly contacts: readonly ServiceContact[]; readonly notes: readonly string[] }
 const same = (c: BuiltConflict) => `${c.framing ? "f" : "o"}|${c.key}`;
 
 /** The named networks as they are in a changed model: what was there and still is, and what came in their place. */
@@ -270,18 +275,20 @@ function readNetwork(w: Work, model: ModelState, full: boolean): Read {
   }
   for (const id of Object.keys(before.elements)) if (!model.elements[id] && !w.own.includes(id)) conflicts.push({ ids: [], key: `gone|${id}`, framing: false, text: `it would remove ${id}` });
   if (signature(model.elements, ids) !== w.signature) conflicts.push({ ids: [], key: "joints", framing: false, text: "it would take a branch, a riser or a unit off its network" });
-  conflicts.push(...fallProblems(model.elements, ids, w.least, before.elements).map((p) => ({ ...p, framing: false })), ...ownMeetings(model.elements, ids, w.clearMm));
-  const read = readBuilt({ model, ids }, w.around, w.clearMm, w.rules, full);
+  const own = ownMeetings(model.elements, ids, w.clearMm);
+  conflicts.push(...fallProblems(model.elements, ids, w.least, before.elements).map((p) => ({ ...p, framing: false })), ...own.conflicts);
+  const nearby = w.forPlacement(own.boxes);
+  const read = readBuilt({ model, ids }, nearby.around, w.clearMm, w.rules, full);
   conflicts.push(...read.found);
   for (const c of read.contacts) {
-    const wall = w.rated.get(c.hostId);
+    const wall = nearby.rated.get(c.hostId);
     if (wall && !w.ratedNow.has(wall)) conflicts.push({ ids: [c.serviceId], key: `rated|${wall}`, framing: false, text: `it would go through ${wall}, a rated wall it doesn't go through now` });
   }
   const at = new Map<string, BuiltConflict>();
   // What it met before and isn't framing (a unit it hangs beside, another trade it touches) is told, not held against it.
   for (const c of conflicts) { if (w.was.has(same(c)) && !c.framing) notes.add(`As now: ${c.text}`); else at.set(`${same(c)}|${c.ids.join(",")}`, c); }
   for (const n of read.notes) notes.add(n);
-  return { ids, conflicts: [...at.values()], contacts: read.contacts, checkedProjectRules: read.checkedProjectRules, notes: [...notes] };
+  return { ids, nearby, conflicts: [...at.values()], contacts: read.contacts, checkedProjectRules: read.checkedProjectRules, notes: [...notes] };
 }
 
 interface Move { readonly text: string; readonly commands: readonly Command[] }
@@ -446,6 +453,8 @@ function basisOf(w: Pick<Work, "before" | "own" | "around">): string {
   return digest([
     w.own.map((id) => { const e = elements[id]; return e?.kind === "run_segment" ? [id, e.start, e.end, e.size, e.insulation ?? null, e.links, e.branches, e.flex ?? null, elevationOf(elements, e)] : e?.kind === "run_fitting" ? [id, e.position, e.ports.map((p) => [p.id, p.position, p.link ?? null])] : id; }),
     w.around.hosts.map((id) => [id, contactHostState(elements, id)]),
+    // Left out when nothing linked is near, so an answer worked out without links still holds.
+    ...(w.around.linkedNear.length ? [w.around.linkedNear] : []),
     w.around.bodies.map((b) => { const { min, max } = aabbOfPoints(b.pieces.flatMap((p) => p.points)); return [b.id, [min.x, min.y, min.z, max.x, max.y, max.z].map((v) => Math.round(v))]; }).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
   ]);
 }
@@ -458,13 +467,24 @@ function workOf(ctx: ScriptContext, model: ModelState, spec: NetworkRoutesSpec, 
   if (boxes.length === 0) throw new ScriptRunError(`${helper}: none of these runs has a shape that can be measured.`);
   const all = aabbOfPoints(boxes.flatMap((b) => [b.min, b.max]));
   const near: Aabb = { min: { x: all.min.x - reach, y: all.min.y - reach, z: all.min.z - reach }, max: { x: all.max.x + reach, y: all.max.y + reach, z: all.max.z + reach } };
-  const around = aroundOf(ctx, model, pieces, near, clearMm);
-  const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(wall) ? [[id, wall.id as string] as const] : []; }));
-  const first: Work = { before: model, own, around, clearMm, reach, least: spec.minSlope ? slopeInPerFt(spec.minSlope) : null, rules: spec.holeRules ? holeRuleRows(helper, spec.holeRules) : undefined, was: new Set(), signature: signature(elements, own), barriers: barriersOf(elements, near), rated, ratedNow: new Set(rated.values()) };
+  // A move is bounded by reach, but several moves can leave the original neighborhood.
+  // Measure the proposed geometry against the original obstacles, excluding the original network.
+  const neighborhood = (box: Aabb): Neighborhood => {
+    const around = aroundOf(ctx, model, pieces, box, clearMm);
+    const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(wall) ? [[id, wall.id as string] as const] : []; }));
+    return { around, rated, barriers: barriersOf(elements, box) };
+  };
+  const initial = neighborhood(near);
+  const forPlacement = (placed: readonly Aabb[]): Neighborhood => {
+    if (placed.every(({ min, max }) => min.x >= near.min.x && min.y >= near.min.y && min.z >= near.min.z &&
+        max.x <= near.max.x && max.y <= near.max.y && max.z <= near.max.z)) return initial;
+    return neighborhood(aabbOfPoints([near.min, near.max, ...placed.flatMap((b) => [b.min, b.max])]));
+  };
+  const first: Work = { before: model, own, ...initial, forPlacement, clearMm, reach, least: spec.minSlope ? slopeInPerFt(spec.minSlope) : null, rules: spec.holeRules ? holeRuleRows(helper, spec.holeRules) : undefined, was: new Set(), signature: signature(elements, own), ratedNow: new Set(initial.rated.values()) };
   const now = readNetwork(first, model, true);
   // With the framing to clear, what else it met before is told and left. With none, that is what there is to clear.
   const framed = now.conflicts.some((c) => c.framing);
-  const work: Work = { ...first, was: new Set(now.conflicts.filter((c) => (c.key.startsWith("slope|") ? first.least === null : framed || c.key.startsWith("fall|"))).map(same)), ratedNow: new Set(now.contacts.flatMap((c) => { const wall = rated.get(c.hostId); return wall ? [wall] : []; })) };
+  const work: Work = { ...first, was: new Set(now.conflicts.filter((c) => (c.key.startsWith("slope|") ? first.least === null : framed || c.key.startsWith("fall|"))).map(same)), ratedNow: new Set(now.contacts.flatMap((c) => { const wall = initial.rated.get(c.hostId); return wall ? [wall] : []; })) };
   const infos = [...new Set(pieces.map((p) => p.systemId))].map((id): NetworkInfo => {
     const mine = pieces.filter((p) => p.systemId === id), runs = mine.filter((p): p is Run => p.kind === "run_segment"), system = elements[id], groups = groupsOf(elements, mine.map((p) => p.id));
     return {
@@ -546,7 +566,7 @@ export const serviceNetworks = {
           });
           let spent = 0;
           for (const id of order.slice(0, 3)) {
-            const easy = movesFor(w, state, id);
+            const easy = movesFor({ ...w, ...state.read.nearby }, state, id);
             const line = searches < (clear.length ? 1 : LINE_SEARCHES) && spent < share && tried < maxTries;
             if (line) searches++;
             const moves = [...easy, ...(line ? detours(ctx, w, state, id, spec) : [])];

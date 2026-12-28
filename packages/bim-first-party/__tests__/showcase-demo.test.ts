@@ -973,9 +973,8 @@ describe("createShowcaseDemoModel", () => {
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
-    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four, plus the steel gable, hip and shed of S-637 and S-638.
-    // S-656 adds the two crossed roofs, S-640 and S-634 one each, and S-646 to S-648 six more.
-    // The flat roof over the P-119 vents adds one more.
+    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648, three steel roofs on S-637 and S-638, and P-119's flat roof.
+    // S-656 adds two crossed roofs, S-640 and S-634 one each.
     expect(count("architecture.roof")).toBe(44);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
@@ -1720,6 +1719,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1117",
       "A-1118",
       "A-1120",
+      "A-1130",
       "A-1140",
       wallOpeningSheet,
       regionSheet,
@@ -2371,9 +2371,9 @@ describe("createShowcaseDemoModel", () => {
         for (const mark of ["CP-1", "CP-2"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m318-panels")).toBe(true);
       } else if (sh.number === "M-319") {
-        // Three charts of a recorded run and its results in tables.
+        // Three charts of a recorded run and its results in tables, with a trial of the unit on night setpoints.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const words of ["RTU-81: MINUTES IN EACH MODE", "RTU-81: ROOM HUMIDITY", "Hot gas reheat, stage 2", "Stage 2, shortest run"]) expect(printed).toContain(words);
+        for (const words of ["RTU-81: MINUTES IN EACH MODE", "RTU-81: ROOM HUMIDITY", "Hot gas reheat, stage 2", "Stage 2, shortest run", "Hours above 60% RH, whole day", "Hours above 60% RH, occupied hours", "TRIAL ONLY: ROOM EMPTY"]) expect(printed).toContain(words);
         expect(printed).not.toContain("OUT OF DATE");
       } else if (sh.number === "M-406") {
         // A fan, a fabric duct with every outlet drawn, and its schedule. The duct appears in both.
@@ -2407,6 +2407,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "A-1130") {
+        // The design studio's plan and its live room-constraints table (showcase-room-constraints.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-a1130-room-constraints")).toBe(true);
       } else if (sh.number === "G-965") {
         // One live schedule: 219A and the five rooms most like it (showcase-similar-spaces.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

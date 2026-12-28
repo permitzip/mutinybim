@@ -750,7 +750,7 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // Exclude the structural test bays, the G-938 imported drain and the P-117 and P-119 studies from the building legend.
+            // S-627, S-649, S-650, G-938, P-117 and P-119 are separate studies outside the building's plumbing network.
             table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, ...SERVICE_NETWORKS_WATER, ...SERVICE_NETWORKS_DRAINS, IFC_PITCHED_REDUCER_SYSTEM_ID, PIPE_GRADE_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM] },
           },
         },

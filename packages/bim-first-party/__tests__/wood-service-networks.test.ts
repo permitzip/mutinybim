@@ -4,10 +4,11 @@
  * structural.suggestNetworkRoutes and useNetworkRoute: whole connected services
  * past wood framing, tried on copies, with every joint and fall kept.
  */
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type LinkedSurfaceSource, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, equipment, routes, runScript, sliceModel, structural, units, type NetworkRouteCandidate, type NetworkRoutesSpec, type NetworkRouteSuggestions, type ScriptContext } from "@permitzip/bim-script";
 import { serviceContactsOf } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../src";
+import { linkedPipe } from "./fixtures/linked-pipe";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 
 installFirstPartyAddOns();
@@ -18,9 +19,9 @@ const apply = (model: ModelState, cmds: readonly Command[]): ModelState => withU
   if (!res.ok) throw new Error(`Command ${cmd.type} failed: ${res.error.message}`);
   return { ...res.model, revision: (cur.revision + 1) as Revision };
 }, model));
-async function edits(model: ModelState, body: (ctx: ScriptContext) => void): Promise<readonly Command[]> {
-  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run: (ctx) => { body(ctx); ctx.report("Done", 1); } });
-  const output = await withUpgradePolicy(() => true, () => runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "sha256:service-networks" }));
+async function edits(model: ModelState, body: (ctx: ScriptContext) => void, linkedSources?: readonly LinkedSurfaceSource[]): Promise<readonly Command[]> {
+  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true, ...(linkedSources ? { linked: true } : {}) }, run: (ctx) => { body(ctx); ctx.report("Done", 1); } });
+  const output = await withUpgradePolicy(() => true, () => runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES, {}, linkedSources ? { linkedSources } : {}), values: {}, scriptHash: "sha256:service-networks" }));
   if (output.kind !== "edits") throw new Error(JSON.stringify(output).slice(0, 900));
   return output.batches;
 }
@@ -247,4 +248,55 @@ it("measures a service that stands clear of the framing once, not once a try, an
   const [near, crowded] = [await suggest(m, "N"), await suggest(far, "N")];
   expect(near.status).toBe("found");
   expect(crowded.suggestions.map((s) => [s.rank, s.changes, s.holes, s.reasons])).toEqual(near.suggestions.map((s) => [s.rank, s.changes, s.holes, s.reasons]));
+}, 90_000);
+
+it("goes round a linked model's pipe, and is out of date once a link near it moves", async () => {
+  const m = await run(house, (ctx) => { Object.assign(ids, branched(ctx, 6, water("s-n", "N"))); });
+  const ask = async (links?: readonly LinkedSurfaceSource[]) => {
+    let got: NetworkRouteSuggestions | undefined;
+    expect(await edits(m, (ctx) => { got = structural.suggestNetworkRoutes(ctx, { of: "N", clearance }); }, links)).toEqual([]);
+    return got!;
+  };
+  const replay = (got: NetworkRouteSuggestions, links?: readonly LinkedSurfaceSource[]) => edits(m, (ctx) => { structural.useNetworkRoute(ctx, got, got.suggestions[0]!); }, links);
+  const free = await ask(), first = JSON.stringify(free.suggestions[0]!.commands);
+  // The first way's main, where it would lie: a linked pipe across it.
+  const main = runsOf(apply(m, free.suggestions[0]!.commands), "s-n").reduce((a, b) => (Math.hypot(b.start.x - b.end.x, b.start.y - b.end.y) > Math.hypot(a.start.x - a.end.x, a.start.y - a.end.y) ? b : a));
+  const mid = { x: main.start.x + (main.end.x - main.start.x) / 4, y: (main.start.y + main.end.y) / 2, z: (main.start.z + main.end.z) / 2 };
+  const across = [linkedPipe(mid)];
+  const blocked = await ask(across);
+  expect(blocked.suggestions.map((s) => JSON.stringify(s.commands))).not.toContain(first);
+  await expect(replay(free, across)).rejects.toThrow(/changed since this was suggested/);
+
+  // One beside it, clear of the first way: the way holds while the link stays, and not once it moves, even to another clear place.
+  const beside = (y: number) => [linkedPipe({ ...mid, y: mid.y + y, z: mid.z - 250 })];
+  const near = await ask(beside(0));
+  expect(near.status).toBe("found");
+  expect((await replay(near, beside(0))).length).toBe(1);
+  await expect(replay(near, beside(40))).rejects.toThrow(/changed since this was suggested/);
+  await expect(replay(near)).rejects.toThrow(/changed since this was suggested/);
+  // One across the site is no part of it.
+  const far = (x: number) => [...beside(0), { ...linkedPipe({ x, y: 90_000, z: 0 }), linkId: "far" }];
+  expect((await replay(near, far(90_000))).length).toBe(1);
+}, 90_000);
+
+it("refreshes clearance beyond the first move during search and when replaying a suggestion", async () => {
+  const m = await run(EMPTY, (ctx) => {
+    levels(ctx);
+    routes.along(ctx, { level: ids.l1!, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water("s-free", "Free"), height: ft(4), points: [at(0, 0), at(0, 10)] });
+  });
+  const links = (last: number) => [-35, 200, last].map((x, i) => ({ ...linkedPipe({ x, y: 1524, z: 1219.2 }), linkId: "link-" + i }));
+  const ask = async (last: number) => {
+    let got: NetworkRouteSuggestions | undefined;
+    expect(await edits(m, (ctx) => { got = structural.suggestNetworkRoutes(ctx, { of: "Free", clearance: inch(10), reach: inch(10), maxRoutes: 8 }); }, links(last))).toEqual([]);
+    return got!;
+  };
+  const twoMoves = (s: NetworkRouteCandidate) => s.commands.length === 2 && s.commands.every((c) => c.type === "move_elements") &&
+    Math.abs((runsOf(apply(m, s.commands), "s-free")[0]?.start.x ?? 0) - 483.6) < 0.1;
+  const free = await ask(1000), way = free.suggestions.find(twoMoves);
+  expect(way).toBeDefined();
+  const replay = (last: number) => edits(m, (ctx) => { structural.useNetworkRoute(ctx, free, way!); }, links(last));
+  expect(runsOf(apply(m, await replay(1000)), "s-free")[0]?.start.x).toBeCloseTo(483.6, 1);
+  // At x = 483.6 the third pipe leaves only 740 - 483.6 - 28.575 = 227.825 mm of the required 254 mm.
+  expect((await ask(740)).suggestions.some(twoMoves)).toBe(false);
+  await expect(replay(740)).rejects.toThrow(/isn't clear|changed since/);
 }, 90_000);
