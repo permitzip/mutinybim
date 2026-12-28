@@ -1,3 +1,4 @@
+import { isReadonlyArray } from "../is-readonly-array";
 import { FormulaError } from "../part-model/formula";
 import { paramNamed, paramValue } from "../parts";
 import { angleBetween, dist3, partConnector, portInfo } from "../routing/geometry";
@@ -107,7 +108,7 @@ function runPose(elements: ModelState["elements"], { elementId, port }: Connecto
       return `${elementId} has incomplete end geometry.`;
     }
   } else {
-    if (!Array.isArray(run.ports)) return `${elementId} has no usable ports.`;
+    if (!isReadonlyArray(run.ports)) return `${elementId} has no usable ports.`;
     let matched = false;
     for (const candidate of run.ports) {
       if (!candidate) return `${elementId} has an incomplete port.`;
