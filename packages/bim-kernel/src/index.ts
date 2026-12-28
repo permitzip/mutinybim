@@ -62,7 +62,7 @@ export * from "./reference-display";
 export * from "./drawing/sheet";
 export { rectangleLinework, type LineworkRectangle, type FlatLineworkSegment } from "./drawing/rectangle-linework";
 export * from "./drawing/svg";
-export { drawingCaps, unitSymbolRanges } from "./annotation/drawing-caps";
+export { drawingCaps, drawingText, unitSymbolRanges, withDrawingCapitals } from "./annotation/drawing-caps";
 export { printedScene } from "./drawing/printed-scene";
 export * from "./documents";
 export * from "./section-cut";

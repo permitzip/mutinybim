@@ -22,7 +22,7 @@ function esc(text: string): string {
 
 /**
  * Render a sheet scene to SVG in paper millimetres. Same scene graph as the
- * PDF writer, so what the engineer sees is what prints: every word in capitals.
+ * PDF writer, so what the engineer sees is what prints: with the project’s lettering.
  */
 export function sceneToSvg(drawn: SheetScene, opts: { readonly hideNoteIds?: ReadonlySet<string>; readonly pdfPreview?: (itemId: string) => string | null; readonly imageHref?: (fileId: string) => string | null; /** Every colour black, as a black-only plotter prints it. */ readonly monochrome?: boolean } = {}): string {
   const scene = printedScene(drawn);
@@ -180,7 +180,7 @@ export function sceneToSvg(drawn: SheetScene, opts: { readonly hideNoteIds?: Rea
       const transform = p.rotate ? ` transform="rotate(${p.rotate.toFixed(2)} ${p.at.x.toFixed(2)} ${p.at.y.toFixed(2)})"` : "";
       if (p.mask && p.text.length > 0) {
         const { side: padX, above: padY } = textMaskReach(p.size);
-        const w = Math.max(p.size * 0.65, p.text.length * p.size * 0.64, printedTextWidthMm(p.text, p.size, p.bold)) + padX * 2;
+        const w = Math.max(p.size * 0.65, p.text.length * p.size * 0.64, scene.printCapitals ? printedTextWidthMm(p.text, p.size, p.bold) : 0) + padX * 2;
         const h = p.size * 1.24 + padY * 2;
         const rx = p.anchor === "start" ? p.at.x - padX : p.anchor === "end" ? p.at.x - w + padX : p.at.x - w / 2;
         const ry = p.vAlign === "middle" ? p.at.y - h / 2 : p.at.y - p.size - padY;
@@ -202,7 +202,7 @@ export function sceneToSvg(drawn: SheetScene, opts: { readonly hideNoteIds?: Rea
     const cx = d.at.x + d.size.x / 2;
     const cy = d.at.y + d.size.y / 2;
     parts.push(
-      `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" font-size="4.2" text-anchor="middle" fill="#6b7280">${esc(drawingCaps(d.title))}</text>`,
+      `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" font-size="4.2" text-anchor="middle" fill="#6b7280">${esc(scene.printCapitals ? drawingCaps(d.title) : d.title)}</text>`,
       `<text x="${cx.toFixed(2)}" y="${(cy + 6).toFixed(2)}" font-size="3.2" text-anchor="middle" fill="#6b7280">vector detail embedded in the exported PDF · ${esc(d.sha256.slice(0, 12))}</text>`,
     );
   }

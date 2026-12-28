@@ -1,4 +1,4 @@
-import { drawingCaps, drawnCharacters } from "./drawing-caps";
+import { drawingText, layoutCharacters } from "./drawing-caps";
 import { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES } from "./font-metrics.generated";
 import { fractionFallback } from "./glyph-fallback";
 import { DEFAULT_NOTE_SIZE_MM, LINE_BREAK, sameStyle, type NoteAlign, type NoteParagraph, type NoteRun } from "./rich-text";
@@ -76,9 +76,9 @@ export function printable(ch: string, previous = ""): string {
 
 /**
  * Advance of one character in paper mm, of what it prints as after `previous`. `printed` is the character a drawing
- * puts there: its capital (`ß` is two), or itself in a symbol whose case matters (`drawnCharacters`).
+ * puts there: its capital (`ß` is two), or itself in a symbol whose case matters (`layoutCharacters`).
  */
-export function advance(face: NoteFace, ch: string, em: number, previous = "", printed = drawingCaps(ch)): number {
+export function advance(face: NoteFace, ch: string, em: number, previous = "", printed = drawingText(ch)): number {
   const words = INDEX.has(ch.codePointAt(0) ?? -1) ? printed : fractionFallback(ch, previous) ?? "?";
   return widthOf(face, words) * em;
 }
@@ -92,7 +92,7 @@ function widthOf(face: NoteFace, printed: string): number {
 }
 
 export function textWidth(face: NoteFace, text: string, em: number): number {
-  const printed = drawnCharacters(text);
+  const printed = layoutCharacters(text);
   let w = 0;
   let previous = "";
   let i = 0;
@@ -121,11 +121,11 @@ export interface GlyphPiece {
 }
 
 /** A piece's words as a drawing prints them. */
-export const pieceWords = (piece: Pick<GlyphPiece, "text" | "printed">): string => piece.printed?.join("") ?? drawingCaps(piece.text);
+export const pieceWords = (piece: Pick<GlyphPiece, "text" | "printed">): string => piece.printed?.join("") ?? piece.text;
 /** One entry per original code point, even when one letter prints as two. */
-export const pieceCharacters = (piece: Pick<GlyphPiece, "text" | "printed">): readonly string[] => piece.printed ?? drawnCharacters(piece.text);
+export const pieceCharacters = (piece: Pick<GlyphPiece, "text" | "printed">): readonly string[] => piece.printed ?? [...piece.text];
 /** A piece's words, with what prints only where that isn't what the words alone give. */
-export const wordsOfPiece = (text: string, printed: readonly string[]): Pick<GlyphPiece, "text" | "printed"> => (printed.join("") === drawingCaps(text) ? { text } : { text, printed });
+export const wordsOfPiece = (text: string, printed: readonly string[]): Pick<GlyphPiece, "text" | "printed"> => (printed.join("") === text ? { text } : { text, printed });
 
 /** Underline: a filled bar from x0 to x1, its top at `y`. */
 export interface UnderlineBar {
@@ -192,7 +192,7 @@ function tokenize(text: { run: number; text: string }[], styles: readonly Styled
     current = null;
   };
   // A style change can split a mixed number, or a unit symbol, across runs within the same word.
-  const drawn = drawnCharacters(text.map((part) => part.text).join(""));
+  const drawn = layoutCharacters(text.map((part) => part.text).join(""));
   let at = 0;
   let previous = "";
   for (const part of text) {
@@ -463,7 +463,7 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
         const first = paragraph.runs[0];
         const em = emForCapHeight(first?.size ?? noteSize);
         const mw = textWidth("regular", marker, em);
-        pieces.unshift({ text: marker, x: indent - em * MARKER_GAP_EM - mw, baseline, width: mw, face: "regular", em, color: first?.color ?? null, marker: true });
+        pieces.unshift({ ...wordsOfPiece(marker, layoutCharacters(marker)), x: indent - em * MARKER_GAP_EM - mw, baseline, width: mw, face: "regular", em, color: first?.color ?? null, marker: true });
       }
       lines.push({ paragraph: pi, top, height, baseline, left, right, pieces, underlines });
     });
@@ -479,7 +479,8 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
 export function printedPiece(piece: GlyphPiece): GlyphPiece {
   const text = pieceWords(piece);
   if (text === piece.text) return piece;
-  return piece.printed ? { ...piece, text, printed: [...text] } : { ...piece, text };
+  const { printed: _characters, ...rest } = piece;
+  return { ...rest, text };
 }
 
 /** Each character's x in a piece (the screen positions every glyph, so the browser never re-spaces a run). */

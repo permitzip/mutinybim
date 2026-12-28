@@ -406,7 +406,8 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
   )
 }
 
-/** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
+/** The project's printing choices, re-read only when the model changes. */
+const printCapitalsSelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printCapitals : false)
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
 // Resolve the model's disciplines below LayoutPrefsProviderFrom, and only for the mounted
@@ -583,6 +584,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
    */
   const [chromeSelector] = useState(createSurfaceChromeSelector)
   const model = useModelSelector(modelStore, chromeSelector)
+  const printCapitals = useModelSelector(modelStore, printCapitalsSelector)
   const printBlackOnly = useModelSelector(modelStore, printBlackOnlySelector)
   const unitSystem = useModelSelector(modelStore, selectUnitSystem)
   /** The newest model, for handlers and effects; reading it never re-renders the surface. */
@@ -3897,6 +3899,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         }
       : null,
     hasSheets: (index?.sheets.length ?? 0) > 0,
+    printCapitals,
+    setPrintCapitals: (on) => {
+      const err = submit({ type: 'set_print_capitals', capitals: on }, on ? 'Print drawings in capitals' : 'Restore drawing lettering')
+      if (err) toast.error(err)
+      else if (on) toast.info('Check wrapping and fit before issuing drawings in capitals.')
+    },
     printBlackOnly,
     setPrintBlackOnly: (on) => {
       const err = submit({ type: 'set_print_black_only', blackOnly: on }, on ? 'Print sheets black only' : 'Print sheets in colour')

@@ -26,6 +26,7 @@ export function printedTextBlock(block: TextBlock): TextBlock {
  * were typed, so checks can match them to the model.
  */
 export function printedScene(scene: SheetScene): SheetScene {
+  if (!scene.printCapitals) return scene;
   return {
     ...scene,
     primitives: scene.primitives.map(printedPrimitive),

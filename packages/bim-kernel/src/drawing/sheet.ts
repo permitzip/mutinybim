@@ -314,6 +314,8 @@ export interface SheetItemBox {
 }
 
 export interface SheetScene {
+  /** Layout used the project’s capital lettering option. */
+  readonly printCapitals?: boolean;
   readonly paper: Vec2;
   readonly revision: number;
   readonly primitives: readonly Primitive[];

@@ -314,7 +314,7 @@ export async function renderSheetPdfWith(drawn: SheetScene, meta: Omit<PdfMetada
       continue;
     }
     if (im.uri !== undefined) {
-      await drawUriPicture(doc, page, im, im.uri, { x, y, height, regular, monochrome: print.monochrome === true, fetchImage: print.fetchImage });
+      await drawUriPicture(doc, page, im, im.uri, { x, y, height, regular, capitals: !!scene.printCapitals, monochrome: print.monochrome === true, fetchImage: print.fetchImage });
       continue;
     }
     if (!images) throw new Error(`This sheet has a picture (${im.name}), and pictures can't be loaded here, so it can't be printed`);
@@ -665,6 +665,7 @@ async function drawUriPicture(
     readonly height: number;
     readonly regular: PDFFont;
     readonly monochrome: boolean;
+    readonly capitals: boolean;
     readonly fetchImage?: (uri: string) => Promise<Uint8Array>;
   },
 ): Promise<void> {
@@ -682,7 +683,8 @@ async function drawUriPicture(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     page.pushOperators(pushGraphicsState(), setLineWidth(0.5), setDashPattern([3, 2], 0), ...tracePath(), stroke(), popGraphicsState());
-    page.drawText(drawingCaps(`${im.name}: not printed (${reason})`.slice(0, 160)), { x: x(corner.x) + 4, y: y(corner.y) - 10, size: 7, font: ctx.regular, color: rgb(0.4, 0.4, 0.4) });
+    const message = `${im.name}: not printed (${reason})`.slice(0, 160);
+    page.drawText(ctx.capitals ? drawingCaps(message) : message, { x: x(corner.x) + 4, y: y(corner.y) - 10, size: 7, font: ctx.regular, color: rgb(0.4, 0.4, 0.4) });
     return;
   }
   const c = im.corners ?? { tl: im.at, tr: { x: im.at.x + im.size.x, y: im.at.y }, bl: { x: im.at.x, y: im.at.y + im.size.y } };

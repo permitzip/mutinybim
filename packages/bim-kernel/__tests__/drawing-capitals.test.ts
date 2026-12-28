@@ -1,12 +1,12 @@
 /** @jest-environment node */
 /** Every word a drawing prints is in capitals. The model, and the scene checks read, keep the words as they were typed. */
-import { buildSheetDiffScenes, buildSheetSceneFor, drawingCaps, estimateTextWidthMm, fitTextToWidth, layoutNote, markupToPrimitives, layoutMarkupLabels, noteContentFingerprint, pieceWords, printSceneHash, sceneToSvg, sheetProof, textWidth, wrapTextToWidth, type DrawingItem, type Primitive, type SheetScene } from "../src";
+import { withDrawingCapitals, DOCUMENTS_PRINT_CAPITALS_FEATURE, organizationOf, buildSheetDiffScenes, buildSheetSceneFor, drawingCaps, estimateTextWidthMm, fitTextToWidth, layoutNote, markupToPrimitives, layoutMarkupLabels, noteContentFingerprint, pieceWords, printSceneHash, sceneToSvg, sheetProof, textWidth, wrapTextToWidth, type DrawingItem, type Primitive, type SheetScene } from "../src";
 import { element, twoLevels } from "./a13a-fixtures";
 
 /** The words of each text in an SVG. */
 const words = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => (m[1] ?? "").replace(/\u00a0/g, " ").trim()).filter(Boolean);
 const sceneOf = (text: string, extra: Partial<Extract<Primitive, { kind: "text" }>> = {}): SheetScene => ({
-  paper: { x: 400, y: 300 }, revision: 0, tags: [], dimensions: [], details: [], schedule: [],
+  printCapitals: true, paper: { x: 400, y: 300 }, revision: 0, tags: [], dimensions: [], details: [], schedule: [],
   primitives: [{ kind: "text", at: { x: 100, y: 100 }, text, size: 2.5, anchor: "start", ...extra }],
 });
 
@@ -22,8 +22,43 @@ function sheet() {
 }
 
 describe("capitals on drawings", () => {
+  it("preserves existing projects, isolates measured scenes and refuses unsupported peers", () => {
+    const m = sheet();
+    const read = () => buildSheetSceneFor(m.head, "s", { projectName: "Riverside clinic" });
+    const initial = read();
+    const original = sceneToSvg(initial);
+    expect(words(original).join(" ")).toContain("Seal all supply joints");
+    const command = { type: "set_print_capitals", capitals: true };
+    expect(m.refused(command, (feature) => feature !== DOCUMENTS_PRINT_CAPITALS_FEATURE)).toContain("server");
+    m.ok(command);
+    m.ok({ type: "set_print_black_only", blackOnly: true });
+    expect(organizationOf(m.head).printCapitals).toBe(true);
+    const caps = read();
+    expect(words(sceneToSvg(caps)).join(" ")).toContain("SEAL ALL SUPPLY JOINTS");
+    expect(printSceneHash(caps)).not.toBe(printSceneHash(initial));
+    const widths = (s: SheetScene) => s.textBlocks?.flatMap((b) => b.layout.lines.map((l) => l.right));
+    expect(widths(caps)).not.toEqual(widths(initial));
+    m.ok({ ...command, capitals: false });
+    expect(organizationOf(m.head).printBlackOnly).toBe(true);
+    expect(sceneToSvg(read())).toBe(original);
+    expect(sceneToSvg(initial)).toBe(original);
+  });
+
+  it("restores the caller's lettering after a failed nested layout", () => {
+    const width = () => textWidth("regular", "iiii", 3);
+    const before = width();
+    withDrawingCapitals(true, () => {
+      const upper = width();
+      expect(upper).toBeGreaterThan(before);
+      expect(() => withDrawingCapitals(false, () => { throw new Error("abort"); })).toThrow("abort");
+      expect(width()).toBe(upper);
+    });
+    expect(width()).toBe(before);
+  });
+
   it("prints the title block, view titles, grids, notes and list letters in capitals", () => {
     const m = sheet();
+    m.ok({ type: "set_print_capitals", capitals: true });
     const scene = buildSheetSceneFor(m.head, "s", { projectName: "Riverside clinic" });
     const printed = words(sceneToSvg(scene));
     expect(printed.filter((w) => /\p{Ll}/u.test(w))).toEqual([]);
@@ -70,6 +105,7 @@ describe("capitals on drawings", () => {
     const m = twoLevels();
     m.ok({ type: "create_sheet", sheetId: "s", number: "E-101", name: "Power" });
     m.ok({ type: "create_text_note", itemId: "n", ownerId: "s", at: { x: 100, y: 100 }, width: 80, paragraphs: paragraphs("A") });
+    m.ok({ type: "set_print_capitals", capitals: true });
     const before = m.head;
     const typed = (element(before, "n") as DrawingItem).note?.paragraphs ?? [];
     expect(typed).toEqual(paragraphs("A"));
@@ -80,7 +116,7 @@ describe("capitals on drawings", () => {
     expect(drawn).toContain(`${label.toUpperCase()} 30 m|A|W|MAX`);
   });
 
-  it("keeps a unit whole where a style change or a narrow box splits it, and measures the letters it prints", () => {
+  it("keeps a unit whole where a style change or a narrow box splits it, and measures the letters it prints", () => withDrawingCapitals(true, () => {
     const text = (l: ReturnType<typeof layoutNote>) => l.lines.map((line) => line.pieces.map(pieceWords).join(""));
     const split = layoutNote([{ runs: [{ text: "Trip 30 m", bold: true }, { text: "A" }] }], { width: 80, height: null });
     expect(text(split)).toEqual(["TRIP 30 mA"]);
@@ -94,9 +130,9 @@ describe("capitals on drawings", () => {
     expect(width("30 KPA") - width("30 kPa")).toBeCloseTo(width("KPA") - width("kPa"), 9);
     expect(width("kPa")).toBeLessThan(width("KPA"));
     expect(split.lines[0]?.right).toBeCloseTo(split.lines[0]!.pieces.reduce((sum, p) => sum + p.width, 0), 9);
-  });
+  }));
 
-  it("measures the capitals it prints, so wrapped and fitted text stays inside its box", () => {
+  it("measures the capitals it prints, so wrapped and fitted text stays inside its box", () => withDrawingCapitals(true, () => {
     const text = "Provide volume dampers at all branch takeoffs";
     const caps = text.toUpperCase();
     expect(textWidth("regular", text, 3)).toBeCloseTo(textWidth("regular", caps, 3), 9);
@@ -106,7 +142,7 @@ describe("capitals on drawings", () => {
     expect(drawingCaps(fitTextToWidth(text, 2.5, 40))).toBe(fitTextToWidth(caps, 2.5, 40));
     const lines = (t: string) => layoutNote([{ runs: [{ text: t }] }], { width: 40, height: null }).lines.map((l) => ({ words: drawingCaps(l.pieces.map((p) => p.text).join("")), right: Math.round(l.right * 1e6) }));
     expect(lines(text)).toEqual(lines(caps));
-  });
+  }));
 
   it("covers the whole label with its opaque background", () => {
     const svg = sceneToSvg(sceneOf("Warm water main", { mask: true }));

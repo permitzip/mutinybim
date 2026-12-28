@@ -1,19 +1,20 @@
 /** @jest-environment node */
 /** Text, notes and dimensions reach a CAD file in the capitals the sheet prints. */
-import { asRevision, DEFAULT_SETTINGS, executeCommand, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { withUpgradePolicy, asRevision, DEFAULT_SETTINGS, executeCommand, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { Dimension, DxfReader, MText, TextEntity, type Entity } from "@node-projects/acad-ts";
 import { exportDxf } from "../src";
 
 function model(): ModelState {
   let m: ModelState = { modelId: "capitals", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   for (const command of [
+    { type: "set_print_capitals", capitals: true },
     { type: "create_view", viewId: "v", name: "Typical detail", viewType: "detail", crop: { min: { x: 0, y: 0 }, max: { x: 2000, y: 2000 } }, props: { scale: 10 } },
     { type: "create_text_note", itemId: "n", ownerId: "v", at: { x: 200, y: 1800 }, width: 60, paragraphs: [{ runs: [{ text: "Seal all joints" }] }, { runs: [{ text: "Trip 30 mA, not 30 MA" }] }, { runs: [{ text: "Set at 5 m", bold: true }, { text: "W" }] }] },
     { type: "add_drawing_item", itemId: "d", ownerId: "v", shape: "dimension", points: [{ x: 200, y: 500 }, { x: 1200, y: 500 }], dim: { kind: "linear", offsetMm: 8, textOverride: "Verify in field" } },
     { type: "create_sheet", sheetId: "s", number: "A-501", name: "Wall details" },
     { type: "place_viewport", viewportId: "vp", sheetId: "s", viewId: "v", center: { x: 300, y: 250 }, scale: 10 },
   ]) {
-    const result = executeCommand(m, command as unknown as Command);
+    const result = withUpgradePolicy(() => true, () => executeCommand(m, command as unknown as Command));
     if (!result.ok) throw new Error(`${command.type}: ${result.error.message}`);
     m = result.model;
   }

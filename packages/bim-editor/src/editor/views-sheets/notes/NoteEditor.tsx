@@ -79,6 +79,7 @@ const UnitCase = Extension.create({
 
 export interface NoteEditorProps {
   /** Box top-left on paper, mm. */
+  readonly printCapitals?: boolean
   readonly origin: Vec2
   readonly rotation: number
   readonly width: number
@@ -105,7 +106,7 @@ function isNoteDocument(value: unknown): value is JSONContent {
 
 const SIZE_LABEL = (mm: number) => NOTE_SIZE_CHOICES.find((c) => Math.abs(c.mm - mm) < 0.01)?.label ?? `${mm.toFixed(2)} mm`
 
-export function NoteEditor({ origin, rotation, width, height, paper, pxPerMm, size, lineSpacing, initial, overflow, onDraft, onCommit, onDiscard }: NoteEditorProps) {
+export function NoteEditor({ printCapitals = false, origin, rotation, width, height, paper, pxPerMm, size, lineSpacing, initial, overflow, onDraft, onCommit, onDiscard }: NoteEditorProps) {
   const latest = useRef({ onDraft, onCommit, onDiscard })
   useLayoutEffect(() => {
     latest.current = { onDraft, onCommit, onDiscard }
@@ -177,7 +178,7 @@ export function NoteEditor({ origin, rotation, width, height, paper, pxPerMm, si
     fontVariantLigatures: 'none',
     fontFeatureSettings: "'kern' 0, 'liga' 0",
     // The caret sits on the capitals the note prints in (`UnitCase` leaves unit symbols be). What is typed keeps its case.
-    textTransform: 'uppercase',
+    textTransform: printCapitals ? 'uppercase' : 'none',
     letterSpacing: 0,
     wordSpacing: 0,
     textRendering: 'geometricPrecision',

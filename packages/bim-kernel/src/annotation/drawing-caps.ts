@@ -28,11 +28,12 @@ const UNIT = new RegExp(`(?<![\\p{L}\\p{M}])(?:${SYMBOL}|${LEAD})(?![\\p{L}\\p{M
 /** Every unit above has one of these pairs in it, so most text is passed over at once. */
 const MAY_HOLD_UNIT = /[mknpdch]var|[a-z][A-Z\u03a9\u2126]|[A-Z][a-z]|[A-Z][\u00b7\u22c5/]\(?[a-z]|[\u00b5\u03bc]/;
 const SYMBOL_LETTER = /[\u00b5\u0370-\u03ff\u1f00-\u1fff]/;
+const PROTECTED_TEXT = new RegExp(`${UNIT.source}|${SYMBOL_LETTER.source}+`, "gu");
 
-/** Where `text` holds unit symbols that print as typed, as start and end offsets. */
+/** Where `text` holds Greek letters, micro signs and unit symbols that print as typed, as start and end offsets. */
 export function unitSymbolRanges(text: string): readonly (readonly [number, number])[] {
-  if (!MAY_HOLD_UNIT.test(text)) return [];
-  return [...text.matchAll(UNIT)].map((m) => [m.index, m.index + m[0].length] as const);
+  if (!MAY_HOLD_UNIT.test(text) && !SYMBOL_LETTER.test(text)) return [];
+  return [...text.matchAll(PROTECTED_TEXT)].map((m) => [m.index, m.index + m[0].length] as const);
 }
 
 /** Each character of `text` (by code point) as a drawing prints it. One can print as two: `ß` is `SS`. */
@@ -43,7 +44,7 @@ export function drawnCharacters(text: string): string[] {
   let k = 0;
   for (const ch of text) {
     while ((units[k]?.[1] ?? Infinity) <= at) k++;
-    out.push(at >= (units[k]?.[0] ?? Infinity) || SYMBOL_LETTER.test(ch) ? ch : ch.toUpperCase());
+    out.push(at >= (units[k]?.[0] ?? Infinity) ? ch : ch.toUpperCase());
     at += ch.length;
   }
   return out;
@@ -59,3 +60,25 @@ export function drawnCharacters(text: string): string[] {
 export function drawingCaps(text: string): string {
   return drawnCharacters(text).join("");
 }
+
+/**
+ * Drawing layout is synchronous, like the kernel's pack scope. Deep calls to
+ * shared metrics see the same choice as their parent sheet. Writers that await
+ * receive the choice on the finished scene instead of keeping this scope open.
+ */
+let capitals = false;
+export function withDrawingCapitals<T>(enabled: boolean, layout: () => T): T {
+  const previous = capitals;
+  capitals = enabled;
+  try {
+    const result = layout();
+    if (result && typeof result === "object" && "then" in result && typeof result.then === "function") throw new Error("Drawing layout must be synchronous");
+    return result;
+  } finally {
+    capitals = previous;
+  }
+}
+
+export const measuringCapitals = (): boolean => capitals;
+export const drawingText = (text: string): string => capitals ? drawingCaps(text) : text;
+export const layoutCharacters = (text: string): readonly string[] => capitals ? drawnCharacters(text) : [...text];

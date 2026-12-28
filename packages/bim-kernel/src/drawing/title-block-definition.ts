@@ -126,7 +126,7 @@ export const titleBlockGraphicTextSchema = z
     bold: z.boolean().optional(),
     /** Maximum printed width in mm; long values fit cleanly without overflowing adjacent boxes. */
     maxWidthMm: z.number().finite().min(1).max(3000).optional(),
-    /** Put the resolved text in capitals in the scene itself. Every drawing prints in capitals either way (`drawingCaps`). */
+    /** Force uppercase rendering on the resolved text. */
     uppercase: z.boolean().optional(),
   })
   .strict()
