@@ -1,4 +1,4 @@
-import { convert, findUnit, fromSI, measure, toSI, unitAllowed, type Kind, type Measure, type UnitCode } from "@permitzip/bim-units";
+import { convert, findUnit, fromSI, measure, measureIn, toSI, unitAllowed, type Kind, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { CustomQuantity, QuantityBag } from "./index";
 
 /**
@@ -41,7 +41,7 @@ export function setBagMeasure(
   if (!unitAllowed(value.kind, unit)) {
     throw new Error(`Unit "${unit}" is not allowed for kind "${value.kind}".`);
   }
-  const numeric = round6(fromSI(value.value, unit));
+  const numeric = round6(measureIn(value, unit));
   const entry: CustomQuantity = { name: trimmed, unit, value: numeric, add };
   const existing = bag?.custom ?? [];
   const lower = trimmed.toLowerCase();

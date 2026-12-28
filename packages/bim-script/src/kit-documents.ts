@@ -4696,6 +4696,7 @@ export const documents = {
         if (!e || typeof e.row !== "string" || typeof e.column !== "string" || e.value === undefined) throw new ScriptRunError("Each schedule cell edit needs a row key, a column and a value.");
         const col = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
         if (!col) throw new ScriptRunError(`No column "${e.column}" in schedule "${view.name}".`);
+        refuseExtraUnit(typeof e.value === "object" ? e.value : null, `The value for column "${e.column}"`);
         const raw = typeof e.value === "object" && e.value !== null && "value" in e.value ? e.value.value : e.value;
         const plan = planCell({ rowKey: e.row, columnId: col.id, value: raw });
         if (!plan.ok) throw new ScriptRunError(plan.reason);

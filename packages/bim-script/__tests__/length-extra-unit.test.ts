@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { building, checks, civil, defineScript, documents, drafting, electrical, games, mechanical, parts, plumbing, rendering, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
+import { building, charts, checks, civil, cost, defineScript, documents, drafting, electrical, games, mechanical, parts, plumbing, rendering, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 
 installFirstPartyAddOns();
@@ -19,9 +19,9 @@ const partial = (helper: (...args: never[]) => unknown, ...args: readonly unknow
 async function run(call: Call, length: unknown) {
   const script = defineScript({
     kind: "layout", reads: { all: true }, parameters: {},
-    run(ctx) {
+    async run(ctx) {
       const level = building.level(ctx, { name: "Ground", elevation: zero });
-      Reflect.apply(call, undefined, [ctx, level, length]);
+      await Reflect.apply(call, undefined, [ctx, level, length]);
     },
   });
   const slice = sliceModel(empty, script.manifest.reads, [], serverProtocol().features);
@@ -31,7 +31,7 @@ async function run(call: Call, length: unknown) {
 it("building.level refuses 10 labeled ft instead of putting the level at 10 m", async () => {
   const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation });
   await expect(run(level, { kind: "length", value: 10, unit: "ft" })).rejects.toThrow("has an extra unit field");
-  await expect(run(level, { kind: "length", value: 10, units: "ft" })).rejects.toThrow('option "units"');
+  await expect(run(level, { kind: "length", value: 10, units: "ft" })).rejects.toThrow('extra unit field, "units"');
   expect(JSON.stringify(await run(level, ft(10)))).toContain('"elevationMm":3048');
 });
 
@@ -63,9 +63,38 @@ it.each<[string, Call]>([
   ["games.fromFindings", (ctx, level, passage) => partial(games.fromFindings, ctx, { name: "Finds", level, passage })],
   ["civil.plantingLayout", (ctx, _, spacing) => partial(civil.plantingLayout, ctx, { bed: "bed", plant: { species: "ornamental_grass" }, spacing, edgeSetback: ft(1), pattern: "square" })],
   ["civil.yieldStudy", (ctx, _, typical) => partial(civil.yieldStudy, ctx, "parcel", { display: "imperial", floorToFloor: { typical } })],
+  ["checks.move", (ctx, _, to) => partial(checks.move, ctx, { kind: "straight", partId: "p", direction: [1, 0, 0], from: zero, to })],
+  ["building.hollowMetalFrame", (ctx, _, wall) => building.hollowMetalFrame(ctx, { mark: "HM-1", wall })],
+  ["charts.create size", (ctx, _, width) => partial(charts.create, ctx, { name: "Chart", data: { source: "rows", params: {} }, layers: [], width })],
+  ["building.daylight", (ctx, _, grid) => building.daylight(ctx, { grid })],
+  ["cost.roomTrim", (ctx, _, baseboardHeight) => partial(cost.roomTrim, ctx, { baseboardHeight })],
+  ["cost.caseworkRuns", (ctx, _, gapsUpTo) => cost.caseworkRuns(ctx, { gapsUpTo })],
   ["civil.alignment", (ctx, level, x) => civil.alignment(ctx, { name: "Road", level, points: [{ x, y: zero }, { x: ft(99), y: zero }] })],
 ])("%s refuses a length with an extra unit", async (_name, call) => {
   await expect(run(call, { kind: "length", value: 1, unit: "ft" })).rejects.toThrow("has an extra unit field");
+});
+
+it("documents.editScheduleCells refuses a cell value with an extra unit", async () => {
+  const edit: Call = (ctx, _, value) => {
+    const schedule = documents.schedule(ctx, { name: "Units", category: "mechanical_equipment", columns: [{ field: "mark", heading: "MARK" }] });
+    return documents.editScheduleCells(ctx, schedule, [{ row: "row", column: "MARK", value }]);
+  };
+  await expect(run(edit, { kind: "length", value: 10, unit: "ft" })).rejects.toThrow('The value for column "MARK" has an extra unit field. Use units.ft(…) for feet.');
+});
+
+it.each([["ft", "units.ft(…) for feet."], ["in", "units.in(…) for inches."], ["mm", "units.mm(…) for millimeters."], ["cm", "the helper for its unit, such as units.ft(…) for feet or units.mm(…) for millimeters."]])("says how to give a length labelled %s", async (unit, advice) => {
+  await expect(run((ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation }), { kind: "length", value: 10, unit })).rejects.toThrow(`Elevation has an extra unit field. Use ${advice}`);
+});
+
+it("takes a length with a note on it, or labelled with the meters it holds", async () => {
+  const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation });
+  const wall: Call = (ctx, id, offset) => building.wall(ctx, { level: id, from: { x: zero, y: zero }, to: { x: ft(9), y: zero }, thickness: inch(8), base: { offset } });
+  const computed = { get kind() { return "length"; }, value: 3.048 };
+  for (const length of [{ ...ft(10), source: "survey" }, { ...ft(10), unit: "m" }, { ...ft(10), unit: undefined }, computed]) {
+    expect(JSON.stringify(await run(level, length))).toContain('"elevationMm":3048');
+    await expect(run(wall, length)).resolves.toBeDefined();
+  }
+  for (const key of ["unti", "Unit", "uint"]) await expect(run(level, { kind: "length", value: 10, [key]: "ft" })).rejects.toThrow(`${JSON.stringify(key)} (did you mean "unit"?). Use units.ft(…) for feet.`);
 });
 
 it("still names the wrong kind for a measure that isn't a length", async () => {
@@ -97,10 +126,10 @@ it("rejects an inherited or hidden units label and a changing kind even where th
   const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Roof", elevation });
   const hidden = Object.defineProperty({ kind: "length", value: 10 }, "units", { value: "ft" });
   const inherited: unknown = Object.create({ units: "ft" }, { kind: { value: "length" }, value: { value: 10 } });
-  for (const value of [hidden, inherited]) await expect(run(level, value)).rejects.toThrow('option "units"');
+  for (const value of [hidden, inherited]) await expect(run(level, value)).rejects.toThrow('extra unit field, "units"');
   let reads = 0;
   const changes = { get kind() { return ++reads === 3 ? "area" : "length"; }, value: 10, unit: "ft" };
   await expect(run((ctx, id, offset) => building.wall(ctx, {
     level: id, from: { x: zero, y: zero }, to: { x: ft(9), y: zero }, thickness: inch(8), base: { offset },
-  }), changes)).rejects.toThrow(/extra unit field|plain value/);
+  }), changes)).rejects.toThrow(/extra unit field/);
 });

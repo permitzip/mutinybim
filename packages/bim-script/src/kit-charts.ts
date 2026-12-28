@@ -16,7 +16,8 @@ import {
   type ChartStyle,
   type ModelState,
 } from "@permitzip/bim-kernel";
-import { fromSI, type Measure } from "@permitzip/bim-units";
+import { fromSI, measureIn, type Measure } from "@permitzip/bim-units";
+import { refuseExtraUnit } from "./length-option";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { scheduleReadIssue } from "./kit-documents";
 import { ScriptReadError } from "./slice";
@@ -134,7 +135,11 @@ function definitionOf(spec: ChartSpec): ChartDefinition {
     if (id === undefined) throw new ScriptRunError(`${what} needs \`source\`: this chart has ${sources.map((s) => s.id).join(", ")}.`);
     return id;
   };
-  const mm = (m: Measure | undefined, otherwise: number) => (m === undefined ? otherwise : fromSI(m.value, "mm"));
+  const mm = (m: Measure | undefined, otherwise: number, what: string) => {
+    if (m === undefined) return otherwise;
+    refuseExtraUnit(m, `The chart's ${what}`);
+    return measureIn(m, "mm");
+  };
   const parsed = chartDefinitionSchema.safeParse(
     compact({
       v: 1,
@@ -147,7 +152,7 @@ function definitionOf(spec: ChartSpec): ChartDefinition {
       title: spec.title,
       note: spec.note,
       legend: spec.legend,
-      size: spec.width || spec.height ? { x: mm(spec.width, CHART_SIZE_MM.default.x), y: mm(spec.height, CHART_SIZE_MM.default.y) } : undefined,
+      size: spec.width || spec.height ? { x: mm(spec.width, CHART_SIZE_MM.default.x, "width"), y: mm(spec.height, CHART_SIZE_MM.default.y, "height") } : undefined,
     }),
   );
   if (!parsed.success) {

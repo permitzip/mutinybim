@@ -729,12 +729,18 @@ const BASE_SURFACE_KEYS = new Set(["to", "offset"]);
 const said = (v: unknown): string => (typeof v === "string" ? `"${v}"` : JSON.stringify(v) ?? String(v));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+function isMeasure(given: unknown): given is Measure {
+  if (!isRecord(given)) return false;
+  const { kind, value } = given;
+  return typeof kind === "string" && isKind(kind) && typeof value === "number";
+}
+
 /** An optional offset as mm; refused in words when it isn't a length. */
 function offsetMmOf(given: unknown, what: string): number | undefined {
   if (given === undefined) return undefined;
-  if (!isRecord(given) || typeof given.kind !== "string" || !isKind(given.kind) || typeof given.value !== "number") throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
+  if (!isMeasure(given)) throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
   refuseExtraUnit(given, what);
-  return mm({ kind: given.kind, value: given.value }, what);
+  return mm(given, what);
 }
 
 function surfaceTo(given: unknown): SurfaceBindingFields["to"] | null {
