@@ -193,7 +193,7 @@ export function showcaseIfcImportChecksSheet(model: ModelState, rows: readonly I
         { runs: [{ text: "The receipt samples up to 60 objects per outcome. It is not a whole-file fidelity check. Run ifc-import-checks to make the same comparison with ifc.importChecks(ctx, id, file)." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks", sheetId: SHEET, viewId: TABLE, center: { x: 122, y: 168 }, title: "none" },
-    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks-plan", sheetId: SHEET, viewId: PLAN, center: { x: 276, y: 152 }, scale: 100, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks", sheetId: SHEET, viewId: TABLE, center: { x: 144, y: 168 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks-plan", sheetId: SHEET, viewId: PLAN, center: { x: 305, y: 152 }, scale: 100, title: "none" },
   ];
 }

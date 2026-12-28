@@ -63,7 +63,7 @@ export function showcaseIfcWorkScheduleSheet(): Command[] {
         },
       },
     },
-    { type: "create_sheet", sheetId: SHEET, number: "C-116", name: "IFC WORK SCHEDULE", discipline: "civil", group: "Civil", sortOrder: 116, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "C-116", name: "IFC WORK SCHEDULE", discipline: "civil", group: "Civil", sortOrder: 116, titleBlock: "iso_a2_mutinybim" },
     {
       type: "create_text_note", itemId: "note-c116-ifc-work-schedule", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
@@ -76,6 +76,6 @@ export function showcaseIfcWorkScheduleSheet(): Command[] {
         { runs: [{ text: "Baseline dates, percent complete and split segments are not written yet." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-c116-ifc-work-schedule", sheetId: SHEET, viewId: TABLE, center: { x: 180, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-c116-ifc-work-schedule", sheetId: SHEET, viewId: TABLE, center: { x: 235, y: 150 }, title: "none" },
   ];
 }

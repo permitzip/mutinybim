@@ -43,7 +43,7 @@ describe("Showcase C-129: site safety zones by stage", () => {
     const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === SITE_SAFETY_SERIES_SHEET).map((e) => Reflect.get(e, "viewId"));
     expect(placed).toEqual([SITE_SAFETY_SERIES_VIEW]);
     const svg = print(model);
-    for (const w of ["STAGES ON SITE", "STARTS", "Excavation E-1 edge", "E&amp;SC Stage 1", "Tower crane TC-1 swing", "EPSG:2283"]) expect(svg).toContain(w);
+    for (const w of ["STAGES ON SITE", "STARTS", "EXCAVATION E-1 EDGE", "E&amp;SC STAGE 1", "TOWER CRANE TC-1 SWING", "EPSG:2283"]) expect(svg).toContain(w);
   });
 
   it("starts and ends the excavation with E&SC Stage 1 and the crane with its own window, as the series reads them", () => {
