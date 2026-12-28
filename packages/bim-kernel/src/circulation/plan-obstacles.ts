@@ -160,9 +160,9 @@ export function planObstaclesInBand(model: ModelState, levelId: string, band: He
 }
 
 /** Whether two convex outlines overlap by more than `tolMm` (separating axes). */
-function overlaps(a: readonly Vec2[], b: readonly Vec2[], tolMm: number): boolean {
+export function convexPlanOverlapExceeds(a: readonly Vec2[], b: readonly Vec2[], tolMm: number): boolean {
+  if (a.length < 3 || b.length < 3) return false;
   for (const poly of [a, b]) {
-    if (poly.length === 0) continue;
     let from = poly[poly.length - 1];
     if (!from) throw new Error("An outline has a corner with no position.");
     for (const q of poly) {
@@ -206,7 +206,7 @@ export function doorwayObstructions(read: PlanObstacleRead, reachMm = 0): { read
     const rect = openingOutline({ ...o, widthMm: o.widthMm - 2, depthMm: o.depthMm - 2 }, reachMm);
     const rx0 = Math.min(...rect.map((p) => p.x)), rx1 = Math.max(...rect.map((p) => p.x)), ry0 = Math.min(...rect.map((p) => p.y)), ry1 = Math.max(...rect.map((p) => p.y));
     const near = boxes.filter((b) => b.ob.outline.length >= 3 && b.x0 < rx1 && b.x1 > rx0 && b.y0 < ry1 && b.y1 > ry0);
-    const by = [...new Set(near.filter((b) => overlaps(rect, b.ob.outline, 1e-6)).map((b) => b.ob.id))].sort();
+    const by = [...new Set(near.filter((b) => convexPlanOverlapExceeds(rect, b.ob.outline, 1e-6)).map((b) => b.ob.id))].sort();
     if (by.length) out.push({ opening: o.id, by });
   }
   return out;

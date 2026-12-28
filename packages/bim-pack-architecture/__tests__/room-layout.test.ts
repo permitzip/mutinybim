@@ -58,13 +58,18 @@ describe("checkRoomLayout", () => {
     const rooms = { ...base.elements, A: { kind: "room", id: "A", outline: ring(100, 3000), levelId: "G" }, B: { kind: "room", id: "B", outline: ring(2000, 4000), levelId: "G" } };
     const space = base.elements.R as unknown as { bounds: object };
     const model = { ...base, elements: { ...rooms, R: { ...space, bounds: { kind: "rooms", roomIds: ["A", "B"] } } } } as unknown as ModelState;
-    // 300 mm past the union less 1 mm each side: 299 x 798 mm. The shared strip must not give that back.
+    // 300 mm past the union, across the full 800 mm width. The shared strip must not give that back.
     const over = check(model, { spaceId: "R", pieces: [piece("desk", 3500, 1500)] }).pieces[0];
     expect(check(model, { spaceId: "R", pieces: [piece("desk", 3500, 1500)], touchMm: 0 }).pieces[0]?.clashes).toContainEqual(
       expect.objectContaining({ kind: "outside_room", overlapMm2: 300 * 800 }),
     );
-    expect(over?.clashes).toContainEqual({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 238_602 });
+    expect(over?.clashes).toContainEqual({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 240_000 });
     expect(kinds(check(model, { spaceId: "R", pieces: [piece("desk", 3000, 1500)] }))).toEqual([["desk", "clear", []]]);
+    const tip = (x: number) => check(model, {
+      spaceId: "R", touchMm: 20, pieces: [piece("table", x, 1500, { widthMm: 800, rotationDeg: 45 })],
+    }).pieces[0]!;
+    expect(tip(3454).status).toBe("clear");
+    expect(tip(3457).clashes.map((c) => c.kind)).toEqual(["outside_room"]);
   });
 
   it("reads a part's clearance at its own height, so a wall cabinet above a low one is clear", () => {
@@ -100,11 +105,11 @@ describe("checkRoomLayout", () => {
   });
 
   it("finds a piece through a wall, with the floor it takes, worked by hand", () => {
-    // 100 mm into the wall, less 1 mm each side: (100 - 1) x (800 - 2) = 79,002 mm².
+    // 100 mm into the wall across an 800 mm edge = 80,000 mm².
     const out = check(office(), { spaceId: "R", pieces: [piece("desk", 4400, 3000)] });
     expect(out.pieces[0]?.clashes).toEqual([
-      { kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 79_002 },
-      expect.objectContaining({ kind: "body", with: "E", overlapMm2: 79_002 }),
+      { kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 80_000 },
+      expect.objectContaining({ kind: "body", with: "E", overlapMm2: 80_000 }),
     ]);
   });
 
@@ -145,13 +150,37 @@ describe("checkRoomLayout", () => {
     const test = (x: number) => check(office(), { spaceId: "R", pieces: [desk, piece("table", x, 2600)], touchMm: 20 });
     expect(test(3380).pieces.map((p) => p.status)).toEqual(["clear", "clear"]);
     const pair = test(3370).pieces;
-    // A 30 mm overlap less the 20 mm allowance. Each core is 780 mm deep.
-    expect(pair.map((p) => p.clashes.map((c) => c.overlapMm2))).toEqual([[7800], [7800]]);
+    // The allowance decides the clash. Both pieces report the same 30 × 800 mm of shared floor.
+    expect(pair.map((p) => p.clashes.map((c) => c.overlapMm2))).toEqual([[24_000], [24_000]]);
     const m = office({
       type: "create_element", kind: "component", elementId: "table", levelId: "G", category: "furniture", label: "Table",
       placement: { kind: "point", position: { x: 3370, y: 2600 } }, size: { widthMm: 1600, depthMm: 800, heightMm: 740 },
     });
     expect(kinds(check(m, { spaceId: "R", pieces: [desk], touchMm: 20 }))).toEqual([["desk", "clash", ["piece:table"]]]);
+  });
+
+  it("measures the penetration of a rotated tip on the original outlines", () => {
+    const desk = piece("desk", 1800, 2600);
+    const trial = (x: number) => check(office(), {
+      spaceId: "R", touchMm: 20, pieces: [desk, piece("table", x, 2600, { widthMm: 800, rotationDeg: 45 })],
+    });
+    // The desk ends at 2600. The square extends 400√2 mm either side of its centre.
+    expect(trial(3146).pieces.map((p) => p.status)).toEqual(["clear", "clear"]);
+    expect(trial(2580 + 400 * Math.SQRT2).pieces.map((p) => p.status)).toEqual(["clear", "clear"]);
+    const pair = trial(3143);
+    expect(kinds(pair)).toEqual([["desk", "clash", ["piece:table"]], ["table", "clash", ["piece:desk"]]]);
+    // The overlap is a right triangle with height h and base 2h.
+    const area = Math.round((2600 - 3143 + 400 * Math.SQRT2) ** 2);
+    expect(pair.pieces.map((p) => p.clashes[0]?.overlapMm2)).toEqual([area, area]);
+  });
+
+  it("uses the same depth at a wall and at the edge of the room", () => {
+    const tip = (x: number) => check(office(), {
+      spaceId: "R", touchMm: 20, pieces: [piece("table", x, 2600, { widthMm: 800, rotationDeg: 45 })],
+    }).pieces[0]!;
+    expect(tip(4554).status).toBe("clear");
+    const area = Math.round((4557 + 400 * Math.SQRT2 - 5100) ** 2);
+    expect(tip(4557).clashes.map((c) => [c.kind, c.overlapMm2])).toEqual([["outside_room", area], ["body", area]]);
   });
 
   it("lets a piece overlap a little when you say so", () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, insetPlanOutline, isLiveElement, kindBodyBox, levelOf, outlineAreaMm2,
-  planAreaCoverage, planObstaclesInBand, pointInOutline, type ModelState, type PartInstance, type Vec2,
+  componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, convexPlanOverlapExceeds, elementsOfKind, insetPlanOutline, isLiveElement, kindBodyBox, levelOf, outlineAreaMm2,
+  planAreaCoverage, planObstaclesInBand, pointInOutline, segmentWithinOutlines, type ModelState, type PartInstance, type Vec2,
 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
 import { roomConstraintName, roomConstraints } from "./room-constraints";
@@ -35,7 +35,7 @@ export interface LayoutClash {
   /** What it runs into: an element, another piece, or the door or part whose clear zone it stands in. Null outside the room. */
   readonly with: string | null;
   readonly label: string;
-  /** Floor the two share, or floor outside the room. */
+  /** Full floor area shared or outside the room. The touch limit decides whether to report it. */
   readonly overlapMm2: number;
 }
 
@@ -90,19 +90,16 @@ interface Body {
   readonly label: string;
   readonly placed: boolean;
   readonly footprint: readonly Vec2[];
-  /** The footprint less the touch allowance on each side: what has to overlap to count. */
+  /** Checks for uncovered floor inside the piece, including holes between rooms. */
   readonly core: readonly Vec2[];
-  /** Each piece in a pair contributes half the allowance. */
-  readonly pairCore: readonly Vec2[];
   readonly bottom: number;
   readonly top: number;
 }
 
-/** Plan area an outline and a convex outline share, mm². */
-function shared(ring: readonly Vec2[], convex: readonly Vec2[]): number {
-  const clip = convexHull2D(convex);
-  if (ring.length < 3 || clip.length < 3) return 0;
-  const cut = clipPolygonToConvex(ring, clip);
+/** Test depth on the original convex outlines. Insetting a 45° tip moves it farther than the allowance. */
+function shared(ring: readonly Vec2[], piece: Body, touchMm: number): number {
+  if (!convexPlanOverlapExceeds(ring, piece.footprint, touchMm + 1e-6)) return 0;
+  const cut = clipPolygonToConvex(ring, piece.footprint);
   return cut.length >= 3 ? outlineAreaMm2(cut) : 0;
 }
 
@@ -149,9 +146,8 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
   const bodyOf = (id: string, label: string, placed: boolean, outline: readonly Vec2[], bottom: number, top: number): Body | { refused: string } => {
     const footprint = convexHull2D(outline);
     const core = insetPlanOutline(footprint, touch);
-    const pair = touch === 0 ? core : insetPlanOutline(footprint, touch / 2);
-    if (!core.ok || !pair.ok) return { refused: `${label}: the touch allowance leaves no usable outline. Check its dimensions or reduce the allowance.` };
-    return { id, label, placed, bottom, top, footprint, core: core.points, pairCore: pair.points };
+    if (!core.ok) return { refused: `${label}: the touch allowance leaves no usable outline. Check its dimensions or reduce the allowance.` };
+    return { id, label, placed, bottom, top, footprint, core: core.points };
   };
   const standing: Body[] = [];
   for (const el of elementsOfKind(left.elements, "component")) {
@@ -204,22 +200,34 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
     const owner = left.elements[zone.of];
     return owner?.kind === "part" && zone.label.startsWith(owner.id) ? `${pieceName(left, owner)}${zone.label.slice(owner.id.length)}` : zone.label;
   };
-  const coverage = new Map<string, number>();
+  const overhangs = new Map<string, number>();
   for (const piece of checked) {
-    const covered = insideRooms(outlines, piece.core);
+    const covered = insideRooms(outlines, piece.footprint);
     if (typeof covered === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${covered}` };
-    coverage.set(piece.id, covered);
+    const outside = outlineAreaMm2(piece.footprint) - covered;
+    if (outside <= 1) continue;
+    // The allowance affects classification only. Keep the physical area, even for a diagonal tip.
+    const edgesFit = touch > 0 && piece.footprint.every((a, i, points) => {
+      const b = points[(i + 1) % points.length];
+      return b !== undefined && segmentWithinOutlines(outlines, a, b, touch);
+    });
+    if (edgesFit) {
+      if (outlines.length === 1) continue;
+      // A union can enclose a hole wholly inside the piece. Its perimeter alone is insufficient.
+      const interior = insideRooms(outlines, piece.core);
+      if (typeof interior === "string") return { refused: `${piece.label}: the room's floor can't be compared with it. ${interior}` };
+      if (outlineAreaMm2(piece.core) - interior <= 1) continue;
+    }
+    overhangs.set(piece.id, outside);
   }
   const out = checked.map((piece): LayoutPieceCheck => {
     const clashes: LayoutClash[] = [];
     const unsure = new Set<string>();
-    const full = outlineAreaMm2(piece.core);
-    const outsideMm2 = full - (coverage.get(piece.id) ?? 0);
-    // A square millimetre of rounding is not a corner through a wall.
-    if (outsideMm2 > 1) clashes.push({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: Math.round(outsideMm2) });
+    const outsideMm2 = overhangs.get(piece.id);
+    if (outsideMm2 !== undefined) clashes.push({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: Math.round(outsideMm2) });
     for (const other of pieces) {
       if (other.id === piece.id || !meets(piece, other)) continue;
-      const area = shared(other.pairCore, piece.pairCore);
+      const area = shared(other.footprint, piece, touch);
       if (area > 1) clashes.push({ kind: "piece", with: other.id, label: other.label, overlapMm2: Math.round(area) });
     }
     const bodies = new Map<string, number>();
@@ -227,7 +235,7 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
       if (pieceIds.has(o.id)) continue;
       const z = o.zMm ? { bottom: o.zMm.bottom - floor, top: o.zMm.top - floor } : null;
       if (z && !meets(piece, z)) continue;
-      const area = shared(o.outline, piece.core);
+      const area = shared(o.outline, piece, touch);
       if (area <= 1) continue;
       if (o.grade === "outer" || z === null) unsure.add(o.id);
       else bodies.set(o.id, Math.max(bodies.get(o.id) ?? 0, area));
@@ -240,7 +248,7 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
       // A part clearance has its own vertical extent. A door's leaf and path are kept clear across the door band.
       const z = zone.zMm ? { bottom: zone.zMm.bottom - floor, top: zone.zMm.top - floor } : { bottom: DOOR_BAND_MM.bottomMm, top: DOOR_BAND_MM.topMm };
       if (meets(piece, z)) {
-        const area = shared(zone.outline, piece.core);
+        const area = shared(zone.outline, piece, touch);
         if (area > 1 && zone.of !== piece.id) clashes.push({ kind: zone.source, with: zone.of, label: zoneLabel(zone), overlapMm2: Math.round(area) });
       }
     }

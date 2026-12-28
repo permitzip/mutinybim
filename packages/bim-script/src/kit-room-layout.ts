@@ -42,7 +42,7 @@ export interface RoomLayoutClash {
   /** The element, the other piece, or the door or part whose clear zone it stands in. Null outside the room. */
   readonly with: string | null;
   readonly label: string;
-  /** Floor the two share, or floor outside the room. */
+  /** Full floor area shared or outside the room. The touch limit decides whether to report it. */
   readonly overlap: Measure;
 }
 
