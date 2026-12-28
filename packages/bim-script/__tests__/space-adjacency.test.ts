@@ -119,9 +119,13 @@ it("matches split rooms on both sides by physical overlap and the door's actual 
     A: room("A", 0, 3000, 0, 6000), D: room("D", 0, 3000, 6000, 12000),
     C: room("C", 3000, 6000, 0, 2000), B: room("B", 3000, 6000, 2000, 12000),
   } };
+  // B's midpoint faces D and A's faces B, so D-B shares the wall but never the door; C and D do not touch at all.
   const pairs = [{ a: "A", b: "B", relation: "required" }, { a: "B", b: "A", relation: "required" },
-    { a: "A", b: "C", relation: "required" }] as const;
-  expect(await check(pairs, ALL_KINDS, rooms)).toMatchObject({ pairs: pairs.map(() => ({ boundary: "none", connected: false })) });
+    { a: "A", b: "C", relation: "required" }, { a: "D", b: "B", relation: "required" }, { a: "C", b: "D", relation: "required" }] as const;
+  // Touching outlines with no wall modelled between them: no wall to name and no door to cut.
+  expect(await check(pairs, ALL_KINDS, rooms)).toMatchObject({ pairs: pairs.map(() => ({
+    boundary: "none", wallIds: [], connected: false, access: [], blocker: expect.stringContaining("do not share a wall"),
+  })) });
   const levelId = asElementId("L1");
   const wall = withUpgradePolicy(() => true, () => executeCommand(rooms, { type: "create_elements", idPrefix: "split", levelId, kind: "wall",
     points: [{ x: 3000, y: 0 }, { x: 3000, y: 12000 }], closed: false, size: { thicknessMm: 100, heightMm: 3000 } }));
@@ -134,6 +138,8 @@ it("matches split rooms on both sides by physical overlap and the door's actual 
     expect(await check(pairs, ALL_KINDS, door.model)).toMatchObject({ pairs: [
       { boundary: "wall", connected: s > 1550 }, { boundary: "wall", connected: s > 1550 },
       { boundary: "wall", connected: s < 2450 },
+      { boundary: "wall", wallIds: ["split-1"], connected: false, access: [] },
+      { boundary: "none", wallIds: [], connected: false },
     ] });
   }
 });
