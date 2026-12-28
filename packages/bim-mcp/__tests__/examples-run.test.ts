@@ -2942,6 +2942,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(says(built.report, "Does the steel connect?")).toEqual({ findings: 0, says: [] });
     expect(says(built.report, "Whole-model check")).toEqual({ by_rule: {}, by_severity: { error: 0, warning: 0, info: 0 } });
     expect(ofKind(built.model, "sheet").map((sheet) => field<string>(sheet, "number")).sort()).toEqual(["A-101", "HM-101", "S-101"]);
+    // The door's front view shows fine detail and no level lines.
+    const front = field<{ hiddenElementIds?: string[]; detailLevel?: string }>(built.model.elements["shop-door-front"], "props");
+    expect(front?.hiddenElementIds?.map((id) => built.model.elements[id]?.kind)).toEqual(["level", "level"]);
+    expect(front?.detailLevel).toBe("fine");
     // A cut list counts what is laid flat, so every piece of the frame must be there.
     expect(ofKind(built.model, "part").filter((part) => part.id.startsWith("shop-flat-"))).toHaveLength(26);
     const steel = says(built.report, "Steel list") as { mark: string }[];
