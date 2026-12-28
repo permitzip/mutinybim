@@ -294,6 +294,7 @@ checks.findingLedger :: findingLedger(ctx: ScriptContext, spec?: FindingLedgerSp
 checks.floorFinishCoverage :: floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage
 checks.groupedClashReport :: groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport
 checks.gutterCoverage :: gutterCoverage(ctx: ScriptContext, spec: GutterCoverageSpec): GutterCoverage
+checks.heldTrack :: heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>
 checks.historyGraph :: historyGraph(ctx: ScriptContext, spec: { mainModelId: string; mainHead: number; mainCommits: readonly Record<string, unknown>[]; branches: readonly Record<string, unknown>[]; branchCommits: Record<string, readonly Record<string, unknown>[]>; versions: readonly Record<string, unknown>[]; activeLineageId?: string }): { lanes: readonly Record<string, unknown>[]; nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; mainHead: number; totalCommits: number }
 checks.inspectDecision :: inspectDecision(ctx: ScriptContext, spec: { subjectId: string; obstacleId: string; commandId: string; sequence: number }): Promise<DecisionReview>
 checks.insulationFit :: insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult
@@ -316,6 +317,7 @@ checks.stairArrival :: stairArrival(ctx: ScriptContext, stairId: string, spec?: 
 checks.surfaceContacts :: surfaceContacts(spec: SurfaceContactsSpec): SurfaceContactsResult
 checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<readonly UseMoveAnswer[]>
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
+civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 civil.buildGradingSurface :: buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
@@ -347,6 +349,8 @@ civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec
 civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
+civil.road :: road(ctx: ScriptContext, spec: RoadSpec): string
+civil.roadReport :: roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
 civil.safetyZones :: safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
 civil.scaleFigure :: scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart
@@ -479,6 +483,8 @@ documents.ceilingView :: ceilingView(ctx: ScriptContext, spec: CeilingViewSpec):
 documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
+documents.checklist :: checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist
+documents.checklistSchedule :: checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string
 documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
 documents.commissioningChecklist :: commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
 documents.commissioningChecklistBlock :: commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
@@ -542,6 +548,7 @@ documents.linkedDetails :: linkedDetails(ctx: ScriptContext, elementId: string):
 documents.listStandardNoteSets :: listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[]
 documents.mapConstructionActivities :: mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
 documents.measureDesignOption :: measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence
+documents.metricsPackage :: metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage
 documents.moveTag :: moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean; perpendicular?: boolean }): void
 documents.moveViewport :: moveViewport(ctx: ScriptContext, viewportId: string, to: SheetPoint | { by: { x: Measure; y: Measure } }): { x: number; y: number }
 documents.oneLine :: oneLine(ctx: ScriptContext, spec: { name: string; diagram: { demolition?: boolean; title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string
@@ -1222,11 +1229,13 @@ calibrate_underlay (kernel)
 change_elevation (kernel)
 civil.bucket_cut (add-on)
 civil.build_grading_surface (add-on)
+civil.create_alignment (add-on)
 civil.create_feature_line (add-on)
 civil.create_spot_elevation (add-on)
 civil.create_terrain_wall_contact (add-on)
 civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
+civil.layout_road (add-on)
 civil.layout_storm (add-on)
 clear_classification (kernel)
 clear_group_typical (kernel)

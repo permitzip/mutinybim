@@ -9296,6 +9296,24 @@ export interface SectionalDuctCheck {
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+export interface HeldTrackInput {
+  /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
+  readonly range: readonly [number, number];
+  readonly radiusMm: number;
+  readonly pinRadiusMm: number;
+  /** Rectangular closed slot, centred on the transverse pin path. */
+  readonly slotHalfLengthMm: number;
+  readonly slotHalfWidthMm: number;
+  readonly strokeMm: readonly [number, number];
+  /** Force towards x=0 at x=0. Rate is nonnegative. */
+  readonly preloadN: number;
+  readonly rateNPerMm: number;
+  readonly maxReturnTorqueNm: number;
+  readonly maxDepth: number;
+}
+export type HeldTrackCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not proven"; readonly checkedRange: readonly [number, number] | null }
+  | { readonly ok: false; readonly reason: string };
 type TierRange = readonly [number, number];
 type TierPoint = readonly [number, number, number];
 type TierAxis = 0 | 1 | 2;
@@ -9956,6 +9974,8 @@ export interface ScriptExportRequest {
   readonly zones?: readonly ScriptSiteZone[];
   /** The questions a \`bcf\` file writes, by id. Absent: every question. */
   readonly questions?: readonly string[];
+  /** The metric set a \`metrics-json\` file computes on the saved revision. */
+  readonly metrics?: MetricSet;
 }
 /** One point of a layout point file, model millimetres. */
 export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number }
@@ -10029,7 +10049,48 @@ export interface ExportModelSpec {
   readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
+  /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
+  readonly metrics?: MetricSet;
 }
+/** \`documents.metricsPackage\` and format "metrics-json": the reads a metric can name. */
+export type MetricReadId = "quantity.total" | "elements.count" | "questions.count" | "analysis.value";
+/** One metric: an id unique in the set, the read it names and that read's options beside it. Unknown options are refused. */
+export interface MetricDefinition {
+  readonly id: string;
+  readonly read: MetricReadId;
+  readonly label?: string;
+  /** quantity.total (with measure) and elements.count: 1 to 20 element kinds, such as "slab", "room" or "<pack>.<kind>". */
+  readonly kinds?: readonly string[];
+  /** quantity.total: a takeoff measure key of the add-ons in force, such as "qto.area", "qto.length", "qto.volume" or "qto.count". */
+  readonly measure?: string;
+  /** questions.count: the statuses counted ("open", "answered", "assumed", "withdrawn", "declined", "not_in_scope"). Omitted: every question; an empty list is refused. */
+  readonly statuses?: readonly ("open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope")[];
+  /** analysis.value: the element a saved analysis result is about, the analysis name and the value's quantity; key and mode pick one value when several match. */
+  readonly subject?: string;
+  readonly analysis?: string;
+  readonly quantity?: string;
+  readonly key?: string;
+  readonly mode?: string;
+}
+/** A metric set: data the parties agree. 1 to 100 metrics. */
+export interface MetricSet { readonly id: string; readonly label?: string; readonly metrics: readonly MetricDefinition[] }
+/** One value of a metrics package. A value the model can't give is not_available with the reason; nothing is filled in. */
+export type MetricValue =
+  | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly source: string; readonly state: "computed"; readonly value: number; readonly unit: string }
+  | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly source: string; readonly state: "not_available"; readonly reason: string };
+/** \`documents.metricsPackage\`: one metric set on one saved revision. digest (sha512) covers everything else; valuesDigest only the set digest and the values. */
+export interface MetricsPackage {
+  readonly format: "mutinybim.metrics-package";
+  readonly version: 1;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly set: { readonly id: string; readonly label: string; readonly digest: string; readonly metrics: number };
+  readonly values: readonly MetricValue[];
+  readonly valuesDigest: string;
+  readonly digest: string;
+}
+/** \`documents.metricsPackage\` input. revision, when given, must be the saved revision the script opened. */
+export interface MetricsPackageSpec { readonly set: MetricSet; readonly revision?: number }
 /** \`documents.bcfTopics\`: what one BCF 3.0 topic of a question holds. Camera positions are metres on IFC axes. */
 export interface BcfTopicPlan {
   readonly questionId: string;
@@ -13569,6 +13630,89 @@ export interface CivilPlantSpreadSpec {
 }
 export type CivilPlantCategory = "shade_tree" | "ornamental_tree" | "evergreen_tree" | "shrub" | "groundcover";
 
+export type RoadStripUse = "lane" | "shoulder" | "parking" | "cycle_lane" | "median" | "gutter" | "curb" | "sidewalk" | "verge";
+
+/** One strip as it is now. A figure is null when it can't be read, never zero. */
+export interface RoadStripQuantity {
+  readonly elementId: string; readonly name: string; readonly use: RoadStripUse; readonly side: "left" | "right";
+  readonly widthMm: number;
+  /** % down away from the centreline. */
+  readonly fallPct: number;
+  readonly materialId: string | null; readonly materialName: string | null;
+  /** Along the strip's middle, in plan. */
+  readonly lengthM: number | null;
+  readonly areaM2: number | null;
+  readonly depthMm: number | null;
+  readonly volumeM3: number | null;
+}
+/** One point across a road. Offsets are + left of travel. near is the edge next to the centreline. */
+export interface RoadSectionPoint {
+  readonly offsetMm: number; readonly elevationMm: number; readonly x: number; readonly y: number;
+  readonly elementId: string; readonly edge: "near" | "far";
+}
+export interface RoadReport {
+  readonly roadId: string; readonly name: string; readonly alignmentId: string;
+  readonly fromStationMm: number | null; readonly toStationMm: number | null;
+  /** Along the centreline, in plan. */
+  readonly lengthM: number | null;
+  /** From the far left to the far right. */
+  readonly strips: readonly RoadStripQuantity[];
+  readonly sections: readonly { readonly stationMm: number; readonly station: string; readonly points: readonly RoadSectionPoint[] }[];
+  readonly problems: readonly {
+    readonly problem: "not_drawn" | "gap" | "overlap" | "uneven_ends" | "runs_over_itself" | "no_profile" | "profile_short" | "no_material" | "unknown_material" | "no_depth";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+/** One centreline, for civil.alignment. */
+export interface AlignmentSpec {
+  readonly name: string;
+  readonly id?: string;
+  readonly level: string;
+  /** The corners in order. A corner with a radius is rounded by a tangent curve. */
+  readonly points: readonly (PlanPoint & { readonly radius?: Measure })[];
+  /** Station of the first point. Default 0. */
+  readonly startStation?: Measure;
+  /** Heights above the level, by station. The grade is straight between them. */
+  readonly profile?: readonly { readonly station: Measure; readonly elevation: Measure }[];
+}
+
+/** One strip of a road, for civil.road. */
+export interface RoadStripSpec {
+  readonly use: RoadStripUse;
+  readonly width: Measure;
+  readonly name?: string;
+  /** % down away from the centreline. Negative rises. Default 0. */
+  readonly fall?: number;
+  /** Step up at the near edge, such as a curb face. Negative steps down. Default 0. */
+  readonly step?: Measure;
+  /** Thickness, measured straight down. Without it the strip has no volume. */
+  readonly depth?: Measure;
+  readonly material?: string;
+}
+
+/** One road along a centreline, for civil.road. Strips are listed outward from the centreline. */
+export interface RoadSpec {
+  readonly alignment: string;
+  readonly name: string;
+  readonly id?: string;
+  /** The same strips on both sides. Give this, or left and right. */
+  readonly both?: readonly RoadStripSpec[];
+  readonly left?: readonly RoadStripSpec[];
+  readonly right?: readonly RoadStripSpec[];
+  /** Stations the road runs between. Default: the whole centreline. */
+  readonly from?: Measure;
+  readonly to?: Measure;
+  /** Change the strips of a road with this id. Default false: an existing road is refused. */
+  readonly replace?: boolean;
+}
+
+/** civil.roadReport: a road's id, and stations to cut a section at. */
+export interface RoadReportSpec {
+  readonly road: string;
+  readonly stations?: readonly Measure[];
+}
+
 export interface CivilPlantingLayoutSpec {
   /** The bed: a zone whose purpose is civil.landscape_bed, or a slab such as a civil.groundcover area. Any other zone is refused. A slab's holes are left out. */
   readonly bed: string;
@@ -13766,6 +13910,32 @@ export interface AssetRegisterProblem { readonly elementId: string; readonly mes
 export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[] }
 /** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. */
 export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[] }
+/** What a checklist looks at. classes: element class ids, each with its subclasses, at least one. families (case-insensitive) and levels (name or id): omitted takes all, an empty list none. */
+export interface ChecklistFilter { readonly classes: readonly string[]; readonly families?: readonly string[]; readonly levels?: readonly string[] }
+/** documents.checklist / documents.checklistSchedule template. items: 1 to 10 checks in words, all different, each at most 60 characters. */
+export interface ChecklistTemplate { readonly name: string; readonly filter: ChecklistFilter; readonly items: readonly string[] }
+/** documents.checklistSchedule input: the template and an optional view id. */
+export type ChecklistScheduleInput = ChecklistTemplate & { readonly id?: string };
+/** A sheet that locates an element: a plan that shows it, a detail linked to it, or the sheet itself. */
+export interface ShownOnSheet { readonly sheetId: string; readonly number: string; readonly title: string }
+/** One element a checklist covers. tag/type/level/room/sheet null: the model has none (never guessed). sheets: every locating sheet, own discipline first. */
+export interface ChecklistElement {
+  readonly elementId: string; readonly tag: string | null; readonly classId: string; readonly type: string | null;
+  readonly level: { readonly id: string; readonly name: string } | null; readonly room: { readonly id: string; readonly label: string } | null;
+  readonly sheet: ShownOnSheet | null; readonly sheets: readonly ShownOnSheet[];
+}
+/** One check on one element. itemNumber: 1 for the template's first check. */
+export interface ChecklistRow {
+  readonly elementId: string; readonly tag: string | null; readonly item: string; readonly itemNumber: number;
+  readonly levelId: string | null; readonly level: string | null; readonly roomId: string | null; readonly room: string | null;
+  readonly sheetId: string | null; readonly sheet: string | null;
+}
+export interface ChecklistProblem { readonly elementId: string; readonly message: string }
+/** elements in print order (level, room, tag, model order); rows: one per element per check. problems: elements on no level while the filter names levels. notPlaced: parts not placed yet. */
+export interface Checklist {
+  readonly name: string; readonly items: readonly string[]; readonly elements: readonly ChecklistElement[]; readonly rows: readonly ChecklistRow[];
+  readonly summary: readonly string[]; readonly problems: readonly ChecklistProblem[]; readonly notPlaced: readonly string[];
+}
 /** documents.designMetrics. Areas are Measures (units.in_(m, "ft2")). listed groups: count, area, up to 50 ids, message. */
 export interface DesignMetricsListed { readonly count: number; readonly area: Measure; readonly elementIds: readonly string[]; readonly message: string }
 export interface DesignMetrics {

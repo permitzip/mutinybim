@@ -13208,6 +13208,37 @@ export default defineScript({
 });
 ```
 
+## Check a spring return and its crank pin
+
+On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.
+
+Run it: `npm run example -- check-held-track --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-held-track.ts`](../../packages/bim-script/examples/check-held-track.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing. These are declared inputs only. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check a spring return and its crank pin." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const input = {
+      range: [0, 1] as const, radiusMm: 40, pinRadiusMm: 5, slotHalfLengthMm: 50, slotHalfWidthMm: 6,
+      strokeMm: [-1, 41] as const, preloadN: 12, rateNPerMm: 0.2, maxReturnTorqueNm: 0.7, maxDepth: 8,
+    };
+    for (const slotHalfLengthMm of [50, 42]) {
+      const slot = { ...input, slotHalfLengthMm };
+      const { witness } = await checks.heldTrack(slot);
+      const { check } = await checks.heldTrack(slot, { witness });
+      ctx.report("Slot half-length " + slotHalfLengthMm + " mm", check.ok ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Replay a driven arm against its peg
 
 Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.
@@ -20195,6 +20226,87 @@ export default defineScript({
 
     const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
     ctx.report("Record set check", { sheet: "R-900", block });
+  },
+});
+```
+
+## Inspection checklist from the model
+
+Places two fire dampers and a volume damper on Level 1 (one outside the corridor) and a damper on Level 2, then reads an above-ceiling checklist for Level 1's dampers (one row per damper per check, with tag, room and sheet, and what the model lacks) and creates a live checklist schedule with a box per check.
+
+Run it: `npm run example -- inspection-checklist`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/inspection-checklist.ts`](../../packages/bim-script/examples/inspection-checklist.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * An inspection checklist read from the model.
+ *
+ * Before a ceiling closes, someone walks the floor checking each damper. The
+ * script places two fire dampers and a volume damper on Level 1 (the volume
+ * damper outside the corridor) and one damper on Level 2, draws a mechanical
+ * plan of Level 1 on a sheet, then reads an "above-ceiling" checklist for
+ * Level 1's dampers and makes a live schedule of it.
+ *
+ * A checklist template is data: a name, a filter (element classes, and
+ * optionally families and levels) and the checks in plain words. The read
+ * gives one row per damper per check, each with the damper's tag, level,
+ * room and the sheet that locates it. Where the model has no room or sheet
+ * the row says so; nothing is guessed. The schedule lists the same dampers
+ * with a box per check to tick on paper or a tablet. Edit the model and both
+ * follow: nothing but the schedule's definition is stored.
+ *
+ * The checks are illustrative wording, not copied from any standard.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- inspection-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: an above-ceiling damper checklist read from the model, and a live schedule of it." },
+  run(ctx) {
+    const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: units.mm(4000) });
+    building.space(ctx, { level: l1, number: "110", name: "Corridor", outline: [at(0, 0), at(12000, 0), at(12000, 3000), at(0, 3000)] });
+
+    const fire = parts.part("Fire damper", { category: "duct_accessory", type: "12x12, illustrative" });
+    fire.box({ length: units.mm(350), width: units.mm(350), height: units.mm(300) });
+    const volume = parts.part("Volume damper", { category: "duct_accessory", type: "8 in round, illustrative" });
+    volume.box({ length: units.mm(250), width: units.mm(250), height: units.mm(200) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fire-damper", definition: fire.build() },
+      { typeId: "example.volume-damper", definition: volume.build() },
+    ] });
+
+    equipment.place(ctx, { level: l1, type: "example.fire-damper", at: at(2000, 1500), mark: "FD-1" });
+    equipment.place(ctx, { level: l1, type: "example.fire-damper", at: at(8000, 1500), mark: "FD-2" });
+    // Outside the corridor: its row says it is in no room.
+    equipment.place(ctx, { level: l1, type: "example.volume-damper", at: at(6000, 6000), mark: "VD-1" });
+    // On Level 2: the Level 1 checklist leaves it out.
+    equipment.place(ctx, { level: l2, type: "example.fire-damper", at: at(2000, 1500), mark: "FD-3" });
+
+    // A mechanical plan of Level 1 on a sheet: the checklist names the sheet that shows each damper.
+    const sheet = documents.sheet(ctx, { number: "M-101", name: "LEVEL 1 MECHANICAL PLAN", discipline: "mechanical" });
+    const plan = documents.planView(ctx, { level: l1, name: "Level 1 mechanical", discipline: "mechanical" });
+    documents.place(ctx, sheet, plan, at(200, 140));
+
+    const template = {
+      name: "Level 1 above-ceiling checklist",
+      filter: { classes: ["mep.duct_accessory"], levels: ["Level 1"] },
+      items: ["Installed as shown", "Access door within reach", "Blade moves freely"],
+    };
+    const list = documents.checklist(ctx, template);
+    ctx.report("Checklist rows", list.rows.map((r) => ({ tag: r.tag, check: r.item, level: r.level, room: r.room ?? "NO ROOM", sheet: r.sheet ?? "NO SHEET" })));
+    ctx.report("Summary", list.summary);
+    ctx.report("Problems", list.problems);
+
+    const view = documents.checklistSchedule(ctx, template);
+    ctx.report("Schedule", view);
   },
 });
 ```
@@ -29760,6 +29872,66 @@ export default defineScript({
       unitSize: units.of("area", 79, "m2"),
     });
     ctx.report("Without a coverage limit", { state: incomplete.state, missing: incomplete.missing, grossArea: incomplete.grossArea });
+  },
+});
+```
+
+## Lay a street along a centreline
+
+A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.
+
+Run it: `npm run example -- road-corridor`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/road-corridor.ts`](../../packages/bim-script/examples/road-corridor.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
   },
 });
 ```
@@ -40182,6 +40354,67 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf", label: "Questions (BCF 3.0)" });
+  },
+});
+```
+
+## Metrics package for a performance-based contract
+
+Computes an agreed metric set on the saved revision (slab plan area, rooms, open questions, a saved RTU-1 analysis value and the site's energy use intensity), each value with its unit, source and state, and the set and result digests both parties can compare; writes the package as a JSON file (G-997 on Showcase). The site EUI has no saved run, so it reads not_available with the reason, never filled in.
+
+Run it: `npm run example -- metrics-package --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/metrics-package.ts`](../../packages/bim-script/examples/metrics-package.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A metrics package for a performance-based or integrated-delivery
+ * contract: the metric set the parties agreed, computed on the saved
+ * revision this script opened, each value with its unit, source and state,
+ * and digests both parties can compare. On Showcase, sheet G-997 prints the
+ * starter set live from the model.
+ *
+ * A metric set is data: each metric names a read of the model and that
+ * read's options. A value the model can't give is not_available with the
+ * reason, never filled in: here the site's energy use intensity has no saved
+ * run. The same set on the same revision gives the same digest wherever it
+ * runs; the JSON file is written from the saved model when the person
+ * approves the export.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- metrics-package --showcase`.
+ */
+import { defineScript, documents, type MetricSet } from "@permitzip/bim-script";
+
+const set: MetricSet = {
+  id: "starter-metrics",
+  label: "Starter metrics",
+  metrics: [
+    { id: "slab_area", read: "quantity.total", label: "Slab plan area", kinds: ["slab"], measure: "qto.area" },
+    { id: "rooms", read: "elements.count", label: "Rooms", kinds: ["room"] },
+    { id: "open_questions", read: "questions.count", label: "Open questions", statuses: ["open"] },
+    { id: "questions", read: "questions.count", label: "All questions" },
+    { id: "site_eui", read: "analysis.value", label: "Site energy use intensity", subject: "site", analysis: "energy.annual", quantity: "site_eui" },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const pkg = documents.metricsPackage(ctx, { set });
+    ctx.report("Metrics package", {
+      set: pkg.set.id,
+      modelId: pkg.modelId,
+      revision: pkg.revision,
+      setDigest: pkg.set.digest,
+      valuesDigest: pkg.valuesDigest,
+      digest: pkg.digest,
+    });
+    ctx.report("Metric values", pkg.values.map((v) => (v.state === "computed"
+      ? { metric: v.id, value: v.value, unit: v.unit, source: v.source }
+      : { metric: v.id, notAvailable: v.reason, source: v.source })));
+    documents.exportModel(ctx, { format: "metrics-json", metrics: set, fileName: "starter-metrics.json", label: "Metrics package (JSON)" });
   },
 });
 ```
