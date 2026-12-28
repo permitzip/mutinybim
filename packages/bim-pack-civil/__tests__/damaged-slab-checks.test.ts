@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, commandSchema, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
 import { buildingSlabs } from "../src/building-floors";
@@ -466,12 +466,22 @@ it("still fails a limit on a lone upper floor with a space on it when the slab b
 });
 
 it("stops when the space that shows an upper floor has no outline, rather than pass a limit", () => {
-  const space = { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline: box([0, 0], [10_000, 5_000]) }] } as Command;
-  const ground = { type: "create_space", spaces: [{ spaceId: "gr", number: "G", name: "G", levelId: "L1", outline: box([0, 0], [10_000, 5_000]) }] } as Command;
-  const lot = smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), space, ground);
-  expect(areas(lot)).toMatchObject({ floor: 100 });
-  // It stops, as before, rather than give a smaller area.
-  expect(() => areas(withBounds(lot, "sp", null as never))).toThrow();
+  const space = (spaceId: string, levelId: string) => ({ type: "create_space", spaces: [{ spaceId, number: spaceId, name: spaceId, levelId, outline: box([0, 0], [10_000, 5_000]) }] }) as Command;
+  const strict = smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), space("sp", "L2"), space("gr", "L1"));
+  const parcel = strict.elements[asElementId("lot")];
+  if (parcel?.kind !== "zone") throw new Error("Missing parcel");
+  const lot: ModelState = { ...strict, elements: { ...strict.elements, lot: { ...parcel, values: { ...parcel.values, [SITE_LAYOUT_PARAM.maxFar]: 0.15 } } } };
+  expect(outcome(lot, false).found).toContain("FAR");
+  // Without the upper floor it is within the limit.
+  const { upper: _upper, sp: _sp, ...ground } = lot.elements;
+  expect(outcome({ ...lot, elements: ground }, false).found).not.toContain("FAR");
+  expect(() => outcome(withBounds(lot, "sp", null as never), false)).toThrow();
+});
+
+it("reads two sound floors under a slab with no corners and an unreadable level", () => {
+  const lot = smallLot(slab("a", [0, 0], [5_000, 5_000]), slab("b", [12_000, 0], [17_000, 5_000]), room("rm", [12_000, 0], [17_000, 5_000]), slab("lost", [0, 0], [5_000, 5_000], { offsetMm: 3_000 }));
+  const lost = store(lot, "lost", (el) => ({ outline: [], partition: { level: 1 }, placement: { ...el.placement, levelId: undefined } }));
+  expect(areas(lost)).toMatchObject({ floor: 50, pass: false, unread: ["lost"] });
 });
 
 it("does not infer site failures from a sound building outside the parcel", () => {

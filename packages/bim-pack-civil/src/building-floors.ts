@@ -276,8 +276,8 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
     else {
       floors.push(s.slab);
       // Only a slab the test above would leave out if something lay under it. One at its own level is a floor unless a used floor
-      // is below, and nothing shows a use without rooms or walls.
-      const couldBeRoof = missing.length > 0 && !s.damaged && (s.raisedMm > FLOOR_STEP_MM || (rooms.length + walls.length > 0 && structureAboveAt(model, middleOf(s), s.topMm, isLiveElement) === null));
+      // is below, and nothing shows a use without rooms or walls. A damaged record above it can't show that it is covered.
+      const couldBeRoof = missing.length > 0 && !s.damaged && (s.raisedMm > FLOOR_STEP_MM || (rooms.length + walls.length > 0 && readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement), null) === null));
       if (couldBeRoof) highestUnconfirmedMm = Math.max(highestUnconfirmedMm, s.topMm);
     }
   }
