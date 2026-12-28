@@ -27604,6 +27604,36 @@ export default defineScript({
 });
 ```
 
+## Upsize a branch wire and equipment ground for voltage drop
+
+Keeps a 20 A breaker, selects #10 copper and reports the #10 equipment grounding conductor calculated under NEC 2020 250.122(B).
+
+Run it: `npm run example -- branch-wire`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-wire.ts`](../../packages/bim-script/examples/branch-wire.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Show a larger branch conductor and matching equipment ground for voltage drop." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(100) });
+    const linkId = ctx.id("branch");
+    ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [1], members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 20 } });
+    // A design choice for the example. Check the actual voltage drop separately.
+    const result = electrical.setBranchWire(ctx, { linkId, phaseSize: "10", necEdition: "2020" });
+    ctx.report("20 A branch with #10 copper and #10 equipment ground", result);
+    ctx.label("Upsize branch wire and equipment ground for voltage drop");
+  },
+});
+```
+
 ## Check wires and devices against a box's volume
 
 Checks three electrical boxes under NEC 2023 314.16: a receptacle and a switch that each count by their own wire size, a junction box that is over its limit, and one that can't be verified because its clamps and terminal blocks weren't stated. Volumes and wires are example inputs. Makes no edits.
@@ -27894,10 +27924,11 @@ export default defineScript({
   kind: "layout",
   reads: { kinds: ["view"] },
   parameters: {
+    curvedHomeRuns: { type: "boolean", label: "Curved home runs", default: true },
     showCircuits: { type: "boolean", label: "Branch power lines", default: true },
     showSwitchedFixturePower: { type: "boolean", label: "Power lines to switched lights", default: true },
   },
-  run(ctx, { showCircuits, showSwitchedFixturePower }) {
+  run(ctx, { curvedHomeRuns, showCircuits, showSwitchedFixturePower }) {
     const plan = "view-elec-ctrl";
     if (!ctx.model.find(plan)) {
       ctx.report("No edits", "Open Showcase to try the lighting controls on E-102.");
@@ -27908,7 +27939,7 @@ export default defineScript({
       : showSwitchedFixturePower ? "Show power lines to switched lights" : "Show only switch legs at switched lights";
     ctx.note({ publicNote: label });
     documents.setCircuitGraphics(ctx, plan, {
-      showCircuits, homeRuns: true, switchLegs: true, showSwitchedFixturePower,
+      showCircuits, homeRuns: true, curvedHomeRuns, switchLegs: true, showSwitchedFixturePower,
     });
     ctx.label(label);
   },
