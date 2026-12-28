@@ -6,6 +6,8 @@ import { scriptPullRequestSchema, type ScriptPullRequest } from "./pull-requests
 import { sliceBranchQuestionsSchema, type SliceBranchQuestions } from "./branch-questions";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
+  COMPARE_TO_BASE_CATEGORIES,
+  type CompareToBaseReview,
   isProjectAssetRecord,
   audienceWithheld as withheldFor,
   DEFAULT_PHASE_ID,
@@ -75,6 +77,28 @@ const variantReviewSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("not_reviewed"), reason: z.enum(["selection", "unavailable", "saved_head", "lineage"]) }).strict(),
 ]);
 export type SliceVariantReview = z.infer<typeof variantReviewSchema>;
+
+const comparePin = z.object({ lineageId: z.string().max(64), versionId: z.string().max(64), revision: z.number().int().min(0) }).strict();
+const compareIds = z.array(z.string().max(200)).max(500);
+const compareToBaseSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("not_reviewed"), reason: z.enum(["selection", "base", "unavailable"]), problem: z.string().max(400).optional() }).strict(),
+  z.object({
+    state: z.literal("compared"), purpose: z.literal("review_only"), base: comparePin,
+    options: z.array(z.discriminatedUnion("state", [
+      z.object({ id: z.string().max(64), state: z.literal("not_comparable"), reason: z.enum(["unavailable", "saved_head", "lineage"]) }).strict(),
+      z.object({
+        id: z.string().max(64), state: z.literal("compared"), saved: comparePin,
+        added: compareIds, removed: compareIds, unchanged: compareIds,
+        changed: z.array(z.object({ id: z.string().max(200), kind: z.string().max(120), categories: z.array(z.enum(COMPARE_TO_BASE_CATEGORIES)).max(COMPARE_TO_BASE_CATEGORIES.length) }).strict()).max(500),
+        unresolved: z.array(z.object({ id: z.string().max(200), reason: z.enum(["unread", "absent_both", "kind_changed"]) }).strict()).max(500),
+        interfaces: z.array(z.object({ id: z.string().max(64), label: z.string().max(120), state: z.enum(["changed", "unchanged", "unresolved"]),
+          changedIds: compareIds, unresolvedIds: compareIds }).strict()).max(12),
+      }).strict(),
+    ])).max(6),
+  }).strict(),
+]);
+/** `reads.compareToBase` as the host read it (#2353): element ids and changed field groups only, never values. */
+export type SliceCompareToBase = CompareToBaseReview;
 
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 export interface SliceBranchInfo {
@@ -189,6 +213,8 @@ export interface ModelSlice {
   readonly branchQuestions?: SliceBranchQuestions;
   /** Only the verdict crosses the sandbox. The caller supplied the pins. */
   readonly orderedVariants?: SliceVariantReview;
+  /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
+  readonly compareToBase?: SliceCompareToBase;
   /**
    * Optional revision used to seed deterministic `ctx.id(...)` / `ctx.random()` values.
    * When rebasing a previewed script onto a newer disjoint HEAD, passing the preview's
@@ -307,6 +333,8 @@ export interface SliceModelOptions {
   readonly branchQuestions?: SliceBranchQuestions;
   /** Only the verdict crosses the sandbox. The caller supplied the pins. */
   readonly orderedVariants?: SliceVariantReview;
+  /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
+  readonly compareToBase?: SliceCompareToBase;
   /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
   readonly seedRevision?: number;
   /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
@@ -527,6 +555,7 @@ export const modelSliceSchema = z.object({
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
   orderedVariants: variantReviewSchema.optional(),
+  compareToBase: compareToBaseSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
@@ -1087,6 +1116,7 @@ function sliceNow(
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
     ...(options.pullRequests !== undefined ? { pullRequests: options.pullRequests } : {}),
     ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
+    ...(options.compareToBase ? { compareToBase: options.compareToBase } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),

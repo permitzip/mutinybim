@@ -49,3 +49,20 @@ it("keeps empty, partial and non-finite bodies unlocated", () => {
   unlocated(() => ({ ...style, form: "mesh", positionsMm: [0, 0, 0, 10, 5, 0, 0, NaN, 0], indices: [0, 1, 2] }));
   unlocated(() => ({ ...style, form: "mesh", positionsMm: [0, 0, 0, 10, 5, 0, 0, 10, 0], indices: [0, 1, 3] }));
 });
+
+it("retains a positioned add-on with an incomplete body even when its insertion point misses the crop", () => {
+  const positioned = { ...probe, position: { x: 0, y: 0 } } as BimElement;
+  const scene = { ...model, elements: freezeElements({ probe: positioned }) };
+  const near = { outline: [{ x: 11, y: 6 }, { x: 12, y: 7 }, { x: 11, y: 9 }], z0: 0, z1: 10 };
+  const far = { ...near, outline: near.outline.map(({ x, y }) => ({ x: x + 100, y })) };
+  const empty = { ...near, outline: [] };
+  for (const first of [near, far]) {
+    const partial = packs(() => ({ ...style, form: "prisms", blocks: [first, empty] }));
+    withPackSet(partial, () => {
+      expect(reachesPlanBox(scene, positioned, crop)).toBe(true);
+      expect(reachesPlanBox(scene, positioned, crop)).toBe(true);
+    });
+  }
+  const complete = packs(() => ({ ...style, form: "prisms", blocks: [far] }));
+  expect(withPackSet(complete, () => reachesPlanBox(scene, positioned, crop))).toBe(false);
+});
