@@ -11200,6 +11200,137 @@ export default defineScript({
 });
 ```
 
+## Check an expansion tank against its water heater
+
+A sample water heater and expansion tank behind a backflow preventer. The first review finds the tank at its factory air charge, which makes it too small. The second gives the charge it was set to on site. The result goes on a new sheet as a live block.
+
+Run it: `npm run example -- expansion-tank-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/expansion-tank-review.ts`](../../packages/bim-script/examples/expansion-tank-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- expansion-tank-review
+ * Checks an expansion tank against its water heater, before and after its air charge is set, then prints it on a sheet.
+ * The temperatures and pressures are examples. Use your heater's setting, the pressure at the tank and your relief valve.
+ */
+import { building, defineScript, documents, equipment, plumbing, routes, units, type ExpansionTankSpec } from "@permitzip/bim-script";
+
+const { ft, inch, mm } = { ft: units.ft, inch: units.in, mm: units.mm };
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const round = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-138", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place a sample water heater, backflow preventer and expansion tank, check the tank's volume, and print it on a new sheet." });
+    const level = building.level(ctx, { name: "Expansion tank study", elevation: ft(330), buildingStory: false });
+    const system = { id: "study-cold", kind: "domestic_cold_water", name: "Study cold water" } as const;
+    const size = routes.pipe(inch(2), "copper");
+
+    const rpz = equipment.place(ctx, { level, type: "builtin:plumbing-rpz@1", at: at(5, 6), height: ft(3), mark: "RPZ-S1" });
+    const heater = equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-tank@1", at: at(32, 0), mark: "WH-S1" });
+    const tank = equipment.place(ctx, { level, type: "builtin:plumbing-expansion-tank@1", at: at(14, 10), mark: "ET-S1" });
+    const main = routes.along(ctx, { level, domain: "pipe", size, system, from: rpz.connector("out"), height: ft(3), points: [at(8, 6), at(40, 6)] });
+    // The tank and the heater both tee into the main, with no valve between them.
+    routes.connectInto(ctx, { from: [{ elementId: tank.id, port: "cw" }], into: main.segment(1) });
+    routes.connectInto(ctx, { from: [{ elementId: heater.id, port: "cw" }], into: main.segment(1) });
+    plumbing.setSystemDesign(ctx, system.id, { supplyPressurePsi: 65, waterTempF: 50 });
+
+    const spec: ExpansionTankSpec = { tank: tank.id, hotF: 140, maxPressurePsi: 125 };
+    const tell = (title: string, more: Partial<ExpansionTankSpec>) => {
+      const r = plumbing.reviewExpansionTank(ctx, { ...spec, ...more });
+      ctx.report(title, {
+        heatedGal: round(r.heatedGal), growsGal: round(r.expansionGal), tankGal: r.tankGal, chargedToPsi: r.prechargePsi,
+        needsGal: round(r.requiredAsChargedGal), status: r.status, problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("At the factory air charge", {});
+    tell("Charged to the water pressure", { prechargePsi: 65 });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "EXPANSION TANK" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.expansion_tank", { x: mm(20), y: mm(20) }, {
+      subjectId: tank.id, title: "EXPANSION TANK", options: { hotF: 140, maxPressurePsi: 125, prechargePsi: 65 },
+    });
+    ctx.label("Expansion tank checked against its water heater");
+  },
+});
+```
+
+## Check a tankless heater's vent against its maker's limits
+
+A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.
+
+Run it: `npm run example -- appliance-vent-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/appliance-vent-review.ts`](../../packages/bim-script/examples/appliance-vent-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- appliance-vent-review
+ * Checks the exhaust and combustion air pipes of two sample condensing water heaters, then prints one on a sheet.
+ * The limits are made up. Take yours from the instructions of the heater you are using.
+ */
+import { building, defineScript, documents, equipment, parts, plumbing, routes, units, type ApplianceVentRule } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const RULE: ApplianceVentRule = {
+  source: "Example only: heater instructions, vent table",
+  maxLength: ft(40), diameter: inch(3), elbows: [{ angleDeg: 90, counts: ft(5) }],
+  minRise: { rise: inch(0.25), per: ft(1) },
+};
+
+const TYPE = "example.condensing-heater";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-137", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place two sample condensing water heaters, vent them, and check the pipes against example limits." });
+    const level = building.level(ctx, { name: "Appliance vent study", elevation: ft(360), buildingStory: false });
+
+    const heater = parts.part("Sample condensing heater", { category: "mechanical_equipment", type: "3 in. pipe collars" });
+    heater.box({ length: inch(18), width: inch(12), height: inch(26) });
+    for (const [id, label, x] of [["flue", "Exhaust", -4], ["intake", "Combustion air", 4]] as const) {
+      heater.connector("top", { id, label, domain: "pipe", systemKind: "vent", offset: [inch(x), inch(0)], shape: "round", diameter: inch(3), flowDirection: id === "flue" ? "out" : "in" });
+    }
+    ctx.edit({ type: "save_part_types", label: "Sample condensing heater", types: [{ typeId: TYPE, definition: heater.build() }] });
+
+    const vented = (mark: string, x: number, rises: boolean) => {
+      const placed = equipment.place(ctx, { level, type: TYPE, at: { x: ft(x), y: ft(0) }, height: ft(4), mark });
+      const pipe = (connector: "flue" | "intake", side: number, out: number, rise: boolean) => routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(3), "pvc"), from: placed.connector(connector),
+        system: { id: `${mark}-${connector}`, kind: "vent", name: `${mark} ${connector === "flue" ? "exhaust" : "combustion air"}` },
+        height: ft(9), points: [{ x: ft(x + side / 12), y: ft(0), height: ft(9) }, { x: ft(x + side / 12), y: ft(out), height: ft(9) }],
+        // It falls back toward the heater, so it rises on its way out.
+        ...(rise ? { slope: { rise: inch(0.25), per: ft(1) }, flow: "against_points" as const } : {}),
+      });
+      pipe("flue", -4, 20, rises);
+      pipe("intake", 4, 23, false);
+      return placed.id;
+    };
+    const tell = (title: string, appliance: string) => {
+      const r = plumbing.reviewApplianceVent(ctx, { appliance, rule: RULE, minSeparation: ft(3) });
+      ctx.report(title, {
+        runs: r.runs.map((x) => ({ kind: x.kind, countedFt: x.equivalentLength === null ? null : Math.round(units.in_(x.equivalentLength, "ft") * 10) / 10, status: x.status })),
+        problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("Exhaust drawn level", vented("WH-V1", 0, false));
+    const good = vented("WH-V2", 10, true);
+    tell("Exhaust rising on its way out", good);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "APPLIANCE VENT" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.appliance_vent", { x: mm(20), y: mm(20) }, {
+      subjectId: good, title: "WH-V2: VENT", options: { source: RULE.source, maxLengthFt: 40, diameterIn: 3, elbow90Ft: 5, minRiseInPerFt: 0.25, minSeparationFt: 3 },
+    });
+    ctx.label("Appliance vents checked against their limits");
+  },
+});
+```
+
 ## Check the air a gas appliance's room gives it
 
 A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.
@@ -13907,13 +14038,15 @@ export default defineScript({
     }
     // Lifted where the carriage met it, 930 ahead of the truck. Then back by the forks' own length and 30 more.
     const from = crate.position.y - 500 - 930 - 1100 - truck.position.y;
-    for (const [label, pieces] of [["Empty", TRUCK], ["With CRATE-1 on its forks", [...TRUCK, CRATE]]] as const) {
-      const { state, contacts, firstContact, clearBeforeMm, unresolved } = await checks.move(ctx, {
-        kind: "vehicle", levelId: truck.levelId, vehicle: { wheelbase: mm(1300), maxSteerDeg: 40, pieces },
-        start: { x: mm(truck.position.x), y: mm(truck.position.y + from), headingDeg: 90 },
-        // Backward through the gate, short of FORKLIFT-3 where it stands.
-        segments: [{ kind: "straight", length: mm(3500 - from) }],
-      });
+    const drive = (pieces: readonly (typeof TRUCK[number] | typeof CRATE)[]) => ({
+      kind: "vehicle", levelId: truck.levelId, vehicle: { wheelbase: mm(1300), maxSteerDeg: 40, pieces },
+      start: { x: mm(truck.position.x), y: mm(truck.position.y + from), headingDeg: 90 },
+      // Backward through the gate, short of FORKLIFT-3 where it stands.
+      segments: [{ kind: "straight", length: mm(3500 - from) }],
+    } as const);
+    const [empty, loaded] = await checks.move(ctx, [drive(TRUCK), drive([...TRUCK, CRATE])]);
+    for (const [label, answer] of [["Empty", empty], ["With CRATE-1 on its forks", loaded]] as const) {
+      const { state, contacts, firstContact, clearBeforeMm, unresolved } = answer;
       const hit = contacts[0];
       const position = (travelMm: number) => Math.round((from + Math.sign(3500 - from) * travelMm) * 100) / 100;
       ctx.report(label, {
@@ -21829,6 +21962,100 @@ export default defineScript({
 });
 ```
 
+## Lay out floor tile
+
+A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.
+
+Run it: `npm run example -- tile-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/tile-layout.ts`](../../packages/bim-script/examples/tile-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- tile-layout
+ * Lays 600 x 300 mm tile on a small floor with a shaft, moves the starting point to lose the thin cuts, and puts the
+ * layout on a sheet as a live block. The tile, joint, waste and box size are examples. Use your product's.
+ */
+import { building, cost, defineScript, documents, units, type TileLayoutSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1142", maxLength: 20 } },
+  run(ctx, params) {
+    const { mm, m } = units;
+    ctx.note({ publicNote: "Build a sample floor, lay tile on it two ways and put the better one on a new sheet." });
+    const p = (x: number, y: number) => ({ x: m(x), y: m(y) });
+    const level = building.level(ctx, { name: "Tile layout level", elevation: m(110) });
+    const floor = building.floor(ctx, {
+      level, points: [p(0, 0), p(4.86, 0), p(4.86, 3.12), p(0, 3.12)], thickness: mm(150),
+      holes: [[p(3, 1.8), p(3.6, 1.8), p(3.6, 2.4), p(3, 2.4)]],
+    });
+    const tile = {
+      target: floor, tile: { length: mm(597), width: mm(297), joint: mm(3) }, rowOffset: units.of("ratio", 50, "%"),
+      waste: units.of("ratio", 10, "%"), perBox: 8, minCut: mm(75),
+    };
+    const tell = (title: string, start: TileLayoutSpec["start"]) => {
+      const t = cost.tileLayout(ctx, { ...tile, start });
+      ctx.report(title, { whole: t.full, cut: t.cut, smallestCutMm: t.smallestCutMm, narrowCuts: t.narrowCuts, order: t.order, boxes: t.boxes });
+    };
+    tell("Starting in the corner", p(0, 0));
+    // 60 mm is left at the far edges. Starting half of that plus half a tile in puts an even cut at both sides.
+    tell("Starting further in", { x: mm(130), y: mm(210) });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TILE LAYOUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.tile_layout", { x: mm(20), y: mm(20) }, {
+      title: "SAMPLE FLOOR: TILE", subjectId: floor,
+      options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 130, startYMm: 210, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 },
+    });
+    ctx.label("Tile layout for a sample floor");
+  },
+});
+```
+
+## Draw a countertop with a sink cutout
+
+Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.
+
+Run it: `npm run example -- countertop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/countertop.ts`](../../packages/bim-script/examples/countertop.ts).
+
+```ts
+/**
+ * A countertop over three cabinets with a sink cutout, checked before and after the sink goes in, and a live block.
+ *
+ * The top takes its height, depth and line from the cabinets. What is under it and in its cutouts is read from where
+ * things stand. The overhang, strip and thickness are yours: none is assumed. Nothing here checks its strength.
+ *
+ * Run it: `npm run example -- countertop`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1144", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a countertop over three sample cabinets and list it on a new sheet." });
+    const level = building.level(ctx, { name: "Countertop sample level", elevation: units.ft(500) });
+    const cabinets = [300, 900, 1500].map((x, i) => building.furniture(ctx, { id: `counter-base-${i + 1}`, category: "casework", level, at: at(x, 300), width: mm(600), depth: mm(600), height: mm(860), label: "Base cabinet" }));
+    const top = building.countertop(ctx, {
+      casework: cabinets, overhang: { start: mm(20), end: mm(20), right: mm(40) }, thickness: mm(30), material: "architecture.quartz_counter", mark: "CT-1",
+      cutouts: [{ at: at(900, 300), width: mm(500), depth: mm(400) }],
+    });
+    const limits = { maxReach: mm(150), minStrip: mm(75) };
+    const tell = (title: string) => ctx.report(title, building.countertopReport(ctx, { ids: [top], ...limits }).map((t) => ({ areaM2: Number(t.areaM2.toFixed(3)), outerEdgeMm: t.outerEdgeMm, furthestMm: t.furthestMm, cutouts: t.cutouts, problems: t.problems.map((p) => p.message) })));
+    tell("Before the sink");
+    building.furniture(ctx, { id: "counter-sink", level, at: at(900, 300), width: mm(480), depth: mm(380), height: mm(190), baseOffset: mm(700), label: "Sink" });
+    tell("With the sink in");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COUNTERTOPS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.countertops", { x: mm(20), y: mm(20) }, { title: "SAMPLE COUNTERTOP", options: { ids: top, maxReachMm: 150, minStripMm: 75 } });
+  },
+});
+```
+
 ## Material quantities by layer
 
 Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.
@@ -29184,6 +29411,59 @@ export default defineScript({
 });
 ```
 
+## Plant a bed with a weighted mix of plants
+
+A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.
+
+Run it: `npm run example -- planting-mix`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/planting-mix.ts`](../../packages/bim-script/examples/planting-mix.ts).
+
+```ts
+/**
+ * Fill one bed with three plants by weight, in groups of three, and list them in a plant schedule.
+ *
+ * `civil.plantingLayout` works out the places for the whole bed at one spacing, then shares them out: each plant gets
+ * the whole number nearest its weight. The weights, spacing and group size are the script's own. Nothing here knows
+ * which plants grow well together.
+ *
+ * Run it: `npm run example -- planting-mix`.
+ */
+import { civil, defineScript, building, units, type CivilPlantingLayoutSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    plant: { type: "boolean", default: true, label: "Place the plants (off: preview only)" },
+  },
+  run(ctx, p) {
+    ctx.note({ publicNote: "Lay out a mixed bed of three plants by weight." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const bed = civil.groundcover(ctx, { level, id: "mixed-bed", species: "Mulch", points: [at(0, 0), at(30, 0), at(30, 9), at(0, 9)] });
+    const layout: CivilPlantingLayoutSpec = {
+      bed,
+      mix: [
+        { plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" }, weight: 50, schedule: { container: "#3 Cont." } },
+        { plant: { species: "tropical_shrub", plantHeight: ft(4), mark: "TS" }, weight: 30, schedule: { container: "#7 Cont." } },
+        { plant: { species: "ornamental_grass", plantHeight: ft(1.5), mark: "LG" }, weight: 20, schedule: { botanicalName: "Liriope muscari", commonName: "Lilyturf", container: "#1 Cont." } },
+      ],
+      groupSize: 3,
+      spacing: ft(3),
+      edgeSetback: ft(1.5),
+      pattern: "square",
+    };
+    const preview = civil.plantingLayout(ctx, layout);
+    ctx.report("Preview", { places: preview.count, mix: preview.mix });
+    if (!p.plant) return;
+    const planted = civil.plantingLayout(ctx, { ...layout, create: true });
+    const again = civil.plantingLayout(ctx, { ...layout, create: true });
+    ctx.report("Planted", { placed: planted.created.length, mix: planted.mix, placedByASecondRun: again.created.length });
+  },
+});
+```
+
 ## Fill a planting bed at a set spacing
 
 An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.
@@ -36320,6 +36600,205 @@ export default defineScript({
     building.moveWall(ctx, wing, { x: ft(-0.5), y: ft(0) }, { disjoin: true });
     ctx.report("6. The wing wall moved 6 in, and back", { before: settled, moved, back: outOfDate(), otherLoads: structural.foundationPlan(ctx, spec(24, 150)).outOfDate.length });
     ctx.label(`Foundation from framing loads: ${second.strips.length} strips and ${second.pads.length} pad. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+## Roof uplift from the rafters to the footings, and the connectors for it
+
+A small wood house with rafters, a ridge beam on posts and a window: the gravity path, then two SAMPLE wind uplift cases (one with an edge zone) carried down that path less the dead load allowed against them, with the net force at each rafter end, stud line, window jamb, post and footing. Checks rafter ties, wall straps and sole ties for it, finds the rafter tie short in the edge zone and chooses a stronger one. SAMPLE values throughout.
+
+Run it: `npm run example -- roof-uplift-to-connectors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-uplift-to-connectors.ts`](../../packages/bim-script/examples/roof-uplift-to-connectors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wind uplift on a small house, from the rafters to the footings, and the
+ * connectors that hold it down.
+ *
+ * A 24 ft x 24 ft one-story house: 2x6 walls on continuous footings, a window
+ * in the south wall, 2x8 rafters at 16 in. on the two long walls and a ridge
+ * beam on three posts.
+ *
+ * 1. The gravity load transfer gives the path (structural.gravityTransfer).
+ * 2. The engineer states the uplift: two wind cases, one with more on the
+ *    first rafters (an edge zone), and the dead load they allow against it
+ *    (structural.roofUplift). A third case states the site and a coefficient
+ *    instead, and ASCE 7's pressure is worked out from them.
+ * 3. Read the net force at each rafter end, stud line, jamb and post
+ *    (structural.roofUpliftOf).
+ * 4. A connector set that names the uplift is checked for it: rafter ties,
+ *    straps at the window's jambs, and ties from the studs to the footing
+ *    (structural.connectors). The tie is short in the edge zone, and
+ *    the joints with nothing on them are counted.
+ * 5. The main system's cases say which way they blow, so each is paired with
+ *    the shear walls' wind in that direction and each hold-down gets both,
+ *    with the dead load counted once. The rafters, the window's header, the
+ *    studs and the chord posts are checked bent and pulled up, and the
+ *    footings for staying down and for their own bending.
+ * 6. The long walls' panels carry the rafters' uplift down while they carry
+ *    shear (SDPWS 2021 4.4): the engineer states the nominal value and the
+ *    nailing, and the section's construction rules are checked. The bottom
+ *    plate has no strength across its grain, so its bolts and plate washers
+ *    are checked as a detail, and the wood under the washers for bearing.
+ * 7. The load path lists every link from the roof to the ground, and says
+ *    which are not resolved.
+ *
+ * Every load, source, product and capacity is a made-up SAMPLE. Not for
+ * construction.
+ *
+ * Run it: `npm run example -- roof-uplift-to-connectors`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const at = (xIn: number, yIn: number) => ({ x: inch(1300 * 12 + xIn), y: inch(-520 * 12 + yIn) });
+const W = 288;
+const WALL = 96;
+// 2x8 at 6/12: the roof's underside at the eave edge puts the rafter's bottom 2 in. below the wall's top at its outer face, 12 in. in.
+const ROOF_BASE = WALL + 7.25 * Math.sqrt(1.25) - 2 - 6;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Carry SAMPLE wind uplift from the rafters of a small wood house to its footings, and check SAMPLE connectors for it." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const level = building.level(ctx, { name: "RU Level 1", elevation: ft(0) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(WALL) });
+    const south = wall([0, 2.75], [W, 2.75]);
+    const north = wall([0, W - 2.75], [W, W - 2.75]);
+    const west = wall([2.75, 5.5], [2.75, W - 5.5]);
+    const east = wall([W - 2.75, 5.5], [W - 2.75, W - 5.5]);
+    building.window(ctx, { wall: south, along: ft(12), width: inch(72), height: inch(48), sill: inch(36) });
+    const strip = (x: number, y: number, w: number, d: number, mark: string) => building.footing(ctx, { level, at: at(x, y), width: inch(w), depth: inch(d), thickness: inch(10), mark });
+    strip(W / 2, 2.75, W + 24, 24, "F1");
+    strip(W / 2, W - 2.75, W + 24, 24, "F2");
+    strip(2.75, W / 2, 24, W - 24, "F3");
+    strip(W - 2.75, W / 2, 24, W - 24, "F4");
+    building.footing(ctx, { level, at: at(W / 2, W / 2), width: inch(30), thickness: inch(12), mark: "P1" });
+    const roof = building.roof(ctx, { level, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(ROOF_BASE) });
+    const framing = structural.frameRoof(ctx, {
+      roof, rafterSize: "2x8", spacing: inch(16), supports: [south, north],
+      ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(12), inch(W - 2.75)], postSize: "6x6", postBase: ft(0) },
+    });
+
+    // 1. The path. Its dead load is the gravity design's, not what holds the roof down.
+    const transfer = structural.gravityTransfer(ctx, { framing: [framing], roofLoads: { dead: { psf: 15, source: "SAMPLE dead load takeoff" }, roofLive: { psf: 20, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 2. The uplift, as an engineer states it.
+    const wind = "SAMPLE wind calculation W-1, not a real pressure";
+    const stated = {
+      gravityTransfer: transfer, basis: "asd" as const,
+      site: { speedMph: 115, riskCategory: "II" as const, exposure: "C" as const, meanRoofHeightFt: 15, leastWidthFt: 24, enclosure: "enclosed" as const, kzt: 1, source: "SAMPLE site: speed as if read from the ASCE hazard tool" },
+      cases: [
+        { name: "W1", method: "directional" as const, direction: "x" as const, roofs: [{ framing, psf: 24, source: wind }] },
+        { name: "W2 edge", method: "components" as const, roofs: [{ framing, psf: 18, source: wind }, { framing, psf: 60, source: `${wind}, edge zone`, members: ["R1-f0", "R2-f0", "R3-f0"] }] },
+        { name: "W3 site", method: "directional" as const, direction: "y" as const, roofs: [{ framing, coefficient: { value: -0.7, zone: "SAMPLE G x Cp" }, source: "SAMPLE coefficient, not read from a figure" }] },
+      ],
+      resistingDead: [{ framing, psf: 8, source: "SAMPLE: least dead load, sheathing and one layer of shingles" }],
+      wallWeight: [south, north, west, east].map((w) => ({ wall: w, plf: 64, source: "SAMPLE: 8 psf by 8 ft" })),
+    };
+    const uplift = structural.roofUplift(ctx, stated);
+
+    // 3. What each joint has to hold.
+    const read = structural.roofUpliftOf(ctx, uplift);
+    const most = (kind: string, jamb: boolean) => read.joints.filter((j) => j.kind === kind && j.jamb === jamb).sort((a, b) => b.worst.netLb - a.worst.netLb)[0];
+    ctx.report("1. Uplift", {
+      complete: read.complete, combination: `${read.combination}, ${read.standard}`,
+      worst: ([["member_end", false], ["wall_top", false], ["wall_top", true], ["wall_base", false], ["wall_base", true], ["post_base", false]] as const).flatMap(([kind, jamb]) => { const j = most(kind, jamb); return j ? [`${kind}${jamb ? " at a jamb" : ""}: ${j.worst.netLb} lb (${j.worst.case}: wind ${j.worst.windLb}, dead ${j.worst.deadLb})`] : []; }),
+      foundations: read.foundations.map((f) => `${f.id}: ${f.worst.netLb} lb`),
+      balance: read.balance.map((b) => `${b.case}: ${b.rows.map((r) => `${r.what} ${r.windLb}`).join(", ")}`),
+      findings: read.findings.map((f) => `${f.severity}: ${f.message}`),
+    });
+
+    // 4. Connectors for it. The rafters bear on the walls, so a tie there is for uplift alone.
+    const product = (model: string, use: "roof_to_wall" | "strap" | "tie", lb: number, count: number) => ({
+      origin: "engineer" as const, model, source: "SAMPLE connector note CN-2", use: [use], basis: "asd" as const, capacities: [{ direction: "up" as const, lb, duration: 1.6 }],
+      fasteners: [{ into: "each member", type: "8d x 1-1/2 in", count }], limits: { slopeDeg: 45 },
+    });
+    const seats = read.joints.filter((j) => j.kind === "member_end" && (j.to === `wall ${south}` || j.to === `wall ${north}`));
+    const members = [...new Set(seats.map((j) => j.id.split("/")[1] ?? ""))];
+    const set = structural.connectors(ctx, {
+      scope: { gravityTransfer: transfer, roofUplift: uplift, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } },
+      library: { TIE: product("SAMPLE-T200", "roof_to_wall", 200, 5), TIE2: product("SAMPLE-T500", "roof_to_wall", 500, 10), STRAP: product("SAMPLE-S900", "strap", 900, 12), SOLE: product("SAMPLE-P600", "tie", 600, 8) },
+      connections: [
+        { id: "UP1", at: { framing, members, end: seats[0]?.id.endsWith("/a") ? "a" : "b" }, product: "TIE" },
+        { id: "UP2", at: { uplift, walls: [south, north], end: "top", where: "field" }, product: "STRAP" },
+        { id: "UP3", at: { uplift, walls: [south], end: "top", where: "jambs" }, product: "STRAP" },
+        { id: "UP4", at: { uplift, walls: [south, north], end: "base" }, product: "SOLE", anchorage: { basis: "asd", up: 700, source: "SAMPLE anchor calculation A-1" } },
+      ],
+    });
+    const status = () => { const c = structural.connectorsOf(ctx, set); return { connections: c.connections.map((x) => `${x.id}: ${x.model} at ${x.places.length} places, ${x.status} at ${x.worst}`), findings: c.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("2. Connectors: the rafter tie is short in the edge zone", { ...status(), options: structural.connectorOptions(ctx, set, "UP1").map((o) => `${o.productId}: ${o.fits ? "passes" : "no"} at ${o.worst?.toFixed(2) ?? "-"}`) });
+    // The engineer's own pick.
+    structural.chooseConnector(ctx, set, { connection: "UP1", product: "TIE2" });
+    for (const [connection, chosen] of [["UP2", "STRAP"], ["UP3", "STRAP"], ["UP4", "SOLE"]] as const) structural.chooseConnector(ctx, set, { connection, product: chosen });
+    ctx.report("3. Chosen", status());
+
+    // 5. The shear walls in the same wind: W1 blows along x and W3 along y, so each goes with its own overturning.
+    const sample = (v: number) => ({ lb: v, source: "SAMPLE base shear calculation W-1, not a real demand" });
+    const line = (id: string, direction: "x" | "y", w: string) => ({ id, direction, supports: roof, walls: [{ wall: w, type: "SW1" }] });
+    const lateral = structural.lateralSystem(ctx, {
+      basis: { basis: "asd", source: "SAMPLE: ASD level forces (0.6W, 0.7E) as stated by the engineer" },
+      diaphragms: [{ id: roof, distribution: "flexible", forces: { x: { wind: sample(5400), seismic: sample(2000) }, y: { wind: sample(5400), seismic: sample(2000) } }, allowable: { wind: { plf: 420, source: "SAMPLE" }, seismic: { plf: 300, source: "SAMPLE" } } }],
+      lines: [line("A", "x", south), line("B", "x", north), line("1", "y", west), line("2", "y", east)],
+      wallTypes: { SW1: { unitShear: { wind: { plf: 490, source: "SAMPLE panel value" }, seismic: { plf: 350, source: "SAMPLE panel value" } }, maxAspect: { ratio: 3.5, source: "SAMPLE" }, holdDown: { lb: 1800, source: "SAMPLE hold-down report" }, sillAnchorage: { plf: 600, source: "SAMPLE" }, wallDead: { psf: 8, source: "SAMPLE" } } },
+      options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: "SAMPLE" } },
+    });
+    for (const [key, instrument, edition] of [["nds", "NDS", "2018"], ["sdpws", "SDPWS", "2021"]] as const) if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${instrument} ${edition} (SAMPLE)`, value: `${instrument} ${edition}`,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+    const wood = { fb: 900, fv: 180, ft: 575, e: 1_600_000, emin: 580_000, cd: 1.6, source: "SAMPLE design values, not a real grade" };
+    structural.roofUplift(ctx, {
+      ...stated, id: uplift,
+      lateral: { system: lateral, upliftBy: "hold_downs", source: "SAMPLE detail: panels lap the plate and the sole" },
+      members: [
+        { id: "rafters", on: { framing, members: "all", role: "rafter" }, ...wood, cf: 1.2, cr: 1.15, bottomBraceFt: 0, deflection: 180 },
+        { id: "ridge", on: { framing, members: ["RB1"] }, ...wood, cf: 1, bottomBraceFt: 12, deflection: 240, pliesLb: 900 },
+        { id: "posts", on: { framing, posts: "all" }, section: { thicknessIn: 5.5, depthIn: 5.5 }, ...wood, holeIn: 0.8125 },
+        { id: "header", on: { walls: [south], part: "headers" }, section: { thicknessIn: 1.5, depthIn: 9.25, plies: 2 }, ...wood, cf: 1.1, bottomBraceFt: 6, deflection: 240, pliesLb: 900 },
+        { id: "studs", on: { walls: [south, north], part: "studs" }, section: { thicknessIn: 1.5, depthIn: 5.5 }, ...wood, cft: 1.3, cf: 1.3, cr: 1.15, studSpacingIn: 16, facePsf: 26 },
+        { id: "jambs", on: { walls: [south], part: "jambs" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cft: 1.3, cf: 1.3, studSpacingIn: 45, facePsf: 26 },
+        { id: "plates", on: { walls: [south, north], part: "top_plate" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cfu: 1.15, studSpacingIn: 16 },
+        { id: "chords", on: { walls: [south, north, west, east], part: "chords" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cft: 1.3, holeIn: 0.6875 },
+      ],
+      footings: { concretePcf: 145, soilPcf: 100, soilDepthFt: 0, allowablePsf: 1500, friction: 0.35, slidingFactor: 1, source: "SAMPLE soil report" },
+      footingStrength: [{ footings: read.foundations.map((f) => f.id), hogLbFt: 3000, sagLbFt: 5000, shearLb: 4000, basis: "asd", source: "SAMPLE footing design F-1" }],
+      // 6. Uplift and shear in the same panels. The nominal value is the engineer's, from SDPWS 2021 Table 4.4.1; this one is made up.
+      sheathing: [{
+        walls: [south, north], panel: "osb", thicknessIn: 0.4375, g: { value: 0.5, source: "SAMPLE framing" }, nominal: { plf: 600, source: "SAMPLE, not Table 4.4.1's value" },
+        rows: 1, rowSpacingIn: 3, edgeIn: 0.75, joints: "none", top: { upperPlate: true, sameSide: true }, base: { to: "foundation", maxSpacingIn: 24, endMinIn: 6, endMaxIn: 9, source: "SAMPLE, not Table 4.4.1.6's value" }, source: "SAMPLE wall detail S-4",
+      }],
+      solePlates: [{
+        walls: [south, north], load: "through_plate", washer: { thicknessIn: 0.25, widthIn: 3, lengthIn: 3, edgeIn: 0.5 }, bolt: { diaIn: 0.625, spacingIn: 24, upLb: 1400, basis: "asd", source: "SAMPLE anchor calculation A-1" },
+        fcPerp: { psi: 425, source: "SAMPLE" }, source: "SAMPLE sill detail S-5",
+      }],
+      bearing: [{ id: "ridge straps", on: { framing, posts: "top" }, kind: "strap", lengthIn: 1.25, widthIn: 4.5, endIn: 0, fcPerp: 425, source: "SAMPLE strap over the ridge" }],
+    });
+    const all = structural.roofUpliftOf(ctx, uplift);
+    const ratio = (c: { readonly check: string; readonly ratio: number | null; readonly status: string }) => `${c.check} ${c.ratio?.toFixed(2) ?? "-"} ${c.status}`;
+    ctx.report("4. With the shear walls, panels, members and footings", {
+      pressures: all.pressures.map((p) => `${p.case}: ${p.psf} psf${p.how ? ` (${p.how})` : ""}`),
+      holdDowns: all.chords.filter((c) => c.netLb > 0).map((c) => `${c.chord}: overturning ${c.overturningLb} + roof less dead ${c.upliftLb} = ${c.netLb} of ${c.holdDownLb ?? "-"} lb, ${c.status} (${c.case})`),
+      walls: all.walls.map((w) => `${w.label}: ${w.checks.map(ratio).join("; ")}`),
+      seats: all.seats.map((x) => `${x.id}: ${x.checks.map(ratio).join("; ")}`),
+      tornado: all.tornado?.why ?? "",
+      members: all.members.map((m) => `${m.id}: ${m.turned} of ${m.count} turned: ${m.checks.map(ratio).join("; ")}`),
+      footings: all.footings.map((f) => `${f.label}: ${f.checks.map(ratio).join("; ")}`),
+      path: all.loadPath.links.filter((l) => l.step !== "load").map((l) => `${l.step}: ${l.what}, ${l.on}: ${l.demandLb ?? "-"} / ${l.capacityLb ?? "-"} lb, ${l.ratio?.toFixed(2) ?? "-"} ${l.status}`),
+      resolved: all.loadPath.resolved, unresolved: all.loadPath.unresolved, notes: all.loadPath.notes,
+      findings: all.findings.map((f) => `${f.severity}: ${f.message}`),
+    });
+    ctx.label(`Roof uplift: ${read.joints.filter((j) => j.worst.netLb > 0).length} joints pulled up, ${read.combination}. SAMPLE loads, not for construction.`);
   },
 });
 ```
@@ -46114,6 +46593,66 @@ export default defineScript({
     const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
     for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
     ctx.report("Not measured", notMeasured);
+  },
+});
+```
+
+## Order and cut a room's trim
+
+A sample office with a door and an opening, the baseboard and crown lengths to buy with what to cut from each, and the same list as a live block on a new sheet. It then widens the door and lists it again.
+
+Run it: `npm run example -- trim-stock`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/trim-stock.ts`](../../packages/bim-script/examples/trim-stock.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- trim-stock
+ * Fits a room's baseboard and crown into lengths you can buy, puts the list on a sheet as a live block, then widens
+ * the door. The stock lengths, saw cut and allowance are examples. Use your supplier's lengths and your own saw.
+ */
+import { building, cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+const STOCK_MM = [2400, 3600, 4800, 6000];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1145", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample office and list its trim to buy and cut on a new sheet." });
+    const level = building.level(ctx, { name: "Trim stock level", elevation: units.m(100) });
+    const walls = building.walls(ctx, {
+      level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+      points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+    });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+    building.opening(ctx, { wall: walls.element(3), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+    const room = building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" });
+
+    const tell = (title: string) => {
+      const t = cost.trimStock(ctx, {
+        spaceIds: [room], baseboardHeight: units.mm(100), crown: { top: units.mm(2700), height: units.mm(90) },
+        stockLengths: STOCK_MM.map((x) => units.mm(x)), kerf: units.mm(3), allowance: units.mm(20),
+      });
+      ctx.report(title, { complete: t.complete, trim: t.lines.map((l) => ({
+        trim: l.trim,
+        buy: l.buy.map((b) => `${b.count} at ${b.stockMm} mm`),
+        cut: l.plan.sticks.map((s) => `${s.stockMm}: ${s.pieces.map((p) => `${p.key} ${Math.round(p.lengthMm)}`).join(", ")}`),
+        leastForTheseCuts: l.plan.least,
+      })) });
+    };
+    tell("With a 900 mm door");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TRIM TO BUY AND CUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.trim_stock", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: room, title: "OFFICE 101: TRIM TO BUY AND CUT",
+      options: { baseboardHeightMm: 100, crownTopMm: 2700, crownHeightMm: 90, stockMm: STOCK_MM.join(", "), kerfMm: 3, allowanceMm: 20 },
+    });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.resizeOpening(ctx, door, { width: units.mm(1800) });
+    tell("With an 1800 mm door");
+    ctx.label("Office trim to buy and cut");
   },
 });
 ```

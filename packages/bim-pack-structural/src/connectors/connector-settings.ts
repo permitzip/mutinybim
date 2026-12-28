@@ -91,8 +91,12 @@ const demand = z.strictObject({
 export type StatedDemand = z.infer<typeof demand>;
 const ident = z.string().trim().min(1).max(200);
 const at = z.union([
-  z.strictObject({ framing: ident, members: z.array(z.string().trim().min(1).max(200)).min(1).max(120), end: z.enum(["a", "b", "both", "top", "base"]) }),
+  z.strictObject({ framing: ident, members: z.array(z.string().trim().min(1).max(200)).min(1).max(120), end: z.enum(["a", "b", "both", "between", "top", "base"]) }),
   z.strictObject({ lateral: ident, chords: z.array(short).min(1).max(80) }),
+  /** Every stud line a roof uplift set pulls on, into the top or out of the base of these walls; jambs are the sides of openings, field the rest. */
+  z.strictObject({ uplift: ident, walls: z.array(ident).min(1).max(30), end: z.enum(["top", "base"]), where: z.enum(["jambs", "field"]).optional() }),
+  /** Trusses on their walls, where a roof uplift set reads their supplier's uplift. */
+  z.strictObject({ uplift: ident, trusses: z.union([z.literal("all"), z.array(ident).min(1).max(120)]) }),
 ]);
 export type ConnectionPlace = z.infer<typeof at>;
 const connection = z.strictObject({
@@ -117,6 +121,7 @@ export type ConnectorConnection = z.infer<typeof connection>;
 const scope = z.strictObject({
   gravityTransfer: ident.optional(),
   lateralSystem: ident.optional(),
+  roofUplift: ident.optional(),
   /** The load duration factor of each load, NDS Table 2.3.2: it depends on which live load it is, so it is stated. */
   duration: z.strictObject({ floor_live: duration, roof_live: duration, snow: duration, lateral: duration, source }).optional(),
 });
@@ -151,11 +156,11 @@ const LIBRARY: JsonField<Record<string, ConnectorProduct>> = {
 };
 const CONNECTIONS: JsonField<ConnectorConnection[]> = {
   key: "struct.connector_connections", max: 8000, label: "Connections", property: "Connections", schema: z.array(connection).max(60),
-  description: "JSON list: { id, product?, at: { framing, members, end } or { lateral, chords }, service?, fasteners?, demands?, anchorage?, sg?, restrictionsMet?, chosenFor? }. The members are the framing sets' own keys (J5, G1), the chords a lateral system's (FA-W1-1:start).",
+  description: "JSON list: { id, product?, at: { framing, members, end } or { lateral, chords } or { uplift, walls, end (top | base), where? (jambs | field) } or { uplift, trusses (all, or ids) }, service?, fasteners?, demands?, anchorage?, sg?, restrictionsMet?, chosenFor? }. The members are the framing sets' own keys (J5, G1), the chords a lateral system's (FA-W1-1:start).",
 };
 const SCOPE: JsonField<ConnectorScope> = {
   key: "struct.connector_scope", max: 800, label: "What it connects", property: "Scope", schema: scope,
-  description: "JSON: { gravityTransfer?, lateralSystem?, duration?: { floor_live, roof_live, snow, lateral, source } }. The gravity load transfer and the lateral system its demands are read from, and the load duration factor of each load.",
+  description: "JSON: { gravityTransfer?, lateralSystem?, roofUplift?, duration?: { floor_live, roof_live, snow, lateral, source } }. The gravity load transfer, the lateral system and the roof uplift its demands are read from, and the load duration factor of each load.",
 };
 const MEMBER_SIDES: JsonField<MemberSideSetting[]> = {
   key: "struct.connector_member_sides", max: 8000, label: "Wood member at each connection", property: "MemberSides", schema: z.array(memberSide).max(60),
