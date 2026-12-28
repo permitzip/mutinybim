@@ -1049,6 +1049,23 @@ export function* clashReportSteps(
   return yield* stepsWithin((run) => withModelStatePacks(model, run), reportSteps(model, options, touchedIds, input, linkedSources));
 }
 
+// Losing coverage can make a finding disappear without fixing it. Ignore unrelated idle rules.
+function coverageGap(options: RawClashReportOptions, state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[], side: string, hidden?: ReadonlySet<string>) {
+  if (hidden?.size) {
+    const filtered = other.find(f => hidden.has(clashComparisonKey(f)));
+    if (filtered) return `${filtered.rule} still found the clash, but the severity filter hid it on the ${side} model. Include lower severities to compare.`;
+  }
+  // The availability list only covers enabled rules. Stored settings can differ across the edit.
+  const disabled = clashRulesTurnedOff(state, options);
+  if (!skipped.length && !disabled.length) return;
+  const needed = new Set(options.onlyRules);
+  for (const finding of other) needed.add(finding.rule);
+  const off = disabled.find(({ rule }) => needed.has(rule));
+  if (off) return `${off.rule} did not run on the ${side} model. The ${off.setBy} settings turned it off.`;
+  const missing = skipped.find(({ rule }) => needed.has(rule));
+  return missing ? `${missing.rule} did not run on the ${side} model. ${missing.reason}` : undefined;
+}
+
 function* reportSteps(
   model: ModelState,
   options: RawClashReportOptions,
@@ -1076,24 +1093,8 @@ function* reportSteps(
   const hiddenBefore = trackSeverity ? new Set<string>() : undefined;
   const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable, hiddenBefore);
   yield;
-  // Losing coverage can make a finding disappear without fixing it. Ignore unrelated idle rules.
-  const coverageGap = (state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[], side: string, hidden?: ReadonlySet<string>) => {
-    if (hidden?.size) {
-      const filtered = other.find(f => hidden.has(clashComparisonKey(f)));
-      if (filtered) return `${filtered.rule} still found the clash, but the severity filter hid it on the ${side} model. Include lower severities to compare.`;
-    }
-    // The availability list only covers enabled rules. Stored settings can differ across the edit.
-    const disabled = clashRulesTurnedOff(state, options);
-    if (!skipped.length && !disabled.length) return;
-    const needed = new Set(options.onlyRules);
-    for (const finding of other) needed.add(finding.rule);
-    const off = disabled.find(({ rule }) => needed.has(rule));
-    if (off) return `${off.rule} did not run on the ${side} model. The ${off.setBy} settings turned it off.`;
-    const missing = skipped.find(({ rule }) => needed.has(rule));
-    return missing ? `${missing.rule} did not run on the ${side} model. ${missing.reason}` : undefined;
-  };
   const failed = notCheckedWords(original) ?? notCheckedWords(all)
-    ?? coverageGap(model, unavailable, original, "edited", hiddenAfter) ?? coverageGap(before, beforeUnavailable, all, "input", hiddenBefore);
+    ?? coverageGap(options, model, unavailable, original, "edited", hiddenAfter) ?? coverageGap(options, before, beforeUnavailable, all, "input", hiddenBefore);
   if (failed) {
     const report = summarize();
     return { ...report, warning: [report.warning, "Could not compare clashes.", failed].filter(Boolean).join(" ") };
@@ -1289,7 +1290,7 @@ export interface MergeBranchesSpec {
 }
 
 export interface MergeBranchesReport extends ThreeWayMerge {
-  /** Absent unless requested and conflict-free. Only geometry supplied by the host is compared. */
+  /** Absent on a conflict or a gap in rule coverage. Linked results require complete linked geometry. */
   readonly clashComparison?: {
     readonly native: ClashDelta;
     readonly linked: ClashDelta | null;
@@ -1301,30 +1302,39 @@ export interface MergeBranchesReport extends ThreeWayMerge {
   readonly settings?: SettingsMergeResult;
 }
 
-function compareMergeClashes(target: ModelState, merged: ThreeWayMerge, sources: readonly LinkedSurfaceSource[], scope: true | "writes", settings?: ModelSettings) {
+function compareMergeClashes(target: ModelState, merged: ThreeWayMerge, slice: ModelSlice | undefined, scope: true | "writes", settings?: ModelSettings) {
   const elements = draftElements(target.elements);
   for (const { elementId, record } of merged.writes) {
     if (record) elements[elementId] = record;
     else delete elements[elementId];
   }
+  const sources = slice?.linkedSources ?? [];
   const loaded = sources.filter(source => source.elements.length);
+  const linksComplete = !slice?.linkedIncomplete && !slice?.linkedUnread?.length && loaded.length === sources.length;
   const ids = merged.writes.map(write => write.elementId);
   const reuse: ClashIndexReuse = { changedIds: new Set(ids) };
-  const hard = (model: ModelState) => {
+  const options: RawClashReportOptions = { types: ["hard"], scope: "all" };
+  const hard = (model: ModelState, skipped: RuleNotRun[]) => {
     // An empty ids array normally means the whole model. Here it means no changed objects.
     const present = ids.filter(id => model.elements[id]);
     if (scope === "writes" && !present.length) return [];
-    return finish(clashSteps(model, {
-      types: ["hard"], scope: "all",
+    return finish(scopedClashSteps(model, {
+      ...options,
       ...(scope === "writes" ? { ids: present, involving: true } : {}),
-    }, [], undefined, loaded, settings ? undefined : reuse));
+    }, [], undefined, linksComplete ? loaded : [], skipped, undefined, undefined, settings ? undefined : reuse));
   };
-  const before = hard(target);
-  const after = hard({ ...target, elements: freezeElements(elements), settings: settings ?? target.settings });
+  const proposed = { ...target, elements: freezeElements(elements), settings: settings ?? target.settings };
+  const beforeSkipped: RuleNotRun[] = [];
+  const afterSkipped: RuleNotRun[] = [];
+  const before = hard(target, beforeSkipped);
+  const after = hard(proposed, afterSkipped);
+  if (notCheckedWords(before) || notCheckedWords(after)
+    || coverageGap(options, target, beforeSkipped, after, "input")
+    || coverageGap(options, proposed, afterSkipped, before, "merged")) return undefined;
   const linked = (f: Finding) => !!f.linked?.length;
   return {
     native: clashDelta(before.filter(f => !linked(f)), after.filter(f => !linked(f))),
-    linked: loaded.length ? clashDelta(before.filter(linked), after.filter(linked)) : null,
+    linked: linksComplete && loaded.length ? clashDelta(before.filter(linked), after.filter(linked)) : null,
     linkedModelIds: loaded.map(s => s.modelId).sort(),
     unloadedModelIds: sources.filter(s => !s.elements.length).map(s => s.modelId).sort(),
   };
@@ -1920,14 +1930,15 @@ export const checks = {
           )
         : undefined;
       const conflicts = settings?.conflict ? [...merged.conflicts, settings.conflict] : merged.conflicts;
+      const clashComparison = spec.compareClashes && !conflicts.length
+        ? compareMergeClashes(model, merged, sliceOf(ctx), spec.compareClashes, settings?.nextSettings ?? undefined)
+        : undefined;
       return {
         ...merged,
         conflicts,
         ...(settings ? { settings } : {}),
         clean: conflicts.length === 0,
-        ...(spec.compareClashes && !conflicts.length ? {
-          clashComparison: compareMergeClashes(model, merged, sliceOf(ctx)?.linkedSources ?? [], spec.compareClashes, settings?.nextSettings ?? undefined),
-        } : {}),
+        ...(clashComparison ? { clashComparison } : {}),
       };
     };
     // A partial read can omit an existing record; that is not a deletion.

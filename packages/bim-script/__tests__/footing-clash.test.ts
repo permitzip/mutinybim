@@ -119,5 +119,15 @@ it("compares the merged target against the same linked deck without changing the
       { globalId: "deck", name: "Deck", ifcClass: "IfcSlab", kind: "slab", box: [0, 0, -300, 11000, 3000, 0] },
     ] }],
   });
+  const partial = defineScript({
+    kind: "layout", reads: { all: true, linked: true }, parameters: {},
+    run(ctx) {
+      const report = checks.mergeBranches(ctx, { base: {}, theirs: {}, changedOnTheirs: [], changedOnOurs: [], compareClashes: true });
+      expect(report.clashComparison?.native.introduced).toEqual([]);
+      expect(report.clashComparison?.linked).toBeNull();
+      ctx.report("Merge status", report.clean);
+    },
+  });
+  await runScript(partial, { slice: { ...slice, linkedIncomplete: true, linkedUnread: ["Mechanical"] }, values: {}, scriptHash: "shell-unread" });
   await runScript(script, { slice, values: {}, scriptHash: "merge-deck-check" });
 });

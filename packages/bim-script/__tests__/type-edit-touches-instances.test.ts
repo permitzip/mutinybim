@@ -136,6 +136,29 @@ describe("a part type edit touches its placed parts", () => {
     const slice = sliceModel(before, script.manifest.reads, [], serverProtocol().features);
     const output = await withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:rule-off" }));
     const { after } = afterEdits(before, output);
+    const compare = async (target: ModelState, incoming: ModelState, expectResolution: boolean) => {
+      const merge = defineScript({
+        kind: "layout", reads: { all: true }, parameters: {},
+        run(ctx) {
+          const report = checks.mergeBranches(ctx, {
+            base: target, theirs: incoming, baseSettings: target.settings, theirsSettings: incoming.settings,
+            changedOnOurs: [], compareClashes: true,
+          });
+          expect(report.clean).toBe(true);
+          ctx.report("Merge status", report.clean);
+          if (!expectResolution) {
+            expect(report.clashComparison).toBeUndefined();
+          } else {
+            expect(report.clashComparison?.native.resolved.map(f => f.rule)).toEqual(["clash-hard"]);
+          }
+        },
+      });
+      const input = sliceModel(target, merge.manifest.reads, [], serverProtocol().features);
+      await runScript(merge, { slice: input, values: {}, scriptHash: "sha256:merge-coverage" });
+    };
+    await compare(before, after, false);
+    await compare(after, before, false);
+    await compare(before, model(1600), true);
     const options = { scope: "all", types: ["hard"], compare: true } as const;
     const off = evaluateClashReport(after, options, [], before);
     expect(off).toMatchObject({ total: 0, turned_off: [{ rule: "clash-hard" }] });
