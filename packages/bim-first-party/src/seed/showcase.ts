@@ -171,7 +171,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FND_KEYS, FOUNDATION_TYPE_CLASS, PAD_FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById, structureOnlyCategoryOverrides } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FND_KEYS, FOUNDATION_TYPE_CLASS, FOOTING_SCHEDULE, PAD_FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById, structureOnlyCategoryOverrides } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { publicationMetadataShowcaseCommands } from "./publication-metadata-showcase";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
@@ -219,7 +219,7 @@ import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
-import { appendShowcaseFootingStep } from "./showcase-footing-step";
+import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
@@ -281,9 +281,9 @@ import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases, showcaseRenovationPrice } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
-import { showcasePrecastBearing } from "./showcase-precast-bearing";
+import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseSteelConnectivity } from "./showcase-steel-connectivity";
-import { showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
+import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { showcaseWoodTrusses } from "./showcase-wood-trusses";
 import { showcaseWallFraming } from "./showcase-wall-framing";
 import { showcaseWoodDesign, showcaseWoodDesignSheet } from "./showcase-wood-design";
@@ -436,20 +436,20 @@ import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } 
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, PIECE_MARK_TAG_STYLE, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams, showcaseTieBeamCheck } from "./showcase-beam-concrete";
-import { showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
+import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
-import { showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
+import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseDimensionText } from "./showcase-dimension-text";
 import { showcaseRafterPlates } from "./showcase-rafter-plates";
-import { showcaseRingGrid, showcaseRingGridSheet } from "./showcase-ring-grid";
+import { RING_GRID_GROUP, showcaseRingGrid, showcaseRingGridSheet } from "./showcase-ring-grid";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
-import { showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
+import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
-import { F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
-import { showcaseStemWalls } from "./showcase-stem-walls";
+import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
+import { STEM_WALLS_GROUP, showcaseStemWalls } from "./showcase-stem-walls";
 import { showcaseGridHeads } from "./showcase-grid-heads";
 import { showcaseFurniturePlans } from "./showcase-furniture-plans";
 import { showcaseWallFinishNote, showcaseWallFinishViews } from "./showcase-room-wall-finishes";
@@ -457,8 +457,8 @@ import { showcaseCaseworkNote, showcaseCaseworkRun } from "./showcase-casework-r
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseOwnSectionMembers, showcaseOwnSectionSheet } from "./showcase-own-sections";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
-import { showcasePostOnBeam } from "./showcase-post-on-beam";
-import { showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
+import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
+import { EXCLUDE_ANCHORAGE, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
 import { showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { EXCLUDE_PAD_STUDIES, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
 import { showcaseSurfaceColors, showcaseSurfaceColorsSheet } from "./showcase-surface-colors";
@@ -499,7 +499,7 @@ import { showcaseUtilityDemandSheet, showcaseUtilityDemandTemplates } from "./sh
 import { showcaseFixtureTagsSheet } from "./showcase-fixture-tags";
 import { showcaseFixtureSymbolsSheet } from "./showcase-fixture-symbols";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
-import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
+import { DOOR_CLEARANCE_GROUP, DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
@@ -4617,7 +4617,40 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     {
-      type: "create_view", viewId: "view-sched-footings", name: "Foundation Type Schedules", viewType: "schedule",
+      type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
+      props: {
+        discipline: "structure",
+        // Keep one row per foundation for load checks and scripts. The sheet itself lists pad types.
+        scheduleV2: {
+          ...FOOTING_SCHEDULE,
+          filters: [
+            ...FOOTING_SCHEDULE.filters,
+            {
+              path: "group_id",
+              op: "not_in",
+              value: [
+                SHOWCASE_PRECAST_GROUP,
+                EXCLUDE_FOOTING_BODIES.value,
+                POST_ON_BEAM_GROUP,
+                ...EXCLUDE_FRAMING_STUDIES.value,
+                DOUBLE_TEE_TROUGH_GROUP,
+                EXCLUDE_FOUNDATION_ANCHORS.value,
+                DOOR_CLEARANCE_GROUP,
+                RING_GRID_GROUP,
+                EXCLUDE_ANCHORAGE.value,
+                FOUNDATION_TYPES_GROUP,
+                MEMBER_MOVE_GROUP,
+                STEM_WALLS_GROUP,
+                FOOTING_STEP_GROUP,
+                ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: "create_view", viewId: "view-sched-footing-types", name: "Foundation Type Schedules", viewType: "schedule",
       props: {
         discipline: "structure",
         // One row per pad size, however many footings have it: the three the foundation plans show. The studies' own sizes stay off S-101.
@@ -4679,7 +4712,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-struct-only-3d", sheetId: "sheet-s002", viewId: "view-struct-only-3d", center: { x: 407, y: 297 }, scale: 48 },
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
-    { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },
+    { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footing-types", center: { x: 670, y: 295 } },
     // The footing-clash example previews a pipe through F2B and a second one below this same S-101 pad.
     // Live ACI 318-19 spread footing check (struct.spread_footing, #1225) on the most heavily loaded pad, F2B: its plan size,
     // thickness and load-path dead and live load come from the model; the allowable bearing pressure and the bars are the

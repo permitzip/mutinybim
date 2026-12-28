@@ -1,7 +1,7 @@
 import type { BimElement, ElementId } from "@permitzip/bim-kernel";
 import type { FieldPathInfo, FieldResolverDef } from "@permitzip/bim-pack/runtime";
 import { elementTypeValue, readElementQuantityValue } from "@permitzip/bim-pack/runtime";
-import { sectionNameOf } from "./frame";
+import { beamLabelOf, sectionNameOf } from "./frame";
 
 /**
  * Structural fields a tag style can print (`{struct.section}`), as a row of
@@ -70,9 +70,7 @@ function resolveStructuralTagField(elements: Readonly<Record<string, BimElement>
       return { value: name, text: name };
     }
     case "struct.beam_label": {
-      if (el.kind !== "beam") return null;
-      // Rolled steel is called out by size; a precast or cast beam by its piece mark, never by a stand-in section name.
-      const text = (el.classId === "struct.beam_steel" ? sectionNameOf(elements, el) : null) || textOf(elementTypeValue(elements, el, "mark"));
+      const text = beamLabelOf(elements, el);
       return text ? { value: text, text } : null;
     }
     case "struct.grade": {

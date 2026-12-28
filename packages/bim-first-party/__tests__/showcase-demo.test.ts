@@ -3437,7 +3437,10 @@ describe("createShowcaseDemoModel", () => {
   });
 
   it("lists pads by type on S-101 and keeps the pile cap in its own family", () => {
-    const view = model.elements["view-sched-footings"];
+    const viewport = model.elements["vp-sched-footings"];
+    if (viewport?.kind !== "viewport") throw new Error("Missing the S-101 schedule viewport");
+    expect(viewport.viewId).toBe("view-sched-footing-types");
+    const view = model.elements[viewport.viewId];
     if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing footing schedule");
     const paper = scheduleV2Paper(model, view.props.scheduleV2);
     if (paper.kind !== "list") throw new Error("Expected a list of footing types");
