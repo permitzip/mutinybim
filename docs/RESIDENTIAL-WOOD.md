@@ -137,8 +137,9 @@ proposal. It applies only ready items without warnings, leaves existing framing
 alone, and reports how many items need review. Open **Set up house framing** to
 review those items or choose a different selection.
 
-The settings are held in the editor session, scoped to the model and its unit
-system. They are not stored in the BIM file. A changed model is previewed again.
+The settings stay in this editor session for the current model copy, branch
+and unit system. Switching copies or units requires a matching setup. A changed
+model must be previewed again. Check the save status after submitting an edit.
 The setup does not select sizes or check strength. To change the settings,
 edit them and propose again. Clear the checkbox to forget them.
 

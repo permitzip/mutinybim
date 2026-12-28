@@ -42,15 +42,15 @@ export function HouseFramingDialog({ open, onOpenChange, model, editBlocked, sub
   const [draft, setDraft] = useState<HouseDraft>(savedDraft ?? EMPTY_HOUSE)
   const [remember, setRemember] = useState(savedDraft !== undefined)
   // A proposal belongs to one draft on one revision of one model: any change asks for it again.
-  const [result, setResult] = useState<{ readonly items: readonly HouseFramingItem[]; readonly draft: HouseDraft; readonly modelId: string; readonly revision: ModelState['revision'] } | null>(() => {
+  const [result, setResult] = useState<{ readonly items: readonly HouseFramingItem[]; readonly draft: HouseDraft; readonly model: ModelState } | null>(() => {
     if (!savedDraft) return null
     const spec = houseSpecOf(model, savedDraft)
-    return 'refused' in spec ? null : { items: proposeHouse(model, spec), draft: savedDraft, modelId: model.modelId, revision: model.revision }
+    return 'refused' in spec ? null : { items: proposeHouse(model, spec), draft: savedDraft, model }
   })
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(result?.items.filter((i) => i.action === 'frame').map((i) => i.key) ?? []))
   const [refusal, setRefusal] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const items = result && result.draft === draft && result.modelId === model.modelId && result.revision === model.revision ? result.items : null
+  const items = result && result.draft === draft && result.model === model ? result.items : null
   const outdated = result !== null && items === null
 
   const set = (part: Part, key: string, value: string) => {
@@ -68,7 +68,7 @@ export function HouseFramingDialog({ open, onOpenChange, model, editBlocked, sub
     setRefusal(null)
     const next = proposeHouse(model, spec)
     if (remember) onRemember?.(draft)
-    setResult({ items: next, draft, modelId: model.modelId, revision: model.revision })
+    setResult({ items: next, draft, model })
     setChosen(new Set(next.filter((i) => i.action === 'frame').map((i) => i.key)))
   }
   const apply = () => {
@@ -81,7 +81,7 @@ export function HouseFramingDialog({ open, onOpenChange, model, editBlocked, sub
     }
     setRefusal(null)
     setResult(null)
-    setNotice('The framing is stored with the model. Open its framing sheets to check it, and propose again after a change: what is framed is kept.')
+    setNotice('Framing submitted. After it saves, open the framing sheets to check it. Propose again after a change to keep existing framing.')
   }
   const toggle = (key: string, on: boolean) => setChosen((c) => { const next = new Set(c); if (on) next.add(key); else next.delete(key); return next })
   const applyBlocked = editBlocked ?? (!items ? 'Propose the framing first.' : chosen.size === 0 ? 'Nothing is ticked.' : null)

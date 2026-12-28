@@ -132,3 +132,45 @@ it('enables the ribbon action only after saving and applies without reopening th
   expect(submit).toHaveBeenCalledTimes(1)
   view.unmount()
 })
+
+it('scopes remembered setup and open proposals to the current copy, model and units', () => {
+  const model = start().head
+  const generation = '7c2a0a09-1d25-4045-b1ab-f610944267dd'
+  const submit = jest.fn((_command: Command) => null)
+  let workflow: ReturnType<typeof useStructuralWorkflow>
+  function Harness({ current = model, scope = 'main', copy = generation }: { current?: ModelState; scope?: string; copy?: string }) {
+    workflow = useStructuralWorkflow({ model: current, modelCopy: { scope, generation: copy }, editBlocked: null, submit })
+    return <><button onClick={workflow.ribbon.houseFraming.run}>Setup</button>{workflow.overlay}</>
+  }
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByText('Setup'))
+  fireEvent.click(screen.getByLabelText(/Remember these settings/))
+  type('floors-joistSize', '2x10'); type('floors-spacingMm', '16"'); type('floors-maxSpanMm', "16'")
+  click('house-framing-propose')
+  expect(screen.getByTestId('house-framing-apply')).toHaveProperty('disabled', false)
+  view.rerender(<Harness current={{ ...model }} />)
+  expect(screen.getByTestId('house-framing-apply')).toHaveProperty('disabled', true)
+  for (const changed of [
+    <Harness scope="branch" />,
+    <Harness copy="28c18678-3c52-4c7f-abde-671ec6feb535" />,
+    <Harness current={{ ...model, modelId: 'other' }} />,
+    <Harness current={{ ...model, settings: { ...model.settings, unitSystem: 'metric' } }} />,
+  ]) {
+    view.rerender(changed)
+    expect(screen.getByTestId('house-floors-joistSize')).toHaveProperty('value', '')
+    expect(screen.queryByTestId('house-framing-saved-preview')).toBeNull()
+    expect(workflow!.ribbon.quickHouseFraming.blocked).toMatch(/Save/)
+    act(() => workflow!.ribbon.quickHouseFraming.run())
+    expect(submit).not.toHaveBeenCalled()
+    view.rerender(<Harness />)
+    expect(screen.getByTestId('house-framing-saved-preview')).toBeTruthy()
+  }
+  click('house-framing-apply')
+  expect(screen.getByTestId('house-framing-notice').textContent).toMatch(/submitted/)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  act(() => workflow!.ribbon.quickHouseFraming.run())
+  expect(submit).toHaveBeenCalledTimes(2)
+  for (const [command] of submit.mock.calls) expect(command).toMatchObject({
+    type: 'batch_edits', expectedHeadRevision: model.revision, expectedRevision: model.revision, exactCopy: { generation },
+  })
+})
