@@ -278,3 +278,25 @@ it("goes round a linked model's pipe, and is out of date once a link near it mov
   const far = (x: number) => [...beside(0), { ...linkedPipe({ x, y: 90_000, z: 0 }), linkId: "far" }];
   expect((await replay(near, far(90_000))).length).toBe(1);
 }, 90_000);
+
+it("refreshes clearance beyond the first move during search and when replaying a suggestion", async () => {
+  const m = await run(EMPTY, (ctx) => {
+    levels(ctx);
+    routes.along(ctx, { level: ids.l1!, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water("s-free", "Free"), height: ft(4), points: [at(0, 0), at(0, 10)] });
+  });
+  const links = (last: number) => [-35, 200, last].map((x, i) => ({ ...linkedPipe({ x, y: 1524, z: 1219.2 }), linkId: "link-" + i }));
+  const ask = async (last: number) => {
+    let got: NetworkRouteSuggestions | undefined;
+    expect(await edits(m, (ctx) => { got = structural.suggestNetworkRoutes(ctx, { of: "Free", clearance: inch(10), reach: inch(10), maxRoutes: 8 }); }, links(last))).toEqual([]);
+    return got!;
+  };
+  const twoMoves = (s: NetworkRouteCandidate) => s.commands.length === 2 && s.commands.every((c) => c.type === "move_elements") &&
+    Math.abs((runsOf(apply(m, s.commands), "s-free")[0]?.start.x ?? 0) - 483.6) < 0.1;
+  const free = await ask(1000), way = free.suggestions.find(twoMoves);
+  expect(way).toBeDefined();
+  const replay = (last: number) => edits(m, (ctx) => { structural.useNetworkRoute(ctx, free, way!); }, links(last));
+  expect(runsOf(apply(m, await replay(1000)), "s-free")[0]?.start.x).toBeCloseTo(483.6, 1);
+  // At x = 483.6 the third pipe leaves only 740 - 483.6 - 28.575 = 227.825 mm of the required 254 mm.
+  expect((await ask(740)).suggestions.some(twoMoves)).toBe(false);
+  await expect(replay(740)).rejects.toThrow(/isn't clear|changed since/);
+}, 90_000);

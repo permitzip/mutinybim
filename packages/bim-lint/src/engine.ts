@@ -3,7 +3,7 @@ import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { verticalSpan, aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { clashComparisonKey, findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
+import { clashComparisonKey, findingId, groupFindingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { clashSize, elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
@@ -960,9 +960,9 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const { subject: said, ...rest } = f;
+        const { subject: said, group, ...rest } = f;
         const subject = said?.trim();
-        const id = findingId(f.rule, elementIds, linked ?? [], subject);
+        const id = group ? groupFindingId(f.rule, group, linked, subject) : findingId(f.rule, elementIds, linked ?? [], subject);
         const key = linked?.length ? clashComparisonKey({ id, linked, ruleVersion: f.ruleVersion }) : id;
         if (found.has(key)) return;
         found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
