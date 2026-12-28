@@ -22,7 +22,7 @@ const ADDED_STRUCTURE_1226 = ["struct.member_clash", "struct.bearing_length", "s
 
 /** Structural's base plate and anchor rod assembly checks: an error rule and a warning rule under their own ids, unranked, after the column head contact check. */
 const ADDED_ANCHOR_ASSEMBLY = ["struct.anchor_assembly_geometry", "struct.anchor_assembly_review"];
-// Wood framing: the Structural pack's wall, floor and roof framing checks, then its load path, connector, fire blocking, wall bracing, framing cut, steel wall framing, masonry and foundation layout checks, after the anchor assembly ones.
+// Wood framing: the Structural pack's wall, floor and roof framing checks, then its load path, connector, fire blocking, wall bracing, framing cut, steel wall, floor and roof framing, masonry and foundation layout checks, after the anchor assembly ones.
 const ADDED_WALL_FRAMING = ["struct.wall_framing_inputs", "struct.wall_framing_review", "struct.wood_design_review", "struct.wood_member_catalog_review", "struct.floor_framing_inputs", "struct.floor_framing_review", "struct.floor_framing_clash", "struct.roof_framing_inputs", "struct.roof_framing_review", "struct.roof_framing_clash", "struct.gravity_transfer_path", "struct.gravity_transfer_review", "struct.gravity_transfer_coordination", "struct.lateral_load_path", "struct.lateral_review", "struct.lateral_coordination", "struct.wood_connector_check", "struct.wood_connector_review", "struct.fire_blocking_inputs", "struct.fire_blocking_review", "struct.fire_blocking_services", "struct.wall_bracing_inputs", "struct.wall_bracing_length", "struct.lumber_order_open", "struct.wood_panels_open", "struct.wood_purchase_open", "struct.wood_engineering_review", "struct.framing_cut_limits", "struct.framing_cut_review", "struct.cfs_wall_inputs", "struct.cfs_wall_review", "struct.cfs_wall_clash", "struct.cfs_deck_inputs", "struct.cfs_deck_review", "struct.cfs_deck_clash", "struct.masonry_wall_inputs", "struct.masonry_wall_review", "struct.foundation_moved", "struct.foundation_depth_short", "struct.foundation_depth_review", "struct.foundation_check_stale"];
 
 /** Plumbing WS-2 (#206) clear-water, backflow taxonomy and code lint rules (IPC 604.8 / 607.3 / 608 / 803.2 / 903.5 / 1003.3, IFGC 402.4 / 408.4 / 501.2). */
@@ -215,9 +215,10 @@ describe("c6x-lint-order", () => {
       // A framing part through a roof or an exterior wall, any part through a roof, and what stands in a wall's studs.
       // Then parts with cuts, slopes and bends measured as their real shape, and what lies along a slope inside a roof.
       // Circular sections at square ends and parallel barrels use the actual outside radius.
+      // Round and oval sections near the clearance are read as a range between what holds them and their sampled corners.
       if (row[0] === "clash-hard") return [row[0], row[1], row[2], 12, row[4], row[5]];
       if (row[0] === "clash-self") return [row[0], row[1], row[2], 3, row[4], row[5]];
-      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 11, row[4], row[5]];
+      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 12, row[4], row[5]];
       if (row[0] === "clearance-intrusion") return [row[0], row[1], row[2], 3, row[4], "Something inside a part's clearance or an opening's fixed keep-out zone"];
       if (row[0] === "outside-building") return [row[0], row[1], row[2], 9, ["wall", "room", "space"], row[5]];
       if (row[0] === "no-host") return [row[0], row[1], row[2], 4, ["ceiling", "organization"], "A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height"];

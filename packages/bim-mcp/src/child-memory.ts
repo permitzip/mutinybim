@@ -60,14 +60,23 @@ export function residentTreeMb(pid: number | undefined): number | null {
   const own = residentMb(pid);
   if (own === null || pid === undefined) return null;
   const startedBy = new Map<number, number[]>();
-  for (const name of readdirSync("/proc")) {
+  let names: string[];
+  try {
+    names = readdirSync("/proc");
+  } catch {
+    // The worker's status may still be readable. Keep its share and retry at the next sample.
+    return own;
+  }
+  for (const name of names) {
     const one = Number(name);
     if (!Number.isInteger(one)) continue;
     try {
       // "pid (name) state parent": the name can hold anything, a bracket too.
       const stat = readFileSync(`/proc/${one}/stat`, "utf8");
       const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-      startedBy.set(parent, [...startedBy.get(parent) ?? [], one]);
+      const children = startedBy.get(parent);
+      if (children) children.push(one);
+      else startedBy.set(parent, [one]);
     } catch { /* It ended as we looked. */ }
   }
   let sum = own;

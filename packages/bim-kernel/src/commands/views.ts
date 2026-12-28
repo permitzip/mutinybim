@@ -1,3 +1,4 @@
+import { withDefaultModelStatePacks } from "../packs/scope";
 import { lengthLabelSchema, lengthLabelText } from "../length-label";
 import { lengthText, paperLengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { pushTo } from "../collections";
@@ -1771,7 +1772,8 @@ export function viewportFrameSize(model: ModelState, view: ViewElement, scale: n
 
 /** The view's window in its drawing frame: its crop box, or all of its content with crop off. */
 export function viewWindowIn(model: ModelState, view: ViewElement): Rect {
-  return viewWindow(view, effectiveCrop(model, view, viewContentItems(model, view)), model);
+  // A live diagram's size is what the model's own add-ons draw; without them its frame on a sheet would shrink to nothing.
+  return withDefaultModelStatePacks(model, () => viewWindow(view, effectiveCrop(model, view, viewContentItems(model, view)), model));
 }
 
 /** What a view draws as drawing items: its own, then (a live diagram) what the diagram draws from the model now. */
