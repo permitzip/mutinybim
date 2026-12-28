@@ -2603,13 +2603,13 @@ export default defineScript({
 
 ## documents.alignmentGuides
 
-Get visible title block alignment guides for snapping on a sheet in paper mm. Returns null when hidden. Set alignmentGuides on documents.titleBlockDefinition (columns, rows, centerlines and optional headerOffsetMm), then showAlignmentGuides on documents.sheet or documents.setSheet. Built-in default is four columns and two rows. Use any pair of boundaries for a multi-column span. Guides never print.
+Get visible title block alignment guides for snapping on a sheet in paper mm. Returns null when hidden. Set alignmentGuides on documents.titleBlockDefinition (columns, rows, centerlines and optional headerOffsetMm), then showAlignmentGuides on documents.sheet or documents.setSheet. Built-in default is four columns and two rows. On four-column ARCH D sheets, clearColumns gives the left and right margins of each 7-inch clear span. It is empty on other layouts or if the spans do not fit with margins. Use columns for full grid boundaries. Guides never print.
 
 ```ts
-alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
+alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; clearColumns: readonly { readonly left: number; readonly right: number }[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
 ```
 
-Topics: alignment guides, sheet guides, column boundaries, column centerlines, four columns, snap to guides, hide guides, title block guides
+Topics: alignment guides, sheet guides, column boundaries, column centerlines, four columns, snap to guides, hide guides, title block guides, column margins, 7 inch columns, clear column width, align details and schedules
 
 <details><summary>Example script</summary>
 
@@ -2625,15 +2625,19 @@ export default defineScript({
     const titleBlockRow = documents.titleBlockDefinition({
       // Permanent printed rules are independent of the nonprinting guide grid.
       borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
-      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true, headerOffsetMm: 12 },
       slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
     });
     const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
     const grid = documents.alignmentGuides(ctx, sheet);
     if (!grid) throw new Error("Show alignment guides on the sheet.");
-    const x = grid.columns[1]!;
-    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    const first = grid.clearColumns[1];
+    const last = grid.clearColumns[2];
+    if (!first || !last) throw new Error("Use a four-column ARCH D sheet with room for margins.");
+    const x = first.left;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(last.right - x), text: "TWO COLUMN NOTE" });
     ctx.report("Column boundaries", grid.columns);
+    ctx.report("Clear columns (mm)", grid.clearColumns);
     ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
     ctx.label("Place a note across two columns");
   },

@@ -11289,7 +11289,7 @@ export interface PlacedSheetImage { readonly id: string; readonly widthMm: numbe
 export interface PictureInfo { readonly mime: "image/png" | "image/jpeg"; readonly widthPx: number; readonly heightPx: number; readonly bytes: number }
 export interface TitleBlockDefinitionSpec {
   readonly borderStyles?: Partial<Record<"left" | "top" | "right" | "bottom" | "strip", "solid" | "dashed" | "hidden">>;
-  readonly alignmentGuides?: { columns: number; rows: number; centerlines: boolean };
+  readonly alignmentGuides?: { columns: number; rows: number; centerlines: boolean; headerOffsetMm?: number };
   readonly paperName?: string; readonly paper?: { readonly width: TitleBlockLength; readonly height: TitleBlockLength }; readonly paperMm?: { readonly x: number; readonly y: number };
   readonly margins?: { readonly top?: TitleBlockLength; readonly right?: TitleBlockLength; readonly bottom?: TitleBlockLength; readonly left?: TitleBlockLength };
   readonly orientation?: "right" | "bottom"; readonly stripWidth?: TitleBlockLength; readonly stripWidthMm?: number; readonly stripHeight?: TitleBlockLength; readonly stripHeightMm?: number;

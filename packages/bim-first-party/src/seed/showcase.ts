@@ -4370,7 +4370,7 @@ function buildShowcase(modelId: string): ModelState {
       leaders: [{ to: pt(28.3 * FT, 15.2 * FT) }],
     },
 
-    { type: "create_sheet", sheetId: "sheet-a103", number: "A-103", name: "ARCHITECTURAL SCHEDULES", discipline: "architecture", group: "Architectural", sortOrder: 103 },
+    { type: "create_sheet", sheetId: "sheet-a103", number: "A-103", showAlignmentGuides: true, name: "ARCHITECTURAL SCHEDULES", discipline: "architecture", group: "Architectural", sortOrder: 103 },
     {
       type: "create_text_note", itemId: "note-a103-join", ownerId: "sheet-a103",
       at: { x: 55, y: 52 }, width: 325, textSize: 2.5,
