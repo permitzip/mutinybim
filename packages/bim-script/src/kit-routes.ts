@@ -55,6 +55,7 @@ import { onCompleteWorking, onWorking } from "./working";
 import { slopeCommand, slopeOrder } from "./slope-steps";
 import { partTypeRef } from "./part-type-ref";
 import { resolveSheetElement } from "./sheet-reference";
+import { clearSpools, makeSpools, proposeSpools, spoolNumbers, spoolTakeoff } from "./kit-spools";
 
 /**
  * `routes`: the kit's route helpers. Each one builds the kernel's own
@@ -565,6 +566,16 @@ function serviceLink(ctx: ScriptContext, linkId: string) {
 }
 
 export const routes = {
+  /** Divide pipe segments into prefab spools for review (split at branches and before maxLength). Writes nothing. */
+  proposeSpools,
+  /** Store spool numbers on their segments; refuses to move a segment out of another spool. */
+  makeSpools,
+  /** Take spool numbers off every segment that carries them. */
+  clearSpools,
+  /** The spool numbers in the model, in natural order. */
+  spoolNumbers,
+  /** One spool's cut list, fittings, joints and problems, read from the model now. */
+  spoolTakeoff,
   /**
    * Every part, segment and fitting reachable from `seeds`, and the segments
    * and fittings (of `system`, when given) none of them reaches. The walk
