@@ -1009,6 +1009,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
+  { name: "furniture-list", title: "Check a furniture schedule and a supplier's list against the model", builds: "A meeting room with a table, chairs, two cabinets and a furniture schedule. The check finds a missing chair, a doubled chair and a cabinet with no mark, then passes once they are fixed.", topics: ["furniture schedule", "casework schedule", "FF&E", "furniture count", "duplicate furniture", "live block", "A-1156"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
