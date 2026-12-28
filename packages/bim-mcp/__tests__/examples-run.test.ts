@@ -3701,7 +3701,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     type Out = { findings?: { severity: string; elements: string[]; message: string }[]; irc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
     const r = await run("door-clearance-mep");
     const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
-    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam, and a note on the channel beside it\. Overhead pipe, sink, the door's own hardware and the footing clear$/);
+    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* drain stack finding\(s\), 1 low beam finding, 1 channel note\. Overhead pipe, sink, door hardware and footing clear$/);
     const beam = ofKind(r.model, "beam").find((b) => b.kind === "beam" && b.values?.mark === "DC-B1");
     expect(beam).toBeDefined();
     expect(out.findings?.some(f => f.elements.includes(beam!.id))).toBe(true);

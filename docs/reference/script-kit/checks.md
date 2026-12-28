@@ -1401,7 +1401,7 @@ export default defineScript({
       linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
     });
     ctx.note({ publicNote: "Check a low beam, a channel beside the door, a drain stack, an overhead pipe, a sink, the door's own hardware and the footing under it against a door's swing and landing." });
-    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam, and a note on the channel beside it. Overhead pipe, sink, the door's own hardware and the footing clear`);
+    ctx.label(`Door DC-1: ${onStack.length} drain stack finding(s), 1 low beam finding, 1 channel note. Overhead pipe, sink, door hardware and footing clear`);
   },
 });
 ```
