@@ -1529,7 +1529,7 @@ const STOCK_MM = [2400, 3600, 4800, 6000];
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1139", maxLength: 20 } },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1145", maxLength: 20 } },
   run(ctx, params) {
     ctx.note({ publicNote: "Build a sample office and list its trim to buy and cut on a new sheet." });
     const level = building.level(ctx, { name: "Trim stock level", elevation: units.m(100) });

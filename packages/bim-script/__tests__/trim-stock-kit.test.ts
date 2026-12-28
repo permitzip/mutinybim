@@ -11,7 +11,7 @@ installFirstPartyAddOns();
 const empty: ModelState = { modelId: "trim-stock-kit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 async function run(script: ScriptDefinition): Promise<ScriptOutput> {
   const slice = sliceModel(empty, script.manifest.reads, [], serverProtocol().features);
-  return withUpgradePolicy(() => true, () => runScript(script, { slice, values: { sheet: "A-1139" }, scriptHash: "sha256:trim-stock-kit" }));
+  return withUpgradePolicy(() => true, () => runScript(script, { slice, values: { sheet: "A-1145" }, scriptHash: "sha256:trim-stock-kit" }));
 }
 
 describe("cost.trimStock", () => {

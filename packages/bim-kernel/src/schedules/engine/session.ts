@@ -838,7 +838,7 @@ class Session implements ScheduleSession {
       const reader = filterReaders[i];
       if (!reader) return [];
       const { kind, unit } = reader.type;
-      const passes = compileScheduleFilter(filter, (cell) => cellText(cell, kind, this.profile), unit ? (n) => toSI(n, unit) : null);
+      const passes = compileScheduleFilter(filter, (cell) => cellText(cell, kind, this.profile), unit ? (n) => toSI(n, unit) : null, reader.type.elementReference);
       return [{ reader, passes }];
     });
 
