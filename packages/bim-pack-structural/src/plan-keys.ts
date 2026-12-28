@@ -531,10 +531,12 @@ const noteLayouts = new WeakMap<object, Map<string, ReadonlyMap<string, NoteSpot
 
 /** Where every slab note on one level goes, each clear of the ones before it. The smallest slab, with the least room, is placed first. */
 function noteLayout(ctx: PlanGraphicsContext): ReadonlyMap<string, NoteSpot> {
-  const byPlan = noteLayouts.get(ctx.elements) ?? new Map<string, ReadonlyMap<string, NoteSpot>>();
-  noteLayouts.set(ctx.elements, byPlan);
-  const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}|${ctx.viewId ?? ""}`;
   const noted = slabsNotedBySymbol(ctx);
+  // A temporary hide can change which notes need space without editing the model or the view.
+  const source = noted.size ? noted : ctx.elements;
+  const byPlan = noteLayouts.get(source) ?? new Map<string, ReadonlyMap<string, NoteSpot>>();
+  noteLayouts.set(source, byPlan);
+  const cacheKey = `${ctx.levelId}|${ctx.scale}|${unitsOf(ctx)}|${ctx.viewId ?? ""}`;
   const hit = byPlan.get(cacheKey);
   if (hit) return hit;
   const area = (x: Slab) => { const b = boundsOf(x.outline); return (b.maxX - b.minX) * (b.maxY - b.minY); };
@@ -554,16 +556,18 @@ const compositeSlabs = new WeakMap<object, Map<string, ReadonlySet<string>>>();
  * draws counts, so one placed on another plan of the floor, hidden or switched off leaves the slab its note.
  */
 function slabsNotedBySymbol(ctx: PlanGraphicsContext): ReadonlySet<string> {
-  const byView = compositeSlabs.get(ctx.elements) ?? new Map<string, ReadonlySet<string>>();
-  compositeSlabs.set(ctx.elements, byView);
+  const source = ctx.placedSymbols ?? ctx.elements;
+  const byView = compositeSlabs.get(source) ?? new Map<string, ReadonlySet<string>>();
+  compositeSlabs.set(source, byView);
   const view = ctx.viewId ? ctx.elements[ctx.viewId] : undefined;
   if (view?.kind !== "view") return new Set();
   const hit = byView.get(view.id);
   if (hit) return hit;
   const noted = new Set<string>();
-  for (const item of elementsOfKind(ctx.elements, "drawing_item")) {
+  const symbols = ctx.placedSymbols ?? elementsOfKind(ctx.elements, "drawing_item").filter((item) => item.ownerId === view.id && draftingItemShown(view, item));
+  for (const item of symbols) {
     const linked = item.component?.options?.["linkedSlab"];
-    if (item.ownerId === view.id && item.component?.symbolId === DECK_COMPOSITE_SYMBOL && typeof linked === "string" && draftingItemShown(view, item)) noted.add(linked);
+    if (item.component?.symbolId === DECK_COMPOSITE_SYMBOL && typeof linked === "string") noted.add(linked);
   }
   byView.set(view.id, noted);
   return noted;

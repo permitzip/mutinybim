@@ -28,6 +28,7 @@ import {
   DEFAULT_PLAN_SCALE,
   profileStationStyle,
   resolveViewElement,
+  resolveViewProps,
   sheetPaperSize,
   type CutFill,
   type CutPattern,
@@ -122,7 +123,7 @@ import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
-import { insulationHiddenInView } from "../view-categories";
+import { draftingItemShown, insulationHiddenInView } from "../view-categories";
 export { draftingItemShown } from "../view-categories";
 import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
@@ -643,13 +644,18 @@ export function planCutHeights(model: ModelState, view: Pick<ViewElement, "viewT
 }
 
 /** What a plan's symbols and keys are asked for, exactly as the plan draws them. */
-export function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
+export function graphicsForPlan(model: ModelState, rawView: Pick<ViewElement, "viewType" | "props"> & { readonly id?: string },
+  scale: number, detail: DetailLevel, levelId: string | undefined, hidden?: (id: string) => boolean) {
+  const { props } = resolveViewProps(model.elements, rawView);
+  const view = { ...rawView, props };
+  const items = view.id ? documentIndex(model).itemsByOwner.get(view.id) : undefined;
+  const placedSymbols = items?.filter((item) => item.shape === "component" && item.points[0] && !hidden?.(item.id) && draftingItemShown(view, item)) ?? [];
   const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
-    ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}), viewId: view.id,
+    ...(props.discipline ? { discipline: props.discipline } : {}), ...(view.id ? { viewId: view.id } : {}),
     standing: organizationStanding(model, view),
   });
-  return { ...ctx, ...planCutHeights(model, view) };
+  return { ...ctx, ...planCutHeights(model, view), viewHints: props, placedSymbols };
 }
 
 function planProbePainter(model: ModelState, view: ViewElement): Painter {
@@ -4019,6 +4025,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
         drawn = part;
       } else if (pass === "fill" || pass === "outline" || isAnnotationShape(item.shape) !== (pass === "annotation")) continue;
     }
+    if (item.shape === "component" && !draftingItemShown(view, item)) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
     // A tag on a beam, column or component that this plan doesn't draw, or on a roof above its cut, stays off it. Other hosts (rooms, spaces, runs) and tags with no element keep their old drawing.

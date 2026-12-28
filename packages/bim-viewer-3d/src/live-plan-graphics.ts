@@ -8,8 +8,9 @@
  * whose class adds no symbol are left to the cut. Pure, no three.js: plan
  * model millimetres in, segments and texts out.
  */
-import { taggedInView, viewModelLevel, activeClassRegistry, classPlanGraphicsFace, drawViewGraphics, elementValues, graphicSegments, kindRowOf, planCutHeights, planGraphicsContext, planGraphicsOf, planGeneratedLabels, planKeyOf, resolveViewProps, type BimElement, type ElementId, type ModelState, type PartInstance, type PlanGraphic, type PlanPen, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { taggedInView, viewModelLevel, activeClassRegistry, classPlanGraphicsFace, drawViewGraphics, elementValues, graphicSegments, kindRowOf, graphicsForPlan, planGraphicsContext, planGraphicsOf, planGeneratedLabels, planKeyOf, type BimElement, type ElementId, type ModelState, type PartInstance, type PlanGraphic, type PlanPen, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { kernelToScene } from "./coords";
+import type { CategoryView } from "./live-display";
 
 export interface LivePlanSegment {
   readonly a: Vec2;
@@ -51,7 +52,7 @@ export interface LivePlanOptions {
    * Absent: a plain plan of `levelId`. The view graphics rows in force (an
    * add-on's lines between the things a network connects) draw from it.
    */
-  readonly view?: Pick<ViewElement, "props"> & { readonly id?: string };
+  readonly view?: CategoryView;
 }
 
 /** Owner of the lines and texts the view graphics rows draw (they belong to the view, not to one record). */
@@ -95,14 +96,12 @@ function take(g: PlanGraphic, owner: string, segments: LivePlanSegment[], texts:
 
 /** The plan symbols the live plan draws over its cut, for the records on its levels. */
 export function livePlanSymbols(model: ModelState, opts: LivePlanOptions): LivePlanSymbols {
-  const props = opts.view && resolveViewProps(model.elements, opts.view).props;
-  // A view stores its level by name or id; a plan face reads the id, as the printed plan resolves it.
-  const levelId = viewModelLevel(model, opts.levelId, props?.levelElevationMm)?.id ?? opts.levelId;
+  const lookingUp = opts.lookingUp ?? opts.view?.viewType === "ceiling_plan";
+  const plan = opts.view && graphicsForPlan(model, { ...opts.view, viewType: lookingUp ? "ceiling_plan" : "floor_plan" },
+    opts.scale, opts.detail, viewModelLevel(model, opts.levelId, opts.view.props?.levelElevationMm)?.id ?? opts.levelId, opts.hidden);
+  const props = plan?.viewHints;
   const generated = props && planGeneratedLabels(model, { props }, opts.view?.id ? taggedInView(model, opts.view.id) : new Set());
-  const ctx = {
-    ...planGraphicsContext(model, { scale: opts.scale, levelId, detail: opts.detail, drawing: "view", ...(opts.lookingUp !== undefined ? { lookingUp: opts.lookingUp } : {}), ...(props ? { viewHints: props } : {}), ...(props?.discipline ? { discipline: props.discipline } : {}), ...(opts.view?.id ? { viewId: opts.view.id } : {}) }),
-    ...(props ? planCutHeights(model, { viewType: opts.lookingUp ? "ceiling_plan" : "floor_plan", props }) : {}),
-  };
+  const ctx = plan ?? planGraphicsContext(model, { scale: opts.scale, levelId: opts.levelId, detail: opts.detail, drawing: "view", lookingUp });
   const segments: LivePlanSegment[] = [];
   const texts: LivePlanText[] = [];
   for (const el of elementValues(model.elements)) {
@@ -116,7 +115,7 @@ export function livePlanSymbols(model: ModelState, opts: LivePlanOptions): LiveP
     if (!graphics) continue;
     for (const g of graphics) take(g, el.id, segments, texts, labelHidden);
   }
-  liveViewGraphics(model, props ? { ...opts, view: { props } } : opts, segments, texts);
+  liveViewGraphics(model, props ? { ...opts, lookingUp, view: { ...opts.view, props } } : opts, segments, texts);
   return segments.length === 0 && texts.length === 0 ? EMPTY : { segments, texts };
 }
 
