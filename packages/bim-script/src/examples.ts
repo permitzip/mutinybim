@@ -60,8 +60,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
-    builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
-    topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
+    builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
+    topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
   { name: "structural-visual-assets", title: "Structural pieces drawn in detail, placed from the library",
     builds: "Lists the structural visual library by category, then frames one synthetic floor bay from it: a glulam beam on two posts with post bases, and I-joists in hangers. Saves a wider hanger as its own type, attaches the library's detail to it, and shows a post cap's detail refused on a hanger. Generic illustrations; nothing is designed.",
     topics: ["visual asset", "structural", "framing", "joist hanger", "post base", "glulam", "i-joist", "hold-down", "detailed model", "connector", "S-660", "rendering.visualAssets", "rendering.attachLibraryAsset", "equipment.place"] },
@@ -2314,7 +2314,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "library-use-loads",
     title: "Load defaults for uses from your own code table",
     builds: "Draws three sample rooms whose uses come from a firm's code table, reads which built-in use each follows for heat per person, lights and equipment, then links the one nothing matched with builtinUseId. On your own model, set use_name and builtin_use to link every room with that use.",
-    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "M-306"],
+    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "mechanical.library_use_loads", "M-306"],
   },
   {
     name: "keep-saved-loads",
@@ -2670,6 +2670,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["perpendicular tag", "straight leader", "equipment tag", "face normal", "documents.moveTag"],
   },
   {
+    name: "structural-sheet-set",
+    title: "Structural sheet set in reading order",
+    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.",
+    topics: ["structural", "sheet set", "drawing set", "sheet order", "general notes", "framing plan", "structural details", "overall 3D view"],
+  },
+  {
     name: "structural-tag-styles",
     title: "Structural tag styles: beam section and camber",
     builds: "Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset \"Beam size and camber\", and tags both beams with it. The cambered beam reads W14X22 C=3/4\"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.",
@@ -2677,8 +2683,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "structural-annotation",
-    title: "Compact structural annotation: reactions, studs, moment ends, reference TOS",
-    builds: "Two steel beams and a column on a framing plan set to compact notation with a reference top of steel. G-1 prints W18X35 24 ST C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its mark, section and base plate. Everything printed was entered; nothing is calculated.",
+    title: "Structural keys: reactions, studs, moment ends, reference TOS",
+    builds: "Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.",
     topics: ["structural annotation", "compact beam key", "reaction", "stud count", "grade note", "moment connection", "moment triangle", "reference TOS", "top of steel", "relative offset", "base plate", "column annotation", "building.annotateBeam", "building.annotateColumn", "documents.structuralAnnotation", "struct.reaction_start", "struct.connection_start", "camber", "structure"],
   },
   {
@@ -2910,6 +2916,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
     topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
+  },
+  {
+    name: "ifc-classification",
+    title: "Read classification codes the way an IFC export writes them",
+    builds: "Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.",
+    topics: ["ifc", "export", "classification", "cost code", "CSI", "MasterFormat", "UniFormat", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "type code", "G-933", "round trip"],
   },
   {
     name: "room-body",

@@ -151,6 +151,8 @@ export interface SheetMarkupSummary {
   readonly revision?: MarkupRevisionSpec;
   readonly revisionStatus?: MarkupRevisionStatus;
   readonly pointCount: number;
+  /** All stored stroke points in drawing order, in paper mm, when includePaperPoints is true. */
+  readonly paperPointsMm?: readonly Vec2[];
   readonly boundsMm: { readonly min: Vec2; readonly max: Vec2 } | null;
   readonly boundsIn: { readonly min: Vec2; readonly max: Vec2 } | null;
   readonly viewports: readonly {
@@ -483,7 +485,7 @@ export const markups = {
   },
 
   /** Lists review markups on one sheet (by id or sheet number), including sampled model coordinates for each viewport the ink touches. */
-  list(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus | "all" } = {}): readonly SheetMarkupSummary[] {
+  list(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus | "all"; readonly includePaperPoints?: boolean } = {}): readonly SheetMarkupSummary[] {
     const status = opts.status ?? "all";
     return onWorking(ctx, "markups.list", (model) => {
       const sheet = resolveSheet(ctx, model, sheetRef);
@@ -534,6 +536,7 @@ export const markups = {
           ...(spec?.revision ? { revision: spec.revision } : {}),
           ...(spec?.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
           pointCount: item.points.length,
+          ...(opts.includePaperPoints === true ? { paperPointsMm: item.points.map(({ x, y }) => ({ x, y })) } : {}),
           boundsMm: b ? { min: { x: r1(b.min.x), y: r1(b.min.y) }, max: { x: r1(b.max.x), y: r1(b.max.y) } } : null,
           boundsIn,
           viewports: hits,

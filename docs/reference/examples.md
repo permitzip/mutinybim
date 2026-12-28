@@ -609,7 +609,7 @@ export default defineScript({
 
 ## Foundation types, type-based schedules and concrete quantity summary
 
-Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
+Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
 
 Run it: `npm run example -- foundation-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/foundation-types.ts`](../../packages/bim-script/examples/foundation-types.ts).
 
@@ -630,7 +630,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["component", "element_type"] },
   parameters: {},
-  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing and one pier." },
+  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing, one pile cap, one pier and a pad that takes its type by itself." },
   run(ctx) {
     const level = building.level(ctx, { id: "EXAMPLE-FND-L1", name: "Foundation types example", elevation: units.ft(0) });
     // F5.0 and its alternate F5.0A share a plan size and differ in thickness and bottom bars: two types, so two rows.
@@ -647,10 +647,13 @@ export default defineScript({
     footing("EXAMPLE-FND-C", 24, 0, 60, 60, f5a.id);
     footing("EXAMPLE-FND-S", 0, 14, 240, 36, cf.id, "struct.footing");
     ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-PIER", kind: "component", category: "pedestal", classId: "struct.pedestal", levelId: level, typeId: p1.id, placement: { kind: "point", position: at(36, 0) }, size: { widthMm: mm(24), depthMm: mm(24) } });
-    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
-    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
-    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has two rows for three footings." });
-    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+    const pc = building.foundationType(ctx, { id: "EXAMPLE-FND-PC", family: "pile_cap", width: units.ft(6), depth: units.ft(6), thickness: units.in(36), bottomReinf: '#8 @ 12" OC EW' });
+    footing("EXAMPLE-FND-CAP", 36, 14, 72, 72, pc.id, "struct.pile_cap");
+    // Drawn with no type: it takes a type of its own size (F4.0) in the same edit, so it is never left out of the schedule.
+    ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-D", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: level, placement: { kind: "point", position: at(48, 0) }, size: { widthMm: mm(48), depthMm: mm(48) }, values: { "struct.footing_thickness_mm": mm(16) } });
+    // No tag to place: a structural plan prints each one's mark over its top elevation by itself.
+    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has three rows for four pads: footing D was drawn with no type and took F4.0." });
+    ctx.label("Define foundation types, and place footings that name them");
   },
 });
 ```
@@ -1147,7 +1150,8 @@ export default defineScript({
       const x0 = inMm(ft(DOOR_X)), jambX = x0 + inMm(made.holeWidth) / 2;
       const jamb = documents.planView(ctx, { id: "shop-jamb", level, name: "Jamb in the wall", scale: 1, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(jambX - 85), y: mm(-inMm(made.depth) / 2 - 8) }, to: { x: mm(jambX + 122), y: mm(inMm(made.depth) / 2 + 8) } } });
       jambDimensions(ctx, jamb, jambX, inMm(wall), made);
-      const front = documents.elevationView(ctx, { id: "shop-door-front", name: `${MARK}, from outside`, referencingView: plan, from: at(DOOR_X - 2.5, -3), to: at(DOOR_X + 2.5, -3), scale: 12, crop: { from: at(0, -0.3), to: at(5, 7.8) }, hideElements: [level, steelLevel], detailLevel: "fine" });
+      const front = documents.elevationView(ctx, { id: "shop-door-front", name: `${MARK}, from outside`, referencingView: plan, from: at(DOOR_X - 2.5, -3), to: at(DOOR_X + 2.5, -3), scale: 12, crop: { from: at(0, -0.3), to: at(5, 7.8) } });
+      documents.setView(ctx, front, { hideElements: [level, steelLevel], detailLevel: "fine" });
       const flat = documents.planView(ctx, { id: "shop-flats", level, name: "Laid flat, visible side up", scale: 10, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(inMm(ft(YARD.x)) + 80), y: mm(inMm(ft(YARD.y)) + 250) }, to: { x: mm(inMm(ft(YARD.x)) + 5200), y: mm(inMm(ft(YARD.y + YARD.depth)) - 60) } } });
       const { members, loose } = laidOut(made);
       // One live tag over the first of each kind.
@@ -23766,9 +23770,10 @@ export default defineScript({
     const bare = markups.list(ctx, sheet).filter((m) => !m.note).map((m) => m.id);
     markups.setNote(ctx, bare, "Confirm this duct size against the schedule.");
 
-    const after = markups.list(ctx, sheet);
+    const after = markups.list(ctx, sheet, { includePaperPoints: true });
     ctx.report("Review markups and their notes", {
       strokes: after.length,
+      firstStrokeMm: after.find(m => m.id === "note-x-1")?.paperPointsMm,
       strokesThatHadNoNote: bare,
       strokesStillWithoutNote: after.filter((m) => !m.note).map((m) => m.id),
       notes: [...new Set(after.map((m) => m.note))],
@@ -24450,6 +24455,12 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  *   { elementId: "sample-b", choose: "theirs" },
  * ] });
  * This keeps the parent's first element and this branch's second element.
+ *
+ * An `up_to_date` preview means this merge would change nothing. For G-708
+ * step 8, merge "Facade rework (storefront)" into "Unified construction set".
+ * Set `conflictId` to "wall-g708-storefront" and `choose` to "ours" to keep
+ * the target's wall. After applying, clear `conflictId` and preview the same
+ * merge again. Compare the storefront wall on both branches.
  *
  * The answer can also list `not_deleted`: records the source deleted that the
  * target still has, where the history can't show the target got them from the
@@ -37880,7 +37891,7 @@ export default defineScript({
       material: "civil.pvc_sdr26",
       pipeRole: "lateral",
     });
-    const siteUtilities = civil.siteUtilities(ctx);
+    const siteUtilities = civil.siteUtilities(ctx, { surfaceId: proposedId, sewerCover: ft(4) });
     const landXmlExport = civil.exportLandXml(ctx, { linearUnit: "foot", includeSurfaces: true });
 
     ctx.report("Civil engineering summary", {
@@ -40903,17 +40914,17 @@ Run it: `npm run example -- library-use-loads`, or paste it to an assistant conn
  * room, and rates your library gives, come first.
  *
  * This draws three sample rooms when no room has the use to link, reads what
- * each one takes, then links that use. Showcase sheet M-306 prints the same.
+ * each one takes, then links that use. Showcase M-306 also uses the school table.
  * On your own model, set `use_name` and `builtin_use`.
  */
-import { building, defineScript, mechanical, units } from "@permitzip/bim-script";
+import { building, defineScript, units, type SpaceLoadAssumption } from "@permitzip/bim-script";
 
 const LIBRARY = "example-code-table";
 
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Linked a use from a firm's code table to a built-in use, so its rooms take that use's people, lights and equipment heat." },
-  reads: { all: true, levels: true, calc: ["mech.building_envelope_summary"] },
+  reads: { all: true, levels: true },
   parameters: {
     use_name: { type: "text", label: "Name of the use to link", default: "Seminar room" },
     builtin_use: { type: "text", label: "Built-in use it stands for (an id from building.spaceUses)", default: "classroom_9_plus" },
@@ -40936,16 +40947,16 @@ export default defineScript({
     }
 
     const read = (label: string) => {
-      const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
-      if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
+      type Load = Pick<SpaceLoadAssumption, "spaceNumber" | "use" | "lpdWPerFt2" | "lightingSource" | "epdWPerFt2" | "equipmentSource"> & { wattsPerPerson: number };
+      const rows = ctx.read<readonly Load[]>("mechanical.library_use_loads");
       ctx.report(
         label,
-        spaceAssumptions.filter((r) => r.use && !("matchedBy" in r.use && r.use.matchedBy === "id")).map(({ spaceNumber, use, gains, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
+        rows.map(({ spaceNumber, use, wattsPerPerson, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
           room: spaceNumber,
           use: use?.name,
           follows: use && "builtinUseId" in use ? `${use.builtinName} (${use.matchedBy})` : null,
           problem: use && "problem" in use ? use.problem : null,
-          wattsPerPerson: gains.people.heatW.value,
+          wattsPerPerson,
           lightsWPerFt2: lpdWPerFt2,
           lightsFrom: lightingSource,
           equipmentWPerFt2: epdWPerFt2,
@@ -40956,7 +40967,9 @@ export default defineScript({
 
     read("Before the link");
     for (const space of toLink()) {
-      if (space.use && space.use.builtinUseId !== builtin_use) building.editSpace(ctx, space.id, { use: { ...space.use, name: use_name, builtinUseId: builtin_use } });
+      if (!space.use || space.use.builtinUseId === builtin_use) continue;
+      const { rates, ...use } = space.use;
+      building.editSpace(ctx, space.id, { use: { ...use, ...(rates ? { rates: [...rates] } : {}), name: use_name, builtinUseId: builtin_use } });
     }
     read("With the link");
   },
@@ -44928,6 +44941,42 @@ export default defineScript({
 });
 ```
 
+## Structural sheet set in reading order
+
+Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.
+
+Run it: `npm run example -- structural-sheet-set`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-sheet-set.ts`](../../packages/bim-script/examples/structural-sheet-set.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lay out the structural drawing set in its reading order: general notes, a
+ * structure-only 3D view, plans from the foundation to the roof, elevations,
+ * foundation details, masonry and cold-formed steel, then steel from the base
+ * plates up. A sheet whose number is taken is left as it is.
+ *
+ * The building here is synthetic. The detail sheets start empty.
+ *
+ * Run it: `npm run example -- structural-sheet-set`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "sheet", "viewport"] },
+  parameters: {},
+  run(ctx) {
+    const ground = building.level(ctx, { name: "Sheet set foundation", elevation: units.ft(0) });
+    const roof = building.level(ctx, { name: "Sheet set roof", elevation: units.ft(14) });
+    building.column(ctx, { level: ground, at: { x: units.ft(0), y: units.ft(0) }, section: "W10X33", height: units.ft(14) });
+
+    const set = structural.sheetSet(ctx, { levels: [ground, roof], materials: ["cmu", "cfs", "steel"] });
+    ctx.report("Structural sheet set", set.sheets.map((s) => `${s.number} ${s.name}${s.created ? "" : " (already there)"}`));
+    ctx.label("Lay out the structural sheet set");
+  },
+});
+```
+
 ## Structural tag styles: beam section and camber
 
 Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset "Beam size and camber", and tags both beams with it. The cambered beam reads W14X22 C=3/4"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.
@@ -44969,9 +45018,9 @@ export default defineScript({
 });
 ```
 
-## Compact structural annotation: reactions, studs, moment ends, reference TOS
+## Structural keys: reactions, studs, moment ends, reference TOS
 
-Two steel beams and a column on a framing plan set to compact notation with a reference top of steel. G-1 prints W18X35 24 ST C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its mark, section and base plate. Everything printed was entered; nothing is calculated.
+Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.
 
 Run it: `npm run example -- structural-annotation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-annotation.ts`](../../packages/bim-script/examples/structural-annotation.ts).
 
@@ -44979,12 +45028,13 @@ Run it: `npm run example -- structural-annotation`, or paste it to an assistant 
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /**
- * Compact structural annotation on a framing plan: what each beam and column prints, read from values the engineer entered.
+ * Structural keys on a framing plan: what each beam and column prints, read from values the engineer entered.
  *
- * `documents.structuralAnnotation` turns the compact notation on for a plan and places a reference top of steel.
+ * `documents.structuralAnnotation` places a reference top of steel on a plan.
  * `building.annotateBeam` enters what the beam key prints: reactions in kips at the physical start and end, a stud
  * count, a typed grade note, and which ends are moment connections (a filled triangle at that end only).
- * `building.annotateColumn` enters the base plate and a typed grade note; the footing comes from the footing under the column.
+ * `building.annotateColumn` enters the base plate and a typed grade note after it; the footing prints its own key.
+ * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans.
  *
  * Nothing here is calculated. A reaction, stud count or grade note that is not entered prints nothing. A camber of 0
  * stays in the model and prints nothing; a camber above zero prints `C=3/4"`. The top of steel prints as an offset
@@ -45003,13 +45053,14 @@ export default defineScript({
     const col = building.column(ctx, { level, at: p(0, 0), section: "W8X31", mark: "C-1", width: units.in(8), depth: units.in(8), height: units.ft(12) });
     const plan = documents.planView(ctx, { level, name: "Framing plan", scale: 96 });
     documents.structuralAnnotation(ctx, plan, {
-      notation: "compact",
       references: [{ id: "tos-typ", at: p(-6, 10), level, offset: units.in(0), label: "Typical TOS" }],
     });
     building.annotateBeam(ctx, b1, { reactionStart: 15, reactionEnd: 12.5, studs: 24, gradeNote: "65 KSI", startConnection: "moment", endConnection: "moment" });
     building.annotateBeam(ctx, b2, { reactionStart: 8, reactionEnd: 9, endConnection: "moment" });
-    building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"' });
-    ctx.report("Annotated", { beams: [b1, b2], column: col, view: plan });
+    building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"', gradeNote: "65 KSI" });
+    const deck = building.floor(ctx, { level, points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 0 });
+    building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
+    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
     ctx.label("Annotate framing plan");
   },
 });
@@ -46867,6 +46918,65 @@ export default defineScript({
       });
     }
     if (takeoff.notRead.length > 0) ctx.report("Rooms not read", takeoff.notRead);
+  },
+});
+```
+
+## Read classification codes the way an IFC export writes them
+
+Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.
+
+Run it: `npm run example -- ifc-classification`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-classification.ts`](../../packages/bim-script/examples/ifc-classification.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Classification codes, as an IFC export writes them (#2145). Draws two partitions of one type and a third wall,
+ * codes the type in the firm's CSI list, gives one partition its own code in the same list, codes the third wall in
+ * the firm's cost codes, then reads each wall's codes back with building.classification: where each code comes from
+ * (its own or its type's), and the list name, edition and title an IFC export writes. With showcase set to true,
+ * reads the data hall equipment on Showcase G-933 instead and makes no edits.
+ *
+ * Run it: `npm run example -- ifc-classification`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "element_type", "component", "part"] },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase's coded equipment (G-933) instead", default: false } },
+  notes: { publicNote: "Code a wall type and its walls, then read each wall's codes the way an IFC export writes them." },
+  run(ctx, { showcase }) {
+    const show = (label: string, id: string) => {
+      const read = building.classification(ctx, id);
+      ctx.report(label, read.codes.map((c) => ({
+        list: c.systemLabel, edition: c.systemVersion, code: c.code, title: c.title, from: c.from,
+        // An IFC export puts a type's code on the type object and an element's own on the element.
+        inIfcOn: c.from === "type" ? "type object" : "element",
+      })));
+    };
+    if (showcase) {
+      for (const id of ["wh-1", "rpz-1", "rtu-1", "ef-1"]) if (ctx.model.find(id)) show(`Showcase ${id}`, id);
+      return;
+    }
+    // Away from anything else, so it also runs on a model that already has a building.
+    const X = 1200, Y = -300;
+    const level = building.level(ctx, { name: "IC Level 1", elevation: ft(0) });
+    ctx.edit({ type: "create_element_type", typeId: "ic.partition", name: "Partition A", forKinds: ["wall"] });
+    const wall = (y: number, typeId?: string) =>
+      building.wall(ctx, { level, from: { x: ft(X), y: ft(Y + y) }, to: { x: ft(X + 20), y: ft(Y + y) }, thickness: inch(5), height: ft(10), ...(typeId ? { typeId } : {}) });
+    const a = wall(0, "ic.partition");
+    const b = wall(10, "ic.partition");
+    const c = wall(20);
+    ctx.edit({ type: "set_classification", elementIds: ["ic.partition"], system: "firm:csi_2018", code: "09 21 16" });
+    ctx.edit({ type: "set_classification", elementIds: [b], system: "firm:csi_2018", code: "09 22 16" });
+    ctx.edit({ type: "set_classification", elementIds: [c], system: "firm:cost_codes", code: "PL-01" });
+    show("Partition, its type's code", a);
+    show("Partition, its own code wins", b);
+    show("Wall, firm cost code", c);
+    ctx.label("Classification codes on a wall type and its walls");
   },
 });
 ```
@@ -50064,7 +50174,8 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "E-900", name: "SAMPLE LIGHTING" });
     documents.place(ctx, sheet, plan, { x: mm(200), y: mm(250) });
 
-    const check = () => checks.clashes(ctx, { onlyRules: [RULE] }).filter((f) => f.elementIds.includes(sheet));
+    // The check needs every room and light, but only this sheet needs drawing.
+    const check = () => checks.clashes(ctx, { onlyRules: [RULE], ids: [sheet], involving: true });
     const before = check();
     ctx.report("Lighting sheet: before", before.map((f) => f.message));
 

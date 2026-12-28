@@ -52,6 +52,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.sheetSet",
+    summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans from the foundation to the roof (S-1xx), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan for distinct, named segments. Give `levels` as a list of live level ids or unambiguous names. An unknown level or invalid sheet leaves the set unchanged. A sheet whose number is taken keeps its saved number and title. It creates the sheets and places the 3D view; plan views and details are yours to add. Walls, floor decks and roof decks show when their class is structural. Ordinary slabs and site paving stay hidden, including later additions. Declare `reads: { levels: true, kinds: [\"view\", \"sheet\", \"viewport\"] }`.",
+    topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
+    signature: "sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult",
+    example: kitExampleSource("structural-sheet-set"),
+  },
+  {
     name: "structural.equipmentMass",
     summary: "Read the effective operating mass of one modeled part using the structural frame's parameter rules. Read both part and part_type. Missing inputs or an invalid mass return null. Confirm which extras are already included before using this as the base for equipmentWeight.",
     topics: ["structural", "equipment", "operating mass", "base weight", "RTU", "instance"],
@@ -3118,6 +3125,20 @@ export interface StructuralLoadCriteriaLevel {
   };
   readonly values: Readonly<Record<StructuralLoadCriterionKey, StructuralLoadCriterionValue>>;
 }
+export interface StructuralSheetSetSpec {
+  /** Detail series: "concrete", "cmu", "cfs", "steel", "wood". Steel, CMU and CFS when left out. */
+  readonly materials?: readonly ("concrete" | "cmu" | "cfs" | "steel" | "wood")[];
+  /** Plan segments, such as ["Area A", "Area B"]. */
+  readonly areas?: readonly string[];
+  readonly generalNotesSheets?: number;
+  /** The levels that get plans, by id or name. Every level when left out. */
+  readonly levels?: readonly string[];
+}
+export interface StructuralSheetSetResult {
+  /** In reading order. \`created\` is false for a saved sheet. Its number and name are returned as stored. The kind and level describe the planned position. */
+  readonly sheets: readonly { readonly number: string; readonly name: string; readonly kind: "general_notes" | "overall_3d" | "plan" | "elevations" | "details"; readonly levelId?: string; readonly sheetId: string; readonly created: boolean }[];
+  readonly view3dId: string | null;
+}
 export interface StructuralLoadCriteriaReadResult {
   readonly recordStatus: "saved" | "not_saved"; readonly appliedToAnalysis: false; readonly message: string;
   readonly governingLoadingStandard: {
@@ -5384,8 +5405,15 @@ export interface DeliverableRequirement {
   readonly id: string; readonly label: string; readonly kind: DeliverableKind; readonly requiredStanding: DeliverableTarget; readonly sheetId?: string;
 }
 export interface BeamAnnotationSpec {
-  readonly reactionStart?: number | null; readonly reactionEnd?: number | null; readonly reactionSource?: string | null; readonly studs?: number | null; readonly gradeNote?: string | null;
+  readonly reactionStart?: number | null; readonly reactionEnd?: number | null; readonly reactionSource?: string | null; readonly studs?: number | null; readonly camber?: Measure | null; readonly gradeNote?: string | null;
   readonly startConnection?: "moment" | "shear" | null; readonly endConnection?: "moment" | "shear" | null; readonly tosReference?: string | null;
+}
+export interface SlabAnnotationSpec {
+  readonly tag?: "full" | "short" | "mark"; readonly barSize?: string | null; readonly barSpacing?: Measure | null; readonly barDirection?: "EW" | "N-S" | "E-W" | null; readonly barLayer?: "top" | "bottom" | "both" | null;
+  readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null;
+}
+export interface DeckAnnotationSpec {
+  readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
 }
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
@@ -5632,12 +5660,12 @@ export interface ComponentFootprintsSpec {
   readonly casework?: boolean;
 }
 export interface FoundationTypeSpec {
-  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
+  readonly family: "pad" | "continuous" | "pedestal" | "pier" | "pile_cap"; readonly mark?: string;
   readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
   readonly topReinf?: string; readonly bottomReinf?: string; readonly vertReinf?: string; readonly ties?: string; readonly notes?: string; readonly id?: string;
 }
 export interface FoundationTypeProposal {
-  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
+  readonly family: "pad" | "continuous" | "pedestal" | "pier" | "pile_cap"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
   readonly instanceIds: readonly string[]; readonly currentMarks: readonly string[];
 }
 export interface StructuralAnnotationSpec {
@@ -10960,6 +10988,7 @@ export interface SheetMarkupSummary {
   readonly markupKind?: ${REFERENCE_SOURCE.markupKinds.map(kind => JSON.stringify(kind)).join(" | ")};
   readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
   readonly pointCount: number;
+  readonly paperPointsMm?: readonly { readonly x: number; readonly y: number }[];
   readonly boundsMm: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } } | null;
   readonly boundsIn: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } } | null;
   readonly viewports: readonly {
@@ -13944,7 +13973,33 @@ export interface CivilSanitaryHydraulicsSpec {
   readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
   readonly pipeRole?: "main" | "lateral" | "force_main";
 }
-export interface CivilSiteUtilitiesSpec { readonly includeStorm?: boolean; readonly minCoverFt?: number; readonly minHorizontalSepFt?: number; readonly minVerticalSepIn?: number; }
+export interface CivilSiteDiagnosticsSpec {
+  /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
+  readonly surfaceId?: string;
+  /** For storm pipes with no minimum cover of their own or their system's. Default 2 ft. */
+  readonly minCoverFt?: number;
+  /** Clear height where a storm pipe crosses another system's run. Default 18 in. */
+  readonly minVerticalClearanceIn?: number;
+  /** Clear distance to a run of another system beside it. Default 10 ft. 0 turns off this side-by-side check. */
+  readonly minHorizontalClearanceFt?: number;
+}
+/** A plain number is feet, except minVerticalSep, which is inches. The covers are for pipes with no minimum cover of their own or their system's. */
+export interface CivilSiteUtilitiesSpec {
+  /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
+  readonly surfaceId?: string;
+  /** Water and fire mains. Default 3.5 ft. */
+  readonly waterCover?: Measure | number;
+  /** Sanitary sewers. Default 3 ft. */
+  readonly sewerCover?: Measure | number;
+  /** Storm drains. Default 2 ft. */
+  readonly stormCover?: Measure | number;
+  /** Site gas, electric and telecom. Default 2 ft. */
+  readonly dryCover?: Measure | number;
+  /** Water or fire main to a sanitary or storm pipe beside it. Default 10 ft. 0 turns off this side-by-side check. */
+  readonly minHorizontalSep?: Measure | number;
+  /** Water or fire main to a sanitary or storm pipe it crosses. Default 18 in. */
+  readonly minVerticalSep?: Measure | number;
+}
 export interface CivilStormLayoutSpec {
   readonly name: string;
   readonly level?: string;
@@ -17178,6 +17233,10 @@ export type ImportDecision =
 export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
+/** One classification code as building.classification reads it: as saved, whose it is, and what an IFC export writes (list name and edition, code title only when a loaded list holds it). */
+export interface ClassificationCodeRead { readonly system: string; readonly code: string; readonly from: "instance" | "type"; readonly systemLabel: string; readonly systemVersion: string | null; readonly title: string | null; readonly status: "known" | "unknown_code" | "unknown_system"; readonly warning: string | null }
+/** An element's codes: its own, then its type's for every list it doesn't code itself. typeId null: it has no element type. */
+export interface ClassificationRead { readonly elementId: string; readonly typeId: string | null; readonly codes: readonly ClassificationCodeRead[] }
 /** A fitting on a run: its kind, file GlobalId, where it is, on the run's start, end or as a branch; a branch's s along the run, the face it leaves through and t across it, mm. */
 export interface IfcProfileRunRead {
   readonly runId: string;
