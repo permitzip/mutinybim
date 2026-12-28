@@ -19154,6 +19154,37 @@ export default defineScript({
 });
 ```
 
+## Coordinate citations on sheet renumber
+
+Previews a sheet renumber and the corresponding note citation in a sample part.
+
+Run it: `npm run example -- sheet-citations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/sheet-citations.ts`](../../packages/bim-script/examples/sheet-citations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Demonstrate a sheet renumber and its part note in one preview." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const sheet = documents.sheet(ctx, { number: "DEMO-102", name: "Reference notes" });
+    const partId = ctx.id("sample");
+    const sample = parts.part("Sample", { type: "Reference", category: "duct_accessory" });
+    sample.box({ length: units.in(12), width: units.in(6), height: units.in(10) });
+    sample.instanceParam("basis", { kind: "text", label: "Basis" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("sample-type"), partType: sample.build(),
+      position: { x: 330000, y: 0 }, levelId, values: { basis: "See DEMO-102 note 03." } });
+    documents.setSheet(ctx, sheet, { number: "DEMO-201" });
+    ctx.report("Inspect updated citation", { partId, sheet });
+  },
+});
+```
+
 ## Check sheet values in a generator
 
 Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.
@@ -24466,6 +24497,43 @@ export default defineScript({
 });
 ```
 
+## Compare merge clashes with the target
+
+Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.
+
+Run it: `npm run example -- merge-clash-comparison --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/merge-clash-comparison.ts`](../../packages/bim-script/examples/merge-clash-comparison.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // Model the single incoming addition from G-711 without saving it.
+    const unit = ctx.model.find("dc-crah-1");
+    if (!unit) {
+      ctx.report("G-711 hard clashes", "Open the Showcase model to compare the incoming unit with CRAH-1.");
+      return;
+    }
+    const id = ctx.id("review-crah") as typeof unit.id;
+    const report = checks.mergeBranches(ctx, {
+      base: {}, theirs: { [id]: { ...unit, id } }, changedOnTheirs: [id], changedOnOurs: [], compareClashes: "writes",
+    });
+    if (report.clashComparisonWarning) ctx.report("Check coverage", report.clashComparisonWarning);
+    const delta = report.clashComparison;
+    if (delta) ctx.report("G-711 hard clashes involving the incoming unit", {
+      introduced: delta.native.introduced.map(f => f.elementIds),
+      inherited: delta.native.inherited.length, resolved: delta.native.resolved.length,
+      linked: delta.linked?.introduced.length ?? "Linked clashes were not compared",
+      unreadLinks: delta.linkedUnread, unloadedModelIds: delta.unloadedModelIds,
+    });
+  },
+});
+```
+
 ## Automated checks on a merge proposal
 
 Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.
@@ -29074,6 +29142,81 @@ export default defineScript({
       return left + (ridge[Math.ceil(i)]! - left) * (i % 1);
     }));
     ctx.report("Centre profile", { ...surface, peakM, coarsePeakM, missedRiseM: peakM - coarsePeakM });
+  },
+});
+```
+
+## Bring OpenStreetMap streets in as reference linework
+
+Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.
+
+Run it: `npm run example -- street-reference`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/street-reference.ts`](../../packages/bim-script/examples/street-reference.ts).
+
+```ts
+/**
+ * Streets around a site from an OpenStreetMap export, as reference linework.
+ *
+ * The extract here is made up, in the form OpenStreetMap exports GeoJSON. It
+ * stands in for a file you export yourself, so the example runs offline and
+ * gives the same answer each time. For real data, credit "© OpenStreetMap
+ * contributors", give the license "ODbL 1.0" and the day you exported it.
+ *
+ * It places the streets within 1,000 ft of the site, reads them back, then
+ * corrects the site's longitude to show that the streets go out of date, and
+ * places them again. The street list prints on sheet C-115.
+ *
+ * It sets the site's location, so run it on a blank model or a copy.
+ *
+ * Run: npm run example -- street-reference
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+/** Made-up streets near 40° N, 75° W. One is only proposed. */
+const EXTRACT = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "way/1001", properties: { highway: "primary", name: "Sample Avenue" }, geometry: { type: "LineString", coordinates: [[-75.006, 40.0015], [-74.9995, 40.0015], [-74.994, 40.0018]] } },
+    { type: "Feature", id: "way/1002", properties: { highway: "residential", name: "Example Street" }, geometry: { type: "LineString", coordinates: [[-74.9985, 40.0015], [-74.9985, 39.996]] } },
+    { type: "Feature", id: "way/1003", properties: { highway: "service" }, geometry: { type: "LineString", coordinates: [[-74.9985, 39.9992], [-74.9995, 39.9992]] } },
+    { type: "Feature", id: "way/1004", properties: { highway: "proposed", name: "Future Way" }, geometry: { type: "LineString", coordinates: [[-75.001, 40.001], [-75.001, 39.999]] } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "sheet", "civil.street_reference"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place streets from an OpenStreetMap export as reference linework and list where they came from." });
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const site = { latitudeDeg: 40, longitudeDeg: -75, elevation: ft(100), timeZoneOffsetHours: -5, label: "Sample site" };
+    building.setSiteLocation(ctx, { location: site });
+
+    const streets = {
+      id: "sample-streets", name: "Streets around the site", geoJson: EXTRACT, level, radius: ft(1000),
+      source: { attribution: "Sample streets, made up for this example", license: "Apache-2.0", extractedOn: "2026-12-01" },
+    };
+    const id = civil.importStreetReference(ctx, streets);
+    const read = () => civil.streetReferences(ctx).find((s) => s.id === id);
+    const placed = read();
+    ctx.report("Placed", {
+      streets: placed?.streets.map((s) => ({ id: s.sourceId, name: s.name, class: s.roadClass, feet: Math.round(units.in_(s.length, "ft")) })),
+      leftOut: placed?.leftOut, surveyed: placed?.surveyed,
+    });
+
+    building.setSiteLocation(ctx, { location: { ...site, longitudeDeg: -75.0002 } });
+    const moved = read();
+    civil.importStreetReference(ctx, { ...streets, replace: true });
+    const again = read();
+    ctx.report("After correcting the longitude", { before: moved?.status, afterImportingAgain: again?.status });
+
+    const plan = documents.planView(ctx, { level, name: "Streets around the site", scale: 4800, discipline: "civil",
+      crop: { from: { x: ft(-1050), y: ft(-1050) }, to: { x: ft(1050), y: ft(1050) } } });
+    const sheet = documents.sheet(ctx, { number: "C-115", name: "STREETS AROUND THE SITE", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: units.mm(95), y: units.mm(110) });
+    civil.placeStreetReference(ctx, sheet, { x: units.mm(182), y: units.mm(20) }, id, { textSize: units.mm(1.8) });
   },
 });
 ```

@@ -1,5 +1,6 @@
 import { formatSlopeRatio, qty, to } from "@permitzip/bim-units";
 import {
+  storedFields,
   lengthText,
   surfaceProfileAlong,
   type SurfaceProfilePiece,
@@ -734,13 +735,7 @@ function readParcelPolygons(elements: Elements): ParcelPolygon[] {
   // Also read any `site.parcel` element that carries an outline/polygon/points array.
   for (const el of Object.values(elements)) {
     if (String(el.kind) !== "site.parcel") continue;
-    const raw = el as unknown as {
-      id: string;
-      name?: unknown;
-      outline?: unknown;
-      polygon?: unknown;
-      points?: unknown;
-    };
+    const raw = storedFields(el);
     const arr = Array.isArray(raw.outline)
       ? raw.outline
       : Array.isArray(raw.polygon)
@@ -759,8 +754,8 @@ function readParcelPolygons(elements: Elements): ParcelPolygon[] {
     }
     if (outline.length >= 3) {
       parcels.push({
-        id: raw.id,
-        name: typeof raw.name === "string" && raw.name.trim() !== "" ? raw.name : raw.id,
+        id: el.id,
+        name: typeof raw.name === "string" && raw.name.trim() !== "" ? raw.name : el.id,
         outline,
       });
     }
