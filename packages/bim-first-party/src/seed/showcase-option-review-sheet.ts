@@ -36,7 +36,8 @@ export function showcaseOptionReviewSheet(): readonly Command[] {
       type: "create_view", viewId: OPTION_REVIEW_SOUTH, name: "Option review: South", viewType: "elevation",
       crop: { min: pt(0, -1), max: pt(68, 31) },
       props: {
-        scale: 96, discipline: "architecture",
+        // This elevation reviews model geometry, not the coincident section DWG and its fixed annotations.
+        scale: 96, discipline: "architecture", hiddenElementIds: ["cad-arch-sec-ew"],
         section: { start: pt(-6, -8), end: pt(62, -8), depthMm: Math.round(45 * FT), direction: 1, referencingViewId: OPTION_REVIEW_PLAN },
       },
     },
@@ -51,7 +52,7 @@ export function showcaseOptionReviewSheet(): readonly Command[] {
         discipline: "architecture",
         scheduleV2: {
           name: "Option review: Areas",
-          source: { kind: "classes", classes: ["gen.space"], includeSubclasses: true },
+          source: { kind: "classes", classes: ["gen.space"], includeSubclasses: true, scope: { levels: ["Level 1"] } },
           columns: [
             { id: "number", kind: "field", path: "number" },
             { id: "name", kind: "field", path: "name" },
@@ -77,7 +78,7 @@ export function showcaseOptionReviewSheet(): readonly Command[] {
         { runs: [{ text: "The Showcase is Main, so this sheet shows the model as it stands, not a saved option." }] },
         { runs: [{ text: "HOW IT WORKS", bold: true }] },
         { runs: [{ text: "Save an option on its own branch, then run the option-review-sheet example there. It draws this plan, elevation, 3D view and areas schedule from the branch." }] },
-        { runs: [{ text: "The note ties the sheet to the saved version only when the branch is still at that save. After a later edit, on Main, or on a host without saved versions, it says why it is not tied." }] },
+        { runs: [{ text: "LIVE VIEWS change with the branch. The note records the saved version at creation only if the branch still matches it. After the next save, update reads.stageAt.at and redraw with a new sheet number." }] },
         { runs: [{ text: "It issues, approves and merges nothing. G-978 lists what each option changed." }] },
       ],
     },

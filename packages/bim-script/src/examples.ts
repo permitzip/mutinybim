@@ -1259,7 +1259,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "option-review-sheet",
     title: "Draw one saved design option on a draft review sheet",
-    builds: "Draws one design option on a draft review sheet: a Level 1 plan, the south elevation, a 3D view and an areas schedule of the reviewed rooms, with existing kit calls. A draft note ties the sheet to the option's saved version (resolved on this branch with schedule.stageAt) only when the branch is still at that saved revision; on Main, after a later edit, or on a host without saved versions the sheet is still drawn and the note says why it is not tied. Issues, approves and merges nothing.",
+    builds: "Draws a live Level 1 plan, south elevation, 3D view and reviewed-room schedule on a draft sheet. Set reads.stageAt.at to the saved version name or id. The note records the source at creation and names the save only when the branch still matches it. All sheets follow later edits. After saving again, update the version and choose a new sheet number. Issues, approves and merges nothing.",
     topics: ["design options", "option review sheet", "option branches", "saved version", "draft note", "review sheet", "branches.current", "schedule.stageAt", "G-979"],
   },
   {

@@ -11,7 +11,7 @@
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { branchModelId, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { branchModelId, buildSheetSceneFor, sceneToSvg, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { AgentSession } from "@permitzip/bim-sync";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
@@ -54,8 +54,8 @@ const edit = async (branch: string | undefined, command: Command, key: string) =
 
 const source = () => KIT_EXAMPLE_SOURCES["option-review-sheet"] ?? "";
 
-async function preview(modelId: string) {
-  const run = await runConnectedScript(client, { model_id: modelId }, source(), { apply: false });
+async function draw(modelId: string, { apply = false, number, script = source() }: { apply?: boolean; number?: string; script?: string } = {}) {
+  const run = await runConnectedScript(client, { model_id: modelId }, script, { apply, ...(number ? { values: { number } } : {}) });
   if (!run.ok) throw new Error(JSON.stringify(run).slice(0, 3000));
   const preview = run.preview as { report?: { label: string; value: unknown }[]; summary?: unknown };
   return { run, report: Object.fromEntries((preview.report ?? []).map((r) => [r.label, r.value])), text: JSON.stringify(run.preview) };
@@ -67,7 +67,9 @@ beforeAll(async () => {
   const start: ModelState = starterModel(MODEL);
   await models.seed(start);
   host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+  await edit(undefined, { type: "create_level", levelId: "level-2", name: "Level 2", elevationMm: 4000 }, "upper-level");
   await edit(undefined, { type: "create_space", spaces: [
+    { spaceId: "up-103", levelId: "level-2", number: "103", name: "UPSTAIRS", outline: rect(14, 0, 34, 28) },
     { spaceId: "sp-101", levelId: "level-1", number: "101", name: "MEP", outline: rect(0, 0, 14, 14) },
     { spaceId: "sp-102", levelId: "level-1", number: "102", name: "RESTROOM", outline: rect(0, 14, 14, 28) },
     { spaceId: "sp-103", levelId: "level-1", number: "103", name: "RECEPTION", outline: rect(14, 0, 34, 28) },
@@ -95,7 +97,7 @@ afterAll(async () => {
 
 it("ties the sheet to the option's saved version while the branch is still at it", async () => {
   const before = await models.head(lineOf(branchId));
-  const { run, report, text } = await preview(lineOf(branchId));
+  const { run, report, text } = await draw(lineOf(branchId));
   expect(report["Option sheet"]).toMatchObject({ sheet: "G-983", branch: "West layout", savedName: SAVED });
   expect(report["Option sheet"]).not.toHaveProperty("notTied");
   expect((run.preview as { label?: string }).label).toBe("Option West layout on draft review sheet G-983, tied to its saved version");
@@ -109,13 +111,53 @@ it("ties the sheet to the option's saved version while the branch is still at it
 }, 180_000);
 
 it("says why it is not tied on Main, where the option's version isn't saved", async () => {
-  const { run, report } = await preview(MODEL);
+  const { run, report } = await draw(MODEL);
   expect(report["Option sheet"]).toMatchObject({ branch: "Main", notTied: "This run reads Main, not an option branch." });
   expect((run.preview as { label?: string }).label).toBe("Draft review sheet G-983, not tied to a saved option");
 }, 180_000);
 
-it("is not tied once the branch has changed since the save", async () => {
+function printed(model: ModelState, number: string) {
+  const elements = Object.values(model.elements);
+  const sheet = elements.find((e) => e.kind === "sheet" && e.number === number);
+  if (!sheet) throw new Error(`Missing sheet ${number}`);
+  const views = elements.flatMap((e) => e.kind === "viewport" && e.sheetId === sheet.id ? [model.elements[e.viewId]] : []);
+  expect(views.map((v) => v?.kind === "view" && v.viewType).sort()).toEqual(["elevation", "floor_plan", "schedule", "three_d"]);
+  const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Options" })).replace(/\u00a0/g, " ");
+  return { views, svg };
+}
+
+it("applies, reads back, edits, checks the stale save and redraws against the new saved version", async () => {
+  const modelId = lineOf(branchId);
+  const fresh = () => onLine(branchId, async (session) => session.model());
+  const before = await fresh();
+  const first = await draw(modelId, { apply: true });
+  const firstSave = first.report["Option sheet"] as { savedVersion: string; revision: number };
+  expect(firstSave.revision).toBe(before.revision);
+  const original = printed(await fresh(), "G-983");
+  expect(original.svg).toContain("STUDIO");
   await edit(branchId, { type: "edit_space", spaceId: "sp-104", name: "DISPATCH" } as Command, "west-later");
-  const { report } = await preview(lineOf(branchId));
-  expect(report["Option sheet"]).toMatchObject({ branch: "West layout", notTied: expect.stringContaining(`was saved at revision`) });
+  const number = "G-984";
+  const { report } = await draw(modelId, { number });
+  expect(report["Option sheet"]).toMatchObject({ branch: "West layout", notTied: expect.stringContaining("was saved at revision") });
+
+  const save = await request(branchId, { type: "version_save", name: "West layout revised" });
+  if (save.type !== "version_saved") throw new Error(JSON.stringify(save));
+  const { versionId, revision, name } = save.version;
+  const script = source().replace(SAVED, versionId);
+  expect(script).not.toContain(SAVED);
+  const redraw = await draw(modelId, { apply: true, number, script });
+  expect(redraw.report["Option sheet"]).toMatchObject({ sheet: number, savedName: name, savedVersion: versionId, revision });
+  const latest = await fresh();
+  const current = printed(latest, number);
+  const old = printed(latest, "G-983");
+  expect(old.views).toEqual(original.views);
+  for (const [sheet, page, saved, rev] of [["G-983", old, firstSave.savedVersion, firstSave.revision], [number, current, versionId, revision]] as const) {
+    for (const v of page.views) expect(v?.kind === "view" && v.name).toContain(`${sheet} r${rev}`);
+    expect(page.svg).toContain(saved);
+    expect(page.svg).toContain(`revision ${rev}`);
+    expect(page.svg).toContain("LIVE VIEWS");
+    expect(page.svg).toContain("DISPATCH");
+    expect(page.svg).not.toContain("UPSTAIRS");
+    expect(page.svg).not.toContain("STUDIO");
+  }
 }, 180_000);
