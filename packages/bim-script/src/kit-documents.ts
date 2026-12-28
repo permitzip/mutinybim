@@ -5831,6 +5831,10 @@ export const documents = {
   deleteTagStyle(ctx: ScriptContext, styleId: string): void {
     ctx.edit({ type: "delete_tag_style", styleId });
   },
+  /** Choose project-wide capital lettering for the editor and sheet exports. */
+  setPrintCapitals(ctx: ScriptContext, capitals: boolean): void {
+    ctx.edit({ type: "set_print_capitals", capitals });
+  },
   /** Creates a model-wide Text Type (font, cap height on paper, bold/italic/uppercase, opaque or transparent background, default roles); returns its id. */
   textStyle(ctx: ScriptContext, spec: TextStyleSpec): string {
     const { id, ...style } = spec;

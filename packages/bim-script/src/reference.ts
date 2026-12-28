@@ -5201,11 +5201,20 @@ export interface HollowMetalFrameInfo {
   readonly blankWidth: Measure; readonly depth: Measure; readonly throat: Measure; readonly holeWidth: Measure; readonly holeHeight: Measure;
   readonly wallCenter: Measure; readonly notes: readonly string[];
 }
+export interface HollowMetalFrameSizes {
+  readonly throat: Measure;
+  readonly depth: Measure;
+  readonly blankWidth: Measure;
+  readonly pieces: readonly Omit<HollowMetalFramePiece, "type">[];
+  readonly preps: readonly HollowMetalFramePrep[];
+}
 export interface HollowMetalWallFrameInfo {
   readonly partId: string;
   readonly mark: string;
   readonly beforeBlankWidth: Measure;
   readonly afterBlankWidth: Measure;
+  readonly before: HollowMetalFrameSizes;
+  readonly after: HollowMetalFrameSizes;
 }
 export interface StemWallSpec {
   readonly footing: string;
@@ -5874,6 +5883,14 @@ export interface PathOfTravelResult { readonly level: string; readonly band: { r
   readonly approximate: readonly string[]; readonly unread: readonly string[]; readonly blockedTargets: readonly string[];
   readonly obstructedDoors: readonly { readonly door: string; readonly by: readonly string[] }[]; readonly routes: readonly PathOfTravelRoute[];
   readonly summary: { readonly reached: number; readonly noRoute: number; readonly notFound: number; readonly notChecked: number; readonly longest: Measure | null; readonly overLimit: number } }
+/** Construction checkpoints use the same fixed endpoints and width. */
+export interface PathOfTravelInPhasesSpec extends Omit<PathOfTravelSpec, "from" | "to"> {
+  readonly from: PathOfTravelPlace; readonly to: PathOfTravelPlace; readonly phaseIds: readonly string[] }
+export interface PathOfTravelPhaseCheck {
+  readonly phaseId: string; readonly verdict: "clear" | "blocked" | "not_proven"; readonly reason: string; readonly result?: PathOfTravelResult }
+export interface PathOfTravelInPhasesResult {
+  readonly checkpoint: "after_demolition_with_temporary_work"; readonly allClear: boolean; readonly firstNonClear: PathOfTravelPhaseCheck | null;
+  readonly phases: readonly PathOfTravelPhaseCheck[] }
 /** What building.roomConstraints reads: a space's id or number; band floorClearance (default 50 mm) up to height (default 2000 mm); each door's clear path approach deep (default 48 in., a layout default). */
 export interface RoomConstraintsSpec { readonly space: string; readonly height?: Measure; readonly floorClearance?: Measure; readonly approach?: Measure }
 /** One swinging leaf as the plan draws it: closed and open free ends, and the quarter disc it sweeps. */
@@ -13258,6 +13275,50 @@ export interface CivilYieldStudy {
   readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
 }
+/** One band of storeys for building.stackFloors. inset is measured from the outline, not the band below. */
+export interface MassingBandSpec { readonly storeys: number; readonly use: string; readonly floorToFloor: Measure; readonly inset?: Measure }
+/** The zoning envelope to check an option against: a parcel and the controls, as civil.yieldStudy states them. */
+export interface MassingEnvelopeSpec { readonly parcel: string; readonly controls?: CivilYieldStudySpec["controls"]; readonly buildableZone?: string; readonly display?: "imperial" | "metric" }
+export interface StackFloorsSpec {
+  readonly outline: readonly PlanPoint[]; readonly level: string; readonly bands: readonly MassingBandSpec[];
+  /** The group id: made if missing, refused if it already holds anything. */
+  readonly group: string; readonly groupName?: string; readonly visibility?: "show" | "halftone" | "hide";
+  /** Default 300 mm. */
+  readonly thickness?: Measure;
+  /** A roof slab on top (use struct.roof_ordinary, not floor area). Default true. */
+  readonly roof?: boolean;
+  readonly baseOffset?: Measure; readonly target?: Measure; readonly envelope?: MassingEnvelopeSpec;
+}
+export interface MassingFitBreachRead {
+  readonly control: "setbacks" | "height" | "coverage" | "far"; readonly message: string;
+  /** A length for height, an area for the others. */
+  readonly over: Measure | null; readonly elementIds: readonly string[];
+  readonly regions: readonly { readonly elementId: string; readonly storey: number; readonly outline: readonly { readonly x: Measure; readonly y: Measure }[]; readonly area: Measure }[];
+}
+export interface MassingFitSpec { readonly group: string; readonly controls?: CivilYieldStudySpec["controls"]; readonly buildableZone?: string; readonly display?: "imperial" | "metric"; readonly target?: Measure }
+export interface MassingFit {
+  readonly schema: "civil-massing-fit/1";
+  readonly groupId: string; readonly groupName: string | null; readonly parcelId: string; readonly parcelName: string | null; readonly buildableZoneId: string | null;
+  /** inside: every control stated and none broken. outside: a control broken. unknown: nothing broken but a check is open. */
+  readonly envelope: "inside" | "outside" | "unknown";
+  readonly state: "checked" | "not_checked" | "blocked";
+  readonly reasons: readonly string[]; readonly missing: readonly string[]; readonly unverified: readonly string[];
+  readonly display: "imperial" | "metric";
+  readonly floorIds: readonly string[]; readonly roofIds: readonly string[];
+  readonly unreadable: readonly { readonly id: string; readonly reason: string }[]; readonly otherMembers: number;
+  readonly storeys: number | null; readonly height: Measure | null; readonly grossArea: Measure | null; readonly footprint: Measure | null; readonly parcelArea: Measure | null;
+  readonly byUse: readonly { readonly use: string; readonly area: Measure; readonly floors: number }[];
+  readonly target: { readonly area: Measure; readonly difference: Measure | null; readonly met: boolean | null } | null;
+  readonly checks: readonly { readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string; readonly value: string; readonly limit: string; readonly result: "inside" | "outside" | "unknown" | "none"; readonly source: string; readonly verified: boolean }[];
+  readonly breaches: readonly MassingFitBreachRead[];
+}
+export interface StackedOption {
+  readonly group: string; readonly slabIds: readonly string[]; readonly roofId: string | null; readonly storeys: number;
+  readonly height: Measure; readonly grossArea: Measure;
+  readonly bands: readonly { readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure; readonly floorArea: Measure; readonly slabIds: readonly string[] }[];
+  readonly target: { readonly area: Measure; readonly difference: Measure; readonly met: boolean } | null;
+  readonly envelope: "inside" | "outside" | "unknown"; readonly breaches: readonly MassingFitBreachRead[]; readonly fit: MassingFit | null;
+}
 /** Omit featureLineIds for every feature line, or pass [] for none. */
 export interface CivilFeatureLineExchangeSpec { readonly featureLineIds?: readonly string[] }
 /** One feature line as an IFC file states it. curve true: an IfcPolyline (Axis / Curve3D) with these points, z above project zero, a closed line ending on its first point. curve false: named in the file with no placement or curve; reason says why. */
@@ -14144,6 +14205,30 @@ export interface QuantityChangeSpec { readonly added: readonly string[] }
 export interface QuantityChangeRead { readonly present: readonly string[]; readonly missing: readonly string[]; readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string }
 export interface QuantityChangeBlockSpec extends QuantityChangeSpec { readonly from: string; readonly to: string }
 export interface QuantityChangeBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+export interface BidPackageDef {
+  readonly id: string; readonly label?: string; readonly system?: string; readonly codes?: readonly string[];
+  readonly exclude?: readonly string[]; readonly include?: readonly string[];
+}
+export interface BidPackageOptions { readonly system?: string; readonly phaseId?: string }
+export type BidPackageWork = "new" | "demolition";
+export interface BidPackageLine {
+  readonly key: string; readonly work: BidPackageWork; readonly groupKey: string; readonly groupLabel: string;
+  readonly measure: string; readonly measureKind: string; readonly value: number; readonly unit: string; readonly elementIds: readonly string[];
+}
+export interface BidPackageResult {
+  readonly id: string; readonly label: string; readonly system: string | null; readonly codes: readonly string[];
+  readonly exclude: readonly string[]; readonly include: readonly string[]; readonly lines: readonly BidPackageLine[];
+  readonly elementIds: readonly string[]; readonly unmatchedCodes: readonly string[];
+}
+export interface BidPackageDoubleAssignment { readonly elementId: string; readonly packageIds: readonly string[]; readonly lines: readonly BidPackageLine[] }
+export interface BidPackageNamedProblem { readonly packageId: string; readonly elementId: string; readonly list: "include" | "exclude"; readonly reason: "not_in_model" | "not_measured" | "not_in_codes" }
+export interface BidPackageSplit {
+  readonly packages: readonly BidPackageResult[]; readonly unassigned: readonly BidPackageLine[]; readonly uncoded: readonly BidPackageLine[];
+  readonly doubleAssigned: readonly BidPackageDoubleAssignment[]; readonly empty: readonly string[];
+  readonly namedProblems: readonly BidPackageNamedProblem[]; readonly groupedBy: string | null;
+  readonly measuredElements: number; readonly spacesLeftOut: number;
+}
+export interface BidPackagesBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 export interface VersionDeltaSpec { readonly from?: string; readonly to?: string }
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;
@@ -14226,6 +14311,74 @@ export interface CoatingQuantity extends CoatingVolumes {
   readonly areas: readonly (CoatingVolumes & { readonly label: string })[];
   /** Rounded up once for the product. Absent without a containerVolume. */
   readonly containers?: { readonly count: number; readonly purchaseVolume: Measure; readonly leftoverVolume: Measure };
+}
+/** One product in a finish recipe. A figure you don't know yet can be left out: its line is then not worked, and missing names it. */
+export interface FinishRecipeProduct {
+  readonly product: string;
+  /** A whole number, 1 or more. */
+  readonly coats?: number;
+  /** One coat of this volume covers this area. */
+  readonly coverage?: { readonly area: Measure; readonly volume: Measure };
+  /** A ratio, such as units.of("ratio", 10, "%"). 0 for none. */
+  readonly waste?: Measure;
+  /** Absent: no containers are counted. */
+  readonly containerVolume?: Measure;
+}
+export interface FinishRecipe {
+  readonly id: string;
+  /** Change it whenever a figure changes. */
+  readonly revision: string;
+  /** Where the figures come from, such as a data sheet and its date. */
+  readonly source: string;
+  /** Faces that show this material take the recipe. Absent: only faces that name the recipe do. */
+  readonly materialId?: string;
+  /** In the order they go on. */
+  readonly products: readonly FinishRecipeProduct[];
+}
+/** One wall face. Without a side or a room, every face of the wall that a read room shows. */
+export interface WallPaintFace { readonly wallId: string; readonly side?: "left" | "right" | "end"; readonly spaceId?: string; readonly recipeId?: string }
+/** What cost.wallPaint covers. Default: every wall face of every room. */
+export interface WallPaintOptions { readonly recipes: readonly FinishRecipe[]; readonly spaceIds?: readonly string[]; readonly faces?: readonly WallPaintFace[] }
+export type WallPaintGap = "material_not_told" | "no_recipe" | "net_area_not_known" | "shown_by_two_rooms";
+export interface WallPaintRow extends Pick<RoomWallFace, "wallId" | "side" | "start" | "end" | "lengthMm" | "heightMm" | "openings" | "material" | "materialProblem" | "candidates" | "unplacedOpenings"> {
+  readonly spaceId: string; readonly roomNumber: string; readonly roomName: string;
+  readonly grossArea: Measure; readonly openingsArea: Measure | null; readonly netArea: Measure | null;
+  readonly recipeId: string | null; readonly recipeFrom?: "face" | "material";
+  /** Why the row is left out of the paint. Absent: it is counted. */
+  readonly gap?: WallPaintGap;
+  readonly alsoShownBy?: readonly string[];
+}
+export type RecipeField = "coats" | "coverage" | "waste";
+export interface PaintProductUse {
+  readonly recipeId: string; readonly recipeRevision: string; readonly layer: number; readonly netArea: Measure; readonly coats?: number;
+  readonly requiredVolume: Measure | null; readonly missing: readonly RecipeField[];
+}
+export interface PaintProductLine {
+  readonly product: string; readonly uses: readonly PaintProductUse[];
+  /** Null when any use has a figure missing. */
+  readonly appliedVolume: Measure | null; readonly wasteVolume: Measure | null; readonly requiredVolume: Measure | null;
+  /** Rounded up once over every use. */
+  readonly containers?: { readonly count: number; readonly containerVolume: Measure; readonly purchaseVolume: Measure; readonly leftoverVolume: Measure };
+}
+export interface WallPaintTakeoff {
+  readonly rows: readonly WallPaintRow[]; readonly products: readonly PaintProductLine[];
+  readonly recipes: readonly { readonly id: string; readonly revision: string; readonly source: string; readonly digest: string }[];
+  readonly notMeasured: readonly { readonly spaceId: string; readonly elementId: string; readonly lengthMm: number; readonly reason: "missing_element" | "not_a_wall" | "no_wall_height" | "outside_room_height" | "sloped_ceiling" | "ceiling_varies" }[];
+  readonly notRead: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+  /** Chosen faces no read room shows, such as an outside face. */
+  readonly facesNotFound: readonly WallPaintFace[];
+  /** Every chosen face counted and every product worked. */
+  readonly complete: boolean;
+  /** Keep it with a saved takeoff. cost.wallPaintReview compares it. */
+  readonly digest: string;
+}
+export interface WallPaintRowChange {
+  readonly spaceId: string; readonly wallId: string; readonly side: "left" | "right" | "end"; readonly change: "added" | "removed" | "changed";
+  readonly netAreaBefore?: Measure | null; readonly netAreaNow?: Measure | null;
+}
+export interface WallPaintReview {
+  readonly status: "current" | "stale"; readonly rows: readonly WallPaintRowChange[];
+  readonly recipes: readonly { readonly id: string; readonly revisionBefore: string | null; readonly revisionNow: string | null }[];
 }
 export interface CurrencyEvidenceReceipt {
   readonly schema: "mutiny-currency-evidence/v1"; readonly scenario: string; readonly asOf: string;
