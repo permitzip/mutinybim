@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { registerSheetLookup } from "./sheet-lookup";
-import { compareSheetNumbers } from "./set-order";
+import { sheetsByNumber } from "./set-order";
 import { elementsDrawnInView } from "./element-in-crop";
 import { view3dShows } from "./views";
 import { resolveViewElement } from "../documents";
@@ -110,8 +110,7 @@ export function viewShows(model: ModelState, view: ViewElement, els: readonly Bi
 /**
  * Find every drawing sheet in `model` that shows any of `elementIds`: one of its
  * placed views would draw it (`viewShows`), a detail on it links it, or the id
- * is the sheet itself. Ordered by how directly the sheet shows it, then by
- * sheet number.
+ * is the sheet itself. Ordered by how directly the sheet shows it, then by the set order.
  */
 export function sheetsShowingElements(model: ModelState, elementIds: readonly string[]): readonly SheetElementMatch[] {
   const uniqueIds = [...new Set(elementIds.filter(Boolean))];
@@ -165,11 +164,11 @@ export function sheetsShowingElements(model: ModelState, elementIds: readonly st
     }
   }
 
-  // Prefer specific plan/detail sheets first, then sort naturally by sheet number
+  // Prefer specific plan/detail sheets first, then follow the set's order
   const priority = (r: readonly SheetMatchReason[]) =>
     r.includes("direct_anchor") ? 0 : r.includes("linked_detail") ? 1 : r.includes("viewport_plan") ? 2 : r.includes("viewport_section") ? 3 : 4;
-  return matches.sort((a, b) => priority(a.reasons) - priority(b.reasons) ||
-    compareSheetNumbers({ number: a.sheetNumber, id: a.sheetId }, { number: b.sheetNumber, id: b.sheetId }));
+  const place = new Map(sheetsByNumber(sheets).map((sheet, at) => [String(sheet.id), at]));
+  return matches.sort((a, b) => priority(a.reasons) - priority(b.reasons) || (place.get(a.sheetId) ?? 0) - (place.get(b.sheetId) ?? 0));
 }
 
 /** A sheet that shows an element on a plan, a detail linked to it, or as itself. */

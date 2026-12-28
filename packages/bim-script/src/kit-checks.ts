@@ -78,7 +78,7 @@ import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { move, uses } from "./kit-move";
-import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
+import { ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
 import { readFindingLedger, type FindingLedgerSpec } from "./finding-trace";
@@ -90,11 +90,11 @@ import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } 
 import { assertFallHazardsSpec, readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
 import { disciplinesInUseRead } from "./kit-disciplines";
 import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
-import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+import { GroupedLintOptionsError, evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "@permitzip/bim-lint";
 import { partialApplyPlan, type PartialApplyPlanReport, type PartialApplyPlanSpec } from "./kit-partial-apply";
 export type { PartialApplyChange, PartialApplyPlanReport, PartialApplyPlanSpec } from "./kit-partial-apply";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
-export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
+export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingPage, LintFindingPageCursor, LintFindingPageRequest, LintFindingRow, LintFindingSample, LintRuleCheck } from "@permitzip/bim-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
 export type { RiskBucket, RiskBucketKind, RiskLocatedBy, RiskReport, RiskSource } from "./risk-report";
 export { CONSTRUCTABILITY_CATEGORIES, CONSTRUCTABILITY_CATEGORY_WORDS } from "@permitzip/bim-lint";
@@ -234,7 +234,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   // Add-on rules join by their `coordinationGroup` (the Structural add-on's member clashes, bearing and beam ends on nothing).
   structure: [],
   // Contributed by the Architecture add-on (coordinationGroup "door_clearance"): Beams, MEP and components in a door's swing or landing
-  // (architecture.door_clearance) or an exterior door's landing (architecture.exterior_door_landing).
+  // (architecture.door_clearance) or an exterior door's landing (architecture.exterior_door_landing), or close beside a landing (architecture.door_landing_side).
   door_clearance: [],
   drawings: ["off-linked-drawing"],
 };
@@ -269,7 +269,13 @@ export interface ClashCheckSpec {
   /** Include clashes and clearances against attached references (default true). Closed linked roof
    * and slab faces can disprove a static clearance-intrusion bounds overlap. Review remaining linked depths in section. */
   readonly includeLinked?: boolean;
-  /** Distance threshold for hard clashes and junction findings (default 1/2"). */
+  /**
+   * How deep something may stand in the building (a wall, slab, roof, column, beam, a part classed as structure, or
+   * a linked element other than MEP) before it is a hard clash, and the threshold for junction findings (default 1/2").
+   * An overlap within it is listed as clash-soft. It doesn't apply between services and equipment (two pipes, two
+   * parts, a duct and a part), or to a riser that catches the edge of its floor opening: those are a hard clash from
+   * 0.1 mm deep.
+   */
   readonly tolerance?: Measure;
   /** Minimum clearance between MEP services (default 1"). */
   readonly softClearance?: Measure;
@@ -304,7 +310,7 @@ export interface DoorClearanceSpec {
   readonly codeBasis?: DoorLandingBasis;
   /** A landing depth of the project's own, from the wall face in the direction of travel (over the code basis's). */
   readonly landingDepth?: Measure;
-  /** How far the landing reaches past each jamb beyond the door's width (default 3 in.). */
+  /** How far past each jamb, beyond the door's width, to note what stands beside the landing (default 3 in., 0 for none). Never a warning or an error. */
   readonly widthAllowance?: Measure;
   /** "touched" (what this script edited), "level" or "all" (default). */
   readonly scope?: ClashScope;
@@ -334,6 +340,8 @@ export interface ClashReportSpec extends ClashCheckSpec {
 export interface RawClashReportOptions {
   /** The host supplied only one level or zone, independent of the report filter. */
   readonly partialModel?: boolean;
+  /** Names of linked models the host couldn't read. */
+  readonly linkedUnread?: readonly string[];
   /** Compare against the input snapshot using the same scope and filters. */
   readonly compare?: boolean;
   readonly scope?: ClashScope;
@@ -460,6 +468,8 @@ export interface ClashReport {
   readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
+  /** Linked models the host couldn't read, by name: a 0 says nothing about them. Absent: none known. */
+  readonly linked_unread?: readonly string[];
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   /** With `ids`: how the findings were narrowed ("near" or "involving" them), how many ids were given, and the ids the model doesn't have (they narrow nothing). */
@@ -807,6 +817,8 @@ function* scopedClashSteps(
   const coverage = { partial: !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true)) };
   const raw = yield* engine.checkSteps({
     config, ...coverage,
+    linkedGap: options.includeLinked === false && resolvedLinked.length > 0 ? "left_out" : slice?.linkedIncomplete || options.linkedUnread?.length ? "not_read" : null,
+    linkedUnread: options.linkedUnread ?? slice?.linkedUnread ?? [],
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
@@ -1138,6 +1150,7 @@ function clashSummary(
   const resolvedLinked = linkedSources ?? slice?.linkedSources ?? [];
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
   const linkedModels = effectiveIncludeLinked ? resolvedLinked.length : 0;
+  const unread = options.includeLinked === false ? [] : options.linkedUnread ?? slice?.linkedUnread ?? [];
   const bySeverity = { error: 0, warning: 0, info: 0 };
   const byRule: Record<string, number> = {};
   for (const f of all) {
@@ -1183,9 +1196,10 @@ function clashSummary(
     ...(changes ? { changes } : {}),
     scope, detail, total: all.length, ...(filters.length > 0 ? { filtered_by: filters } : {}),
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
+    ...(unread.length > 0 ? { linked_unread: unread } : {}),
     by_severity: bySeverity, by_rule: byRule,
     ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
-    ...(warning || namedScope || capped || reachCut || failed || past || unmatched ? { warning: [failed, warning, namedScope, capped, reachCut, past, unmatched].filter(Boolean).join(" ") } : {}),
+    ...(warning || namedScope || capped || reachCut || failed || past || unmatched || unread.length > 0 ? { warning: [failed, unreadLinksWords(unread), warning, namedScope, capped, reachCut, past, unmatched].filter(Boolean).join(" ") } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
   const sliced = all.slice(offset, offset + maxFindings);
@@ -1717,8 +1731,8 @@ export const checks = {
    * Beams, pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
    * (native doors) and the landing on each side (native and linked IFC doors), below the door head. A component counts
    * where it stands: a footing, its bars or a pile under the floor doesn't, and one that rises through the floor does. The
-   * `architecture.door_clearance` (warning) and `architecture.exterior_door_landing` (error) rules, run alone with these
-   * parameters for this check only.
+   * `architecture.door_clearance` (warning), `architecture.exterior_door_landing` (error) and `architecture.door_landing_side`
+   * (a note: beside the landing, clear of the door's width) rules, run alone with these parameters for this check only.
    */
   doorClearance(ctx: ScriptContext, spec: DoorClearanceSpec = {}): readonly Finding[] {
     const params: Record<string, RuleParamValue> = {
@@ -1903,9 +1917,21 @@ export const checks = {
   whichChanged<T>(ctx: ScriptContext, spec: WhichChangedSpec<T>): WhichChangedReport<T> {
     return whichChanged(ctx, spec);
   },
-  /** Bounded findings grouped by rule and level, with actual rule coverage on the native model the script read. */
+  /**
+   * Bounded findings grouped by rule and level, with actual rule coverage on the native model the script read.
+   * `page` lists the findings themselves, a page at a time, for one rule and level or for all: pass a page's
+   * `next` back as `page.after` for the one after it. A cursor from another revision, or from a list that
+   * has changed, is refused (`stale_cursor`) rather than giving a shifted page.
+   */
   groupedClashReport(ctx: ScriptContext, spec: GroupedLintOptions = {}): GroupedLintReport {
-    return onWorking(ctx, "checks.groupedClashReport", (model) => evaluateGroupedLint(model, spec, sliceOf(ctx)?.complete === true));
+    return onWorking(ctx, "checks.groupedClashReport", (model) => {
+      try {
+        return evaluateGroupedLint(model, spec, sliceOf(ctx)?.complete === true);
+      } catch (error) {
+        if (error instanceof GroupedLintOptionsError) throw new ScriptBuildError(`checks.groupedClashReport: ${error.message}`);
+        throw error;
+      }
+    });
   },
   /**
    * Where the design is weakest: every finding from the chosen sources (clashes, a lint rule set, open
