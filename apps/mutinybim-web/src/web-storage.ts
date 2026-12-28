@@ -43,6 +43,8 @@ export interface WebModels extends Pick<ModelStore,
   summaryOf?: ModelStore["summaryOf"];
   revisionOf?: ModelStore["revisionOf"];
   hubFor(baseModelId: string, requested: string | null): Promise<WebModelHub | null>;
+  /** Set when a model is kept in one file and that file has grown large. Absent: this host keeps models another way. */
+  largeFile?: ModelStore["largeFile"];
   /** The hub people may be on now, without opening one. Absent, or null: a meeting there isn't told how an approval ended. */
   openHub?(modelId: string): Promise<Pick<SyncHub, "approvalAnswered"> | null>;
   /**

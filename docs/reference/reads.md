@@ -16,6 +16,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.feature_line_exchange` | Which grading feature lines an IFC file carries as 3D curves, with their points, and why any does not |
 | `civil.grading_diagnostics` | Civil feature lines, live grading spot/slope annotations, and ADA/drainage/ponding findings |
 | `civil.grading_surfaces` | Civil LandXML grading TIN surfaces (metadata, bounds, plan area, and what bucket cuts hauled) |
+| `civil.massing_fit` | Check one massing option (a group of slabs) against a parcel's zoning envelope: setbacks, height, coverage and FAR |
 | `civil.plant_spread` | Where plants' stored mature spreads overlap each other or cross a parcel line, and the plants with no usable spread |
 | `civil.replay_bucket_cuts` | Rebuild proposed terrain from the original uncut surface and its saved cuts |
 | `civil.site_compliance` | Live commercial site compliance summary (zoning/FAR/open-space/parking/ADA/ITE trips, phased E&SC takeoffs, and landscaping) |

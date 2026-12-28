@@ -3,7 +3,7 @@
 // flats fall short of the real surface by up to r(1 - cos 15°). A measured gap is then only the
 // most the real gap can be. Near the clearance the check must say so rather than pass the pair.
 import { withUpgradePolicy, type RunSize } from "@permitzip/bim-kernel";
-import { clearanceGap, clearanceReadings, elementShape, prismConvex } from "../src";
+import { clearanceGap, clearanceReadings, elementShape, linkedStraightSolid, prismConvex } from "../src";
 import { FT, IN, Model, RETURN, SUPPLY, rulesFired } from "./fixtures";
 
 const ROUND: RunSize = { shape: "round", diameter: 24 * IN };
@@ -102,6 +102,19 @@ describe("the shared clearance reading (clearanceGap)", () => {
   const box = (y0: number, z0: number) => [prismConvex([{ x: 2800, y: y0 }, { x: 3200, y: y0 }, { x: 3200, y: 500 }, { x: 2800, y: 500 }], z0, 3600)];
   const radius = 1.163 * IN / 2;
 
+  it("keeps a linked pipe's curved surface in the clearance when both rings appear clear", () => {
+    // The nearest points lie halfway between consecutive corners on both 12-sided rings.
+    const run = (offset: number) => {
+      const p = linkedStraightSolid({ from: [0, offset, offset], to: [4000, offset, offset], shape: "round", widthMm: 2 * R, heightMm: 2 * R });
+      if (!p) throw new Error("missing straight pipe");
+      return p;
+    };
+    const reading = clearanceGap([run(0)], [run((2 * R + 15) / Math.SQRT2)], IN);
+    if (reading.kind !== "gap") throw new Error("the linked pipes have a 15 mm gap");
+    expect(reading.gapMm).toBeGreaterThan(IN);
+    expect(reading.leastMm).toBeLessThanOrEqual(15 + 1e-6);
+  });
+
   it("keeps a linked column 99.79 mm from a round conduit inside a 100 mm clearance", () => {
     const pieces = shapeOf(conduit(), "c-s1");
     // The column's nearest edge is (y 110, z 2732): hypot(110, 32) - 14.77 = 99.79 mm from the conduit's outside.
@@ -143,6 +156,26 @@ describe("the shared clearance reading (clearanceGap)", () => {
 });
 
 describe("clearanceReadings: what a sheet prints for one element", () => {
+  it("prints zero gap for overlapping round ducts even when the sampled flats are apart", () => {
+    // 609.6 mm across the two radii, 594.6 mm between axes. At 45 degrees
+    // the flats still have 2 × FACET − 15 ≈ 5.77 mm between them.
+    const m = diagonalPair(ROUND, -15);
+    expect(rulesFired(m.head, []).get("clash-hard")).toHaveLength(1);
+    for (const id of ["ra-s1", "sa-s1"]) {
+      expect(clearanceReadings(m.head.elements, id).readings).toMatchObject([{ gapMm: 0, leastMm: 0 }]);
+    }
+  });
+
+  it("keeps touching barrels distinct from a penetrating pair for route checks", () => {
+    const gap = (mm: number) => {
+      const { elements } = sidePair(mm).head;
+      const pieces = (id: string) => elementShape(elements, elements[id]!, () => 0)!.pieces();
+      return clearanceGap(pieces("ra-s1"), pieces("sa-s1"), 25.4);
+    };
+    expect(gap(0)).toMatchObject({ kind: "gap", gapMm: 0, leastMm: 0 });
+    expect(gap(-1)).toEqual({ kind: "overlap" });
+  });
+
   it("gives the same range as the check, the least first, and nothing past the clearance", () => {
     const m = diagonalPair(ROUND, 15);
     const { readings, unread } = clearanceReadings(m.head.elements, "ra-s1");
