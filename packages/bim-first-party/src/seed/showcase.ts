@@ -221,6 +221,7 @@ import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
 import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
+import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
@@ -8890,6 +8891,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = showcaseAssetBasisPlate(m, runCmds);
+  m = showcaseFireEvidencePlate(m, runCmds);
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),

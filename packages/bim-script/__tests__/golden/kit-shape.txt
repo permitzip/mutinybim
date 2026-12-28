@@ -286,6 +286,7 @@ charts.spaces :: spaces(ctx: ScriptContext): readonly { readonly id: string; rea
 charts.table :: table(spec: ChartTableSpec): ChartDataSpec
 charts.update :: update(ctx: ScriptContext, chart: string, spec: Omit<ChartSpec, "id" | "name">): void
 charts.values :: values(ctx: ScriptContext, chart: string): ChartValues
+checks.assemblyFireEvidence :: assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport
 checks.blockingInputs :: blockingInputs(ctx: ScriptContext, results: readonly { readonly id: string; readonly missing: readonly string[] }[]): BlockingInputsReport
 checks.buildingCode :: buildingCode(ctx: ScriptContext, spec?: BuildingCodeSpec): BuildingCodeReport
 checks.clashReport :: clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { compare?: boolean; detail?: "summary" | "compact" | "full"; offset?: number }): ClashReport

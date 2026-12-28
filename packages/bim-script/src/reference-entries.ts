@@ -4427,6 +4427,13 @@ export default defineScript({
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
+    name: "checks.assemblyFireEvidence",
+    summary: "Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.",
+    signature: "assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport",
+    example: kitExampleSource("fire-evidence"),
+    topics: ["fire resistance", "fire rating evidence", "assembly evidence", "engineering handoff", "reaction to fire", "fire separation", "missing evidence", "source pin"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",

@@ -80,6 +80,8 @@ import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
+import { assemblyFireEvidence } from "./kit-fire-evidence";
+export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFireEvidenceSpec } from "./kit-fire-evidence";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
@@ -1630,6 +1632,8 @@ export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?
 }
 
 export const checks = {
+  /** Fire evidence for a handoff, one row per assembly. Read-only; never a pass. */
+  assemblyFireEvidence,
   heldTrack,
   loadedHandover,
   drivenMotion,

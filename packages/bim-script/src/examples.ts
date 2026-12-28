@@ -1069,6 +1069,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["compare declared grid and island source paths", "power variants", "grid", "island", "source path", "pinned source"],
   },
   {
+    name: "fire-evidence",
+    title: "Fire evidence for a handoff",
+    builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
+    fixture: "showcase",
+    topics: ["fire evidence handoff for rated assemblies", "fire resistance", "assembly evidence", "missing evidence", "source pin"],
+  },
+  {
     name: "power-scenario",
     title: "Power scenario",
     builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
