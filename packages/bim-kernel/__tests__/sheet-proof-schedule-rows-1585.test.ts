@@ -27,7 +27,7 @@ function twoRatedRows(): ModelState {
   const rated = { ...drain, instanceParams: [...drain.instanceParams, { name: "rating", label: "Rating", kind: "text" }, { name: "remark", label: "Remark", kind: "text" }] };
   m = run(m, { type: "place_part", partId: "d1", typeId: "test.rated", partType: rated, levelId: "L1", discipline: "plumbing", position: { x: 10 * FT, y: 10 * FT }, mark: "D1", values: { rating: "30", remark: "Typical" } });
   m = run(m, { type: "place_part", partId: "d2", typeId: "test.rated", levelId: "L1", discipline: "plumbing", position: { x: 20 * FT, y: 10 * FT }, mark: "D2", values: { rating: "60", remark: LONG } });
-  const def: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "mark" }, { field: "rating", heading: "RATING" }, { field: "remark", heading: "REMARK", widthMm: 30 }] };
+  const def: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "mark" }, { field: "rating", heading: "RATING" }, { field: "remark", heading: "REMARK", widthMm: 44 }] };
   m = run(m, { type: "create_view", viewId: "v-sched", name: "Rated items", viewType: "schedule", props: { schedule: def } });
   m = run(m, { type: "create_sheet", sheetId: "s-1", number: "P-601", name: "Schedules" });
   m = run(m, { type: "place_viewport", viewportId: "vp-1", sheetId: "s-1", viewId: "v-sched", center: { x: 300, y: 200 } });

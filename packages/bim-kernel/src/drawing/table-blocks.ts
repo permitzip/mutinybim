@@ -153,7 +153,7 @@ export function estimateTextWidthMm(text: string, capHeightMm: number, bold = fa
     if (ch === " ") units += 0.30;
     else if ("ilI|!.,;:'`".includes(ch)) units += 0.28;
     else if ("fjrt()[]/\\-".includes(ch)) units += 0.36;
-    else if ("MW@%—–→←".includes(ch)) units += 0.90;
+    else if ("MWmw@%—–→←".includes(ch)) units += 0.90;
     else if (ch >= "A" && ch <= "Z") units += 0.70;
     else if (ch >= "0" && ch <= "9") units += 0.58;
     else units += 0.56;

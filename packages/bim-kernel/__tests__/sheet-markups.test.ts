@@ -161,12 +161,13 @@ describe("sheet review markups", () => {
   });
 
   it.each([
-    { x: 200, y: 100, side: "left" },
-    { x: 10, y: 100, side: "right" },
-    { x: 105, y: 10, side: "below" },
-    { x: 105, y: 287, side: "above" },
-  ])("keeps a wrapped comment $side of its pin and inside the sheet (#830)", ({ x, y, side }) => {
-    const paper = { x: 210, y: 297 };
+    { x: 200, y: 100, side: "left", width: 210 },
+    { x: 10, y: 100, side: "right", width: 210 },
+    // The comment prints in capitals, so its lines wrap shorter than the page: a narrower page leaves no room beside the pin.
+    { x: 75, y: 10, side: "below", width: 150 },
+    { x: 75, y: 287, side: "above", width: 150 },
+  ])("keeps a wrapped comment $side of its pin and inside the sheet (#830)", ({ x, y, side, width }) => {
+    const paper = { x: width, y: 297 };
     const model = run(modelWithSheet(), {
       type: "add_sheet_markup",
       itemId: "mk-pin",
@@ -233,13 +234,13 @@ describe("sheet review markups", () => {
     expect(monoSvg).toContain("#dc2626");
     expect(monoSvg).toContain("#facc15");
     expect(sceneToSvg(permitScene)).not.toContain("Review A");
-    expect(monoSvg).toContain("Review A &amp; B &lt;test&gt;");
-    expect(monoSvg.match(/Cloud note/g)).toHaveLength(1);
-    expect(monoSvg).not.toContain("Done note");
+    expect(monoSvg).toContain("REVIEW A &amp; B &lt;TEST&gt;");
+    expect(monoSvg.match(/CLOUD NOTE/g)).toHaveLength(1);
+    expect(monoSvg).not.toContain("DONE NOTE");
 
     // Opting into resolved markups shows the purple stroke too.
     const allScene = buildSheetSceneFor(m, "sheet-m101", { projectName: "Test", includeMarkups: true, includeResolvedMarkups: true });
-    expect(sceneToSvg(allScene)).toContain("Done note");
+    expect(sceneToSvg(allScene)).toContain("DONE NOTE");
     expect(allScene.primitives.some((p) => p.kind === "stroke" && p.color === "#9333ea")).toBe(true);
   });
 
@@ -443,7 +444,7 @@ describe("sheet review markups", () => {
       expect(carried.map(([id]) => id)).toEqual(["x1-a", "x2-a"]);
       expect(carried.map(([, l]) => l)).toEqual(labels);
       const svg = sceneToSvg(scene, { monochrome: true });
-      expect(svg.match(/Move this light west/g)).toHaveLength(1);
+      expect(svg.match(/MOVE THIS LIGHT WEST/g)).toHaveLength(1);
       expect(svg).toContain(`font-size="${labels[0]!.fontSize}" fill="#000000"`);
       expect(svg).toContain('fill="white" stroke="#000000"');
     });

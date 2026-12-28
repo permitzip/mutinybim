@@ -19,7 +19,12 @@ type TextPrimitive = Extract<Primitive, { kind: "text" }>;
  * shows a diameter sign however it is written, and that is what a drafter who types it wants.
  */
 export function mtextWords(words: string): string {
-  return drawingCaps(words).replace(/[\\{}]/g, "\\$&");
+  return mtextPrinted(drawingCaps(words));
+}
+
+/** The same for words that are already as they print. */
+export function mtextPrinted(printed: string): string {
+  return printed.replace(/[\\{}]/g, "\\$&");
 }
 
 /**

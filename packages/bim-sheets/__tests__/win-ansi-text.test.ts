@@ -41,8 +41,8 @@ async function pageStrings(bytes: Uint8Array, streams?: string[]): Promise<strin
 
 describe("standard-font text in a sheet PDF", () => {
   it("prints in capitals, whatever case the text is stored in", async () => {
-    const pdf = await renderSheetPdfWith(scene(["Supply air to Room 101", "40 µm filter"]), META, null);
-    expect(await pageStrings(pdf.bytes)).toEqual(["SUPPLY AIR TO ROOM 101", "40 µM FILTER"]);
+    const pdf = await renderSheetPdfWith(scene(["Supply air to Room 101", "40 µm filter", "Trip 30 mA", "Trip 30 MA", "Trip"]), META, null);
+    expect(await pageStrings(pdf.bytes)).toEqual(["SUPPLY AIR TO ROOM 101", "40 µm FILTER", "TRIP 30 mA", "TRIP 30 MA", "TRIP"]);
   });
 
   it("prints each adjacent callout once and paints the shelf extensions beneath their masks (#1154)", async () => {
@@ -59,9 +59,9 @@ describe("standard-font text in a sheet PDF", () => {
     const svg = sceneToSvg(sheet, {});
     const lastLeader = svg.indexOf('<line x1="63" y1="48"');
     expect(lastLeader).toBeGreaterThan(0);
-    expect(svg.indexOf(notes[0]!)).toBeGreaterThan(lastLeader);
+    expect(svg.indexOf(notes[0]!.toUpperCase())).toBeGreaterThan(lastLeader);
     const pdf = await renderSheetPdfWith(sheet, META, null);
-    expect(await pageStrings(pdf.bytes)).toEqual(notes);
+    expect(await pageStrings(pdf.bytes)).toEqual(notes.map((note) => note.toUpperCase()));
   });
 
   it("draws both shelf extensions before a shared note in SVG and PDF", async () => {
@@ -77,14 +77,14 @@ describe("standard-font text in a sheet PDF", () => {
     const svg = sceneToSvg(sheet, {});
     const streams: string[] = [];
     const pdf = await renderSheetPdfWith(sheet, META, null);
-    expect(await pageStrings(pdf.bytes, streams)).toEqual(["Verify"]);
+    expect(await pageStrings(pdf.bytes, streams)).toEqual(["VERIFY"]);
     const content = streams.join("\n");
     // A line runs from the shelf to the left edge of the shared mask. PDF points run up the page.
     const paths = [...content.matchAll(/([\d.]+) ([\d.]+) m\s+([\d.]+) ([\d.]+) l/g)];
     for (const d of [0, 3]) {
       const start = svg.indexOf(`<line x1="${60 + d}" y1="${45 + d}"`);
       expect(start).toBeGreaterThan(0);
-      expect(start).toBeLessThan(svg.indexOf("Verify"));
+      expect(start).toBeLessThan(svg.indexOf("VERIFY"));
       const path = paths.find((m) => Math.abs(Number(m[1]) * 25.4 / 72 - (60 + d)) < 0.01 &&
         Math.abs(Number(m[2]) * 25.4 / 72 - (55 - d)) < 0.01 && Math.abs(Number(m[3]) * 25.4 / 72 - label!.at.x) < 0.01);
       expect(path?.index).toBeLessThan(content.indexOf(" Tj"));
@@ -106,7 +106,7 @@ describe("standard-font text in a sheet PDF", () => {
     expect(label.at.x + label.width).toBeLessThan(paper.x);
     expect(label.at.y).toBeGreaterThan(0);
     const pdf = await renderSheetPdfWith({ ...scene([]), paper, primitives }, META, null);
-    expect((await pageStrings(pdf.bytes)).join(" ")).toBe(note);
+    expect((await pageStrings(pdf.bytes)).join(" ")).toBe(note.toUpperCase());
   });
 
   it("prints a 1⅜\" pipe tag as 1-3/8\" instead of failing the print, and reports the substitution", async () => {

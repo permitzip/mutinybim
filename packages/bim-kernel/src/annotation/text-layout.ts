@@ -1,4 +1,4 @@
-import { drawingCaps } from "./drawing-caps";
+import { drawingCaps, drawnCharacters } from "./drawing-caps";
 import { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES } from "./font-metrics.generated";
 import { fractionFallback } from "./glyph-fallback";
 import { DEFAULT_NOTE_SIZE_MM, LINE_BREAK, sameStyle, type NoteAlign, type NoteParagraph, type NoteRun } from "./rich-text";
@@ -39,14 +39,10 @@ const EPS = 1e-6;
 
 const INDEX: ReadonlyMap<number, number> = new Map(NOTE_FONT_CODEPOINTS.map((cp, i) => [cp, i]));
 const QUESTION = INDEX.get(0x3f) ?? 0;
-/**
- * Font tables describe fixed fractions of an em. Keep those fractions once per face. A letter is as wide as its
- * capital, because that is what a drawing prints (`drawingCaps`). `ß` prints as two letters, so it takes both widths.
- */
+/** Font tables describe fixed fractions of an em. Keep those fractions once per face. */
 function fractionsOf(face: NoteFace): readonly number[] {
   const { widths, unitsPerEm } = NOTE_FONT_FACES[face];
-  const widthOf = (ch: string) => widths[INDEX.get(ch.codePointAt(0) ?? -1) ?? QUESTION] ?? 0;
-  return NOTE_FONT_CODEPOINTS.map((cp) => [...drawingCaps(String.fromCodePoint(cp))].reduce((sum, ch) => sum + widthOf(ch), 0) / unitsPerEm);
+  return Array.from(widths, (width) => width / unitsPerEm);
 }
 const FRACTIONS: Readonly<Record<NoteFace, readonly number[]>> = {
   regular: fractionsOf("regular"),
@@ -78,31 +74,40 @@ export function printable(ch: string, previous = ""): string {
   return fractionFallback(ch, previous) ?? "?";
 }
 
-/** Advance of one character in paper mm (of what it prints as, after `previous`). */
-export function advance(face: NoteFace, ch: string, em: number, previous = ""): number {
+/**
+ * Advance of one character in paper mm, of what it prints as after `previous`. `printed` is the character a drawing
+ * puts there: its capital (`ß` is two), or itself in a symbol whose case matters (`drawnCharacters`).
+ */
+export function advance(face: NoteFace, ch: string, em: number, previous = "", printed = drawingCaps(ch)): number {
+  const words = INDEX.has(ch.codePointAt(0) ?? -1) ? printed : fractionFallback(ch, previous) ?? "?";
+  return widthOf(face, words) * em;
+}
+
+/** The glyphs of `printed` as they stand, as a fraction of the em. */
+function widthOf(face: NoteFace, printed: string): number {
   const fractions = FRACTIONS[face];
-  const i = INDEX.get(ch.codePointAt(0) ?? -1);
-  if (i !== undefined) return (fractions[i] ?? 0) * em;
-  const fallback = fractionFallback(ch, previous);
-  if (fallback === undefined) return (fractions[QUESTION] ?? 0) * em;
   let w = 0;
-  for (const c of fallback) w += (fractions[INDEX.get(c.codePointAt(0) ?? -1) ?? QUESTION] ?? 0) * em;
+  for (const c of printed) w += fractions[INDEX.get(c.codePointAt(0) ?? -1) ?? QUESTION] ?? 0;
   return w;
 }
 
 export function textWidth(face: NoteFace, text: string, em: number): number {
+  const printed = drawnCharacters(text);
   let w = 0;
   let previous = "";
+  let i = 0;
   for (const ch of text) {
-    w += advance(face, ch, em, previous);
+    w += advance(face, ch, em, previous, printed[i++]);
     previous = ch;
   }
   return w;
 }
 
-/** Contiguous text in one style at natural spacing, as typed; the writers draw each piece in capitals from `x` on `baseline`. */
+/** Contiguous text in one style at natural spacing, as typed; the writers draw each piece as `pieceWords` says from `x` on `baseline`. */
 export interface GlyphPiece {
   readonly text: string;
+  /** What prints, where the piece alone doesn't say: a unit symbol split by a style change or a narrow box (`m` then `A`). */
+  readonly printed?: string;
   readonly x: number;
   readonly baseline: number;
   readonly width: number;
@@ -114,6 +119,11 @@ export interface GlyphPiece {
   /** List number or bullet. */
   readonly marker?: true;
 }
+
+/** A piece's words as a drawing prints them. */
+export const pieceWords = (piece: Pick<GlyphPiece, "text" | "printed">): string => piece.printed ?? drawingCaps(piece.text);
+/** A piece's words, with what prints only where that isn't what the words alone give. */
+export const wordsOfPiece = (text: string, printed: string): Pick<GlyphPiece, "text" | "printed"> => (printed === drawingCaps(text) ? { text } : { text, printed });
 
 /** Underline: a filled bar from x0 to x1, its top at `y`. */
 export interface UnderlineBar {
@@ -157,6 +167,7 @@ export interface LayoutOptions {
 
 interface Glyph {
   readonly ch: string;
+  readonly printed: string;
   readonly run: number;
   readonly w: number;
 }
@@ -178,13 +189,18 @@ function tokenize(text: { run: number; text: string }[], styles: readonly Styled
     if (current) tokens.push(current);
     current = null;
   };
-  // A style change can split a mixed number across runs within the same word.
+  // A style change can split a mixed number, or a unit symbol, across runs within the same word.
+  const drawn = drawnCharacters(text.map((part) => part.text).join(""));
+  let at = 0;
   let previous = "";
   for (const part of text) {
     const style = styles[part.run];
-    if (!style) continue;
-    const fractions = FRACTIONS[style.face];
+    if (!style) {
+      at += [...part.text].length;
+      continue;
+    }
     for (const raw of part.text) {
+      const printed = drawn[at++];
       if (raw === LINE_BREAK) {
         flush();
         tokens.push({ kind: "break" });
@@ -198,8 +214,10 @@ function tokenize(text: { run: number; text: string }[], styles: readonly Styled
           flush();
           current = { kind, glyphs: [], width: 0 };
         }
-        const w = (fractions[INDEX.get(ch.codePointAt(0) ?? -1) ?? QUESTION] ?? 0) * style.em;
-        current.glyphs.push({ ch, run: part.run, w });
+        // Itself, or its place in what the font has no glyph for.
+        const as = ch === raw && printed !== undefined ? printed : ch;
+        const w = widthOf(style.face, as) * style.em;
+        current.glyphs.push({ ch, printed: as, run: part.run, w });
         current.width += w;
       }
       previous = raw;
@@ -382,10 +400,10 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
       const underlines: UnderlineBar[] = [];
       let x = indent + offset;
       const left = x;
-      let piece: { text: string; x: number; width: number; run: number } | null = null;
+      let piece: { text: string; printed: string; x: number; width: number; run: number } | null = null;
       const pushPiece = () => {
         const s = piece ? styles[piece.run] : undefined;
-        if (piece && s && piece.text.length > 0) pieces.push({ text: piece.text, x: piece.x, baseline, width: piece.width, face: s.face, em: s.em, color: s.color });
+        if (piece && s && piece.text.length > 0) pieces.push({ ...wordsOfPiece(piece.text, piece.printed), x: piece.x, baseline, width: piece.width, face: s.face, em: s.em, color: s.color });
         piece = null;
       };
       for (let i = 0; i < glyphs.length; i++) {
@@ -401,9 +419,10 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
         }
         if (!piece || piece.run !== g.run) {
           pushPiece();
-          piece = { text: "", x, width: 0, run: g.run };
+          piece = { text: "", printed: "", x, width: 0, run: g.run };
         }
         piece.text += g.ch;
+        piece.printed += g.printed;
         piece.width += g.w;
         x += g.w;
         if (g.ch === " " && i < end) {
@@ -458,9 +477,12 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
 export function pieceCharX(piece: GlyphPiece): number[] {
   const xs: number[] = [];
   let x = piece.x;
-  for (const ch of piece.text) {
+  // Character by character where they pair up; `ß` prints as two, and then the words alone say.
+  const chars = [...piece.text], own = piece.printed === undefined ? [] : [...piece.printed];
+  const printed = own.length === chars.length ? own : drawnCharacters(piece.text);
+  for (const [i, ch] of chars.entries()) {
     xs.push(x);
-    x += advance(piece.face, ch, piece.em);
+    x += advance(piece.face, ch, piece.em, "", printed[i]);
   }
   return xs;
 }

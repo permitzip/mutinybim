@@ -88,7 +88,7 @@ it('says why it cannot be edited', () => {
 })
 
 it('previews a view title in every option of its style', () => {
-  expect(textStylePreviewSvg(title)).toContain('>1  Level 1 Plan</text>')
+  expect(textStylePreviewSvg(title)).toContain('>1  LEVEL 1 PLAN</text>')
   const styled = textStylePreviewSvg({ ...title, bold: true, italic: true, uppercase: true, fontFamily: 'Courier New', color: '#b91c1c', background: 'opaque' })
   const heading = /<text[^>]*>1 {2}LEVEL 1 PLAN<\/text>/.exec(styled)?.[0]
   for (const part of ['font-weight="bold"', 'font-style="italic"', 'Courier New', 'fill="#b91c1c"']) expect(heading).toContain(part)

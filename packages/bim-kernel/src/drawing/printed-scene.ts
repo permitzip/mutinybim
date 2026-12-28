@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { drawingCaps } from "../annotation/drawing-caps";
+import { pieceWords } from "../annotation/text-layout";
 import type { TextBlock } from "../annotation/text-note";
 import type { Primitive, SheetScene } from "./sheet";
 
@@ -13,9 +14,9 @@ export function printedPrimitive(p: Primitive): Primitive {
   return p;
 }
 
-/** A laid-out note with its words in capitals. The layout already measured them that way, so no line moves. */
+/** A laid-out note with its words as they print. The layout already measured them that way, so no line moves. */
 export function printedTextBlock(block: TextBlock): TextBlock {
-  const lines = block.layout.lines.map((line) => ({ ...line, pieces: line.pieces.map((piece) => ({ ...piece, text: drawingCaps(piece.text) })) }));
+  const lines = block.layout.lines.map((line) => ({ ...line, pieces: line.pieces.map((piece) => ({ ...piece, text: pieceWords(piece) })) }));
   return { ...block, layout: { ...block.layout, lines } };
 }
 
