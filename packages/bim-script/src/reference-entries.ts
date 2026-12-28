@@ -250,6 +250,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "documents.commissioningChecklist",
+    summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.",
+    signature: "commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist",
+    topics: ["commissioning", "commissioning checklist", "functional test", "prefunctional", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "handover"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
+    name: "documents.commissioningChecklistBlock",
+    summary: "A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out and each design target, so a changed value, a retyped or deleted part, or an undo, changes the print.",
+    signature: "commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock",
+    topics: ["commissioning", "commissioning checklist", "live block", "calc block", "sheet", "placeCalcBlock", "M-710"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
     name: "documents.installSequence",
     summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of) and steps ({ title, elements, note }, 1 to 8, in the person's order). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks) and what doesn't add up: unknown (a step names a non-member), unassigned (a member no step names), repeated (in two steps), missing (no longer in the model) and unreadable (a quantity it can't read). Nothing proposes or changes the order. Needs reads: { all: true }.",
     signature: "installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence",
@@ -3575,6 +3589,13 @@ export default defineScript({
     topics: ["sheet", "inspect sheet", "sheet metadata", "discipline", "sheet group", "sort order", "viewport count", "title block", "custom title block", "library title block", "paper size"],
   },
   {
+    name: "documents.issuedAgain",
+    summary: "Lists the next issue of each sheet from the hosted Files page on Main. Declare reads.issuedAgain: true. Each row gives the earlier id and name, nextId, nextName and issuedAt of the later set, sheet numbers and whether every earlier sheet was issued again. Returns [] when no reissues match and null when the host does not supply issue history. The host checks access and compares complete issued manifests only.",
+    signature: "issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null",
+    example: layout(`    ctx.report("Issued again", documents.issuedAgain(ctx));`, "{ issuedAgain: true }"),
+    topics: ["issued again", "reissue sheet", "drawing history", "issued sets", "Files page", "superseded sheets"],
+  },
+  {
     name: "documents.sheets",
     summary: "Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet. Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: \"number\" }` to match the sheet browser and default print order throughout.",
     signature: "sheets(ctx: ScriptContext, options?: { readonly order: \"report\" | \"number\" }): readonly SheetSummary[]",
@@ -5410,10 +5431,10 @@ export default defineScript({
   },
   {
     name: "checks.groupedClashReport",
-    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked.",
+    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked. `page: { group: { rule, level }, limit }` lists the findings themselves, a page at a time (limit 1 to 50, default 20), in the same order on every call (worst first, then by finding id); leave out `group` to page through every finding. While more remain the page has `next`: pass it back as `page.after`. A cursor from another revision, or from a list that changed (the script edited the model, or other rules or group), comes back `stale_cursor` instead of a shifted page; a finding too large to list comes back `oversized_finding` with its id and a `next` past it. `budgetMs` caps the lint pass: a cut-off says `evaluation: \"time_budget_exceeded\"` with no total and no page, never a short page that looks complete. An unknown rule or level is refused. The grouped-clash-pages example reads two pages of one rule.",
     signature: "groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport",
     example: route(`    ctx.note({ publicNote: "Set up sample routes to inspect grouped lint findings." });\n    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(28, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 18)] });\n    ctx.report("Grouped coordination findings", checks.groupedClashReport(ctx));`, '{ levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "slab", "wall", "roof", "beam", "column", "covering"] }'),
-    topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported"],
+    topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported", "page", "next page", "cursor", "all findings of a rule"],
   },
   {
     name: "checks.findingLedger",
@@ -7278,6 +7299,14 @@ export default defineScript({
     example: kitExampleSource("ifc-fittings"),
     searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds", "pitched reducer into a manhole from IFC"],
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
+  },
+  {
+    name: "ifc.fittingInsulation",
+    summary: "How an IFC export writes each fitting's insulation: `shell` is `radius_elbow` (a smooth radius duct elbow's one continuous tube) or `conical_tap` (a conical tap on a flat face of a bare rectangular trunk, the cone and its collar offset square to their own surfaces between the tap's own trim planes); null when the file keeps the covering's thickness and material with no shape, and `reason` then says why in the words the export's warning for that fitting ends with (\"the trunk wrap is exported without a cutout for this tap\", \"the layer would fold over the inside of this bend\", …). Each read also gives `fittingType`, `family` and `insulation` (`kind`, `thicknessMm`). With a fitting id, that fitting (a bare one reads as an empty list); with none, every insulated fitting this script reads, by id. Include `run_fitting` and `run_segment` in `reads.kinds`. Read-only.",
+    signature: "fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]",
+    example: kitExampleSource("ifc-tap-insulation"),
+    searchPhrases: ["why has this fitting's insulation no shape in the IFC file", "insulation shell on a conical tap", "fitting insulation missing from the IFC export", "does the IFC export draw the duct wrap around a tap", "IfcCovering insulation with no body"],
+    topics: ["ifc", "export", "insulation", "duct wrap", "liner", "IfcCovering", "covering", "conical tap", "tap", "takeoff", "elbow", "fitting insulation", "round trip", "G-939"],
   },
   {
     name: "ifc.profileRun",
