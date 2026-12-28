@@ -73,6 +73,7 @@ export { ADDON_UI, CLEANOUT_PROPOSAL_WORDS, FIXTURE_CONNECT_WORDS, OUTFALL_CONNE
 export * from "./plumbing/stack-commands";
 export * from "./plumbing/expansion-tank";
 export * from "./plumbing/expansion-tank-review";
+export * from "./vents/appliance-vent-review";
 export * from "./plumbing/combustion-air-review";
 export * from "./plumbing/hot-water-loop-review";
 export * from "./checks/velocity-band";

@@ -128,7 +128,7 @@ import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-gra
 import { layerJointPoint, layerJointsOf } from "../joins/layer-joints";
 import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, solidInFinishes, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
-import { slabSlopeGradient } from "../placement/slab-top";
+import { readableSlab, slabSlopeGradient } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { planBoxesMeet, planBoxOf, solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
@@ -1309,7 +1309,9 @@ function drawPlan(
   const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
   const underlayParts = floorUnderlay ? new Set<string>() : undefined;
   const pushLayered = (list: readonly BimElement[]) => {
-    for (const el of list) {
+    for (const stored of list) {
+      const el = stored.kind === "slab" ? readableSlab(stored, "drawing") : stored;
+      if (!el) continue;
       // Looking down, what is above the cut isn't there: no lines, no mark, and nothing hidden under it.
       if (!near(el) || (!ceiling && aboveCut?.(el))) continue;
       const range = planLayoutRange(model, view, el, reached, outsideRange, floor);

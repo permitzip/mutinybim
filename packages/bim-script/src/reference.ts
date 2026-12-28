@@ -10952,6 +10952,8 @@ export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
   readonly smartShape?: MarkupSmartShape; readonly author?: string; readonly createdAt?: string; readonly addressedNote?: string; readonly addressedColor?: string; readonly note?: string;
+  readonly markupKind?: ${REFERENCE_SOURCE.markupKinds.map(kind => JSON.stringify(kind)).join(" | ")};
+  readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
   readonly pointCount: number;
   readonly boundsMm: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } } | null;
   readonly boundsIn: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } } | null;
@@ -11684,6 +11686,54 @@ export interface ExpansionTankReview {
   readonly status: "enough" | "too_small" | "not_known";
   readonly problems: readonly {
     readonly problem: "not_connected" | "no_heater" | "cut_off" | "heater_volume_missing" | "input_missing" | "input_wrong" | "too_small" | "charge_missing" | "charge_not_fill" | "other_tanks";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
+export interface ApplianceVentRule {
+  /** The maker's instructions and page. It is printed beside the result. */
+  readonly source: string;
+  /** The longest pipe allowed, with elbows counted. */
+  readonly maxLength?: Measure;
+  /** The nominal pipe size that length is for. */
+  readonly diameter?: Measure;
+  /** What each elbow counts for. Give family for one kind of elbow only, such as a long sweep. */
+  readonly elbows?: readonly { readonly angleDeg: number; readonly counts: Measure; readonly family?: string }[];
+  /** How the exhaust has to rise on its way out, so what condenses runs back: { rise: units.in(0.25), per: units.ft(1) }. */
+  readonly minRise?: { readonly rise: Measure; readonly per: Measure };
+}
+export interface ApplianceVentSpec {
+  readonly appliance: string;
+  readonly rule: ApplianceVentRule;
+  /** For the combustion air pipe, when its limits differ from rule. */
+  readonly airRule?: ApplianceVentRule;
+  /** Only needed when the part's connectors don't say which one it is. */
+  readonly exhaustConnector?: string;
+  readonly airConnector?: string;
+  /** The least distance the maker allows between the two open ends. */
+  readonly minSeparation?: Measure;
+}
+export interface ApplianceVentReview {
+  readonly appliance: string; readonly mark: string;
+  readonly runs: readonly {
+    readonly kind: "exhaust" | "air"; readonly connector: string; readonly source: string;
+    readonly straight: Measure;
+    readonly elbows: readonly { readonly angleDeg: number; readonly family: string | null; readonly count: number; readonly each: Measure | null }[];
+    /** Straight pipe and every elbow's allowance. Null when something on the way couldn't be counted. */
+    readonly equivalentLength: Measure | null;
+    readonly maxLength: Measure | null;
+    readonly diameters: readonly Measure[];
+    readonly endsAt: { readonly x: Measure; readonly y: Measure; readonly z: Measure } | null;
+    /** The part at the end, such as a vent cap. */
+    readonly terminal: string | null;
+    /** The least any level leg rises on its way out, as a ratio. Negative: it falls. Null: no level leg. */
+    readonly leastRise: number | null;
+    readonly status: "within_limit" | "too_long" | "not_known";
+  }[];
+  readonly separation: Measure | null;
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "shared" | "in_line_part" | "fitting_not_counted" | "wrong_size" | "too_long" | "limit_missing" | "elbow_missing" | "falls_away" | "rise_too_small" | "rise_not_drawn" | "too_close";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
@@ -14191,11 +14241,26 @@ export interface RoadReportSpec {
   readonly stations?: readonly Measure[];
 }
 
+/** One plant of a mix. */
+export interface CivilPlantingMixItem {
+  readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** Its part of the places beside the other weights: 50, 30 and 20, or 5, 3 and 2. */
+  readonly weight: number;
+  /** Fewer than this refuses the layout. Default 1. */
+  readonly atLeast?: number;
+  /** Plant schedule values, as schedule gives them for one plant. */
+  readonly schedule?: CivilPlantingLayoutSpec["schedule"];
+}
+
 export interface CivilPlantingLayoutSpec {
   /** The bed: a zone whose purpose is civil.landscape_bed, or a slab such as a civil.groundcover area. Any other zone is refused. A slab's holes are left out. */
   readonly bed: string;
-  /** What to plant, as civil.plant takes it, less its place. */
-  readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** What to plant, as civil.plant takes it, less its place. Leave out for a mix. */
+  readonly plant?: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** Two or more plants to share the places by weight, in place of plant. Each needs its own mark or species. */
+  readonly mix?: readonly CivilPlantingMixItem[];
+  /** How many of a mix's plants of one kind to keep together. Default 1. */
+  readonly groupSize?: number;
   /** Centre to centre of neighbouring plants. */
   readonly spacing: Measure;
   /** Least distance from a plant's centre to the bed's edge, its holes and each exclusion. */
@@ -14207,7 +14272,7 @@ export interface CivilPlantingLayoutSpec {
   readonly exclusions?: readonly (readonly PlanPoint[])[];
   /** More places than this refuses the layout. Default 250, at most 2000. */
   readonly maxPlants?: number;
-  /** Names this layout within the bed, for a second plant type in the same bed. Default: the species. */
+  /** Names this layout within the bed, for a second plant type in the same bed. Default: the species, or "mix". */
   readonly name?: string;
   /** Height of the plants' base above the level, for a zone. On a slab they stand on its top. */
   readonly height?: Measure;
@@ -14228,6 +14293,8 @@ export interface CivilPlantingPlace {
   readonly status: "open" | "taken";
   /** The plant that takes the place. */
   readonly takenBy?: string;
+  /** In a mix, the mark or species that goes here or stands here from an earlier run. */
+  readonly plant?: string;
 }
 
 export interface CivilPlantingLayout {
@@ -14243,6 +14310,8 @@ export interface CivilPlantingLayout {
   readonly places: readonly CivilPlantingPlace[];
   /** Plants this layout made before that are no longer on their places: moved in plan, or to another level than the bed's. While any remain, create is refused. */
   readonly outOfPlace: readonly string[];
+  /** How a mix shares the places: count for each plant, with the open ones among them. Absent for one plant. */
+  readonly mix?: readonly { readonly plant: string; readonly count: number; readonly open: number }[];
   /** Ids of the plants this call placed. Empty for a preview. */
   readonly created: readonly string[];
 }
@@ -14966,11 +15035,47 @@ export interface TrimRun {
   readonly netMm: number | null;
   readonly sourceIds: readonly string[];
   readonly openings: readonly { readonly elementId: string; readonly hostId: string; readonly lengthMm: number }[];
+  /** What the openings leave of each edge, in order round the room. */
+  readonly pieces: readonly { readonly hostId: string; readonly start: { readonly x: number; readonly y: number }; readonly end: { readonly x: number; readonly y: number }; readonly lengthMm: number }[];
   readonly issues: readonly { readonly problem: "unknown_opening" | "wall_misses_trim" | "unsupported_host" | "missing_element"; readonly elementIds: readonly string[]; readonly lengthMm: number }[];
 }
 export interface RoomTrimTakeoff {
   readonly rooms: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly virtualMm: number; readonly baseboard?: TrimRun; readonly crown?: TrimRun }[];
   readonly notMeasured: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+}
+/** What cost.trimStock buys and cuts: the trim cost.roomTrim measures, and the lengths on offer. */
+export interface TrimStockSpec extends RoomTrimSpec {
+  readonly stockLengths: readonly Measure[];
+  /** The width one saw cut takes out. */
+  readonly kerf: Measure;
+  /** Added to every piece for mitres and trimming to fit. Default 0. */
+  readonly allowance?: Measure;
+  /** Join a stretch longer than every stock length, from pieces at least this long. Left out, it is reported instead. */
+  readonly shortestJoined?: Measure;
+}
+/** key is the room, B or C, and its place round the room: "219 B3". cutMm is netMm with the allowance. */
+export interface TrimCut { readonly key: string; readonly spaceId: string; readonly hostIds: readonly string[]; readonly netMm: number; readonly cutMm: number }
+export interface TrimStockTakeoff {
+  readonly lines: readonly {
+    readonly trim: "baseboard" | "crown";
+    readonly cuts: readonly TrimCut[];
+    readonly buy: readonly { readonly stockMm: number; readonly count: number }[];
+    /** least is true when nothing shorter could be bought. */
+    readonly plan: {
+      readonly sticks: readonly { readonly stockMm: number; readonly pieces: readonly { readonly key: string; readonly lengthMm: number }[]; readonly kerfMm: number; readonly offcutMm: number }[];
+      readonly tooLong: readonly { readonly key: string; readonly lengthMm: number; readonly count: number }[];
+      readonly netMm: number; readonly boughtMm: number; readonly kerfMm: number; readonly offcutMm: number; readonly boundMm: number;
+      /** Whether the total length bought is minimal for these cuts, with joint positions fixed. */
+      readonly least: boolean;
+    };
+    /** Stretches no stock length covers. They are not in buy. */
+    readonly tooLong: readonly TrimCut[];
+    readonly joints: number;
+    readonly issues: readonly { readonly spaceId: string; readonly problem: "unknown_opening" | "wall_misses_trim" | "unsupported_host" | "missing_element"; readonly elementIds: readonly string[]; readonly lengthMm: number }[];
+  }[];
+  readonly notMeasured: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+  /** Every room was read, every edge measured and every stretch fits a stock length. */
+  readonly complete: boolean;
 }
 export type AssemblyTakeoff = {
   readonly faceId: string;

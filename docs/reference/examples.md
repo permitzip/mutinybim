@@ -11258,6 +11258,79 @@ export default defineScript({
 });
 ```
 
+## Check a tankless heater's vent against its maker's limits
+
+A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.
+
+Run it: `npm run example -- appliance-vent-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/appliance-vent-review.ts`](../../packages/bim-script/examples/appliance-vent-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- appliance-vent-review
+ * Checks the exhaust and combustion air pipes of two sample condensing water heaters, then prints one on a sheet.
+ * The limits are made up. Take yours from the instructions of the heater you are using.
+ */
+import { building, defineScript, documents, equipment, parts, plumbing, routes, units, type ApplianceVentRule } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const RULE: ApplianceVentRule = {
+  source: "Example only: heater instructions, vent table",
+  maxLength: ft(40), diameter: inch(3), elbows: [{ angleDeg: 90, counts: ft(5) }],
+  minRise: { rise: inch(0.25), per: ft(1) },
+};
+
+const TYPE = "example.condensing-heater";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-137", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place two sample condensing water heaters, vent them, and check the pipes against example limits." });
+    const level = building.level(ctx, { name: "Appliance vent study", elevation: ft(360), buildingStory: false });
+
+    const heater = parts.part("Sample condensing heater", { category: "mechanical_equipment", type: "3 in. pipe collars" });
+    heater.box({ length: inch(18), width: inch(12), height: inch(26) });
+    for (const [id, label, x] of [["flue", "Exhaust", -4], ["intake", "Combustion air", 4]] as const) {
+      heater.connector("top", { id, label, domain: "pipe", systemKind: "vent", offset: [inch(x), inch(0)], shape: "round", diameter: inch(3), flowDirection: id === "flue" ? "out" : "in" });
+    }
+    ctx.edit({ type: "save_part_types", label: "Sample condensing heater", types: [{ typeId: TYPE, definition: heater.build() }] });
+
+    const vented = (mark: string, x: number, rises: boolean) => {
+      const placed = equipment.place(ctx, { level, type: TYPE, at: { x: ft(x), y: ft(0) }, height: ft(4), mark });
+      const pipe = (connector: "flue" | "intake", side: number, out: number, rise: boolean) => routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(3), "pvc"), from: placed.connector(connector),
+        system: { id: `${mark}-${connector}`, kind: "vent", name: `${mark} ${connector === "flue" ? "exhaust" : "combustion air"}` },
+        height: ft(9), points: [{ x: ft(x + side / 12), y: ft(0), height: ft(9) }, { x: ft(x + side / 12), y: ft(out), height: ft(9) }],
+        // It falls back toward the heater, so it rises on its way out.
+        ...(rise ? { slope: { rise: inch(0.25), per: ft(1) }, flow: "against_points" as const } : {}),
+      });
+      pipe("flue", -4, 20, rises);
+      pipe("intake", 4, 23, false);
+      return placed.id;
+    };
+    const tell = (title: string, appliance: string) => {
+      const r = plumbing.reviewApplianceVent(ctx, { appliance, rule: RULE, minSeparation: ft(3) });
+      ctx.report(title, {
+        runs: r.runs.map((x) => ({ kind: x.kind, countedFt: x.equivalentLength === null ? null : Math.round(units.in_(x.equivalentLength, "ft") * 10) / 10, status: x.status })),
+        problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("Exhaust drawn level", vented("WH-V1", 0, false));
+    const good = vented("WH-V2", 10, true);
+    tell("Exhaust rising on its way out", good);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "APPLIANCE VENT" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.appliance_vent", { x: mm(20), y: mm(20) }, {
+      subjectId: good, title: "WH-V2: VENT", options: { source: RULE.source, maxLengthFt: 40, diameterIn: 3, elbow90Ft: 5, minRiseInPerFt: 0.25, minSeparationFt: 3 },
+    });
+    ctx.label("Appliance vents checked against their limits");
+  },
+});
+```
+
 ## Check the air a gas appliance's room gives it
 
 A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.
@@ -29268,6 +29341,59 @@ export default defineScript({
 });
 ```
 
+## Plant a bed with a weighted mix of plants
+
+A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.
+
+Run it: `npm run example -- planting-mix`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/planting-mix.ts`](../../packages/bim-script/examples/planting-mix.ts).
+
+```ts
+/**
+ * Fill one bed with three plants by weight, in groups of three, and list them in a plant schedule.
+ *
+ * `civil.plantingLayout` works out the places for the whole bed at one spacing, then shares them out: each plant gets
+ * the whole number nearest its weight. The weights, spacing and group size are the script's own. Nothing here knows
+ * which plants grow well together.
+ *
+ * Run it: `npm run example -- planting-mix`.
+ */
+import { civil, defineScript, building, units, type CivilPlantingLayoutSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    plant: { type: "boolean", default: true, label: "Place the plants (off: preview only)" },
+  },
+  run(ctx, p) {
+    ctx.note({ publicNote: "Lay out a mixed bed of three plants by weight." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const bed = civil.groundcover(ctx, { level, id: "mixed-bed", species: "Mulch", points: [at(0, 0), at(30, 0), at(30, 9), at(0, 9)] });
+    const layout: CivilPlantingLayoutSpec = {
+      bed,
+      mix: [
+        { plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" }, weight: 50, schedule: { container: "#3 Cont." } },
+        { plant: { species: "tropical_shrub", plantHeight: ft(4), mark: "TS" }, weight: 30, schedule: { container: "#7 Cont." } },
+        { plant: { species: "ornamental_grass", plantHeight: ft(1.5), mark: "LG" }, weight: 20, schedule: { botanicalName: "Liriope muscari", commonName: "Lilyturf", container: "#1 Cont." } },
+      ],
+      groupSize: 3,
+      spacing: ft(3),
+      edgeSetback: ft(1.5),
+      pattern: "square",
+    };
+    const preview = civil.plantingLayout(ctx, layout);
+    ctx.report("Preview", { places: preview.count, mix: preview.mix });
+    if (!p.plant) return;
+    const planted = civil.plantingLayout(ctx, { ...layout, create: true });
+    const again = civil.plantingLayout(ctx, { ...layout, create: true });
+    ctx.report("Planted", { placed: planted.created.length, mix: planted.mix, placedByASecondRun: again.created.length });
+  },
+});
+```
+
 ## Fill a planting bed at a set spacing
 
 An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.
@@ -46423,6 +46549,66 @@ export default defineScript({
     const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
     for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
     ctx.report("Not measured", notMeasured);
+  },
+});
+```
+
+## Order and cut a room's trim
+
+A sample office with a door and an opening, the baseboard and crown lengths to buy with what to cut from each, and the same list as a live block on a new sheet. It then widens the door and lists it again.
+
+Run it: `npm run example -- trim-stock`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/trim-stock.ts`](../../packages/bim-script/examples/trim-stock.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- trim-stock
+ * Fits a room's baseboard and crown into lengths you can buy, puts the list on a sheet as a live block, then widens
+ * the door. The stock lengths, saw cut and allowance are examples. Use your supplier's lengths and your own saw.
+ */
+import { building, cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+const STOCK_MM = [2400, 3600, 4800, 6000];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1145", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample office and list its trim to buy and cut on a new sheet." });
+    const level = building.level(ctx, { name: "Trim stock level", elevation: units.m(100) });
+    const walls = building.walls(ctx, {
+      level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+      points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+    });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+    building.opening(ctx, { wall: walls.element(3), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+    const room = building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" });
+
+    const tell = (title: string) => {
+      const t = cost.trimStock(ctx, {
+        spaceIds: [room], baseboardHeight: units.mm(100), crown: { top: units.mm(2700), height: units.mm(90) },
+        stockLengths: STOCK_MM.map((x) => units.mm(x)), kerf: units.mm(3), allowance: units.mm(20),
+      });
+      ctx.report(title, { complete: t.complete, trim: t.lines.map((l) => ({
+        trim: l.trim,
+        buy: l.buy.map((b) => `${b.count} at ${b.stockMm} mm`),
+        cut: l.plan.sticks.map((s) => `${s.stockMm}: ${s.pieces.map((p) => `${p.key} ${Math.round(p.lengthMm)}`).join(", ")}`),
+        leastForTheseCuts: l.plan.least,
+      })) });
+    };
+    tell("With a 900 mm door");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TRIM TO BUY AND CUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.trim_stock", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: room, title: "OFFICE 101: TRIM TO BUY AND CUT",
+      options: { baseboardHeightMm: 100, crownTopMm: 2700, crownHeightMm: 90, stockMm: STOCK_MM.join(", "), kerfMm: 3, allowanceMm: 20 },
+    });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.resizeOpening(ctx, door, { width: units.mm(1800) });
+    tell("With an 1800 mm door");
+    ctx.label("Office trim to buy and cut");
   },
 });
 ```
