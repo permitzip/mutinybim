@@ -39,7 +39,7 @@ export interface OfferedLooks {
   /** This one once it can be drawn. The first ask has it read. */
   figure(typeId: string): PartTypeDefinition | null;
   /** The hands whoever is this one sees of themselves, which are known before its figure is. Null: it names none. */
-  hands(typeId: string): AvatarHands | null;
+  hands?(typeId: string): AvatarHands | null;
   /** Whether its figure is still being read. */
   awaits(typeId: string): boolean;
   /** The model id its files are held under, null for a type that isn't one of these. */
@@ -147,7 +147,7 @@ export class Wardrobe {
   handsOf(typeId: string | undefined): HandColors | null {
     if (typeId === undefined || typeId === PLAIN_PERSON || this.plainHere(typeId)) return null;
     const definition = this.host.definition(typeId) ?? builtinPartType(typeId)?.definition;
-    const hands = definition ? avatarOf(definition)?.hands : this.host.offered?.()?.hands(typeId);
+    const hands = definition ? avatarOf(definition)?.hands : this.host.offered?.()?.hands?.(typeId);
     const color = (ref: string | undefined) => {
       const of = (definition ? partMaterial(definition, ref) : materialOf(ref))?.color;
       return of === undefined ? undefined : new THREE.Color(of);
