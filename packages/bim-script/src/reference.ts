@@ -12358,7 +12358,7 @@ export interface DesignDayComparison {
   drift: null | {
     exactInputBytesChanged: boolean; compilerVersionChanged: boolean; engineBuildChanged: boolean;
     addedSpaceIds: string[]; removedSpaceIds: string[];
-    groups: { scope: "weather" | "envelope" | "loads" | "schedules" | "other"; baselineSha256: string; candidateSha256: string; changedSections: string[] }[];
+    groups: { scope: "weather" | "envelope" | "loads" | "schedules" | "other"; baselineDigest: string; candidateDigest: string; changedSections: string[] }[];
   };
   rooms: { spaceId: string; baselineZoneName: string; candidateZoneName: string; heating: DesignDayMeasurements; cooling: DesignDayMeasurements }[];
 }

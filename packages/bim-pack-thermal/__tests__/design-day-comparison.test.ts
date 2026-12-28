@@ -126,10 +126,23 @@ it("does not coerce unresolved, altered, failed, annual or mismatched artifacts 
 it("reports zero change for identical receipts and blocks an omitted room", () => {
   const same = compareNativeDesignDayRuns(baseline, baseline);
   expect(same.status).toBe("compared");
+  const evidence = expect.stringMatching(/^sha384:[a-f0-9]{96}$/);
+  expect(same.baseline).toMatchObject({ observedErrDigest: evidence });
+  expect(same.drift?.groups[0]).toMatchObject({ baselineDigest: evidence, candidateDigest: evidence });
   expect(same.rooms[0]?.cooling.calculatedSensible.delta).toBe(0);
   expect(same.drift?.exactInputBytesChanged).toBe(false);
   if (baseline.receipt.state !== "read_back") throw new Error("missing readback");
   const incomplete = { ...baseline.receipt, zones: baseline.receipt.zones.slice(1) };
   expect(compareNativeDesignDayRuns(baseline, { ...baseline, receipt: incomplete }))
     .toMatchObject({ status: "blocked", rooms: [] });
+});
+
+it("blocks a nonfinite quantity in a saved zone before canonicalizing it", () => {
+  if (baseline.receipt.state !== "read_back") throw new Error("missing readback");
+  const [first, ...rest] = baseline.receipt.zones;
+  if (!first) throw new Error("missing zone");
+  const cooling = { ...first.cooling, calculatedSensible: { ...first.cooling.calculatedSensible, value: Number("1e999") } };
+  const receipt = { ...baseline.receipt, zones: [{ ...first, cooling }, ...rest] };
+  expect(compareNativeDesignDayRuns({ ...baseline, receipt }, baseline))
+    .toMatchObject({ status: "blocked", baseline: { state: "unresolved", reason: expect.stringContaining("zone rows") }, rooms: [] });
 });

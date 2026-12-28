@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalBytes, payloadDigest, utf8Bytes } from "@permitzip/bim-kernel";
+import { z } from "zod";
+import { canonicalBytes, contentDigestOfSync, payloadDigest, utf8Bytes } from "@permitzip/bim-kernel";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import { nativeDesignDayReceipt, type NativeDesignDayReceipt } from "./native-design-day";
 
@@ -9,13 +10,27 @@ type RecordOf = Readonly<Record<string, unknown>>;
 type Origin = "retained_native_artifact" | "synthetic_fixture";
 type DriftKey = "weather" | "envelope" | "loads" | "schedules" | "other";
 const DRIFT_KEYS: readonly DriftKey[] = ["weather", "envelope", "loads", "schedules", "other"];
-const sha = (s: string) => payloadDigest(utf8Bytes(s));
-const digest = (v: unknown) => payloadDigest(canonicalBytes(v));
+// Existing native receipt pins use the legacy payload format. New comparison
+// evidence uses the archival content digest.
+const receiptPin = (s: string) => payloadDigest(utf8Bytes(s));
+const digest = (v: unknown) => contentDigestOfSync(canonicalBytes(v), "sha384");
 const isRecord = (value: unknown): value is RecordOf => typeof value === "object" && value !== null && !Array.isArray(value);
 const string = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 const hash = (v: unknown): v is string => typeof v === "string" && /^sha256:[0-9a-f]{64}$/.test(v);
 const isList = (value: unknown): boolean => Array.isArray(value);
 const ordinal = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+// These are the exact rows covered by the version 1 receipt. An unknown
+// field would also change the pinned row, so reject it before canonicalization.
+const power = z.strictObject({ kind: z.literal("thermal_power"), value: z.number(), unit: z.literal("W") });
+const flow = z.strictObject({ kind: z.literal("flow_air"), value: z.number(), unit: z.literal("m3/s") });
+const sizingRow = z.strictObject({
+  calculatedSensible: power, userSensible: power, calculatedAirflow: flow, userAirflow: flow,
+  designDayName: z.string().nullable(),
+});
+const receiptZones: z.ZodType<Receipt["zones"]> = z.array(z.strictObject({
+  spaceId: z.string(), zoneName: z.string(), heating: sizingRow, cooling: sizingRow,
+}));
 
 /** Source is caller-declared, never an identity or signature. */
 export interface SavedNativeDesignDayRun {
@@ -49,8 +64,10 @@ function verify(saved: SavedNativeDesignDayRun): Checked {
   const r = saved.receipt;
   if (!isRecord(r) || r.schema !== "native-design-day-receipt/1" || r.state !== "read_back")
     return invalid("The saved native design-day receipt is absent, unresolved or not a readback.");
-  if (r.engine !== "energyplus_native" || !string(r.engineBuild) || !hash(r.csvDigest) || !hash(r.normalizedDigest) || !Array.isArray(r.zones))
+  if (r.engine !== "energyplus_native" || !string(r.engineBuild) || !hash(r.csvDigest) || !hash(r.normalizedDigest))
     return invalid("The saved native receipt is missing its engine, output pins or zone rows.");
+  const rows = receiptZones.safeParse(r.zones);
+  if (!rows.success) return invalid("The saved native receipt contains invalid zone rows. Check the quantities and their units.");
   const b = r.basis;
   if (!isRecord(b) || b.schema !== "thermal-design-day-basis/1" || b.method !== "energyplus_design_day_zone_sensible_sizing" ||
       !string(b.modelId) || !ordinal(b.modelRevision) || !string(b.epJsonVersion) || !hash(b.epJsonDigest) ||
@@ -59,10 +76,15 @@ function verify(saved: SavedNativeDesignDayRun): Checked {
         !isRecord(zone) || !string(zone.spaceId) || !string(zone.zoneName)) ||
       new Set(b.expectedZones.map((zone) => zone.spaceId)).size !== b.expectedZones.length)
     return invalid("The model, revision, valid epJSON and unique native space IDs must be recorded.");
-  if (sha(saved.epJsonText) !== b.epJsonDigest) return invalid("Saved epJSON bytes differ from the run's input pin.");
-  if (sha(saved.nativeCsv) !== r.csvDigest) return invalid("Saved sizing CSV bytes differ from the run's output pin.");
+  if (receiptPin(saved.epJsonText) !== b.epJsonDigest) return invalid("Saved epJSON bytes differ from the run's input pin.");
+  if (receiptPin(saved.nativeCsv) !== r.csvDigest) return invalid("Saved sizing CSV bytes differ from the run's output pin.");
   let doc: unknown;
-  try { doc = JSON.parse(saved.epJsonText); }
+  try {
+    doc = JSON.parse(saved.epJsonText, (_key, value: unknown) => {
+      if (typeof value === "number" && !Number.isFinite(value)) throw new RangeError("Nonfinite epJSON value");
+      return value;
+    });
+  }
   catch { return invalid("The pinned epJSON text is not JSON."); }
   if (!isRecord(doc)) return invalid("The pinned epJSON is not an object.");
   if (validateEpJsonDocument(doc).errors.length !== 0)
@@ -93,9 +115,9 @@ function verify(saved: SavedNativeDesignDayRun): Checked {
   });
   if (replay.state !== "read_back") return invalid(replay.problems.join(" "));
   if (replay.engineBuild !== r.engineBuild || replay.normalizedDigest !== r.normalizedDigest ||
-      digest(replay.zones) !== digest(r.zones))
+      digest(replay.zones) !== digest(rows.data))
     return invalid("The printed native sizing tables and engine log do not reproduce the saved receipt.");
-  return { ok: true, run: { declaredOrigin: saved.declaredOrigin, receipt: replay, doc, observedErrDigest: sha(saved.nativeErr) } };
+  return { ok: true, run: { declaredOrigin: saved.declaredOrigin, receipt: replay, doc, observedErrDigest: contentDigestOfSync(utf8Bytes(saved.nativeErr), "sha384") } };
 }
 
 function group(section: string): DriftKey {
@@ -112,7 +134,7 @@ function inputDrift(baseline: Verified, candidate: Verified) {
     const a = select(baseline.doc), b = select(candidate.doc);
     const changedSections = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()
       .filter((key) => !(Object.hasOwn(a, key) && Object.hasOwn(b, key)) || digest(a[key]) !== digest(b[key]));
-    return { scope, baselineSha256: digest(a), candidateSha256: digest(b), changedSections };
+    return { scope, baselineDigest: digest(a), candidateDigest: digest(b), changedSections };
   });
   return {
     exactInputBytesChanged: baseline.receipt.basis.epJsonDigest !== candidate.receipt.basis.epJsonDigest,
