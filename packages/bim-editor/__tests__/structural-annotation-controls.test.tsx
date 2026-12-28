@@ -119,11 +119,23 @@ describe('structural annotation controls', () => {
 
   it('a deck turns between horizontal and vertical, and its real span turns with it', () => {
     const s = mount(['DECK-1'])
+    expect(screen.getByText(/A bare roof deck shows a blank line/)).toBeTruthy()
     const span = () => (s.model.elements['DECK-1'] as { placement?: { spanDirectionDeg?: number } }).placement?.spanDirectionDeg
     fireEvent.click(screen.getByRole('radio', { name: 'Vertical' })); s.rerender()
     expect(span()).toBe(90)
     fireEvent.click(screen.getByRole('radio', { name: 'Horizontal' })); s.rerender()
     expect(span()).toBe(0)
+  })
+
+  it('distinguishes stored deck data from a bare steel plan note on concrete', () => {
+    const base = inPacks(() => twoBayFrame()) as ModelState
+    const deck = base.elements['DECK-1'] as BimElement
+    const concrete = { ...deck, values: { 'material.id': 'architecture.concrete_slab' } } as BimElement
+    const s = mount(['DECK-1'], { ...base, elements: { ...base.elements, 'DECK-1': concrete } })
+    expect(screen.getByText(/Only bare steel decks/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Deck profile'), { target: { value: '1.5B' } })
+    fireEvent.blur(screen.getByLabelText('Deck profile'))
+    expect(values(s.model, 'DECK-1')['struct.deck_profile']).toBe('1.5B')
   })
 
   it('a slab chooses its full or short note and takes its bars', () => {

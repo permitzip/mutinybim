@@ -1,7 +1,7 @@
 'use client'
 
 import { elementClass, elementsOfKind, quantityValues, type BimElement, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
-import { beamCamberInches, deckOf, deckSpanCommand, enteredText, footingCandidates, footingFor, hasKeySide, KEY_SIDE_KEY, N_PER_KIP, SLAB_TYPE_KEYS, slabAnnotationStyle, slabTypeMark, STRUCTURAL_ANNOTATION_HINTS_KEY, structuralAnnotationOf, type TosReference } from '@permitzip/bim-pack-structural/annotation'
+import { beamCamberInches, deckOf, deckSpanCommand, enteredText, footingCandidates, footingFor, hasKeySide, isBareDeck, KEY_SIDE_KEY, N_PER_KIP, SLAB_TYPE_KEYS, slabAnnotationStyle, slabTypeMark, STRUCTURAL_ANNOTATION_HINTS_KEY, structuralAnnotationOf, type TosReference } from '@permitzip/bim-pack-structural/annotation'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NativeSelect } from '@permitzip/bim-ui'
 import { Alert, AlertDescription } from '../../ui/alert'
@@ -121,7 +121,13 @@ function DeckDirection({ model, deck, canEdit, onSubmit }: { readonly model: Mod
           onApply={(v) => setProblem(onSubmit({ type: 'set_element_values', elementIds: [deck.id], values: { [key]: v.trim() === '' ? null : v.trim() } }, `Set the ${label.toLowerCase()}`))}
           onClear={() => setProblem(onSubmit({ type: 'set_element_values', elementIds: [deck.id], values: { [key]: null } }, `Clear the ${label.toLowerCase()}`))} />
       ))}
-      <FieldDescription>A roof deck shows a blank line on the plan until you enter its profile, gauge or type.</FieldDescription>
+      <FieldDescription>
+        {!isBareDeck(model.elements, deck)
+          ? 'These values stay on the deck. Only bare steel decks show the profile and gauge in a plan note.'
+          : deck.classId === 'struct.roof_deck'
+            ? 'A bare roof deck shows a blank line on the plan until you describe it.'
+            : 'Enter a profile, gauge, type or instruction to show the floor deck note on the plan.'}
+      </FieldDescription>
       {problem ? <Alert variant="destructive" role="alert"><AlertDescription>{problem}</AlertDescription></Alert> : null}
     </section>
   )
