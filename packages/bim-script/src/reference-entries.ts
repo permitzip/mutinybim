@@ -228,6 +228,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "documents.commissioningChecklist",
+    summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.",
+    signature: "commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist",
+    topics: ["commissioning", "commissioning checklist", "functional test", "prefunctional", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "handover"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
+    name: "documents.commissioningChecklistBlock",
+    summary: "A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out and each design target, so a changed value, a retyped or deleted part, or an undo, changes the print.",
+    signature: "commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock",
+    topics: ["commissioning", "commissioning checklist", "live block", "calc block", "sheet", "placeCalcBlock", "M-710"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
     name: "documents.installSequence",
     summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of) and steps ({ title, elements, note }, 1 to 8, in the person's order). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks) and what doesn't add up: unknown (a step names a non-member), unassigned (a member no step names), repeated (in two steps), missing (no longer in the model) and unreadable (a quantity it can't read). Nothing proposes or changes the order. Needs reads: { all: true }.",
     signature: "installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence",
@@ -2678,6 +2692,14 @@ export default defineScript({
     topics: ["path of travel", "egress", "exit access", "travel distance", "common path", "accessible route", "wheelchair", "aisle", "aisle accessway", "clear width", "circulation", "pedestrian flow", "occupied seating", "restaurant", "dining room", "furniture layout", "door clear width", "pinch point", "exit", "route", "life safety"],
   },
   {
+    name: "building.roomConstraints",
+    summary: "One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now. A keepOut zone is shaped like a building.pathOfTravel keepOut. Read it before placing anything, and again after, to show the person nothing new stands in a keep-clear zone. `unread` lists elements on the level whose body could not be read; `complete` is false while any is, or while a body is read as a hull larger than it is. Knows no code and judges nothing. Reads the whole model: declare reads: { all: true }. Read-only.",
+    signature: "roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult",
+    example: kitExampleSource("assistant-desk-layout"),
+    searchPhrases: ["lay out this office for desks", "put furniture in this room", "what is in the way in this room", "door swing and clear floor of a room", "usable floor of a room", "where can I place furniture", "keep out zones in a room", "room constraints for a layout"],
+    topics: ["room constraints", "layout suggestion", "assistant layout", "space planning", "furniture layout", "desk layout", "open office", "door swing", "clear path", "keep clear", "keep out", "obstruction", "column", "window", "clearance", "usable floor"],
+  },
+  {
     name: "building.curtainWall",
     summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A `label` sets its mark as for `building.wall`. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string",
@@ -3545,11 +3567,18 @@ export default defineScript({
     topics: ["sheet", "inspect sheet", "sheet metadata", "discipline", "sheet group", "sort order", "viewport count", "title block", "custom title block", "library title block", "paper size"],
   },
   {
+    name: "documents.issuedAgain",
+    summary: "Lists the next issue of each sheet from the hosted Files page on Main. Declare reads.issuedAgain: true. Each row gives the earlier id and name, nextId, nextName and issuedAt of the later set, sheet numbers and whether every earlier sheet was issued again. Returns [] when no reissues match and null when the host does not supply issue history. The host checks access and compares complete issued manifests only.",
+    signature: "issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null",
+    example: layout(`    ctx.report("Issued again", documents.issuedAgain(ctx));`, "{ issuedAgain: true }"),
+    topics: ["issued again", "reissue sheet", "drawing history", "issued sets", "Files page", "superseded sheets"],
+  },
+  {
     name: "documents.sheets",
-    summary: "Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet. Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: \"number\" }` to match the sheet browser and default print order throughout.",
+    summary: "Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet. Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: \"number\" }` to match the sheet browser and default print order throughout. A sheet whose `page_order` field holds a page number (`fields: { page_order: \"3\" }`) comes first in that order, by page, whatever its number.",
     signature: "sheets(ctx: ScriptContext, options?: { readonly order: \"report\" | \"number\" }): readonly SheetSummary[]",
-    example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", discipline: "mechanical", sortOrder: 401 });\n    documents.sheet(ctx, { number: "P-101", name: "Plumbing plan", discipline: "plumbing", sortOrder: 601 });\n    const list = documents.sheets(ctx);\n    ctx.report("Sheets", list.map((s) => ({ number: s.number, discipline: s.discipline, viewports: s.viewportCount })));`, '{ levels: true, kinds: ["sheet", "viewport"] }'),
-    topics: ["sheets", "list sheets", "sheet index", "sheet metadata", "discipline", "sort order"],
+    example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", discipline: "mechanical", sortOrder: 401 });\n    documents.sheet(ctx, { number: "P-101", name: "Plumbing plan", discipline: "plumbing", sortOrder: 601, fields: { page_order: "1" } });\n    const list = documents.sheets(ctx);\n    ctx.report("Sheets", list.map((s) => ({ number: s.number, discipline: s.discipline, viewports: s.viewportCount })));\n    ctx.report("Pages", documents.sheets(ctx, { order: "number" }).map((s) => s.number)); // P-101 first: it asks for page 1`, '{ levels: true, kinds: ["sheet", "viewport"] }'),
+    topics: ["sheets", "list sheets", "sheet index", "sheet metadata", "discipline", "sort order", "page order", "binding order"],
   },
   {
     name: "documents.planView",
@@ -4119,7 +4148,7 @@ export default defineScript({
   },
   {
     name: "checks.move",
-    searchPhrases: ["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move arm joints together", "boom and stick collision"],
+    searchPhrases: ["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "move arm joints together", "boom and stick collision"],
     summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A part made of several moving bodies, such as a forklift, is checked as one piece with its joints held where they are saved; its round wheels can rule contact out but never prove it. Wheels stay at their saved turn and don't roll as the part moves, so a part of a wheel that sticks out past its round could hit something this check reads as clear. Nothing travels with the part: a load on a forklift's forks counts as contact from the start. Every solid in such a part must be a straight extrusion of a convex four-sided or round outline: with a cut, pattern, mirror, revolve or loft it reads not-proven. Parked, it keeps every other part's move from being proven unless every solid in it is a straight extrusion of a rectangle. Name the floor it stands on in restsOn, or that floor stops the move at 0: as contact under a flat base, as not-proven under round wheels. A named element is excused only from a level slide, and only if all of it lies at or below the part's lowest point; coverage says which were. It doesn't check that the floor reaches or holds the part. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear. Distances and angles count from where the part is parked. A slide or turn that starts anywhere else reads clear only if the way there is clear too; what may be met on it is in unresolvedEvidence as `way-to-the-start-not-clear`. To ask about a part that got there some other way, place it at the start and ask from 0. kind 'vehicle' drives a rigid vehicle along straight runs and arcs instead, such as a van into a bay or a forklift between racks. Give upright boxes measured from the middle of the axle that doesn't steer (x ahead, y left, z above the level's floor), the wheelbase and the steering lock. Rear steer needs no setting: a forklift's origin is its front axle. Start the boxes just above the floor: touching a modelled slab counts as contact. contacts name the piece and the obstacle, a distance proven clear and one by which they surely touch, normally within 0.01 mm of each other. closest gives the gap a clear drive surely keeps, beside it, over it or under it, leaving out the floor. A near graze or a solid that isn't an upright box can read not-proven, never clear. A turn tighter than the lock ends the check there (halt). Leaves out trailers, turning on the spot, steering while rolling and tyre slip. To turn an arm's joints together, give frames of two or three independent angular instance parameters, from a placed schema 3 part with rectangular extrusions and direct revolute joints. Each leg takes equal time. Angles interpolate together without wrapping. Checks the current model, fixed pieces and self-contact. Only the end strips at a shared pin between end-centred moving links may overlap. Each strip extends one larger link width, capped at a quarter of either length. A blocked answer gives one strict overlap at normalized atS. Touch alone stays not-proven. Unknown objects or links prevent clear. maxPoses limits the total number of interval leaves.",
     signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>",
     example: workcellLayout(`    const answer = await checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000),restsOn:["floor-slab"]});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
@@ -4542,6 +4571,35 @@ export default defineScript({
       building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) });
     ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
     topics: ["vector PDF", "PDF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "linked sheet", "read plan", "takeoff from drawing"],
+  },
+  {
+    name: "documents.pcfLinework",
+    summary: "Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line. Places nothing. The file's coordinate and bore units are reported separately and never assumed. Elbows, tees, valves, supports and straight pipes it can't read are counted in skipped by keyword and listed in notRead with their line and reason. A file it can't trust (no units, units after the pipeline, a control character, past the size, line or pipe limits) is refused with the line. With underlay, the pipes are placed through that calibrated linked drawing's frame (its calibration source origin, in mm, lands on its model origin; elevation follows its normal). documents.placePcfLinework puts the same read on a sheet as a live table.",
+    signature: "pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead",
+    example: layout(`    const text = [
+      "ISOGEN-FILES ISOGEN.FLS",
+      "UNITS-CO-ORDS MM",
+      "UNITS-BORE INCH",
+      "PIPELINE-REFERENCE P-01",
+      "PIPE",
+      "    END-POINT 0 0 3000 2",
+      "    END-POINT 4000 0 3000 2",
+      "ELBOW",
+      "    END-POINT 4000 0 3000 2",
+      "    END-POINT 4152 152 3000 2",
+    ].join("\\n");
+    const pcf = documents.pcfLinework(ctx, { text });
+    ctx.report("PCF", { units: pcf.units, pipes: pcf.pipes.map((p) => [p.sourceLine, p.start, p.end, p.bore]), skipped: pcf.skipped });`),
+    topics: ["PCF", "piping component file", "Isogen", "pipe", "piping", "reference linework", "centreline", "centerline", "plant", "fabricator", "end point", "nominal bore", "units", "import source", "coordination", "linked drawing", "underlay frame"],
+  },
+  {
+    name: "documents.placePcfLinework",
+    summary: "Places a live sheet table of a PCF's straight pipes (the documents.pcfLinework read, stored text up to 64 KiB). It reads again each time the sheet draws, so moving or recalibrating the linked drawing named in underlay reprints the model coordinates, and a deleted drawing prints why. The file is read first, so a bad one is refused before anything is placed. Returns the block id.",
+    signature: "placePcfLinework(ctx: ScriptContext, sheetRef: string, at: { readonly x: Measure; readonly y: Measure }, opts: PlacePcfLineworkOptions): string",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "P-900", name: "PIPING REFERENCE" });
+    const text = "ISOGEN-FILES ISOGEN.FLS\\nUNITS-CO-ORDS MM\\nUNITS-BORE MM\\nPIPELINE-REFERENCE P-02\\nPIPE\\n    END-POINT 0 0 0 50\\n    END-POINT 0 3000 0 50";
+    documents.placePcfLinework(ctx, sheet, { x: units.mm(20), y: units.mm(30) }, { title: "P-02 PCF REFERENCE", text });`),
+    topics: ["PCF", "piping component file", "sheet table", "live block", "reference linework", "pipe", "coordination sheet"],
   },
   {
     name: "documents.compareUnderlayLinework",
@@ -5380,10 +5438,10 @@ export default defineScript({
   },
   {
     name: "checks.groupedClashReport",
-    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked.",
+    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked. `page: { group: { rule, level }, limit }` lists the findings themselves, a page at a time (limit 1 to 50, default 20), in the same order on every call (worst first, then by finding id); leave out `group` to page through every finding. While more remain the page has `next`: pass it back as `page.after`. A cursor from another revision, or from a list that changed (the script edited the model, or other rules or group), comes back `stale_cursor` instead of a shifted page; a finding too large to list comes back `oversized_finding` with its id and a `next` past it. `budgetMs` caps the lint pass: a cut-off says `evaluation: \"time_budget_exceeded\"` with no total and no page, never a short page that looks complete. An unknown rule or level is refused. The grouped-clash-pages example reads two pages of one rule.",
     signature: "groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport",
     example: route(`    ctx.note({ publicNote: "Set up sample routes to inspect grouped lint findings." });\n    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(28, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 18)] });\n    ctx.report("Grouped coordination findings", checks.groupedClashReport(ctx));`, '{ levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "slab", "wall", "roof", "beam", "column", "covering"] }'),
-    topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported"],
+    topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported", "page", "next page", "cursor", "all findings of a rule"],
   },
   {
     name: "checks.findingLedger",
@@ -5405,6 +5463,20 @@ export default defineScript({
     signature: "compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison",
     example: kitExampleSource("design-options-side-by-side"),
     topics: ["design options", "compare options", "options side by side", "alternatives", "value engineering", "energy vs cost", "first cost", "annual energy cost", "EUI", "triple glazing", "heat pump", "scenario overlay", "not compared", "embodied carbon", "maintenance", "no blended score"],
+  },
+  {
+    name: "documents.designValue",
+    summary: "A design value report, read-only: for each design decision you pick, what it changed. Each decision is `{ recordId, label?, from, to }`: its Storybook record (a determination id; a record not in the model is named in `record: { found: false }` and the warnings, and its row is still read) and the two states it was chosen between, each `\"model\"` (the model as it stands) or a `ScenarioOverlay`. Per decision, from one model revision: `quantities` (to less from), `firstCost` (your own `CostSourceDef` on both sides, `deltaMinor`), `annualEnergy` (`thermal.compareScenarios`, value for value: `deltaKwh` with the electricity and fuel parts and the run each side came from), `annualEnergyCost` (your own `energyPrice: { currency, electricityPerKwh?, fuelPerKwh? }`, per year, major units) and `payback`: `{ kind: \"years\", years }`, `{ kind: \"no_saving\" }` (never pays back: reported, never infinite) or `{ kind: \"no_extra_cost\" }`. A column that can't be read is in `notCompared` with the reason, never a zero: no book, no rate for what the decision changes, no climate, an incomplete energy year, no price for a fuel the decision changes, a book and a price in different currencies. Carbon is always not compared for now. `totals` add only the decisions compared on each column and list the rest in `leftOut`; payback totals only when none is left out. Decisions that change the same elements are named in the warnings, since their totals may not add. No blended score. Neither the book nor the prices are stored. `decisions` omitted, empty, over four, a repeated record, a side that is neither `\"model\"` nor an overlay, both sides the model, one id for two overlays, `energyPrice: {}` and unknown keys are refused in words. Needs a complete read (`reads: { all: true }`).",
+    signature: "designValue(ctx: ScriptContext, spec: DesignValueSpec): DesignValueLedger",
+    example: kitExampleSource("design-value-report"),
+    topics: ["design value", "design value report", "design decisions", "decision ledger", "what each decision changed", "value of design", "payback", "simple payback", "first cost", "annual energy cost", "energy price", "storybook decisions", "not compared", "no blended score"],
+  },
+  {
+    name: "documents.placeDesignValue",
+    summary: "Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the report is read from the model as it stands. An edit reprints it; an undo prints it as before. Amounts are opt-in: energy cost and payback print only with `showAmounts: true`, and `energyPrice` (stored on the block and printed) is refused without it; label made-up prices on the sheet. First cost, and so payback, read \"not compared\" on a sheet, since prices are private and a shared sheet has no reader: price with `documents.designValue` and your own book. Returns the block id.",
+    signature: "placeDesignValue(ctx: ScriptContext, sheetRef: string, spec: PlaceDesignValueSpec): string",
+    example: kitExampleSource("design-value-report"),
+    topics: ["design value sheet", "design value report sheet", "decision ledger sheet", "live value table", "calc block", "payback on a sheet"],
   },
   {
     name: "documents.placeOptionComparison",
@@ -7250,6 +7322,14 @@ export default defineScript({
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
+    name: "ifc.fittingInsulation",
+    summary: "How an IFC export writes each fitting's insulation: `shell` is `radius_elbow` (a smooth radius duct elbow's one continuous tube) or `conical_tap` (a conical tap on a flat face of a bare rectangular trunk, the cone and its collar offset square to their own surfaces between the tap's own trim planes); null when the file keeps the covering's thickness and material with no shape, and `reason` then says why in the words the export's warning for that fitting ends with (\"the trunk wrap is exported without a cutout for this tap\", \"the layer would fold over the inside of this bend\", …). Each read also gives `fittingType`, `family` and `insulation` (`kind`, `thicknessMm`). With a fitting id, that fitting (a bare one reads as an empty list); with none, every insulated fitting this script reads, by id. Include `run_fitting` and `run_segment` in `reads.kinds`. Read-only.",
+    signature: "fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]",
+    example: kitExampleSource("ifc-tap-insulation"),
+    searchPhrases: ["why has this fitting's insulation no shape in the IFC file", "insulation shell on a conical tap", "fitting insulation missing from the IFC export", "does the IFC export draw the duct wrap around a tap", "IfcCovering insulation with no body"],
+    topics: ["ifc", "export", "insulation", "duct wrap", "liner", "IfcCovering", "covering", "conical tap", "tap", "takeoff", "elbow", "fitting insulation", "round trip", "G-939"],
+  },
+  {
     name: "ifc.profileRun",
     summary: "Read a native tray or busway straight after IFC import. Returns its system, file GlobalId (null if drawn here), width, height, open wall thickness (null for a closed envelope) and full axis in mm, with z relative to the level. Returns null for a different element kind or domain.",
     signature: "profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null",
@@ -8702,6 +8782,21 @@ const authoredRecipes = defineRecipes([
     uses: ["building.pathOfTravel", "building.furniture", "documents.planView", "drafting.chain", "documents.sheet", "documents.place"],
     topics: ["path of travel", "egress", "travel distance", "accessible route", "aisle", "occupied seating", "restaurant", "circulation", "exit", "clear width"],
     example: kitExampleSource("path-of-travel"),
+  },
+  {
+    name: "Suggest a room layout as a script",
+    task: "room layout",
+    summary: "Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then check your own result and report it in the preview.",
+    steps: [
+      "Declare reads: { all: true }. Take the room the person named or selected (a space's id or number).",
+      "Run building.roomConstraints(ctx, { space }) and place nothing in an obstruction or a keepOut zone (door swings, door clear paths, part clearances).",
+      "Place with building.furniture (generic boxes) or the parts the person chose.",
+      "Check the result: building.pathOfTravel from every seat to room.doors, building.roomConstraints again (no new id in any keepOut standing), checks.doorClearance on the level.",
+      "Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.",
+    ],
+    uses: ["building.roomConstraints", "building.furniture", "building.pathOfTravel", "checks.doorClearance"],
+    topics: ["layout suggestion", "assistant layout", "room layout", "desk layout", "open office", "space planning", "furniture layout", "room constraints", "approval"],
+    example: kitExampleSource("assistant-desk-layout"),
   },
   {
     name: "A chart on a sheet",

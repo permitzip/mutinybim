@@ -26,7 +26,7 @@ const POWER = "(?:[\u00b2\u00b3]|\\^?[23](?![0-9]))?";
 const REST = `(?:[\u00b7\u22c5*/-]\\(?(?:${SYMBOL}|${CAPITAL_UNIT}|${SMALL_UNIT})${POWER}\\)?(?![\\p{L}\\p{M}]))*`;
 const UNIT = new RegExp(`(?<![\\p{L}\\p{M}])(?:${SYMBOL}|${LEAD})(?![\\p{L}\\p{M}])${POWER}${REST}`, "gu");
 /** Every unit above has one of these pairs in it, so most text is passed over at once. */
-const MAY_HOLD_UNIT = /[a-z][A-Z\u03a9\u2126]|[A-Z][a-z]|[A-Z][\u00b7\u22c5/]\(?[a-z]|[\u00b5\u03bc]/;
+const MAY_HOLD_UNIT = /[mknpdch]var|[a-z][A-Z\u03a9\u2126]|[A-Z][a-z]|[A-Z][\u00b7\u22c5/]\(?[a-z]|[\u00b5\u03bc]/;
 const SYMBOL_LETTER = /[\u00b5\u0370-\u03ff\u1f00-\u1fff]/;
 
 /** Where `text` holds unit symbols that print as typed, as start and end offsets. */

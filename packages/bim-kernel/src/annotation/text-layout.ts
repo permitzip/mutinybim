@@ -107,7 +107,7 @@ export function textWidth(face: NoteFace, text: string, em: number): number {
 export interface GlyphPiece {
   readonly text: string;
   /** What prints, where the piece alone doesn't say: a unit symbol split by a style change or a narrow box (`m` then `A`). */
-  readonly printed?: string;
+  readonly printed?: readonly string[];
   readonly x: number;
   readonly baseline: number;
   readonly width: number;
@@ -121,9 +121,11 @@ export interface GlyphPiece {
 }
 
 /** A piece's words as a drawing prints them. */
-export const pieceWords = (piece: Pick<GlyphPiece, "text" | "printed">): string => piece.printed ?? drawingCaps(piece.text);
+export const pieceWords = (piece: Pick<GlyphPiece, "text" | "printed">): string => piece.printed?.join("") ?? drawingCaps(piece.text);
+/** One entry per original code point, even when one letter prints as two. */
+export const pieceCharacters = (piece: Pick<GlyphPiece, "text" | "printed">): readonly string[] => piece.printed ?? drawnCharacters(piece.text);
 /** A piece's words, with what prints only where that isn't what the words alone give. */
-export const wordsOfPiece = (text: string, printed: string): Pick<GlyphPiece, "text" | "printed"> => (printed === drawingCaps(text) ? { text } : { text, printed });
+export const wordsOfPiece = (text: string, printed: readonly string[]): Pick<GlyphPiece, "text" | "printed"> => (printed.join("") === drawingCaps(text) ? { text } : { text, printed });
 
 /** Underline: a filled bar from x0 to x1, its top at `y`. */
 export interface UnderlineBar {
@@ -400,7 +402,7 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
       const underlines: UnderlineBar[] = [];
       let x = indent + offset;
       const left = x;
-      let piece: { text: string; printed: string; x: number; width: number; run: number } | null = null;
+      let piece: { text: string; printed: string[]; x: number; width: number; run: number } | null = null;
       const pushPiece = () => {
         const s = piece ? styles[piece.run] : undefined;
         if (piece && s && piece.text.length > 0) pieces.push({ ...wordsOfPiece(piece.text, piece.printed), x: piece.x, baseline, width: piece.width, face: s.face, em: s.em, color: s.color });
@@ -419,10 +421,10 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
         }
         if (!piece || piece.run !== g.run) {
           pushPiece();
-          piece = { text: "", printed: "", x, width: 0, run: g.run };
+          piece = { text: "", printed: [], x, width: 0, run: g.run };
         }
         piece.text += g.ch;
-        piece.printed += g.printed;
+        piece.printed.push(g.printed);
         piece.width += g.w;
         x += g.w;
         if (g.ch === " " && i < end) {
@@ -473,14 +475,19 @@ export function layoutNote(paragraphs: readonly NoteParagraph[], opts: LayoutOpt
   return { width, height, contentHeight, lines: fitting, overflow: fitting.length < lines.length };
 }
 
+/** A rendered piece now has one character per printed glyph, including both letters of SS. */
+export function printedPiece(piece: GlyphPiece): GlyphPiece {
+  const text = pieceWords(piece);
+  if (text === piece.text) return piece;
+  return piece.printed ? { ...piece, text, printed: [...text] } : { ...piece, text };
+}
+
 /** Each character's x in a piece (the screen positions every glyph, so the browser never re-spaces a run). */
 export function pieceCharX(piece: GlyphPiece): number[] {
   const xs: number[] = [];
   let x = piece.x;
-  // Character by character where they pair up; `ß` prints as two, and then the words alone say.
-  const chars = [...piece.text], own = piece.printed === undefined ? [] : [...piece.printed];
-  const printed = own.length === chars.length ? own : drawnCharacters(piece.text);
-  for (const [i, ch] of chars.entries()) {
+  const printed = pieceCharacters(piece);
+  for (const [i, ch] of [...piece.text].entries()) {
     xs.push(x);
     x += advance(piece.face, ch, piece.em, "", printed[i]);
   }

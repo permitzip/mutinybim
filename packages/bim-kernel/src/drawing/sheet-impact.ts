@@ -24,8 +24,7 @@ import { unitSystemOf, type UnitSystem } from "../display-units";
 import { compareSheetReportOrder } from "./set-order";
 import { detailItemBounds } from "../annotation/detailing";
 import { markupBounds } from "../annotation/markups";
-import { drawingCaps } from "../annotation/drawing-caps";
-import { pieceCharX, pieceWords, wordsOfPiece, type GlyphPiece, type LaidOutLine, type UnderlineBar } from "../annotation/text-layout";
+import { pieceCharX, pieceCharacters, wordsOfPiece, type GlyphPiece, type LaidOutLine, type UnderlineBar } from "../annotation/text-layout";
 import { textBlockFor, type TextBlock } from "../annotation/text-note";
 import { evaluateChart } from "../charts/evaluate";
 import { chartReadsChange, chartViewPrimitives } from "../charts/view";
@@ -337,7 +336,7 @@ function partitionPrimitives(
 
 interface WordToken {
   readonly text: string;
-  readonly printed: string;
+  readonly printed: readonly string[];
   readonly piece: GlyphPiece;
   readonly x: number;
   readonly width: number;
@@ -345,23 +344,23 @@ interface WordToken {
 
 /** A piece with the next word on its end. */
 function joined({ printed, ...piece }: GlyphPiece, tok: WordToken): GlyphPiece {
-  return { ...piece, ...wordsOfPiece(piece.text + tok.text, pieceWords({ text: piece.text, ...(printed === undefined ? {} : { printed }) }) + tok.printed), width: piece.width + tok.width };
+  return { ...piece, ...wordsOfPiece(piece.text + tok.text, [...(printed ?? pieceCharacters(piece)), ...tok.printed]), width: piece.width + tok.width };
 }
 
 function tokenizeLineToWords(line: LaidOutLine): readonly WordToken[] {
   const tokens: WordToken[] = [];
   for (const piece of line.pieces) {
     const xs = pieceCharX(piece);
-    const printed = pieceWords(piece);
+    const printed = pieceCharacters(piece);
     const totalEnd = piece.x + piece.width;
-    const re = /\S+|\s+/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(piece.text)) !== null) {
-      const start = m.index;
-      const end = start + m[0].length;
+    // Regex indices count UTF-16 units. Both positions and printed glyphs use source code points.
+    let start = 0;
+    for (const [text] of piece.text.matchAll(/\S+|\s+/gu)) {
+      const end = start + [...text].length;
       const x0 = xs[start] ?? piece.x;
       const x1 = xs[end] ?? totalEnd;
-      tokens.push({ text: m[0], printed: printed.length === piece.text.length ? printed.slice(start, end) : drawingCaps(m[0]), piece, x: x0, width: Math.max(0, x1 - x0) });
+      tokens.push({ text, printed: printed.slice(start, end), piece, x: x0, width: Math.max(0, x1 - x0) });
+      start = end;
     }
   }
   return tokens;

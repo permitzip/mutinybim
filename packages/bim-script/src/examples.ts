@@ -116,6 +116,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "tapered-loft-clash", title: "Check a tapered loft and a cut sloped panel inside their boxes", fixture: "showcase",
     builds: "On G-909 the tapered transition TR-1 meets one of two probes inside its box. The sloped panel RP-1 meets only the probe at the rim of its pipe hole, not the ones over and under the slope. Preview the hard clashes and discard the probes.",
     topics: ["tapered loft", "sloped panel", "hole in a part", "pipe through a hole", "part with cuts", "false clash", "outline box", "feature boxes", "clash report", "checks.clashes", "checks.clashReport", "G-909"] },
+  { name: "grouped-clash-pages", title: "Page through every finding of one rule", fixture: "showcase",
+    builds: "Reads the coordination findings grouped by rule and level with checks.groupedClashReport, then the first page of one group (hard clashes on Level 2 by default) and the next page from its next cursor. On the Showcase it pages the clashes sheet G-957 prints live; on a new model it lays out three crossing ducts on that level first. It changes nothing it reads.",
+    topics: ["grouped findings", "groupedClashReport", "page", "next page", "cursor", "after", "stale cursor", "all findings of a rule", "findings by rule and level", "clash report", "lint", "G-957"] },
   { name: "clash-pages", title: "Read every clash of a large model", fixture: "showcase",
     builds: "Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.",
     topics: ["next page of findings", "all findings", "more than 100 findings", "offset", "next_offset", "id prefix", "idPrefix", "max_findings", "clash report", "checks.clashReport", "S-604"] },
@@ -131,6 +134,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "rect-duct-transition", title: "Rectangular duct transition with flat sides",
     builds: "Builds a duct transition from an 800 x 100 mm inlet to a 350 x 250 mm outlet set 150 mm to one side, 600 mm long, with a connector on each opening. Sections with the same number of corners are joined corner to corner, so the part has four flat sides, eight corners and twelve edges; its plan picture is one trapezoid. Showcase sheet G-909 shows the same transition as TR-1.",
     topics: ["rectangular transition", "duct transition", "reducer", "taper", "offset transition", "flat faces", "flat sides", "creased faces", "twisted faces", "sheet metal", "rectangle to rectangle", "PartBuilder.transition", "PartBuilder.loft", "loft", "G-909"] },
+  { name: "issued-again-exercise", title: "Prepare the issued-again exercise on G-034", fixture: "showcase",
+    builds: "Lists the hosted Files page reissues with documents.issuedAgain when available. Reads Showcase G-034's number and revision table and adds revision 2, Reissued for coordination, before G-034 is issued again. The hosted Files page then lists G-034 as issued again on the earlier set, matched by sheet number. Running it again adds nothing.",
+    topics: ["issued again", "reissue", "issued set", "Files page", "sheet revision", "revision table", "revisionPatch", "documents.setSheet", "G-034"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "work-door-hardware", title: "Work the door hardware with the inside lever, outside lever, thumbturn and key", fixture: "showcase",
@@ -360,6 +366,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
     builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
     topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
+  { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
+    builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
+    topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
   {
     name: "view-annotations",
     title: "View annotations",
@@ -771,6 +780,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["assistant selection", "selection_context", "project switch", "attached IDs"],
   },
   {
+    name: "assistant-desk-layout",
+    title: "Desks in an open office, laid out round the room's constraints",
+    builds: "A 12 m by 9 m office with an inswing and an outswing door, a window and a column. Reads the room's constraints (building.roomConstraints): outline, doors with their leaf swings and clear paths, windows, what stands on the floor and the keep-clear zones. Places 1500 x 750 mm desks with chair zones on a grid with 1100 mm aisles round them, then checks the result for the preview: a 36 in. route from every seat to a door (building.pathOfTravel), no new desk in a keep-clear zone, and the doors' clear floor (checks.doorClearance). A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "desk layout", "open office", "workstations", "room constraints", "keep clear", "door swing", "clear path", "aisle", "path of travel", "furniture layout", "space planning"],
+  },
+  {
     name: "audience-issue-review",
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
@@ -835,6 +850,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Asset register for handover",
     builds: "Draws a plant room with a water heater, a pump and a panel, stores each type's warranty, expected life and maintenance tasks, gives the pump its own warranty start, then reads the register (each value with its basis, the missing counts and a summary) and creates a live asset register schedule.",
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
+  },
+  {
+    name: "commissioning-checklist",
+    title: "Commissioning checklists for a fan and a pump",
+    builds: "Places two exhaust fans and a pump with design values on their types, reads a checklist from two supplied templates (steps that drop out by what each unit has, each listed with the reason, and design targets read from the model, MISSING where the model holds none), then places the fan checklist on a new sheet as a live block.",
+    topics: ["commissioning", "commissioning checklist", "functional test", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "live block", "handover"],
   },
   {
     name: "record-set",
@@ -1218,6 +1239,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Design options side by side",
     builds: "One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, \"not compared\" with a reason where a metric can't run, and the same comparison on a sheet as a live block.",
     topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
+  },
+  {
+    name: "design-value-report",
+    title: "Design value report",
+    builds: "One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, \"not compared\" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.",
+    topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
   },
   {
     name: "design-option-brief",
@@ -2607,6 +2634,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "fitting", "reducer", "transition", "pitched", "drain", "sanitary", "manhole", "IfcPipeFitting", "round trip", "G-938", "pitched reducer", "reducer into a manhole"],
   },
   {
+    name: "ifc-tap-insulation",
+    title: "Read how an IFC export writes conical tap insulation on sheet G-939",
+    builds: "Reads the two wrapped conical takeoffs on Showcase G-939: the one on a bare trunk gets a closed insulation shell in the IFC file, the one on a wrapped trunk keeps its thickness with no shape and names why. Then lists every insulated fitting with a shell or its reason. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
@@ -2929,8 +2963,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
-    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
-    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "enthalpy limit", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "M-616", "M-319"],
+    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "enthalpy limit", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "occupied hours", "operating schedule", "night off", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",

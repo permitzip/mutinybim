@@ -190,7 +190,7 @@ export async function copySheetPdfPage(bytes: Uint8Array, page: number): Promise
   return uri;
 }
 
-export async function renderSheetPdfWith(drawn: SheetScene, meta: PdfMetadata, details: DetailSource | null, noteFonts: NoteFontSource | null = null, images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
+export async function renderSheetPdfWith(drawn: SheetScene, meta: Omit<PdfMetadata, "snapshotSha256"> & { readonly snapshotSha256?: string }, details: DetailSource | null, noteFonts: NoteFontSource | null = null, images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
   const scene = printedScene(drawn);
   const doc = await PDFDocument.create();
   doc.setTitle(meta.title);
@@ -198,7 +198,7 @@ export async function renderSheetPdfWith(drawn: SheetScene, meta: PdfMetadata, d
   doc.setProducer(meta.renderer);
   doc.setCreator("MutinyBIM");
   const slot = scene.codeSlot;
-  doc.setKeywords([`model-revision:${meta.modelRevision}`, `snapshot-sha256:${meta.snapshotSha256}`, ...(slot ? [`${CODE_SLOT_KEYWORD}${[slot.left, slot.top, slot.right, slot.bottom].map((n) => n.toFixed(2)).join(",")}`] : [])]);
+  doc.setKeywords([`model-revision:${meta.modelRevision}`, ...(meta.snapshotSha256 === undefined ? [] : [`snapshot-sha256:${meta.snapshotSha256}`]), ...(slot ? [`${CODE_SLOT_KEYWORD}${[slot.left, slot.top, slot.right, slot.bottom].map((n) => n.toFixed(2)).join(",")}`] : [])]);
   // Fixed dates keep the bytes deterministic for one snapshot + renderer.
   const epoch = new Date("2026-01-01T00:00:00.000Z");
   doc.setCreationDate(epoch);

@@ -54,7 +54,7 @@ describe("capitals on drawings", () => {
       expect(words(sceneToSvg(sceneOf(small)))).not.toEqual(words(sceneToSvg(sceneOf(large))));
     }
     const printed: Readonly<Record<string, string>> = {
-      "Trip 30 mA": "TRIP 30 mA", "Trip 30 MA": "TRIP 30 MA", "Load (kVA)": "LOAD (kVA)", "22kAIC rated": "22kAIC RATED", "75 dBA max": "75 dBA MAX", "480 V, 60 Hz": "480 V, 60 Hz",
+      "Trip 30 mA": "TRIP 30 mA", "Trip 30 MA": "TRIP 30 MA", "Load 2 kvar": "LOAD 2 kvar", "Load (kVA)": "LOAD (kVA)", "22kAIC rated": "22kAIC RATED", "75 dBA max": "75 dBA MAX", "480 V, 60 Hz": "480 V, 60 Hz",
       "U 0.3 W/(m²·K) max": "U 0.3 W/(m²·K) MAX", "12 kN·m moment": "12 kN·m MOMENT", "40 N·m torque": "40 N·m TORQUE", "35 µg/m³ limit": "35 µg/m³ LIMIT", "pH 7": "pH 7",
       // Words, names and marks, and units with no capital in them.
       "We verify all": "WE VERIFY ALL", "McAdams Hall": "MCADAMS HALL", "Paint per Hazen": "PAINT PER HAZEN", "Mark Wa-1": "MARK WA-1", "25 mm, 3 ft, 5 lb": "25 MM, 3 FT, 5 LB", "Main panel mAin": "MAIN PANEL MAIN", "var. sizes": "VAR. SIZES", "See A/c unit": "SEE A/C UNIT",
@@ -65,8 +65,8 @@ describe("capitals on drawings", () => {
     }
   });
 
-  it("shows a changed rating in its own case on a revision overlay, and leaves the stored note as typed", () => {
-    const paragraphs = (unit: string) => [{ runs: [{ text: "Trip 30 m", bold: true }, { text: `${unit} max` }] }];
+  it.each(["Trip", "Straße"])("keeps the case of a split unit after %s on revision overlays", (label) => {
+    const paragraphs = (unit: string) => [{ runs: [{ text: `${label} 30 m`, bold: true }, { text: `${unit} max` }] }];
     const m = twoLevels();
     m.ok({ type: "create_sheet", sheetId: "s", number: "E-101", name: "Power" });
     m.ok({ type: "create_text_note", itemId: "n", ownerId: "s", at: { x: 100, y: 100 }, width: 80, paragraphs: paragraphs("A") });
@@ -77,7 +77,7 @@ describe("capitals on drawings", () => {
     const overlay = buildSheetDiffScenes(before, m.head, "s").overlayScene;
     if (!overlay) throw new Error("no overlay");
     const drawn = words(sceneToSvg(overlay)).join("|");
-    expect(drawn).toContain("TRIP 30 m|A|W|MAX");
+    expect(drawn).toContain(`${label.toUpperCase()} 30 m|A|W|MAX`);
   });
 
   it("keeps a unit whole where a style change or a narrow box splits it, and measures the letters it prints", () => {
