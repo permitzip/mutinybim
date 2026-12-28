@@ -1804,10 +1804,10 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "showcase-cadastral-parcel",
-    title: "Parcel B-1 from a survey file (C-125)",
+    title: "Parcel B-1 from a survey file (C-133)",
     fixture: "showcase",
     builds: "Reads a made-up surveyor's WKT file for Parcel B-1 in the saved EPSG:2283 grid, places it through the site frame with its 0.99995 grid scale, and finds its north-east corner 6 mm from the drawn parcel, inside the 10 mm tolerance. Reads only.",
-    topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-125"],
+    topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-133"],
   },
   {
     name: "cadastral-parcel",

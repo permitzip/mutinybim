@@ -827,11 +827,11 @@ describe("examples: every showcase script runs through the core tools", () => {
   it("showcase-cadastral-parcel reads Parcel B-1's survey file through the 0.99995 grid and finds it about 6 mm from the drawn parcel, without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["showcase-cadastral-parcel"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
-    expect(result.report).toMatchObject([{ label: "C-125 parcel review", value: {
+    expect(result.report).toMatchObject([{ label: "C-133 parcel review", value: {
       vertices: 4, gridScaleFactor: 0.99995, proposedZone: null,
       comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1) },
     } }]);
-    expect(result.model.elements["sheet-c125"]).toMatchObject({ kind: "sheet", number: "C-125" });
+    expect(result.model.elements["sheet-c133"]).toMatchObject({ kind: "sheet", number: "C-133" });
   }, 120_000);
 
   it("cadastral-parcel lands the survey file as one civil.parcel zone only through the applied run", async () => {

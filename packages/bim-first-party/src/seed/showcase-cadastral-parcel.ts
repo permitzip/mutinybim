@@ -3,7 +3,7 @@ import { readSiteGridPolygon, type Command, type ModelState, type ViewProps } fr
 import { SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
 
 /**
- * C-125: Parcel B-1 read from a made-up surveyor's WKT file in the site's
+ * C-133: Parcel B-1 read from a made-up surveyor's WKT file in the site's
  * saved grid (EPSG:2283, US survey feet, grid scale 0.99995), placed through
  * the site frame and compared with the parcel C-100 draws. The figures are
  * worked by the same read `civil.reviewCadastralParcel` runs
@@ -11,8 +11,8 @@ import { SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
  * corner is 0.02 ft east of the drawn one, so the sheet shows a real gap,
  * inside the 10 mm tolerance. Nothing is written to the parcel.
  */
-export const CADASTRAL_SHEET = "sheet-c125";
-export const CADASTRAL_VIEW = "view-c125";
+export const CADASTRAL_SHEET = "sheet-c133";
+export const CADASTRAL_VIEW = "view-c133";
 
 /** The made-up survey file, the same text the showcase-cadastral-parcel example reads. */
 export const SHOWCASE_PARCEL_WKT =
@@ -24,11 +24,11 @@ const FT = 304.8;
 export function showcaseCadastralParcel(model: ModelState, categoryOverrides: NonNullable<ViewProps["categoryOverrides"]>): readonly Command[] {
   const read = readSiteGridPolygon(model, SHOWCASE_PARCEL_WKT, { fileName: SHOWCASE_PARCEL_FILE, crsCode: "EPSG:2283", compareZoneId: SITE_SUMMARY_PARCEL });
   const gap = read.comparison;
-  if (!gap || gap.class !== "within_tolerance") throw new Error(`Showcase C-125: the survey file should agree with Parcel B-1 within 10 mm, got ${JSON.stringify(gap)}.`);
+  if (!gap || gap.class !== "within_tolerance") throw new Error(`Showcase C-133: the survey file should agree with Parcel B-1 within 10 mm, got ${JSON.stringify(gap)}.`);
   const sheetId = CADASTRAL_SHEET;
   const ft = (mm: number) => (mm / FT).toFixed(2);
   const note = (id: string, y: number, size: number, paragraphs: readonly { readonly text: string; readonly bold?: boolean }[], x = 45, width = 700): Command => ({
-    type: "create_text_note", itemId: "c125-" + id, ownerId: sheetId, at: { x, y }, width,
+    type: "create_text_note", itemId: "c133-" + id, ownerId: sheetId, at: { x, y }, width,
     textSize: size, paragraphs: paragraphs.map((p) => ({ runs: [{ text: p.text, bold: p.bold === true }] })),
   });
   const corners = read.model.map((p, i) => {
@@ -47,8 +47,8 @@ export function showcaseCadastralParcel(model: ModelState, categoryOverrides: No
         civilSite: { mode: "site_plan", maskBuildingInterior: true, showParkingStriping: false, showMetesAndBounds: true, showSweptPath: false, showLegend: false },
       },
     },
-    { type: "create_sheet", sheetId, number: "C-125", name: "PARCEL FROM A SURVEY FILE", discipline: "civil", group: "Civil", sortOrder: 125 },
-    { type: "place_viewport", viewportId: "vp-c125", sheetId, viewId: CADASTRAL_VIEW, center: { x: 600, y: 300 }, scale: 300, title: "none" },
+    { type: "create_sheet", sheetId, number: "C-133", name: "PARCEL FROM A SURVEY FILE", discipline: "civil", group: "Civil", sortOrder: 133 },
+    { type: "place_viewport", viewportId: "vp-c133", sheetId, viewId: CADASTRAL_VIEW, center: { x: 600, y: 300 }, scale: 300, title: "none" },
     note("title", 42, 6, [{ text: "PARCEL B-1   /   Does the survey file match the drawn parcel?", bold: true }]),
     note("scope", 62, 3.5, [{ text: `A made-up surveyor's file, ${SHOWCASE_PARCEL_FILE}, gives Parcel B-1 as one WKT polygon in the site's saved grid. It is read through the site frame: base point, true north, US survey feet and the 0.99995 grid scale. Nothing is reprojected and nothing is written. This is a reference, not a survey.` }]),
     note("result", 100, 3.2, [
