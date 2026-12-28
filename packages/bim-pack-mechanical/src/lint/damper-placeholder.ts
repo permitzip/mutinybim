@@ -8,7 +8,7 @@ export const damperPlaceholderRule: RuleDef = {
   reads: ["part_type", "run_segment"],
   dependencyIds: (_, el) => el.kind === "part" ? [el.typeId, ...(el.supportedRunId ? [el.supportedRunId] : [])] : [],
   run(ctx, part) {
-    if (part.kind !== "part") return;
+    if (part.kind !== "part" || part.planned) return;
     const type = ctx.model.elements[part.typeId];
     if (type?.kind !== "part_type" || !isDamperPlaceholder(ctx.model, part, type.definition)) return;
     ctx.emit({
