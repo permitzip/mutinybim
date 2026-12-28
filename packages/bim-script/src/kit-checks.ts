@@ -235,7 +235,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   // Add-on rules join by their `coordinationGroup` (the Structural add-on's member clashes, bearing and beam ends on nothing).
   structure: [],
   // Contributed by the Architecture add-on (coordinationGroup "door_clearance"): Beams, MEP and components in a door's swing or landing
-  // (architecture.door_clearance) or an exterior door's landing (architecture.exterior_door_landing).
+  // (architecture.door_clearance) or an exterior door's landing (architecture.exterior_door_landing), or close beside a landing (architecture.door_landing_side).
   door_clearance: [],
   drawings: ["off-linked-drawing"],
 };
@@ -311,7 +311,7 @@ export interface DoorClearanceSpec {
   readonly codeBasis?: DoorLandingBasis;
   /** A landing depth of the project's own, from the wall face in the direction of travel (over the code basis's). */
   readonly landingDepth?: Measure;
-  /** How far the landing reaches past each jamb beyond the door's width (default 3 in.). */
+  /** How far past each jamb, beyond the door's width, to note what stands beside the landing (default 3 in., 0 for none). Never a warning or an error. */
   readonly widthAllowance?: Measure;
   /** "touched" (what this script edited), "level" or "all" (default). */
   readonly scope?: ClashScope;
@@ -1753,8 +1753,8 @@ export const checks = {
    * Beams, pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
    * (native doors) and the landing on each side (native and linked IFC doors), below the door head. A component counts
    * where it stands: a footing, its bars or a pile under the floor doesn't, and one that rises through the floor does. The
-   * `architecture.door_clearance` (warning) and `architecture.exterior_door_landing` (error) rules, run alone with these
-   * parameters for this check only.
+   * `architecture.door_clearance` (warning), `architecture.exterior_door_landing` (error) and `architecture.door_landing_side`
+   * (a note: beside the landing, clear of the door's width) rules, run alone with these parameters for this check only.
    */
   doorClearance(ctx: ScriptContext, spec: DoorClearanceSpec = {}): readonly Finding[] {
     const params: Record<string, RuleParamValue> = {
