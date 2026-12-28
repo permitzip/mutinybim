@@ -115,6 +115,11 @@ export interface AnnualEnergyReport {
   readonly unmetCoolingHours: number | null;
   readonly endUses: AnnualEndUseBreakdown;
   readonly monthlyKwh: TwelveMonthNumbers;
+  /**
+   * The analytical estimate's months split by fuel: electricity (lighting, equipment, cooling, fans, pumps) and fuel
+   * (heating and water heating, priced as natural gas). The two add up to `monthlyKwh`. Absent for EnergyPlus reports.
+   */
+  readonly monthlyByFuelKwh?: { readonly electricity: TwelveMonthNumbers; readonly fuel: TwelveMonthNumbers };
   /** Facility electrical demand in kW. Null when no peak was reported. Analytical scenarios estimate it separately. */
   readonly peakDemandKw: number | null;
   readonly estimatedAnnualEnergyCostUsd: number;
@@ -1359,11 +1364,15 @@ function estimateAnnualEnergyAnalytically(
   const hemisphereShift = latitudeDeg < 0 ? 6 : 0;
   const baseMonthlyNonHvac = (lightingKwh + equipmentKwh + waterSystemsKwh) / 12;
   const monthly: number[] = [];
+  const monthlyElectricity: number[] = [];
+  const monthlyFuel: number[] = [];
   for (let m = 0; m < 12; m += 1) {
     const wm = (m + hemisphereShift) % 12;
     const mh = MONTHLY_HEAT_WEIGHTS[wm] ?? 1 / 12;
     const mc = MONTHLY_COOL_WEIGHTS[wm] ?? 1 / 12;
     monthly.push(baseMonthlyNonHvac + heatingKwh * mh + (coolingKwh + fansKwh + pumpsKwh) * mc);
+    monthlyElectricity.push((lightingKwh + equipmentKwh) / 12 + (coolingKwh + fansKwh + pumpsKwh) * mc);
+    monthlyFuel.push(waterSystemsKwh / 12 + heatingKwh * mh);
   }
 
   const peakDemandKw =
@@ -1393,6 +1402,7 @@ function estimateAnnualEnergyAnalytically(
       fuelTotalKwh: roundN(fuelTotalKwh, 2),
     },
     monthlyKwh: toTwelveMonths(monthly),
+    monthlyByFuelKwh: { electricity: toTwelveMonths(monthlyElectricity), fuel: toTwelveMonths(monthlyFuel) },
     peakDemandKw: roundN(peakDemandKw, 2),
     estimatedAnnualEnergyCostUsd: roundN(estimatedAnnualEnergyCostUsd, 2),
     source: "analytical_estimate",

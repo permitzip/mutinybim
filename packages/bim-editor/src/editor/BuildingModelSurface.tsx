@@ -218,6 +218,7 @@ import { printSheetPdf } from './views-sheets/print-sheet'
 import { pruneViewBackgroundCache, sheetBackgroundNotice, sheetPrintBackgrounds, useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
 import { ConnectionStatusChip } from './connection-status/ConnectionStatusChip'
 import { ViewerStatsFeed, ViewerStatsReadout } from './ViewerStatsReadout'
+import { DesignMetricsStrip } from './metrics/DesignMetricsStrip'
 import { CropBoxOverlay } from './views-sheets/CropBoxOverlay'
 import { placeStandardNoteSet } from './views-sheets/notes/place-standard-notes'
 import { useCrop3d } from './views-sheets/use-crop-3d'
@@ -255,7 +256,7 @@ import { buildingModelQuickCommands, buildingModelRibbon, PROJECTION_SHORTCUT, t
 const OrientationControls = dynamic(() => import('./orientation/OrientationControls').then((m) => m.OrientationControls), { ssr: false })
 import { OrbitPointMarker } from './orientation/OrbitPointMarker'
 import { OrbitPointClicks } from './orbit-point'
-import { walkKeyAction, WALKING_HINT } from './walk-keys'
+import { arrowsBelongTo, nudgeKeyAction, walkKeyAction, WALKING_HINT } from './walk-keys'
 import { PlusHandles, plusHandlesViewFor, type FaceHandle } from './PlusHandles'
 import { useCopyChord } from './copy-chord'
 import { useTrimAlignChords } from './trim-align-chord'
@@ -1286,7 +1287,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // A walk shows its keys while it holds, however it started (the toolbar's Walk button or W); they leave with it.
   useEffect(() => {
     if (!viewer) return
-    const GAME_WALK_HINT = `Game Walk — ${GAME_WALK_HELP.move} move · Click viewport for mouse look · ${GAME_WALK_HELP.sprint} sprint · ${GAME_WALK_HELP.crouch} crouch · Esc exit`
+    const GAME_WALK_HINT = `Game Walk — ${GAME_WALK_HELP.move} move · ${GAME_WALK_HELP.look} look · Click viewport for mouse look · ${GAME_WALK_HELP.sprint} sprint · ${GAME_WALK_HELP.crouch} crouch · Esc exit`
     const offWalk = viewer.onWalkChange((walking) => setToolHint((hint) => (walking ? WALKING_HINT : hint === WALKING_HINT ? null : hint)))
     const offGameWalk = viewer.onGameWalkChange((active) => setToolHint((hint) => (active ? GAME_WALK_HINT : hint === GAME_WALK_HINT ? null : hint)))
     return () => {
@@ -2872,6 +2873,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (refused) toast.error(refused)
   }, [])
 
+  /** Keys whose press began as a nudge: only those go on nudging while held. */
+  const nudgeKeys = useRef(new Set<string>())
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (typingInField(e.target)) {
@@ -2926,11 +2929,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           return
         }
       }
-      if (tool === 'select' && session && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const ids = selection?.kind === 'group' ? selection.ids : selection?.kind === 'authored' ? [selection.element.id] : []
-        if (ids.length > 0 && !e.defaultPrevented && isNudgeKey(e.key)) {
+      // With Cmd down the Mac never says an arrow came up, so nothing may go on turning.
+      if (e.key === 'Meta') walker?.releaseLook?.()
+      if (session && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && isNudgeKey(e.key) && !arrowsBelongTo(e.target)) {
+        const ids = tool !== 'select' ? [] : selection?.kind === 'group' ? selection.ids : selection?.kind === 'authored' ? [selection.element.id] : []
+        const act = nudgeKeyAction(e, { walking: walker?.walking() ?? false, selected: ids.length > 0, nudging: nudgeKeys.current.has(e.code) })
+        if (act === 'nudge') {
           e.preventDefault()
+          nudgeKeys.current.add(e.code)
           setToolHint(session.nudgeSelection(ids, e.key, e.shiftKey))
+          return
+        }
+        if (act && (act === 'hold' || walker?.lookKey?.(e.code, true))) {
+          e.preventDefault()
           return
         }
       }
@@ -3070,6 +3081,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       // A walk key came up wherever the focus is by then (a field too): the camera must not keep walking.
       const walker = sessionRef.current?.viewer
       if (walker?.walking()) walker.walkKey(e.code, false)
+      walker?.lookKey?.(e.code, false)
+      nudgeKeys.current.delete(e.code)
       if (e.key === 'Shift') sessionRef.current?.setShiftHeld(false)
       if (e.key === 'Alt') {
         sessionRef.current?.setAltHeld(false)
@@ -3086,6 +3099,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       }
     }
     const onBlur = () => {
+      nudgeKeys.current.clear()
       sessionRef.current?.setShiftHeld(false)
       sessionRef.current?.setAltHeld(false)
     }
@@ -5773,6 +5787,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             </ResizableSideRail>
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
+          {!showDrawing && (
+            <ModelFromStore store={modelStore}>{(shown) => <DesignMetricsStrip projectId={projectId} model={shown} />}</ModelFromStore>
+          )}
           {coordinationOpen && (
             <ModelFromStore store={modelStore}>
               {(shown) =>
