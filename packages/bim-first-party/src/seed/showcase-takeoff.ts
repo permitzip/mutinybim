@@ -19,11 +19,12 @@ import { LOAD_PATH_GROUP } from "./showcase-load-path";
 import { SERVICE_COORDINATION_GROUP } from "./showcase-service-coordination";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
-import { LUMBER_ORDER_GROUP } from "./showcase-lumber-order";
-import { WOOD_PANELS_GROUP } from "./showcase-wood-panels";
-import { WOOD_ENGINEERING_GROUP } from "./showcase-wood-engineering";
 import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
+import { LUMBER_ORDER_GROUP } from "./showcase-lumber-order";
+import { COMPLEX_FRAMING_GROUPS } from "./showcase-complex-framing";
+import { WOOD_PANELS_GROUP } from "./showcase-wood-panels";
+import { WOOD_ENGINEERING_GROUP } from "./showcase-wood-engineering";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
@@ -40,6 +41,8 @@ import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
 import { CARRY_GROUP } from "./showcase-carry";
 import { SERVICE_GROUP } from "./showcase-service";
+import { LADDER_GROUP } from "./showcase-ladder";
+import { SERVICE_CALL_GROUP } from "./showcase-service-call";
 import { SHOWCASE_INSIDE } from "./showcase-see-inside";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
@@ -63,6 +66,7 @@ import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
+import { RATING_SWAP_GROUP } from "./showcase-rating-swap";
 import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
 import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
@@ -89,6 +93,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     WOOD_TRUSS_GROUP,
     WOOD_ENGINEERING_GROUP,
     WOOD_PANELS_GROUP,
+    ...COMPLEX_FRAMING_GROUPS,
     WALL_FRAMING_GROUP,
     WOOD_DESIGN_GROUP,
     FLOOR_FRAMING_GROUP,
@@ -160,6 +165,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_STOREFRONT.value,
     PLAN_READ_GROUP,
     WALL_TYPE_THICKNESS_GROUP,
+    RATING_SWAP_GROUP,
     EXCLUDE_PLAYABLE_PARTS.value,
     EXCLUDE_AVATARS.value,
     GIVEN_STAIR_GROUP,
@@ -174,6 +180,8 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     CARRY_GROUP,
     DIGGER_GROUP,
     SERVICE_GROUP,
+    LADDER_GROUP,
+    SERVICE_CALL_GROUP,
     SHOWCASE_INSIDE.group,
     HOLLOW_METAL_GROUP,
     HOLLOW_METAL_HOLE_GROUP,

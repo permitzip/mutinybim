@@ -52,11 +52,13 @@ export type { GasPressureInput, GasPressurePair } from "@permitzip/bim-calc";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart, PlanPoint } from "./kit-building";
-import { routes, type MovedRiser, type RouteHandle, type RoutePoint } from "./kit-routes";
+import { routes, type MovedRiser, type RouteHandle, type RoutePoint, type SlopeRunOptions } from "./kit-routes";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf } from "./working";
+import { previewPipeGrade, type PipeGradePreview } from "./pipe-grade-preview";
+export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePreview } from "./pipe-grade-preview";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
 import { readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
@@ -614,6 +616,41 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface RoofDrainageSpec {
+  readonly roof: string;
+  /** Leave out to take every roof drain that sits on this roof. */
+  readonly drains?: readonly string[];
+  /** Openings in parapets that let water off when the drains clog. They are only counted when named. */
+  readonly scuppers?: readonly string[];
+  /** Leave openings out of the roof's area, for a court or shaft open to the sky. A skylight sheds onto the roof, so they count by default. */
+  readonly excludeOpenings?: boolean;
+  /** Area to add for walls that shed onto the roof, by your own rule (IPC 2021 1106.4 has one). */
+  readonly addedArea?: Measure;
+  /** Instead of the storm system's design rainfall. */
+  readonly rainfallInPerHr?: number;
+}
+export interface RoofDrainageReview {
+  readonly roof: string;
+  readonly roofArea: Measure; readonly openingArea: Measure; readonly addedArea: Measure;
+  /** What the drains have to take: the roof and the added area. */
+  readonly area: Measure;
+  readonly primaryArea: Measure; readonly overflowArea: Measure;
+  readonly drains: readonly {
+    readonly id: string; readonly mark: string; readonly role: "primary" | "overflow" | "not_stated";
+    readonly area: Measure | null; readonly flow: Measure | null; readonly systemId: string | null; readonly rainfallInPerHr: number | null;
+    /** How far the roof under it is above the lowest point of its plane. */
+    readonly aboveLowPoint: Measure | null;
+  }[];
+  /** Depth of water when this overflow starts to run: at the lowest primary drain (zero or less: it runs first), and at the roof's lowest point. */
+  readonly overflows: readonly { readonly id: string; readonly mark: string; readonly kind: "drain" | "scupper"; readonly standsAtDrain: Measure | null; readonly deepest: Measure | null }[];
+  readonly problems: readonly {
+    readonly problem: "no_drain" | "no_overflow" | "not_on_roof" | "area_missing" | "area_from_type" | "area_short" | "area_over" | "overflow_area_short"
+      | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface ProposeCleanoutsSpec {
   /** Specific drainage segment ids to inspect. Omit for horizontal drains of `system` or the model. An empty list is refused. */
   readonly segments?: readonly string[];
@@ -668,6 +705,7 @@ export interface MoveStackSpec {
 
 const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true });
 const READ_FIXTURE_SYMBOLS_OPTIONS = knownOptionKeys<ReadFixtureSymbolsSpec>({ layers: true });
+const ROOF_DRAINAGE_OPTIONS = knownOptionKeys<RoofDrainageSpec>({ roof: true, drains: true, scuppers: true, excludeOpenings: true, addedArea: true, rainfallInPerHr: true });
 
 export type ManageStackSpec =
   | { readonly action: "name" | "create"; readonly stacks: readonly StackEntrySpec[] }
@@ -1451,6 +1489,15 @@ export const plumbing = {
   /** Compare a bare indirect waste or condensate outlet with an explicit opening. Projection alone cannot prove capture. */
   reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview {
     return ctx.read<IndirectWasteReview>("plumbing.review_indirect_waste", spec);
+  },
+
+  /**
+   * Compare one roof's drains with the roof: the areas entered on them against its plan area, an overflow on its own
+   * system that opens above the primary drain, and drains above the low point. It sizes and approves nothing.
+   */
+  reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview {
+    assertKnownOptions(spec, ROOF_DRAINAGE_OPTIONS, "plumbing.reviewRoofDrainage");
+    return ctx.read<RoofDrainageReview>("plumbing.review_roof_drainage", spec);
   },
 
   /**
@@ -2888,6 +2935,20 @@ export const plumbing = {
       exhaust,
       ...(intake ? { intake } : {}),
     };
+  },
+
+  /**
+   * The invert at both ends before and after `routes.slope` grades a pipe, without grading it. Takes the same options as
+   * `routes.slope` (pieces in drain order, slope, `toward`, `keep`) and runs the same `set_slope` steps on a copy of the
+   * working model. Reports, for the chain and for each level piece, the centreline and invert elevation at both ends,
+   * the signed fall toward the downstream end, the slope, which end held, and every element id that moves (risers that
+   * stretch, fittings that ride along). The invert is the centreline less half the listed bore, as in the plumbing
+   * diagram; a pipe with no listed bore gets a null invert and a note, never an assumed wall. Refuses, in words, pieces
+   * that don't meet end to end and a fixed end held against another straight pipe. Changes nothing: to grade, call
+   * `routes.slope` with the same options. Needs `reads: { all: true }`.
+   */
+  previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): PipeGradePreview {
+    return previewPipeGrade(ctx, opts);
   },
 
   /** Read one constant-section pipe in an explicitly bound direction. Positive means falling downstream. */

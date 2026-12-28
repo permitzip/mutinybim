@@ -61,6 +61,7 @@ import {
   SPACE_GAIN_PARAM,
   designHumidity,
   selectionBasisParam,
+  compareNativeDesignDayRuns,
   thermalLoadBag,
   roomLoadIsSaved,
   thermalLoadTargets,
@@ -583,8 +584,10 @@ export interface UnitSelectionSpec {
   readonly room: {
     readonly dryBulb: Measure;
     readonly relativeHumidityPct: number;
-    /** The highest room humidity the design accepts. Without it, too little moisture removal fails. */
+    /** The limit on room humidity. Without it, too little moisture removal fails. */
     readonly maxRelativeHumidityPct?: number;
+    /** Where that limit comes from, printed beside it: "owner's questionnaire", or "assumed". */
+    readonly maxRelativeHumiditySource?: string;
     /** Humidity that calls for the unit's subcooling or hot gas reheat. Default: `maxRelativeHumidityPct`, else `relativeHumidityPct`. */
     readonly humiditySetpointPct?: number;
     /** Change in the room's own sensible load per °F it warms, Btu/h per °F. It only sizes the temperature drift (default 0). */
@@ -662,6 +665,7 @@ export interface UnitSelectionReport {
     readonly availableTotalBtuh: number | null;
     readonly availableSensibleBtuh: number | null;
     readonly availableLatentBtuh: number | null;
+    /** Why a number is null. With every number there: how far the stage's airflow is outside its table, which is held at its nearest airflow and never verified. */
     readonly reason?: string;
   }[];
   readonly balance: { readonly runtimeFraction: number | null; readonly roomRelativeHumidityPct: number | null; readonly note: string } | null;
@@ -1224,6 +1228,13 @@ export interface BuildingEnvelopeScheduleResult {
   readonly spaceAssumptions: readonly SpaceLoadAssumption[];
   readonly simulationBasis: Record<string, unknown> | null;
   readonly totals: Record<string, unknown> | null;
+  /**
+   * The EnergyPlus compiler's notes on default values, for the rooms this schedule covers: how many surfaces used a
+   * category default construction or could not use their layer set (and why), and how many door and window
+   * instances used the default U-factor or SHGC or were left off adiabatic or ground surfaces. One line per reason,
+   * each with at most five element ids, so the list does not grow with the model. Empty when nothing used a default.
+   */
+  readonly compilerWarnings: readonly string[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly raw: ReturnType<ScriptContext["calc"]>;
 }
@@ -2469,6 +2480,7 @@ export const mechanical = {
       room_db_f: degF(spec.room.dryBulb, "room.dryBulb"),
       room_rh_pct: spec.room.relativeHumidityPct,
       ...(spec.room.maxRelativeHumidityPct !== undefined ? { max_room_rh_pct: spec.room.maxRelativeHumidityPct } : {}),
+      ...(spec.room.maxRelativeHumiditySource !== undefined ? { max_room_rh_source: spec.room.maxRelativeHumiditySource } : {}),
       ...(spec.room.uaBtuhPerF !== undefined ? { room_ua_btuh_per_f: spec.room.uaBtuhPerF } : {}),
       outdoor_air_cfm: amount(spec.outdoorAir, "flow_air", "outdoorAir"),
       room_sensible_btuh: amount(spec.roomLoad.sensible, "thermal_power", "roomLoad.sensible"),
@@ -2510,7 +2522,9 @@ export const mechanical = {
    * or a code you name, from its published data (`PartBuilder.hvacRatings`,
    * `coolingCapacityTables`, `energyCodeData`): required, not required or
    * unknown, the section, the input used and whether the product provides it.
-   * There is no default edition: with no code recorded or named it doesn't
+   * An economizer's high limits are read from the unit's data and its sequence
+   * of operation, as the staged run reads them; where the two differ the answer
+   * is unknown and names both. There is no default edition: with no code recorded or named it doesn't
    * run. A missing input is unknown, never a pass. Needs
    * `mech.energy_code_check` in reads.calc. Check the result against the
    * locally adopted, amended code.
@@ -2985,6 +2999,9 @@ export const mechanical = {
     return itemId;
   },
 
+  /** Compare two retained runs without dispatching a solver or changing the model. */
+  compareNativeDesignDayRuns,
+
   /** Inspect what would be sent from this script's model slice, without running a solver. */
   thermalDesignDayBasis(ctx: ScriptContext): MechanicalDesignDayBasis {
     return ctx.read("mechanical.thermal_design_day_basis");
@@ -3028,6 +3045,7 @@ export const mechanical = {
         spaceAssumptions: [],
         simulationBasis: null,
         totals: null,
+        compilerWarnings: [],
         issues: [{ severity: "error", message: res.reason }],
         raw: res,
       };
@@ -3051,6 +3069,9 @@ export const mechanical = {
       spaceAssumptions: Array.isArray(detailRec?.spaceAssumptions) ? (detailRec.spaceAssumptions as SpaceLoadAssumption[]) : [],
       simulationBasis: asRecord(detailRec?.simulationBasis),
       totals: asRecord(detailRec?.totals),
+      compilerWarnings: Array.isArray(detailRec?.compilerNotes)
+        ? detailRec.compilerNotes.filter((note): note is string => typeof note === "string")
+        : [],
       issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
       raw: res,
     };

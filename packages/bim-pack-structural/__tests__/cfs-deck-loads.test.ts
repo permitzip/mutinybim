@@ -16,10 +16,30 @@ const S = "Synthetic test load";
 const { service: _s, uplift: _u, ...ROOF_BARE } = ROOF_DESIGN;
 const { service: _t, ...BARE } = DESIGN;
 const only = (placed: Placed[], more: object = {}, o: FloorOptions = {}) => floor({ holes: [], ...o, spec: { design: { ...BARE, steadyPsf: 0, patternPsf: 0, placed, ...more } as never } });
-const total = (r: CfsDeckRead) => r.supportLoads.reduce((sum, x) => sum + x.steadyLb, 0);
+const total = (r: CfsDeckRead) => r.supportLoads.reduce((sum, x) => sum + (x.steadyLb ?? 0), 0);
 const landed = (r: CfsDeckRead, id: string) => r.supportLoads.find((x) => x.id === id)?.steadyLb ?? 0;
 /** Reactions of the wall-to-wall span, whose bearings are centred 5.5/2 in from the floor's edges. */
 const share = (xFt: number) => (189.25 - xFt * 12) / 186.5;
+
+it("takes an overbuilt roof out of a taper once, preserving its force and first moment", () => {
+  const outline = box(0, 0, 4, 2);
+  const base: LoadedRegion = {
+    outline, d: { x: 1, y: 0 }, c: { x: 0, y: 1 },
+    covered: [box(2, -1, 3.5, 3), box(3, 0, 5, 2)],
+    lines: [{ key: "base", at: FT, t0: 0, t1: 4 * FT }],
+    inside: (_, t) => t >= 0 && t <= 4 * FT, side: () => FT,
+  };
+  const { on, placedLb, missedLb } = placeOnMembers({
+    id: "D1", steady: 12, pattern: 0, source: S, area: outline,
+    taper: { from: at(0, 0), to: at(4, 0), fraction: 0 },
+  }, [base]);
+  // A 2 ft wide strip loaded at 12 to 6 psf over the first 2 ft, then covered.
+  expect(placedLb).toBeCloseTo(36, 6);
+  expect(missedLb).toBeCloseTo(12, 6);
+  const shares = on.get("base");
+  const moment = shares?.strips.reduce((sum, s) => sum + s.plf[0] * (s.to ** 2 - s.from ** 2) / (2 * FT ** 2), 0) ?? 0;
+  expect(moment + (shares?.points.reduce((sum, p) => sum + p.lb[0] * p.atMm / FT, 0) ?? 0)).toBeCloseTo(32, 6);
+});
 
 describe("a load on part of a floor", () => {
   it("balances force and moment on an overhang, including the inner member’s uplift", () => {
@@ -36,6 +56,23 @@ describe("a load on part of a floor", () => {
       expect(sum("back")).toBeCloseTo(-50);
       expect(sum("edge") + sum("back")).toBeCloseTo(100);
       expect(sum("edge") + 2 * sum("back")).toBeCloseTo(50);
+    }
+  });
+
+  it("leaves a tapered load off the part another roof is built over, and keeps its middle on the rest", () => {
+    // 100 psf falling to nothing over 12 ft, on 2 ft of deck: 1,200 lb, with 4,800 lb-ft about its high end.
+    // A triangle 6 ft by 2 ft at that end carries 6 sf x 100 x (1 - 2/12) = 500 lb and 900 lb-ft of it.
+    const cover = [at(0, 0), at(6, 0), at(0, 2)];
+    const load = { id: "D1", area: box(0, 0, 12, 2), steady: 100, pattern: 0, taper: { from: at(0, 0), to: at(12, 0), fraction: 0 }, source: S };
+    for (const covered of [[cover], [[...cover].reverse()], []]) {
+      const deck: LoadedRegion = { outline: box(0, 0, 12, 2), covered, d: { x: 1, y: 0 }, c: { x: 0, y: 1 }, lines: [{ key: "R1", at: FT, t0: 0, t1: 12 * FT }], inside: () => true, side: () => FT };
+      const { on, placedLb, missedLb } = placeOnMembers(load, [deck]);
+      const share = on.get("R1");
+      const parts = [...(share?.strips ?? []).map((x) => ({ lb: x.plf[0] * (x.to - x.from) / FT, at: (x.from + x.to) / 2 / FT })), ...(share?.points ?? []).map((x) => ({ lb: x.lb[0], at: x.atMm / FT }))];
+      expect(placedLb).toBeCloseTo(covered.length ? 700 : 1200, 3);
+      expect(missedLb).toBeCloseTo(covered.length ? 500 : 0, 3);
+      expect(parts.reduce((sum, x) => sum + x.lb, 0)).toBeCloseTo(covered.length ? 700 : 1200, 3);
+      expect(parts.reduce((sum, x) => sum + x.lb * x.at, 0)).toBeCloseTo(covered.length ? 3900 : 4800, 2);
     }
   });
 

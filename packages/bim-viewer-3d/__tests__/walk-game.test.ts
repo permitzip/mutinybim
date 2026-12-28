@@ -229,6 +229,51 @@ it("takes over the server: looks at the plate to pick it up, keeps it through a 
   walk.stop();
 });
 
+it("holds a thing in each hand and one on the belt, and says why a fourth stays where it is", () => {
+  const things = ["plate", "cup", "meter", "chest"];
+  const carrying: WalkGame = {
+    ...game, carries: {},
+    bindings: { ...game.bindings, parts: { oven: "oven", ...Object.fromEntries(things.map((id) => [id, id])) } },
+    items: [{ part: "plate", name: "Plate", at: "counter", kg: 2 }, { part: "cup", name: "Cup", at: "counter", kg: 1 }, { part: "meter", name: "Meter", at: "counter", hands: 0 }, { part: "chest", name: "Chest", at: "counter", hands: 2, kg: 40 }],
+  };
+  const { run, stand, tick, last, redrawWith, camera, walk } = walkIn([7, 1.65, 1.8], [7, 1.2, 0], carrying);
+  redrawWith((m) => {
+    const plate = m.elements[asElementId("plate")];
+    return plate?.kind === "part" ? { ...m, elements: { ...m.elements, ...Object.fromEntries(things.slice(1).map((id) => [id, { ...plate, id: asElementId(id), mark: id }])) } } : m;
+  });
+  run.begin("server");
+  const look = () => { stand([7, 1.65, 1.2], [6.9, 1.2, 0]); tick(0.1); };
+  look();
+  for (const name of ["Meter", "Cup", "Plate"]) {
+    expect(run.facing()).toMatchObject({ action: "Pick up", name });
+    expect(run.use()).toMatchObject({ local: true });
+    look();
+  }
+  expect(last().status.carrying).toEqual({ server: "Meter, Cup, Plate" });
+  // It says why, and the key does nothing.
+  expect(run.facing()).toMatchObject({ partId: "chest", text: "Chest weighs 89 lb. You can carry 50 lb", idle: true });
+  expect(run.use()).toBeNull();
+  stand([7, 1.65, 1.2], [7, 1.65, 5]);
+  tick(0.1);
+  const held = run.holding(walk.pose());
+  if (!held) throw new Error("nothing held");
+  expect(held.map((hand) => hand !== null)).toEqual([true, true]);
+  expect(held[0]?.frame).not.toBe(held[1]?.frame);
+  // One on each side, and what is on the belt isn't seen.
+  const shownGroups = run.group.children.filter((c) => c.visible && c.children.some((mesh) => mesh instanceof THREE.Mesh));
+  expect(shownGroups).toEqual(expect.arrayContaining([held[0]?.frame, held[1]?.frame]));
+  const across = (frame: THREE.Object3D | undefined) => (frame ? new THREE.Box3().setFromObject(frame).getCenter(new THREE.Vector3()).x - camera.position.x : 0);
+  // Facing south, the right hand is to the west.
+  expect(across(held[1]?.frame)).toBeLessThan(0);
+  expect(across(held[0]?.frame)).toBeGreaterThan(0);
+  stand([7, 1.65, 1.2], [7, 0, 2]);
+  tick(0.1);
+  expect(run.facing()).toMatchObject({ action: "Set down", name: "Plate" });
+  run.use();
+  tick(0.1);
+  expect(last().status.carrying).toEqual({ server: "Meter, Cup" });
+});
+
 it("releases a deleted plate and takes hold of it again after undo without restarting the round", () => {
   const { run, stand, tick, last, redrawWith, walk, shown } = walkIn([7, 1.65, 1.8], [7, 1.2, 0]);
   run.begin("server");
@@ -279,6 +324,38 @@ const locked: WalkGame = {
     { id: "auto", when: [{ kind: "timer", seconds: 3 }], do: [{ kind: "set", part: "oven", interaction: "door", state: "Open" }] },
   ],
 };
+
+it("shows what the design keeps shut like anything else, until someone tries it", () => {
+  const { locks: _none, rules: _rules, ...open } = locked;
+  const say = "The door needs 30 in. to open. There is 14 in. to the wall.";
+  const { play, run, tick, last, walk, camera } = walkIn([8, 1.65, 8], [8, 1.65, 0], { ...open, stops: [{ id: "door", part: "oven", interaction: "door", say }] });
+  run.begin("me");
+  tick(0.2);
+  expect(run.prompted(play.current())).toMatchObject({ partId: "oven", action: "Open" });
+  expect(play.use(walk, camera)).toBeNull();
+  tick(0.1);
+  expect(play.play.stateOf("oven", "door")).toBe("Shut");
+  expect(last().said.map(({ text }) => text)).toEqual([say]);
+  expect(last().status.stops).toMatchObject([{ id: "door", foundAtSeconds: expect.any(Number) }]);
+  run.dispose();
+  walk.stop();
+});
+
+it("leaves something light where it is when it can't be brought where it should go, and says why once they try", () => {
+  const say = "The hatch is 20 in. wide. The plate needs 22 in.";
+  const { run, stand, tick, shown, last, walk } = walkIn([7, 1.65, 1.2], [7, 1.65, 5], { ...game, objectives: [{ id: "serve", label: "Serve", role: "server", kind: "bring", at: "table", part: "plate" }, { id: "go", label: "Go", role: "server", kind: "reach", at: "table" }], stops: [{ id: "hatch", part: "plate", say, objectives: ["serve"] }] });
+  run.begin("server");
+  stand([7, 1.65, 1.2], [6.9, 1.2, 0]);
+  tick(0.2);
+  expect(run.facing()).toMatchObject({ partId: "plate", action: "Pick up" });
+  expect(last().said).toEqual([]);
+  expect(run.use()).toBeNull();
+  tick(0.1);
+  expect([shown("plate"), last().status.carrying, last().said.map(({ text }) => text)]).toEqual([true, {}, [say]]);
+  expect(last().status.stops).toMatchObject([{ id: "hatch", foundAtSeconds: expect.any(Number) }]);
+  run.dispose();
+  walk.stop();
+});
 
 it("keeps a locked part shut under the walker's hand, and lets a rule open it and move them", () => {
   const { play, run, tick, last, walk, camera, worn, listeners } = walkIn([8, 1.65, 8], [8, 1.65, 0], locked);

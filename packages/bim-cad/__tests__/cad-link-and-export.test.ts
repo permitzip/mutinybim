@@ -582,8 +582,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s631-steel-framing", 4],
       ["group-s632-masonry", 9],
       ["group-s617-foundation", 32],
-      ["group-s635-steel-decks", 12],
+      ["group-s635-steel-decks", 23],
       ["group-s643-wood-engineering", 6],
+      ["group-s646-roof-shapes", 12],
+      ["group-s647-shaped-floors", 4],
+      ["group-s648-raked-wall", 5],
+      ["group-s651-sloped-members", 8],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
       const studyWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId && levelOf(showcase.elements, el)?.id === "L1");
@@ -650,6 +654,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
       offCampus.push(wall.id);
     }
+    // S-602's girt runs along a wall of its own, on that sheet's strip far east of the building.
+    const girtWall = showcase.elements["st-wall-1"];
+    if (girtWall?.kind !== "wall") throw new Error("Missing S-602 wall W-1");
+    expect(Math.min(girtWall.start.x, girtWall.end.x) - girtWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(girtWall.id);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
@@ -672,7 +681,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         expect(align.items.find(item => item.elementId === outerId)?.status).toBe("aligned");
       }
     }
-    const expectedUnmatched = [...offCampus, ...seamWalls];
+    // A-1140 is another isolated sample wall to the north of the A-103
+    // comparison. It must not gain an invented match in the base DWG.
+    const rated = showcase.elements["rating-swap-wall"];
+    if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
+    expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);

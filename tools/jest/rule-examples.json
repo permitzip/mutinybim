@@ -1,4 +1,8 @@
 {
+  "packages/bim-first-party/__tests__/foundation-depth-model.test.ts": [
+    "struct.foundation_depth_short",
+    "struct.foundation_depth_review"
+  ],
   "packages/bim-first-party/__tests__/wood-engineering-model.test.ts": [
     "struct.wood_engineering_review"
   ],
@@ -8,10 +12,6 @@
   ],
   "packages/bim-first-party/__tests__/lumber-order-model.test.ts": [
     "struct.lumber_order_open"
-  ],
-  "packages/bim-first-party/__tests__/foundation-depth-model.test.ts": [
-    "struct.foundation_depth_short",
-    "struct.foundation_depth_review"
   ],
   "packages/bim-first-party/__tests__/foundation-layout-model.test.ts": [
     "struct.foundation_moved"
@@ -380,6 +380,7 @@
     "sewer-walk"
   ],
   "packages/bim-pack-plumbing/__tests__/vent-roof-terminal.test.ts": [
+    "vent-roof-review",
     "vent-roof-terminal"
   ],
   "packages/bim-pack-plumbing/__tests__/ws2-plumbing-lint-rules.test.ts": [
@@ -437,6 +438,9 @@
   "packages/bim-script/__tests__/door-clearance.test.ts": [
     "architecture.door_clearance",
     "architecture.exterior_door_landing"
+  ],
+  "packages/bim-script/__tests__/door-hardware-clearance.test.ts": [
+    "architecture.door_landing_side"
   ],
   "packages/bim-script/__tests__/double-tee-blockouts.test.ts": [
     "struct.member_clash"
