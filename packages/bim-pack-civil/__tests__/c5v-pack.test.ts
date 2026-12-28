@@ -124,6 +124,7 @@ describe("civil pack contract", () => {
       "civil.site_constraints",
       "civil.site_evidence_pins",
       "civil.plant_list",
+      "civil.slope_tie_in",
       "civil.site_yield_study",
       "civil.massing_fit",
       "civil.feature_line_exchange",

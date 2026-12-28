@@ -1649,6 +1649,7 @@ describe("createShowcaseDemoModel", () => {
       "C-124",
       "C-121",
       "C-123",
+      "C-126",
       "C-128",
       "C-301",
       "C-302",
