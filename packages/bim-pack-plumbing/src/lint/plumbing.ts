@@ -455,7 +455,7 @@ function intakeTargetsInModel(ctx: RuleContext, vtrId: ElementId): IntakeTarget[
 
 // ------------------------------------------------------------------ gas water heater / appliance helpers
 
-function isGasFiredPart(part: PartInstance, def: PartTypeDefinition): boolean {
+export function isGasFiredPart(part: PartInstance, def: PartTypeDefinition): boolean {
   const starter = readStringParam(def, part, "default_connection_type").toUpperCase();
   if (starter === "WH-E" || starter === "WH-ET") return false;
   const heaterKind = readStringParam(def, part, "heater_kind").toLowerCase();

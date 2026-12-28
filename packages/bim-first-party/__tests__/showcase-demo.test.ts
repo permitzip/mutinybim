@@ -1577,7 +1577,9 @@ describe("createShowcaseDemoModel", () => {
       "A-1115",
       "A-1116",
       "A-1131",
+      "A-1132",
       "A-1135",
+      "A-1136",
       "A-1137",
       "A-1260",
       "A-151",
@@ -1640,6 +1642,7 @@ describe("createShowcaseDemoModel", () => {
       "E-207",
       "E-208",
       "E-209",
+      "FP-601",
       "G-011",
       "G-012",
       "G-023",
@@ -1839,6 +1842,7 @@ describe("createShowcaseDemoModel", () => {
       "P-131",
       "P-132",
       "P-134",
+      "P-135",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1933,6 +1937,10 @@ describe("createShowcaseDemoModel", () => {
       "S-649",
       "S-650",
       "S-651",
+      "S-652",
+      "S-653",
+      "S-654",
+      "S-655",
       "S-656",
       "S-660",
       doorHoleSheet,
@@ -1968,7 +1976,11 @@ describe("createShowcaseDemoModel", () => {
 
     for (const sh of sheets) {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
-      if (sh.number === "G-059") {
+      if (sh.number === "FP-601") {
+        const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
+        expect(labels).toEqual(expect.arrayContaining(["FP601-1", "14.82", "Unrated", "N/A"]));
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "G-059") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["LOAD-01", "D-01", "B-01", "G-01"]) expect(plan).toContain(mark);
         expect(plan).toContain("Inspect decision");
