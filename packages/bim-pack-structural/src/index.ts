@@ -200,3 +200,4 @@ export * from "./house-framing";
 export {
   STRUCTURAL_PART_VISUALS, STRUCTURAL_VISUAL_ASSETS, STRUCTURAL_VISUAL_PART_TYPES, STRUCTURAL_VISUAL_PIECES, structuralPartTypeId, structuralVisualId,
 } from "./visual-assets";
+export { comparedOn, type CatalogSource, type CatalogVerification } from "./catalog-source";

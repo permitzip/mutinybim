@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
+- [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
 - [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.gutterCoverage`](#checksguttercoverage): Check gutter gaps on one saved roof eave before staging edits.
@@ -283,6 +284,63 @@ export default defineScript({
     ctx.report("door-leaf", { state: swing.state, meets: swing.contacts[0]?.obstacleId ?? null, meetsAtDeg: swing.firstContactDeg?.hiDeg ?? null,
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });
+  },
+});
+```
+
+</details>
+
+## checks.routedTension
+
+Check a cord through eyes or rollers, or an open belt, over declared motion. Use metres, degrees, newtons and N/m. Pass a previous receipt to check the same inputs again. Only clear meets the declared limits. Check anchors and hardware separately.
+
+```ts
+routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
+```
+
+Topics: cord, belt, tension, rollers, take-up, G-451
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Proposed cord between two G-451 plan locations at the same height.
+ * Recheck after moving either mark. Hardware ratings are separate inputs. */
+import { checks, defineScript, type RoutedTensionFixture } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compared a proposed cord with the span on G-451." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    function anchor(mark: string) {
+      const matches = parts.filter(p => p.mark === mark);
+      const p = matches.length === 1 ? matches[0]?.position : undefined;
+      if (!p || typeof p !== "object" || !("x" in p && "y" in p) || typeof p.x !== "number" || typeof p.y !== "number") return null;
+      return { frame: -1, point: [p.x / 1000, p.y / 1000, 0] as const };
+    }
+    const a = anchor("ARM-A"), b = anchor("PEG-A");
+    if (!a || !b) {
+      ctx.report("Check the anchors", "Use one ARM-A and one PEG-A in Showcase.");
+      return;
+    }
+    const fixture = (capN: number): RoutedTensionFixture => ({
+      graph: {
+        drivers: [{ id: "Take up m", range: [0, 0.04] }], joints: [], seed: [], constraints: [],
+        rows: [], bodies: [], pairs: [], excludeAdjacent: false, maxDepth: 6, maxLeaves: 64,
+      },
+      members: [{
+        id: "Cord", route: { kind: "eyes", anchors: [a, b] }, mode: "taut",
+        freeM: [0.6, 0.61], stiffnessNPerM: [100, 120], capN,
+        takeUp: { baseM: 0, driver: 0, mPerUnit: 1 }, takeUpLimitsM: [-0.01, 0.05],
+      }],
+    });
+    const { receipt, verdict } = await checks.routedTension(fixture(15));
+    const replay = await checks.routedTension(fixture(15), { receipt });
+    const changed = await checks.routedTension(fixture(8), { receipt });
+    ctx.report("Proposed cord", { verdict, replay: replay.verdict, changedLimit: changed.verdict });
   },
 });
 ```
