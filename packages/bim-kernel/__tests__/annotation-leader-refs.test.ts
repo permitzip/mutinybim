@@ -497,4 +497,21 @@ describe("a sheet showing a detail whose note points at the model", () => {
     expect(sheetBaseSceneStats().builds).toBe(builds);
     expect(depends("W3", m.head.elements.W3)).toBe(false);
   });
+
+  it("tracks the room that gives a space its leader point", () => {
+    const m = detail();
+    m.ok({ type: "add_architecture", levelId: "L1", rooms: [{ roomId: "R1", number: "101", name: "Office", outline: [P(0), P(1200), P(1200, 800), P(0, 800)] }], walls: [], openings: [], casework: [] });
+    m.ok({ type: "make_spaces_from_rooms", roomIds: ["R1"] });
+    m.ok(NOTE("N", [{ to: P(0), ref: { elementId: "space:R1", anchor: "center" } }]));
+    m.ok({ type: "create_sheet", sheetId: "sh", number: "A-501", name: "Details" });
+    m.ok({ type: "place_viewport", viewportId: "vp", sheetId: "sh", viewId: "det", center: P(300, 250), scale: 8 });
+    const before = drawn(m.head), depends = sheetDependsOn(m.head, "sh");
+    expect(sheetAnnotationReferenceProblems(m.head, "sh")).toBeNull();
+    m.ok({ type: "delete_elements", ids: ["R1"], policy: "disconnect" });
+    expect(m.head.elements["space:R1"]?.kind).toBe("space");
+    expect(sheetAnnotationReferenceProblems(m.head, "sh")?.[0]).toMatch(/note leader/);
+    expect(drawn(m.head)).toBe(fresh(m.head));
+    expect(drawn(m.head)).not.toBe(before);
+    expect(depends("R1", m.head.elements.R1)).toBe(true);
+  });
 });

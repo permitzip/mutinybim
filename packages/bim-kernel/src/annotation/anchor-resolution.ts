@@ -1,8 +1,9 @@
 import { NOTE_LEADER_REFS_FEATURE } from "../contract-features";
 import type { DrawingItem } from "../documents";
+import { notingReads, type ElementReads } from "../elements/reads";
 import { registerSchemaStep, schemaSteps, type SchemaStep } from "../schema-version/registry";
 import type { ModelState, Vec2, ViewElement } from "../types";
-import { ANCHORS, anchorInView, type AnchorRef } from "./annotations";
+import { ANCHORS, anchorInView, dimensionPoints, tagItemBox, type AnchorRef } from "./annotations";
 import type { NoteLeader, NoteLeaderRef, RichTextNote } from "./rich-text";
 
 /**
@@ -85,6 +86,25 @@ export function noteIn2dView(model: Pick<ModelState, "elements">, view: ViewElem
     return r.state === "ok" ? { ...l, to: r.at } : l;
   };
   return { ...item, note: { ...note, ...(note.leader ? { leader: aim(note.leader) } : {}), ...(note.leaders ? { leaders: note.leaders.map(aim) } : {}) } };
+}
+
+/** The records used to draw a view's annotations. A detail can point at the model even though it shows no level. */
+export function annotationReads(model: Pick<ModelState, "elements">, view: ViewElement, items: readonly DrawingItem[]): ElementReads {
+  const { elements, reads } = notingReads(model.elements);
+  const noted = { ...model, elements };
+  for (const item of items) {
+    if (item.tag) tagItemBox(noted, view, item, (p) => p);
+    // Ends in a 3D view are found on solid bodies. The view shows every level, so only the elements matter here.
+    else if (item.dim?.anchors3d) for (const { elementId } of item.dim.anchors3d) void (elementId && elements[elementId]);
+    else if (item.dim) dimensionPoints(noted, view, item);
+    if (!item.note) continue;
+    for (const leader of leadersOf(item.note)) {
+      // A reference can read more than its target. A space can get its outline from a room.
+      if (leader.ref) resolveReference(noted, view, leader.ref);
+      if (leader.anchor?.elementId) void elements[leader.anchor.elementId];
+    }
+  }
+  return reads();
 }
 
 export interface LeaderReferenceProblem {
