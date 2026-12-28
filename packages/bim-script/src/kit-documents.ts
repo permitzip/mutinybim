@@ -365,6 +365,7 @@ import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
+import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -3406,6 +3407,16 @@ export const documents = {
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
   installSheet,
+  /**
+   * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
+   * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours
+   * and is never written to the model. The same read as the editor's metrics strip. Reads the whole model.
+   */
+  designMetrics: designMetricsRead,
+  /** What changed between two `designMetrics` reads, like for like; a figure that wasn't read the same way is withheld with the reason. */
+  designMetricsChange: designMetricsChangeOf,
+  /** Creates a live design metrics schedule (area by use and level, floors left out, counts; never cost). Returns its view id. */
+  designMetricsSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");

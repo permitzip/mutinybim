@@ -5123,7 +5123,7 @@ export default defineScript({
 
 ## Door clearance for beams, pipes and fixtures
 
-Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door, the door's own frame and levers as a mounted part and a reinforced footing under it, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
+Draws an exterior entry door with a low beam across one landing, a steel channel that stops 2 in. beside the door, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door, the door's own frame and levers as a mounted part and a reinforced footing under it, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
 
 Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-clearance-mep.ts`](../../packages/bim-script/examples/door-clearance-mep.ts).
 
@@ -5133,13 +5133,14 @@ Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant con
 //
 // A hard clash check passes when a drain stack stands 12 in. in front of a door, because the pipe never
 // touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
-// swing the plan draws and a landing on each side of the doorway (the door's width plus 3 in. at each
-// jamb, 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
+// swing the plan draws and a landing on each side of the doorway (as wide as the door,
+// 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
 // IBC 1010.1.5 / VCC). The model's building code of record picks between them (Model settings > Codes). With
 // none recorded the 44 in. is assumed, and the finding says so. `codeBasis` names one for a single check. The landing screen stops at the lower of the head and 80 in.
 // Check the full native swing to the head. Confirm applicable code and exceptions separately.
 // An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
-// warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
+// warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error. What stands only
+// within 3 in. beside a landing, clear of the door's width, is a note (architecture.door_landing_side).
 //
 // A door's own frame, levers or panic bar drawn as a separate part is not an obstruction once the model says it is
 // the door's: declare its type an opening accessory (`opening_accessory`) and mount it on the wall at the door. A
@@ -5157,8 +5158,8 @@ import { building, checks, defineScript, equipment, parts, routes, units } from 
 
 const { ft } = units;
 const inch = units.in;
-// The warning, and the error for an element in an exterior door's landing, each under its own rule id.
-const RULES = ["architecture.door_clearance", "architecture.exterior_door_landing"];
+// The warning, the error for an element in an exterior door's landing, and the note for one beside it, each under its own rule id.
+const RULES = ["architecture.door_clearance", "architecture.exterior_door_landing", "architecture.door_landing_side"];
 
 export default defineScript({
   kind: "layout",
@@ -5189,6 +5190,10 @@ export default defineScript({
     // A low beam in the opposite landing, without any overlap with the panel or its swing.
     const girt = building.beam(ctx, { level, from: at(3, -21), to: at(9, -21), mark: "DC-B1",
       width: inch(4), depth: inch(4), baseOffset: ft(3) });
+
+    // A steel sill channel that stops 2 in. outside the door's width (7.5 ft along the wall): a note, not an obstruction.
+    const sill = building.beam(ctx, { level, from: at(7.5 + 2 / 12, -4.5), to: at(12, -4.5), mark: "DC-B2",
+      width: inch(3), depth: inch(2.5), baseOffset: inch(2.5) });
 
     // The door's own frame and levers as one part: from the wall's inside face, x along it and y into the room.
     const kit = parts.part("Door frame and levers", { type: "36 x 80 in., 6 in. wall", category: "generic", hosting: "wall_face" });
@@ -5221,6 +5226,11 @@ export default defineScript({
       throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
     }
 
+    const onSill = found.filter((f) => f.elementIds.includes(sill));
+    if (onSill.length !== 1 || onSill[0]?.rule !== "architecture.door_landing_side" || onSill[0].severity !== "info") {
+      throw new Error(`Expected one note on the channel beside the door; got ${JSON.stringify(onSill.map((f) => f.message))}`);
+    }
+
     if (found.some((f) => f.elementIds.includes(hardware.id))) throw new Error("The door's own frame and levers are not an obstruction.");
     if (found.some((f) => f.elementIds.some((id) => id === footing || bars.includes(id)))) throw new Error("A footing and its bars under the floor are not an obstruction.");
 
@@ -5238,8 +5248,8 @@ export default defineScript({
       linkedDoors: linkedDoors.length,
       linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
     });
-    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe, a sink, the door's own hardware and the footing under it against a door's swing and landing." });
-    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe, sink, the door's own hardware and the footing clear`);
+    ctx.note({ publicNote: "Check a low beam, a channel beside the door, a drain stack, an overhead pipe, a sink, the door's own hardware and the footing under it against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} drain stack finding(s), 1 low beam finding, 1 channel note. Overhead pipe, sink, door hardware and footing clear`);
   },
 });
 ```
@@ -19638,6 +19648,108 @@ export default defineScript({
     });
     ctx.report("Install sheet", { sheet: sheet.sheetId, block: sheet.blockId, pictures: sheet.viewIds.length });
     ctx.label(`Install sheet M-731 for RTU-1: ${read.steps.length} steps, ${read.unassigned.length} member${read.unassigned.length === 1 ? "" : "s"} in no step`);
+  },
+});
+```
+
+## Live design metrics: area and cost before and after an edit
+
+Draws three tagged floors and one with no use on two levels, reads the design metrics (gross area by use and level, counts) priced with placeholder rates per area, grows one floor, reads them again and prints the change, then makes a live design metrics schedule.
+
+Run it: `npm run example -- design-metrics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-metrics.ts`](../../packages/bim-script/examples/design-metrics.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
   },
 });
 ```

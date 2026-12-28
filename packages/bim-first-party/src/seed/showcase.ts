@@ -91,6 +91,7 @@ import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
 import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
+import { showcaseDesignMetricsSheet } from "./showcase-design-metrics";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, SEAM_REVIEW_GROUP, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
 import { AVATAR_PART_TYPE_ID, SECTIONAL_TRACK, sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
@@ -10488,6 +10489,8 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
   m = runCmds(m, showcaseBcfTopicsSheet());
   m = runCmds(m, showcaseCo2Control(m));
+  // G-012: the campus's live design metrics (area by use and level, counts), read from the model each time it prints.
+  m = runCmds(m, showcaseDesignMetricsSheet());
   // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
   m = runCmds(m, showcaseGroupedRowLocksSheet());
   // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.

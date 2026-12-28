@@ -6,6 +6,9 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words.
+- [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost.
+- [`documents.designMetricsSchedule`](#documentsdesignmetricsschedule): Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds.
 - [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks.
 - [`documents.commissioningChecklist`](#documentscommissioningchecklist): Commissioning checklist for any equipment from supplied templates (never bundled).
 - [`documents.commissioningChecklistBlock`](#documentscommissioningchecklistblock): A live commissioning checklist for a sheet (Showcase M-710).
@@ -215,6 +218,338 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.designMetrics
+
+Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.
+
+```ts
+designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead
+```
+
+Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
+
+Search phrases: gross floor area
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+</details>
+
+## documents.designMetricsChange
+
+What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost. It checks like with like first: two models, two use keys, a different cost basis (other rates or price list) or a different set of unpriced work withholds that figure with the reason instead of subtracting. Needs no model.
+
+```ts
+designMetricsChange(before: DesignMetricsRead, after: DesignMetricsRead): DesignMetricsChange
+```
+
+Topics: design metrics, change, delta, before and after, area change, cost change
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+</details>
+
+## documents.designMetricsSchedule
+
+Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds. Never cost: cost assumptions stay in the session. Place it on a sheet with documents.placeView. Returns the view id.
+
+```ts
+designMetricsSchedule(ctx: ScriptContext, input?: { name?: string; id?: string }): string
+```
+
+Topics: design metrics, schedule, gross area, area by use, area by level, sheet
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+</details>
 
 ## documents.assetRegisterSchedule
 

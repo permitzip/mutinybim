@@ -439,6 +439,9 @@
     "architecture.door_clearance",
     "architecture.exterior_door_landing"
   ],
+  "packages/bim-script/__tests__/door-hardware-clearance.test.ts": [
+    "architecture.door_landing_side"
+  ],
   "packages/bim-script/__tests__/double-tee-blockouts.test.ts": [
     "struct.member_clash"
   ],

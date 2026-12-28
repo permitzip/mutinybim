@@ -19,6 +19,7 @@ import { RATING_SWAP_SHEET } from "./rating-swap-sheet";
 import { SIMILAR_SPACES_FORM } from "./similar-spaces-form";
 import { ROOM_CONSTRAINTS_FORM } from "./room-constraints-form";
 import { BCF_TOPICS_FORM } from "./bcf-topics-form";
+import { DESIGN_METRICS_FORM } from "./design-metrics-form";
 import { FORM_SCHEDULE_POINT, DERIVED_ZONE_RULE_POINT, CLASS_PLAN_GRAPHICS_POINT, CLASS_SOLIDS_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINKED_PLAN_DISPLAY_POINT, MATERIAL_LAYER_SET_POINT, MATERIAL_POINT, MEASURE_RULE_POINT, PART_TYPE_POINT, STARTER_ELEMENT_TYPE_POINT, SURFACE_FACE_POINT, VIEW_GRAPHICS_POINT } from "@permitzip/bim-kernel";
 import { ARCHITECTURE_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 import { ARCHITECTURE_FIELD_PROVIDER } from "./fields";
@@ -27,7 +28,7 @@ import { ARCHITECTURE_IMPORT_RULES, IFC_IMPORT_RULE_POINT } from "./import";
 import { continuousSurfaceSplitRule } from "./continuous-surface-split";
 import { stairArrivalRule } from "./stair-arrival-rule";
 import { wallRatingRule } from "./wall-rating-rule";
-import { doorClearanceRule, exteriorDoorLandingRule } from "./door-clearance-rule";
+import { doorClearanceRule, doorLandingSideRule, exteriorDoorLandingRule } from "./door-clearance-rule";
 import { hollowMetalWallRule } from "./hollow-metal-rule";
 import { BUILDING_CODE_RULES } from "./building-code-rules";
 import { ARCHITECTURE_PLAY_VALUES } from "./play";
@@ -65,10 +66,11 @@ export const ARCHITECTURE_CONTRIBUTIONS: readonly ErasedContribution[] = [
     ROOM_CONSTRAINTS_FORM,
     STARTER_TRACE_FORM,
     BCF_TOPICS_FORM,
+    DESIGN_METRICS_FORM,
   ]),
   contribute(DERIVED_ZONE_RULE_POINT, [OPENING_KEEP_OUT]),
   contribute(PART_TYPE_POINT, AVATAR_PART_TYPE_ROWS),
-  contribute(LINT_RULE_POINT, [stairArrivalRule, wallRatingRule, continuousSurfaceSplitRule, ...BUILDING_CODE_RULES, doorClearanceRule, exteriorDoorLandingRule, ...BARRIER_RULES, hollowMetalWallRule]),
+  contribute(LINT_RULE_POINT, [stairArrivalRule, wallRatingRule, continuousSurfaceSplitRule, ...BUILDING_CODE_RULES, doorClearanceRule, exteriorDoorLandingRule, doorLandingSideRule, ...BARRIER_RULES, hollowMetalWallRule]),
   contribute(CLASS_POINT, [...ARCHITECTURE_CLASSES, ...BARRIER_CLASSES]),
   contribute(PARAMETER_SET_POINT, [ARCHITECTURE_PARAMETER_SET, BARRIER_PARAMETER_SET]),
   contribute(COMMAND_POINT, [STATE_BARRIERS_COMMAND]),
