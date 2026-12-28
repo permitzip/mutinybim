@@ -115,6 +115,19 @@ npm run example -- wood-engineering-checks
    reactions to the load path with `trussReactions`.
 10. At any point, ask `structural.woodHouseStatus` what is done and what isn't.
 
+### Reusing a house framing setup
+
+In **Set up house framing**, enter the specified lumber and spans and select
+**Remember these settings for this model during this editor session**. Select
+**Propose framing** to save the settings. Reopening the dialog previews the
+current model with those settings already selected. Review the reasons and
+select **Frame what is ticked** to make one undoable edit.
+
+The settings are held in the editor session, scoped to the model and its unit
+system. They are not stored in the BIM file. A changed model is previewed again.
+The setup does not select sizes or check strength. To change the settings,
+edit them and propose again. Clear the checkbox to forget them.
+
 ## What works, and where it stops
 
 | Subject | Works | Refused, or not looked at |

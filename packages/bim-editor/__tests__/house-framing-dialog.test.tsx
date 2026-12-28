@@ -6,6 +6,7 @@ import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { floorFramingOf, isFloorFraming } from '@permitzip/bim-pack-structural'
 import { Log } from '../../bim-kernel/__tests__/a13a-fixtures'
 import { HouseFramingDialog } from '../src/editor/structural/HouseFramingDialog'
+import type { HouseDraft } from '../src/editor/structural/house-framing'
 
 beforeAll(() => installFirstPartyAddOns())
 const IN = 25.4
@@ -68,4 +69,29 @@ it('stores nothing when unticked or view only', () => {
   view.rerender(show(log.head, submit, 'View only'))
   expect(screen.getByTestId('house-framing-apply')).toHaveProperty('disabled', true)
   expect(submit).not.toHaveBeenCalled()
+})
+
+it('previews remembered settings on reopening without writing and forgets on request', () => {
+  const log = start()
+  const submit = submitTo(log)
+  let saved: HouseDraft | null = null
+  const remember = (draft: HouseDraft | null) => { saved = draft }
+  const dialog = (draft?: HouseDraft) => <HouseFramingDialog open onOpenChange={jest.fn()} model={log.head}
+    editBlocked={null} submit={submit} savedDraft={draft} onRemember={remember} />
+  const view = render(dialog())
+  fireEvent.click(screen.getByLabelText(/Remember these settings/))
+  type('floors-joistSize', '2x10'); type('floors-spacingMm', '16"'); type('floors-maxSpanMm', "16'")
+  click('house-framing-propose')
+  expect(saved).not.toBeNull()
+  expect(submit).not.toHaveBeenCalled()
+  const profile = saved as HouseDraft | null
+  view.unmount()
+  render(dialog(profile ?? undefined))
+  expect(screen.getByTestId('house-framing-saved-preview')).toBeTruthy()
+  expect(screen.getByTestId('house-item-floor:FL').dataset.action).toBe('frame')
+  expect(submit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText(/Remember these settings/))
+  expect(saved).toBeNull()
+  click('house-framing-apply')
+  expect(submit).toHaveBeenCalledTimes(1)
 })

@@ -1,9 +1,10 @@
 'use client'
 
 import { useMemo, useState, type ReactNode } from 'react'
-import type { ModelState } from '@permitzip/bim-kernel'
+import { unitSystemOf, type ModelState } from '@permitzip/bim-kernel'
 import type { SubmitCommand } from '../views-sheets/types'
 import { HouseFramingDialog } from './HouseFramingDialog'
+import type { HouseDraft } from './house-framing'
 import { PadFootingDesignDialog } from './PadFootingDesignDialog'
 import { StructuralLoadCriteriaDialog } from './StructuralLoadCriteriaDialog'
 import { resolvePadTarget, type PadTarget } from './pad-footing-design'
@@ -27,6 +28,7 @@ export interface StructuralWorkflow {
 export function useStructuralWorkflow({ model, editBlocked, submit, selectedIds = [] }: StructuralWorkflowInput): StructuralWorkflow {
   const [open, setOpen] = useState(false)
   const [house, setHouse] = useState(false)
+  const [houseProfile, setHouseProfile] = useState<{ readonly modelId: string; readonly units: ReturnType<typeof unitSystemOf>; readonly draft: HouseDraft } | null>(null)
   const [pad, setPad] = useState<PadTarget | null>(null)
   const target = useMemo(() => (model ? resolvePadTarget(model, selectedIds) : null), [model, selectedIds])
   const ribbon: StructuralRibbon = model
@@ -42,7 +44,10 @@ export function useStructuralWorkflow({ model, editBlocked, submit, selectedIds 
     overlay: !model || (!open && !pad && !house) ? null : (
       <>
         {model && open ? <StructuralLoadCriteriaDialog open onOpenChange={setOpen} model={model} editBlocked={editBlocked} submit={submit} /> : null}
-        {house ? <HouseFramingDialog open onOpenChange={setHouse} model={model} editBlocked={editBlocked} submit={submit} /> : null}
+        {house ? <HouseFramingDialog key={`${model.modelId}:${unitSystemOf(model)}`} open onOpenChange={setHouse} model={model} editBlocked={editBlocked} submit={submit}
+          savedDraft={houseProfile?.modelId === model.modelId && houseProfile.units === unitSystemOf(model) ? houseProfile.draft : undefined}
+          onRemember={(draft) => setHouseProfile(draft ? { modelId: model.modelId, units: unitSystemOf(model), draft } : null)}
+        /> : null}
         {model && pad ? <PadFootingDesignDialog key={`${pad.column}:${pad.footing ?? ''}`} open onOpenChange={(o) => { if (!o) setPad(null) }} model={model} target={pad} editBlocked={editBlocked} submit={submit} /> : null}
       </>
     ),
