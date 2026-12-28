@@ -24388,9 +24388,11 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
- * An `up_to_date` preview means the merge would change nothing. For example,
- * after step 8 on G-708, repeat the merge without resolutions. The target
- * still has its own storefront wall. Compare that wall on both branches.
+ * An `up_to_date` preview means this merge would change nothing. For G-708
+ * step 8, merge "Facade rework (storefront)" into "Unified construction set".
+ * Set `conflictId` to "wall-g708-storefront" and `choose` to "ours" to keep
+ * the target's wall. After applying, clear `conflictId` and preview the same
+ * merge again. Compare the storefront wall on both branches.
  *
  * The answer can also list `not_deleted`: records the source deleted that the
  * target still has, where the history can't show the target got them from the
