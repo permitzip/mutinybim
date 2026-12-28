@@ -13,6 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ifc.holes`](#ifcholes): The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`.
 - [`ifc.fittings`](#ifcfittings): The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm).
 - [`ifc.fittingInsulation`](#ifcfittinginsulation): How an IFC export writes each fitting's insulation: `shell` is `radius_elbow` (a smooth radius duct elbow's one continuous tube) or `conical_tap` (a conical tap on a flat face of a bare rectangular trunk, the cone and its collar offset square to their own surfaces between the tap's own trim planes); null when the file keeps the covering's thickness and material with no shape, and `reason` then says why in the words the export's warning for that fitting ends with ("the trunk wrap is exported without a cutout for this tap", "the layer would fold over the inside of this bend", …).
+- [`ifc.flex`](#ifcflex): A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open).
 - [`ifc.profileRun`](#ifcprofilerun): Read a native tray or busway straight after IFC import.
 - [`ifc.roomBody`](#ifcroombody): A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to.
 
@@ -425,6 +426,68 @@ export default defineScript({
       withShell: all.filter((f) => f.shell).length,
       withoutShape: all.filter((f) => !f.shell).map((f) => `${f.elementId}: ${f.reason}`),
     });
+  },
+});
+```
+
+</details>
+
+## ifc.flex
+
+A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. Null for a rigid run. Read-only.
+
+```ts
+flex(ctx: ScriptContext, runId: string): IfcFlexRead | null
+```
+
+Topics: ifc, import, export, imported, flex, flex duct, flexible duct, FLEXIBLESEGMENT, IfcDuctSegment, axis, centreline, curve, round trip, duct
+
+Search phrases: flex duct from the IFC file, did the flex duct come back as flex, imported flex duct path, points along a flex duct, flex duct round trip, IFC axis of a flexible duct
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-flex --showcase
+ *
+ * Reads a flex duct that came back from an IFC file. Showcase sheet M-720 has
+ * an 8" round supply duct from an IFC file with an 8" flex off its east end,
+ * dropping 500 mm into a diffuser neck. The export writes the flex as a tube
+ * marked FLEXIBLESEGMENT with its centreline beside it as an Axis polyline;
+ * the import rebuilds an editable flex from that axis, joined to the duct.
+ *
+ * `ifc.flex` reads it: the file's GlobalId, its size, its length along the
+ * curve, every point of its centreline and what each end joins. A rigid duct
+ * has no curve, so `ifc.flex` gives null for it. On a model without M-720 the
+ * flex isn't there, so the script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const FLEX = "imp.showcase-ifc-flex.2fLeXdUcTaXiS0dQX3x8vUa";
+const DUCT = "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(FLEX)) {
+      ctx.report("No imported flex", "This model has no imported flex duct from M-720. Run with --showcase.");
+      return;
+    }
+    const flex = ifc.flex(ctx, FLEX);
+    if (!flex) {
+      ctx.report("Flex", "The imported duct came back rigid: its flex axis wasn't read.");
+      return;
+    }
+    const [start] = flex.points;
+    const end = flex.points.at(-1);
+    ctx.report("Flex", {
+      globalId: flex.ifcGlobalId, diameterMm: flex.diameterMm, lengthMm: flex.lengthMm,
+      points: flex.points.length, start, end, joined: flex.joined,
+    });
+    ctx.report("Rigid duct", ifc.flex(ctx, DUCT) === null ? "A rigid run: no curve to read." : "Unexpectedly flex.");
   },
 });
 ```

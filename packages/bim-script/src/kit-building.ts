@@ -22,7 +22,7 @@ import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationTy
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, steelTruss as steelTrussImpl, type SteelTrussSpec, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
-import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
+import { changeHollowMetalWall, hollowMetalFrameWalls as hollowMetalFrameWallsImpl, hollowMetalFrameInputs as hollowMetalFrameInputsImpl, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -214,6 +214,7 @@ export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFoot
 import { existingLevel, levelOf } from "./levels";
 import { passageBottleneckEvidence } from "./passage-evidence";
 import { foundationAnchors } from "./kit-foundation-anchors";
+import { massing } from "./kit-massing";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
 import { daylight } from "./kit-daylight";
@@ -2432,6 +2433,14 @@ export const building = {
    */
   hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
     return hollowMetalFrameImpl(ctx, spec);
+  },
+  /** Read a frame by its opening type id. Null when the saved inputs cannot be reproduced by `hollowMetalFrame`. */
+  hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null {
+    return hollowMetalFrameInputsImpl(ctx, id);
+  },
+  /** Find every physical host and its same-thickness endpoint-connected walls, without edits. Requires a complete model. */
+  hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
+    return hollowMetalFrameWallsImpl(ctx, partId);
   },
   /** Change the wall, the hollow metal frames in it and their shop drawing. Requires a complete model. */
   hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[] {
@@ -5186,6 +5195,8 @@ export const building = {
   },
   /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
   ...foundationAnchors,
+  /** Massing options: `stackFloors` stacks floors from a plan outline in bands of storeys and checks them against a zoning envelope. */
+  ...massing,
 };
 
 export interface ElementRatingsOptions {

@@ -17,6 +17,7 @@ import { HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP } from "./showcase-house-set
 import { FLOOR_OPENINGS_GROUP } from "./showcase-floor-openings";
 import { LOAD_PATH_GROUP } from "./showcase-load-path";
 import { SERVICE_COORDINATION_GROUP } from "./showcase-service-coordination";
+import { SERVICE_NETWORKS_GROUP } from "./showcase-service-networks";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
 import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
@@ -73,6 +74,7 @@ import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
 import { RING_GRID_GROUP } from "./showcase-ring-grid";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
+import { MASSING_OPTIONS } from "./showcase-massing-options";
 import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
@@ -93,6 +95,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     WOOD_ENGINEERING_GROUP,
     WOOD_PANELS_GROUP,
     ...COMPLEX_FRAMING_GROUPS,
+    SERVICE_NETWORKS_GROUP,
     WALL_FRAMING_GROUP,
     WOOD_DESIGN_GROUP,
     FLOOR_FRAMING_GROUP,
@@ -123,6 +126,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     BARRIER_GROUP,
     INDOOR_DECKS_GROUP,
     EXCLUDE_STRUCTURAL_ANNOTATION.value,
+    ...MASSING_OPTIONS,
     OWN_SECTION_GROUP,
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,

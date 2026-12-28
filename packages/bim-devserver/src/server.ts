@@ -48,7 +48,7 @@ import { createShowcaseDemoModel, SHOWCASE_PROPOSED_BRANCH } from "@permitzip/bi
 import { installOptInPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import { loadLocalOptInAddOns } from "../../bim-mcp/src/local/opt-in";
 import { starterModel } from "../../bim-mcp/src/local/starter-model";
-import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
+import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, validateCompiledEpJson } from "../../bim-pack-thermal/src";
 import { buildSampleMarketGas } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
 import { createEditorDemo, type EditorDemo } from "../../bim-editor/demo/server";
 import { createElectricalDemoModel } from "./electrical-demo";
@@ -557,7 +557,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     if (!served) return send(res, 404, "application/json", JSON.stringify({ error: "No such model or branch here." }));
     const head = await served.sequencer.head();
     const compiled = compileModelToEpJson(head);
-    const validation = validateEpJsonDocument(compiled.epJson);
+    const validation = validateCompiledEpJson(compiled);
     if (!validation.ok) {
       return send(res, 422, "application/json", JSON.stringify({ ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: compiled.warnings }));
     }
