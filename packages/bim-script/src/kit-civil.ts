@@ -2156,10 +2156,6 @@ export const civil = {
   },
 
   /**
-   * Count the placed plants by key, species and size, with the plants and beds behind each count, and list what is
-   * missing, doubled or different from `expected`. Changes nothing. Needs every part, zone and slab in the reads.
-   */
-  /**
    * Reads one parcel boundary from a GeoJSON or WKT file in the saved site's projected CRS and places it in the model
    * through the site frame (base point, true north, linear unit and grid scale). Reports corners, area, perimeter and the
    * grid and model coordinates; with `compareZoneId`, the farthest gap to a parcel already drawn. Refuses a file in
@@ -2191,6 +2187,10 @@ export const civil = {
     return review;
   },
 
+  /**
+   * Count the placed plants by key, species and size, with the plants and beds behind each count, and list what is
+   * missing, doubled or different from `expected`. Changes nothing. Needs every part, zone and slab in the reads.
+   */
   plantList(ctx: ScriptContext, spec: CivilPlantListSpec = {}): CivilPlantList {
     assertKnownOptions(spec, PLANT_LIST_OPTIONS, "civil.plantList");
     return ctx.read<CivilPlantList>("civil.plant_list", { ...(spec.beds ? { bedIds: spec.beds } : {}), ...(spec.expected ? { expected: spec.expected } : {}) });

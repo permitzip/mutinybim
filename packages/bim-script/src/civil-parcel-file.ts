@@ -43,37 +43,39 @@ export class CadastralParcelRefusal extends Error {
   override readonly name = "CadastralParcelRefusal";
 }
 
-/** Check the optional digest, then read and place the outline. Writes nothing. */
+/** Read the bounded file and verify any supplied digest before proposing it. Writes nothing. */
 export async function reviewParcelFile(
   model: Parameters<typeof readSiteGridPolygon>[0],
   spec: CivilCadastralParcelSpec,
   resolved: { readonly toleranceMm?: number; readonly levelId?: string; readonly zoneId: string },
 ): Promise<CivilCadastralParcel> {
-  let digest: string | undefined;
-  if (spec.digest !== undefined) {
-    const pin = typeof spec.digest === "string" ? parseContentDigest(spec.digest) : null;
-    if (!pin || (pin.alg !== "sha384" && pin.alg !== "sha512")) throw new CadastralParcelRefusal("Give the recorded digest as sha384: or sha512: and lowercase hex.");
-    if (!(await matchesContentDigest(utf8Bytes(spec.text), spec.digest))) throw new CadastralParcelRefusal(`The file's text doesn't match the ${pin.alg} digest recorded for it.`);
-    digest = spec.digest;
-  }
+  // Snapshot the inputs before awaiting the digest. A script may retain and
+  // edit its options while the file is being checked.
+  const { text, fileName, crsCode, digest, zoneName, compareZoneId } = spec;
   let read: SiteGridPolygon;
   try {
-    read = readSiteGridPolygon(model, spec.text, {
-      fileName: spec.fileName, crsCode: spec.crsCode,
-      ...(spec.compareZoneId !== undefined ? { compareZoneId: spec.compareZoneId } : {}),
+    read = readSiteGridPolygon(model, text, {
+      fileName, crsCode,
+      ...(compareZoneId !== undefined ? { compareZoneId } : {}),
       ...(resolved.toleranceMm !== undefined ? { toleranceMm: resolved.toleranceMm } : {}),
     });
   } catch (error) {
     if (error instanceof SiteGridPolygonRefusal) throw new CadastralParcelRefusal(error.message);
     throw error;
   }
+  // The reader has enforced the byte limit before we hash anything.
+  if (digest !== undefined) {
+    const pin = typeof digest === "string" ? parseContentDigest(digest) : null;
+    if (!pin || (pin.alg !== "sha384" && pin.alg !== "sha512")) throw new CadastralParcelRefusal("Give the recorded digest as sha384: or sha512: and lowercase hex.");
+    if (!(await matchesContentDigest(utf8Bytes(text), digest))) throw new CadastralParcelRefusal(`The file's text doesn't match the ${pin.alg} digest recorded for it.`);
+  }
   const proposedZone: CivilCadastralParcel["proposedZone"] = resolved.levelId === undefined ? null : {
-    type: "create_zone", zoneId: resolved.zoneId, name: spec.zoneName ?? `Parcel from ${spec.fileName}`, purpose: "civil.parcel",
+    type: "create_zone", zoneId: resolved.zoneId, name: zoneName ?? `Parcel from ${fileName}`, purpose: "civil.parcel",
     outline: { levelId: resolved.levelId, outline: read.model.map((p) => ({ x: p.x, y: p.y })) },
   };
   return {
     ...read,
-    fileName: spec.fileName,
+    fileName,
     ...(digest !== undefined ? { digest } : {}),
     proposedZone,
     note: proposedZone

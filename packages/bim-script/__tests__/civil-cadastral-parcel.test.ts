@@ -77,3 +77,23 @@ it("passes the reader's refusals on as script errors, and refuses unknown option
   await expect(run(build(), { text: "POINT (1 2)" })).rejects.toThrow(/one WKT POLYGON/);
   await expect(run(build(), { keepOnLevle: "Site" } as never)).rejects.toThrow(/keepOnLevle/);
 });
+
+it("places the exact file that passed the digest check even if the caller changes its options while waiting", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    async run(ctx) {
+      const options = {
+        text: TEXT, fileName: "original.wkt", crsCode: "EPSG:2283", keepOnLevel: "Site",
+        digest: contentDigestOfSync(new TextEncoder().encode(TEXT), "sha512"),
+      };
+      const pending = civil.reviewCadastralParcel(ctx, options);
+      options.text = TEXT.replace("1500110", "1500210");
+      options.fileName = "replacement.wkt";
+      const review = await pending;
+      ctx.report("verified", [review.fileName, review.model[1]?.x, review.proposedZone?.name]);
+    },
+  });
+  const features = [...Object.values(PROTOCOL_FEATURES), ZONE_BOUNDS_FEATURE];
+  const out = await runScript(script, { slice: { ...sliceModel(build(), script.manifest.reads), features }, values: {}, scriptHash: "immutable" });
+  expect(out).toMatchObject({ steps: 1, report: [{ value: ["original.wkt", expect.closeTo(CORNERS[1]!.x, 2), "Parcel from original.wkt"] }] });
+});
