@@ -81,7 +81,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.assignTagStyle`](#documentsassigntagstyle): Batch-assigns (or clears with `null`) a named Tag Style across one or many existing tags in a single script.
 - [`documents.moveTag`](#documentsmovetag): Move a tag and optionally toggle its leader.
 - [`documents.planLabels`](#documentsplanlabels): Returns every rendered text label on a plan view (paper mm coordinates and bounding boxes) plus any overlapping pairs, so scripts can verify legibility and move colliding tags.
-- [`documents.spotElevation`](#documentsspotelevation): Read a length above project zero.
+- [`documents.spotElevation`](#documentsspotelevation): Measure height above project zero.
 - [`documents.dimension`](#documentsdimension): A dimension between two points in a view, tied to elements with refs so it follows them; returns its id.
 - [`documents.updateDimensionText`](#documentsupdatedimensiontext): Moves an existing dimension's text or gives it an opaque background, keeping what it measures. `textMove` is on paper: `along` the dimension line (right, or up for a vertical one) and `off` away from it, or a list with one move per measurement of a chain, in the order they read; it replaces the moves the dimension stores, and `null` puts its text back. `mask: true` hides the grid lines and other linework behind the text, on screen, in the PDF and in CAD. `documents.dimension` and `drafting.dimension` take the same `textMove` and `mask`; `documents.autoDimension` takes `mask`.
 - [`documents.tagStylePresets`](#documentstagstylepresets): Lists starter tag style presets registered by active add-ons (`general.space_occupancy`, `general.space`, `general.room_area`, `mechanical.duct_size_cfm`, `mechanical.terminal_pill_mark_cfm`, `plumbing.pipe_size`, `electrical.circuit`, …).
@@ -3406,13 +3406,13 @@ export default defineScript({
 
 ## documents.spotElevation
 
-Read a length above project zero. Pipe and duct segments and walls default to the midpoint, fittings and parts use insertion. A wall reads its base there, and its label goes on a plan or a detail. Include levels, target elements and any existing label view in reads. Supply label to draw an associated dimension with the head in view coordinates. The dimension follows the anchor. On a plan, one tied to a linked model's element reads that element's height in this project: a floor's top, a level pipe or duct's center, otherwise the underside. It prints `EL. ?` when the height isn't known: a grid line, a linked roof, stair, beam or sloping run, or a link that isn't loaded. An existing one also prints `EL. ?` in a section or elevation that no longer shows the room or space it is tied to. Floor-relative height tags are unchanged.
+Measure height above project zero. Pipe and duct segments and walls default to the midpoint. Fittings, parts, columns and openings use insertion. A wall or column reads its base, a door its threshold and a window its sill. Include the target, its level, the host wall for an opening and any label view in reads. Supply label to place the head in view coordinates. A wall, column or opening takes a label on a plan or detail. A plan spot tied to a linked element reads a floor top, a level pipe or duct center or the underside where known. An untied spot or one tied to a room reads the floor under the arrow, the roof on a roof plan or the ceiling on a ceiling plan. With no slab it can read the room floor outside shafts. At grade it can read ground beyond the building. Unknown heights print `EL. ?`. Floor-relative tags are unchanged.
 
 ```ts
 spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure
 ```
 
-Topics: spot elevation, project datum, pipe elevation, duct elevation, part insertion, run midpoint, wall base, linked model elevation, project zero, elevation label
+Topics: spot elevation, project datum, pipe elevation, duct elevation, part insertion, run midpoint, wall base, column base, sill height, door threshold, room floor elevation, linked model elevation, project zero, elevation label
 
 <details><summary>Example script</summary>
 

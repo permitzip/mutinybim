@@ -1035,7 +1035,9 @@ has used for 90 seconds go at once, the one used longest ago first. When a large
 model is waiting for room, or the heap is 90 % full, the 90 seconds don't count.
 Files over 8 MB are read one
 after another. A large one that doesn't fit waits up to 20 seconds, and then the
-page or assistant hears that the server is full. The log says when a model is
+page or assistant hears that the server is full. No file is taken to need more
+than half the heap before it is read, so a very large one can still open; if it
+turns out not to fit, reading stops with the same message. The log says when a model is
 let go, when memory fills up and when a model is refused, with sizes and counts
 only. The limits are in `src/open-models.ts`.
 
@@ -1496,7 +1498,8 @@ four uploads can be in flight per process. Busy clients receive 429.
 - One machine. Each model is written to disk within a second of each change,
   whole (Main with its history, branches, saved versions), so very long-lived
   models grow their file; a deployment that outgrows that points the editor at
-  a model server with a Postgres commit store.
+  a model server with a Postgres commit store. A file of any size opens again,
+  but the larger it is, the longer opening takes and the more memory a save needs.
 - Sharing is by invitation to an email address on the same server. Someone
   without an account signs up with that address and confirms it before they
   can accept.
