@@ -566,6 +566,7 @@ export function parseAnnualEnergyResults(
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
 
+  const eu = isPlainRecord(summaryJson) && isPlainRecord(summaryJson.endUses) ? summaryJson.endUses : undefined;
   // 1. Parse structured JSON (either direct worker schema or eplustbl.json-like structure)
   if (isPlainRecord(summaryJson)) {
     if (source === "energyplus_csv" && hasAnnualReading(summaryJson)) source = "energyplus_json";
@@ -590,17 +591,7 @@ export function parseAnnualEnergyResults(
       }
     }
 
-    const eu = isPlainRecord(summaryJson.endUses) ? summaryJson.endUses : undefined;
     if (eu) {
-      heatingKwh = finiteNum(eu.heatingKwh ?? eu.heating, 0);
-      coolingKwh = finiteNum(eu.coolingKwh ?? eu.cooling, 0);
-      lightingKwh = finiteNum(eu.lightingKwh ?? eu.interiorLightingKwh ?? eu.lighting, 0);
-      equipmentKwh = finiteNum(eu.equipmentKwh ?? eu.interiorEquipmentKwh ?? eu.equipment, 0);
-      fansKwh = finiteNum(eu.fansKwh ?? eu.fans, 0);
-      pumpsKwh = finiteNum(eu.pumpsKwh ?? eu.pumps, 0);
-      heatRejectionKwh = finiteNum(eu.heatRejectionKwh ?? eu.heatRejection, 0);
-      waterSystemsKwh = finiteNum(eu.waterSystemsKwh ?? eu.waterSystems, 0);
-      otherKwh = finiteNum(eu.otherKwh ?? eu.other, 0);
       const electricity = finiteNum(eu.electricityTotalKwh ?? eu.electricity, NaN);
       if (Number.isFinite(electricity)) electricityTotalKwh = electricity;
       const combinedFuel = eu.fuelTotalKwh ?? eu.fuel;
@@ -838,6 +829,20 @@ export function parseAnnualEnergyResults(
     unmetHeatingHours ??= systemHeatingHours;
     unmetCoolingHours ??= systemCoolingHours;
     peakDemandKw ??= monthlyPeakKw;
+  }
+
+  // The summary and table describe the same year. Keep each reported
+  // summary value (including zero) and use the table for gaps.
+  if (eu) {
+    heatingKwh = finiteNum(eu.heatingKwh ?? eu.heating, heatingKwh);
+    coolingKwh = finiteNum(eu.coolingKwh ?? eu.cooling, coolingKwh);
+    lightingKwh = finiteNum(eu.lightingKwh ?? eu.interiorLightingKwh ?? eu.lighting, lightingKwh);
+    equipmentKwh = finiteNum(eu.equipmentKwh ?? eu.interiorEquipmentKwh ?? eu.equipment, equipmentKwh);
+    fansKwh = finiteNum(eu.fansKwh ?? eu.fans, fansKwh);
+    pumpsKwh = finiteNum(eu.pumpsKwh ?? eu.pumps, pumpsKwh);
+    heatRejectionKwh = finiteNum(eu.heatRejectionKwh ?? eu.heatRejection, heatRejectionKwh);
+    waterSystemsKwh = finiteNum(eu.waterSystemsKwh ?? eu.waterSystems, waterSystemsKwh);
+    otherKwh = finiteNum(eu.otherKwh ?? eu.other, otherKwh);
   }
 
   // 3. Parse EnergyPlus meter CSV (`eplusmtr.csv`)
