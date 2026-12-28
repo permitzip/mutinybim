@@ -34,7 +34,7 @@ const NOT_CHECKED = [
 ];
 
 export function poolReport(model: Pick<ModelState, "elements">, poolId: string): PoolReport | { readonly refused: string } {
-  const elements = model.elements, found = poolOf(elements[asElementId(poolId)]);
+  const elements = model.elements, found = poolOf(elements[asElementId(poolId)], elements);
   if (!found) return { refused: `There's no pool ${poolId}.` };
   const { pool, shape } = found, q = shape.quantities;
   const waterMm = waterElevationMm(elements, pool);

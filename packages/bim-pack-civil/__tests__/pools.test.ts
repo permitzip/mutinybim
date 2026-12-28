@@ -288,3 +288,44 @@ describe("a pool in the model", () => {
     expect(measure(bodyOf(m, "pool")).m3).toBeCloseTo(report(m).waterVolumeM3, 6);
   });
 });
+
+describe("missing pool steps", () => {
+  const laid = model("steps-tests", LEVEL, POOL);
+  const expected = commit(laid, { ...POOL, features: [], replace: true });
+  it.each(["soft", "hard"])("omits the deleted steps from the pool and sheet after %s delete", (how) => {
+    const id = asElementId("pool-f1");
+    const cut = how === "soft" ? { ...laid, elements: { ...laid.elements, [id]: { ...laid.elements[id]!, deleted: true } } }
+      : commit(laid, { type: "delete_elements", ids: [id], policy: "refuse" });
+    const r = report(cut);
+    expect(r.problems).toMatchObject([{ problem: "part_missing", message: expect.stringContaining("Entry steps was deleted") }]);
+    expect(r.parts.find((p) => p.elementId === id)).toBeUndefined();
+    const spec = withModelStatePacks(cut, () => POOL_SHEET.build(cut, { template: POOL_SHEET_ID, subjectId: asElementId("pool") } as never));
+    if ("refused" in spec) throw new Error(spec.refused);
+    // No steps displace water. The five-metre width spans 3 m at 1 m depth, a 5 m slope and 2 m at 2 m depth.
+    expect(r.waterVolumeM3).toBeCloseTo(72.5, 9);
+    expect(measure(bodyOf(cut, "pool")).m3).toBeCloseTo(72.5, 6);
+    expect(quantities(cut, "pool")["qto.volume"]).toBeCloseTo(72.5, 9);
+    expect(r.interiorM2).toEqual(report(expected).interiorM2);
+    expect(r.steps).toEqual([]);
+    expect(spec.sections?.find((s) => s.title === "Heights stepped down")).toBeUndefined();
+    for (const owner of ["pool", "pool-floor", "pool-walls"]) {
+      const el = cut.elements[asElementId(owner)]!;
+      expect(quantities(cut, owner)).toEqual(quantities(expected, owner));
+      const reads = withModelStatePacks(cut, () => measureRuleFor(cut.elements, el)?.reads?.(el, cut.elements));
+      if (how === "soft") expect(reads).toContain(id);
+    }
+    expect(report(commit(cut, { ...POOL, replace: true }))).toEqual(report(laid));
+  });
+
+  it("keeps a later bench at its own index and recomputes the water around it", () => {
+    const bench = { ...POOL.features[0]!, name: "Deep bench", kind: "bench", side: 1, treads: [{ runMm: 500, depthMm: 500 }] };
+    const both = commit(laid, { ...POOL, features: [...POOL.features, bench], replace: true });
+    const cut = commit(both, { type: "delete_elements", ids: ["pool-f1"], policy: "refuse" });
+    const r = report(cut);
+    expect(r.steps.map((s) => s.name)).toEqual(["Deep bench"]);
+    expect(r.parts.find((p) => p.part === "feature")).toMatchObject({ elementId: "pool-f2", name: "Deep bench", volumeM3: 1.5 });
+    expect(r.waterVolumeM3).toBeCloseTo(72.5 - 1.5, 9);
+    expect(bodyOf(cut, "pool-f2")).toEqual(bodyOf(both, "pool-f2"));
+    expect(report(both).waterVolumeM3).toBeCloseTo(VOLUME - 1.5, 9);
+  });
+});

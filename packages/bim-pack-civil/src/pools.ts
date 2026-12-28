@@ -73,9 +73,10 @@ export const readPoolPart = (record: object | undefined): PoolPart | null => sto
 // Keep the stored record readable for replacement and dependency tracking.
 export const livePoolPart = (el: BimElement | undefined): PoolPart | null => isLiveElement(el) ? readPoolPart(el) : null;
 
-const solved = new WeakMap<object, { readonly pool: Pool; readonly shape: PoolShape } | null>();
+type SolvedPool = { readonly pool: Pool; readonly shape: PoolShape };
+const solved = new WeakMap<object, SolvedPool | null>();
 /** A stored pool and its shape, worked out once for each change to it. */
-export function poolOf(el: BimElement | undefined): { readonly pool: Pool; readonly shape: PoolShape } | null {
+function storedShape(el: BimElement | undefined): SolvedPool | null {
   if (!isLiveElement(el) || String(el.kind) !== POOL_KIND) return null;
   const known = solved.get(el);
   if (known !== undefined) return known;
@@ -84,9 +85,34 @@ export function poolOf(el: BimElement | undefined): { readonly pool: Pool; reado
   solved.set(el, out);
   return out;
 }
+
+// A child can be deleted or restored without changing the pool record. Keep the authored
+// layout for replacement and missing-part warnings, and solve the occupied space separately.
+const partialShapes = new WeakMap<Pool, { readonly missing: string; readonly result: SolvedPool | null }>();
+export function poolOf(el: BimElement | undefined, elements?: Elements): SolvedPool | null {
+  const stored = storedShape(el);
+  if (!stored || !elements || !stored.pool.features.length) return stored;
+  const { pool } = stored;
+  const present = new Set<number>();
+  for (const id of hostedIds(elements, pool.id)) {
+    const part = livePoolPart(elements[id]);
+    if (part?.part === "feature" && part.feature !== undefined) present.add(part.feature);
+  }
+  const missing = pool.features.flatMap((_, i) => present.has(i) ? [] : [i]).join(",");
+  if (!missing) return stored;
+  const previous = partialShapes.get(pool);
+  if (previous?.missing === missing) return previous.result;
+  // Keep index slots so a surviving bench can't take a deleted step's id or material.
+  const features = pool.features.map((f, i) => present.has(i) ? f : { ...f, treads: [] });
+  const shape = solvePool({ ...pool, features });
+  const result = "refused" in shape ? null : { pool, shape: { ...shape, risers: shape.risers.filter((r) => present.has(r.featureIndex)) } };
+  partialShapes.set(pool, { missing, result });
+  return result;
+}
+
 /** The pool a part belongs to, when it still has that part. */
 export function poolOfPart(elements: Elements, part: PoolPart): { readonly pool: Pool; readonly shape: PoolShape } | null {
-  const found = poolOf(elements[part.hostId]);
+  const found = poolOf(elements[part.hostId], elements);
   return found && partsOf(found.pool).some((p) => p.part === part.part && p.feature === part.feature) ? found : null;
 }
 
@@ -206,7 +232,7 @@ export const POOL_CUT_GRAPHICS: readonly ClassPlanGraphicsRow[] = [
   {
     classId: POOL_CLASS.water, label: "Pool water", planGraphics: () => null,
     cutGraphics: (el, ctx) => {
-      const found = poolOf(el), waterMm = found && waterElevationMm(ctx.elements, found.pool);
+      const found = poolOf(el, ctx.elements), waterMm = found && waterElevationMm(ctx.elements, found.pool);
       if (!found || waterMm === null) return null;
       const cuts = cutsThrough(found.shape.blocks.water, found.shape, waterMm, ctx), first = cuts[0], last = cuts.at(-1);
       if (!first || !last) return null;
@@ -275,10 +301,10 @@ export const POOL_KIND_ROW: ElementKindItem = {
   read: (record) => (readPool(record) ? { ok: true } : { ok: false, reason: "This pool can't be read." }),
   anchor: (el) => { const s = poolOf(el)?.shape; return s ? { x: s.origin.x + s.outline.reduce((t, p) => t + p.x, 0) / s.outline.length, y: s.origin.y + s.outline.reduce((t, p) => t + p.y, 0) / s.outline.length } : null; },
   tagText: (el) => readPool(el)?.name ?? null,
-  solid: (el, ctx) => { const found = poolOf(el); return found && bodyOf(found.shape.blocks.water, found.shape, waterElevationMm(ctx.elements, found.pool)); },
+  solid: (el, ctx) => { const found = poolOf(el, ctx.elements); return found && bodyOf(found.shape.blocks.water, found.shape, waterElevationMm(ctx.elements, found.pool)); },
   planGraphics: (el, ctx) => {
     if (ctx.lookingUp) return [];
-    const found = poolOf(el);
+    const found = poolOf(el, ctx.elements);
     if (!found) return null;
     const { pool, shape } = found, site = (p: Vec2): Vec2 => ({ x: p.x + shape.origin.x, y: p.y + shape.origin.y });
     return [
@@ -341,6 +367,10 @@ export function poolPartMeasures(found: { readonly pool: Pool; readonly shape: P
   }
 }
 
+// Include soft-deleted features so restoring one invalidates the water and finish takeoffs.
+const featureIds = (elements: Elements, poolId: string) =>
+  hostedIds(elements, poolId).filter((id) => readPoolPart(elements[id])?.part === "feature");
+
 export const POOL_MEASURE_RULES: readonly MeasureRuleDef[] = [
   {
     id: POOL_KIND,
@@ -351,12 +381,12 @@ export const POOL_MEASURE_RULES: readonly MeasureRuleDef[] = [
       { key: "qto.area", kind: "area", unit: "m2", from: "the water's surface", label: "Area" },
       { key: "qto.count", kind: "count", unit: "ea", from: "one per pool", label: "Count" },
     ],
-    measure(el): Readonly<Record<string, number>> {
+    measure(el, elements): Readonly<Record<string, number>> {
       if (!isLiveElement(el)) return {};
-      const q = poolOf(el)?.shape.quantities;
+      const q = poolOf(el, elements)?.shape.quantities;
       return { ...(q ? { "qto.volume": q.waterVolumeMm3 / 1e9, "qto.area": q.waterAreaMm2 / 1e6 } : {}), "qto.count": 1 };
     },
-    reads: () => [],
+    reads: (el, elements) => featureIds(elements, el.id),
   },
   {
     id: POOL_PART_KIND,
@@ -373,9 +403,11 @@ export const POOL_MEASURE_RULES: readonly MeasureRuleDef[] = [
       const part = readPoolPart(el), found = part && poolOfPart(elements, part), m = found && part && poolPartMeasures(found, part);
       return { ...(m ? { "qto.area": m.areaM2, "qto.volume": m.volumeM3, ...(m.lengthM !== undefined ? { "qto.length": m.lengthM } : {}) } : {}), "qto.count": 1 };
     },
-    reads(el): readonly string[] {
+    reads(el, elements): readonly string[] {
       const part = readPoolPart(el);
-      return part ? [part.hostId] : [];
+      if (!part) return [];
+      return part.part === "floor_finish" || part.part === "wall_finish"
+        ? [part.hostId, ...featureIds(elements, part.hostId)] : [part.hostId];
     },
   },
 ];
@@ -448,7 +480,7 @@ export const LAYOUT_POOL_COMMAND: PackCommandDef = { type: LAYOUT_POOL, schema: 
 
 /** Every live pool, by id. */
 export const poolsIn = (elements: Elements): readonly { readonly pool: Pool; readonly shape: PoolShape }[] =>
-  recordsOfKinds(elements, [POOL_KIND]).flatMap((el) => { const found = poolOf(el); return found ? [found] : []; }).sort((a, b) => a.pool.id.localeCompare(b.pool.id));
+  recordsOfKinds(elements, [POOL_KIND]).flatMap((el) => { const found = poolOf(el, elements); return found ? [found] : []; }).sort((a, b) => a.pool.id.localeCompare(b.pool.id));
 
 export const POOL_PART_LEFT_RULE = "civil.pool_part_left_over";
 /** A part whose pool was deleted has no body, so nothing else would show it is still counted. */
