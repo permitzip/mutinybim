@@ -10,8 +10,9 @@ import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec 
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
+import { CADASTRAL_PARCEL_OPTIONS, CadastralParcelRefusal, reviewParcelFile, type CivilCadastralParcel, type CivilCadastralParcelSpec } from "./civil-parcel-file";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
-import { onWorking, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, sliceOf } from "./working";
 import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
 import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
@@ -2158,6 +2159,38 @@ export const civil = {
    * Count the placed plants by key, species and size, with the plants and beds behind each count, and list what is
    * missing, doubled or different from `expected`. Changes nothing. Needs every part, zone and slab in the reads.
    */
+  /**
+   * Reads one parcel boundary from a GeoJSON or WKT file in the saved site's projected CRS and places it in the model
+   * through the site frame (base point, true north, linear unit and grid scale). Reports corners, area, perimeter and the
+   * grid and model coordinates; with `compareZoneId`, the farthest gap to a parcel already drawn. Refuses a file in
+   * another CRS (nothing is reprojected), more than one feature, holes, a self-crossing ring and files over 1 MiB or
+   * 1000 corners. With `keepOnLevel` it proposes one `civil.parcel` zone, saved only when the person applies the run;
+   * without it nothing is written. A reference, not a survey. Async: await it.
+   */
+  async reviewCadastralParcel(ctx: ScriptContext, spec: CivilCadastralParcelSpec): Promise<CivilCadastralParcel> {
+    const fn = "civil.reviewCadastralParcel";
+    if (!spec || typeof spec.text !== "string" || typeof spec.fileName !== "string" || typeof spec.crsCode !== "string") {
+      throw new ScriptRunError(`${fn} needs { text, fileName, crsCode }: the file's text, its name and its EPSG code.`);
+    }
+    assertKnownOptions(spec, CADASTRAL_PARCEL_OPTIONS, fn);
+    const levelId = spec.keepOnLevel !== undefined ? levelOf(ctx, spec.keepOnLevel) : undefined;
+    const toleranceMm = spec.tolerance !== undefined ? lengthMm(spec.tolerance, `${fn} tolerance`) : undefined;
+    const model = onCompleteWorking(ctx, fn, (m) => m);
+    let review: CivilCadastralParcel;
+    try {
+      review = await reviewParcelFile(model, spec, {
+        ...(toleranceMm !== undefined ? { toleranceMm } : {}),
+        ...(levelId !== undefined ? { levelId } : {}),
+        zoneId: spec.zoneId ?? (levelId !== undefined ? ctx.id("parcel") : ""),
+      });
+    } catch (error) {
+      if (error instanceof CadastralParcelRefusal) throw new ScriptRunError(`${fn}: ${error.message}`);
+      throw error;
+    }
+    if (review.proposedZone) ctx.edit(review.proposedZone);
+    return review;
+  },
+
   plantList(ctx: ScriptContext, spec: CivilPlantListSpec = {}): CivilPlantList {
     assertKnownOptions(spec, PLANT_LIST_OPTIONS, "civil.plantList");
     return ctx.read<CivilPlantList>("civil.plant_list", { ...(spec.beds ? { bedIds: spec.beds } : {}), ...(spec.expected ? { expected: spec.expected } : {}) });

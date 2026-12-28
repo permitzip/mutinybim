@@ -14022,6 +14022,36 @@ export interface CivilSiteConstraintsReport {
 export interface CivilYieldSource { readonly source: string; readonly verified?: boolean }
 /** A stated control: its value, or \`none: true\` when the code has no such control. */
 export type CivilYieldControl<T> = (CivilYieldSource & { readonly value: T }) | (CivilYieldSource & { readonly none: true });
+/** civil.reviewCadastralParcel: one parcel file in the saved site's projected CRS. */
+export interface CivilCadastralParcelSpec {
+  /** One GeoJSON Polygon (with a crs member) or one WKT POLYGON. One ring, no holes, at most 1 MiB and 1000 corners. */
+  readonly text: string;
+  /** Its ending says the format: .geojson, .json or .wkt. */
+  readonly fileName: string;
+  /** An EPSG code (EPSG:2283, its URN or OGC URI). Must be the saved site's CRS. */
+  readonly crsCode: string;
+  readonly compareZoneId?: string;
+  /** Default 10 mm. */
+  readonly tolerance?: Measure | number;
+  /** Propose one civil.parcel zone on this level, saved only when the run is applied. */
+  readonly keepOnLevel?: string;
+  readonly zoneId?: string;
+  readonly zoneName?: string;
+  /** Optional sha384: or sha512: digest recorded for the file. */
+  readonly digest?: string;
+}
+export interface CivilCadastralParcel {
+  readonly format: "geojson" | "wkt"; readonly crsCode: string; readonly linearUnit: "m" | "ft" | "ftUS"; readonly gridScaleFactor: number;
+  readonly fileName: string; readonly digest?: string;
+  readonly vertices: number; readonly areaM2: number; readonly perimeterM: number;
+  /** The file's grid positions, mm. */
+  readonly grid: readonly { readonly easting: number; readonly northing: number }[];
+  /** Model plan corners, mm. */
+  readonly model: readonly { readonly x: number; readonly y: number }[];
+  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
+  readonly proposedZone: { readonly type: "create_zone"; readonly zoneId: string; readonly name: string; readonly purpose: "civil.parcel"; readonly outline: { readonly levelId: string; readonly outline: readonly { readonly x: number; readonly y: number }[] } } | null;
+  readonly note: string;
+}
 export interface CivilYieldStudySpec {
   readonly display: "imperial" | "metric";
   /** Each control is needed; a missing one gives not_checked naming it. */

@@ -7522,6 +7522,14 @@ export default defineScript({
     example: kitExampleSource("road-grading"),
   },
   {
+    name: "civil.reviewCadastralParcel",
+    summary: "Reads one parcel boundary from a GeoJSON or WKT file (one polygon, one ring, no holes) in the saved site's projected CRS and places it in the model through the site frame: base point, true north, linear unit and grid scale, the inverse of the IFC map conversion. Reports corners, ground area, perimeter, grid and model coordinates, and with compareZoneId the farthest corner gap to a parcel already drawn against a tolerance (default 10 mm). Refuses another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member, more than one feature, holes, an open, repeated or self-crossing ring, and files over 1 MiB or 1000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone, saved only when the person applies the run; without it nothing is written. A reference, not a survey. Async: await it.",
+    signature: "reviewCadastralParcel(ctx: ScriptContext, spec: CivilCadastralParcelSpec): Promise<CivilCadastralParcel>",
+    example: kitExampleSource("cadastral-parcel"),
+    topics: ["civil", "cadastral", "parcel", "parcel boundary", "property line", "survey file", "geojson", "wkt", "crs", "epsg", "state plane", "grid scale", "shared coordinates", "site frame", "civil.parcel", "C-125"],
+    searchPhrases: ["import a parcel from geojson", "bring a parcel boundary from a wkt file", "read a survey parcel file", "compare the survey parcel with the drawn parcel", "cadastral parcel"],
+  },
+  {
     name: "civil.yieldStudy",
     summary: "Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.",
     signature: "yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy",

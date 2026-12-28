@@ -30756,6 +30756,100 @@ export default defineScript({
 });
 ```
 
+## Parcel B-1 from a survey file (C-125)
+
+Reads a made-up surveyor's WKT file for Parcel B-1 in the saved EPSG:2283 grid, places it through the site frame with its 0.99995 grid scale, and finds its north-east corner 6 mm from the drawn parcel, inside the 10 mm tolerance. Reads only.
+
+Run it: `npm run example -- showcase-cadastral-parcel --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/showcase-cadastral-parcel.ts`](../../packages/bim-script/examples/showcase-cadastral-parcel.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Parcel B-1 from a made-up surveyor's WKT file, read on the Showcase (sheet C-125).
+ *
+ * The file gives the parcel in the site's saved grid: EPSG:2283, US survey
+ * feet, grid scale 0.99995. The read places it through the site frame and
+ * compares it with the parcel C-100 draws. Its north-east corner is 0.02 ft
+ * east of the drawn one: a real gap, inside the 10 mm tolerance. Reads only.
+ * Run: npm run example -- showcase-cadastral-parcel --showcase
+ */
+import { civil, defineScript, units } from "@permitzip/bim-script";
+
+const TEXT = "POLYGON ((-43.997712 -35.998128, 255.986688 -35.998128, 256.006688 103.994592, -43.997712 103.994592, -43.997712 -35.998128))";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    // Without the Showcase's drawn parcel there is nothing to compare: say so and stop.
+    if (!ctx.model.ofKind("zone").some((z) => z.id === "civil-parcel-1")) {
+      ctx.report("C-125 parcel review", "No Parcel B-1 here. Run this on the Showcase.");
+      return;
+    }
+    const review = await civil.reviewCadastralParcel(ctx, {
+      text: TEXT, fileName: "parcel-b1-survey.wkt", crsCode: "EPSG:2283",
+      compareZoneId: "civil-parcel-1", tolerance: units.mm(10),
+    });
+    ctx.report("C-125 parcel review", {
+      vertices: review.vertices, areaM2: review.areaM2, perimeterM: review.perimeterM,
+      gridScaleFactor: review.gridScaleFactor, comparison: review.comparison, proposedZone: review.proposedZone,
+    });
+    ctx.label(`Parcel B-1 survey file: ${review.comparison?.maxGapMm} mm from the drawn parcel`);
+  },
+});
+```
+
+## Bring a parcel boundary from a survey file
+
+Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.
+
+Run it: `npm run example -- cadastral-parcel`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cadastral-parcel.ts`](../../packages/bim-script/examples/cadastral-parcel.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Bring a parcel boundary from a survey file into the model.
+ *
+ * The script sets a made-up project base point and a projected CRS (NAD83
+ * State Plane, US survey feet), then reads a 100 ft by 60 ft parcel given as
+ * WKT in that CRS. The file must be in the site's CRS: nothing is
+ * reprojected or fetched. An optional SHA-512 recorded when the file came in
+ * is checked first. The review reports the corners, area and perimeter, and
+ * proposes keeping the parcel as one civil.parcel zone: a normal edit, saved
+ * only when the person applies the run.
+ * npm run example -- cadastral-parcel
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+/** US survey feet in millimetres. */
+const FTUS = 1_200_000 / 3937;
+const PARCEL = "POLYGON ((1500010 2000020, 1500110 2000020, 1500110 2000080, 1500010 2000080, 1500010 2000020))";
+/** Recorded when the file was received. A changed file is refused. */
+const PARCEL_DIGEST = "sha512:ff7c01540dbc4c68afd0d5dde967fe29f00e9b91d5ab32246cc073fe26306eebf8f252958ba8672b62d0c9f48c03f1f1f2054aea66c86419fc80e6a5e42cf2ab";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // The parcel's grid positions are near this made-up base point.
+    ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 1_500_000 * FTUS, northSouth: 2_000_000 * FTUS, elevation: 0 } });
+    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS" });
+    const review = await civil.reviewCadastralParcel(ctx, {
+      text: PARCEL, fileName: "SYN-0001.wkt", crsCode: "EPSG:2283", digest: PARCEL_DIGEST,
+      keepOnLevel: level, zoneId: "parcel-syn-0001", zoneName: "Parcel SYN-0001 (survey file)",
+    });
+    ctx.report("Cadastral parcel", {
+      vertices: review.vertices, areaM2: review.areaM2, perimeterM: review.perimeterM,
+      planCornersMm: review.model, proposedZone: review.proposedZone?.zoneId ?? null, note: review.note,
+    });
+    ctx.label(`Parcel SYN-0001: ${review.areaM2} m², proposed as a parcel zone`);
+  },
+});
+```
+
 ## Site yield study on Parcel B-1 (C-118)
 
 Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.
