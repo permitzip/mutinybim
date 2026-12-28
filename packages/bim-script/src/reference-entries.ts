@@ -2678,6 +2678,14 @@ export default defineScript({
     topics: ["path of travel", "egress", "exit access", "travel distance", "common path", "accessible route", "wheelchair", "aisle", "aisle accessway", "clear width", "circulation", "pedestrian flow", "occupied seating", "restaurant", "dining room", "furniture layout", "door clear width", "pinch point", "exit", "route", "life safety"],
   },
   {
+    name: "building.roomConstraints",
+    summary: "One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now. A keepOut zone is shaped like a building.pathOfTravel keepOut. Read it before placing anything, and again after, to show the person nothing new stands in a keep-clear zone. `unread` lists elements on the level whose body could not be read; `complete` is false while any is, or while a body is read as a hull larger than it is. Knows no code and judges nothing. Reads the whole model: declare reads: { all: true }. Read-only.",
+    signature: "roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult",
+    example: kitExampleSource("assistant-desk-layout"),
+    searchPhrases: ["lay out this office for desks", "put furniture in this room", "what is in the way in this room", "door swing and clear floor of a room", "usable floor of a room", "where can I place furniture", "keep out zones in a room", "room constraints for a layout"],
+    topics: ["room constraints", "layout suggestion", "assistant layout", "space planning", "furniture layout", "desk layout", "open office", "door swing", "clear path", "keep clear", "keep out", "obstruction", "column", "window", "clearance", "usable floor"],
+  },
+  {
     name: "building.curtainWall",
     summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A `label` sets its mark as for `building.wall`. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string",
@@ -8702,6 +8710,21 @@ const authoredRecipes = defineRecipes([
     uses: ["building.pathOfTravel", "building.furniture", "documents.planView", "drafting.chain", "documents.sheet", "documents.place"],
     topics: ["path of travel", "egress", "travel distance", "accessible route", "aisle", "occupied seating", "restaurant", "circulation", "exit", "clear width"],
     example: kitExampleSource("path-of-travel"),
+  },
+  {
+    name: "Suggest a room layout as a script",
+    task: "room layout",
+    summary: "Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then check your own result and report it in the preview.",
+    steps: [
+      "Declare reads: { all: true }. Take the room the person named or selected (a space's id or number).",
+      "Run building.roomConstraints(ctx, { space }) and place nothing in an obstruction or a keepOut zone (door swings, door clear paths, part clearances).",
+      "Place with building.furniture (generic boxes) or the parts the person chose.",
+      "Check the result: building.pathOfTravel from every seat to room.doors, building.roomConstraints again (no new id in any keepOut standing), checks.doorClearance on the level.",
+      "Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.",
+    ],
+    uses: ["building.roomConstraints", "building.furniture", "building.pathOfTravel", "checks.doorClearance"],
+    topics: ["layout suggestion", "assistant layout", "room layout", "desk layout", "open office", "space planning", "furniture layout", "room constraints", "approval"],
+    example: kitExampleSource("assistant-desk-layout"),
   },
   {
     name: "A chart on a sheet",

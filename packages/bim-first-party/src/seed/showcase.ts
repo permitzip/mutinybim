@@ -323,6 +323,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
+import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -10425,6 +10426,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
   m = runCmds(m, showcaseSimilarSpacesSheet());
+  // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
+  m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
   m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.

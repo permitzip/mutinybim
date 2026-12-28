@@ -15,6 +15,7 @@ import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { CONSTRUCTABILITY_SHEET } from "./constructability-sheet";
 import { RATING_SWAP_SHEET } from "./rating-swap-sheet";
 import { SIMILAR_SPACES_FORM } from "./similar-spaces-form";
+import { ROOM_CONSTRAINTS_FORM } from "./room-constraints-form";
 import { BCF_TOPICS_FORM } from "./bcf-topics-form";
 import { FORM_SCHEDULE_POINT, DERIVED_ZONE_RULE_POINT, CLASS_PLAN_GRAPHICS_POINT, CLASS_SOLIDS_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINKED_PLAN_DISPLAY_POINT, MATERIAL_LAYER_SET_POINT, MATERIAL_POINT, MEASURE_RULE_POINT, PART_TYPE_POINT, STARTER_ELEMENT_TYPE_POINT, SURFACE_FACE_POINT, VIEW_GRAPHICS_POINT } from "@permitzip/bim-kernel";
 import { ARCHITECTURE_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
@@ -59,6 +60,7 @@ export const ARCHITECTURE_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(FORM_SCHEDULE_POINT, [
     LAYOUT_POINTS_FORM,
     SIMILAR_SPACES_FORM,
+    ROOM_CONSTRAINTS_FORM,
     STARTER_TRACE_FORM,
     BCF_TOPICS_FORM,
   ]),

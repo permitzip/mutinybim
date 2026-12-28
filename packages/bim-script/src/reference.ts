@@ -5707,6 +5707,26 @@ export interface PathOfTravelResult { readonly level: string; readonly band: { r
   readonly approximate: readonly string[]; readonly unread: readonly string[]; readonly blockedTargets: readonly string[];
   readonly obstructedDoors: readonly { readonly door: string; readonly by: readonly string[] }[]; readonly routes: readonly PathOfTravelRoute[];
   readonly summary: { readonly reached: number; readonly noRoute: number; readonly notFound: number; readonly notChecked: number; readonly longest: Measure | null; readonly overLimit: number } }
+/** What building.roomConstraints reads: a space's id or number; band floorClearance (default 50 mm) up to height (default 2000 mm); each door's clear path approach deep (default 48 in., a layout default). */
+export interface RoomConstraintsSpec { readonly space: string; readonly height?: Measure; readonly floorClearance?: Measure; readonly approach?: Measure }
+/** One swinging leaf as the plan draws it: closed and open free ends, and the quarter disc it sweeps. */
+export interface RoomConstraintsDoorLeaf { readonly hinge: PlanPoint; readonly closed: PlanPoint; readonly open: PlanPoint; readonly radius: Measure; readonly outline: readonly PlanPoint[]; readonly intoRoom: boolean }
+/** along and into are unit vectors (numbers). swing: in, out, both, none (slides, folds, rolls, revolves) or unknown. clearPath: the door's width, approach deep into the room from the wall face. */
+export interface RoomConstraintsDoor { readonly id: string; readonly mark: string; readonly wall: string; readonly center: PlanPoint; readonly along: { readonly x: number; readonly y: number };
+  readonly into: { readonly x: number; readonly y: number }; readonly width: Measure; readonly operation: string; readonly swing: "in" | "out" | "both" | "none" | "unknown";
+  readonly leaves: readonly RoomConstraintsDoorLeaf[]; readonly clearPath: readonly PlanPoint[] }
+/** sill and head are above the level's floor. */
+export interface RoomConstraintsWindow { readonly id: string; readonly mark: string; readonly wall: string; readonly center: PlanPoint; readonly along: { readonly x: number; readonly y: number };
+  readonly into: { readonly x: number; readonly y: number }; readonly width: Measure; readonly sill: Measure; readonly head: Measure }
+/** A body standing on the room's floor in the band: each convex piece overlapping the room. outer: read as a hull larger than the body. */
+export interface RoomConstraintsObstruction { readonly id: string; readonly kind: string; readonly label: string; readonly outlines: readonly (readonly PlanPoint[])[]; readonly insideArea: Measure; readonly grade: "exact" | "outer" }
+/** A convex zone to keep new furniture out of (door swing into the room, door clear path, placed part clearance) and what stands in it now. Shaped like a pathOfTravel keepOut. */
+export interface RoomConstraintsKeepOut { readonly id: string; readonly source: "door_swing" | "door_path" | "part_clearance"; readonly of: string; readonly label: string; readonly outline: readonly PlanPoint[]; readonly standing: readonly string[] }
+/** outline is the largest ring; unread lists elements on the level whose body could not be read (nothing is clear while any is listed). */
+export interface RoomConstraintsResult { readonly space: string; readonly number: string; readonly name: string; readonly level: string; readonly band: { readonly bottom: Measure; readonly top: Measure };
+  readonly approach: Measure; readonly outline: readonly PlanPoint[]; readonly outlines: readonly (readonly PlanPoint[])[]; readonly area: Measure;
+  readonly doors: readonly RoomConstraintsDoor[]; readonly windows: readonly RoomConstraintsWindow[]; readonly obstructions: readonly RoomConstraintsObstruction[];
+  readonly keepOut: readonly RoomConstraintsKeepOut[]; readonly unread: readonly string[]; readonly complete: boolean }
 export interface FloorRoomCoverageExclusion { readonly roomId: string; readonly code: "missing" | "unsupported" | "open" | "other_level" | "outside"; readonly reason: string }
 export interface FloorRoomCoverageRegion { readonly min: PlanPoint; readonly max: PlanPoint; readonly area: Measure; readonly roomIds: readonly string[] }
 export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regionCount: number; readonly regions: readonly FloorRoomCoverageRegion[] }

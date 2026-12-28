@@ -964,6 +964,20 @@ Route every seat, room or point on a level to the nearest exit door for a body o
 
 Uses: `building.pathOfTravel`, `building.furniture`, `documents.planView`, `drafting.chain`, `documents.sheet`, `documents.place`
 
+## Suggest a room layout as a script
+
+Task: room layout
+
+Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then check your own result and report it in the preview.
+
+1. Declare reads: { all: true }. Take the room the person named or selected (a space's id or number).
+2. Run building.roomConstraints(ctx, { space }) and place nothing in an obstruction or a keepOut zone (door swings, door clear paths, part clearances).
+3. Place with building.furniture (generic boxes) or the parts the person chose.
+4. Check the result: building.pathOfTravel from every seat to room.doors, building.roomConstraints again (no new id in any keepOut standing), checks.doorClearance on the level.
+5. Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
+
+Uses: `building.roomConstraints`, `building.furniture`, `building.pathOfTravel`, `checks.doorClearance`
+
 ## A chart on a sheet
 
 Task: chart
