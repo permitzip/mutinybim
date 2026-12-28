@@ -13735,7 +13735,10 @@ export interface ProfileViewInputSpec {
     readonly elevation: Measure; readonly diameter: Measure;
   }[];
   readonly bands?: readonly {
-    readonly label: string; readonly values: readonly { readonly station: Measure; readonly text: string }[];
+    readonly label: string; readonly values: readonly (
+      | { readonly station: Measure; readonly text: string; readonly elevation?: never }
+      | { readonly station: Measure; readonly elevation: Measure; readonly text?: never }
+    )[];
   }[];
 }
 export type RunResult = { readonly ok: true; readonly run: CalcRun } | { readonly ok: false; readonly reason: string };

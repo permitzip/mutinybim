@@ -57,6 +57,8 @@ export const VIEW_PLACEMENTS_FEATURE = "views:placements";
 
 /** Peers that store and render station-elevation profile views with differential horizontal/vertical scales. */
 export const VIEW_PROFILE_FEATURE = "views:profile";
+/** Older profile readers require text in every band cell. */
+export const PROFILE_BAND_ELEVATION_FEATURE = "views:profile-band-elevation";
 
 /** A polyline series plotted on a profile view (existing grade, proposed grade, or overlay curve). */
 export interface ProfileSeries {

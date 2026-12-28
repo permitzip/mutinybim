@@ -62,6 +62,7 @@ import {
   VIEW_MARKER_LEVEL_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
   VIEW_PROFILE_FEATURE,
+  PROFILE_BAND_ELEVATION_FEATURE,
   VIEW_PLACEMENTS_FEATURE,
   MAY_BE_ON_SEVERAL_SHEETS,
   VIEW_RANGE_AND_BROWSER_FEATURE,
@@ -1691,6 +1692,9 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   }
   if (viewType === "profile") {
     if (!props.profile) fail("A profile view needs a profile spec (horizontal/vertical scales and station/elevation bounds).", [viewId]);
+    if (!peerReads(PROFILE_BAND_ELEVATION_FEATURE) && props.profile.bands?.some((band) => band.values.some((v) => v.elevationMm !== undefined))) {
+      fail("Measured profile elevations need a newer model server. Update the server before saving this profile.", [viewId]);
+    }
     if (props.profile.endStationMm <= props.profile.startStationMm) fail("A profile view's end station must be greater than its start station.", [viewId]);
     if (props.profile.maxElevationMm <= props.profile.minElevationMm) fail("A profile view's max elevation must be greater than its min elevation.", [viewId]);
   } else if (props.profile) {

@@ -24,6 +24,7 @@ import {
 import {
   ENGINEERING_SCALES,
   VIEW_PROFILE_FEATURE,
+  PROFILE_BAND_ELEVATION_FEATURE,
   dualScaleLabel,
   engineeringScaleLabel,
   scaleLabel,
@@ -219,6 +220,28 @@ it("converts measured profile bands with the axis and preserves literal data gap
 });
 
 describe("profile view commands and VIEW_PROFILE_FEATURE gating", () => {
+  it("requires a separate peer capability only for measured cells on creation and update", () => {
+    const base = emptyModel("m-band");
+    const old = (f: string) => f === VIEW_PROFILE_FEATURE;
+    const current = (f: string) => old(f) || f === PROFILE_BAND_ELEVATION_FEATURE;
+    const text = makeSampleProfileSpec();
+    const measured = makeSampleProfileSpec({ bands: [{ label: "GRADE", values: [{ stationMm: 0, elevationMm: -3048 }] }] });
+    const create = (profile: ProfileViewSpec) => commandSchema.parse({
+      type: "create_view", viewId: "v-prof", name: "Grade", viewType: "profile", props: { profile },
+    });
+    const update = (profile: ProfileViewSpec) => commandSchema.parse({
+      type: "set_view_properties", viewId: "v-prof", props: { profile },
+    });
+    const model = withUpgradePolicy(old, () => run(base, create(text)));
+    expect(withUpgradePolicy(old, () => executeCommand(model, update({ ...text, verticalScale: 24 }))).ok).toBe(true);
+    for (const [start, command] of [[base, create(measured)], [model, update(measured)]] as const) {
+      const refusal = withUpgradePolicy(old, () => executeCommand(start, command));
+      expect(refusal.ok).toBe(false);
+      if (!refusal.ok) expect(refusal.error.message).toMatch(/Measured profile elevations/);
+      expect(withUpgradePolicy(current, () => executeCommand(start, command)).ok).toBe(true);
+    }
+  });
+
   it("refuses create_view and set_view_properties when peer lacks views:profile and succeeds when advertised", () => {
     const base = emptyModel("m-prof");
     const spec = makeSampleProfileSpec();
