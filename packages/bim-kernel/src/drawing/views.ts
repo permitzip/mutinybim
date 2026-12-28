@@ -1032,6 +1032,11 @@ function generatedTagsShown(view: ViewElement): boolean {
   return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
 }
 
+/** Whether a plan prints each door's and window's own mark where no placed tag labels it (the `opening_tags` switch under the Tags switches). */
+export function openingMarksShown(view: ViewElement): boolean {
+  return generatedTagsShown(view) && categoryLook(view, "opening_tags").visible;
+}
+
 function runLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "run_labels").visible;
 }
@@ -1168,7 +1173,7 @@ function drawPlan(
   const runsLabeled = runLabelsShown(view);
   const marksShown = partMarksShown(view);
   const spacesLabeled = spaceLabelsShown(view);
-  const openingTagsShown = tagsShown && categoryLook(view, "opening_tags").visible;
+  const openingTagsShown = openingMarksShown(view);
   // An element tagged in this view shows its tag, not the plan's own size label as well.
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   // Auto-tag asks how the plan prints once these carry tags: their own labels give way.

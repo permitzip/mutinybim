@@ -1,0 +1,119 @@
+/**
+ * @jest-environment node
+ *
+ * #2149 slice 1: the tag audit reads a schedule's rows against the tags that print on placed plans. A row tagged
+ * only in an unplaced plan, or by a tag the plan hides, counts as not found on a placed plan. A tag on an element of
+ * the schedule's kind that the schedule filters out is reported apart. Two rows with one mark are duplicates; a type
+ * schedule, whose rows each stand for several elements, reports none.
+ */
+import { DEFAULT_SETTINGS, commandSchema, executeCommand, exampleFloorDrain, tagAudit, withUpgradePolicy, type ModelState, type ScheduleDefinition, type ScheduleDefinitionV2, type ViewElement } from "../src";
+
+const FT = 304.8;
+
+function run(model: ModelState, command: Record<string, unknown> & { type: string }): ModelState {
+  // Every peer reads every feature, so walls and doors can be drawn.
+  const r = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse(command)));
+  if (!r.ok) throw new Error(`${command.type} refused: ${r.error.message}`);
+  return { ...r.model, revision: (model.revision + 1) as ModelState["revision"] };
+}
+
+function fixture(): ModelState {
+  let m: ModelState = { modelId: "tag-audit-2149", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  m = run(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+  const drain = exampleFloorDrain();
+  const rated = { ...drain, instanceParams: [...drain.instanceParams, { name: "rating", label: "Rating", kind: "text" }] };
+  const part = (id: string, x: number, mark: string | undefined, rating = "30") =>
+    run(m, { type: "place_part", partId: id, typeId: "test.rated", ...(id === "d1" ? { partType: rated } : {}), levelId: "L1", discipline: "plumbing", position: { x: x * FT, y: 10 * FT }, ...(mark ? { mark } : {}), values: { rating } });
+  m = part("d1", 10, "D1");
+  m = part("d2", 20, "D2");
+  m = part("d3", 30, "D1");
+  m = part("d4", 40, "D4", "STUDY");
+  m = part("d5", 50, undefined);
+  const def: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "mark" }, { field: "rating", heading: "RATING" }], filters: [{ field: "rating", op: "not_equals", value: "STUDY" }] };
+  m = run(m, { type: "create_view", viewId: "v-sched", name: "Drains", viewType: "schedule", props: { schedule: def } });
+  const crop = { min: { x: 0, y: 0 }, max: { x: 60 * FT, y: 20 * FT } };
+  m = run(m, { type: "create_view", viewId: "v-plan", name: "Plan", viewType: "floor_plan", crop, props: { level: "Level 1", scale: 96 } });
+  m = run(m, { type: "create_view", viewId: "v-plan-unplaced", name: "Working plan", viewType: "floor_plan", crop, props: { level: "Level 1", scale: 96 } });
+  const tag = (itemId: string, viewId: string, elementId: string, x: number) =>
+    run(m, { type: "add_drawing_item", itemId, ownerId: viewId, shape: "tag", points: [{ x: x * FT, y: 12 * FT }], tag: { elementId, template: "auto", leader: false } });
+  m = tag("t-d1", "v-plan", "d1", 10);
+  m = tag("t-d4", "v-plan", "d4", 40);
+  m = tag("t-d2-hidden", "v-plan", "d2", 20);
+  m = tag("t-d2-unplaced", "v-plan-unplaced", "d2", 20);
+  // The plan hides D2's tag by id (what Hide in view stores).
+  const plan = m.elements["v-plan"] as ViewElement;
+  m = { ...m, elements: { ...m.elements, "v-plan": { ...plan, props: { ...plan.props, hiddenElementIds: ["t-d2-hidden"] } } } };
+  m = run(m, { type: "create_sheet", sheetId: "s-plan", number: "P-101", name: "Plan" });
+  m = run(m, { type: "place_viewport", viewportId: "vp-plan", sheetId: "s-plan", viewId: "v-plan", center: { x: 300, y: 200 } });
+  m = run(m, { type: "create_sheet", sheetId: "s-sched", number: "P-601", name: "Schedules" });
+  m = run(m, { type: "place_viewport", viewportId: "vp-sched", sheetId: "s-sched", viewId: "v-sched", center: { x: 300, y: 200 } });
+  return m;
+}
+
+describe("tag audit across the set (#2149)", () => {
+  const m = fixture();
+  const r = tagAudit(m, { scheduleIds: ["v-sched"] });
+
+  it("lists each row with the placed plans that tag it", () => {
+    expect(r.schedules).toEqual([{ scheduleId: "v-sched", name: "Drains", placedOn: ["P-601"], rows: 4, instanceRows: true }]);
+    const d1 = r.rows.find((row) => row.elementId === "d1");
+    expect(d1).toEqual({ elementId: "d1", mark: "D1", scheduleId: "v-sched", placements: [{ sheetId: "s-plan", sheetNumber: "P-101", viewId: "v-plan", tagId: "t-d1" }] });
+  });
+
+  it("counts a row tagged only in an unplaced plan, or by a hidden tag, as not found on a placed plan", () => {
+    expect([...r.scheduledNotTagged].sort()).toEqual(["d2", "d3", "d5"]);
+    expect(r.counts.tagged).toBe(1);
+  });
+
+  it("reports a printed tag on an element the schedule filters out", () => {
+    expect(r.taggedNotScheduled).toEqual([{ elementId: "d4", mark: "D4", placements: [{ sheetId: "s-plan", sheetNumber: "P-101", viewId: "v-plan", tagId: "t-d4" }] }]);
+  });
+
+  it("reports one mark on two rows, and rows with no mark", () => {
+    expect(r.duplicateMarks).toEqual([{ scheduleId: "v-sched", mark: "D1", elementIds: ["d1", "d3"] }]);
+    expect(r.noMark).toEqual(["d5"]);
+  });
+
+  it("reports no duplicates for a schedule whose rows each stand for several elements", () => {
+    const grouped: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "rating", heading: "RATING" }, { field: "count" }], itemize: false };
+    const g = run(m, { type: "create_view", viewId: "v-types", name: "Drain types", viewType: "schedule", props: { schedule: grouped } });
+    const t = tagAudit(g, { scheduleIds: ["v-types"] });
+    expect(t.schedules[0]?.instanceRows).toBe(false);
+    expect(t.schedules[0]?.placedOn).toEqual([]);
+    expect(t.duplicateMarks).toEqual([]);
+  });
+
+  it("counts a door's own plan mark apart from a placed tag, and none where the plan hides those marks", () => {
+    const doors: ScheduleDefinitionV2 = {
+      name: "Doors", source: { kind: "classes", classes: ["arch.door"], includeSubclasses: true },
+      columns: [{ id: "mark", kind: "field", path: "mark" }], filters: [], sort: [], groups: [], grandTotals: false, itemize: true,
+      presentation: { kind: "list" }, display: { textSizeMm: 2.5, emptyText: "NONE" },
+    };
+    let g = run(m, { type: "create_element", elementId: "w1", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 15 * FT }, end: { x: 40 * FT, y: 15 * FT } }, size: { heightMm: 2700, thicknessMm: 150 } });
+    for (const [id, mark, s] of [["dr1", "DR1", 3000], ["dr2", "DR2", 6000]] as const) {
+      g = run(g, { type: "create_hosted", elementId: id, kind: "opening", openingType: "door", hostId: "w1", s, side: 1, mark, size: { widthMm: 900, heightMm: 2100 } });
+    }
+    g = run(g, { type: "add_drawing_item", itemId: "t-dr1", ownerId: "v-plan", shape: "tag", points: [{ x: 3000, y: 17 * FT }], tag: { elementId: "dr1", template: "mark", leader: false } });
+    g = run(g, { type: "create_view", viewId: "v-doors", name: "Doors", viewType: "schedule", props: { scheduleV2: doors } });
+    const shown = tagAudit(g, { scheduleIds: ["v-doors"] });
+    expect(shown.rows.map((r) => [r.mark, r.placements.map((p) => p.tagId)])).toEqual([["DR1", ["t-dr1"]], ["DR2", [null]]]);
+    expect(shown.markedByPlanOnly).toEqual(["dr2"]);
+    expect(shown.scheduledNotTagged).toEqual([]);
+    expect(shown.counts).toMatchObject({ rows: 2, tagged: 1, markedByPlanOnly: 1, scheduledNotTagged: 0 });
+    const plan = g.elements["v-plan"] as ViewElement;
+    const hidden = { ...g, elements: { ...g.elements, "v-plan": { ...plan, props: { ...plan.props, categoryOverrides: { opening_tags: { visible: false } } } } } } as ModelState;
+    const off = tagAudit(hidden, { scheduleIds: ["v-doors"] });
+    expect(off.scheduledNotTagged).toEqual(["dr2"]);
+    expect(off.markedByPlanOnly).toEqual([]);
+  });
+
+  it("reads tags only on the sheets asked for", () => {
+    const only = tagAudit(m, { scheduleIds: ["v-sched"], sheetIds: ["s-sched"] });
+    expect([...only.scheduledNotTagged].sort()).toEqual(["d1", "d2", "d3", "d5"]);
+    expect(only.taggedNotScheduled).toEqual([]);
+  });
+
+  it("refuses a view that is not a schedule", () => {
+    expect(() => tagAudit(m, { scheduleIds: ["v-plan"] })).toThrow("not a schedule view");
+  });
+});
