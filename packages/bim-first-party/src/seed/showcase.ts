@@ -255,6 +255,7 @@ import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
+import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -282,6 +283,7 @@ import { showcaseWoodDesign, showcaseWoodDesignSheet } from "./showcase-wood-des
 import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floor-framing";
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
+import { showcaseConnectorCatalog, showcaseConnectorCatalogChoices, showcaseConnectorCatalogSheet } from "./showcase-connector-catalog";
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseFoundationDepth, showcaseFoundationDepthSheet } from "./showcase-foundation-depth";
 import { showcaseFoundationChecks, showcaseFoundationLayout, showcaseFoundationLayoutSheet } from "./showcase-foundation-layout";
@@ -9069,6 +9071,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRoofDrainage());
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // A-1136: the openings in Level 1's fire-rated walls, checked.
+  m = runCmds(m, showcaseRatedOpenings());
   // A-1137: the finishes of the building's own rooms.
   m = runCmds(m, showcaseFinishSchedule());
   // P-134: the building's own hot water return, followed.
@@ -9226,6 +9230,10 @@ function buildShowcase(modelId: string): ModelState {
   // S-652 and S-653: a hip roof's pieces drawn to cut, and every schedule of S-613's house in one register.
   m = runCmds(m, showcaseWoodPieces());
   m = runCmds(m, showcaseWoodPiecesSheets(m));
+  // S-654: a made-up maker's connector table kept as a catalog, its hangers compared on S-613's floor, copied and chosen.
+  m = runCmds(m, showcaseConnectorCatalog());
+  m = runCmds(m, showcaseConnectorCatalogChoices(m));
+  m = runCmds(m, showcaseConnectorCatalogSheet());
   // S-649 and S-650: whole services moved past wood framing together, and services measured by their real shape.
   m = runCmds(m, showcaseServiceNetworks());
   m = runCmds(m, showcaseServiceNetworksSheets());

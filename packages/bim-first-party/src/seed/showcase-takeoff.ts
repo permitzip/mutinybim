@@ -9,6 +9,7 @@ import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
 import { FLOOR_FRAMING_GROUP } from "./showcase-floor-framing";
 import { ROOF_FRAMING_GROUP } from "./showcase-roof-framing";
 import { GRAVITY_TRANSFER_GROUP } from "./showcase-gravity-transfer";
+import { CONNECTOR_CATALOG_GROUP } from "./showcase-connector-catalog";
 import { LATERAL_SHOWCASE_GROUP } from "./showcase-lateral";
 import { RESIDENTIAL_DESIGN_GROUP } from "./showcase-residential-design";
 import { HOUSE_GROUP } from "./showcase-residential-house";
@@ -104,6 +105,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     ROOF_FRAMING_GROUP,
     GRAVITY_TRANSFER_GROUP,
     LATERAL_SHOWCASE_GROUP,
+    CONNECTOR_CATALOG_GROUP,
     RESIDENTIAL_DESIGN_GROUP,
     HOUSE_GROUP,
     SERVICE_COORDINATION_GROUP,

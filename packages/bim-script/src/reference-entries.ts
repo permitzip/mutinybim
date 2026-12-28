@@ -2956,6 +2956,13 @@ export default defineScript({
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "building.ratedOpenings",
+    summary: "Check every opening in one level's fire-rated walls. It finds the walls with a fire resistance on them or their type, and holds each door and window in them to the rating you give for that wall in rows, with source. No rating is built in. A window or door may be \"not allowed\". It also lists open holes nothing rated fills, a rating that doesn't read as a time (90 with no unit is 90 hours, not minutes), a wall rating with no row, and walls whose openings take more of their length than maxWidthPercent. notChecked lists what it never looks at, such as closers and labels: the Openings add-on checks a door's hardware. Write a window's rating with values: { \"arch.fire_rating\": \"45 min\" }. The live sheet block architecture.rated_openings prints it. Both include all phases by default. Give phaseId for completed work in that phase. To match a drawing, also give its phaseFilterId. The filter applies to walls and openings before widths and ratings are checked.",
+    signature: "ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings",
+    topics: ["fire window", "window fire rating", "fire rated glazing", "opening protective", "openings in rated wall", "fire door rating", "unprotected opening", "A-1136"],
+    example: kitExampleSource("rated-openings"),
+  },
+  {
     name: "building.roomFinishSchedule",
     summary: "A room finish schedule for one level: each room's floor, wall and ceiling finish and how much of it, in m². Nothing is typed into the room. The floor is what shows from above (a floor finish, else the top face of the slab), within 300 mm of the level. Walls are the faces cost.roomWallFinishes measures, less openings. The ceiling is what shows from below, with its height, so a cloud hides the ceiling over it. problems lists a surface with no material, a material the model doesn't have, floor or ceiling that isn't drawn, and wall faces that can't be read. A ceiling's display default is never reported as its finish. Base and trim aren't listed. The live sheet block architecture.room_finishes prints it, with options rooms (\"101, 102\") and areas (true or false).",
     signature: "roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule",
@@ -4339,6 +4346,13 @@ export default defineScript({
     topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"],
   },
   {
+    name: "checks.loadedHandover",
+    summary: "Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.",
+    signature: "loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>",
+    example: kitExampleSource("check-loaded-handover"),
+    topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"],
+  },
+  {
     name: "checks.drivenMotion",
     summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
     signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
@@ -4359,6 +4373,13 @@ export default defineScript({
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });`),
     topics: ["jointed arm", "excavator", "boom", "stick", "bucket", "synchronized joints", "self collision", "move", "translation", "stroke", "service pull-out", "forklift", "drive", "aisle", "stands on a floor", "door swing", "hinge", "door opens and hits a duct", "vehicle", "truck", "swept path", "turning radius", "tail swing", "rear steer", "steering lock"],
+  },
+  {
+    name: "checks.routedTension",
+    summary: "Check a cord through eyes or rollers, or an open belt, over declared motion. Use metres, degrees, newtons and N/m. Pass a previous receipt to check the same inputs again. Only clear meets the declared limits. Check anchors and hardware separately.",
+    signature: 'routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>',
+    example: kitExampleSource("check-routed-tension"),
+    topics: ["cord", "belt", "tension", "rollers", "take-up", "G-451"],
   },
   {
     name: "checks.uses",

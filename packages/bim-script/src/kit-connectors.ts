@@ -210,19 +210,25 @@ export const connectors = {
   /**
    * Choose a product for a connection, and record what it was chosen for: a later change to its loads, members or the
    * product's values then reads as stale. A product that fails a check is refused, unless `despite` says why it is
-   * chosen anyway; its findings stay.
+   * chosen anyway; its findings stay. restrictionsMet says who or what confirms the product's own restrictions here.
    */
-  chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string }): void {
+  chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string; readonly restrictionsMet?: string }): void {
     const call = "structural.chooseConnector";
-    assertKnownOptions(choice, knownOptionKeys<typeof choice>({ connection: true, product: true, despite: true }), call);
+    assertKnownOptions(choice, knownOptionKeys<typeof choice>({ connection: true, product: true, despite: true, restrictionsMet: true }), call);
     const el = setElement(ctx, call, id);
-    const elements = elementsOf(ctx);
-    const option = (connectorOptions(elements, el, choice.connection, unitsOf(ctx)) ?? fail(call, `${id} has no connection ${choice.connection}.`)).find((o) => o.productId === choice.product) ?? fail(call, `${choice.product} is not in ${id}'s library.`);
-    if (!option.fits && !(typeof choice.despite === "string" && choice.despite.trim().length > 9)) fail(call, `${choice.product} does not pass: ${option.why.slice(0, 3).join(" ")} Choose another, or give despite with the engineer's reason.`);
     const { settings, problems } = readConnectorSettings(el);
     if (problems.length) fail(call, `${id} can't be read: ${problems.join("; ")}.`);
-    const encoded = connectorSettingValues({ ...settings, connections: settings.connections.map((c) => (c.id === choice.connection ? { ...c, product: choice.product, chosenFor: option.signature } : c)) });
-    if ("refused" in encoded) return fail(call, encoded.refused);
+    const write = (over: Partial<ConnectorConnection>) => {
+      const r = connectorSettingValues({ ...settings, connections: settings.connections.map((c) => (c.id === choice.connection ? { ...c, ...over } : c)) });
+      return "refused" in r ? fail(call, r.refused) : r.values;
+    };
+    const met = choice.restrictionsMet === undefined ? {} : { restrictionsMet: { product: choice.product, source: choice.restrictionsMet } };
+    // Tried with what is said of its restrictions now, not with what was said before.
+    const said = choice.restrictionsMet === undefined || el.kind !== "component" ? el : { ...el, values: { ...el.values, ...write(met) } } as BimElement;
+    const elements = said === el ? elementsOf(ctx) : { ...elementsOf(ctx), [el.id]: said };
+    const option = (connectorOptions(elements, said, choice.connection, unitsOf(ctx)) ?? fail(call, `${id} has no connection ${choice.connection}.`)).find((o) => o.productId === choice.product) ?? fail(call, `${choice.product} is not in ${id}'s library.`);
+    if (!option.fits && !(typeof choice.despite === "string" && choice.despite.trim().length > 9)) fail(call, `${choice.product} does not pass: ${option.why.slice(0, 3).join(" ")} Choose another, or give despite with the engineer's reason.`);
+    const encoded = { values: write({ ...met, product: choice.product, chosenFor: option.signature }) };
     store(ctx, el, encoded.values);
   },
 

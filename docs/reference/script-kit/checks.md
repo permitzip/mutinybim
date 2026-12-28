@@ -8,8 +8,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
 - [`checks.heldTrack`](#checksheldtrack): Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn.
+- [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
+- [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
 - [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.gutterCoverage`](#checksguttercoverage): Check gutter gaps on one saved roof eave before staging edits.
@@ -145,6 +147,48 @@ export default defineScript({
 
 </details>
 
+## checks.loadedHandover
+
+Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.
+
+```ts
+loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>
+```
+
+Topics: loaded handover, support overlap, crate, capacity, checks.loadedHandover, G-456
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing. These are declared inputs only. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check a crate handover between two supports." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const loadN = 400 * 9.81;
+    for (const start of [4, 5]) {
+      const input = {
+        domain: [0, 10], loadN: [loadN, loadN],
+        holders: [
+          { id: "stand", engages: [0, 0], releases: [5, 5], capacityN: [4500, 4500] },
+          { id: "forks", engages: [start, start], releases: [10, 10], capacityN: [4500, 4500] },
+        ],
+      } as const;
+      const { witness } = await checks.loadedHandover(input);
+      const { check } = await checks.loadedHandover(input, { witness });
+      ctx.report("Forks engage at " + start + " s", check.accepted ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+</details>
+
 ## checks.drivenMotion
 
 Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.
@@ -240,6 +284,63 @@ export default defineScript({
     ctx.report("door-leaf", { state: swing.state, meets: swing.contacts[0]?.obstacleId ?? null, meetsAtDeg: swing.firstContactDeg?.hiDeg ?? null,
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });
+  },
+});
+```
+
+</details>
+
+## checks.routedTension
+
+Check a cord through eyes or rollers, or an open belt, over declared motion. Use metres, degrees, newtons and N/m. Pass a previous receipt to check the same inputs again. Only clear meets the declared limits. Check anchors and hardware separately.
+
+```ts
+routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
+```
+
+Topics: cord, belt, tension, rollers, take-up, G-451
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Proposed cord between two G-451 plan locations at the same height.
+ * Recheck after moving either mark. Hardware ratings are separate inputs. */
+import { checks, defineScript, type RoutedTensionFixture } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compared a proposed cord with the span on G-451." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    function anchor(mark: string) {
+      const matches = parts.filter(p => p.mark === mark);
+      const p = matches.length === 1 ? matches[0]?.position : undefined;
+      if (!p || typeof p !== "object" || !("x" in p && "y" in p) || typeof p.x !== "number" || typeof p.y !== "number") return null;
+      return { frame: -1, point: [p.x / 1000, p.y / 1000, 0] as const };
+    }
+    const a = anchor("ARM-A"), b = anchor("PEG-A");
+    if (!a || !b) {
+      ctx.report("Check the anchors", "Use one ARM-A and one PEG-A in Showcase.");
+      return;
+    }
+    const fixture = (capN: number): RoutedTensionFixture => ({
+      graph: {
+        drivers: [{ id: "Take up m", range: [0, 0.04] }], joints: [], seed: [], constraints: [],
+        rows: [], bodies: [], pairs: [], excludeAdjacent: false, maxDepth: 6, maxLeaves: 64,
+      },
+      members: [{
+        id: "Cord", route: { kind: "eyes", anchors: [a, b] }, mode: "taut",
+        freeM: [0.6, 0.61], stiffnessNPerM: [100, 120], capN,
+        takeUp: { baseM: 0, driver: 0, mPerUnit: 1 }, takeUpLimitsM: [-0.01, 0.05],
+      }],
+    });
+    const { receipt, verdict } = await checks.routedTension(fixture(15));
+    const replay = await checks.routedTension(fixture(15), { receipt });
+    const changed = await checks.routedTension(fixture(8), { receipt });
+    ctx.report("Proposed cord", { verdict, replay: replay.verdict, changedLimit: changed.verdict });
   },
 });
 ```
