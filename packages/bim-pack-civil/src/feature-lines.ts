@@ -7,6 +7,7 @@ import {
   isLiveElement,
   recordsOfKinds,
   refuse,
+  segmentsCross,
   TrackedReader,
   type BimElement,
   type ElementId,
@@ -619,6 +620,27 @@ interface SampledSourcePoint {
   readonly yMm: number;
   readonly elevationMm: number;
   readonly normal: Vec2;
+  /** Plan distance along `normal` for each 1 of distance square to the edge. Above 1 only where two slopes meet in a valley. */
+  readonly stretch: number;
+  readonly at: "between" | "corner" | "valley";
+}
+
+/** Rays round an outside corner are at most this far apart. */
+const CORNER_STEP_RAD = Math.PI / 4;
+
+/**
+ * The directions slopes run from one vertex. Outside a corner they fan from one leg's square direction to the other's,
+ * so the slope is as asked all the way round. Inside one, the two legs' slopes meet in a single valley, which falls
+ * more gently than either because it runs further for the same drop.
+ */
+function cornerRays(prev: Vec2 | null, next: Vec2 | null, side: "left" | "right"): readonly { readonly normal: Vec2; readonly stretch: number; readonly at: "corner" | "valley" }[] {
+  const only = next ?? prev;
+  if (!prev || !next) return only ? [{ normal: only, stretch: 1, at: "corner" }] : [];
+  const turn = Math.atan2(prev.x * next.y - prev.y * next.x, prev.x * next.x + prev.y * next.y);
+  const turned = (angle: number): Vec2 => ({ x: prev.x * Math.cos(angle) - prev.y * Math.sin(angle), y: prev.x * Math.sin(angle) + prev.y * Math.cos(angle) });
+  if (side === "left" ? turn > 1e-6 : turn < -1e-6) return [{ normal: turned(turn / 2), stretch: 1 / Math.max(0.05, Math.cos(turn / 2)), at: "valley" }];
+  const steps = Math.ceil((Math.abs(turn) - 1e-6) / CORNER_STEP_RAD);
+  return Array.from({ length: Math.max(0, steps) + 1 }, (_, k) => ({ normal: turned(steps > 0 ? (turn * k) / steps : 0), stretch: 1, at: "corner" as const }));
 }
 
 function sampleSourceLineForDaylight(
@@ -627,56 +649,43 @@ function sampleSourceLineForDaylight(
   side: "left" | "right",
   stationSpacingMm: number | undefined,
 ): SampledSourcePoint[] {
-  const pts2d: Vec2[] = resolved.map((p) => ({ x: p.xMm, y: p.yMm }));
+  const n = resolved.length;
+  // A repeated point makes a leg with no direction. The leg beside it decides.
+  const legNormal = (i: number): Vec2 | null => {
+    const a = resolved[i], b = resolved[i + 1] ?? (closed ? resolved[0] : undefined);
+    return a && b ? segmentNormal({ x: a.xMm, y: a.yMm }, { x: b.xMm, y: b.yMm }, side) : null;
+  };
   const out: SampledSourcePoint[] = [];
-
   for (const [i, a] of resolved.entries()) {
-    const b = resolved[i + 1] ?? (closed ? resolved[0] : undefined);
-    if (!b) break;
-    const vNorm = vertexOffsetVector(pts2d, a, closed, side, 2.5);
-    const vNormLen = Math.hypot(vNorm.x, vNorm.y);
-    const unitVNorm: Vec2 = vNormLen > 1e-9 ? { x: vNorm.x / vNormLen, y: vNorm.y / vNormLen } : { x: 1, y: 0 };
-    out.push({
-      stationMm: a.stationMm,
-      xMm: a.xMm,
-      yMm: a.yMm,
-      elevationMm: a.elevationMm,
-      normal: unitVNorm,
-    });
+    const prev = i > 0 ? legNormal(i - 1) : closed ? legNormal(n - 1) : null;
+    const next = legNormal(i);
+    const point = { stationMm: a.stationMm, xMm: a.xMm, yMm: a.yMm, elevationMm: a.elevationMm };
+    for (const ray of cornerRays(prev, next, side)) out.push({ ...point, ...ray });
 
-    if (stationSpacingMm !== undefined && stationSpacingMm > 1) {
-      const segLen = Math.hypot(b.xMm - a.xMm, b.yMm - a.yMm);
-      const sNorm = segmentNormal({ x: a.xMm, y: a.yMm }, { x: b.xMm, y: b.yMm }, side);
-      if (sNorm && segLen > stationSpacingMm * 1.25) {
-        const steps = Math.floor(segLen / stationSpacingMm);
-        for (let k = 1; k < steps; k++) {
-          const t = k / steps;
-          out.push({
-            stationMm: a.stationMm + t * segLen,
-            xMm: a.xMm + t * (b.xMm - a.xMm),
-            yMm: a.yMm + t * (b.yMm - a.yMm),
-            elevationMm: a.elevationMm + t * (b.elevationMm - a.elevationMm),
-            normal: sNorm,
-          });
-        }
-      }
+    const b = resolved[i + 1] ?? (closed ? resolved[0] : undefined);
+    if (!b || !next || stationSpacingMm === undefined || stationSpacingMm <= 1) continue;
+    const segLen = Math.hypot(b.xMm - a.xMm, b.yMm - a.yMm);
+    if (segLen <= stationSpacingMm * 1.25) continue;
+    const steps = Math.ceil(segLen / stationSpacingMm - 0.25);
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps;
+      out.push({
+        stationMm: a.stationMm + t * segLen,
+        xMm: a.xMm + t * (b.xMm - a.xMm),
+        yMm: a.yMm + t * (b.yMm - a.yMm),
+        elevationMm: a.elevationMm + t * (b.elevationMm - a.elevationMm),
+        normal: next, stretch: 1, at: "between",
+      });
     }
   }
-
-  const last = resolved.at(-1);
-  if (!closed && last) {
-    const vNorm = vertexOffsetVector(pts2d, last, false, side, 2.5);
-    const vNormLen = Math.hypot(vNorm.x, vNorm.y);
-    const unitVNorm: Vec2 = vNormLen > 1e-9 ? { x: vNorm.x / vNormLen, y: vNorm.y / vNormLen } : { x: 1, y: 0 };
-    out.push({
-      stationMm: last.stationMm,
-      xMm: last.xMm,
-      yMm: last.yMm,
-      elevationMm: last.elevationMm,
-      normal: unitVNorm,
-    });
-  }
   return out;
+}
+
+/** Leaves out slopes that run past a valley: the other leg's slope is already there. */
+function trimmedAtValleys(tieIns: readonly DaylightTieInPoint[], samples: readonly SampledSourcePoint[]): DaylightTieInPoint[] {
+  const ends = (t: DaylightTieInPoint): readonly [Vec2, Vec2] => [{ x: t.sourceXMm, y: t.sourceYMm }, { x: t.xMm, y: t.yMm }];
+  const valleys = tieIns.filter((t, i) => samples[i]?.at === "valley" && t.intersected).map(ends);
+  return tieIns.filter((t, i) => samples[i]?.at !== "between" || !t.intersected || !valleys.some(([a, b]) => segmentsCross(...ends(t), a, b)));
 }
 
 /**
@@ -755,7 +764,8 @@ export function projectDaylightToSurface(
 
     const mode: "cut" | "fill" = diff0 < 0 ? "cut" : "fill";
     const slopeRate = mode === "cut" ? 1 / cutHToV : -1 / fillHToV;
-    const gradedZ = (d: number): number => s.elevationMm + d * slopeRate;
+    const gradedZ = (d: number): number => s.elevationMm + (d / s.stretch) * slopeRate;
+    const reach = maxDist * s.stretch;
 
     let prevD = 0;
     let prevDiff = diff0;
@@ -763,8 +773,8 @@ export function projectDaylightToSurface(
     let lastValidZ = eg0;
     let found: { readonly d: number; readonly z: number } | null = null;
 
-    for (let d = stepMm; d <= maxDist + 1e-6; d += stepMm) {
-      const clampedD = Math.min(d, maxDist);
+    for (let d = stepMm; d < reach + stepMm - 1e-6; d += stepMm) {
+      const clampedD = Math.min(d, reach);
       const px = s.xMm + s.normal.x * clampedD;
       const py = s.yMm + s.normal.y * clampedD;
       const eg = evaluator.elevationAt(px, py);
@@ -808,7 +818,7 @@ export function projectDaylightToSurface(
 
       prevD = clampedD;
       prevDiff = currDiff;
-      if (clampedD >= maxDist) break;
+      if (clampedD >= reach) break;
     }
 
     if (found) {
@@ -843,7 +853,8 @@ export function projectDaylightToSurface(
     }
   }
 
-  const daylightVertices: FeatureLineVertex[] = tieIns.map((t) => ({
+  const kept = trimmedAtValleys(tieIns, samples);
+  const daylightVertices: FeatureLineVertex[] = kept.map((t) => ({
     xMm: t.xMm,
     yMm: t.yMm,
     elevationMm: t.elevationMm,
@@ -863,8 +874,8 @@ export function projectDaylightToSurface(
 
   return {
     daylightLine,
-    tieIns,
-    allIntersected: tieIns.length > 0 && tieIns.every((t) => t.intersected),
+    tieIns: kept,
+    allIntersected: kept.length > 0 && kept.every((t) => t.intersected),
     issues,
   };
 }
