@@ -183,7 +183,7 @@ export function showcaseIfcImportChecksSheet(model: ModelState, rows: readonly I
       // Mechanical shows the supply run with the walls and slabs beneath it. A general plan omits the run.
       props: { level: "Level 1", scale: 100, discipline: "mechanical", groupDisplay: { [GROUP]: "show" } },
     },
-    { type: "create_sheet", sheetId: SHEET, number: "G-934", name: "IFC IMPORT REPORT: OBJECT CHECKS", discipline: "general", group: "Coordination", sortOrder: 934, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-934", name: "IFC IMPORT CHECKS", discipline: "general", group: "Coordination", sortOrder: 934, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-g934-ifc-import-checks", ownerId: SHEET, at: { x: 19, y: 21 }, width: 290, textSize: 2.5,
       paragraphs: [
