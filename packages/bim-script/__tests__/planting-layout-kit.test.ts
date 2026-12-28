@@ -97,6 +97,20 @@ describe("civil.plantingLayout", () => {
     await apply(planted, (ctx) => expect(civil.plantingLayout(ctx, { ...spec, create: true })).toMatchObject({ outOfPlace: [], created: [], taken: 12 }));
   });
 
+  it("scatters by a seed, places nothing twice and refills only what was deleted", async () => {
+    const scattered = { ...spec, scatter: { distance: ft(1), seed: 11 }, create: true } satisfies CivilPlantingLayoutSpec;
+    let first = 0;
+    const planted = await apply(null, (ctx) => { zoneBed(ctx); first = civil.plantingLayout(ctx, scattered).created.length; });
+    expect(grass(planted)).toHaveLength(first);
+    await apply(planted, (ctx) => {
+      expect(civil.plantingLayout(ctx, scattered)).toMatchObject({ created: [], outOfPlace: [], taken: first });
+      const id = grass(planted)[0]!.id;
+      ctx.edit({ type: "delete_elements", ids: [id], policy: "refuse" });
+      expect(civil.plantingLayout(ctx, scattered).created).toEqual([id]);
+    });
+    await apply(planted, (ctx) => expect(() => civil.plantingLayout(ctx, { ...scattered, scatter: { distance: ft(1), seed: 12 } })).toThrow(/out of place/));
+  });
+
   it("refuses a zone that isn't a landscape bed", async () => {
     await apply(null, (ctx) => {
       zoneBed(ctx);
