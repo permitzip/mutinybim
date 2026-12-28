@@ -1249,7 +1249,7 @@ export default defineScript({
   {
     name: "routes.atRunEnd",
     summary: "A route end at an open end of a run (continue a duct or pipe). From a straight piece's open end the first leg has to leave straight out, or the kernel refuses the route; `turnAtStart: true` on the route lets that first leg turn with its elbow right on the end (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port).",
-    signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): RouteEnd",
+    signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): Extract<RouteEnd, { kind: \"run_end\" }>",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd(main.segment(1), "end"), turnAtStart: true, points: [{ x: units.ft(20), y: units.ft(15) }] });`),
     topics: ["continue", "extend", "run end", "turn at start", "elbow at the end", "turnAtStart"],
   },
@@ -2898,6 +2898,14 @@ export default defineScript({
     signature: "countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]",
     topics: ["countertop", "counter area", "countertop takeoff", "countertop square feet", "sink cutout", "empty cutout", "overhang", "unsupported counter", "casework", "A-1143"],
     example: kitExampleSource("countertop"),
+  },
+  {
+    name: "building.furnitureList",
+    summary: "Counts the furniture and casework placed in the model by mark, name, size and product, with their ids and rooms, and says what doesn't add up. problems names pieces with no mark or product, pieces in no room, one mark on different pieces, two marks on the same piece, and two pieces on one spot. Give `expected`, the lines of a supplier's or owner's list, to find counts and products that differ and lines on one side only. Give `schedule`, a schedule view's id, to find placed pieces it leaves out. Product is the manufacturer and model on the piece or its type. A blank stays blank and is never guessed. `rooms` or `ids` narrow it, and ids can name placed library parts, which aren't counted otherwise. It checks and edits nothing: print the schedule itself with documents.schedule and classes: [\"arch.component\"]. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.furniture_list\", at, { options: { spaceIds, expected: \"T-1 = 1; C-1 = 4 = Sample Co. C100\" } }). Set reads: { all: true }.",
+    signature: "furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult",
+    example: kitExampleSource("furniture-list"),
+    searchPhrases: ["check the furniture schedule against the model", "count the furniture", "which furniture has no mark", "compare a furniture list with what is placed"],
+    topics: ["furniture schedule", "casework schedule", "furniture list", "FF&E", "furniture count", "missing marks", "duplicate furniture", "product", "reconcile", "A-1158"],
   },
   {
     name: "building.compartment",
@@ -5485,15 +5493,15 @@ export default defineScript({
     signature: "connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnectorRead",
     example: kitExampleSource("connector-square-route"),
     topics: ["connector position", "connector world position", "connector location", "connector direction", "connector facing", "connector heading", "connector height", "connector elevation", "where is the connector", "rotated part connector", "turned unit", "square to the unit", "base height", "offset above level", "hook up pipe", "connect pipe to rotated equipment", "condensate", "ahead", "leg runs at", "skewed building"],
-    searchPhrases: ["connector world position", "where is a part's connector", "pipe a rotated unit", "connector position and direction"],
+    searchPhrases: ["connector world position", "where is a part's connector", "pipe a rotated unit", "connector position and direction", "check exhaust fan connection"],
   },
   {
     name: "parts.connectorFit",
-    summary: "Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: \"same\"` for a plug's mouth and the opening it comes out through, or `\"opposed\"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds.",
+    summary: "Checks that one named connector on a placed part lands on another connector or a run end and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: \"same\"` for a plug's mouth and the opening it comes out through, or `\"opposed\"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds. For a rigid segment or fitting, also read run_segment or run_fitting and pass `to: routes.atRunEnd(id, port)` with `start`, `end` or a fitting port ID. Flexible segments return unknown. Check the part's saved link separately with `parts.connectorAt` (example `fan-duct-alignment`).",
     signature: "connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead",
     example: kitExampleSource("equipment-interface-registration"),
-    topics: ["connector alignment", "plug", "socket", "opening", "enclosure", "equipment fit", "turned around", "line up", "circuit board", "port"],
-    searchPhrases: ["does the plug line up with its opening", "do two connectors line up"],
+    topics: ["connector alignment", "fan duct alignment", "pipe end alignment", "run end alignment", "plug", "socket", "opening", "enclosure", "equipment fit", "turned around", "line up", "circuit board", "port"],
+    searchPhrases: ["does the plug line up with its opening", "do two connectors line up", "does the fan line up with the duct", "check pipe end alignment", "check exhaust fan connection"],
   },
   {
     name: "parts.placement",
@@ -7325,7 +7333,7 @@ export default defineScript({
     name: "civil.pressureHydraulics",
     summary: "Hazen-Williams head loss, residual PSI & AWWA M41 thrust (`civil.pressure_hydraulics`).",
     signature: "pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult",
-    example: layout(`    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, fitting: "bend_90", testPressurePsi: 150 });\n    ctx.report("Fire main hydraulics", ph);`, "{ levels: true }"),
+    example: layout(`    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, elevationChange: units.ft(12), fitting: "bend_90", testPressurePsi: 150 });\n    ctx.report("Fire main hydraulics", ph);`, "{ levels: true }"),
     topics: ["civil", "hazen williams", "pressure", "fire main", "water main", "thrust block", "awwa m41", "dip"],
   },
   {
@@ -7380,6 +7388,13 @@ export default defineScript({
     signature: "plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart",
     example: layout(`    const palm = civil.plant(ctx, { species: "royal_palm", level: "L1", at: { x: units.ft(0), y: units.ft(0) }, trunkHeight: units.ft(20) });\n    civil.plant(ctx, { species: "clipped_hedge", level: "L1", at: { x: units.ft(12), y: units.ft(0) }, length: units.ft(10), plantHeight: units.ft(3) });\n    ctx.report("Planting", { palm: palm.id });`),
     topics: ["civil", "landscape", "planting", "palm", "royal palm", "sabal", "cabbage palm", "foxtail", "date palm", "medjool", "shrub", "hedge", "ornamental grass", "tropical", "tree", "own species", "realistic", "leaves"],
+  },
+  {
+    name: "civil.plantList",
+    summary: "Counts the plants placed in the model by key, botanical and common name, size and container, with the ids of the plants behind each count and the beds they stand in. Reports what the list lacks: a missing key, name, size or container, one key on two plants or sizes, one plant under two keys, and two plants on the same spot. Give expected ({ QR: 4, MC: 36 }) to compare a plant list with what is placed. A blank stays null; it is never filled in from the symbol. Narrow it with beds. To print it on a sheet and have it follow the plants, place the live block: documents.placeCalcBlock(ctx, sheet, \"civil.plant_list\", at, { options: { beds: \"bed-1, bed-2\", expected: \"QR=4, MC=36\" } }). It knows no planting rule. Set reads: { all: true }. Edits nothing.",
+    signature: "plantList(ctx: ScriptContext, spec?: CivilPlantListSpec): CivilPlantList",
+    example: kitExampleSource("plant-list"),
+    topics: ["civil", "landscape", "plant list", "plant count", "plant schedule check", "planting reconciliation", "count plants", "missing plant data", "duplicate plants", "botanical name", "container size", "caliper", "plants per bed", "C-124"],
   },
   {
     name: "civil.plantingLayout",
