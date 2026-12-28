@@ -55,8 +55,19 @@ describe("the catalog block", () => {
     expect(rows(spec({}, after)).map((r) => r[3])).toEqual(["Chosen", "To choose", "Nothing in this catalog fits"]);
   });
 
+  it("keeps unread elements in the open count even when every measured material has a pick", () => {
+    const s = spec({ elementIds: "missing", picks: "project.board = B-1" }, model(set("project.board")));
+    if ("refused" in s) throw new Error(s.refused);
+    expect(s.inputs.find((i) => i.key === "open")?.bind).toEqual({ from: "typed", value: 1 });
+    expect(rows(s, 1)[0]?.[1]).toContain("missing");
+    expect(s.reads).toContain("missing");
+  });
+
   it("refuses in words", () => {
     expect(refused({ catalog: "list" })).toMatch(/Give the catalog as/);
+    expect(refused({ picks: 123 })).toMatch(/picks/);
+    expect(refused({ elementIds: false })).toMatch(/elementIds/);
+    expect(refused({ records: "B-1 | Board | , ," })).toMatch(/material/);
     expect(refused({ records: "B-1" })).toMatch(/Give each record as/);
     expect(refused({ records: "" })).toMatch(/at least one record/);
     expect(refused({ picks: "B-1" })).toMatch(/Give each pick as/);

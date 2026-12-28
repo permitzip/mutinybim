@@ -9,7 +9,7 @@ import { procurementLabel } from "../cost/procurement-label";
 import type { LayerTakeoffLine } from "./layer-takeoff";
 
 /** Framing needs a product pick, but only solid layers contribute net material area. */
-export function catalogLayerMaterials(lines: readonly LayerTakeoffLine[]) {
+export function catalogLayerMaterials(lines: readonly Pick<LayerTakeoffLine, "space" | "materialId" | "material" | "areaM2">[]): ReadonlyMap<string, { readonly name: string | null; readonly areaM2: number | null }> {
   const materials = new Map<string, { name: string | null; areaM2: number | null }>();
   for (const line of lines) {
     if (line.space === "cavity") continue;
@@ -80,8 +80,11 @@ export interface CatalogMatchReport {
 /** Throws a `RangeError` saying which input is wrong. */
 export function matchCatalogs(components: readonly string[], catalogs: readonly ProductCatalog[], picks: readonly CatalogPick[]): CatalogMatchReport {
   const once = (ids: readonly string[], what: string): void => {
-    const twice = ids.find((id, i) => ids.indexOf(id) !== i);
-    if (twice !== undefined) throw new RangeError(`${twice} is ${what} twice.`);
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) throw new RangeError(`${id} is ${what} twice.`);
+      seen.add(id);
+    }
   };
   const said = (value: string, what: string): void => {
     if (value.trim() === "") throw new RangeError(`${what} is blank.`);
@@ -98,16 +101,34 @@ export function matchCatalogs(components: readonly string[], catalogs: readonly 
     said(c.revision, `${c.id}: the revision`);
     label(c.revision, `${c.id}: the revision`);
     said(c.source, `${c.id}: the source`);
-    for (const r of c.records) label(r.id, `${c.id}: the record id`);
+    for (const r of c.records) {
+      said(r.id, `${c.id}: the record id`);
+      label(r.id, `${c.id}: the record id`);
+      for (const component of r.fits) said(component, `${c.id}, ${r.id}: a component`);
+    }
     once(c.records.map((r) => r.id), `in ${c.id}`);
   }
-  const books = new Map(catalogs.map((c) => [c.id, { catalog: c, records: new Map(c.records.map((r) => [r.id, r])), digest: sha384Digest(canonicalBytes(c)) }]));
+  for (const component of components) said(component, "A component id");
+  for (const pick of picks) {
+    said(pick.component, "A picked component");
+    said(pick.catalog, "A picked catalog");
+    said(pick.record, "A picked record");
+    said(pick.revision, "A picked revision");
+  }
+  // A caller may store picks beside a catalog. Cite only the supplied catalog itself.
+  const books = new Map(catalogs.map(({ id, revision, source, records }) => {
+    const catalog = { id, revision, source, records };
+    return [id, { catalog, records: new Map(records.map((r) => [r.id, r])), digest: sha384Digest(canonicalBytes(catalog)) }];
+  }));
   const fitting = new Map<string, CatalogMatch["candidates"][number][]>();
   for (const c of catalogs) for (const r of c.records) for (const component of new Set(r.fits)) {
-    fitting.set(component, [...(fitting.get(component) ?? []), { catalog: c.id, record: r.id, name: r.name ?? null }]);
+    const candidates = fitting.get(component) ?? [];
+    candidates.push({ catalog: c.id, record: r.id, name: r.name ?? null });
+    fitting.set(component, candidates);
   }
   const pickOf = new Map(picks.map((p) => [p.component, p]));
-  const matches = [...new Set(components)].map((component): CatalogMatch => {
+  const used = new Set(components);
+  const matches = [...used].map((component): CatalogMatch => {
     const pick = pickOf.get(component) ?? null, candidates = fitting.get(component) ?? [];
     if (!pick) return { component, status: candidates.length > 0 ? "to_choose" : "missing", pick, record: null, candidates };
     const book = books.get(pick.catalog), found = book?.records.get(pick.record);
@@ -116,5 +137,5 @@ export function matchCatalogs(components: readonly string[], catalogs: readonly 
     const status = revision !== pick.revision ? "revision_changed" : found.fits.includes(component) ? "chosen" : "doesnt_fit";
     return { component, status, pick, record: { name: found.name ?? null, from: source, citation: { id, revision, digest: book.digest, sourceLine: found.id } }, candidates };
   });
-  return { matches, unusedPicks: picks.filter((p) => !components.includes(p.component)), complete: matches.every((m) => m.status === "chosen") };
+  return { matches, unusedPicks: picks.filter((p) => !used.has(p.component)), complete: matches.every((m) => m.status === "chosen") };
 }

@@ -24,13 +24,18 @@ const rowsOf = (v: unknown): readonly string[] => (typeof v === "string" ? field
 
 /** A block's option holds one value, so a catalog is typed as lines of text. */
 export function parseCatalogOptions(o: Readonly<Record<string, unknown>>): { readonly id: string; readonly revision: string; readonly source: string; readonly records: readonly ProductRecord[]; readonly picks: readonly CatalogPick[] } | { readonly refused: string } {
+  for (const key of ["picks", "elementIds", "pickedFrom"]) {
+    if (o[key] !== undefined && typeof o[key] !== "string") return { refused: `${key} must be text.` };
+  }
   const [id, revision, source, ...more] = typeof o.catalog === "string" ? fields(o.catalog, "|") : [];
   if (!id || !revision || !source || more.length > 0) return { refused: 'Give the catalog as "id | revision | where it came from".' };
   const records: ProductRecord[] = [];
   for (const row of rowsOf(o.records)) {
     const [number, name, fits, ...rest] = fields(row, "|");
     if (!number || !fits || rest.length > 0) return { refused: 'Give each record as "number | name | the materials it fits", with semicolons between records and commas between materials.' };
-    records.push({ id: number, ...(name ? { name } : {}), fits: fields(fits, ",").filter((f) => f !== "") });
+    const materials = fields(fits, ",").filter((f) => f !== "");
+    if (!materials.length) return { refused: `Give a material for ${number}.` };
+    records.push({ id: number, ...(name ? { name } : {}), fits: materials });
   }
   if (records.length === 0) return { refused: "Give at least one record of the catalog." };
   const picks: CatalogPick[] = [];
@@ -63,6 +68,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
   const area = (m2: number | null): string => m2 === null ? "-" : (unitSystemOf(model) === "imperial" ? `${measureIn(measure("area", m2, "m2"), "ft2").toFixed(1)} sq ft` : `${m2.toFixed(2)} m²`);
   const nameOf = (id: string): string => areas.get(id)?.name ?? id;
   const open = report.matches.filter((m) => m.status !== "chosen");
+  const unsettled = open.length + notMeasured.length;
   const problems = [
     ...notMeasured.map((n) => `${n.elementId} has no layers to read.`),
     ...report.unusedPicks.map((p) => `${p.record} is picked for ${p.component}, which none of these elements has.`),
@@ -70,7 +76,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
   const record = (m: CatalogMatch): string => (m.pick ? [m.pick.record, m.record?.name].filter(Boolean).join(", ") : "-");
   const depends = elementIds.flatMap((id): readonly ElementId[] => {
     const el = model.elements[id];
-    if (!el) return [];
+    if (!el) return [asElementId(id)];
     const set = layerSetOf(model.elements, el);
     return [
       asElementId(id), ...[...hostedIds(model.elements, id)].map(asElementId), ...("typeId" in el && typeof el.typeId === "string" ? [asElementId(el.typeId)] : []),
@@ -82,7 +88,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
     title: "Products from a catalog",
     inputs: [
       { key: "materials", label: "Materials in the layers", unit: "1", bind: { from: "typed", value: report.matches.length }, basis: `in the ${elementIds.length === 1 ? "one element" : `${elementIds.length} elements`} named` },
-      { key: "open", label: "Not settled", unit: "1", bind: { from: "typed", value: open.length }, basis: open.length === 0 ? "each has a chosen record" : "see the table" },
+      { key: "open", label: "Not settled", unit: "1", bind: { from: "typed", value: unsettled }, basis: unsettled === 0 ? "each has a chosen record" : "see the table" },
     ],
     lookups: [], steps: [], checks: [],
     citations: [
@@ -90,7 +96,7 @@ export function catalogMatchSheetSpec(model: ModelState, request: CalcSheetBuild
       { section: "Picks", note: "Made by a person. Nothing is picked for you, even when one record fits. No prices." },
     ],
     sections: [
-      { title: "Materials", headers: ["Material", "Net area", "Record", "Result"], rows: report.matches.map((m) => [nameOf(m.component), area(areas.get(m.component)?.areaM2 ?? null), record(m), CATALOG_STATUS_WORDS[m.status]]) },
+      { title: "Materials", headers: ["Material", "Solid area", "Record", "Result"], rows: report.matches.map((m) => [nameOf(m.component), area(areas.get(m.component)?.areaM2 ?? null), record(m), CATALOG_STATUS_WORDS[m.status]]) },
       ...(open.some((m) => m.candidates.length > 0) ? [{ title: "Records that fit", headers: ["Material", "Record", "Name"], rows: open.flatMap((m) => m.candidates.map((c) => [nameOf(m.component), c.record, c.name ?? "-"])) }] : []),
       ...(problems.length > 0 ? [{ title: "Problems", headers: ["No.", "What"], rows: problems.map((w, i) => [String(i + 1), w]) }] : []),
     ],

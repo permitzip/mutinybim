@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { catalogLayerMaterials, layerTakeoff, matchCatalogs, type CatalogMatch, type CatalogPick, type ProductCatalog } from "@permitzip/bim-kernel";
+import { catalogLayerMaterials, isReadonlyArray, layerTakeoff, matchCatalogs, type CatalogMatch, type CatalogPick, type ProductCatalog } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking } from "./working";
@@ -41,25 +41,33 @@ const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !=
 const need = (ok: boolean, message: string): void => {
   if (!ok) throw new ScriptRunError(`${HELPER}: ${message}`);
 };
-const isTexts = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(isText));
+function isTextList(value: unknown): boolean {
+  if (!isReadonlyArray(value)) return false;
+  for (const entry of value) if (!isText(entry)) return false;
+  return true;
+}
 
 export function readCatalogMatch(ctx: ScriptContext, spec: CatalogMatchSpec): CatalogComponentReport {
   if (spec) assertKnownOptions(spec, SPEC, HELPER);
-  need(Array.isArray(spec?.catalogs as unknown) && spec.catalogs.length > 0, "give catalogs, a list like [{ id, revision, source, records: [{ id, name, fits }] }].");
+  need(isReadonlyArray(spec?.catalogs) && spec.catalogs.length > 0, "give catalogs, a list like [{ id, revision, source, records: [{ id, name, fits }] }].");
   for (const c of spec.catalogs) {
+    need(c !== null && typeof c === "object", "give each catalog as an object.");
     assertKnownOptions(c, CATALOG, `${HELPER}.catalogs`);
-    need(isText(c.id) && isText(c.revision) && isText(c.source) && Array.isArray(c.records as unknown), "each catalog needs an id, a revision, its source and its records.");
+    need(isText(c.id) && isText(c.revision) && isText(c.source) && isReadonlyArray(c.records), "each catalog needs an id, a revision, its source and its records.");
     for (const r of c.records) {
+      need(r !== null && typeof r === "object", "give each record as an object.");
       assertKnownOptions(r, RECORD, `${HELPER}.records`);
-      need(isText(r.id) && Array.isArray(r.fits as unknown) && r.fits.every(isText), `each record of ${c.id} needs an id and fits, the ids of the components it can be.`);
+      need(r.name === undefined || typeof r.name === "string", "the name of each product must be text.");
+      need(isText(r.id) && isTextList(r.fits), `each record of ${c.id} needs an id and fits, the ids of the components it can be.`);
     }
   }
-  need(spec.picks === undefined || Array.isArray(spec.picks as unknown), "picks must be a list like [{ component, catalog, record, revision }].");
+  need(spec.picks === undefined || isReadonlyArray(spec.picks), "picks must be a list like [{ component, catalog, record, revision }].");
   for (const p of spec.picks ?? []) {
+    need(p !== null && typeof p === "object", "give each pick as an object.");
     assertKnownOptions(p, PICK, `${HELPER}.picks`);
     need(isText(p.component) && isText(p.catalog) && isText(p.record) && isText(p.revision), "each pick needs a component, a catalog, a record and the revision it was picked from.");
   }
-  need(isTexts(spec.elementIds) && isTexts(spec.components), "elementIds and components must be lists of ids.");
+  need((spec.elementIds === undefined || isTextList(spec.elementIds)) && (spec.components === undefined || isTextList(spec.components)), "elementIds and components must be lists of ids.");
   return onCompleteWorking(ctx, HELPER, (model) => {
     const { lines, notMeasured } = spec.elementIds?.length === 0 ? { lines: [], notMeasured: [] } : layerTakeoff(model.elements, spec.elementIds ? { elementIds: spec.elementIds } : {});
     const areas = catalogLayerMaterials(lines);

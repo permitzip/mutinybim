@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { matchCatalogs, procurementPlanDigest, type CatalogPick, type ProductCatalog } from "../src";
+import { catalogLayerMaterials, matchCatalogs, procurementPlanDigest, type CatalogPick, type ProductCatalog } from "../src";
 
 const BOARD = "architecture.gypsum_partition", WOOL = "project.wool";
 const LIST: ProductCatalog = {
@@ -11,6 +11,16 @@ const pick = (over: Partial<CatalogPick> = {}): CatalogPick => ({ component: BOA
 const status = (components: readonly string[], picks: readonly CatalogPick[], catalogs = [LIST]) => matchCatalogs(components, catalogs, picks).matches.map((m) => [m.status, m.candidates.length]);
 
 describe("matchCatalogs", () => {
+  it("counts only solid area when the same product appears in framed and solid layers", () => {
+    const base = { materialId: BOARD, material: "Board", areaM2: 15 };
+    const solid = { ...base, space: "solid" as const };
+    const frame = { ...base, space: "framed" as const };
+    const gap = { ...base, materialId: "gap", space: "cavity" as const };
+    for (const lines of [[frame, solid, gap, solid], [solid, solid, frame, gap]]) {
+      expect([...catalogLayerMaterials(lines)]).toEqual([[BOARD, { name: "Board", areaM2: 30 }]]);
+    }
+  });
+
   it("keeps the picked record's number, revision and source", () => {
     const report = matchCatalogs([BOARD], [LIST], [pick()]);
     expect(report).toMatchObject({ complete: true, unusedPicks: [], matches: [{ status: "chosen", record: { name: "Board 16", from: LIST.source, citation: { id: "sample-list", revision: "2026-A", sourceLine: "GB-16" } } }] });
@@ -34,6 +44,35 @@ describe("matchCatalogs", () => {
     expect(digest({ ...LIST, records: LIST.records.map((r) => (r.id === "GB-16" ? { ...r, name: "Board 15" } : r)) })).not.toBe(digest(LIST));
   });
 
+  it("gives a citation a procurement plan takes", () => {
+    const source = matchCatalogs([BOARD], [LIST], [pick()]).matches[0]?.record?.citation;
+    if (!source) throw new Error("not matched");
+    expect(source.digest).toMatch(/^sha384:[a-f0-9]{96}$/);
+    const plan = { format: "mutiny-procurement-plan/v1" as const, id: "p", revision: "1", priorReceiptId: null, budgetDigest: source.digest, estimateDigest: source.digest, schedule: { id: "s", revision: "1", digest: source.digest },
+      entries: [{ itemKey: "k", name: "n", category: "c", budgetLine: "b", estimateLine: "e", source, exclusionReason: "r", plannedEvent: { eventId: "e", sourceLine: "s", description: "d", date: { timing: "not_scheduled" as const } } }] };
+    expect(procurementPlanDigest(plan)).toBeTruthy();
+  });
+
+  it("keeps the catalog citation independent of the picks a sheet stores alongside it", () => {
+    const sheet = { ...LIST, picks: [pick()] };
+    const source = (book: ProductCatalog) => matchCatalogs([BOARD], [book], [pick()]).matches[0]?.record?.citation;
+    expect(source(sheet)).toEqual(source(LIST));
+  });
+
+  it("cannot mark a blank line number chosen or cite an empty component", () => {
+    expect(() => matchCatalogs([BOARD], [{ ...LIST, records: [{ id: " ", fits: [BOARD] }] }], [pick({ record: " " })])).toThrow(/blank/);
+    expect(() => matchCatalogs([BOARD], [{ ...LIST, records: [{ id: "B", fits: [" "] }] }], [])).toThrow(/blank/);
+    expect(() => matchCatalogs([BOARD], [LIST], [pick({ revision: "" })])).toThrow(/blank/);
+  });
+
+  it.each([" GB-16", "GB-16 ", "GB\t16", "GB\u007f16", "x".repeat(241)])("refuses an unusable procurement label %j without rewriting the catalog", (bad) => {
+    const invalid = { ...LIST, records: [{ id: bad, fits: [BOARD] }] };
+    expect(() => matchCatalogs([BOARD], [invalid], [pick({ record: bad })])).toThrow(/record/i);
+    expect(invalid.records[0]?.id).toBe(bad);
+    expect(() => matchCatalogs([BOARD], [{ ...LIST, id: bad }], [pick({ catalog: bad })])).toThrow(/catalog/i);
+    expect(() => matchCatalogs([BOARD], [{ ...LIST, revision: bad }], [pick({ revision: bad })])).toThrow(/revision/i);
+  });
+
   it("refuses an id, revision or record a procurement plan could not cite, and says which was given", () => {
     const run = (catalog: ProductCatalog, record = "GB-16") => () => matchCatalogs([BOARD], [catalog], [pick({ record, revision: catalog.revision })]);
     expect(run({ ...LIST, records: [{ id: "GB-16 ", fits: [BOARD] }] }, "GB-16 ")).toThrow('sample-list: the record id "GB-16 " can\'t be cited');
@@ -42,15 +81,6 @@ describe("matchCatalogs", () => {
     expect(run({ ...LIST, id: " sample-list" })).toThrow('The catalog id " sample-list" can\'t be cited');
     expect(run({ ...LIST, revision: "2026-A\t" })).toThrow(/the revision "2026-A\\t" can't be cited/);
     expect(run({ ...LIST, records: [{ id: "G".repeat(240), fits: [BOARD] }] }, "G".repeat(240))()).toMatchObject({ complete: true });
-  });
-
-  it("gives a citation a procurement plan takes", () => {
-    const source = matchCatalogs([BOARD], [LIST], [pick()]).matches[0]?.record?.citation;
-    if (!source) throw new Error("not matched");
-    expect(source.digest).toMatch(/^sha384:[a-f0-9]{96}$/);
-    const plan = { format: "mutiny-procurement-plan/v1" as const, id: "p", revision: "1", priorReceiptId: null, budgetDigest: source.digest, estimateDigest: source.digest, schedule: { id: "s", revision: "1", digest: source.digest },
-      entries: [{ itemKey: "k", name: "n", category: "c", budgetLine: "b", estimateLine: "e", source, exclusionReason: "r", plannedEvent: { eventId: "e", sourceLine: "s", description: "d", date: { timing: "not_scheduled" as const } } }] };
-    expect(procurementPlanDigest(plan)).toBeTruthy();
   });
 
   it("refuses unclear input", () => {

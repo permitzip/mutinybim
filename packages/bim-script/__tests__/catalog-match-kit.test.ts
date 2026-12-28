@@ -54,7 +54,19 @@ describe("cost.catalogMatch", () => {
     expect(out.report?.[0]?.value).toMatchObject({ complete: false, matches: [{ component: "primer", status: "chosen", areaM2: null }, { component: "topcoat", status: "missing" }] });
   });
 
+  it("refuses a matching record and pick whose line number procurement cannot accept", async () => {
+    const record = "GB-16 ";
+    const catalogs = [{ ...catalog, records: [{ id: record, fits: ["primer"] }] }];
+    const picks = [{ component: "primer", catalog: catalog.id, record, revision: catalog.revision }];
+    await expect(run(asking({ catalogs, picks, elementIds: [], components: ["primer"] }))).rejects.toThrow(/record/i);
+  });
+
   it("refuses in plain words", async () => {
+    await expect(run(asking({ catalogs: [null] }))).rejects.toThrow(/each catalog/);
+    await expect(run(asking({ catalogs: [{ ...catalog, records: [null] }] }))).rejects.toThrow(/each record/);
+    await expect(run(asking({ catalogs: [catalog], picks: [null] }))).rejects.toThrow(/each pick/);
+    await expect(run(asking({ catalogs: [{ ...catalog, records: [{ id: "B-1", name: 123, fits: ["board"] }] }] }))).rejects.toThrow(/name/);
+    await expect(run(asking({ catalogs: [catalog], components: new Array<string>(1) }))).rejects.toThrow(/lists of ids/);
     await expect(run(asking(undefined))).rejects.toThrow(/give catalogs/);
     await expect(run(asking({ catalogs: [catalog], price: 1 }))).rejects.toThrow(/price/);
     await expect(run(asking({ catalogs: [{ ...catalog, revision: undefined }] }))).rejects.toThrow(/needs an id, a revision/);
