@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  connectorRoleOf, elementsOfKind, isLiveElement, isPlaced, leafSpaceIndex, linksOf, orderedPartSections, partNode, runNeighbours,
+  connectorRoleOf, elementsOfKind, isLiveElement, leafSpaceIndex, linksOf, orderedPartSections, partNode, runNeighbours,
   spaceAreaM2, spaceAt, zoneSpaceIds, zonesServedBy,
+  isPlaced,
   type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition, type ServiceLink,
 } from "@permitzip/bim-kernel";
 import { readHvacProductData } from "@permitzip/bim-pack-thermal";
