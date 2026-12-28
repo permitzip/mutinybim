@@ -252,3 +252,19 @@ test("checks the request descriptor before comparing the declaration", () => {
   expect(checkLoadedHandoverForRequest(unreadable, met)).toEqual({ accepted: false, reason: "shape" });
   expect(request).not.toHaveBeenCalled();
 });
+
+test("matching a replay does not call array methods from the script realm", () => {
+  const counter = { reads: 0 };
+  const foreign = (value: unknown): unknown => runInNewContext(`
+    const data = JSON.parse(text);
+    const original = Array.prototype.map;
+    Object.defineProperty(Array.prototype, "map", {
+      get() { counter.reads++; return original; },
+    });
+    data;
+  `, { text: JSON.stringify(value), counter });
+  const witness = proveLoadedHandover(met);
+  expect(checkLoadedHandoverForRequest(foreign(witness), foreign(met)).accepted).toBe(true);
+  expect(checkLoadedHandoverForRequest(foreign(witness), foreign({ ...met, loadN: [96, 100] })).accepted).toBe(false);
+  expect(counter.reads).toBe(0);
+});

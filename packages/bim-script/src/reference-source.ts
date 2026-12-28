@@ -1,5 +1,5 @@
 import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "@permitzip/bim-calc";
-import { COMMAND_POINT, LOCKABLE_CATEGORIES, MAX_MERGE_INTO_CHOICES, MAX_MERGE_RESOLUTIONS, commandSchema } from "@permitzip/bim-kernel";
+import { COMMAND_POINT, MARKUP_KINDS, LOCKABLE_CATEGORIES, MAX_MERGE_INTO_CHOICES, MAX_MERGE_RESOLUTIONS, commandSchema } from "@permitzip/bim-kernel";
 import { scriptParameterSchema } from "@permitzip/bim-library";
 import { z } from "zod";
 import type { Json, ReferenceSource } from "./lookup-catalog";
@@ -25,6 +25,7 @@ function jsonSchemaOf(schema: z.ZodType): Json {
 }
 
 export const REFERENCE_SOURCE: ReferenceSource = {
+  markupKinds: MARKUP_KINDS,
   lockableCategories: LOCKABLE_CATEGORIES,
   maxMergeResolutions: MAX_MERGE_RESOLUTIONS,
   maxMergeIntoChoices: MAX_MERGE_INTO_CHOICES,

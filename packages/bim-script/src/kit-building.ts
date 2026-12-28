@@ -27,6 +27,8 @@ import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImp
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { footingStep as footingStepImpl, type FootingStepResult, type FootingStepSpec } from "./kit-footing-step";
+import { drawCountertop, reportCountertops, type CountertopReportSpec, type CountertopSpec } from "./kit-countertop";
+import type { CountertopReport } from "@permitzip/bim-pack-architecture";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   activeClassRegistry,
@@ -3719,6 +3721,19 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
+  /**
+   * Draws a countertop with its cutouts, over one straight run of cabinets or from its own corners. It is an element of
+   * its own, not a floor. Returns its id.
+   */
+  countertop(ctx: ScriptContext, spec: CountertopSpec): string {
+    return drawCountertop(ctx, spec);
+  },
+
+  /** Each countertop's size, the casework under it, what stands in its cutouts, and what doesn't fit. Edits nothing. */
+  countertopReport(ctx: ScriptContext, spec: CountertopReportSpec = {}): readonly CountertopReport[] {
+    return reportCountertops(ctx, spec);
+  },
+
   /**
    * A piece of furniture or casework: a box `width` by `depth` centred at `at` on `level`, `height` tall from
    * `baseOffset` above the floor (an upper cabinet starts above it); returns its id. Without `height` it is drawn
