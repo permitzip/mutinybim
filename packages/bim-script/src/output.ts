@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jsonBytes } from "./json-bytes";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 import { MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
@@ -68,6 +68,8 @@ export interface ScriptLayoutPoint {
   readonly z: number;
 }
 
+const metricSetShape = z.looseObject({ id: z.string().min(1).max(64), metrics: z.array(z.looseObject({ id: z.string(), read: z.string() })).min(1).max(MAX_METRICS) });
+
 /** At most this many topics in one BCF file (the kernel's `MAX_BCF_TOPICS`). */
 export const MAX_SCRIPT_BCF_TOPICS = MAX_BCF_TOPICS;
 
@@ -106,6 +108,8 @@ export interface ScriptExportRequest {
   readonly fileName?: string;
   /** For full saved IFC exports, ask for exact native-record emission by ID. */
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Center horizontal bounds at `(0, 0)` with base at `z = 0` (defaults to true for single-element/part-type exports). */
@@ -130,6 +134,8 @@ export interface ScriptExportRequest {
   readonly zones?: readonly ScriptSiteZone[];
   /** The questions a `bcf` file writes as topics, by id or number (`documents.exportModel` format `"bcf"`). Absent: every question. */
   readonly questions?: readonly string[];
+  /** The metric set a `metrics-json` file computes on the saved revision (`documents.exportModel` format `"metrics-json"`, `documents.metricsPackage`). */
+  readonly metrics?: MetricSet;
   /**
    * A presentation render instead of a model file (`target` `"still"` or `"flythrough"`):
    * the host path traces the saved revision in a render job (`rendering.renderStill`,
@@ -343,6 +349,7 @@ const exportRequestSchema = z
     scope: exportScopeSchema,
     label: z.string().trim().min(1).max(160),
     fileName: z.string().trim().min(1).max(160).optional(),
+    schema: z.enum(["IFC4", "IFC4X3_ADD2"]).optional(),
     recordEvidenceIds: z.array(z.string().min(1).max(200).refine((id) => id.trim() === id)).min(1).max(MAX_EXPORT_RECORD_EVIDENCE_IDS).optional(),
     detail: z.enum(["fine", "medium", "coarse"]).optional(),
     centerAtOrigin: z.boolean().optional(),
@@ -373,9 +380,14 @@ const exportRequestSchema = z
       sourceIds: z.array(z.string().min(1).max(200)).min(1).max(500),
     }).strict()).min(1).max(MAX_SCRIPT_SITE_ZONES).optional(),
     questions: z.array(z.string().trim().min(1).max(200)).min(1).max(MAX_SCRIPT_BCF_TOPICS).optional(),
+    // Checked in full by metricSetProblem where the add-ons are in force; here only its outer shape and size.
+    metrics: z.custom<MetricSet>((v) => metricSetShape.safeParse(v).success, "Give the metric set as { id, metrics: [{ id, read, ... }] }").optional(),
     render: presentationRenderSchema.optional(),
   })
   .strict()
+  .refine((r) => r.schema === undefined || (r.target === "ifc" && (r.schema !== "IFC4" || r.scope.kind === "model")), {
+    message: "schema is for IFC exports only. IFC4 requires the whole model.", path: ["schema"],
+  })
   .refine((r) => r.recordEvidenceIds === undefined || acceptsRecordEvidence(r.target, r.scope.kind), {
     message: RECORD_EVIDENCE_SCOPE_ERROR, path: ["recordEvidenceIds"],
   });

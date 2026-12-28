@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { asElementId, documentIndex, projectModelForAudience, type ModelState, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
+import { asElementId, documentIndex, type ModelState, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import {
   describeExport,
+  projectModelForExport,
   ExportTargetError,
   exportTargets,
   exportTo,
@@ -172,7 +173,7 @@ async function loadExportTargets(requests: readonly ScriptExportRequest[]): Prom
 /** A selection check sees the same outside-reader projection as the file, at most once per batch. */
 function sharedProjection(model: ModelState): () => ModelState {
   let projected: ModelState | undefined;
-  return () => (projected ??= projectModelForAudience(model));
+  return () => (projected ??= projectModelForExport(model));
 }
 
 /**
@@ -275,6 +276,7 @@ export async function exportScriptRequests(
     scope: toKernelScope(req.scope),
     ...(req.fileName !== undefined ? { fileName: req.fileName } : {}),
     options: {
+      ...(req.schema !== undefined ? { schema: req.schema } : {}),
       ...(req.recordEvidenceIds !== undefined ? { recordEvidenceIds: req.recordEvidenceIds } : {}),
       ...(req.detail !== undefined ? { detail: req.detail } : {}),
       ...(req.centerAtOrigin !== undefined ? { centerAtOrigin: req.centerAtOrigin } : {}),
@@ -287,6 +289,7 @@ export async function exportScriptRequests(
       ...(req.columns !== undefined ? { columns: req.columns } : {}),
       ...(req.zones !== undefined ? { zones: req.zones } : {}),
       ...(req.questions !== undefined ? { questions: req.questions } : {}),
+      ...(req.metrics !== undefined ? { metrics: req.metrics } : {}),
     },
   });
   for (const req of requests) {
