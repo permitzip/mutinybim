@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS, type ModelState, type PartInstance, type Revision } f
 import { PackSet, bindModelPacks, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, evaluateLandscaping } from "@permitzip/bim-pack-civil";
 import { serverProtocol } from "@permitzip/bim-sync";
-import { building, checkScriptOutput, civil, defineScript, runScript, sliceModel, units, type CivilPlantingLayout, type CivilPlantingLayoutSpec, type ScriptContext } from "../src";
+import { building, checkScriptOutput, checkScriptSource, kitExample, civil, defineScript, runScript, sliceModel, units, type CivilPlantingLayout, type CivilPlantingLayoutSpec, type ScriptContext } from "../src";
 
 const ft = units.ft;
 const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
@@ -218,4 +218,11 @@ describe("civil.plantingLayout", () => {
   ])("refuses a mix it can't plant: %#", async (over, message) => {
     await expect(apply(null, (ctx) => { zoneBed(ctx); civil.plantingLayout(ctx, mixed({ create: true, ...over } as Partial<CivilPlantingLayoutSpec>)); })).rejects.toThrow(message);
   });
+});
+
+it("checks the published planting mix with an explicit scatter specification", () => {
+  const example = kitExample("planting-mix");
+  if (!example) throw new Error("Missing planting mix example");
+  expect(example.source).toContain("layout: CivilPlantingLayoutSpec");
+  expect(checkScriptSource(example.source)).toEqual([]);
 });

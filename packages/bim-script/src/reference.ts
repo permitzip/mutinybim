@@ -14868,6 +14868,8 @@ export interface CivilPlantingLayoutSpec {
   readonly pattern: "square" | "triangular";
   /** Direction of the rows, degrees counter-clockwise from +X. Default 0. */
   readonly rowAngleDeg?: number;
+  /** Move each candidate by up to a quarter of the spacing, repeatably for a given seed. */
+  readonly scatter?: { readonly distance: Measure; readonly seed: number };
   /** Areas to keep clear, each a ring of corners. */
   readonly exclusions?: readonly (readonly PlanPoint[])[];
   /** More places than this refuses the layout. Default 250, at most 2000. */
@@ -14889,7 +14891,7 @@ export interface CivilPlantingPlace {
   readonly column: number;
   readonly xMm: number;
   readonly yMm: number;
-  /** open: free to plant. taken: a plant already stands here or closer than one spacing. */
+  /** open: free to plant. taken: a plant already stands here or closer than one spacing minus twice the scatter distance (zero by default). */
   readonly status: "open" | "taken";
   /** The plant that takes the place. */
   readonly takenBy?: string;
