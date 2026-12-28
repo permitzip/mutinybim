@@ -13521,6 +13521,44 @@ export default defineScript({
 });
 ```
 
+## Check a scissor lift through its full angle range
+
+Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.
+
+Run it: `npm run example -- check-scissor-lift`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-scissor-lift.ts`](../../packages/bim-script/examples/check-scissor-lift.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A synthetic section on G-446. These checks do not measure the playable lift. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check the platform and ram of a declared scissor lift." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const rad = (degrees: number) => units.in_(units.of("angle", degrees, "deg"), "rad");
+    // With a 400 mm minimum the ram fits at both endpoints but is too short near 45 degrees.
+    for (const [label, minLength, beamX] of [
+      ["200 mm minimum", 0.2, 0.8],
+      ["400 mm minimum", 0.4, 0.8],
+      ["Beam over deck", 0.2, 0.2],
+    ] as const) {
+      const input = {
+        stages: 1, armLengthM: 1, baseHeightM: 0, deckOffsetM: 0, atM: 0, angleRad: [rad(20), rad(70)],
+        ram: { baseM: [0.5, 0.5], alongM: 1, offM: 0, lengthM: [minLength, 1] },
+        deck: [{ id: "deck", centerM: [0, 0], halfM: [0.5, 0.05] }],
+        obstacles: [{ id: "beam", centerM: [beamX, 0.8], halfM: [0.1, 0.05] }],
+      } as const;
+      const { witness } = await checks.scissorLift(input);
+      const { check } = await checks.scissorLift(input, { witness });
+      ctx.report(label, check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Check a crate handover between two supports
 
 On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.
@@ -38079,7 +38117,7 @@ export default defineScript({
 
 ## Find low spots in a yard and measure trapped water
 
-Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.
+Compares four bowls on Showcase C-110. The first three show how inlet evidence changes ponding. The fourth lists the first basin ID and every covering basin ID beside a single pocket volume. Reports unknowns with reasons. The script changes nothing by default. Set show_overlay to preview the live plans.
 
 Run it: `npm run example -- civil-ponding --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-ponding.ts`](../../packages/bim-script/examples/civil-ponding.ts).
 
@@ -38095,11 +38133,14 @@ export default defineScript({
     const report = civil.gradingDiagnostics(ctx) as {
       ponding: { surfaceId: string; result: {
         status: string; reason?: string; thresholdMm: number;
-        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown; unknownReasons?: readonly string[] }[];
+        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown; unknownReasons?: readonly string[]; basinId?: string; coveringBasinIds?: readonly string[] }[];
       } }[];
     };
     // The full footprints and outlet paths can exceed the report size limit.
-    for (const id of ["gs-c110-yard", "gs-c110-open", "gs-c110-unknown"]) {
+    for (const [id, title] of [
+      ["gs-c110-yard", "No inlet on C-110"], ["gs-c110-open", "Known inlet rim on C-110"],
+      ["gs-c110-unknown", "Unknown inlet rim on C-110"], ["gs-c110-shared", "Two covering basins on C-110"],
+    ] as const) {
       const result = report.ponding.find(item => item.surfaceId === id)?.result;
       if (!result) {
         ctx.report("Missing yard", { surfaceId: id, status: "not-proven", reason: "Open the Showcase model with sheet C-110." });
@@ -38108,9 +38149,13 @@ export default defineScript({
       const { status, reason, thresholdMm } = result;
       const viewId = "view-" + id;
       if (show_overlay && ctx.model.find(viewId)) civil.setSitePlanGraphics(ctx, viewId, { mode: "grading", pondingSurfaceId: id });
-      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint, unknownReasons }) =>
-        classification === "not-proven" ? { classification, unknownReasons } : { classification, depthMm, areaMm2, volumeMm3, spillPoint });
-      ctx.report(id === "gs-c110-yard" ? "No inlet on C-110" : id === "gs-c110-open" ? "Known inlet rim on C-110" : "Unknown inlet rim on C-110", {
+      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint, unknownReasons, basinId, coveringBasinIds }) =>
+        classification === "not-proven" ? { classification, unknownReasons } : {
+          classification, depthMm, areaMm2, volumeMm3, spillPoint,
+          // The first match is kept for older readers. This is still one pocket, even when several basins cover it.
+          ...(basinId ? { basinId } : {}), ...(coveringBasinIds ? { coveringBasinIds } : {}),
+        });
+      ctx.report(title, {
         surfaceId: id, status, thresholdMm, ...(reason ? { reason } : {}), pockets,
       });
     }

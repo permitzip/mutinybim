@@ -9677,6 +9677,33 @@ export interface HeldTrackInput {
 export type HeldTrackCheck =
   | { readonly ok: true; readonly verdict: "met" | "short" | "not proven"; readonly checkedRange: readonly [number, number] | null }
   | { readonly ok: false; readonly reason: string };
+export interface ScissorLiftSectionRect {
+  readonly id: string;
+  /** Exact authored centre and positive half extents, [x,z], metres. */
+  readonly centerM: readonly [number, number];
+  readonly halfM: readonly [number, number];
+}
+export interface ScissorLiftInput {
+  readonly stages: number;
+  readonly armLengthM: number;
+  readonly baseHeightM: number;
+  readonly deckOffsetM: number;
+  readonly atM: number;
+  /** Whole closed angle interval, strictly above flat and below vertical. No chronological prefix claim. */
+  readonly angleRad: readonly [number, number];
+  readonly ram: {
+    readonly baseM: readonly [number, number];
+    readonly alongM: number;
+    readonly offM: number;
+    readonly lengthM: readonly [number, number];
+  };
+  /** Deck-local and world-ground section rectangles, respectively. Both empty asks ram-only. */
+  readonly deck: readonly ScissorLiftSectionRect[];
+  readonly obstacles: readonly ScissorLiftSectionRect[];
+}
+export type DeclaredGraphCheck =
+  | { readonly status: "ok"; readonly verdict: "clear" | "blocked" | "not_proven"; readonly stop: string | null; readonly failure: string | null }
+  | { readonly status: "rejected"; readonly reason: string };
 export interface LoadHandoverInput {
   readonly domain: readonly [number, number];
   readonly loadN: readonly [number, number];

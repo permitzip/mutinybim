@@ -4462,6 +4462,13 @@ export default defineScript({
     topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"],
   },
   {
+    name: "checks.scissorLift",
+    summary: "Check a declared symmetric scissor lift over the entire angle interval. Give 1 to 8 identical stages, angles in radians above horizontal (strictly increasing from above 0 to at most 89 degrees), and lengths in metres. Deck rectangles are local to the platform, obstacle rectangles are in the fixed x-z section. Supply both lists empty for a ram-only check. Pass { witness } to replay against the declaration. An accepted check can still be blocked or not_proven. This does not check the model, arm sweep, forces, or equipment capacity.",
+    signature: "scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-scissor-lift"),
+    topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
+  },
+  {
     name: "checks.drivenMotion",
     summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
     signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
