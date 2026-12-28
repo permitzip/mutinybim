@@ -99,6 +99,24 @@ it("keeps all 400 square feet of deck load where the middle support ends halfway
   expect(loaded.map(b => Math.round(sum([b], "live"))).sort()).toEqual([2000, 3000, 3000]);
 });
 
+it.each([
+  ["near", [0, 10], [1250, 1750]],
+  ["far", [10, 20], [1750, 1250]],
+] as const)("gives each end of an edge beam its own share when the middle support stops at the %s half", (_, [from, to_], ends) => {
+  let model = canopy([[from * FT, to_ * FT]]);
+  for (const [i, x] of [0, 20].entries()) for (const [j, y] of [0, 20].entries()) {
+    model = run(model, { type: "create_level", levelId: `G${i}${j}`, name: `Ground ${i}${j}`, elevationMm: 0 });
+    model = run(model, { type: "create_element", elementId: `c${i}${j}`, levelId: `G${i}${j}`, kind: "column", classId: "struct.column_steel", placement: { kind: "point", position: { x: x * FT, y: y * FT } }, size: { x: 100, y: 100 }, topLevelId: "L1" });
+  }
+  const path = withModelStatePacks(model, () => structuralLoadPath(model));
+  for (const [i, id] of ["b0", "b2"].entries()) {
+    const beam = path.beams.find((b) => b.id === id)!;
+    expect(to(beam.startReaction.live, "lbf")).toBeCloseTo(ends[0], 0);
+    expect(to(beam.endReaction.live, "lbf")).toBeCloseTo(ends[1], 0);
+    for (const [j, share] of ends.entries()) expect(to(path.columns.find((c) => c.id === `c${i}${j}`)!.load.live, "lbf")).toBeCloseTo(share, 0);
+  }
+});
+
 it("checks a 250 mm interior break in the middle support even with edge tolerance", () => {
   const interrupted = canopy([[0, 10 * FT], [10 * FT + 250, 20 * FT]]);
   expect(check(state(interrupted, stated))).toMatchObject({ status: "over", spanMm: 20 * FT });
