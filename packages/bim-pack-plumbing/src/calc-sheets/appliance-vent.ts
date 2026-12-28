@@ -12,7 +12,7 @@ import { applianceVentWithReads, type ApplianceVentRun } from "../vents/applianc
 export const APPLIANCE_VENT_SHEET_ID = "plumbing.appliance_vent";
 
 const NUMBERS = ["maxLengthFt", "diameterIn", "elbow90Ft", "elbow45Ft", "minRiseInPerFt", "minSeparationFt"] as const;
-const OPTIONS = ["source", ...NUMBERS] as const;
+const OPTIONS = ["source", "exhaustConnector", "airConnector", ...NUMBERS] as const;
 const STATUS: Record<ApplianceVentRun["status"], string> = { within_limit: "Within", too_long: "Too long", not_known: "Not known" };
 const WHAT: Record<ApplianceVentRun["kind"], string> = { exhaust: "Exhaust", air: "Combustion air" };
 
@@ -33,6 +33,8 @@ export function applianceVentSpec(model: ModelState, request: CalcSheetBuildRequ
   const inch = (v: number): Measure => measure("length", v, "in");
   const read = applianceVentWithReads(model, {
     appliance: String(request.subjectId),
+    exhaustConnector: o.exhaustConnector,
+    airConnector: o.airConnector,
     rule: {
       source: o.source,
       ...(n.maxLengthFt === undefined ? {} : { maxLength: ft(n.maxLengthFt) }),

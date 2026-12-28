@@ -148,7 +148,19 @@ describe("plumbing.review_appliance_vent", () => {
     expect(out.runs.map((v) => v.connector)).toEqual(["flue", "oa"]);
     expect(out.separation).toEqual(review(both()).separation);
     expect(out.problems.map((p) => p.problem)).toContain("too_close");
-    expect(reviewApplianceVent(change("Unspecified").head, spec)).toMatchObject({ refused: expect.stringContaining("airConnector") });
+    const model = change("Unspecified").head;
+    expect(reviewApplianceVent(model, spec)).toMatchObject({ refused: expect.stringContaining("airConnector") });
+    const sheet = (ports: Record<string, string>) => applianceVentSpec(model, {
+      subjectId: asElementId("WH-1"), options: { ...LIMITS, minSeparationFt: 4, ...ports },
+    });
+    expect(sheet({})).toMatchObject({ refused: expect.stringContaining("airConnector") });
+    const explicit = sheet({ airConnector: "oa" });
+    if ("refused" in explicit) throw Error(explicit.refused);
+    const issue = out.problems.find((p) => p.problem === "too_close");
+    if (!issue) throw Error("expected a spacing problem");
+    expect(explicit.sections?.some((section) => section.rows.some((row) => row.includes(issue.message)))).toBe(true);
+    expect(sheet({ airConnector: "oa", exhaustConnector: "missing" })).toMatchObject({ refused: expect.stringContaining("missing") });
+    expect(sheet({ airConnector: "oa", exhaustConnector: "oa" })).toMatchObject({ refused: expect.stringContaining("different") });
   });
 
   it("reads how a piped exhaust rises on its way out", () => {
