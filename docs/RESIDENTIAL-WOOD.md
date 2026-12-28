@@ -124,6 +124,25 @@ npm run example -- wood-engineering-checks
     house with its source and state.
 11. At any point, ask `structural.woodHouseStatus` what is done and what isn't.
 
+### Reusing a house framing setup
+
+In **Set up house framing**, enter the specified lumber and spans and select
+**Remember these settings for this model during this editor session**. Select
+**Propose framing** to save the settings. Reopening the dialog previews the
+current model with those settings already selected. Review the reasons and
+select **Frame what is ticked** to make one undoable edit.
+
+Once saved, **Apply saved house framing** makes one undoable edit from a fresh
+proposal. It applies only ready items without warnings, leaves existing framing
+alone, and reports how many items need review. Open **Set up house framing** to
+review those items or choose a different selection.
+
+The settings stay in this editor session for the current model copy, branch
+and unit system. Switching copies or units requires a matching setup. A changed
+model must be previewed again. Check the save status after submitting an edit.
+The setup does not select sizes or check strength. To change the settings,
+edit them and propose again. Clear the checkbox to forget them.
+
 ## What works, and where it stops
 
 | Subject | Works | Refused, or not looked at |

@@ -24,7 +24,7 @@ export function connectorSheetSpec(model: ModelState, request: CalcSheetBuildReq
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "Stated product values", note: "Capacities, fasteners, sizes and limits are typed from each product's own source, given with it. None is built in, scaled or converted. Each is used only for a load at least as short as the one it is published for (NDS load duration factor for ASD, time effect factor for LRFD)." },
-      { section: "ASCE 7 2.4.1", note: "Combinations 1 to 4 on the gravity transfer's reactions (snow at 0.7 under ASCE 7-22). Wind uplift and other loads only where stated." },
+      { section: "ASCE 7 2.4.1", note: "Combinations 1 to 4 on the gravity transfer's reactions (snow at 0.7 under ASCE 7-22). Roof uplift from the roof uplift set where one is named; other loads only where stated." },
       { section: "Not covered", note: "Foundation anchorage beyond the capacity stated for it or the anchors listed here, a wood member not listed under Both sides of each connection, and any product whose source is not entered." },
     ],
     sections: [
@@ -36,7 +36,7 @@ export function connectorSheetSpec(model: ModelState, request: CalcSheetBuildReq
         // Over capacity first, then a load that isn't checked, so a passing one never stands for it.
         const rank = (s: string) => (s === "over" ? 0 : s === "ok" ? 2 : 1);
         const k = [...c.checks].sort((a, b) => rank(a.status) - rank(b.status) || (b.ratio ?? -1) - (a.ratio ?? -1) || b.demand.lb - a.demand.lb)[0];
-        return [c.id, k ? print(k.point.split("/").slice(1).join(" ")) : "-", k ? print(k.demand.name) : "-", k ? `${Math.round(k.demand.lb)} lb ${k.demand.direction}` : "-", k?.capacity ? `${k.capacity} lb` : "not stated", k?.ratio != null ? k.ratio.toFixed(2) : "-", c.status === "ok" ? "OK" : c.status === "over" ? "OVER" : "NOT COMPLETE"];
+        return [c.id, k ? print(k.point.includes("@") ? c.points.find((p) => p.id === k.point)?.label ?? k.point : k.point.split("/").slice(1).join(" ")) : "-", k ? print(k.demand.name) : "-", k ? `${Math.round(k.demand.lb)} lb ${k.demand.direction}` : "-", k?.capacity ? `${k.capacity} lb` : "not stated", k?.ratio != null ? k.ratio.toFixed(2) : "-", c.status === "ok" ? "OK" : c.status === "over" ? "OVER" : "NOT COMPLETE"];
       }) },
       ...(read.connections.some((c) => c.memberSides.length) ? [{ title: "Both sides of each connection (the worse one counts)", headers: ["Mark", "Load", "Product", "Wood member", "Member's worst check", "State", "Connection"], rows: read.connections.flatMap((c) => (c.memberSides.length ? c.memberSides : [null]).map((m) => {
         const ratio = (v: number | undefined | null) => (v == null ? "not checked" : v.toFixed(2));
@@ -67,5 +67,5 @@ export const CONNECTOR_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const dep of connectorSetOf(elements, el)?.dependsOn ?? []) if (elements[dep]) out.add(elements[dep].id);
     return true;
   },
-  couldRead: (elements, id, candidate) => isConnectorSet(elements[id]) && ["wall", "component", "beam", "column", "determination"].includes(candidate.kind),
+  couldRead: (elements, id, candidate) => isConnectorSet(elements[id]) && ["wall", "component", "part", "beam", "column", "determination"].includes(candidate.kind),
 };

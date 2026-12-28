@@ -6,6 +6,7 @@ import { CIVIL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { PARCEL_YIELD_BLOCK_DEPENDENCY, SITE_YIELD_SHEET } from "./site-yield-sheet";
 import { MASSING_FIT_SHEET } from "./massing-fit-sheet";
+import { SLOPE_TIE_IN_SHEET } from "./slope-tie-in";
 import { FEATURE_LINE_EXCHANGE_SHEET } from "./feature-line-exchange";
 import { IMPORT_LANDXML_SURFACES_COMMAND, SURFACE_CUT_FILL_CALC } from "./grading-command";
 import { GRADING_SURFACE_KIND_ROW } from "./surfaces";
@@ -254,6 +255,6 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
   contribute(LIBRARY_ROWS_POINT, CIVIL_SCHEDULE_TEMPLATES),
   contribute(FORM_SCHEDULE_POINT, CIVIL_FORM_SCHEDULES),
   contribute(PACK_READ_POINT, CIVIL_PACK_READS),
-  contribute(CALC_SHEET_POINT, [SITE_YIELD_SHEET, MASSING_FIT_SHEET, FEATURE_LINE_EXCHANGE_SHEET, ROAD_QUANTITIES_SHEET, POOL_SHEET]),
+  contribute(CALC_SHEET_POINT, [SITE_YIELD_SHEET, MASSING_FIT_SHEET, FEATURE_LINE_EXCHANGE_SHEET, ROAD_QUANTITIES_SHEET, POOL_SHEET, SLOPE_TIE_IN_SHEET]),
   contribute(BLOCK_DEPENDENCY_POINT, [PARCEL_YIELD_BLOCK_DEPENDENCY]),
 ]);

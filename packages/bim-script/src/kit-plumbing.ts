@@ -18,6 +18,7 @@ import {
   nominalInOf,
   partClearances,
   partConnector,
+  resolveConnectors,
   partFootprint,
   resolveFitting,
   runNeighbours,
@@ -46,7 +47,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { planEaveDrain, type EaveDrainResult, type EaveDrainSpec } from "@permitzip/bim-pack-architecture";
 export type { EaveDrainResult, EaveDrainSpec } from "@permitzip/bim-pack-architecture";
-import { compareDrainFall } from "@permitzip/bim-calc";
+import { combustionConnectors, compareDrainFall } from "@permitzip/bim-calc";
 import { gasPressurePair, type GasPressureInput, type GasPressurePair } from "@permitzip/bim-calc";
 export type { GasPressureInput, GasPressurePair } from "@permitzip/bim-calc";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
@@ -658,6 +659,54 @@ export interface ExpansionTankReview {
   readonly notChecked: readonly string[];
 }
 
+export interface ApplianceVentRule {
+  /** The maker's instructions and page. It is printed beside the result. */
+  readonly source: string;
+  /** The longest pipe allowed, with elbows counted. */
+  readonly maxLength?: Measure;
+  /** The nominal pipe size that length is for. */
+  readonly diameter?: Measure;
+  /** What each elbow counts for. Give family for one kind of elbow only, such as a long sweep. */
+  readonly elbows?: readonly { readonly angleDeg: number; readonly counts: Measure; readonly family?: string }[];
+  /** How the exhaust has to rise on its way out, so what condenses runs back: { rise: units.in(0.25), per: units.ft(1) }. */
+  readonly minRise?: { readonly rise: Measure; readonly per: Measure };
+}
+export interface ApplianceVentSpec {
+  readonly appliance: string;
+  readonly rule: ApplianceVentRule;
+  /** For the combustion air pipe, when its limits differ from rule. */
+  readonly airRule?: ApplianceVentRule;
+  /** Only needed when the part's connectors don't say which one it is. */
+  readonly exhaustConnector?: string;
+  readonly airConnector?: string;
+  /** The least distance the maker allows between the two open ends. */
+  readonly minSeparation?: Measure;
+}
+export interface ApplianceVentReview {
+  readonly appliance: string; readonly mark: string;
+  readonly runs: readonly {
+    readonly kind: "exhaust" | "air"; readonly connector: string; readonly source: string;
+    readonly straight: Measure;
+    readonly elbows: readonly { readonly angleDeg: number; readonly family: string | null; readonly count: number; readonly each: Measure | null }[];
+    /** Straight pipe and every elbow's allowance. Null when something on the way couldn't be counted. */
+    readonly equivalentLength: Measure | null;
+    readonly maxLength: Measure | null;
+    readonly diameters: readonly Measure[];
+    readonly endsAt: { readonly x: Measure; readonly y: Measure; readonly z: Measure } | null;
+    /** The part at the end, such as a vent cap. */
+    readonly terminal: string | null;
+    /** The least any level leg rises on its way out, as a ratio. Negative: it falls. Null: no level leg. */
+    readonly leastRise: number | null;
+    readonly status: "within_limit" | "too_long" | "not_known";
+  }[];
+  readonly separation: Measure | null;
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "shared" | "in_line_part" | "fitting_not_counted" | "wrong_size" | "too_long" | "limit_missing" | "elbow_missing" | "falls_away" | "rise_too_small" | "rise_not_drawn" | "too_close";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface CombustionAirRule {
   /** The code, its edition and section, or the appliance maker. */
   readonly source: string;
@@ -819,6 +868,8 @@ export interface MoveStackSpec {
 const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true });
 const READ_FIXTURE_SYMBOLS_OPTIONS = knownOptionKeys<ReadFixtureSymbolsSpec>({ layers: true });
 const EXPANSION_TANK_OPTIONS = knownOptionKeys<ExpansionTankSpec>({ tank: true, maxPressurePsi: true, fillPressurePsi: true, prechargePsi: true, coldF: true, hotF: true, addedGal: true });
+const APPLIANCE_VENT_OPTIONS = knownOptionKeys<ApplianceVentSpec>({ appliance: true, rule: true, airRule: true, exhaustConnector: true, airConnector: true, minSeparation: true });
+const APPLIANCE_VENT_RULE_OPTIONS = knownOptionKeys<ApplianceVentRule>({ source: true, maxLength: true, diameter: true, elbows: true, minRise: true });
 const COMBUSTION_AIR_OPTIONS = knownOptionKeys<CombustionAirSpec>({ space: true, openTo: true, rule: true, openings: true, leaveOut: true });
 const HOT_WATER_LOOP_OPTIONS = knownOptionKeys<HotWaterLoopSpec>({ heater: true, maxLength: true, maxVolume: true, source: true });
 const ROOF_DRAINAGE_OPTIONS = knownOptionKeys<RoofDrainageSpec>({ roof: true, drains: true, scuppers: true, excludeOpenings: true, addedArea: true, rainfallInPerHr: true });
@@ -1308,28 +1359,6 @@ function parseFindingsFromDetail(detail: unknown): Array<{ readonly code?: strin
   return out;
 }
 
-function findMatchingConnectorId(
-  model: ModelState,
-  part: PartInstance,
-  explicit: string | undefined,
-  patterns: readonly RegExp[],
-): string | null {
-  const pt = model.elements[part.typeId];
-  if (pt?.kind !== "part_type") return null;
-  const connectors = pt.definition.connectors;
-  if (explicit) {
-    if (!connectors.some((c) => c.id === explicit)) {
-      throw new ScriptRunError(`Part "${part.mark || part.id}" (${part.typeId}) has no connector "${explicit}". Available: ${connectors.map((c) => c.id).join(", ") || "none"}.`);
-    }
-    return explicit;
-  }
-  for (const re of patterns) {
-    const hit = connectors.find((c) => re.test(c.id) || re.test(c.label));
-    if (hit) return hit.id;
-  }
-  return null;
-}
-
 function equipmentTopPointMm(model: ModelState, part: PartInstance): { x: number; y: number; zAboveLevel: number } {
   const pt = model.elements[part.typeId];
   let heightMm = 1200;
@@ -1614,6 +1643,17 @@ export const plumbing = {
   reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview {
     assertKnownOptions(spec, EXPANSION_TANK_OPTIONS, "plumbing.reviewExpansionTank");
     return ctx.read<ExpansionTankReview>("plumbing.review_expansion_tank", spec);
+  },
+
+  /**
+   * Measure one gas appliance's exhaust and combustion air pipes, from its connectors to where they stop, against the
+   * maker's limits you give with their source. It builds in no limits and approves nothing.
+   */
+  reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview {
+    assertKnownOptions(spec, APPLIANCE_VENT_OPTIONS, "plumbing.reviewApplianceVent");
+    if (spec.rule) assertKnownOptions(spec.rule, APPLIANCE_VENT_RULE_OPTIONS, "plumbing.reviewApplianceVent rule");
+    if (spec.airRule) assertKnownOptions(spec.airRule, APPLIANCE_VENT_RULE_OPTIONS, "plumbing.reviewApplianceVent airRule");
+    return ctx.read<ApplianceVentReview>("plumbing.review_appliance_vent", spec);
   },
 
   /**
@@ -2840,22 +2880,27 @@ export const plumbing = {
       const levelShiftMm = levelElevationMm(m, targetLevelId) - levelElevationMm(m, startLevelId);
       const top = equipmentTopPointMm(m, part);
 
-      const exhaustConnId = findMatchingConnectorId(m, part, spec.exhaust?.connectorId, [
-        /^flue$/i,
-        /combustion[_ -]?exhaust/i,
-        /exhaust/i,
-        /vent/i,
-      ]);
-      const intakeSpec = spec.intake === true ? {} : spec.intake || undefined;
-      const intakeConnId = intakeSpec
-        ? findMatchingConnectorId(m, part, intakeSpec.connectorId, [
-            /combustion[_ -]?air/i,
-            /intake/i,
-            /outdoor[_ -]?air/i,
-          ])
-        : null;
-
       const partTypeEl = m.elements[part.typeId];
+      const connectors = partTypeEl?.kind === "part_type"
+        ? resolveConnectors(partTypeEl.definition, part.values).filter((c) => c.domain === "pipe" || c.domain === "duct")
+        : [];
+      const candidates = combustionConnectors(connectors);
+      const choose = (kind: "air" | "exhaust", explicit?: string): string | null => {
+        if (explicit !== undefined) {
+          if (!connectors.some((c) => c.id === explicit)) {
+            throw new ScriptRunError(`Part "${part.mark || part.id}" (${part.typeId}) has no pipe or duct connector "${explicit}". Available: ${connectors.map((c) => c.id).join(", ") || "none"}.`);
+          }
+          return explicit;
+        }
+        const ids = candidates[kind];
+        if (ids.length > 1) throw new ScriptRunError(`Choose a ${kind} connector on ${part.mark || part.id} with connectorId: ${ids.join(", ")}.`);
+        return ids[0] ?? null;
+      };
+      const exhaustConnId = choose("exhaust", spec.exhaust?.connectorId);
+      const intakeSpec = spec.intake === true ? {} : spec.intake || undefined;
+      const intakeConnId = intakeSpec ? choose("air", intakeSpec.connectorId) : null;
+      if (intakeConnId !== null && intakeConnId === exhaustConnId) throw new ScriptRunError("Exhaust and combustion air require different connectors.");
+
       const exhaustResolved =
         exhaustConnId && partTypeEl?.kind === "part_type" ? partConnector(part, partTypeEl, exhaustConnId) ?? null : null;
       const intakeResolved =

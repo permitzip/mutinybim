@@ -27,6 +27,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.site_evidence_pins` | Capture exact native records for a site constraint review |
 | `civil.site_utilities` | Civil site utilities (water, fire main, sanitary, dry utilities): pipes, appurtenances, cover, separation, handoffs, and quantity takeoffs |
 | `civil.site_yield_study` | Work the most floor area and units a parcel's zoning envelope allows from stated controls |
+| `civil.slope_tie_in` | Find where slopes from a graded edge meet a surface |
 | `civil.storm_hydraulics` | FHWA HEC-22 storm pipe capacity (Tc/IDF/CA) and HGL/EGL backwater results |
 | `civil.storm_network` | Civil storm network (follow the water: structures, catchments, pipes, runoff & findings) |
 | `civil.terrain_wall_findings` | Terrain contact and design grade along a named wall face |
@@ -66,6 +67,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.sequence` | Sequence of operation |
 | `mechanical.sequence_starter` | Starter sequence of operation |
 | `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
+| `plumbing.review_appliance_vent` | Review an appliance's exhaust and combustion air pipes |
 | `plumbing.review_combustion_air` | Review the air a room gives its gas appliances |
 | `plumbing.review_expansion_tank` | Review a thermal expansion tank |
 | `plumbing.review_hot_water_loop` | Review a water heater's return and the pipe to each outlet |

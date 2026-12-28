@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isWitnessData } from "./witness-data";
+import { isPlainData } from "@permitzip/bim-kernel";
 import { handoverDigest } from "./loaded-handover-witness";
 import { add, sub, type Interval as I } from "../interval";
 
@@ -40,7 +40,7 @@ function valid(q: unknown): q is LoadHandoverInput {
 /** Never turn a malformed runtime declaration into a supported request by JSON coercion. */
 function snapshot(authored: LoadHandoverInput): unknown {
   try {
-    if (!isWitnessData(authored)) return null;
+    if (!isPlainData(authored)) return null;
     const q: unknown = JSON.parse(JSON.stringify(authored)) as unknown;
     return valid(q) && !valid(authored) ? null : q;
   } catch { return null; }

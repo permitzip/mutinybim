@@ -1601,10 +1601,12 @@ describe("createShowcaseDemoModel", () => {
       "A-1116",
       "A-1131",
       "A-1132",
+      "A-1134",
       "A-1135",
       "A-1136",
       "A-1137",
       "A-1141",
+      "A-1143",
       "A-1260",
       "A-151",
       "A-201",
@@ -1646,6 +1648,8 @@ describe("createShowcaseDemoModel", () => {
       "C-120",
       "C-121",
       "C-123",
+      "C-126",
+      "C-128",
       "C-133",
       "C-301",
       "C-302",
@@ -1804,6 +1808,7 @@ describe("createShowcaseDemoModel", () => {
       "M-220",
       "M-221",
       "M-223",
+      "M-224",
       "M-301",
       "M-302",
       "M-303",
@@ -1866,6 +1871,7 @@ describe("createShowcaseDemoModel", () => {
       "P-119",
       "P-131",
       "P-132",
+      "P-133",
       "P-134",
       "P-135",
       "P-501",
@@ -1935,6 +1941,7 @@ describe("createShowcaseDemoModel", () => {
       "S-623",
       "S-624",
       "S-625",
+      "S-620",
       "S-621",
       "S-626",
       "S-627",
@@ -2825,6 +2832,11 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["A: THROUGH ROOF", "B: OPEN IN ATTIC", "C: OPEN IN ROOM", "D: CAPPED"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p119-vent-ends")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-224") {
+        // A small piping plan and its schematic: each coil's own flow on its box, its supply and its return.
+        const printed = [...sceneToSvg(scene).replace(/\u00a0/g, " ").matchAll(/(\d+ GPM)</g)].map((m) => m[1]).sort();
+        expect(printed).toEqual(["15 GPM", "15 GPM", "15 GPM", "30 GPM", "30 GPM", "30 GPM", "5 GPM", "5 GPM", "5 GPM", "50 GPM"]);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
