@@ -43,7 +43,7 @@ import { compileScheduleFilter, filterValueProblem, type CellPredicate } from ".
 import { planFieldEdit, type CellEditPlan, type ScheduleCellEdit, type TypeEditDraft } from "./edit";
 import { V1_SCHEDULE_PROFILE_ID } from "./v1";
 import { FieldReaders, resolveStep, storedValueFits, type Elements, type FieldType, type PathReader } from "./fields";
-import { columnText } from "./cell-text";
+import { CAPITALS_SCHEDULE_PROFILE_ID, columnText } from "./cell-text";
 import { cellAt, rebuildColumn, toColumnValues } from "./column-values";
 import { isStaticScheduleDefinition, openStaticSchedule, validateStaticScheduleDefinition } from "./static-rows";
 import { ScheduleDefinitionError, type CellValue, type ColumnId, type ColumnValues, type RowGroup, type RowHighlight, type RowKey, type RowPatch, type RowSet, type RowSetColumn, type RowUpsert, type ScheduleChange, type ScheduleProblem } from "./types";
@@ -672,7 +672,8 @@ export function scheduleProfile(def: ScheduleDefinitionV2, unitSystem?: "imperia
     const found = BUILTIN_PROFILES.find((p) => p.id === id);
     if (found) return found;
   }
-  return unitSystem === "metric" ? PROFILE_METRIC_MM : PROFILE_US_FEET_INCHES;
+  const own = unitSystem === "metric" ? PROFILE_METRIC_MM : PROFILE_US_FEET_INCHES;
+  return id === CAPITALS_SCHEDULE_PROFILE_ID ? { ...own, id } : own;
 }
 
 /** A cell as text in the profile's own unit, for filters and for groups no column prints. */

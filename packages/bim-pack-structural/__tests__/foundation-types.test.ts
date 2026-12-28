@@ -42,7 +42,7 @@ import {
   proposeFoundationTypes,
   foundationTypeImpact,
 } from "../src/foundation-types";
-import { foundationCallout } from "../src/foundation-annotation";
+import { columnPlanKey, foundationPlanKey } from "../src/plan-keys";
 
 installFirstPartyAddOns();
 
@@ -249,13 +249,16 @@ describe("plan marks and the column key follow the type", () => {
     expect(tagOf(m, "f1-copy")).toEqual(["F5.0"]);
   });
 
-  it("the column / base plate / footing key prints the type mark with the footing size", () => {
+  it("the column key has the section over the base plate, and the footing its own key with its type mark", () => {
     const m = fixture();
     pad(m, "f1", 0, 0, 5 * FT, "t-f5");
     m.ok({ type: "create_element", elementId: "c1", levelId: "L1", kind: "column", placement: { kind: "point", position: { x: 0, y: 0 } }, size: { widthMm: 300, depthMm: 300 }, values: { "struct.section": "W10X33", "struct.base_plate": "BP1", "struct.footing": "f1" } } as never);
-    const key = withModelStatePacks(m.head, () => foundationCallout(m.head, m.head.elements["c1"]!, "W10X33", "imperial"));
-    expect(key.column).toEqual(["W10X33", "BP1"]);
-    expect(key.footing[0]).toMatch(/^F5\.0 /);
+    const ctx = { elements: m.head.elements, scale: 48, levelId: "L1", detail: "medium", drawing: "view", lookingUp: false, discipline: "structure", unitSystem: "imperial", connectedTo: () => null } as const;
+    const words = (key: ReturnType<typeof columnPlanKey>) => (key ?? []).flatMap((g) => (g.form === "tag_place" ? [g.text] : []));
+    withModelStatePacks(m.head, () => {
+      expect(words(columnPlanKey(m.head.elements["c1"]!, ctx))).toEqual(["W10X33", "BP1"]);
+      expect(words(foundationPlanKey(m.head.elements["f1"]!, ctx))[0]).toBe("F5.0");
+    });
   });
 
   it("an instance that differs from its type is flagged, with what differs", () => {
@@ -289,11 +292,11 @@ describe("concrete quantity summary", () => {
     const pierVol = Math.PI * (12 * IN) ** 2 * (36 * IN) / 1e9;
     expect(m3(["p1", "p2"])).toBeCloseTo(2 * pierVol, 6);
     const text = JSON.stringify(r.result);
-    expect(text).toContain("Pad Footings");
+    expect(text).toContain("PAD FOOTINGS");
     expect(text).toContain("Piers");
-    expect(text).toContain("Pedestals");
-    expect(text).toContain("Continuous Footings");
-    expect(text).not.toContain("Slab on Grade");
+    expect(text).toContain("PEDESTALS");
+    expect(text).toContain("CONTINUOUS FOOTINGS");
+    expect(text).not.toContain("SLAB ON GRADE");
   });
 
   it("recalculates when a type's thickness changes, and counts only flagged slabs as slab on grade", () => {
@@ -304,11 +307,11 @@ describe("concrete quantity summary", () => {
     const after = measureElement(m.head.elements, m.head.elements["a0"]!)?.values["qto.volume"];
     expect(after).toBeCloseTo((before ?? 0) * 2, 6);
     m.ok({ type: "create_element", elementId: "sg", kind: "slab", levelId: "L1", placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }, { x: 0, y: 10 * FT }] }, size: { thicknessMm: 5 * IN }, values: {} } as never);
-    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).not.toContain("Slab on Grade");
+    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).not.toContain("SLAB ON GRADE");
     m.ok({ type: "set_element_values", elementIds: ["sg"], values: { [K.slabOnGrade]: true, "material.id": "wood" } });
-    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).not.toContain("Slab on Grade");
+    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).not.toContain("SLAB ON GRADE");
     m.ok({ type: "set_element_values", elementIds: ["sg"], values: { "material.id": "architecture.concrete" } });
-    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).toContain("Slab on Grade");
+    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).toContain("SLAB ON GRADE");
   });
 });
 

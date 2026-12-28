@@ -11,13 +11,13 @@ import { buildRowSet } from "@permitzip/bim-kernel/schedules";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { slabLegendSchedule } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { SLAB_TYPES_QUANTITY_VIEW, SLAB_TYPES_GROUP, SLAB_TYPES_SHEET, SLAB_TYPES_SLABS, SLAB_TYPES_TAG_STYLE } from "../src/seed/showcase-slab-types";
+import { SLAB_TYPES_QUANTITY_VIEW, SLAB_TYPES_GROUP, SLAB_TYPES_SHEET, SLAB_TYPES_SLABS } from "../src/seed/showcase-slab-types";
 import { installFirstPartyAddOns } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
 const model: ModelState = createShowcaseDemoModel("showcase-s524");
-const tag = (id: string) => withModelStatePacks(model, () => tagLines(model, { elementId: id, template: "auto", leader: false, styleId: SLAB_TYPES_TAG_STYLE } as TagSpec));
+const tag = (id: string) => withModelStatePacks(model, () => tagLines(model, { elementId: id, template: "auto", leader: false } as TagSpec));
 const rows = (def: ReturnType<typeof slabLegendSchedule>) =>
   withModelStatePacks(model, () => {
     const set = buildRowSet(model, def, { viewId: "v", revision: model.revision, registry: fieldProviderRegistry() });

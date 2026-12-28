@@ -61,9 +61,11 @@ import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type S
 import { facesInSight, paintOrder } from "./paint-order";
 import { joinConvexPieces } from "../placement/join-pieces";
 import { FaceIndex, atDrawingScale, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
-import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
+import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf, planKeyOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
+import { activeClassRegistry } from "../registry";
+import { classPlanKeyDiscipline } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic } from "../registry/kind-row-faces";
 import {
@@ -556,6 +558,12 @@ export function referenceMemberLabelHidden(model: Pick<ModelState, "elements">, 
   return !disciplineListCovers(view.props?.showReferenceDisciplines ?? [], own);
 }
 
+/** Whether a plan leaves a member's key off as another discipline's (`referenceMemberLabelHidden`); a key that is the plan's own discipline's to state always prints. */
+export function planKeyHidden(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean {
+  const states = classPlanKeyDiscipline(el, model.elements, activeClassRegistry());
+  return !(states !== null && states === view.props?.discipline) && referenceMemberLabelHidden(model, view, el, look);
+}
+
 /** An element's tone: its category's halftone where the view sets one, otherwise by the view's discipline. */
 function toneFor(model: ModelState, view: ViewElement, el: BimElement): Tone {
   return lookTone(elementLook(model, view, el), disciplineTone(view, el));
@@ -624,7 +632,8 @@ export function planCutHeights(model: ModelState, view: Pick<ViewElement, "viewT
   return { cutHeightMmOf: (el) => cutZ - ownFloor(model, el, floor) };
 }
 
-function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
+/** What a plan's symbols and keys are asked for, exactly as the plan draws them. */
+export function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
   const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
     ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
@@ -1343,6 +1352,7 @@ function drawPlan(
     ceiling && view.props?.viewBottomMm !== undefined
       ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
       : null;
+  const planKeys: { readonly el: BimElement; readonly key: readonly PlanGraphic[] }[] = [];
   for (const el of candidates) {
     drawing(p, { elementId: el.id });
     if (leftOutOfDisciplineView(view, el)) continue;
@@ -1383,6 +1393,10 @@ function drawPlan(
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
     const elGraphicsCtx = look.detailLevel ? { ...graphicsCtx, detail: look.detailLevel } : graphicsCtx;
+    if (tagsShown && !isUnderlayBelow && !taggedHere.has(el.id) && !aboveCut?.(el) && !planKeyHidden(model, view, el, look)) {
+      const key = planKeyOf(el, elGraphicsCtx);
+      if (key && key.length > 0) planKeys.push({ el, key });
+    }
     const graphics = planGraphicsOf(el, elGraphicsCtx);
     if (graphics) {
       // If a pack-contributed kind explicitly returns no plan graphics for this view's discipline
@@ -1664,7 +1678,17 @@ function drawPlan(
     drawing(p, { elementId: t.owner });
     p.prims.push({ kind: "text", at: p.toPaper(t.at), text: t.text, size: t.size, anchor: "middle", vAlign: "middle", mask: true, ...(t.tone !== "ink" ? { tone: t.tone } : {}), ...(t.paperDeg ? { rotate: -t.paperDeg } : {}) });
   };
+  // Keys print last and in full ink: their leaders and boxes sit over the linework, whatever hides or screens the record itself.
+  const emitPlanKeys = () => {
+    const ink: PlanLine = (a, b, pen, dash, color) => lineIn(p, a, b, pen, "ink", dash, undefined, color);
+    for (const k of planKeys) {
+      drawing(p, { elementId: k.el.id });
+      drawPlanGraphics(p, k.el, k.key, { line: ink, screened: ink }, "ink", true, "heavy");
+    }
+    drawing(p);
+  };
   const emitRunLabels = () => {
+    emitPlanKeys();
     for (const rl of pendingRunLabels) {
       drawing(p, { elementId: rl.owner });
       textIn(p, rl.at, rl.text, rl.size, rl.anchor, rl.tone, rl.style);

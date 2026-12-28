@@ -314,6 +314,8 @@ export interface PadApplyPlanSpec {
   readonly mark?: string;
   /** New ids, by role (`ftg`, `anc`, `pad-size`, `plate-size`): the caller's id source, so a retry makes the same edit. */
   readonly newId: (prefix: string) => string;
+  /** Every element type in the model. A resized footing takes the type its new size already has, so one size keeps one mark; left out, only the footing's own type is known. */
+  readonly types?: Iterable<BimElement>;
 }
 
 export interface PadApplyPlan {
@@ -420,7 +422,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     }
     if (autoType && (resize || Math.abs((statedFootingThicknessMm(scope, ftg) ?? 0) - thicknessMm) > 0.001)) {
       const redrawn = { ...ftg, typeId: undefined, size: { x: widthMm, y: depthMm }, values: { ...(ftg.kind === "component" ? ftg.values : {}), "struct.footing_thickness_mm": thicknessMm } } as BimElement;
-      const next = foundationCompletion({ elements: scope, added: [] }, redrawn);
+      const next = foundationCompletion({ elements: { ...scope, ...Object.fromEntries([...(spec.types ?? [])].filter((t) => t.kind === "element_type").map((t) => [t.id, t])) }, added: [] }, redrawn);
       const named = next?.type;
       if (typeof named === "string") commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId: named });
       else if (named) {

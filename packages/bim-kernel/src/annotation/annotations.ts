@@ -1501,7 +1501,7 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
     const parsed = parseFieldTemplate(kept.template);
     if (parsed.ok) {
       const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts));
-      if ((filled.any || kept.keep) && filled.text.trim()) out.push(filled.text.trim());
+      if ((filled.any || kept.keep) && filled.text.trim()) out.push(...filled.text.trim().split("\n"));
       continue;
     }
     const fields = tagTemplateFields(line);
@@ -1511,7 +1511,8 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
       if (v) any = true;
       return v;
     });
-    if (any && text.trim()) out.push(text.trim());
+    // A field may wrap its own long text, a slab note say: each line of it is a line of the tag.
+    if (any && text.trim()) out.push(...text.trim().split("\n"));
   }
   if (out.length > 0 && opts.prefix) out[0] = `${opts.prefix}${out[0]}`;
   if (out.length > 0 && opts.suffix) out[out.length - 1] = `${out[out.length - 1]}${opts.suffix}`;

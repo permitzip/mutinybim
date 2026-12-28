@@ -1,4 +1,4 @@
-import { canonicalJson, elementsOfKind, elementValueSource, fineLengthText, instancesOfType, MAX_ELEMENT_IDS_PER_EDIT, measureElement, type Command, paperLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleColumnDef, type ScheduleDefinitionV2, type UnitSystem } from "@permitzip/bim-kernel";
+import { canonicalJson, elementsOfKind, elementValueSource, fineLengthText, instancesOfType, lengthText, MAX_ELEMENT_IDS_PER_EDIT, measureElement, type Command, paperLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleColumnDef, type ScheduleDefinitionV2, type UnitSystem } from "@permitzip/bim-kernel";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 import { concreteMaterial } from "./slab-types";
 import { footingThicknessMm } from "./bodies";
@@ -96,7 +96,7 @@ export const feetText = (mm: number): string => (Math.round((mm / MM_PER_FT) * 1
 
 /**
  * The compact mark a type starts from. Pad: `F5.0` (square plan, side in feet). Continuous:
- * `CF5.0-2.5` (width, depth in feet). Pedestal `PD1`, pile cap `PC1`, pier or pile `P0` count up. Null when what the mark
+ * `CF5.0-2.5` (width, depth in feet). Pedestal `PD1`, pile cap `PC1`, pier or pile `P1` count up. Null when what the mark
  * needs is missing: no mark is invented.
  */
 export function foundationMarkBase(family: FoundationFamily, dims: { readonly widthMm?: number | null; readonly depthMm?: number | null; readonly thicknessMm?: number | null }, existing: Iterable<string> = []): string | null {
@@ -108,7 +108,7 @@ export function foundationMarkBase(family: FoundationFamily, dims: { readonly wi
   }
   const prefix = family === "pedestal" ? "PD" : family === "pile_cap" ? "PC" : "P";
   const used = new Set([...existing].map((m) => m.trim().toUpperCase()));
-  for (let n = family === "pedestal" || family === "pile_cap" ? 1 : 0; n < 10_000; n++) if (!used.has(`${prefix}${n}`)) return `${prefix}${n}`;
+  for (let n = 1; n < 10_000; n++) if (!used.has(`${prefix}${n}`)) return `${prefix}${n}`;
   return null;
 }
 
@@ -268,10 +268,10 @@ export function suggestFoundationFamily(els: Elements, el: BimElement): Foundati
 
 const lengthOrNull = (mm: unknown, units: UnitSystem): string | null => {
   const n = num(mm);
-  return n === null ? null : paperLengthText(n, units);
+  return n === null ? null : lengthText(n, units);
 };
 
-/** `5'-0" X 5'-0"`, the schedule's L × B cell. Both sides or nothing. */
+/** Every length in a foundation schedule reads in feet and inches (`6'-0"`, `1'-6"`), never inches alone. `5'-0" X 5'-0"` is the schedule's L × B cell. Both sides or nothing. */
 export function foundationPlanText(t: BimElement, units: UnitSystem): string | null {
   const family = foundationFamilyOf(t);
   const w = lengthOrNull(own(t, FND_KEYS.widthMm), units);
@@ -334,7 +334,8 @@ export const FOUNDATION_TYPE_FIELDS: readonly Field[] = [
   typeField("fnd.diameter", "Pier diameter", null, lengthCell(FND_KEYS.widthMm)),
   typeField("fnd.thickness", "Thickness", null, lengthCell(FND_THICKNESS_KEY)),
   typeField("fnd.height", "Height", null, lengthCell(FND_HEIGHT_KEY)),
-  typeField("fnd.penetration", "Penetration", null, lengthCell(FND_KEYS.penetrationMm)),
+  // A pier drawn with only its length is as deep as it is long.
+  typeField("fnd.penetration", "Penetration", null, (t, _e, u) => lengthOrNull(own(t, FND_KEYS.penetrationMm), u) ?? (foundationFamilyOf(t) === "pier" ? lengthOrNull(own(t, FND_HEIGHT_KEY), u) : null)),
   typeField("fnd.top_reinf", "Top reinforcement", FND_KEYS.topReinf, reinforcementCell(FND_KEYS.topReinf, "top")),
   typeField("fnd.bottom_reinf", "Bottom reinforcement", FND_KEYS.bottomReinf, reinforcementCell(FND_KEYS.bottomReinf, "bottom")),
   typeField("fnd.vert_reinf", "Vertical reinforcement", FND_KEYS.vertReinf, textCell(FND_KEYS.vertReinf)),
@@ -358,13 +359,13 @@ export const FOUNDATION_TYPE_FIELDS: readonly Field[] = [
 // -------------------------------------------------- instance (plan) fields
 
 /** Where an instance's own quantities are summed from. Slab on grade is only what the engineer flagged. */
-export type ConcreteGroup = "Pad Footings" | "Continuous Footings" | "Pile Caps" | "Pedestals" | "Piers and Piles" | "Slab on Grade";
-export const CONCRETE_GROUPS: readonly ConcreteGroup[] = ["Pad Footings", "Continuous Footings", "Pile Caps", "Pedestals", "Piers and Piles", "Slab on Grade"];
-const GROUP_OF: Readonly<Record<FoundationFamily, ConcreteGroup>> = { pad: "Pad Footings", continuous: "Continuous Footings", pedestal: "Pedestals", pier: "Piers and Piles", pile_cap: "Pile Caps" };
+export type ConcreteGroup = "PAD FOOTINGS" | "CONTINUOUS FOOTINGS" | "PILE CAPS" | "PEDESTALS" | "PIERS AND PILES" | "SLAB ON GRADE";
+export const CONCRETE_GROUPS: readonly ConcreteGroup[] = ["PAD FOOTINGS", "CONTINUOUS FOOTINGS", "PILE CAPS", "PEDESTALS", "PIERS AND PILES", "SLAB ON GRADE"];
+const GROUP_OF: Readonly<Record<FoundationFamily, ConcreteGroup>> = { pad: "PAD FOOTINGS", continuous: "CONTINUOUS FOOTINGS", pedestal: "PEDESTALS", pier: "PIERS AND PILES", pile_cap: "PILE CAPS" };
 
 /** The concrete group of an instance: its type's family, else the owner's convention for an element with no type. */
 export function concreteGroupOf(els: Elements, el: BimElement): ConcreteGroup | null {
-  if (el.kind === "slab") return elementTypeValue(els, el, FND_KEYS.slabOnGrade) === true && concreteMaterial(els, el) ? "Slab on Grade" : null;
+  if (el.kind === "slab") return elementTypeValue(els, el, FND_KEYS.slabOnGrade) === true && concreteMaterial(els, el) ? "SLAB ON GRADE" : null;
   const t = foundationTypeOf(els, el);
   const actual = suggestFoundationFamily(els, el);
   if (!actual) return null;
@@ -415,7 +416,7 @@ export const FOUNDATION_INSTANCE_FIELDS: readonly Field[] = [
   }),
   instanceField("fnd.concrete_group", "Concrete type", (el, e) => concreteGroupOf(e, el)),
   // A pedestal or pier's footprint is not a quantity the summary reports: an area has no meaning there.
-  quantity("fnd.sum_area", "Footprint area", "area", "m2", "qto.area", ["Pedestals", "Piers and Piles"]),
+  quantity("fnd.sum_area", "Footprint area", "area", "m2", "qto.area", ["PEDESTALS", "PIERS AND PILES"]),
   quantity("fnd.sum_volume", "Concrete volume", "volume", "m3", "qto.volume"),
 ];
 
@@ -496,10 +497,10 @@ export const PILE_CAP_SCHEDULE = typeList("PILE CAP SCHEDULE", "pile_cap", [
 ]);
 
 /** Piers and piles are one family: a round shaft with a diameter, and a length or penetration below the reference. */
-export const PIER_SCHEDULE = typeList("PIER AND PILE SCHEDULE", "pier", [
+export const PIER_SCHEDULE = typeList("PIER SCHEDULE", "pier", [
   col("mark", "fnd.mark", "MARK"),
-  col("diameter", "fnd.diameter", "DIAMETER"),
-  col("penetration", "fnd.penetration", "LENGTH / PENETR"),
+  col("diameter", "fnd.diameter", "PIER DIAMETER"),
+  col("penetration", "fnd.penetration", "PENTR"),
   col("vert", "fnd.vert_reinf", "VERT REINF"),
   col("ties", "fnd.ties", "HOOP TIES"),
 ]);
@@ -525,7 +526,7 @@ export const CONCRETE_QUANTITY_SUMMARY: ScheduleDefinitionV2 = {
   grandTotals: true,
   itemize: false,
   presentation: { kind: "list" },
-  display: { textSizeMm: 2.3, emptyText: "NO CONCRETE MODELED" },
+  display: { profile: "mutinybim.capitals", textSizeMm: 2.3, emptyText: "NO CONCRETE MODELED" },
 };
 
 /** The pier schedule's general notes: the engineer's own, numbered as typed. A new schedule starts with none. */

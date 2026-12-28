@@ -1,7 +1,7 @@
 import { PATTERN_DASH, type LinePattern } from "../annotation/detailing";
 import { unitSystemOf } from "../display-units";
 import { kindRowOf } from "../kinds/rows";
-import { activeClassRegistry, classPlanGraphicsOf } from "../registry";
+import { activeClassRegistry, classPlanGraphicsOf, classPlanKeyOf } from "../registry";
 import { greyOfColor, parseHexColor } from "../materials/luminance";
 import { connectionAt, otherEnd } from "../model";
 import type { ViewGraphicsHints } from "../layout/view-graphics-point";
@@ -44,6 +44,9 @@ export function planGraphicsOf(el: BimElement, ctx: PlanGraphicsContext): readon
   const face = kindRowOf(el.kind)?.planGraphics;
   return face ? face(el, ctx) : null;
 }
+
+/** The key the record's class prints over a plan (`planKey`), or null when it has none. */
+export const planKeyOf = (el: BimElement, ctx: PlanGraphicsContext): readonly PlanGraphic[] | null => classPlanKeyOf(el, ctx, activeClassRegistry());
 
 /** A plan pen as a drawing pen; `cut` is the heavy cut line unless the view names one. */
 export function penOf(pen: PlanPen | "none", cut: Pen = "heavy"): Pen {

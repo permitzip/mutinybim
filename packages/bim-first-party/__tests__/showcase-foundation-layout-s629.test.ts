@@ -49,9 +49,9 @@ describe("Showcase S-629", () => {
     const paper = withModelStatePacks(model, () => scheduleV2Paper(model, def));
     if (paper.kind !== "list") throw new Error("not a list");
     const row = (name: string) => paper.table.evaluated.rows.find((r) => r[0] === name)!;
-    expect(row("Continuous Footings")[2]).toContain(((plan.concreteMm3.strips + plan.concreteMm3.legs) / FT3).toFixed(1));
-    expect(row("Pad Footings")[2]).toContain((plan.concreteMm3.pads / FT3).toFixed(1));
-    expect(row("Pedestals")[2]).toContain((plan.concreteMm3.pedestals / FT3).toFixed(1));
+    expect(row("CONTINUOUS FOOTINGS")[2]).toContain(((plan.concreteMm3.strips + plan.concreteMm3.legs) / FT3).toFixed(1));
+    expect(row("PAD FOOTINGS")[2]).toContain((plan.concreteMm3.pads / FT3).toFixed(1));
+    expect(row("PEDESTALS")[2]).toContain((plan.concreteMm3.pedestals / FT3).toFixed(1));
   });
 
   it("has a footing under every named wall and post, none under the partition, and every butt working", () => {

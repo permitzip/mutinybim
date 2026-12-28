@@ -130,6 +130,7 @@ function applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec):
       ...(spec.mark ? { mark: spec.mark } : {}),
       savedAt: spec.savedAt ?? new Date().toISOString(),
       newId: (prefix) => ctx.id(prefix),
+      types: ctx.model.ofKind("element_type"),
     }),
   );
   for (const command of plan.commands) ctx.edit(command);

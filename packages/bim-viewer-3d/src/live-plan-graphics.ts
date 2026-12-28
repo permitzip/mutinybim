@@ -8,7 +8,7 @@
  * whose class adds no symbol are left to the cut. Pure, no three.js: plan
  * model millimetres in, segments and texts out.
  */
-import { activeClassRegistry, classPlanGraphicsFace, drawViewGraphics, elementValues, graphicSegments, kindRowOf, planCutHeights, planGraphicsContext, planGraphicsOf, referenceMemberLabelHidden, resolveViewProps, type BimElement, type ElementId, type ModelState, type PartInstance, type PlanGraphic, type PlanPen, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classPlanGraphicsFace, drawViewGraphics, elementValues, graphicSegments, kindRowOf, planCutHeights, planGraphicsContext, planGraphicsOf, planKeyHidden, planKeyOf, referenceMemberLabelHidden, resolveViewProps, type BimElement, type ElementId, type ModelState, type PartInstance, type PlanGraphic, type PlanPen, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { kernelToScene } from "./coords";
 
 export interface LivePlanSegment {
@@ -105,10 +105,12 @@ export function livePlanSymbols(model: ModelState, opts: LivePlanOptions): LiveP
   for (const el of elementValues(model.elements)) {
     if (opts.levels && !opts.levels.has(levelOf(el))) continue;
     if (opts.hidden?.(el.id)) continue;
+    const labelHidden = props !== undefined && referenceMemberLabelHidden(model, { props }, el);
+    // The printed plan's rule for a key: with its label, leader and box together.
+    if (props === undefined || !planKeyHidden(model, { props }, el)) for (const g of planKeyOf(el, ctx) ?? []) take(g, el.id, segments, texts);
     if (!drawsSymbols(el, model, opts)) continue;
     const graphics = planGraphicsOf(el, ctx);
     if (!graphics) continue;
-    const labelHidden = props !== undefined && referenceMemberLabelHidden(model, { props }, el);
     for (const g of graphics) take(g, el.id, segments, texts, labelHidden);
   }
   liveViewGraphics(model, props ? { ...opts, view: { props } } : opts, segments, texts);
