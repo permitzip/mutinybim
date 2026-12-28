@@ -303,6 +303,23 @@ describe("the building area of a site plan", () => {
     }
   });
 
+  it("retains the lower pavement when a higher slab has an unreadable opening", () => {
+    const m = build(
+      slab("site-slab-curb", [3000, 600], [4000, 1100], { offsetMm: 250 }),
+      slab("site-slab-low", [-50000, -10000], [50000, 100000], { offsetMm: 100 }),
+      slab("site-slab-high", [-50000, -10000], [50000, 100000], { offsetMm: 300 }),
+    );
+    const high = m.elements["site-slab-high"];
+    if (high?.kind !== "slab" || high.placement?.kind !== "area") throw new Error("Missing high slab");
+    const hole = box([-20000, -5000], [30000, 5000]);
+    delete hole[1];
+    const damaged = { ...high, placement: { ...high.placement, holes: [box([1000, 8000], [2000, 9000]), hole] } };
+    const model = { ...m, elements: { ...m.elements, [high.id]: damaged } };
+    const path = withPackSet(SET, () => evaluateSweptPath(model, { centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 30, yFt: 0 }] }));
+    expect(path.conflicts).toMatchObject([{ obstacleId: "site-slab-curb", raisedMm: 150 }]);
+    expect(path.checked?.solids).toMatchObject({ raised: 1, unread: 1, heightsFrom: ["slab"] });
+  });
+
   it("counts every slab of a model that has only slabs so far (control)", () => {
     expect(areas(build(FLOOR, PAD, slab("wing", [12000, 0], [15000, 5000]))).floor).toBe(66);
     expect(areas(build(slab("raised", [0, 0], [10000, 5000], { offsetMm: 1300 }))).floor).toBe(50);
