@@ -15,7 +15,7 @@ import type { HostVoid } from "../hosting/contract";
 import { MATERIAL_EXTERIOR_SIDE_KEY } from "../materials/contract";
 import { traceWallFaceMaterials, type FaceMaterialSource, type TracedFaceMaterial } from "../materials/registry";
 import { areaConvexPieces, convexIntersection } from "../placement/area-pieces";
-import { sampleWallProfileMm, wallProfileStretch } from "../placement/wall-span";
+import { sampleWallProfileMm, wallProfileCoversBand, wallProfileStretch } from "../placement/wall-span";
 import { boundaryFactsIn } from "../spaces/boundary-facts";
 import type { BoundaryRef, Space } from "../spaces/types";
 import type { BimElement, ElementId, ModelState, Vec2, Wall } from "../types";
@@ -190,6 +190,7 @@ interface Measured {
   readonly openings: readonly RoomFaceOpening[];
   readonly unplaced: readonly ElementId[];
   readonly cutByCeiling: boolean;
+  readonly coversBand: boolean;
 }
 
 /** The wall's body between two stations, from `floorMm` (the room's floor) up to `ceilingMm`, with and without its openings. Heights above the room's level. */
@@ -225,6 +226,7 @@ function measureFace(elements: Elements, wall: Wall, lo: number, hi: number, ris
     grossM2, openings, unplaced,
     bottomMm: Math.min(...ys), topMm: Math.max(...ys),
     netM2: unplaced.length > 0 ? null : openings.length === 0 ? grossM2 : areaM2(seen(cuts.flatMap((c) => (c.ring ? [c.ring] : [])))),
+    coversBand: ceilingMm !== null && wallProfileCoversBand(heights, bottom, top),
     cutByCeiling: ceilingMm !== null && heights.some((h) => h.topMm + rise > ceilingMm + SAME_HEIGHT_MM),
   };
 }
@@ -276,6 +278,8 @@ function stretchOf(wall: Wall, edge: Pick<RoomWallFace, "start" | "end">): { rea
 
 /** The part of a measured face between two heights above the room's level. */
 export interface WallFacePart {
+  /** A wall corner, floor or ceiling truncates this band, before any opening deductions. */
+  readonly cutByFace: boolean;
   readonly bottomMm: number;
   readonly topMm: number;
   readonly grossM2: number;
@@ -291,7 +295,10 @@ export function wallFacePart(model: Pick<ModelState, "elements">, spaceId: strin
   const { side, body, lo, hi } = stretchOf(wall, face);
   const rise = elevationOf(elements, wall) - elevationOf(elements, space);
   const m = measureFace(side === "end" ? {} : elements, body, lo, hi, rise, Math.min(toMm, face.topMm), Math.max(0, fromMm));
-  return m && { bottomMm: m.bottomMm, topMm: m.topMm, grossM2: m.grossM2, netM2: m.netM2 };
+  return m && {
+    bottomMm: m.bottomMm, topMm: m.topMm, grossM2: m.grossM2, netM2: m.netM2,
+    cutByFace: !m.coversBand || toMm > face.topMm + SAME_HEIGHT_MM || fromMm < -SAME_HEIGHT_MM,
+  };
 }
 
 function measureRoom(model: Pick<ModelState, "elements">, space: Space, levelId: ElementId, boundary: readonly BoundaryRef[]): RoomWallFinishes {

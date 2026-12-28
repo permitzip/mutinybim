@@ -105,6 +105,26 @@ describe("required heights", () => {
     expect(statuses({ bands: [], required: [rule(1200)] })["w-e"]).toBe("short");
   });
 
+  it("checks each profile corner before deducting openings, even on a short step", () => {
+    // Only 2,000 mm² missing on a 5,800 mm face, but the band is 20 mm short over 100 mm.
+    const step = (height: number) => change(ROOM, "w-s", {
+      bodyProfile: [[0, 1200], [900, 1200], [900, height], [1000, height], [1000, 1200], [6000, 1200]]
+        .map(([atMm, topMm]) => ({ atMm, baseMm: 0, topMm })),
+    });
+    const t = take({ bands: [wainscot], required: [rule(1200)] }, step(1180));
+    expect(t.rows.find((r) => r.wallId === "w-s")).toMatchObject({ cutByFace: true });
+    expect(t.cover.find((r) => r.wallId === "w-s")?.status).toBe("face_too_low");
+    expect(statuses({ bands: [wainscot], required: [rule(1200)] }, step(1199.6))["w-s"]).toBe("covered");
+  });
+
+  it("distinguishes incompatible material from exposed wall of unknown material", () => {
+    const bare = change(ROOM, "w-e", { values: { "material.id": "no.such.material" } });
+    const check = (height: number) => statuses({ bands: [wainscot], required: [rule(height, { materialIds: [PAINT] })] }, bare)["w-e"];
+    expect(check(1200)).toBe("short");
+    expect(check(1500)).toBe("short");
+    expect(statuses({ bands: [wainscot], required: [rule(1500, { materialIds: [TILE] })] }, bare)["w-e"]).toBe("not_known");
+  });
+
   it("does not pass a wall that stops below the height, or a finish it can't tell", () => {
     expect(statuses({ bands: [{ ...wainscot, to: h(3500) }], required: [rule(3500)] })["w-e"]).toBe("face_too_low");
     const bare = change(ROOM, "w-e", { values: { "material.id": "no.such.material" } });

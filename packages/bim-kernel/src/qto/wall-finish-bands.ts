@@ -240,7 +240,7 @@ export function wallFinishBands(model: Pick<ModelState, "elements">, options: Wa
       if (!p) return;
       rows.push({
         ...on, bandId: band.spec.id, materialId: band.spec.materialId, length: mm(face.lengthMm), bottom: mm(p.bottomMm), top: mm(p.topMm),
-        cutByFace: p.grossM2 * 1e6 < (band.span[1] - band.span[0]) * face.lengthMm - SAME_MM * face.lengthMm,
+        cutByFace: p.cutByFace,
         ...areaOf([p]),
       });
     });
@@ -252,19 +252,19 @@ export function wallFinishBands(model: Pick<ModelState, "elements">, options: Wa
     for (const { spec, span } of rules) {
       const accepted = here.filter((b) => spec.materialIds?.includes(b.spec.materialId) ?? true);
       const others = here.filter((b) => !accepted.includes(b)).map((b) => b.span);
-      let open = outside(span, accepted.map((b) => b.span));
-      // The wall's own finish shows wherever no band covers it.
+      const gaps = outside(span, accepted.map((b) => b.span));
+      // An incompatible band hides the base, even if the base material is unknown.
       const ownCounts = spec.materialIds !== undefined && (face.material === null || spec.materialIds.includes(face.material.materialId));
-      const onOwn = ownCounts ? open.flatMap((o) => outside(o, others)) : [];
-      if (ownCounts && face.material) open = open.flatMap((o) => outside(o, onOwn));
-      const uncovered = open.flatMap((o): WallUncovered[] => {
+      const onOwn = ownCounts ? gaps.flatMap((o) => outside(o, others)) : [];
+      const known = ownCounts ? gaps.flatMap((o) => outside(o, onOwn)) : gaps;
+      const missing = (o: Span): WallUncovered[] => {
         const p = part(o);
         return !p || (p.netM2 !== null && p.netM2 <= NOTHING_M2) ? [] : [{ from: mm(p.bottomMm), to: mm(p.topMm), area: p.netM2 === null ? null : m2(p.netM2) }];
-      });
-      const wall = part(span);
-      const low = (wall?.grossM2 ?? 0) * 1e6 < (span[1] - span[0] - SAME_MM) * face.lengthMm;
-      // Bare wall found for certain is short, whatever else is in doubt.
-      const surely = uncovered.some((u) => u.area !== null) && !(ownCounts && face.material === null);
+      };
+      const uncovered = known.flatMap(missing);
+      const surely = uncovered.some((u) => u.area !== null);
+      if (face.material === null) uncovered.push(...onOwn.flatMap(missing));
+      const low = part(span)?.cutByFace ?? true;
       const status: WallCoverStatus = surely ? "short" : uncovered.length > 0 ? "not_known" : low ? "face_too_low" : "covered";
       cover.push({ ...on, requirementId: spec.id, source: spec.source, status, uncovered });
     }
