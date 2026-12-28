@@ -49,8 +49,9 @@ function isBuildingSlab(elements: Elements, slab: Slab): boolean {
 }
 
 /** True when a stored corner has coordinates. A damaged file can hold null in place of a whole corner. */
-export function hasCoordinates(corner: Vec2 | null | undefined): corner is Vec2 {
-  return !!corner && Number.isFinite(corner.x) && Number.isFinite(corner.y);
+export function hasCoordinates(corner: unknown): corner is Vec2 {
+  return typeof corner === "object" && corner !== null && "x" in corner && "y" in corner
+    && Number.isFinite(corner.x) && Number.isFinite(corner.y);
 }
 
 interface Shape {
