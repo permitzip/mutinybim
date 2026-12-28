@@ -852,6 +852,8 @@ export interface CircuitGraphicsSettingsSpec {
   readonly showSwitchedFixturePower?: boolean;
   /** Defaults to showCircuits if the plan has no explicit home run setting. */
   readonly homeRuns?: boolean;
+  /** Curve automatic home runs and center the circuit label above the arrow. Explicitly positioned arrows keep their geometry. */
+  readonly curvedHomeRuns?: boolean;
   readonly switchLegs?: boolean;
   readonly switchLegLabels?: boolean;
   readonly allCopies?: boolean;
@@ -1814,6 +1816,8 @@ export interface ViewChanges {
    * How linked models draw in this view, per link (`linkedPlacementId ?? linkedModelId` from
    * `ctx.model.linkedElements()`): `{ visible, halftone, transparencyPct?, underlay?, categories?, cutPen?,
    * beyondPen?, hiddenElements? }`, e.g. `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }`.
+   * A category covers every class that names the same thing (`IFCWALL`: standard-case and elemented walls too, never
+   * curtain walls); an entry for one exact class is an exception to its category.
    * Each link named replaces that link's display; `null` puts it back to the default; links left out keep theirs.
    * To hide single elements by GlobalId use `documents.hideLinkedElements`, which merges.
    */
@@ -6075,6 +6079,7 @@ export const documents = {
       ...(settings.showCircuits !== undefined ? { showCircuits: settings.showCircuits } : {}),
       ...(settings.showSwitchedFixturePower !== undefined ? { showSwitchedFixturePower: settings.showSwitchedFixturePower } : {}),
       ...(settings.homeRuns !== undefined ? { homeRuns: settings.homeRuns } : {}),
+      ...(settings.curvedHomeRuns !== undefined ? { curvedHomeRuns: settings.curvedHomeRuns } : {}),
       ...(settings.switchLegs !== undefined ? { switchLegs: settings.switchLegs } : {}),
       ...(settings.switchLegLabels !== undefined ? { switchLegLabels: settings.switchLegLabels } : {}),
       ...(settings.allCopies !== undefined ? { allCopies: settings.allCopies } : {}),

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { branchWireForVoltageDrop } from "./circuiting/branch-wire";
+import { electricalLinkDesign } from "./catalog/feeder-types";
 import { deviceSupplyLink, SUPPLY_FROM_HOST_KEY } from "./connections/host-supply";
 import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, elementsOfKind, linkAdapterId, linkServing, serviceLinkName, type ElementId, type ModelState } from "@permitzip/bim-kernel";
@@ -18,6 +20,7 @@ import { planRebalance } from "./connections/rebalance";
 import { modelCodeOutsideNec, readModelElectricalCodeRecord } from "./connections/recorded-code";
 import { CONNECTED_LOAD_ONLY, connectedLoadsOnly } from "./connections/rules";
 import { outageFrom } from "./connections/outage";
+import { modeledSupplyPaths } from "./connections/supply-path";
 import { standbyReport, standbySources } from "./connections/standby";
 import { disconnectPlanInput, planDisconnect } from "./connections/disconnect";
 import { disconnectStarter, distributionOf, electricalConnectorIds } from "./connections/systems";
@@ -677,6 +680,25 @@ function luminaireSourceRead(model: ModelState, input: unknown) {
   return reviewSelectedLuminaireSources(model, fixtureIds);
 }
 
+const BRANCH_WIRE_INPUT = z.object({
+  linkId: z.string().min(1), phaseSize: z.string().min(1), necEdition: edition,
+}).strict();
+
+function branchWireRead(model: ModelState, input: unknown, scope?: PackReadScope) {
+  const parsed = BRANCH_WIRE_INPUT.safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  const { linkId, phaseSize, necEdition: year } = parsed.data;
+  if (!year && scope && (!scope.holdsAll("determination") || !scope.holdsAll("view"))) {
+    return { refused: "Include determinations and views in reads or specify necEdition for the branch wire." };
+  }
+  const link = model.elements[linkId];
+  if (link?.kind !== "service_link") return { refused: "Include the branch circuit in the script reads." };
+  const existing = electricalLinkDesign(link);
+  const result = branchWireForVoltageDrop(model, link, phaseSize, existing?.conductors?.material ?? "cu",
+    existing?.ratingA ?? null, year ? necEdition(year) : undefined);
+  return result.conductors ? { linkId, ...result } : result;
+}
+
 function disconnectRead(model: ModelState, input: unknown) {
   const parsed = disconnectPlanInput.safeParse(input);
   return parsed.success ? planDisconnect(model, parsed.data) : issuesIn(parsed.error);
@@ -727,6 +749,7 @@ function deviceLoadRead(model: ModelState, input: unknown, scope?: PackReadScope
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.device_load", label: "Apparent power on the first device connector", run: deviceLoadRead },
+  { id: "electrical.branch_wire", label: "Manual branch wire and proportional equipment ground for voltage drop", run: branchWireRead },
   { id: "electrical.disconnect_plan", label: "Plan inserting or removing an inline disconnect", run: disconnectRead },
   { id: "electrical.disconnect_starter", label: "Local disconnect type for the supply voltage and switch rating", run: disconnectStarterRead },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
@@ -737,6 +760,7 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.rebalance_plan", label: "Phase moves that balance a panel", run: rebalanceRead },
   { id: "electrical.circuit_template_plan", label: "A room template's circuits for the units given", run: templateRead },
   { id: "electrical.feeder_proposal", label: "The feeder a panel's demand load needs", run: feederRead },
+  { id: "electrical.supply_path", label: "Positive modeled path from a named distribution source to selected loads; single-path radial connectivity only", run: modeledSupplyPaths },
   { id: "electrical.outage", label: "What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why", run: outageRead },
   { id: "electrical.standby", label: "Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches", run: standbyRead },
   { id: "electrical.luminaire_source_evidence", label: "The distribution and aiming used by selected native luminaires", run: luminaireSourceRead },
