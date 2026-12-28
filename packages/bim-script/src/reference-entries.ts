@@ -5463,7 +5463,7 @@ export default defineScript({
     signature: "connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnectorRead",
     example: kitExampleSource("connector-square-route"),
     topics: ["connector position", "connector world position", "connector location", "connector direction", "connector facing", "connector heading", "connector height", "connector elevation", "where is the connector", "rotated part connector", "turned unit", "square to the unit", "base height", "offset above level", "hook up pipe", "connect pipe to rotated equipment", "condensate", "ahead", "leg runs at", "skewed building"],
-    searchPhrases: ["connector world position", "where is a part's connector", "pipe a rotated unit", "connector position and direction"],
+    searchPhrases: ["connector world position", "where is a part's connector", "pipe a rotated unit", "connector position and direction", "check exhaust fan connection"],
   },
   {
     name: "parts.connectorFit",
@@ -5471,7 +5471,7 @@ export default defineScript({
     signature: "connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead",
     example: kitExampleSource("equipment-interface-registration"),
     topics: ["connector alignment", "fan duct alignment", "pipe end alignment", "run end alignment", "plug", "socket", "opening", "enclosure", "equipment fit", "turned around", "line up", "circuit board", "port"],
-    searchPhrases: ["does the plug line up with its opening", "do two connectors line up", "does the fan line up with the duct", "check pipe end alignment"],
+    searchPhrases: ["does the plug line up with its opening", "do two connectors line up", "does the fan line up with the duct", "check pipe end alignment", "check exhaust fan connection"],
   },
   {
     name: "parts.placement",

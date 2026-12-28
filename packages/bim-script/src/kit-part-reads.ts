@@ -222,6 +222,12 @@ export function partConnectorFit(ctx: ScriptContext, input: ConnectorFitInput): 
   assertKnownOptions(input, CONNECTOR_FIT_OPTIONS, "parts.connectorFit");
   const { from, to, facing, within, withinDeg } = input;
   if (facing !== "same" && facing !== "opposed") throw new ScriptRunError('parts.connectorFit: facing is "same" or "opposed".');
+  // A route end must identify itself. Do not reinterpret an incomplete or
+  // mixed reference as another placed connector just because its IDs fit.
+  if (!from || !to || typeof from !== "object" || typeof to !== "object" ||
+    ("partId" in to ? "kind" in to && to.kind !== "part" : to.kind !== "run_end")) {
+    return { result: "unknown", reason: "Give a placed connector and another connector or routes.atRunEnd." };
+  }
   // Runtime scripts need not have been type-checked. Reject malformed measures before conversion can coerce their values.
   if (typeof within !== "object" || within === null || within.kind !== "length" || !Number.isFinite(within.value)) {
     return { result: "unknown", reason: "Give a finite length for the distance tolerance." };

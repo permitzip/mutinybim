@@ -86,6 +86,7 @@ function poseOf(elements: ModelState["elements"], { elementId, port }: Connector
 function checkedPose(
   { position, direction }: { position: RunPoint; direction: RunPoint }, elevationMm: number, name: string, part?: PartInstance,
 ): ConnectorPose | string {
+  if (!position || !direction) return `${name} has no usable place or direction.`;
   const placed = [position.x, position.y, position.z, elevationMm];
   if (part) placed.push(part.position.x, part.position.y, part.offsetMm);
   if (![...placed, part ? part.rotationDeg : 0, direction.x, direction.y, direction.z].every(Number.isFinite) || Math.hypot(direction.x, direction.y, direction.z) === 0) return `${name} has no usable place or direction.`;
@@ -97,7 +98,24 @@ function checkedPose(
 function runPose(elements: ModelState["elements"], { elementId, port }: ConnectorEnd): ConnectorPose | string {
   const run = elements[elementId];
   if (run?.kind !== "run_segment" && run?.kind !== "run_fitting") return `${elementId} isn't a run segment or fitting in this model.`;
-  if (run.kind === "run_segment" && run.flex) return `${elementId} is flexible. Its end direction isn't checked.`;
+  if (run.id !== elementId || typeof port !== "string" || !port) return `Give a named port on ${elementId}.`;
+  if (run.kind === "run_segment") {
+    if (run.flex) return `${elementId} is flexible. Its end direction isn't checked.`;
+    // Both endpoints determine the outward direction. Check them before
+    // segmentPort subtracts coordinates, which would coerce null to zero.
+    if (!run.links || ![run.start, run.end].every((p) => p && [p.x, p.y, p.z].every(Number.isFinite))) {
+      return `${elementId} has incomplete end geometry.`;
+    }
+  } else {
+    if (!Array.isArray(run.ports)) return `${elementId} has no usable ports.`;
+    let matched = false;
+    for (const candidate of run.ports) {
+      if (!candidate) return `${elementId} has an incomplete port.`;
+      if (candidate.id !== port) continue;
+      if (matched) return `${elementId} has more than one port named "${port}".`;
+      matched = true;
+    }
+  }
   const level = elements[run.levelId];
   if (level?.kind !== "level" || !Number.isFinite(level.elevationMm)) return `${elementId}'s level is missing or has no height.`;
   const found = portInfo(elements, { elementId: run.id, port });

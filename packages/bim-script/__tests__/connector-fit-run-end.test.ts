@@ -3,9 +3,15 @@
 import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { building, checks, defineScript, equipment, kitDeclarations, parts, routes, runScript, sliceModel, units } from "../src";
+import { building, checks, defineScript, equipment, kitDeclarations, parts, routes, runScript, searchReference, sliceModel, units } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
+
+test("a fan connection search finds both the saved link and the alignment check", () => {
+  const names = searchReference("check exhaust fan connection", 5).map((entry) => entry.name);
+  expect(names).toEqual(expect.arrayContaining(["parts.connectorAt", "parts.connectorFit"]));
+  expect(searchReference("check pipe end alignment", 1)[0]?.name).toBe("parts.connectorFit");
+});
 
 test("the generated declarations preserve the endpoint kinds on both sides of the check", () => {
   const declarations = kitDeclarations();
@@ -44,6 +50,12 @@ test.each(["duct", "pipe"] as const)("a rotated part can face a %s end and still
       ctx.report("lower", check(piece(0, 2100, 3040), "end"));
       ctx.report("sideways", check(piece(2000, 100, 3100), "end"));
       ctx.report("missing", check(aligned, "other"));
+      // Runtime inputs can bypass the declaration. This reference is neither a
+      // named part connector nor the tagged route end produced by atRunEnd.
+      ctx.report("untagged", parts.connectorFit(ctx, {
+        from: unit.connector("in"), to: { elementId: aligned, port: "end" } as ReturnType<typeof routes.atRunEnd>,
+        facing: "opposed", within: mm(1), withinDeg: 1,
+      }));
       ctx.report("wrong kind", check(unit.id, "in"));
     },
   });
@@ -55,6 +67,7 @@ test.each(["duct", "pipe"] as const)("a rotated part can face a %s end and still
     { value: { result: "fail", offBy: units.mm(60), turnedDeg: 0 } },
     { value: { result: "fail", offBy: units.mm(0), turnedDeg: 90 } },
     { value: { result: "unknown" } },
+    { value: { result: "unknown", reason: expect.stringContaining("routes.atRunEnd") } },
     { value: { result: "unknown" } },
   ]);
 });
