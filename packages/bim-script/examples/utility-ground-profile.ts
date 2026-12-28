@@ -64,14 +64,14 @@ export default defineScript({
         points: points.map((p) => ({ station: units.mm(p.station), elevation: units.mm(p.elevation) })),
       })),
       runs: [{
-        id: "sample-sanitary-run", label: `${Math.round(pipe.lengthMm / 100) / 10} m 8" PVC`,
+        id: "sample-sanitary-run", label: "NPS 8 PVC",
         startStation: units.mm(first.stationMm), startInvert: units.mm(first.invertMm),
         endStation: units.mm(last.stationMm), endInvert: units.mm(last.invertMm),
         diameter: units.mm(pipe.outerDiameterMm), slopeLabel: "2.00%",
       }],
       bands: [{
         label: "GROUND",
-        values: pipe.samples.map((s) => ({ station: units.mm(s.stationMm), text: s.groundMm === null ? "NO GROUND" : (s.groundMm / 1000).toFixed(2) })),
+        values: pipe.samples.map((s) => ({ station: units.mm(s.stationMm), ...(s.groundMm === null ? { text: "NO GROUND" } : { elevation: units.mm(s.groundMm) }) })),
       }],
     });
 

@@ -50,7 +50,7 @@ export function pipeGroundRead(model: ModelState) {
   return { out, pipe };
 }
 
-const feet = (mm: number) => (mm / FT).toFixed(2);
+const metres = (mm: number) => (mm / 1000).toFixed(2);
 
 /** The sheet: a profile view drawn only from the read's stations, and a note quoting it. Run after `showcasePipeGroundModel`. */
 export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
@@ -73,7 +73,7 @@ export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
   const first = pipe.samples[0];
   const last = pipe.samples[pipe.samples.length - 1];
   if (!first || !last) throw new Error("showcase: C-303 read no stations");
-  const missingFt = pipe.coverage.missingStationsMm.map((s) => `${feet(s)} ft`).join(" and ");
+  const missingStations = pipe.coverage.missingStationsMm.map((s) => `${metres(s)} m`).join(" and ");
   const covers = pipe.samples.flatMap((s) => (s.coverMm === null ? [] : [s.coverMm]));
   return [
     { type: "create_group", groupId, name: "C-303 Pipe Under Sampled Ground", description: "A sanitary pipe under a terrain with a gap; shown only on C-303.", defaultVisibility: "hide" },
@@ -81,7 +81,7 @@ export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
     {
       type: "create_view",
       viewId: PIPE_GROUND_VIEW,
-      name: "8\" sanitary under the sampled ground (stations from the terrain)",
+      name: "NPS 8 sanitary under sampled ground",
       viewType: "profile",
       props: {
         discipline: "civil",
@@ -98,13 +98,13 @@ export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
           stationStyle: "us_feet",
           series: ground.map((points, i) => ({ id: `c303-ground-${i + 1}`, label: "GROUND (SAMPLED)", style: "solid" as const, points })),
           runs: [{
-            id: "c303-run", label: `${Math.round(pipe.lengthMm / FT)} LF 8" PVC`, startStationMm: Math.round(first.stationMm), startInvertMm: Math.round(first.invertMm),
+            id: "c303-run", label: "NPS 8 PVC", startStationMm: Math.round(first.stationMm), startInvertMm: Math.round(first.invertMm),
             endStationMm: Math.round(last.stationMm), endInvertMm: Math.round(last.invertMm), diameterMm: Math.round(pipe.outerDiameterMm), slopeLabel: "2.08%",
           }],
           bands: [
-            { label: "GROUND", values: pipe.samples.map((s) => ({ stationMm: Math.round(s.stationMm), text: s.groundMm === null ? "NO GROUND" : feet(s.groundMm) })) },
-            { label: "CROWN", values: pipe.samples.map((s) => ({ stationMm: Math.round(s.stationMm), text: feet(s.crownMm) })) },
-            { label: "INVERT", values: pipe.samples.map((s) => ({ stationMm: Math.round(s.stationMm), text: feet(s.invertMm) })) },
+            { label: "GROUND", values: pipe.samples.map((s) => ({ stationMm: Math.round(s.stationMm), ...(s.groundMm === null ? { text: "NO GROUND" } : { elevationMm: s.groundMm }) })) },
+            { label: "CROWN", values: pipe.samples.map((s) => ({ stationMm: Math.round(s.stationMm), elevationMm: s.crownMm })) },
+            { label: "INVERT", values: pipe.samples.map((s) => ({ stationMm: Math.round(s.stationMm), elevationMm: s.invertMm })) },
           ],
         },
       },
@@ -119,10 +119,10 @@ export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
       width: 640,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: GROUND ALONG A PIPE, SAMPLED FROM THE TERRAIN (PROFILE BELOW)", bold: true }] },
-        { runs: [{ text: `An 8" PVC sanitary pipe, ${feet(pipe.lengthMm)} ft long at 1/4 in. per ft, under a terrain with a strip of no triangles. civil.utilityGroundProfile read ${pipe.coverage.requested} stations at most 5 ft apart from that one surface; ${pipe.coverage.known} had ground.` }] },
-        { runs: [{ text: `No ground at ${missingFt}: the ground line breaks there and the band prints NO GROUND. No other surface fills the gap. Crown and invert come from the pipe's geometry (no inverts recorded), with the pipe table's outside diameter (${(pipe.outerDiameterMm / IN).toFixed(2)} in.).` }] },
-        { runs: [{ text: `Sampled cover runs from ${feet(Math.min(...covers))} ft to ${feet(Math.max(...covers))} ft at the stations with ground. Samples are not continuous ground and not a minimum-cover decision; the cover checks decide cover.` }] },
-        { runs: [{ text: `Every line, label and number in the profile comes from the read (${out.segments.length} pipe, surface ${out.surfaceId}). The utility-ground-profile script draws the same view.` }] },
+        { runs: [{ text: `The NPS 8 PVC sanitary pipe falls 2.08% over ${metres(pipe.lengthMm)} m. The source terrain has a gap. civil.utilityGroundProfile read ${pipe.coverage.requested} stations at most ${PIPE_GROUND_SPACING_MM} mm apart. Of these, ${pipe.coverage.known} had ground.` }] },
+        { runs: [{ text: `The ground line breaks at the gap. The table shows NO GROUND at ${missingStations} from the start. No other surface fills the gap. Crown and invert come from the pipe's geometry (no inverts recorded), with the pipe table's outside diameter (${pipe.outerDiameterMm.toFixed(1)} mm).` }] },
+        { runs: [{ text: `Sampled cover runs from ${metres(Math.min(...covers))} m to ${metres(Math.max(...covers))} m at the stations with ground. Samples are not continuous ground and not a minimum-cover decision; the cover checks decide cover.` }] },
+        { runs: [{ text: `The table and profile use the same pipe and ground observations (${out.segments.length} pipe, surface ${out.surfaceId}). The utility-ground-profile script draws the same view.` }] },
       ],
     },
   ];

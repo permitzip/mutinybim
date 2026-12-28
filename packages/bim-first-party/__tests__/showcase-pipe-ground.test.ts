@@ -47,6 +47,9 @@ describe("Showcase C-303: pipe under sampled ground", () => {
     expect(drawn).toEqual(withGround);
     expect(profile.runs?.[0]).toMatchObject({ startInvertMm: Math.round(pipe.samples[0]!.invertMm), endInvertMm: Math.round(pipe.samples[12]!.invertMm) });
     const ground = profile.bands?.find((b) => b.label === "GROUND");
+    expect(ground?.values.flatMap((v) => v.elevationMm === undefined ? [] : [v.elevationMm])).toEqual(
+      pipe.samples.flatMap((s) => s.groundMm === null ? [] : [s.groundMm]),
+    );
     expect(ground?.values.filter((v) => v.text === "NO GROUND").map((v) => v.stationMm)).toEqual(pipe.coverage.missingStationsMm.map(Math.round));
     expect(model.elements[PIPE_GROUND_PIPE]).toMatchObject({ kind: "run_segment", domain: "pipe" });
   });
