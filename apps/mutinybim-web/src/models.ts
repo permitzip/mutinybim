@@ -24,6 +24,7 @@ import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type BranchChecks, type MergeRecords } from "./hosted-merges";
 import { ModelFileBytes, writeParts } from "./model-file-bytes";
+import { FILE_FORMAT, isModelFile, isModelState, readModelFile, type ModelFile } from "./model-file-read";
 import { fileStamp, ModelRecords, sameStamp, summarize, type ModelSummary, type SummaryOfFile } from "./model-summary";
 import { inMiB, ModelsBusy, OPEN_MODEL_LIMITS, type OpenModelLimits } from "./open-models";
 import { adoptStarterTemplate } from "./starter-template";
@@ -122,15 +123,6 @@ export function previewsOfStarters(): readonly StarterPreview[] {
 /** Available in every model on this host. These are not starter-specific model pins. */
 export const HOST_STARTER_ADDONS = FIRST_PARTY_ADDONS.map(({ manifest: { id, name, version } }) => ({ id, name, version }));
 
-/** The file's shape. A bare model (the first files this app wrote) still opens, with no branches or history. */
-const FILE_FORMAT = "mutinybim-web/model@2";
-interface ModelFile {
-  readonly format: typeof FILE_FORMAT;
-  readonly host: InMemoryHostSnapshot;
-  readonly privateCopyShares?: unknown;
-  readonly mergeRecords?: MergeRecords;
-}
-
 export type CopyShareCapability = "read" | "edit";
 
 interface CopyShare extends LineageGrantRecord {
@@ -154,16 +146,6 @@ function readCopyShares(raw: unknown): readonly CopyShare[] {
       || (row.capability !== "read" && row.capability !== "edit")) return [];
     return [{ lineageId: row.lineageId, userId: row.userId, grantedBy: row.grantedBy, capability: row.capability }];
   }) : [];
-}
-
-function isModelFile(value: unknown): value is ModelFile {
-  if (typeof value !== "object" || value === null || !("format" in value) || value.format !== FILE_FORMAT || !("host" in value)) return false;
-  const host = value.host;
-  return typeof host === "object" && host !== null && "main" in host && "registry" in host && "copies" in host && typeof host.main === "object" && host.main !== null && "head" in host.main && isModelState(host.main.head);
-}
-
-function isModelState(value: unknown): value is ModelState {
-  return typeof value === "object" && value !== null && "modelId" in value && typeof value.modelId === "string" && "elements" in value && typeof value.elements === "object" && "revision" in value && typeof value.revision === "number";
 }
 
 /** Writes a model's file so that a reader has the old file or the new one, never part of one. */
@@ -393,32 +375,35 @@ export class ModelStore {
     this.makeRoom();
     const line = size >= this.limits.largeFileBytes ? "large" : "small";
     const turn = this.reading[line].then(async () => {
-      if (line === "large") await this.roomToRead(size, askedAt);
-      return this.readSaved(modelId);
+      // The guess alone would refuse the largest files for good, though records that share what didn't change take far less.
+      const { largestShare, readPerFileByte } = this.limits;
+      if (line === "large") await this.roomToRead(Math.min(size * readPerFileByte, this.limits.heap().limit * largestShare), size, askedAt);
+      return this.readSaved(modelId, line);
     });
     // Keeps the order only: what was read belongs to whoever asked for it.
     this.reading[line] = turn.then(() => undefined, () => undefined);
     return turn;
   }
 
-  private async readSaved(modelId: string): Promise<SavedModel> {
+  private async readSaved(modelId: string, line: "large" | "small"): Promise<SavedModel> {
     const handle = await open(this.file(modelId), "r");
-    let stamp: BigIntStats, raw: string;
+    let stamp: BigIntStats, parsed: unknown;
     try {
       stamp = await handle.stat({ bigint: true });
-      raw = await handle.readFile("utf8");
+      const fileBytes = Number(stamp.size);
+      // What a large file will take isn't known before it is read, so room is looked for on the way too.
+      parsed = await readModelFile(handle, line === "large" ? { between: () => this.roomToRead(0, fileBytes, performance.now()) } : {});
     } finally { await handle.close(); }
-    const parsed = timedWork("parse a saved model", undefined, (): unknown => JSON.parse(raw));
     if (isModelFile(parsed)) return { stamp, head: parsed.host.main.head, host: parsed.host, ...(parsed.mergeRecords ? { records: parsed.mergeRecords } : {}), copyShares: readCopyShares(parsed.privateCopyShares) };
     if (isModelState(parsed)) return { stamp, head: parsed, host: null, copyShares: [] };
     throw new Error(`[mutinybim-web] the saved file for model ${modelId} is not a model`);
   }
 
-  /** Waits until a file this large fits on the heap. Refuses it rather than let the whole server run out. */
-  private async roomToRead(fileBytes: number, askedAt: number): Promise<void> {
+  /** Waits until this much more fits on the heap. Refuses the file rather than let the whole server run out. */
+  private async roomToRead(bytes: number, fileBytes: number, askedAt: number): Promise<void> {
     for (;;) {
       const { used, limit } = this.limits.heap();
-      const short = used + fileBytes * this.limits.readPerFileByte - limit * this.limits.fullShare;
+      const short = used + bytes - limit * this.limits.fullShare;
       if (short <= 0) return;
       const now = performance.now();
       // Any unused model can go for it, even one used moments ago. What each gives back is a guess, so every pass asks again.

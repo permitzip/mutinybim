@@ -2,7 +2,7 @@
 import { Worker } from "node:worker_threads";
 import { summaryOfFileSchema, type SummaryOfFile } from "./model-summary";
 
-/** Only Main without its history is read, about 6 bytes of heap for each byte of it. One too large for this is opened instead. */
+/** The worker retains Main and parses history one record at a time, about 6 bytes of heap for each byte of it. One too large for this is opened instead. */
 const HEAP_MB = 256;
 /** Loading the worker takes longer than most files, and a list asks for many. */
 const IDLE_MS = 30_000;

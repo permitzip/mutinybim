@@ -12,7 +12,7 @@ import type { Actor, Command } from "@permitzip/bim-kernel";
 import { ModelStore } from "../src/models";
 import { ModelRecords } from "../src/model-summary";
 import { SummaryReader } from "../src/summary-reader";
-import { mainOf, partOf } from "../src/saved-part";
+import { mainOf } from "../src/saved-part";
 
 const sam: Actor = { id: "sam", name: "Sam", kind: "human" };
 const level = (id: string, elevationMm: number): Command => ({ type: "create_level", levelId: id, name: id, elevationMm });
@@ -125,6 +125,20 @@ test("a model file that is damaged, cut short or gone is an error, not a summary
   expect(await readdir(path.join(dir, "records")).catch(() => [])).toEqual([]);
 });
 
+test.each(["last brace", "unsupported format"])("the summary and full reader reject a valid Main with a damaged envelope: %s", async (damage) => {
+  const id = "m-bad-save-01";
+  await saved(id, 1);
+  await rm(path.join(dir, "records"), { recursive: true });
+  const source = (await readFile(fileOf(id), "utf8")).trimEnd();
+  expect(source.endsWith("}")).toBe(true);
+  const broken = damage === "last brace" ? source.slice(0, -1) : source.replace("mutinybim-web/model@2", "mutinybim-web/model@99");
+  expect(broken).not.toBe(source);
+  await writeFile(fileOf(id), broken);
+  await expect(start().head(id)).rejects.toThrow();
+  await expect(start().summaryOf(id)).rejects.toThrow();
+  await expect(stat(recordOf(id))).rejects.toThrow("ENOENT");
+});
+
 test("removing a model removes its record", async () => {
   await saved("m-record-004", 1);
   await start().remove("m-record-004");
@@ -197,28 +211,25 @@ test("a broken records directory cannot prevent archiving or hide an archive err
 });
 
 describe("finding Main in a file", () => {
-  /** Where `keys` is in this text, read in the given pieces. */
-  async function found(text: string, keys: string[], piece = 1 << 20): Promise<unknown> {
+  async function found(text: string, piece = 1 << 20) {
     const file = path.join(dir, "part.json");
     await writeFile(file, text);
     const handle = await open(file, "r");
-    try {
-      const range = await partOf({ read: (buffer: Buffer, at: number, length: number, from: number) => handle.read(buffer, at, Math.min(length, piece), from) } as Parameters<typeof partOf>[0], keys);
-      return range && JSON.parse((await readFile(file)).subarray(range.start, range.end).toString("utf8"));
-    } finally { await handle.close(); }
+    try { return await mainOf(handle, piece); } finally { await handle.close(); }
   }
 
   it("follows keys through text that looks like structure, at any split", async () => {
-    const value = { "é中\"}": [{ host: { main: 1 } }, "main\\", "}],"], deep: { head: "no" }, n: -1.5e3 };
-    const text = JSON.stringify({ note: "\"host\":{\"main\":{\"head\":0}}", list: ["host", { host: { main: { head: 9 } } }], host: { other: { main: { head: 8 } }, main: { before: ["head"], more: 1, head: value, after: 2 } }, tail: [] });
-    for (const piece of [1, 2, 3, 7, 1 << 20]) expect(await found(text, ["host", "main", "head"], piece)).toEqual(value);
-    expect(await found(JSON.stringify(JSON.parse(text), null, 2), ["host", "main", "head"])).toEqual(value);
-    expect(await found('{"host":{"main":{"head":5}}}', ["host", "main", "head"])).toBe(5);
+    const value = { modelId: "m-test", elements: {}, connections: [], revision: 3, text: JSON.stringify({ "é中": "},]" }), n: -1.5e3 };
+    const file = { format: "mutinybim-web/model@2", list: ["host", { host: { main: { head: 9 } } }],
+      host: { registry: {}, copies: {}, main: { before: ["head"], head: value, history: [{ after: "x" }] } } };
+    for (const piece of [1, 2, 3, 7, 1 << 20]) expect(await found(JSON.stringify(file), piece)).toEqual(value);
+    expect(await found(JSON.stringify(file, null, 2))).toEqual(value);
+    await expect(found(JSON.stringify(file).replace('[{"after":"x"}]', '[{"after":}]'), 3)).rejects.toThrow();
   });
 
-  it("finds nothing where a key is missing, elsewhere, or only a text", async () => {
+  it("rejects a missing, misplaced or incomplete Main", async () => {
     for (const text of ["", "[]", "{}", "7", '{"host":5,"main":{"head":1}}', '{"host":{"x":1},"main":{"head":1}}', '{"host":["main"],"x":{"main":{"head":1}}}', '{"host":{"main":{"x":"head"}},"head":1}', '{"host":{"main":{"head":{"cut":1'])
-      expect(await found(text, ["host", "main", "head"])).toBeNull();
+      await expect(found(text)).rejects.toThrow();
   });
 
   it("reads the first files this app wrote, which held only Main", async () => {
