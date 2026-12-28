@@ -2072,6 +2072,7 @@ describe("createShowcaseDemoModel", () => {
       "S-655",
       "S-656",
       "S-657",
+      "S-658",
       "S-660",
       doorHoleSheet,
       storefrontSheet,
@@ -3829,8 +3830,9 @@ describe("createShowcaseDemoModel", () => {
     const bay = new Set<string>([...movedBays.flatMap(ids => Object.values(ids)), ...studySupports, ...FOUNDATION_LAYOUT_IDS.posts, ...FOUNDATION_LAYOUT_IDS.pedestals, ...Object.values(SHOWCASE_STEEL_BAY_IDS).flat(), ...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(HSS_TUBE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...Object.values(RAFTER_PLATES_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS, PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING]);
     // Isolated S-605 checks bearing separately. Preserve the campus count below.
     const study = Object.values(model.elements).filter((el) => el.groupId === "group-s605-secondary-girder");
-    // S-625's, S-645's and S-648's footings carry wood walls, which their own gravity path loads.
-    for (const el of Object.values(model.elements)) if (["group-s625-loads", "group-s643-wood-engineering", "group-s648-raked-wall"].includes(el.groupId ?? "")) bay.add(el.id);
+    // S-625's, S-645's and S-648's footings carry wood walls, which their own gravity path loads. S-658's bay and canopy
+    // carry their own steel deck; showcase-metal-deck.test.ts checks those loads.
+    for (const el of Object.values(model.elements)) if (["group-s625-loads", "group-s643-wood-engineering", "group-s648-raked-wall", "group-s658-metal-deck"].includes(el.groupId ?? "")) bay.add(el.id);
     const studyIds = new Set<string>(study.map(el => el.id));
     expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(6);
     const studyPads = lp.footings.filter(f => studyIds.has(f.id));
