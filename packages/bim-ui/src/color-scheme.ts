@@ -86,6 +86,8 @@ export function subscribeSystemColorScheme(onChange: () => void): () => void {
  * Every text pair is WCAG AA (4.5:1) or better, and focus rings, warnings and
  * on-screen strokes are at least 3:1 (`themeContrastProblems` checks this).
  * `selection` must also read on white paper, because sheets stay white in the dark.
+ * `selection` is also the hosted app's link color, so here it is text: 4.5:1
+ * on the page, the canvas and cards, and still 3:1 on white paper.
  */
 export const mutinyDarkTheme: MutinyTheme = {
   ...mutinyDefaultTheme,
@@ -103,7 +105,7 @@ export const mutinyDarkTheme: MutinyTheme = {
     accent: MUTINY_PALETTE.lime,
     accentForeground: MUTINY_PALETTE.ink,
     accentSubtle: "#353B1B",
-    selection: "#7F9300",
+    selection: "#819500",
     warning: "#E3A33A",
     danger: "#E8705A",
     dangerForeground: MUTINY_PALETTE.ink,

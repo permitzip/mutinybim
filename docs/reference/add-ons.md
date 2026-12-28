@@ -10,7 +10,7 @@ Installed together by `@permitzip/bim-first-party`.
 
 ### Electrical
 
-Id `electrical`, version 1.0.0, written for kernel contract ^1.44.0.
+Id `electrical`, version 1.0.0, written for kernel contract ^1.45.0.
 
 Panels, circuits, feeders and their loads; dedicated equipment space; electrical calcs and checks.
 
@@ -60,7 +60,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 
 ### Plumbing and gas
 
-Id `plumbing_gas`, version 1.0.0, written for kernel contract ^1.44.0.
+Id `plumbing_gas`, version 1.0.0, written for kernel contract ^1.45.0.
 
 Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas sizing.
 
@@ -113,7 +113,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 
 ### Mechanical
 
-Id `mechanical`, version 1.0.0, written for kernel contract ^1.44.0.
+Id `mechanical`, version 1.0.0, written for kernel contract ^1.45.0.
 
 Air and hydronic networks served by equipment; ventilation and pressurization.
 
@@ -156,7 +156,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Occupant density tables | 1 |
 | Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
-| Pack reads | 14 |
+| Pack reads | 15 |
 | Parameter sets | 7 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
@@ -176,7 +176,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 ### Fire protection
 
-Id `fire_protection`, version 1.0.0, written for kernel contract ^1.44.0.
+Id `fire_protection`, version 1.0.0, written for kernel contract ^1.45.0.
 
 Fire protection and its two disciplines, fire alarm and fire suppression, each with its own engineer of record.
 
@@ -190,7 +190,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 
 ### Architecture
 
-Id `architecture`, version 1.0.0, written for kernel contract ^1.44.0.
+Id `architecture`, version 1.0.0, written for kernel contract ^1.45.0.
 
 Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and stairs with their types; clean corners, openings cut in their hosts, rooms bounded by walls, and the building in IFC.
 
@@ -226,13 +226,13 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 
 ### Structural
 
-Id `struct`, version 0.1.0, written for kernel contract ^1.44.0.
+Id `struct`, version 0.1.0, written for kernel contract ^1.45.0.
 
 Steel and precast concrete beams, columns and pad footings, wide-flange and precast section catalogues, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 20 |
+| Add-on library rows | 21 |
 | Block dependencies | 28 |
 | Bodies by class | 25 |
 | Built-in part types | 83 |
@@ -243,6 +243,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Derived-zone rules | 1 |
 | Detailed part models | 83 |
 | Element classes | 51 |
+| Element completion on drawing | 1 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |
@@ -257,7 +258,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 31 |
+| Plan graphics by class | 32 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -265,14 +266,14 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Space-use rates | 1 |
 | Surface faces | 1 |
 | Symbols | 17 |
-| Tag style presets | 6 |
+| Tag style presets | 7 |
 | Values a guest's walk reads | 11 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 
 ### Civil
 
-Id `civil`, version 0.1.0, written for kernel contract ^1.44.0.
+Id `civil`, version 0.1.0, written for kernel contract ^1.45.0.
 
 Storm catchments, inlets, manholes, outfalls and alignments; rational-method runoff on a gravity network; existing and proposed TIN surfaces from LandXML with prismoidal cut and fill.
 
@@ -288,7 +289,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Element kinds | 8 |
 | Existing conditions | 2 |
 | Field providers | 1 |
-| Form schedules | 4 |
+| Form schedules | 5 |
 | Lint rules | 30 |
 | Materials | 38 |
 | Measure rules | 5 |

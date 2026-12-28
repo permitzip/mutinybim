@@ -5,7 +5,7 @@ import { roadJunctionReport, roadNetwork, roadReport } from "@permitzip/bim-pack
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { ROAD_JUNCTION_SHOWCASE } from "../src/seed/showcase-road-junction";
 
-describe("Showcase C-129 road junction", () => {
+describe("Showcase C-135 road junction", () => {
   const model = createShowcaseDemoModel();
 
   it("joins the two streets with nothing left to sort out", () => {
@@ -32,7 +32,7 @@ describe("Showcase C-129 road junction", () => {
 
   it("watches both streets", () => {
     const watches = sheetDependsOn(model, ROAD_JUNCTION_SHOWCASE.sheet);
-    const line = model.elements[asElementId("c129-mill-line")] as BimElement;
+    const line = model.elements[asElementId("c135-mill-line")] as BimElement;
     expect(watches(line.id, line)).toBe(true);
   });
 });
