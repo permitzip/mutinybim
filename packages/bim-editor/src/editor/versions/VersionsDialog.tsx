@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { VersionEntry } from '../../contracts/building-model/branch-versions'
 import type { BranchChannel } from '../branches/useBranches'
 import type { ModelStore } from '../model-store'
+import { useEditorHost } from '../../host'
 import { useChangeKindSlot } from './ChangeKind'
 import type { VersionsState } from './useVersions'
 import { VersionsList } from './VersionsList'
@@ -27,12 +28,13 @@ export interface VersionsDialogProps {
 export function VersionsDialog({ onOpenChange, projectId, modelId, state, onRetry, onSaveVersion, cantEditReason, onNewBranchFrom, channel, store, playback }: VersionsDialogProps) {
   const entries = state.status === 'ready' ? state.entries : null
   const changeKind = useChangeKindSlot({ projectId, modelId, entries, channel, model: null, store })
+  const classifies = useEditorHost().data.changeOrders !== undefined
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto" data-testid="versions-dialog">
         <DialogHeader>
           <DialogTitle>Versions</DialogTitle>
-          <DialogDescription>Saved versions and issued sets of this model. Start a branch from one, or say what kind of change it was.</DialogDescription>
+          <DialogDescription>Saved versions and issued sets of this model. Start a branch from one{classifies ? ', or say what kind of change it was' : ''}.</DialogDescription>
         </DialogHeader>
         {playback && modelId && entries ? (
           <SavedRevisionPlayback key={JSON.stringify([modelId, playback.wallId, playback.connected, playback.historySupported])} modelId={modelId} channel={channel} entries={entries} {...playback} />

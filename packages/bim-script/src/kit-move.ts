@@ -1,4 +1,4 @@
-import type { ModelState } from "@permitzip/bim-kernel";
+import { copyPlainData, type ModelState } from "@permitzip/bim-kernel";
 import type { HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
@@ -121,16 +121,32 @@ function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
   return [mm(x), mm(y), mm(z)];
 }
 
+type VehiclePair = readonly [VehicleCheckSpec, VehicleCheckSpec];
+const pairRequest = (spec: MoveCheckSpec | VehiclePair): spec is VehiclePair => Array.isArray(spec);
+
+/** Snapshot both declarations before the first await. No script data accessor,
+ * iterator or serializer may run between the model read and either answer. */
+function readDrivePair(spec: VehiclePair): [VehicleMove, VehicleMove] {
+  const invalid = (): never => { throw new ScriptBuildError("Give checks.move two vehicle drives as plain data with finite lengths."); };
+  const pair = copyPlainData(spec, invalid, { depth: 12, entries: 16384, characters: 65536 });
+  if (pair.length !== 2 || pair.some(d => d?.kind !== "vehicle")) return invalid();
+  return [vehicleMove(pair[0]), vehicleMove(pair[1])];
+}
+
+export async function move(ctx: ScriptContext, spec: VehiclePair): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>;
 export async function move(ctx: ScriptContext, spec: SlideCheckSpec): Promise<MoveAnswer>;
 export async function move(ctx: ScriptContext, spec: TurnCheckSpec): Promise<TurnMoveAnswer>;
 export async function move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>;
 export async function move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>;
 export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer>;
-export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer> {
-  const { checkJointPathMove, checkStraightMove, checkTurnMove, checkVehicleMove, linkedMoveBounds } = await import("@permitzip/bim-moves");
+export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehiclePair): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | [VehicleMoveAnswer, VehicleMoveAnswer]> {
+  const input = pairRequest(request) ? { drives: readDrivePair(request) } : { spec: request };
+  const { checkJointPathMove, checkStraightMove, checkTurnMove, checkVehicleMove, checkVehiclePair, linkedMoveBounds } = await import("@permitzip/bim-moves");
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
       linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
+    if (input.drives) return checkVehiclePair(model, input.drives, links);
+    const { spec } = input;
     if (spec.kind === "joint-path") return checkJointPathMove(model, jointPathMove(spec), links);
     if (spec.kind === "vehicle") return checkVehicleMove(model, vehicleMove(spec), links);
     const { partId, localAxis } = spec;

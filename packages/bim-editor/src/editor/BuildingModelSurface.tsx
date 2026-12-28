@@ -4043,7 +4043,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openVersions: () => openItem({ kind: 'hub', section: 'versions' }),
       openResponsibilities: () => openItem({ kind: 'hub', section: 'governance' }),
       ...(syncChannel ? { openCopies: () => setHistoryDialog('copies') } : {}),
-      openChangeOrders: () => openItem({ kind: 'hub', section: 'change-orders' }),
+      ...(host.data.changeOrders ? { openChangeOrders: () => openItem({ kind: 'hub', section: 'change-orders' }) } : {}),
     },
     organization: {
       openGroups: () => openItem({ kind: 'hub', section: 'versions' }),
