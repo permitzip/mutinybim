@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pathPieces, profileElevationAt, type ConvexLoft, type PathPiece, type PathPlacement, type Vec2 } from "@permitzip/bim-kernel";
+import { convexIntersectionArea, pathPieces, profileElevationAt, type ConvexLoft, type PathPiece, type PathPlacement, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * A strip of road swept along a stationed centreline: its plan edges, heights, exact plan area and closed body.
@@ -12,6 +12,7 @@ export const ROAD_JOINT_MAX_DEG = 5;
 const CHORD_TOLERANCE_MM = 5;
 const MAX_CHORD_RAD = (5 * Math.PI) / 180;
 const MAX_STATIONS = 20_000;
+const ROAD_TOLERANCE_MM = 1e-6;
 
 /** Where one strip lies across the road. Rises are above the centreline's own height at the same station. */
 export interface StripSection {
@@ -79,7 +80,7 @@ export interface RoadPathProblem {
 
 /** The part of a centreline a road covers, by station. Absent ends are the centreline's own. */
 export function roadPath(path: PathPlacement, levelMm: number, range: { readonly fromMm?: number; readonly toMm?: number } = {}): RoadPath | RoadPathProblem {
-  const all = pathPieces(path).filter((p) => p.lengthMm > 1e-6);
+  const all = pathPieces(path).filter((p) => p.lengthMm > ROAD_TOLERANCE_MM);
   const first = path.startStationMm ?? 0;
   const last = first + all.reduce((sum, p) => sum + p.lengthMm, 0);
   const fromMm = range.fromMm ?? first, toMm = range.toMm ?? last;
@@ -92,7 +93,7 @@ export function roadPath(path: PathPlacement, levelMm: number, range: { readonly
   let before: { readonly piece: PathPiece } | null = null;
   for (const piece of all) {
     const start = Math.max(fromMm, at), end = Math.min(toMm, at + piece.lengthMm);
-    if (end - start > 1e-6) {
+    if (end - start > ROAD_TOLERANCE_MM) {
       const turn = before ? wrap(headingAt(piece, 0) - headingAt(before.piece, before.piece.lengthMm)) : 0;
       if (Math.abs(turn) > (ROAD_JOINT_MAX_DEG * Math.PI) / 180) return { problem: "sharp_corner", stationMm: at, turnDeg: (turn * 180) / Math.PI };
       turns.push(turn);
@@ -119,7 +120,7 @@ export function offsetLengthMm(road: RoadPath, offsetMm: number): number {
 
 /** The station of the first curve too tight for a line at this offset, or null. */
 export function foldStation(road: RoadPath, offsetMm: number): number | null {
-  const at = offsetLengths(road, offsetMm).findIndex((l) => l <= 1e-6);
+  const at = offsetLengths(road, offsetMm).findIndex((l) => l <= ROAD_TOLERANCE_MM);
   return at < 0 ? null : (road.pieces[at]?.startMm ?? null);
 }
 
@@ -132,7 +133,7 @@ function frame(road: RoadPath, index: number, stationMm: number): RoadStation {
   const p = road.pieces[index];
   if (!p) throw new RangeError("That station isn't on the road.");
   const s = stationMm - p.startMm;
-  const atStart = s < 1e-6 && index > 0, atEnd = p.lengthMm - s < 1e-6 && index + 1 < road.pieces.length;
+  const atStart = s < ROAD_TOLERANCE_MM && index > 0, atEnd = p.lengthMm - s < ROAD_TOLERANCE_MM && index + 1 < road.pieces.length;
   const turn = atStart ? (road.turns[index] ?? 0) : atEnd ? (road.turns[index + 1] ?? 0) : 0;
   const heading = headingAt(p.piece, p.fromMm + s) + (atStart ? -turn / 2 : turn / 2);
   return {
@@ -145,7 +146,7 @@ function frame(road: RoadPath, index: number, stationMm: number): RoadStation {
 export function roadStationAt(road: RoadPath, stationMm: number): RoadStation | null {
   if (stationMm < road.fromMm - 0.5 || stationMm > road.toMm + 0.5) return null;
   const s = Math.min(Math.max(stationMm, road.fromMm), road.toMm);
-  const found = road.pieces.findIndex((p) => s <= p.startMm + p.lengthMm + 1e-6);
+  const found = road.pieces.findIndex((p) => s <= p.startMm + p.lengthMm + ROAD_TOLERANCE_MM);
   return frame(road, found < 0 ? road.pieces.length - 1 : found, s);
 }
 
@@ -214,24 +215,29 @@ export function stripBody(road: RoadPath, section: StripSection, depthMm: number
 export function selfCrossing(road: RoadPath, rightMm: number, leftMm: number): number | null {
   const stations = roadStations(road);
   if (!stations) return null;
-  type Edge = { readonly a: Vec2; readonly b: Vec2; readonly i: number };
-  const edges: Edge[] = [];
-  for (const offset of [rightMm, leftMm]) {
-    for (let i = 0; i + 1 < stations.length; i++) {
-      const s = stations[i], t = stations[i + 1];
-      if (s && t) edges.push({ a: offsetPoint(s, offset), b: offsetPoint(t, offset), i });
-    }
+  // Compare the footprints between stations. Parallel returns can overlap
+  // through their ends without either longitudinal edge crossing another.
+  const byX = [];
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const s = stations[i], t = stations[i + 1];
+    if (!s || !t) continue;
+    const ring = stripOutline([s, t], { innerOffsetMm: rightMm, outerOffsetMm: leftMm });
+    const xs = ring.map((p) => p.x), ys = ring.map((p) => p.y);
+    byX.push({ i, ring, lo: Math.min(...xs), hi: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) });
   }
-  const cross = (o: Vec2, p: Vec2, q: Vec2): number => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-  // Sorted by x, so a long road compares only edges that share a span of it.
-  const byX = edges.map((e) => ({ ...e, lo: Math.min(e.a.x, e.b.x), hi: Math.max(e.a.x, e.b.x) })).sort((p, q) => p.lo - q.lo);
+  byX.sort((p, q) => p.lo - q.lo);
   let found: number | null = null;
   for (const [n, e] of byX.entries()) {
     for (let m = n + 1; m < byX.length; m++) {
       const f = byX[m];
-      if (!f || f.lo > e.hi) break;
-      if (Math.abs(f.i - e.i) <= 1) continue;
-      if (cross(e.a, e.b, f.a) * cross(e.a, e.b, f.b) < 0 && cross(f.a, f.b, e.a) * cross(f.a, f.b, e.b) < 0) {
+      if (!f || f.lo >= e.hi) break;
+      if (Math.abs(f.i - e.i) <= 1 || f.bottom >= e.top || f.top <= e.bottom) continue;
+      const area = convexIntersectionArea(e.ring, f.ring);
+      if (area <= 0) continue;
+      // Interpolating a rotated shared edge can leave a sliver. Convert the road's
+      // linear tolerance to area over the possible contact span, not the whole road.
+      const span = Math.hypot(Math.min(e.hi, f.hi) - f.lo, Math.min(e.top, f.top) - Math.max(e.bottom, f.bottom));
+      if (area > ROAD_TOLERANCE_MM * span) {
         const at = stations[Math.max(e.i, f.i)]?.stationMm ?? null;
         if (at !== null && (found === null || at < found)) found = at;
       }

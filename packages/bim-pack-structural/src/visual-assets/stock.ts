@@ -202,6 +202,22 @@ export function bent(s: Sculpture, paint: Paint, f: Frame, path: readonly Vec2[]
   });
   s.prism(paint, [...path, ...side.reverse()], f, z0, z1);
 }
+/** A path with each corner rounded to radius `r`, as sheet is bent. */
+export function fillet(points: readonly Vec2[], r: number, n = 4): Vec2[] {
+  const out: Vec2[] = [];
+  points.forEach((p, i) => {
+    const a = points[i - 1], b = points[i + 1];
+    if (!a || !b) { out.push(p); return; }
+    const [la, lb] = [Math.hypot(p.x - a.x, p.y - a.y), Math.hypot(b.x - p.x, b.y - p.y)];
+    const d = Math.min(r, la / 2, lb / 2);
+    const from = { x: p.x + ((a.x - p.x) / la) * d, y: p.y + ((a.y - p.y) / la) * d }, to = { x: p.x + ((b.x - p.x) / lb) * d, y: p.y + ((b.y - p.y) / lb) * d };
+    for (let k = 0; k <= n; k++) {
+      const u = k / n, v = 1 - u;
+      out.push({ x: v * v * from.x + 2 * u * v * p.x + u * u * to.x, y: v * v * from.y + 2 * u * v * p.y + u * u * to.y });
+    }
+  });
+  return out;
+}
 /** An arc's points from one bearing to another, degrees. */
 export const arc = (cx: number, cy: number, r: number, from: number, to: number, n = 5): Vec2[] =>
   Array.from({ length: n + 1 }, (_, i) => { const a = ((from + ((to - from) * i) / n) * Math.PI) / 180; return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }; });

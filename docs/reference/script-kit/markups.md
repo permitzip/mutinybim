@@ -80,7 +80,7 @@ export default defineScript({
 
 ## markups.list
 
-Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over.
+Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
 
 ```ts
 list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all" }): readonly SheetMarkupSummary[]
@@ -88,18 +88,23 @@ list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all
 
 Topics: markups, redlines, list markups, model coordinates, review
 
+Search phrases: markup kind, revision status, proposed revisions, revision summary
+
 <details><summary>Example script</summary>
 
 ```ts
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { kinds: ["sheet", "drawing_item", "view", "viewport"] },
   parameters: {},
   run(ctx) {
-    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
-    markups.add(ctx, sh, { points: [{ x: 120, y: 120 }, { x: 240, y: 160 }] });
-    ctx.report("Markups on M-101", markups.list(ctx, "M-101"));
+    const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });
+    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];
+    ctx.report("Review on the first marked sheet", marks.map(m => ({
+      id: m.id, kind: m.markupKind, status: m.status, note: m.note,
+      change: m.revision?.summary, changeStatus: m.revisionStatus,
+    })));
   },
 });
 ```

@@ -502,7 +502,8 @@ export function renderStructuredTablePrimitives(
     }
 
     const subHeaders = headings(sec.headers);
-    const sColWidths = computeColumnWidths(subHeaders, sec.rows, widthMm);
+    // Up to five columns are measured at the size they print, so a heading stays whole. Wider tables keep the widths they had.
+    const sColWidths = subHeaders.length < 6 ? computeColumnWidths(subHeaders, sec.rows, widthMm, baseTextSize) : computeColumnWidths(subHeaders, sec.rows, widthMm);
     const sColumns = placeColumns(origin.x, sColWidths);
     const sNumeric = sec.headers.map((_, i) => looksNumericColumn(sec.rows, i));
     const sHeaderTopY = curY;
