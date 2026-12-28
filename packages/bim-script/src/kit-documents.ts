@@ -340,6 +340,7 @@ import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
+import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
@@ -6616,6 +6617,21 @@ export const documents = {
     return documents.placeCalcBlock(ctx, sheetRef, DESIGN_VALUE_SHEET_ID, read.spec.at, {
       ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
       title: read.spec.title ?? "DESIGN VALUE REPORT",
+      options: read.options,
+    });
+  },
+  /**
+   * Places one meter's measured series on a sheet as a live calculation block against the model's analytical annual
+   * estimate (#2297): each month's predicted, measured, difference and percent, the totals of the months compared,
+   * black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
+   * The readings are stored on the block; the prediction is read from the model each time the sheet is drawn.
+   * A month with no reading is left out and printed as not compared. Compare a run's own results with `thermal.compareMeasured`.
+   */
+  placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string {
+    const read = placeMeasuredEnergySpec("documents.placeMeasuredEnergy", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, MEASURED_ENERGY_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "MEASURED AGAINST PREDICTED ENERGY",
       options: read.options,
     });
   },
