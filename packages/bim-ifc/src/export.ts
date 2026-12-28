@@ -824,6 +824,7 @@ function identityPlan(opts: IfcExportOptions, records: readonly BimElement[]): {
   };
   for (const el of candidates) includeDerived(el);
   let indexedDerived = false;
+  let contested = false;
   for (const guid of wanted) {
     if (!indexedDerived && ns && guid[14] === "5") {
       for (const el of all) {
@@ -832,7 +833,10 @@ function identityPlan(opts: IfcExportOptions, records: readonly BimElement[]): {
       }
       indexedDerived = true;
     }
-    for (const el of owners.get(guid) ?? []) {
+    const claimants = owners.get(guid) ?? [];
+    // One record can claim the same ID through both its UUID and its import. Only distinct products compete.
+    if (claimants.length > 1 && claimants.some((el) => el.id !== claimants[0]?.id)) contested = true;
+    for (const el of claimants) {
       if (competingIds.has(el.id)) continue;
       competingIds.add(el.id);
       candidates.add(el);
@@ -840,7 +844,8 @@ function identityPlan(opts: IfcExportOptions, records: readonly BimElement[]): {
       includeDerived(el);
     }
   }
-  if (candidates.size === records.length) return undefined;
+  // The entire contest can be inside the selection. The writer still has to resolve the claims before approval.
+  if (!contested && candidates.size === records.length) return undefined;
   for (const level of elementsOfKind(els, "level")) candidates.add(level);
   const plan = writeIfc(opts, IFC_SCHEMA, { mode: "identities", records: [...candidates], competingIds });
   return { plan, lost: records.filter((el) => competingIds.has(el.id) && !plan.records.has(el.id)) };

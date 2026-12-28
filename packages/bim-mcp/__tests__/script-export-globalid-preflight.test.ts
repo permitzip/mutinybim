@@ -56,6 +56,8 @@ describe("a chosen slab whose generated GlobalId an import already holds", () =>
     models = startInMemoryModelServer({ seededModelsOnly: true });
     await models.seed(starterModel("pieces"));
     const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+    // Build the isolated runner before starting the first timed MCP request.
+    await expect(local.runner(undefined).availability()).resolves.toEqual({ ok: true });
     const host = {
       ...local,
       // The local host's own project rule, counted: nothing may be written for a refused request.
@@ -89,12 +91,12 @@ describe("a chosen slab whose generated GlobalId an import already holds", () =>
     await models.close();
   });
 
-  it("refuses at preview, naming both slabs, and asks for no approval", async () => {
+  it.each([{ ids: ["native-slab"] }, { ids: ["native-slab", "imported-slab"] }])("refuses at preview with $ids selected, naming both slabs without approval", async ({ ids }) => {
     const before = (await models.head("clash"))!.revision;
     const calls = exporterCalls;
     const preview = await call("bim_run_script", { model_id: "clash", script: script([
       '  ctx.edit({ type: "create_level", levelId: "roof-9", name: "Roof 9", elevationMm: 30000 });',
-      `  ctx.export(${JSON.stringify(NATIVE)});`,
+      `  ctx.export(${JSON.stringify({ ...NATIVE, scope: { kind: "elements", ids } })});`,
     ]) });
     expect(preview).toMatchObject({ status: "has_issues", export_manifest: { status: "not_ready" } });
     expect(preview.message).toBe(`File request "Native slab" can't be written: IFC can't write "native-slab": the GlobalId it would get, ${generated}, already belongs to "imported-slab".`);

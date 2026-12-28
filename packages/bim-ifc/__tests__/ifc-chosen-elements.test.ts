@@ -224,6 +224,14 @@ describe("whole-model identity in chosen exports", () => {
     const other = { ...project, id: "proj-other" };
     const part = readStep(decode(exportTo("ifc", { model: on, project: other, timeStamp: TIME_STAMP, scope }).bytes));
     expect(rootedEntities(part).filter((e) => e.type === "IFCSLAB")).toHaveLength(1);
+    for (const ids of [[first.id, second.id], [second.id, first.id]]) {
+      const both = { kind: "elements" as const, ids };
+      expect(() => IFC_EXPORT_TARGET.checkSelection?.({ model: on, scope: both, project })).toThrow(`IFC can't write "second": the GlobalId it would get, ${generated}, already belongs to "first".`);
+      expect(() => chosen(ids, on)).toThrow(/could not assign a GlobalId to "second"/);
+      expect(() => IFC_EXPORT_TARGET.checkSelection?.({ model: on, scope: both, project: other })).not.toThrow();
+      const file = exportTo("ifc", { model: on, project: other, timeStamp: TIME_STAMP, scope: both });
+      expect(rootedEntities(readStep(decode(file.bytes))).filter((e) => e.type === "IFCSLAB")).toHaveLength(2);
+    }
     // Without a project the check can't work the IDs out; the writer still refuses.
     expect(() => IFC_EXPORT_TARGET.checkSelection?.({ model: on, scope })).not.toThrow();
     expect(() => chosen([second.id], on)).toThrow(/could not assign a GlobalId to "second"/);
