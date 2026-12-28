@@ -32,7 +32,7 @@ async function showcaseOrders(): Promise<readonly HubChangeOrderRow[]> {
 }
 
 function renderHub(orders: readonly HubChangeOrderRow[]) {
-  render(<ChangeOrdersHubSection projectId="showcase-demo" model={null} port={undefined} orders={orders} onOrdersChanged={() => {}} onShowInModel={() => {}} onFocusRecord={() => {}} />)
+  render(<ChangeOrdersHubSection projectId="showcase-demo" model={null} port={host().changeOrders} orders={orders} onOrdersChanged={() => {}} onShowInModel={() => {}} onFocusRecord={() => {}} />)
 }
 
 async function priceWith(bookId: string) {
