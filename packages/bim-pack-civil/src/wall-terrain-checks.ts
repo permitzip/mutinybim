@@ -238,7 +238,7 @@ export function terrainWallReadIssue(model: CheckModel, contact: TerrainWallCont
     const levelId = placement && "levelId" in placement ? placement.levelId : undefined;
     if (!levelId || model.elements[levelId]?.kind !== "level") return "Set reads.levels to include the wall's elevation.";
   }
-  if (wall?.kind === "wall" && wall.cuts && wall.typeId && outside(wall.typeId, "element_type")) return `Include wall type "${wall.typeId}" in reads.ids or add element_type to reads.kinds.`;
+  if (wall?.kind === "wall" && wall.cuts?.length && wall.typeId && outside(wall.typeId, "element_type")) return `Include wall type "${wall.typeId}" in reads.ids or add element_type to reads.kinds.`;
   const openings = registeredWallVoidKinds();
   const missingVoids = openings.filter(kind => !scope.holdsAll(kind));
   if (missingVoids.length) return `Add ${missingVoids.join(", ")} to reads.kinds to include wall openings.`;
@@ -278,7 +278,7 @@ function terrainRule(id: Rule, title: string): RuleDef {
         const levelId = wall.placement?.kind === "line" ? wall.placement.levelId : elementLevel(model.elements, wall)?.id;
         if (levelId) ids.push(levelId);
         // Its type or project material can make it a curtain or glazed wall, which has no recess to meet.
-        if (wall.cuts) ids.push(...(wall.typeId ? [wall.typeId] : []), ...projectMaterialRecordsOf(model, wall));
+        if (wall.cuts?.length) ids.push(...(wall.typeId ? [wall.typeId] : []), ...projectMaterialRecordsOf(model, wall));
       }
       if (id === TERRAIN_WALL_GRADE_RULE) {
         if (contact.gradeLineId) ids.push(contact.gradeLineId);

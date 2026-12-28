@@ -296,8 +296,17 @@ test("a recessed wall's project materials are named as inputs, its own and its t
   const own = { "material.id": " Project.Own " };
   expect(named({})).toEqual(plain);
   expect(named({ typeId: asElementId("t"), values: own })).toEqual(plain);
+  expect(named({ cuts: [], typeId: asElementId("t"), values: own })).toEqual(plain);
   expect(named({ cuts })).toEqual(plain);
   expect(named({ cuts, values: { "material.id": "concrete" } })).toEqual(plain);
   expect(named({ cuts, values: own })).toEqual([...plain, projectMaterialRecordId("project.own")]);
   expect(named({ cuts, typeId: asElementId("t"), values: own })).toEqual([...plain, "t", projectMaterialRecordId("project.own"), projectMaterialRecordId("project.shared")]);
+});
+
+test("an empty cut list does not require a type outside the script's read", () => {
+  const saved = bind(site(surface([[0, 6000, 100, 1100, 1100]])));
+  const wall = saved.elements.wall;
+  if (wall?.kind !== "wall") throw new Error("no wall");
+  const model = { ...saved, elements: { ...saved.elements, wall: { ...wall, cuts: [], typeId: asElementId("unread") } } };
+  expect(terrainWallReadIssue(model, contact, { holdsAll: (kind) => kind !== "element_type" })).toBeNull();
 });
