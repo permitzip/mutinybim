@@ -238,6 +238,13 @@ function partHydronicRelevance(elements: Elements, part: PartInstance, hints: Di
   return false;
 }
 
+/** Check the unit's flow formula even when a pipe still holds an earlier
+ * sum. An unresolvable design flow invalidates that sum. */
+function unitFlowGpm(def: PartTypeDefinition, part: PartInstance): number {
+  const value = paramValue(def, part.values, "gpm") ?? paramValue(def, part.values, "design_gpm");
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 function buildEquipmentLines(elements: Elements, part: PartInstance, liveGpm: number, recovery?: Recovery): OneLineTextLine[] {
   const name = partLabelOf(elements, part);
   const def = partDefOf(elements, part);
@@ -270,10 +277,8 @@ function buildEquipmentLines(elements: Elements, part: PartInstance, liveGpm: nu
       }
     }
   }
-  if (displayGpm <= 0) {
-    const pGpm = paramValue(def, part.values, "gpm") ?? paramValue(def, part.values, "design_gpm");
-    if (typeof pGpm === "number" && Number.isFinite(pGpm) && pGpm > 0) displayGpm = pGpm;
-  }
+  const ratedGpm = unitFlowGpm(def, part);
+  if (displayGpm <= 0) displayGpm = ratedGpm;
   if (displayGpm > 0 && !recovery) metrics.unshift(gpmText(displayGpm));
 
   if (metrics.length > 0) {
@@ -670,6 +675,14 @@ function buildGraph(elements: Elements, hints: DiagramHints, context: DiagramBui
     reads.add(sys.id);
     for (const pId of disc.partIds) {
       if (!hidden.has(pId)) partIds.add(pId);
+      else {
+        // The hidden branch still contributes to its visible header.
+        const part = elements[pId];
+        if (part?.kind !== "part") continue;
+        const def = partDefOf(elements, part);
+        reads.add(recovery?.types.get(pId) ?? part.typeId);
+        if (def) unitFlowGpm(def, part);
+      }
     }
     const inlets = new Map<RunGraphNode, RoutedHydronicEdge>();
     disc.edges.forEach((re, idx) => {

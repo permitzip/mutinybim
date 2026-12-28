@@ -324,6 +324,24 @@ describe("hydronic schematic branch flows", () => {
       expect(shown(withType(boilerAndTwoCoils(), "C-1", (d) => ({ ...failingFlow(d), category: "plumbing_fixture" })))).toStrictEqual(C1_FAILED);
     });
 
+    it("withholds stored totals when the scheduled design flow fails, including on a hidden branch", () => {
+      const normal = sheeted(boilerAndTwoCoils());
+      const model = withType(normal, "C-1", d => ({ ...broken("design_gpm"), connectors: ports(d, () => undefined) }));
+      expect(flowOf(model, "supply-main-s1")).toBe(50);
+      const before = JSON.stringify(model);
+      expect(shown(model)).toStrictEqual(C1_FAILED);
+      const hidden = hydronicSchematicGraph(model.elements, { hidden: ["C-1"] });
+      expect(hidden.roots.map(r => r.lines[1]?.text)).toStrictEqual(["FLOW UNKNOWN", "FLOW UNKNOWN"]);
+      expect(hidden.reads).toContain("type-C-1");
+      const svg = sceneToSvg(buildSheetSceneFor(model, "sheet", { projectName: "Stale total" }));
+      expect(svg.replace(/\u00a0/g, " ")).toContain("FIX FORMULA");
+      expect(svg).not.toContain("GPM");
+      expect(sheetProof(model, "sheet").findings).toStrictEqual([]);
+      expect(JSON.stringify(model)).toBe(before);
+      const repaired = withType(model, "C-1", () => ({ typeValues: { n: 20 } }));
+      expect(shown(repaired)).toStrictEqual(shown(normal));
+    });
+
     it("keeps every path's service and pipe size", () => {
       const labels = (m: ModelState) => hydronicSchematicGraph(m.elements).edges?.map((e) => [e.id, e.label, e.kind]);
       expect(labels(boilerAndTwoCoils())?.[0]?.[1]).toMatch(/\d/);
