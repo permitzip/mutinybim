@@ -28,6 +28,7 @@ import {
   DEFAULT_PLAN_SCALE,
   profileStationStyle,
   resolveViewElement,
+  resolveViewProps,
   sheetPaperSize,
   type CutFill,
   type CutPattern,
@@ -65,9 +66,11 @@ import { facesInSight, paintOrder } from "./paint-order";
 import { joinConvexPieces } from "../placement/join-pieces";
 import { FaceIndex, atDrawingScale, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector, type ProjPoint } from "./projection";
 import { CutBodies, drawnByMark, drawsEdges, embeddedCut, embeddedShown, markBoxes, outlineEdges, type EmbeddedCut, type EmbeddedShown, type Stretch } from "./embedded";
-import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
+import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf, planKeyOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
+import { activeClassRegistry } from "../registry";
+import { classPlanKeyDiscipline } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic } from "../registry/kind-row-faces";
 import {
@@ -120,7 +123,8 @@ import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
-import { insulationHiddenInView } from "../view-categories";
+import { draftingItemShown, insulationHiddenInView } from "../view-categories";
+export { draftingItemShown } from "../view-categories";
 import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
@@ -565,6 +569,12 @@ export function referenceMemberLabelHidden(model: Pick<ModelState, "elements">, 
   return !disciplineListCovers(view.props?.showReferenceDisciplines ?? [], own);
 }
 
+/** Whether a plan leaves a member's key off as another discipline's (`referenceMemberLabelHidden`); a key that is the plan's own discipline's to state always prints. */
+export function planKeyHidden(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean {
+  const states = classPlanKeyDiscipline(el, model.elements, activeClassRegistry());
+  return !(states !== null && states === view.props?.discipline) && referenceMemberLabelHidden(model, view, el, look);
+}
+
 /** An element's tone: its category's halftone where the view sets one, otherwise by the view's discipline. */
 function toneFor(model: ModelState, view: ViewElement, el: BimElement): Tone {
   return lookTone(elementLook(model, view, el), disciplineTone(view, el));
@@ -633,13 +643,19 @@ export function planCutHeights(model: ModelState, view: Pick<ViewElement, "viewT
   return { cutHeightMmOf: (el) => cutZ - ownFloor(model, el, floor) };
 }
 
-function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
+/** What a plan's symbols and keys are asked for, exactly as the plan draws them. */
+export function graphicsForPlan(model: ModelState, rawView: Pick<ViewElement, "viewType" | "props"> & { readonly id?: string },
+  scale: number, detail: DetailLevel, levelId: string | undefined, hidden?: (id: string) => boolean) {
+  const { props } = resolveViewProps(model.elements, rawView);
+  const view = { ...rawView, props };
+  const items = view.id ? documentIndex(model).itemsByOwner.get(view.id) : undefined;
+  const placedSymbols = items?.filter((item) => item.shape === "component" && item.points[0] && !hidden?.(item.id) && draftingItemShown(view, item)) ?? [];
   const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
-    ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
+    ...(props.discipline ? { discipline: props.discipline } : {}), ...(view.id ? { viewId: view.id } : {}),
     standing: organizationStanding(model, view),
   });
-  return { ...ctx, ...planCutHeights(model, view) };
+  return { ...ctx, ...planCutHeights(model, view), viewHints: props, placedSymbols };
 }
 
 function planProbePainter(model: ModelState, view: ViewElement): Painter {
@@ -1028,14 +1044,36 @@ function seedPartLabelObstacles(
  * Placed explicit tags follow Drafting categories `drafting:tags` on their own.
  * Callouts are a separate drafting category.
  */
-function generatedTagsShown(view: ViewElement): boolean {
+function generatedTagsShown(view: Pick<ViewElement, "props">): boolean {
   return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
 }
 
 /** Whether a plan prints each door's and window's own mark where no placed tag labels it (the `opening_tags` switch under the Tags switches). */
-export function openingMarksShown(view: ViewElement): boolean {
+export function openingMarksShown(view: Pick<ViewElement, "props">): boolean {
   return generatedTagsShown(view) && categoryLook(view, "opening_tags").visible;
 }
+
+/**
+ * Whether a plan prints the labels it makes itself, the same for the printed and the live plan: not with the view's tags
+ * off, and not on an element this view already tags (a tag on another view says nothing here).
+ */
+export function planGeneratedLabels(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, taggedHere: ReadonlySet<string>) {
+  const tagsShown = generatedTagsShown(view);
+  const openingTagsShown = openingMarksShown(view);
+  return {
+    /** A label among an element's plan graphics. */
+    label: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => {
+      const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
+      return (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
+    },
+    /** An element's plan key, with its leader and box. */
+    key: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => tagsShown && !taggedHere.has(el.id) && !planKeyHidden(model, view, el, look),
+  };
+}
+
+/** The elements a view's own tags name. */
+export const taggedInView = (model: ModelState, viewId: string): ReadonlySet<string> =>
+  new Set((documentIndex(model).itemsByOwner.get(viewId as ElementId) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
 
 function runLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "run_labels").visible;
@@ -1178,6 +1216,7 @@ function drawPlan(
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   // Auto-tag asks how the plan prints once these carry tags: their own labels give way.
   if (assumeTagged) for (const id of assumeTagged) taggedHere.add(id);
+  const generated = planGeneratedLabels(model, view, taggedHere);
   const pending: PendingLine[] = [];
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
   const labels = planRunLabels(p, takenPartBoxes);
@@ -1360,6 +1399,7 @@ function drawPlan(
     ceiling && view.props?.viewBottomMm !== undefined
       ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
       : null;
+  const planKeys: { readonly el: BimElement; readonly key: readonly PlanGraphic[] }[] = [];
   for (const el of candidates) {
     drawing(p, { elementId: el.id });
     if (leftOutOfDisciplineView(view, el)) continue;
@@ -1400,6 +1440,10 @@ function drawPlan(
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
     const elGraphicsCtx = look.detailLevel ? { ...graphicsCtx, detail: look.detailLevel } : graphicsCtx;
+    if (!isUnderlayBelow && !aboveCut?.(el) && generated.key(el, look)) {
+      const key = planKeyOf(el, elGraphicsCtx);
+      if (key && key.length > 0) planKeys.push({ el, key });
+    }
     const graphics = planGraphicsOf(el, elGraphicsCtx);
     if (graphics) {
       // If a pack-contributed kind explicitly returns no plan graphics for this view's discipline
@@ -1409,9 +1453,7 @@ function drawPlan(
       if (body) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
-      const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
-      const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
-      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, showLabel, look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
+      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
     if (body) bodies.push(el);
@@ -1681,7 +1723,17 @@ function drawPlan(
     drawing(p, { elementId: t.owner });
     p.prims.push({ kind: "text", at: p.toPaper(t.at), text: t.text, size: t.size, anchor: "middle", vAlign: "middle", mask: true, ...(t.tone !== "ink" ? { tone: t.tone } : {}), ...(t.paperDeg ? { rotate: -t.paperDeg } : {}) });
   };
+  // Keys print last and in full ink: their leaders and boxes sit over the linework, whatever hides or screens the record itself.
+  const emitPlanKeys = () => {
+    const ink: PlanLine = (a, b, pen, dash, color) => lineIn(p, a, b, pen, "ink", dash, undefined, color);
+    for (const k of planKeys) {
+      drawing(p, { elementId: k.el.id });
+      drawPlanGraphics(p, k.el, k.key, { line: ink, screened: ink }, "ink", true, "heavy");
+    }
+    drawing(p);
+  };
   const emitRunLabels = () => {
+    emitPlanKeys();
     for (const rl of pendingRunLabels) {
       drawing(p, { elementId: rl.owner });
       textIn(p, rl.at, rl.text, rl.size, rl.anchor, rl.tone, rl.style);
@@ -3978,6 +4030,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
         drawn = part;
       } else if (pass === "fill" || pass === "outline" || isAnnotationShape(item.shape) !== (pass === "annotation")) continue;
     }
+    if (item.shape === "component" && !draftingItemShown(view, item)) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
     // A tag on a beam, column or component that this plan doesn't draw, or on a roof above its cut, stays off it. Other hosts (rooms, spaces, runs) and tags with no element keep their old drawing.

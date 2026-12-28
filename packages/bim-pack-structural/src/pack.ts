@@ -38,6 +38,7 @@ import {
   FIELD_RESOLVER_POINT,
   VIEW_GRAPHICS_POINT,
   TAG_STYLE_PRESET_POINT,
+  ELEMENT_COMPLETION_POINT,
   type RuleDef,
 } from "@permitzip/bim-pack/runtime";
 import { DELETE_PAD_CALC_COMMAND, PAD_CALC_RECORD_ROW, SAVE_PAD_CALC_COMMAND } from "./pad-calc-record";
@@ -136,6 +137,7 @@ import { STRUCTURAL_FIELD_PROVIDER } from "./fields";
 import { STRUCTURAL_TAG_FIELD_RESOLVER } from "./tag-fields";
 import { STRUCTURAL_ANNOTATION_VIEW_GRAPHICS } from "./annotation-view-graphics";
 import { STRUCTURAL_TAG_PRESETS } from "./tag-styles";
+import { FOUNDATION_COMPLETION_ROW } from "./foundation-autotype";
 import { STRUCTURAL_PLAN_GRAPHICS } from "./graphics";
 import { STRUCT_LIBRARY_ROWS } from "./library-rows";
 import { PRESTRESSED_MEMBER_CALC } from "./prestressed-calc";
@@ -228,7 +230,7 @@ const FOOTING_BUTT_INACTIVE_RULE: RuleDef = {
       ctx.emit({ rule: "struct.footing_butt_inactive", severity: "warning", elementIds: [el.id], at, message: `The strip's butt-to list can't be used: ${stated.reason}. It is drawn and counted whole.`.slice(0, 220) });
       return;
     }
-    const butt = footingButt(ctx.model.elements as never, el);
+    const butt = footingButt(ctx.model.elements, el);
     const label = (id: string) => { const e = ctx.model.elements[id as keyof typeof ctx.model.elements]; const m = e && "values" in e ? (e.values as Record<string, unknown> | undefined)?.mark : undefined; return typeof m === "string" && m ? m : id; };
     const reasons = butt ? butt.inactive.map((i) => `${label(i.id)}: ${i.reason}`) : [`it can't be worked out (no outline, thickness or level for the strip)`];
     if (butt && butt.active.length === 0 && reasons.length === 0) reasons.push("the pads no longer overlap the strip");
@@ -387,6 +389,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(FIELD_RESOLVER_POINT, [STRUCTURAL_TAG_FIELD_RESOLVER, SLAB_TAG_FIELD_RESOLVER, FOUNDATION_TAG_FIELD_RESOLVER, MASONRY_LINTEL_FIELD_RESOLVER]),
   contribute(VIEW_GRAPHICS_POINT, [STRUCTURAL_ANNOTATION_VIEW_GRAPHICS]),
   contribute(TAG_STYLE_PRESET_POINT, [...STRUCTURAL_TAG_PRESETS, ...MASONRY_LINTEL_TAG_PRESETS]),
+  contribute(ELEMENT_COMPLETION_POINT, [FOUNDATION_COMPLETION_ROW]),
   contribute(PARAMETER_SET_POINT, [STRUCT_PARAMETER_SET]),
   contribute(SERVICE_POINT, [GRAVITY_LOAD_SERVICE]),
   contribute(NETWORK_ADAPTER_POINT, [LOAD_PATH_ADAPTER]),
