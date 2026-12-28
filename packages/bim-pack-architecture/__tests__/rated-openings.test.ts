@@ -133,6 +133,7 @@ describe("ratedOpenings", () => {
     expect(block({ source: "Example", rows: "1 hr" })).toMatchObject({ refused: expect.stringContaining("rows is text") });
     expect(block({ source: "Example", rows: "tall/45 min" })).toMatchObject({ refused: expect.stringContaining('"tall"') });
     expect(block({ source: "Example", rows: "1 hr/45 min; 60 min/45 min" })).toMatchObject({ refused: expect.stringContaining("Keep one") });
+    expect(block({ source: "Example", rows: "1-2/3 hr/45 min; 100 min/60 min" })).toMatchObject({ refused: expect.stringContaining("Keep one") });
     expect(ratedOpenings(head.elements, { levelId: "w", source: "x", rows: ROWS })).toMatchObject({ refused: expect.stringContaining("not a level") });
   });
 });

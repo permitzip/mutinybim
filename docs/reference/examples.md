@@ -11203,7 +11203,7 @@ const RULE = { source: "Example ratings only", rows: [{ wall: "1 hr", door: "45 
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1137", maxLength: 20 } },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1139", maxLength: 20 } },
   run(ctx, params) {
     ctx.note({ publicNote: "Draw a sample fire-rated wall with a door, a window and an open passage, and check their ratings." });
     const level = building.level(ctx, { name: "Rated wall study", elevation: ft(460), buildingStory: false });

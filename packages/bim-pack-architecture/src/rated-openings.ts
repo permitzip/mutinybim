@@ -83,6 +83,9 @@ function written(elements: Elements, el: BimElement): { readonly hours: number }
   return hours === null || hours > TOP + 1e-9 ? { raw: raw.slice(0, 40) } : { hours };
 }
 
+/** Normalize only representation noise in equivalent durations such as 1-2/3 hours and 100 minutes. */
+const durationKey = (hours: number) => Number(hours.toPrecision(12));
+
 /** Rows read once, or what is wrong with them. */
 function readRows(rows: readonly RatedOpeningsRow[]): Map<number, { readonly door?: number | null; readonly window?: number | null }> | string {
   const out = new Map<number, { readonly door?: number | null; readonly window?: number | null }>();
@@ -100,8 +103,8 @@ function readRows(rows: readonly RatedOpeningsRow[]): Map<number, { readonly doo
     const [door, window] = [need(row.door), need(row.window)];
     if (typeof door === "string") return door;
     if (typeof window === "string") return window;
-    if (out.has(wall)) return `Two rows are for a ${ratingWords(wall)} wall. Keep one.`;
-    out.set(wall, { ...(door === undefined ? {} : { door }), ...(window === undefined ? {} : { window }) });
+    if (out.has(durationKey(wall))) return `Two rows are for a ${ratingWords(wall)} wall. Keep one.`;
+    out.set(durationKey(wall), { ...(door === undefined ? {} : { door }), ...(window === undefined ? {} : { window }) });
   }
   return out;
 }
@@ -147,7 +150,7 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
       say("wall_rating_not_read", [wall.id], `Wall ${name}'s fire rating says "${state.raw}", which isn't a time up to ${TOP} hours.`);
       continue;
     }
-    const need = rows.get(state.hours);
+    const need = rows.get(durationKey(state.hours));
     let openingsMm = 0;
     for (const id of hostedIds(elements, wall.id)) {
       const o = elements[id];

@@ -15,6 +15,10 @@ async function run(script: ScriptDefinition): Promise<ScriptOutput> {
 }
 
 describe("building.ratedOpenings", () => {
+  it("defaults to a new sheet after the A-1137 room finish schedule and A-1138 example", () => {
+    expect(example.manifest.parameters["sheet"]).toMatchObject({ default: "A-1139" });
+  });
+
   it.each(["window fire rating", "openings in fire rated walls", "fire window in rated wall"])("is found by %s", (query) => {
     expect(searchReference(query, 5).map((h) => h.name)).toContain("building.ratedOpenings");
   });
