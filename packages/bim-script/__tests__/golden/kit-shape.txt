@@ -334,6 +334,7 @@ civil.exportLandXml :: exportLandXml(ctx: ScriptContext, options?: CivilExportLa
 civil.featureLine :: featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string
 civil.featureLineExchange :: featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange
 civil.fireFlow :: fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult
+civil.gradeRoad :: gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string
 civil.gradingDiagnostics :: gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: "datum" | "project"; readonly minPondingDepthMm?: number }): unknown
 civil.groundcover :: groundcover(ctx: ScriptContext, spec: CivilGroundcoverSpec): string
 civil.hec22Hgl :: hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult
@@ -354,6 +355,7 @@ civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLa
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
 civil.road :: road(ctx: ScriptContext, spec: RoadSpec): string
+civil.roadGround :: roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport
 civil.roadReport :: roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
 civil.safetyZones :: safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
@@ -1252,6 +1254,7 @@ civil.create_alignment (add-on)
 civil.create_feature_line (add-on)
 civil.create_spot_elevation (add-on)
 civil.create_terrain_wall_contact (add-on)
+civil.grade_road (add-on)
 civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
 civil.layout_road (add-on)

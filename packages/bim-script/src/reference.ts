@@ -14035,6 +14035,46 @@ export interface RoadReportSpec {
   readonly stations?: readonly Measure[];
 }
 
+/** A road against a ground surface, for civil.roadGround. */
+export interface RoadGroundSpec {
+  readonly road: string;
+  /** A grading surface's id. */
+  readonly ground: string;
+  /** Compare the underside of the road's layers, or its finished top. Default: underside. */
+  readonly at?: "underside" | "finish";
+  /** Side slopes from the road's edges, as the run for a rise of 1. Default: none, so only the ground under the road counts. */
+  readonly slopes?: { readonly cut: number; readonly fill: number; readonly maxDistance: Measure };
+  /** Spacing of the sections. Default: 10 m, or 25 ft. */
+  readonly every?: Measure;
+}
+
+/** civil.gradeRoad: the same question, and the surface to make from it. */
+export interface GradeRoadSpec extends RoadGroundSpec {
+  readonly name: string;
+  readonly id?: string;
+  /** Grade a surface this made before again, with the same id. Default false: an existing one is refused. */
+  readonly replace?: boolean;
+}
+
+export interface RoadGroundSide {
+  readonly edgeMm: number; readonly mode: "cut" | "fill" | "level" | "none";
+  /** From the road's edge to where the slope meets the ground, in plan. Null when it doesn't, or there is no slope. */
+  readonly reachMm: number | null;
+  readonly landingMm: number | null;
+}
+export interface RoadGroundReport {
+  readonly roadId: string; readonly name: string; readonly groundId: string; readonly groundName: string; readonly at: "underside" | "finish"; readonly everyMm: number;
+  /** groundMm, cutM2 and fillM2 are null where the ground surface doesn't reach. */
+  readonly stations: readonly { readonly stationMm: number; readonly station: string; readonly finishMm: number; readonly groundMm: number | null; readonly cutM2: number | null; readonly fillM2: number | null; readonly left: RoadGroundSide; readonly right: RoadGroundSide }[];
+  /** Null when any of the road can't be compared. */
+  readonly cutM3: number | null;
+  readonly fillM3: number | null;
+  readonly notCompared: readonly { readonly fromStationMm: number; readonly toStationMm: number; readonly why: "no_ground" | "no_landing"; readonly message: string }[];
+  /** Surfaces graded from this road, and whether each still fits the road and ground. */
+  readonly surfaces: readonly { readonly surfaceId: string; readonly name: string; readonly fits: boolean; readonly message: string }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface CivilPlantingLayoutSpec {
   /** The bed: a zone whose purpose is civil.landscape_bed, or a slab such as a civil.groundcover area. Any other zone is refused. A slab's holes are left out. */
   readonly bed: string;

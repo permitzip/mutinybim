@@ -33,6 +33,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`civil.create_feature_line`](#civilcreate_feature_line) | add-on |
 | [`civil.create_spot_elevation`](#civilcreate_spot_elevation) | add-on |
 | [`civil.create_terrain_wall_contact`](#civilcreate_terrain_wall_contact) | add-on |
+| [`civil.grade_road`](#civilgrade_road) | add-on |
 | [`civil.import_landxml_pipe_networks`](#civilimport_landxml_pipe_networks) | add-on |
 | [`civil.import_landxml_surfaces`](#civilimport_landxml_surfaces) | add-on |
 | [`civil.layout_road`](#civillayout_road) | add-on |
@@ -534,6 +535,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - from: { xMm: number; yMm: number }
 - to: { xMm: number; yMm: number }
 - gradeLineId?: string
+
+## civil.grade_road
+
+- surfaceId: string
+- name: string
+- roadId: string
+- groundId: string
+- at?: "underside"|"finish"
+- everyMm?: number
+- slopes?: { cutRun: number; fillRun: number; maxDistanceMm: number }
+- replace?: boolean
 
 ## civil.import_landxml_pipe_networks
 
