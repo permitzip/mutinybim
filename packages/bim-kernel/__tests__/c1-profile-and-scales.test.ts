@@ -199,6 +199,25 @@ describe("engineering and dual scale formatting", () => {
   });
 });
 
+it("converts measured profile bands with the axis and preserves literal data gaps", () => {
+  for (const stationStyle of ["metric", "us_feet"] as const) {
+    const spec = makeSampleProfileSpec({ stationStyle, bands: [{ label: "GRADE", values: [
+      { stationMm: 0, elevationMm: -3048 }, { stationMm: 100 * FT, text: "NO GROUND" },
+    ] }] });
+    const command = { type: "create_view", viewId: "vp", name: "Profile", viewType: "profile", props: { profile: spec } };
+    expect(commandSchema.safeParse(command).success).toBe(true);
+    const invalid = (value: unknown) => ({ ...command, props: { profile: { ...spec, bands: [{ label: "GRADE", values: [value] }] } } });
+    expect(commandSchema.safeParse(invalid({ stationMm: 0, elevationMm: 0, text: "both" })).success).toBe(false);
+    expect(commandSchema.safeParse(invalid({ stationMm: 0, elevationMm: Infinity })).success).toBe(false);
+    const metrics = profileLayoutMetrics(spec);
+    const labels = drawProfileView(spec, {
+      center: { x: 300, y: 200 }, size: { x: metrics.totalWidthMm, y: metrics.totalHeightMm }, scale: spec.horizontalScale,
+    }).flatMap((p) => p.kind === "text" ? [p.text] : []);
+    expect(labels).toContain(stationStyle === "metric" ? "-3.05" : "-10.00");
+    expect(labels).toContain("NO GROUND");
+  }
+});
+
 describe("profile view commands and VIEW_PROFILE_FEATURE gating", () => {
   it("refuses create_view and set_view_properties when peer lacks views:profile and succeeds when advertised", () => {
     const base = emptyModel("m-prof");

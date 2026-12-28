@@ -234,7 +234,10 @@ const profileBandSchema = z
   .object({
     label: z.string().trim().min(1).max(80),
     values: z
-      .array(z.object({ stationMm: z.number().finite(), text: z.string().trim().max(40) }).strict())
+      .array(z.union([
+        z.object({ stationMm: z.number().finite(), text: z.string().trim().max(40) }).strict(),
+        z.object({ stationMm: z.number().finite(), elevationMm: z.number().finite() }).strict(),
+      ]))
       .max(500)
       .readonly(),
   })

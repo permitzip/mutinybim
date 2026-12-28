@@ -1047,7 +1047,11 @@ export interface ProfileCrossingInput {
 /** One tabular station data band along the bottom of a profile view. */
 export interface ProfileBandInput {
   readonly label: string;
-  readonly values: readonly { readonly station: Measure; readonly text: string }[];
+  /** Use elevation for levels that follow project units, text for literal labels. */
+  readonly values: readonly (
+    | { readonly station: Measure; readonly text: string; readonly elevation?: never }
+    | { readonly station: Measure; readonly elevation: Measure; readonly text?: never }
+  )[];
 }
 
 /** Station-elevation profile view specification with independent horizontal and vertical scales (e.g. `1" = 50' H, 1" = 5' V` -> `horizontalScale: 600, verticalScale: 60`). */
@@ -3774,10 +3778,13 @@ export const documents = {
             bands: spec.bands.map(
               (b): ProfileBandRow => ({
                 label: b.label,
-                values: b.values.map((v, i) => ({
-                  stationMm: mm(v.station, `Band ${b.label} value ${i + 1} station`),
-                  text: v.text,
-                })),
+                values: b.values.map((v, i) => {
+                  const where = `Band ${b.label} value ${i + 1}`;
+                  const stationMm = mm(v.station, `${where} station`);
+                  if (v.elevation === undefined && typeof v.text === "string") return { stationMm, text: v.text };
+                  if (v.elevation !== undefined && v.text === undefined) return { stationMm, elevationMm: mm(v.elevation, `${where} elevation`) };
+                  throw new ScriptRunError(`${where} needs either text or an elevation.`);
+                }),
               }),
             ),
           }

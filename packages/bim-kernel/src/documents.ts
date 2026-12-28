@@ -102,7 +102,11 @@ export interface ProfileCrossingMarker {
 /** One horizontal tabular data band printed beneath a profile view's station axis. */
 export interface ProfileBandRow {
   readonly label: string;
-  readonly values: readonly { readonly stationMm: number; readonly text: string }[];
+  /** Use an elevation for a measured ordinate so changing project units also updates the band. */
+  readonly values: readonly (
+    | { readonly stationMm: number; readonly text: string; readonly elevationMm?: never }
+    | { readonly stationMm: number; readonly elevationMm: number; readonly text?: never }
+  )[];
 }
 
 /** Configuration and plotted data for a station-elevation profile view with differential H:V scaling. */
