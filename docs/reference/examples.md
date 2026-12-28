@@ -42231,6 +42231,35 @@ export default defineScript({
 });
 ```
 
+## Check damper placeholders
+
+Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.
+
+Run it: `npm run example -- damper-placeholder --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/damper-placeholder.ts`](../../packages/bim-script/examples/damper-placeholder.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Review a temporary frame with a text-only duct reference." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const partId = ctx.id("frame");
+    const frame = parts.part("FSD frame", { type: "Coordination only", category: "duct_accessory" });
+    frame.box({ length: units.in(18), width: units.in(6), height: units.in(12) });
+    frame.instanceParam("duct_ref", { kind: "text", label: "Duct reference" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("frame-type"), partType: frame.build(),
+      position: { x: 320000, y: 0 }, levelId, values: { duct_ref: "m204-branch-s1" } });
+    ctx.report("Frames for review", checks.clashes(ctx, { ids: [partId], onlyRules: ["duct-damper-placeholder"], includeLinked: false }));
+  },
+});
+```
+
 ## Duct-mounted registers
 
 Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.

@@ -1,4 +1,4 @@
-import { elementsOfKind, partsNear, partOffsetOnLevel, paramValue, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, partsNear, partOffsetOnLevel, paramValue, type ElementId, type PartInstance, type PartTypeDefinition, type ModelState } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import { DUCT_CEILING_CLEARANCE_LIMIT_ID } from "../design-limits";
 import { routeSpanFrame, type ClearanceRule, type CrossingPartMatch, type CrossingPlacement, type CrossingRule, type RouteConstraintHit, type RouteConstraintRow, type RouteSpan } from "@permitzip/bim-kernel/rated-routes";
@@ -38,6 +38,21 @@ function damperTypes(model: ModelState): ReadonlyMap<ElementId, string> {
   return out;
 }
 
+/** A wall host or a text reference can locate a coordination frame without connecting it. */
+export function isDamperPlaceholder(model: ModelState, part: PartInstance, def: PartTypeDefinition): boolean {
+  if (def.category !== "duct_accessory" || def.connectors.some(port => port.domain === "duct")) return false;
+  const ref = part.values?.duct_ref;
+  const cited = typeof ref === "string" && ref.trim();
+  const kind = def.typeValues[DAMPER_KIND_PARAM] ?? def.typeValues[LEGACY_DAMPER_KIND_PARAM];
+  const label = `${def.familyName} ${def.typeName} ${part.mark ?? ""}`;
+  // Finish also places purpose-built portless dampers. A wall host alone
+  // does not turn those into placeholders.
+  if (!cited && (part.host?.kind !== "wall_face" || (kind && !/\b(?:frame|placeholder)\b/i.test(label)))) return false;
+  if (!kind && !/\b(?:damper|fsd|fd|sd)\b/i.test(label)) return false;
+  const run = part.supportedRunId && model.elements[part.supportedRunId];
+  return !(run && run.kind === "run_segment" && run.domain === "duct");
+}
+
 function damperAt(model: ModelState, hit: RouteConstraintHit, kinds: readonly string[], span?: RouteSpan, matches?: CrossingPartMatch): boolean {
   // A preview need not have a route id. Without a span we cannot establish
   // which duct the damper protects, even if it is on the same wall.
@@ -47,7 +62,7 @@ function damperAt(model: ModelState, hit: RouteConstraintHit, kinds: readonly st
     const type = model.elements[part.typeId];
     if (type?.kind !== "part_type") continue;
     const declared = type.definition.typeValues[DAMPER_KIND_PARAM] ?? type.definition.typeValues[LEGACY_DAMPER_KIND_PARAM];
-    if (typeof declared !== "string") continue;
+    if (typeof declared !== "string" || isDamperPlaceholder(model, part, type.definition)) continue;
     if (part.host?.kind === "wall_face" && part.host.elementId !== hit.hostId) continue;
     if (part.supportedRunId && part.supportedRunId !== hit.routeId) continue;
     const runs = Object.values(part.links ?? {}).filter(link => model.elements[link.elementId]?.kind === "run_segment");
