@@ -5,7 +5,7 @@
  * and the sheet lists the receipt's class, storey, system and slab checks for each: Preserved, Changed, Unread and
  * Not carried all appear. The demo sits clear of every other sheet's.
  */
-import { validateModel, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildViewScene, validateModel, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import { isShowcaseStudyGroup } from "../src/seed/showcase-takeoff";
 import { IFC_IMPORT_CHECKS_IDS, IFC_IMPORT_CHECKS_ORIGIN, IFC_IMPORT_CHECKS_SHOWCASE_SHEET, IFC_IMPORT_CHECKS_SYSTEM_ID } from "../src/seed/showcase-ifc-import-checks";
@@ -31,6 +31,12 @@ it("keeps the imported examples out of the campus wall inventory and quantity ta
     const el = model.elements[id];
     expect(isShowcaseStudyGroup(el && "groupId" in el ? el.groupId : undefined)).toBe(true);
   }
+});
+
+it("draws all five checked objects in the plan, including the supply duct", () => {
+  const { primitives } = buildViewScene(model, "view-g934-ifc-import-checks-plan", [], { traceSources: true }).scene;
+  const drawn = new Set(primitives.filter((p) => p.kind !== "text").map((p) => p.source?.elementId));
+  for (const id of Object.values(IFC_IMPORT_CHECKS_IDS)) expect(drawn.has(id)).toBe(true);
 });
 
 it("puts G-934 in the sheet list once, its table read from the receipt's object checks", () => {

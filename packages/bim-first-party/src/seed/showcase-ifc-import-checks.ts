@@ -180,7 +180,8 @@ export function showcaseIfcImportChecksSheet(model: ModelState, rows: readonly I
     {
       type: "create_view", viewId: PLAN, name: "IFC import checks: plan", viewType: "floor_plan",
       crop: { min: at(-500, -1000), max: at(7000, 9000) },
-      props: { level: "Level 1", scale: 100, discipline: "general", groupDisplay: { [GROUP]: "show" } },
+      // Mechanical shows the supply run with the walls and slabs beneath it. A general plan omits the run.
+      props: { level: "Level 1", scale: 100, discipline: "mechanical", groupDisplay: { [GROUP]: "show" } },
     },
     { type: "create_sheet", sheetId: SHEET, number: "G-934", name: "IFC IMPORT REPORT: OBJECT CHECKS", discipline: "general", group: "Coordination", sortOrder: 934, titleBlock: "ansi_b_mutinybim" },
     {
