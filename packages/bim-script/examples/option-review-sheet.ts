@@ -53,9 +53,13 @@ export default defineScript({
     } else {
       try {
         const saved = schedule.stageAt(ctx, { at: version });
-        tie = saved.revision !== revision
-          ? { tied: false, why: `The branch is at revision ${revision}, but "${version}" was saved at revision ${saved.revision}. Save the option again and redraw.` }
-          : { tied: true, name: saved.name ?? String(version), versionId: saved.versionId ?? String(version) };
+        if (!saved.versionId) {
+          tie = { tied: false, why: `Revision ${saved.revision} has no saved version. Save the option and redraw.` };
+        } else if (saved.revision !== revision) {
+          tie = { tied: false, why: `The branch is at revision ${revision}, but "${version}" was saved at revision ${saved.revision}. Save the option again and redraw.` };
+        } else {
+          tie = { tied: true, name: saved.name ?? saved.versionId, versionId: saved.versionId };
+        }
       } catch (err) {
         tie = { tied: false, why: err instanceof Error ? err.message : String(err) };
       }
@@ -73,7 +77,7 @@ export default defineScript({
       level: level.id, discipline: "architecture", name: `${prefix} ${level.name}`, scale: 48, crop: { from: at(-6, -5), to: at(62, 34) },
       hideDeviceMarks: true, showClearanceLabels: false, hideDrafting: ["callouts", "part_marks", "run_labels", "explicit_tags"],
     });
-    const south = documents.elevationView(ctx, { discipline: "architecture", name: `${prefix} South`, referencingView: plan, from: at(-6, -8), to: at(62, -8), depth: ft(45), scale: 96, crop: { from: at(0, -1), to: at(68, 31) } });
+    const south = documents.elevationView(ctx, { discipline: "architecture", name: `${prefix} South`, referencingView: plan, markOnSourceOnly: true, from: at(-6, -8), to: at(62, -8), depth: ft(45), scale: 96, crop: { from: at(0, -1), to: at(68, 31) } });
     // A section drawing can project into a parallel elevation with its own fixed dimensions.
     // Leave those drawings on their source views. The review elevation shows the live model.
     const drawings = documents.underlays(ctx).filter((u) => u.hostKind === "view_plane").map((u) => u.id);

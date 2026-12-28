@@ -143,6 +143,13 @@ it("applies, reads back, edits, checks the stale save and redraws against the ne
   const { report } = await draw(modelId, { number });
   expect(report["Option sheet"]).toMatchObject({ branch: "West layout", notTied: expect.stringContaining("was saved at revision") });
 
+  const unsaved = (await fresh()).revision;
+  const numeric = source().replace(JSON.stringify(SAVED), String(unsaved));
+  expect(numeric).not.toContain(SAVED);
+  const preview = await draw(modelId, { number, script: numeric });
+  expect(preview.report["Option sheet"]).toMatchObject({ notTied: expect.stringContaining("no saved version") });
+  expect(preview.report["Option sheet"]).not.toHaveProperty("savedVersion");
+
   const save = await request(branchId, { type: "version_save", name: "West layout revised" });
   if (save.type !== "version_saved") throw new Error(JSON.stringify(save));
   const { versionId, revision, name } = save.version;

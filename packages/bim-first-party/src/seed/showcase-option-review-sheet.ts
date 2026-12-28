@@ -38,7 +38,7 @@ export function showcaseOptionReviewSheet(): readonly Command[] {
       props: {
         // This elevation reviews model geometry, not the coincident section DWG and its fixed annotations.
         scale: 96, discipline: "architecture", hiddenElementIds: ["cad-arch-sec-ew"],
-        section: { start: pt(-6, -8), end: pt(62, -8), depthMm: Math.round(45 * FT), direction: 1, referencingViewId: OPTION_REVIEW_PLAN },
+        section: { start: pt(-6, -8), end: pt(62, -8), depthMm: Math.round(45 * FT), direction: 1, referencingViewId: OPTION_REVIEW_PLAN, markOnSourceOnly: true },
       },
     },
     {
