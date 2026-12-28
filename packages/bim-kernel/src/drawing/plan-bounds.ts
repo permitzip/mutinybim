@@ -77,8 +77,39 @@ export function reachesPlanBox(model: ModelState, el: BimElement, box: PlanBox):
   }
   // A queryable surface can have neither an outline nor a placement point.
   // Its centroid may be far beyond a close-up that still cuts the surface.
-  const surface = kindRowOf(el.kind)?.surfaceQuery?.(el, model.elements);
-  return surface ? planBoxesMeet(surface.boundsMm(), box) : null;
+  const row = kindRowOf(el.kind);
+  const surface = row?.surfaceQuery?.(el, model.elements);
+  if (surface) return planBoxesMeet(surface.boundsMm(), box);
+  const body = row?.solid ? derivedBody(model, el) : null;
+  return body ? planBoxesMeet(body, box) : null;
+}
+
+/** A model state's bodies that its records place only by naming another element, such as a strip along a line. */
+const DERIVED_BOXES = new WeakMap<ModelState["elements"], { readonly packs: PackSet; readonly boxes: Map<BimElement, PlanBox | null> }>();
+
+/** The plan box of a body worked out from other records. Kept per model state, since those can change when this record doesn't. */
+function derivedBody(model: ModelState, el: BimElement): PlanBox | null {
+  const packs = activePackSet();
+  let held = DERIVED_BOXES.get(model.elements);
+  if (held?.packs !== packs) DERIVED_BOXES.set(model.elements, (held = { packs, boxes: new Map() }));
+  let box = held.boxes.get(el);
+  if (box === undefined) {
+    const solid = elementSolid(model, el, 0);
+    held.boxes.set(el, (box = solid ? solidBox(solid) : null));
+  }
+  return box;
+}
+
+function solidBox(solid: ElementSolid): Growing {
+  const box = nothing();
+  for (const piece of solid.pieces) for (const ring of [piece.r0, piece.r1]) for (const q of ring) growBox(box, q);
+  const at = solid.mesh?.positions;
+  if (at) for (let i = 0; i + 2 < at.length; i += 3) {
+    const x = at[i];
+    const y = at[i + 1];
+    if (x !== undefined && y !== undefined) growBox(box, { x, y });
+  }
+  return box;
 }
 
 /** The box round these points. One with none meets nothing. */
@@ -178,12 +209,12 @@ function measuredBody(model: ModelState, el: BimElement, placed: (box: Growing) 
   placed(box);
   // Heights don't matter here, so neither does the floor.
   const solid = elementSolid(model, el, 0);
-  for (const piece of solid?.pieces ?? []) for (const ring of [piece.r0, piece.r1]) for (const q of ring) growBox(box, q);
-  const at = solid?.mesh?.positions;
-  if (at) for (let i = 0; i + 2 < at.length; i += 3) {
-    const x = at[i];
-    const y = at[i + 1];
-    if (x !== undefined && y !== undefined) growBox(box, { x, y });
+  if (solid) {
+    const body = solidBox(solid);
+    if (body.minX <= body.maxX) {
+      growBox(box, { x: body.minX, y: body.minY });
+      growBox(box, { x: body.maxX, y: body.maxY });
+    }
   }
   BODY_BOXES.set(el, { type, packs, levels, box });
   return box;
