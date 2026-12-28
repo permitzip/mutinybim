@@ -2,7 +2,7 @@
 import { asElementId, isLiveElement, lengthText, materialIn, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { measure, measureIn } from "@permitzip/bim-units";
-import { countertopReports, COUNTERTOP_KIND, type CountertopOptions } from "./countertop";
+import { countertopLimitProblem, countertopReports, COUNTERTOP_KIND, type CountertopOptions } from "./countertop";
 
 /** `architecture.countertops` as a live block: each top's size, cutouts and what doesn't fit, read each time the sheet draws. */
 export const COUNTERTOP_SHEET_ID = "architecture.countertops";
@@ -13,8 +13,8 @@ export function countertopSheetSpec(model: ModelState, request: CalcSheetBuildRe
   const unknown = Object.keys(o).filter((k) => !KEYS.includes(k));
   if (unknown.length > 0) return { refused: `The countertop list takes ${KEYS.join(", ")}; ${unknown.join(", ")} is not an option.` };
   if (o.ids !== undefined && typeof o.ids !== "string") return { refused: "ids must be countertop ids with commas between." };
-  const wrong = ["maxReachMm", "minStripMm"].filter((k) => o[k] !== undefined && !(typeof o[k] === "number" && Number.isFinite(o[k]) && o[k] >= 0));
-  if (wrong.length > 0) return { refused: `${wrong.join(" and ")} must be 0 or more, in mm.` };
+  const problem = countertopLimitProblem({ maxReachMm: o.maxReachMm, minStripMm: o.minStripMm });
+  if (problem) return { refused: problem };
   const ids = [...new Set([...(request.subjectId ? [String(request.subjectId)] : []), ...(typeof o.ids === "string" ? o.ids.split(",").map((x) => x.trim()).filter((x) => x !== "") : [])])];
   const options: CountertopOptions = {
     ...(ids.length > 0 ? { ids } : {}), ...(typeof o.maxReachMm === "number" ? { maxReachMm: o.maxReachMm } : {}), ...(typeof o.minStripMm === "number" ? { minStripMm: o.minStripMm } : {}),

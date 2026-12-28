@@ -54,19 +54,23 @@ const valueOrNone = <T extends z.ZodTypeAny>(value: T) => z.union([
   z.strictObject({ none: z.literal(true), source, verified }),
 ]);
 
+/** The envelope controls, each stated with its source: shared with the massing fit check (`civil.massing_fit`). */
+export const zoningControlsSchema = z.strictObject({
+  maxHeightMm: z.strictObject({ value: positive, source, verified }).optional(),
+  maxFar: z.union([
+    valueOrNone(positive),
+    z.strictObject({ fromParcel: z.literal(true), source: source.optional(), verified }),
+  ]).optional(),
+  maxCoveragePct: valueOrNone(z.number().finite().gt(0).max(100)).optional(),
+});
+export type ZoningControlsInput = z.input<typeof zoningControlsSchema>;
+
 const inputSchema = z.strictObject({
   parcelId: id,
   buildableZoneId: id.optional(),
   display: z.enum(["imperial", "metric"]),
   basis: source.optional(),
-  controls: z.strictObject({
-    maxHeightMm: z.strictObject({ value: positive, source, verified }).optional(),
-    maxFar: z.union([
-      valueOrNone(positive),
-      z.strictObject({ fromParcel: z.literal(true), source: source.optional(), verified }),
-    ]).optional(),
-    maxCoveragePct: valueOrNone(z.number().finite().gt(0).max(100)).optional(),
-  }).optional(),
+  controls: zoningControlsSchema.optional(),
   floorToFloor: z.strictObject({ groundMm: positive.optional(), typicalMm: positive.optional() }).optional(),
   efficiency: z.number().finite().gt(0).max(1).optional(),
   unitSizeMm2: positive.optional(),
@@ -120,9 +124,8 @@ export interface SiteYieldResult {
   readonly steps: readonly SiteYieldStep[];
 }
 
-type Parsed = z.infer<typeof inputSchema>;
 
-function containsOutline(boundary: readonly Vec2[], inner: readonly Vec2[]): boolean {
+export function containsOutline(boundary: readonly Vec2[], inner: readonly Vec2[]): boolean {
   return inner.every((point, i) => {
     const next = inner[(i + 1) % inner.length] ?? point;
     const length = Math.hypot(next.x - point.x, next.y - point.y);
@@ -131,7 +134,8 @@ function containsOutline(boundary: readonly Vec2[], inner: readonly Vec2[]): boo
   });
 }
 
-function formatter(display: "imperial" | "metric") {
+/** Area, length, count and ratio words for a display system, as the yield study prints them. */
+export function formatter(display: "imperial" | "metric") {
   const n = (v: number, digits: number) => v.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: digits });
   return {
     area: (mm2: number) => display === "imperial" ? `${n(Math.round(mm2 / MM2_PER_FT2), 0)} sf` : `${n(Math.round(mm2 / MM2_PER_M2), 0)} m²`,
@@ -150,7 +154,8 @@ function blocked(base: Pick<SiteYieldResult, "parcelId" | "parcelName" | "builda
   };
 }
 
-function findBuildable(model: ModelState, parcelOutline: readonly Vec2[], request: Parsed, scope: PackReadScope | undefined) {
+/** The setback zone a study reads inside the parcel: the one named, or the only one there (shared with `civil.massing_fit`). */
+export function findBuildable(model: ModelState, parcelOutline: readonly Vec2[], request: { readonly buildableZoneId?: string | undefined }, scope: PackReadScope | undefined) {
   if (request.buildableZoneId !== undefined) {
     const record = model.elements[request.buildableZoneId];
     if (record?.kind !== "zone") return { error: `No zone "${request.buildableZoneId}" in the script's reads. Add its id to reads.ids.` } as const;

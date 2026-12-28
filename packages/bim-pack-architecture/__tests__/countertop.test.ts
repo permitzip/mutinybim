@@ -53,6 +53,25 @@ describe("countertopReports", () => {
     expect(COUNTERTOP_MEASURE_RULE.measure(el, m.elements)["qto.area"]).toBeCloseTo(0.9776, 9);
   });
 
+  it("does not count a cabinet wholly under an opening as support or as a fixture", () => {
+    const small = { ...cabinet("cab", 900), size: { widthMm: 450, depthMm: 380, heightMm: 860 } } as Command;
+    const r = read(model(small, top()));
+    expect(r).toMatchObject({ onIds: [], furthestMm: null, cutouts: [{ itemIds: [] }] });
+    expect(kinds(r)).toEqual(["nothing_under", "empty_cutout"]);
+    expect(r.unsupportedM2).toBeCloseTo(r.areaM2, 9);
+    // When it reaches solid material at each side of the opening it does support the top.
+    const wider = { ...small, size: { widthMm: 600, depthMm: 380, heightMm: 860 } } as Command;
+    const supported = read(model(wider, top()));
+    expect(supported.onIds).toEqual(["cab"]);
+    expect(supported.unsupportedM2).toBeCloseTo(r.areaM2 - 0.1 * 0.38, 6);
+  });
+
+  it("keeps a fixture clear above a cutout from filling it", () => {
+    const r = read(model(...cabinets, top(), sink("overhead", 900, 300, 910, 300)));
+    expect(r.cutouts[0]?.itemIds).toEqual([]);
+    expect(kinds(r)).toEqual(["empty_cutout"]);
+  });
+
   it("finds a gap between cabinets and a reach past them", () => {
     // Without the middle cabinet its middle is 300 mm from either neighbour.
     const r = read(model(cabinet("c1", 300), cabinet("c3", 1500), top({ holes: [] })), { maxReachMm: 250 });
@@ -69,6 +88,15 @@ describe("countertopReports", () => {
     expect(through.problems).toEqual([{ problem: "runs_into", ids: ["sink"], message: "sink runs into the top where there is no cutout." }]);
     expect(kinds(read(model(...cabinets, top({ holes: [], values: { "material.id": "" } }))))).toEqual(["no_material"]);
     expect(countertopReports(model(...cabinets), { ids: ["c1"] })).toEqual({ refused: "c1 isn't a countertop in this model." });
+  });
+
+  it("refuses invalid limits equally in the report and the sheet", () => {
+    const m = model(...cabinets, top());
+    for (const options of [{ maxReachMm: -1 }, { minStripMm: Number.NaN }]) {
+      const result = countertopReports(m, options);
+      expect(result).toMatchObject({ refused: expect.stringContaining("0 or more") });
+      expect(countertopSheetSpec(m, { options })).toEqual(result);
+    }
   });
 
   it("lists what stands on it", () => {

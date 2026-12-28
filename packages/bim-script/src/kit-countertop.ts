@@ -75,11 +75,13 @@ function runOutline(ctx: ScriptContext, ids: readonly string[], overhang: Counte
 function cutoutRing(c: CountertopCutoutSpec, i: number): readonly Flat[] {
   assertKnownOptions(c, CUTOUT_OPTIONS, `${HELPER} cutouts[${i}]`);
   if (c.points) {
-    if (c.at ?? c.width ?? c.depth ?? c.rotationDeg) throw new ScriptRunError(`${HELPER}: cutouts[${i}] has points, so leave out at, width, depth and rotationDeg.`);
+    if (c.at !== undefined || c.width !== undefined || c.depth !== undefined || c.rotationDeg !== undefined) throw new ScriptRunError(`${HELPER}: cutouts[${i}] has points, so leave out at, width, depth and rotationDeg.`);
     return c.points.map(flat);
   }
   if (!c.at || !c.width || !c.depth) throw new ScriptRunError(`${HELPER}: give cutouts[${i}] at, width and depth, or points.`);
   const o = flat(c.at), w = measureIn(c.width, "mm") / 2, d = measureIn(c.depth, "mm") / 2, r = ((c.rotationDeg ?? 0) * Math.PI) / 180;
+  if (!(w > 0 && d > 0 && Number.isFinite(w) && Number.isFinite(d))) throw new ScriptRunError(`${HELPER}: cutouts[${i}] needs a width and depth above 0.`);
+  if (!Number.isFinite(r)) throw new ScriptRunError(`${HELPER}: give cutouts[${i}] a finite rotation in degrees.`);
   return ([[-w, -d], [w, -d], [w, d], [-w, d]] as const).map(([x, y]) => ({ x: tenth(o.x + x * Math.cos(r) - y * Math.sin(r)), y: tenth(o.y + x * Math.sin(r) + y * Math.cos(r)) }));
 }
 

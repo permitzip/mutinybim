@@ -50,6 +50,8 @@ describe("building.countertop", () => {
     await expect(run(drawing({}, 0, 700))).rejects.toThrow(/make 2 runs, not one/);
     await expect(run(drawing({ level: "L1" }))).rejects.toThrow(/Leave out level/);
     await expect(run(drawing({ cutouts: [{ at: at(0, 0) }] }))).rejects.toThrow(/width and depth, or points/);
+    await expect(run(drawing({ cutouts: [{ at: at(0, 0), width: mm(-100), depth: mm(200) }] }))).rejects.toThrow(/width and depth above 0/);
+    await expect(run(drawing({ cutouts: [{ points: [at(0, 0), at(0, 100), at(100, 100)], rotationDeg: 0 }] }))).rejects.toThrow(/leave out at/);
     await expect(run(drawing({ points: [at(0, 0), at(1, 0), at(1, 1)] }))).rejects.toThrow(/give casework, or level, points and underside/);
   });
 });

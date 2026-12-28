@@ -171,7 +171,7 @@ export interface CountertopOptions {
 const MEETS_MM = 2;
 /** Less shared plan area than this is a touch, mm². */
 const TOUCH_MM2 = 500;
-/** How far above the top, and below the underside, a thing in a cutout or on the top is looked for. */
+/** How far above the top and below the underside to look for standing items and unread bodies. */
 const ABOVE_MM = 30, BELOW_MM = 5;
 
 const sharedMm2 = (shape: readonly Vec2[], pieces: readonly (readonly Vec2[])[]): number => pieces.reduce((sum, piece) => { const cut = clipPolygonToConvex(shape, piece, 0); return cut.length >= 3 ? sum + Math.abs(signedPolygonArea(cut)) : sum; }, 0);
@@ -241,7 +241,7 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
   const under = elementsOfKind(model.elements, "component").filter((c) => {
     if (c.category !== "casework" || !isLiveElement(c) || c.phaseDemolished !== undefined || c.placement?.kind !== "point" || c.placement.levelId !== top.levelId) return false;
     const height = componentHeightMm(c);
-    return height !== null && Math.abs(componentBaseMm(c) + height - top.baseOffsetMm) <= MEETS_MM && sharedMm2(componentPlanOutline(c), [...solid, ...holePieces.flat()]) > TOUCH_MM2;
+    return height !== null && Math.abs(componentBaseMm(c) + height - top.baseOffsetMm) <= MEETS_MM && sharedMm2(componentPlanOutline(c), solid) > TOUCH_MM2;
   });
   const outlines = under.map((c) => componentPlanOutline(c));
   const cover = planAreaCoverage({ outline: top.outline, ...(holes.length > 0 ? { holes } : {}) }, [], outlines.map((outline) => ({ outline })));
@@ -261,7 +261,8 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
   const round = inBand(top.levelId, top.baseOffsetMm - BELOW_MM, topMm + ABOVE_MM);
   const inside = inBand(top.levelId, top.baseOffsetMm + Math.min(1, top.thicknessMm / 4), topMm - Math.min(1, top.thicknessMm / 4));
   const cutouts = holes.map((hole, i): CountertopCutout => {
-    const itemIds = ids(round.obstacles.filter((o) => !skip.has(o.id) && sharedMm2(o.outline, holePieces[i] ?? []) > TOUCH_MM2).map((o) => o.id));
+    // A cabinet under an opening or a fixture above it does not occupy the cutout.
+    const itemIds = ids(inside.obstacles.filter((o) => !skip.has(o.id) && sharedMm2(o.outline, holePieces[i] ?? []) > TOUCH_MM2).map((o) => o.id));
     const size = sizeOf(hole);
     return { ...size, areaM2: outlineAreaMm2(hole) / 1e6, stripMm: Math.min(ringGapMm(hole, top.outline), ...holes.filter((_, j) => j !== i).map((other) => ringGapMm(hole, other))), itemIds };
   });
@@ -294,8 +295,19 @@ function reportOne(model: ModelState, el: BimElement, top: CountertopRecord, opt
   };
 }
 
+/** One set of allowance checks for the sheet, script and direct report. */
+export function countertopLimitProblem(options: { readonly maxReachMm?: unknown; readonly minStripMm?: unknown }): string | null {
+  const wrong = (["maxReachMm", "minStripMm"] as const).filter((k) => {
+    const n = options[k];
+    return n !== undefined && !(typeof n === "number" && Number.isFinite(n) && n >= 0);
+  });
+  return wrong.length > 0 ? `${wrong.join(" and ")} must be 0 or more, in mm.` : null;
+}
+
 /** Every countertop, or the ones named, with what is under, in and on each. */
 export function countertopReports(model: ModelState, options: CountertopOptions = {}): readonly CountertopReport[] | { readonly refused: string } {
+  const problem = countertopLimitProblem(options);
+  if (problem) return { refused: problem };
   for (const id of options.ids ?? []) if (!asCountertop(model.elements[id])) return { refused: `${id} isn't a countertop in this model.` };
   const all = options.ids ? [...new Set(options.ids)].flatMap((id) => model.elements[id] ?? []) : recordsOfKinds(model.elements, [COUNTERTOP_KIND]).filter(isLiveElement);
   const inBand = bandReader(model);
