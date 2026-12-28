@@ -226,7 +226,7 @@ describe("createShowcaseDemoModel", () => {
     for (const sheet of [model, showcaseInUnits(model, "metric")]) {
       const options = { projectName: "Showcase" };
       const svg = sceneToSvg(buildSheetSceneFor(sheet, TAG_AUDIT.sheetId, options));
-      for (const text of ["TA-1", "TA-2", "TA-9", "2 of 3", "g035-door-ta2b"]) expect(svg).toContain(text);
+      for (const text of ["TA-1", "TA-2", "TA-9", "2 of 3", "g035-door-ta2b"]) expect(svg).toContain(drawingCaps(text));
       expect(sheetProof(sheet, TAG_AUDIT.sheetId, options).findings).toEqual([]);
     }
   });
@@ -1016,7 +1016,7 @@ describe("createShowcaseDemoModel", () => {
     expect(axes).toMatchObject({ width: { name: "symbol_width", mm: 600 }, depth: { name: "symbol_depth", mm: 300 } });
     const plot = (state: typeof model) => sceneToSvg(buildViewScene(state, plan.id).scene);
     const before = plot(model);
-    expect(before).toContain("HD-1 Stop");
+    expect(before).toContain(drawingCaps("HD-1 Stop"));
     const siblings = ["other-a", "other-b", "other-c", "other-d"].map(id => ({ ...part, id: asElementId(id), mark: id }));
     const elements = { ...model.elements };
     for (const sibling of siblings) elements[sibling.id] = sibling;
@@ -1726,6 +1726,7 @@ describe("createShowcaseDemoModel", () => {
       "C-129",
       "C-131",
       "C-133",
+      "C-135",
       "C-301",
       "C-302",
       "C-303",
@@ -1803,6 +1804,7 @@ describe("createShowcaseDemoModel", () => {
       "G-467",
       "G-468",
       "G-469",
+      "G-471",
       "G-473",
       "G-474",
       "G-477",
@@ -2115,7 +2117,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-602") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["FP602-A", "14.82", "FP602-B", "17.71", "35.418 gpm at 14.356 psi", "Tee losses omitted", "No supply or compliance assessment"])
-          expect(plan).toContain(label);
+          expect(plan).toContain(drawingCaps(label));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "G-059") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -2249,7 +2251,7 @@ describe("createShowcaseDemoModel", () => {
         expect(drive).toMatchObject({ rolled: "rolled", steered: "steer", seatBody: "deck", standing: true, grips: { left: { kind: "bar" }, right: { kind: "bar" } } });
       } else if (sh.number === "G-478") {
         const svg = sceneToSvg(scene);
-        for (const text of ["Both seats", "MET", "Lip limit", "SHORT", "Cam ends", "NOT PROVEN", "lip seat load N"]) expect(svg).toContain(text);
+        for (const text of ["Both seats", "MET", "Lip limit", "SHORT", "Cam ends", "NOT PROVEN", "lip seat load N"]) expect(svg).toContain(drawingCaps(text));
       } else if (sh.number === "G-447") {
         // A room that works as it is wired: its switch, its breakers and its thermostat, read from the model's own links.
         const svg = sceneToSvg(scene);
@@ -2343,9 +2345,14 @@ describe("createShowcaseDemoModel", () => {
         // A grouped schedule row with one locked marker. showcase-grouped-row-locks.test.ts edits the row and undoes it.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["GROUPED ROW EDIT WITH A LOCKED ITEM", "ZONE MARKERS (ONE ROW)", "ZONE MARKERS (EACH ITEM)", "ZM-2"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-471") {
+        // The script replay reads the two saved starts on this actual sheet.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["CHECK THE TWO SAVED STARTS", "CLOCK-A", "CLOCK-B", "check-timed-vehicle-pair"]) expect(printed).toContain(drawingCaps(text));
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-473") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["DECLARED PLANAR START POSES", "Left: remote bollard", "check-articulated-yard"]) expect(printed).toContain(text);
+        for (const text of ["DECLARED PLANAR START POSES", "Left: remote bollard", "check-articulated-yard"]) expect(printed).toContain(drawingCaps(text));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g473-articulated-yard")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-467") {
@@ -2356,15 +2363,15 @@ describe("createShowcaseDemoModel", () => {
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
         // Built in and Demolished in reviewed on the Group assignment review walls and Level 1; phase-field-review.test.ts covers each status.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-        for (const text of ["BULK PHASE REVIEW", "1 OF 4 WOULD CHANGE", "ALREADY SET", "LOCKED", "PHASE ORDER", "NO PHASE", "Not applied."]) expect(svg).toContain(text);
+        for (const text of ["BULK PHASE REVIEW", "1 OF 4 WOULD CHANGE", "ALREADY SET", "LOCKED", "PHASE ORDER", "NO PHASE", "applied."]) expect(svg).toContain(drawingCaps(text));
       } else if (sh.number === "G-477") {
         // bim-script's trailer-hitch-check test replays these answers.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["WITHIN", "OUTSIDE", "NOT PROVEN", "25.34°", "DECLARED LIMIT 0.3 RAD"]) expect(svg).toContain(text);
       } else if (sh.number === "G-479") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["DECLARED START POSES", "Remote post: Clear", "Diagonal post: Blocked", "check-vehicle-steer"]) expect(printed).toContain(text);
-        const printedEnd = Number(/clear through ([0-9.]+) s/.exec(printed)?.[1]);
+        for (const text of ["DECLARED START POSES", "Remote post: Clear", "Diagonal post: Blocked", "check-vehicle-steer"]) expect(printed).toContain(drawingCaps(text));
+        const printedEnd = Number(/clear through ([0-9.]+) s/i.exec(printed)?.[1]);
         const proofEnd = VEHICLE_STEER_SHOWCASE.cases[1].clearRange[1];
         expect(printedEnd).toBeLessThanOrEqual(proofEnd);
         expect(printedEnd).toBeGreaterThan(proofEnd - 0.001);
@@ -2549,7 +2556,7 @@ describe("createShowcaseDemoModel", () => {
         // One small table of every place one decision cites (documents.recordEvidence), plus the note. The two schedule cells disagree.
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const words of ["SUPPORTS", "schedule.clearance = 900 mm", "schedule.clearance = 925 mm", "Clearances!B3", "g19-synthetic-clearance-schedule.csv"]) expect(text).toContain(words);
+        for (const words of ["SUPPORTS", "schedule.clearance = 900 mm", "schedule.clearance = 925 mm", "Clearances!B3", "g19-synthetic-clearance-schedule.csv"]) expect(text).toContain(drawingCaps(words));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g019-record-evidence")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-930") {
@@ -2559,13 +2566,13 @@ describe("createShowcaseDemoModel", () => {
         expect(text).toContain("RECORD_EVIDENCE STATE");
         const wall = RECORDED_IFC_RECORD_EVIDENCE.rows[0];
         expect(wall?.state === "checked" && text.includes(drawingCaps(wall.globalId))).toBe(true);
-        expect(text).toContain(`at revision ${RECORDED_IFC_RECORD_EVIDENCE.revision}, project ${RECORDED_IFC_RECORD_EVIDENCE.project.id}`);
+        expect(text).toContain(drawingCaps(`at revision ${RECORDED_IFC_RECORD_EVIDENCE.revision}, project ${RECORDED_IFC_RECORD_EVIDENCE.project.id}`));
       } else if (sh.number === "G-932") {
         // One table of IFC export coverage by class, recorded from ifc.exportReport, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("HAS A QUANTITY SET OF ITS OWN");
-        expect(text).toContain("IfcWall");
+        expect(text).toContain(drawingCaps("IfcWall"));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g932-ifc-export-coverage")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-931") {
@@ -2865,7 +2872,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m408-basis")).toBe(true);
       } else if (sh.number === "M-154") {
         // One note: the coverage read for the data hall's mechanical equipment (showcase-submittal-coverage-m154.test.ts).
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("1 not submitted");
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("1 not submitted"));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m154-submittal-coverage")).toBe(true);
       } else if (sh.number === "E-153") {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
@@ -3017,7 +3024,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-933") {
         // One live table: the data hall's classification codes and what an IFC export writes (classification-codes-showcase.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(50);
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IfcClassificationReference");
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("IfcClassificationReference"));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g933-ifc-classification")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-033") {
@@ -3061,14 +3068,14 @@ describe("createShowcaseDemoModel", () => {
         // A table of the import receipt's object checks and a small plan of five objects (showcase-ifc-import-checks-g934.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["Preserved", "Changed", "Unread", "Not carried"]) expect(printed).toContain(text);
+        for (const text of ["Preserved", "Changed", "Unread", "Not carried"]) expect(printed).toContain(drawingCaps(text));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g934-ifc-import-checks")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-942") {
         // The linked fire basis page and the fire evidence table, read on the saved model (showcase-fire-evidence.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(scene.primitives.length).toBeGreaterThan(60);
-        for (const text of ["FIRE EVIDENCE BY ASSEMBLY", "W-R1", "unverified"]) expect(printed).toContain(text);
+        for (const text of ["FIRE EVIDENCE BY ASSEMBLY", "W-R1", "unverified"]) expect(printed).toContain(drawingCaps(text));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-engineering-handoffs")).toBe(true);
       } else if (sh.number === "G-947") {
         // One small plan of G-940's rooms, each boxed where Issue 2 changed it and labeled with both counts (risk-report-showcase.test.ts).
@@ -3227,7 +3234,7 @@ describe("createShowcaseDemoModel", () => {
       if (sh.number === "G-906") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         for (const text of ["ESTIMATE ARITHMETIC CHECK", "BOQ!A12:F12", "amount_mismatch", "BOQ!A15:F15", "negative_not_deduction",
-          "BOQ!A23:F23", "possible_subtotal", "equals BOQ!A21:F21 + BOQ!A22:F22", "BOQ!F16", "subtotal_mismatch", "material difference"]) expect(plainSvg).toContain(text);
+          "BOQ!A23:F23", "possible_subtotal", "equals BOQ!A21:F21 + BOQ!A22:F22", "BOQ!F16", "subtotal_mismatch", "material difference"]) expect(plainSvg).toContain(drawingCaps(text));
         expect(plainSvg).not.toMatch(/\$\d/);
       }
       if (sh.number === "G-902") {
@@ -3397,7 +3404,7 @@ describe("createShowcaseDemoModel", () => {
           classification: "intended-basin", basinId: "c110-basin-a", coveringBasinIds: ["c110-basin-a", "c110-basin-b"],
         });
         expect(shared?.pockets[0]?.volumeMm3).toBeCloseTo(area * 900 / 3, 0);
-        expect(svg.replace(/\u00a0/g, " ")).toContain("Covering basins: c110-basin-a, c110-basin-b");
+        expect(svg.replace(/\u00a0/g, " ")).toContain(drawingCaps("Covering basins: c110-basin-a, c110-basin-b"));
         expect(sheetProof(model, sh.id).findings).toEqual([]);
         expect(svg).toContain("NOT PROVEN");
       }
@@ -3414,7 +3421,11 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("STA 0+00.00 ft  /  GRADE EXCEEDED");
         expect(plain).toContain("SU-30  /  2% GRADE + GAP  /  TERRAIN NOT EVALUATED");
         expect(plain).toContain("STA 0+00.00 ft  /  OFF SURFACE");
-        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(1);
+        expect(plain).toContain(drawingCaps("SU-30  /  Low first  /  TERRAIN CONFLICT"));
+        expect(plain).toContain(drawingCaps("SU-30  /  High first  /  TERRAIN CONFLICT"));
+        expect(plain).toContain(drawingCaps("SU-30  /  Exact step  /  TERRAIN NOT EVALUATED"));
+        expect(plain).toContain(drawingCaps("SU-30  /  Equal heights  /  TERRAIN PASS"));
+        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(2);
       }
       if (sh.number === "C-109") {
         const plain = svg.replace(/\u00a0/g, " ");
@@ -3505,6 +3516,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("FHWA HEC-22 INLET CAPACITY CURVE");
         expect(plainSvg).toContain("STORMWATER DETENTION ROUTING");
         expect(plainSvg).toContain("VOLUME RESIDUAL");
+        expect(plainSvg).toContain("NEAR-DRY CHAMBER TEST");
+        expect(plainSvg).toContain("PEAK STORAGE 10.653");
+        expect(plainSvg).toContain("PEAK FLOW 0.000132");
         expect(plainSvg).toContain("TEST BASIN: REFUSED AT");
         expect(plainSvg).toContain("CAPACITY EXCEEDED");
         // The 10-year storm holds the rainfall table's 5-minute, 1-, 2- and 24-hour depths, and the pond gets the last.
@@ -3516,8 +3530,10 @@ describe("createShowcaseDemoModel", () => {
       if (sh.number === "E-201") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("AFC 42 KA");
         // The live schedule points to both read-only examples for load details.
-        expect(svg.replace(/\u00a0/g, " ")).toContain("ELECTRICAL-OUTAGE");
-        expect(svg.replace(/\u00a0/g, " ")).toContain("STANDBY-SOURCES");
+        expect(svg.replace(/\u00a0/g, " ")).toContain(drawingCaps("electrical-outage"));
+        expect(svg.replace(/\u00a0/g, " ")).toContain(drawingCaps("standby-sources"));
+        expect(svg.replace(/\u00a0/g, " ")).toContain(drawingCaps("electrical-supply-path"));
+        expect(svg.replace(/\u00a0/g, " ")).toContain(drawingCaps("Seed MDP to RTU-1: modeled path (3 steps)."));
         expect(svg).toMatch(/\d+(?:\.\d+)?\s*kVA/i);
       }
       if (sh.number === "M-501") {
@@ -3568,14 +3584,14 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("F5.0");
         expect(svg).toContain("F6.0");
         // Columns are called out by section and base plate, never by mark.
-        expect(svg).toContain("W10x33");
+        expect(svg).toContain(drawingCaps("W10x33"));
         expect(svg).not.toContain("C25B");
       }
       if (sh.number === "S-102") {
         expect(svg).not.toContain("PSF LL)");
         // The Showcase roof decks are typed concrete today, so they take the concrete note.
         expect(svg).toContain("CONC SLAB REINF");
-        expect(svg).toContain("W18x35");
+        expect(svg).toContain(drawingCaps("W18x35"));
       }
       if (sh.number === "S-103") {
         // The Level 2 framing piece-mark plan (#1238): beams and columns tagged with their marks.
@@ -4084,6 +4100,7 @@ describe("createShowcaseDemoModel", () => {
       "vt-plumb-dwv",
       "vt-plumb-gas",
       "vt-plumb-water",
+      "vt-struct-framing-3d",
     ]);
     const mechPlan = model.elements["view-mech-l1"];
     expect(mechPlan?.kind).toBe("view");

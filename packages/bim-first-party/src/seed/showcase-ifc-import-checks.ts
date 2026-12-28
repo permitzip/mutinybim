@@ -172,14 +172,14 @@ export function showcaseIfcImportChecksSheet(model: ModelState, rows: readonly I
           columns: columns.map((c) => ({ id: c.key, kind: "field" as const, path: c.key, heading: c.label })),
           filters: [], sort: [], groups: [], grandTotals: false, itemize: true,
           presentation: { kind: "list" },
-          display: { textSizeMm: 2.2, emptyText: "—" },
+          display: { textSizeMm: 2, emptyText: "—" },
           footerNotes: ["Read from the import receipt's object checks; ifc.importChecks in a script makes the same comparison for one record."],
         },
       },
     },
     {
       type: "create_view", viewId: PLAN, name: "IFC import checks: plan", viewType: "floor_plan",
-      crop: { min: at(-500, -1000), max: at(7000, 9000) },
+      crop: { min: at(-400, -1000), max: at(6400, 9000) },
       // Mechanical shows the supply run with the walls and slabs beneath it. A general plan omits the run.
       props: { level: "Level 1", scale: 100, discipline: "mechanical", groupDisplay: { [GROUP]: "show" } },
     },
@@ -193,7 +193,7 @@ export function showcaseIfcImportChecksSheet(model: ModelState, rows: readonly I
         { runs: [{ text: "The receipt samples up to 60 objects per outcome. It is not a whole-file fidelity check. Run ifc-import-checks to make the same comparison with ifc.importChecks(ctx, id, file)." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks", sheetId: SHEET, viewId: TABLE, center: { x: 122, y: 168 }, title: "none" },
-    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks-plan", sheetId: SHEET, viewId: PLAN, center: { x: 276, y: 152 }, scale: 100, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks", sheetId: SHEET, viewId: TABLE, center: { x: 134, y: 168 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g934-ifc-import-checks-plan", sheetId: SHEET, viewId: PLAN, center: { x: 286, y: 152 }, scale: 100, title: "none" },
   ];
 }
