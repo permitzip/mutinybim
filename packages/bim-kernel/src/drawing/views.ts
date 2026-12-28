@@ -122,6 +122,8 @@ import { partGeometryEpoch } from "../part-model/mesh-provider";
 import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
+import { isPlumbRiserSegment } from "../routing/geometry";
+import { collectRiserSpine } from "../routing/run-direction";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { draftingItemShown, insulationHiddenInView } from "../view-categories";
 export { draftingItemShown } from "../view-categories";
@@ -1216,6 +1218,22 @@ function drawPlan(
   const generated = planGeneratedLabels(model, view, taggedHere);
   const pending: PendingLine[] = [];
   const rises: Array<(index: FaceIndex, top: ReadonlyMap<string, number>) => void> = [];
+  // A top tap can start with a smaller neck. Its transition and the vertical
+  // piece above it are the same rise, but a horizontal turn or branch is not.
+  const riseTops = new Map<string, number>();
+  const riseTop = (id: string, top: ReadonlyMap<string, number>) => {
+    const known = riseTops.get(id);
+    if (known !== undefined) return known;
+    const leg = model.elements[id];
+    if (leg?.kind !== "run_segment" || !leg.links.start || !leg.links.end || !isPlumbRiserSegment(leg)) return top.get(id);
+    const { segments, inline } = collectRiserSpine(model.elements, leg);
+    let nearest = -Infinity;
+    for (const piece of segments.keys()) nearest = Math.max(nearest, top.get(piece) ?? -Infinity);
+    for (const fitting of inline) nearest = Math.max(nearest, top.get(fitting) ?? -Infinity);
+    if (nearest === -Infinity) return undefined;
+    for (const piece of segments.keys()) riseTops.set(piece, nearest);
+    return nearest;
+  };
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
   const labels = planRunLabels(p, takenPartBoxes);
   const pendingRunLabels: { at: Vec2; text: string; size: number; anchor: "start" | "middle" | "end"; tone: Tone; style?: TextDrawStyle; owner: string }[] = [];
@@ -1439,7 +1457,7 @@ function drawPlan(
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
     const riseSymbol = (el.kind === "run_fitting" || el.kind === "run_segment") && !ceiling && hidesEdges(display.style) ? (symbol: RiseDropSymbolOptions, legId?: string) => {
       rises.push((index, top) => {
-        const legTop = legId ? top.get(legId) : undefined;
+        const legTop = legId ? riseTop(legId, top) : undefined;
         const riseNear = Math.max(top.get(el.id) ?? legTop ?? Infinity, legTop ?? -Infinity);
         // Keep a vector rim unless a nearer face may clip it. In that case send
         // the rim through the same hidden-line splitter as the interior strokes.
