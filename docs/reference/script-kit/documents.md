@@ -126,6 +126,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.exportModel`](#documentsexportmodel): Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
 - [`documents.layoutPoints`](#documentslayoutpoints): Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall) and the centre of every wall sleeve (a plain wall opening, named by its mark).
 - [`documents.bcfTopics`](#documentsbcftopics): Preview one BCF 3.0 topic per question with its status, public discussion, assumptions, drawing references, pinned coordinates, subject elements and first saved 3D camera.
+- [`documents.previewBcfImport`](#documentspreviewbcfimport): Read a BCF 3.0 file back and preview what it would do, changing nothing.
+- [`documents.applyBcfImport`](#documentsapplybcfimport): Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date.
 - [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
 - [`documents.linkCad`](#documentslinkcad): Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane.
 - [`documents.reloadCad`](#documentsreloadcad): Reload a linked CAD drawing from model files in place.
@@ -3441,13 +3443,13 @@ export default defineScript({
 
 ## documents.schedule
 
-Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: "left"` or `"right"` lines the column's text up on that side on paper, example `drawing-index`), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { "demo.source": "A" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.
+Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: "left"` or `"right"` lines the column's text up on that side on paper), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { "demo.source": "A" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). For a drawing index, list `doc.sheet`: `sort: ["set_order"]` lists the sheets in the order the set prints, and `groups: ["discipline"]` prints a heading for each discipline (example `drawing-index`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.
 
 ```ts
 schedule(ctx: ScriptContext, spec: { template: string; name: string; filters?: readonly ScheduleFilter[]; id?: string } | { name: string; category: ScheduleCategory; columns: readonly (string | { field: string; heading?: string; align?: "left" | "center" | "right" })[]; title?: string; itemize?: boolean; showAutoCount?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; showAutoCount?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
 ```
 
-Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, align, left align, sheet list, drawing index, filter, several values, in, not_in
+Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, align, left align, sheet list, drawing index, sheet order, set order, set_order, discipline headings, filter, several values, in, not_in
 
 <details><summary>Example script</summary>
 
@@ -4868,7 +4870,7 @@ Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "
 exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
 ```
 
-Topics: export, pdf, print pdf, sheet set PDF, combined PDF, multiple sheets, multipage PDF, merge sheets, print set, vector PDF, one PDF, print sheet, sheet pdf, export pdf, export 3d, glb, gltf, obj, stl, ifc, dwg, dxf, DWG sheet, DXF sheet, CAD export, CAD ZIP, paper space, editable dimensions, DWG viewport, DXF layout, sketchup, blender, rhino, cad, mesh, part, download, pdf time limit, export_note, export ifc, ifc 4.3, skipped, left out, bcf, bcf 3.0, questions, record evidence, globalid, recordEvidenceIds, ifc-record-evidence
+Topics: export, pdf, print pdf, sheet set PDF, combined PDF, multiple sheets, multipage PDF, merge sheets, print set, vector PDF, one PDF, print sheet, sheet pdf, export pdf, export 3d, glb, gltf, obj, stl, ifc, dwg, dxf, DWG sheet, DXF sheet, CAD export, CAD ZIP, paper space, editable dimensions, DWG viewport, DXF layout, sketchup, blender, rhino, cad, mesh, part, download, pdf time limit, export_note, export ifc, ifc 4.3, skipped, left out, bcf, bcf 3.0, questions, record evidence, globalid, recordEvidenceIds, ifc-record-evidence, IFC manhole, storm structures, ifc-storm-parts
 
 Search phrases: DWG with images, DXF with images, DWG with PDF, DXF with PDF, CAD with attachments, export CAD layers, drawing zip, package a drawing, send a DXF, sheet with pictures, DWG references
 
@@ -4946,6 +4948,62 @@ export default defineScript({
     const topics = documents.bcfTopics(ctx);
     ctx.report("BCF topics", topics.map((t) => ({ topic: t.title, status: t.topicStatus, comments: t.comments.length, viewpoint: t.viewpoint?.viewName ?? t.viewpointProblem })));
     if (topics.length) documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf" });
+  },
+});
+```
+
+</details>
+
+## documents.previewBcfImport
+
+Read a BCF 3.0 file back and preview what it would do, changing nothing. Pass the file's bytes, its base64 or a data: URI with base64 (at most 8 MB). Each topic maps to an existing question by GUID (the one an earlier import stored, or the one the bcf export gave it) or becomes a new question on the elements its IFC GlobalIds match, by the IFC export's GlobalId rules. GlobalIds no element has are named in unmatchedGlobalIds; one two elements claim is named and used for neither. Comments already in a thread are named, not repeated. A status the file changed is reported in differences, never applied. A topic with no matched element can't become a question and says why. Damaged entries, unsafe paths, DTDs, bad GUIDs and dates are listed in problems. projectId names the project the exports used (default: the model id). Read all. Apply with documents.applyBcfImport. See bcf-import and G-982.
+
+```ts
+previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string }): BcfImportPlan
+```
+
+Topics: bcf import, import bcf, read bcf, bcf 3.0, bcfzip, coordination issues, issues back, topic guid, unmatched globalids, ifc globalid, solibri, navisworks, bimcollab, revizto, documents.previewBcfImport, G-982
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
+    const plan = documents.previewBcfImport(ctx, bcf);
+    ctx.report("BCF import", plan.topics.map((t) => ({ topic: t.title, action: t.action, question: t.question?.number ?? "new", unmatched: t.unmatchedGlobalIds, why: t.why })));
+  },
+});
+```
+
+</details>
+
+## documents.applyBcfImport
+
+Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date. A matched question's text, status and subjects are never changed. topics limits it to some topic GUIDs; an empty or unknown list is refused. Returns the plan, the topics created, the replies queued and the topics left with why. Read all. See bcf-import.
+
+```ts
+applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string; topics?: readonly string[] }): BcfImportApplied
+```
+
+Topics: bcf import, apply bcf, import bcf topics, bcf replies, bcf comments, new questions from bcf, documents.applyBcfImport, G-982
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
+    const applied = documents.applyBcfImport(ctx, bcf);
+    ctx.report("BCF import", { created: applied.created, replies: applied.replies, left: applied.left });
   },
 });
 ```

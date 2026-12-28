@@ -55,7 +55,7 @@ class Room {
     });
   }
   /** Up 3 ft and out along +y. */
-  run(port: "flue" | "intake", out: number): this {
+  run(port: "flue" | "intake" | "oa", out: number): this {
     const x = port === "flue" ? -85 : 85;
     const z = this.top + 3 * FT;
     return this.ok({
@@ -112,6 +112,40 @@ describe("plumbing.review_appliance_vent", () => {
     expect(wrong.runs[0]?.status).toBe("not_known");
     expect(wrong.problems.map((p) => p.problem)).toEqual(["wrong_size"]);
     expect(found(new Room())).toEqual(["not_connected", "not_connected"]);
+  });
+
+  it("requires an applicable diameter even for a lower-bound length failure", () => {
+    const out = review(both(), { rule: { source: RULE.source, elbows: RULE.elbows, maxLength: ft(10) }, airRule: RULE });
+    expect(out.runs[0]?.status).toBe("not_known");
+    expect(out.problems.map((p) => p.problem)).toEqual(["limit_missing"]);
+  });
+
+  it("refuses conflicting maker rows in either order, a zero rise denominator and a reused port", () => {
+    const r = both();
+    const run = (more: object) => reviewApplianceVent(r.head, { appliance: "WH-1", rule: RULE, ...more });
+    const rows = [5, 10].map((n) => ({ angleDeg: 90, counts: ft(n) }));
+    for (const elbows of [rows, [...rows].reverse()]) {
+      expect(run({ rule: { ...RULE, maxLength: ft(30), elbows } })).toMatchObject({ refused: expect.stringContaining("Conflicting") });
+    }
+    expect(run({ rule: { ...RULE, minRise: { rise: inch(0.25), per: ft(0) } } })).toMatchObject({ refused: expect.stringContaining("positive") });
+    expect(run({ airConnector: "flue" })).toMatchObject({ refused: expect.stringContaining("different") });
+  });
+
+  it("keeps Outdoor Air in the separation check and asks when an intake cannot be identified", () => {
+    const change = (label: string) => {
+      const r = new Room();
+      const type = r.head.elements[TYPE];
+      if (type?.kind !== "part_type") throw new Error("expected the heater type");
+      const connectors = type.definition.connectors.map((c) => c.id === "intake" ? { ...c, id: "oa", label, systemKind: "outside_air" as const } : c);
+      r.head = { ...r.head, elements: { ...r.head.elements, [TYPE]: { ...type, definition: { ...type.definition, connectors } } } };
+      return r.run("flue", 20).run("oa", 23);
+    };
+    const spec = { appliance: "WH-1", rule: RULE, minSeparation: ft(4) };
+    const out = review(change("Outdoor Air"), spec);
+    expect(out.runs.map((v) => v.connector)).toEqual(["flue", "oa"]);
+    expect(out.separation).toEqual(review(both()).separation);
+    expect(out.problems.map((p) => p.problem)).toContain("too_close");
+    expect(reviewApplianceVent(change("Unspecified").head, spec)).toMatchObject({ refused: expect.stringContaining("airConnector") });
   });
 
   it("reads how a piped exhaust rises on its way out", () => {

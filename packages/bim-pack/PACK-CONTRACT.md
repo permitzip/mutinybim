@@ -382,6 +382,15 @@ the report. Imports land on a new branch through the server-only
 `import_elements` command; a client never sends it. Conformance:
 `importRuleRowProblems(items)` is empty.
 
+For the scoped native round-part exchange, a class can opt in to
+`kernel.part` with `nativeRoundPartCategory` and `nativeRoundPartSystem`.
+The round trip requires the class's exact IFC home, an explicit native
+occurrence category, a single measured upright cylindrical body, and
+the full set of measured round openings with the stated connector IDs
+and service. A missing or mismatched fact keeps that class linked rather
+than guessing a category or drawing an editable box. The resulting part
+has editable measured geometry, not the original type's geometry formulas.
+
 ## Element kind faces (1.8.0)
 
 `kernel.element_kind` stays v1; a row may now carry optional faces, so one

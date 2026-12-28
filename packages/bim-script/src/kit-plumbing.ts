@@ -18,6 +18,7 @@ import {
   nominalInOf,
   partClearances,
   partConnector,
+  resolveConnectors,
   partFootprint,
   resolveFitting,
   runNeighbours,
@@ -46,7 +47,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { planEaveDrain, type EaveDrainResult, type EaveDrainSpec } from "@permitzip/bim-pack-architecture";
 export type { EaveDrainResult, EaveDrainSpec } from "@permitzip/bim-pack-architecture";
-import { compareDrainFall } from "@permitzip/bim-calc";
+import { combustionConnectors, compareDrainFall } from "@permitzip/bim-calc";
 import { gasPressurePair, type GasPressureInput, type GasPressurePair } from "@permitzip/bim-calc";
 export type { GasPressureInput, GasPressurePair } from "@permitzip/bim-calc";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
@@ -1240,28 +1241,6 @@ function parseFindingsFromDetail(detail: unknown): Array<{ readonly code?: strin
     });
   }
   return out;
-}
-
-function findMatchingConnectorId(
-  model: ModelState,
-  part: PartInstance,
-  explicit: string | undefined,
-  patterns: readonly RegExp[],
-): string | null {
-  const pt = model.elements[part.typeId];
-  if (pt?.kind !== "part_type") return null;
-  const connectors = pt.definition.connectors;
-  if (explicit) {
-    if (!connectors.some((c) => c.id === explicit)) {
-      throw new ScriptRunError(`Part "${part.mark || part.id}" (${part.typeId}) has no connector "${explicit}". Available: ${connectors.map((c) => c.id).join(", ") || "none"}.`);
-    }
-    return explicit;
-  }
-  for (const re of patterns) {
-    const hit = connectors.find((c) => re.test(c.id) || re.test(c.label));
-    if (hit) return hit.id;
-  }
-  return null;
 }
 
 function equipmentTopPointMm(model: ModelState, part: PartInstance): { x: number; y: number; zAboveLevel: number } {
@@ -2758,22 +2737,27 @@ export const plumbing = {
       const levelShiftMm = levelElevationMm(m, targetLevelId) - levelElevationMm(m, startLevelId);
       const top = equipmentTopPointMm(m, part);
 
-      const exhaustConnId = findMatchingConnectorId(m, part, spec.exhaust?.connectorId, [
-        /^flue$/i,
-        /combustion[_ -]?exhaust/i,
-        /exhaust/i,
-        /vent/i,
-      ]);
-      const intakeSpec = spec.intake === true ? {} : spec.intake || undefined;
-      const intakeConnId = intakeSpec
-        ? findMatchingConnectorId(m, part, intakeSpec.connectorId, [
-            /combustion[_ -]?air/i,
-            /intake/i,
-            /outdoor[_ -]?air/i,
-          ])
-        : null;
-
       const partTypeEl = m.elements[part.typeId];
+      const connectors = partTypeEl?.kind === "part_type"
+        ? resolveConnectors(partTypeEl.definition, part.values).filter((c) => c.domain === "pipe" || c.domain === "duct")
+        : [];
+      const candidates = combustionConnectors(connectors);
+      const choose = (kind: "air" | "exhaust", explicit?: string): string | null => {
+        if (explicit !== undefined) {
+          if (!connectors.some((c) => c.id === explicit)) {
+            throw new ScriptRunError(`Part "${part.mark || part.id}" (${part.typeId}) has no pipe or duct connector "${explicit}". Available: ${connectors.map((c) => c.id).join(", ") || "none"}.`);
+          }
+          return explicit;
+        }
+        const ids = candidates[kind];
+        if (ids.length > 1) throw new ScriptRunError(`Choose a ${kind} connector on ${part.mark || part.id} with connectorId: ${ids.join(", ")}.`);
+        return ids[0] ?? null;
+      };
+      const exhaustConnId = choose("exhaust", spec.exhaust?.connectorId);
+      const intakeSpec = spec.intake === true ? {} : spec.intake || undefined;
+      const intakeConnId = intakeSpec ? choose("air", intakeSpec.connectorId) : null;
+      if (intakeConnId !== null && intakeConnId === exhaustConnId) throw new ScriptRunError("Exhaust and combustion air require different connectors.");
+
       const exhaustResolved =
         exhaustConnId && partTypeEl?.kind === "part_type" ? partConnector(part, partTypeEl, exhaustConnId) ?? null : null;
       const intakeResolved =

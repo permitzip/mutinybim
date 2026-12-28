@@ -4,7 +4,7 @@ import {
   type BimElement, type ElementId, type ModelState, type PartInstance, type RunPoint, type RunSize,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
-import { round } from "@permitzip/bim-calc";
+import { combustionConnectors, round } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
 
@@ -33,9 +33,9 @@ const length = z.object({ kind: z.literal("length"), value: z.number().finite().
 const ruleSchema = z.object({
   source: z.string().trim().min(1).max(300),
   maxLength: length.optional(),
-  diameter: length.optional(),
+  diameter: length.extend({ value: z.number().finite().positive() }).optional(),
   elbows: z.array(z.object({ angleDeg: z.number().positive().max(180), counts: length, family: z.string().min(1).optional() }).strict()).max(50).optional(),
-  minRise: z.object({ rise: length, per: length }).strict().optional(),
+  minRise: z.object({ rise: length, per: length.extend({ value: z.number().finite().positive() }) }).strict().optional(),
 }).strict();
 const inputSchema = z.object({
   appliance: id,
@@ -92,23 +92,6 @@ const inMm = (m: Measure | undefined): number | null => (m === undefined ? null 
 const nameOf = (el: BimElement): string => ("mark" in el && typeof el.mark === "string" && el.mark !== "" ? el.mark : el.id);
 /** The bore a maker's size is for: the nominal size of pipe, the diameter of round duct. */
 const boreMm = (size: RunSize): number | null => (size.shape === "pipe" ? size.nominalMm : size.shape === "round" ? size.diameter : null);
-
-const EXHAUST = /\b(flue|exhaust|vent)\b/i;
-const AIR = /\b(combustion[ _-]?air|intake|burner[ _-]?air)\b/i;
-
-/** The connector that carries exhaust, or combustion air. An air connector can say "combustion", so air is tried first. */
-function connectorOf(model: ModelState, part: PartInstance, kind: "exhaust" | "air"): string | null {
-  const type = model.elements[part.typeId];
-  if (type?.kind !== "part_type") return null;
-  const found = resolveConnectors(type.definition, part.values).filter((c) => {
-    if (c.domain !== "duct" && c.domain !== "pipe") return false;
-    const words = `${c.id.replace(/_/g, " ")} ${c.label}`;
-    const air = ["combustion_air", "mechanical.combustion_air"].includes(c.systemKind) || (["outside_air", "other", "vent"].includes(c.systemKind) && AIR.test(words));
-    if (kind === "air") return air;
-    return !air && (["flue", "combustion_exhaust", "mechanical.flue"].includes(c.systemKind) || (["exhaust_air", "other", "vent"].includes(c.systemKind) && EXHAUST.test(words)));
-  });
-  return found.length === 1 ? (found[0]?.id ?? null) : null;
-}
 
 type Say = (problem: ApplianceVentProblem, ids: readonly string[], message: string) => void;
 
@@ -183,7 +166,8 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
         say("fitting_not_counted", [el.id], `${runLabel(elements, el)} is in ${owner}'s ${what}. Only elbows have an allowance here.`);
       } else {
         const family = body.family?.id ?? null;
-        const near = (rule.elbows ?? []).filter((e) => Math.abs(e.angleDeg - frame.turnDeg) <= ANGLE_SLACK_DEG);
+        const near = (rule.elbows ?? []).filter((e) => Math.abs(e.angleDeg - frame.turnDeg) <= ANGLE_SLACK_DEG)
+          .sort((a, b) => Math.abs(a.angleDeg - frame.turnDeg) - Math.abs(b.angleDeg - frame.turnDeg) || a.angleDeg - b.angleDeg);
         const given = near.find((e) => e.family !== undefined && e.family === family) ?? near.find((e) => e.family === undefined);
         const angleDeg = given?.angleDeg ?? round(frame.turnDeg, 1);
         const key = `${angleDeg}|${family ?? ""}`;
@@ -212,11 +196,11 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
   const connected = sizes.length > 0;
   if (connected && (maxMm === null || wanted === null)) say("limit_missing", [appliance.id], `Give ${[...(maxMm === null ? ["the longest length"] : []), ...(wanted === null ? ["the pipe size it is for"] : [])].join(" and ")} for ${owner}'s ${what}, from ${rule.source}.`);
   // What is counted so far only grows, so it can already be over, unless the limit is for another size.
-  const over = maxMm !== null && wrong.length === 0 && counted > maxMm * (1 + 1e-9);
+  const over = connected && wanted !== null && maxMm !== null && wrong.length === 0 && counted > maxMm * (1 + 1e-9);
   if (over) say("too_long", [appliance.id], `${owner}'s ${what} is ${whole ? "" : "at least "}${text(counted)} long with its elbows counted. ${rule.source} allows ${text(maxMm)}.`);
 
   if (kind === "exhaust") {
-    const min = rule.minRise && measureIn(rule.minRise.per, "mm") > 0 ? measureIn(rule.minRise.rise, "mm") / measureIn(rule.minRise.per, "mm") : null;
+    const min = rule.minRise ? measureIn(rule.minRise.rise, "mm") / measureIn(rule.minRise.per, "mm") : null;
     if (falling.length > 0) say("falls_away", falling, `${owner}'s exhaust goes down on its way out, so what condenses can't all run back to the appliance.`);
     else if (min !== null && min > 0) {
       const asks = `${rule.source} asks for a rise of ${text(min * per)} in ${text(per)}`;
@@ -242,19 +226,33 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
 
 function review(model: ModelState, input: unknown, scope?: PackReadScope): { readonly result: ApplianceVentReview; readonly reads: readonly string[] } | { readonly refused: string } {
   const parsed = inputSchema.safeParse(input);
-  if (!parsed.success) return { refused: "Name the appliance and give rule.source, the instructions the limits come from. Lengths, sizes and what an elbow counts for are lengths. An elbow's angle is in degrees, and minRise is { rise, per }." };
+  if (!parsed.success) return { refused: "Name the appliance and give rule.source, the instructions the limits come from. Lengths, sizes and what an elbow counts for are lengths. An elbow's angle is in degrees, and minRise is { rise, per }. The diameter and the run per rise must be positive." };
   if (scope && !["part", "part_type", "run_segment", "run_fitting", "mep_system"].every((k) => scope.holdsAll(k)))
     return { refused: "This follows the pipe to its end, so read it all: add part, part_type, run_segment, run_fitting and mep_system to reads.kinds." };
   const { appliance: applianceId, rule, airRule, minSeparation } = parsed.data;
   const part = model.elements[applianceId];
   const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
   if (part?.kind !== "part" || type?.kind !== "part_type") return { refused: `${applianceId} is not a placed part in this read.` };
-  const has = new Set(resolveConnectors(type.definition, part.values).filter((c) => c.domain === "duct" || c.domain === "pipe").map((c) => c.id));
+  const connectors = resolveConnectors(type.definition, part.values).filter((c) => c.domain === "duct" || c.domain === "pipe");
+  const has = new Set(connectors.map((c) => c.id));
+  const candidates = combustionConnectors(connectors);
   for (const named of [parsed.data.exhaustConnector, parsed.data.airConnector]) if (named !== undefined && !has.has(named)) return { refused: `${nameOf(part)} has no pipe or duct connector ${named}. It has ${[...has].join(", ") || "none"}.` };
-  const exhaust = parsed.data.exhaustConnector ?? connectorOf(model, part, "exhaust");
-  const air = parsed.data.airConnector ?? connectorOf(model, part, "air");
+  const exhaust = parsed.data.exhaustConnector ?? (candidates.exhaust.length === 1 ? candidates.exhaust[0] ?? null : null);
+  const air = parsed.data.airConnector ?? (candidates.air.length === 1 ? candidates.air[0] ?? null : null);
   if (exhaust === null) return { refused: `Can't tell which of ${nameOf(part)}'s connectors is its exhaust. Name it in exhaustConnector. It has ${[...has].join(", ") || "no pipe or duct connectors"}.` };
 
+  if (air === exhaust) return { refused: "Exhaust and combustion air require different connectors." };
+  if (air === null && (airRule || minSeparation || candidates.air.length > 1)) return { refused: "Name the combustion air connector in airConnector to check its run or separation." };
+  for (const limits of [rule, airRule]) {
+    const rows = limits?.elbows ?? [];
+    for (const [i, row] of rows.entries()) {
+      if (rows.slice(0, i).some((other) => row.family === other.family &&
+        Math.abs(row.angleDeg - other.angleDeg) <= 2 * ANGLE_SLACK_DEG &&
+        row.counts.value !== other.counts.value)) {
+        return { refused: "Conflicting elbow allowances. Give one length for each angle and family within the angle tolerance." };
+      }
+    }
+  }
   const problems: { problem: ApplianceVentProblem; elementIds: readonly string[]; message: string }[] = [];
   const say: Say = (problem, elementIds, message) => { problems.push({ problem, elementIds, message }); };
   const followed = [followRun(model, part, exhaust, "exhaust", rule, say), ...(air === null ? [] : [followRun(model, part, air, "air", airRule ?? rule, say)])];
