@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementTypeValue, type ClassSolidsRow } from "@permitzip/bim-pack/runtime";
-import { slabTop, type Vec2 } from "@permitzip/bim-kernel";
+import { clipConvexHalfPlane, isConvexRing, signedPolygonArea, slabTop, type Vec2 } from "@permitzip/bim-kernel";
 import { METAL_DECK_CLASS } from "./catalog";
 
 /**
@@ -22,58 +22,37 @@ const SHEET_MM: Readonly<Record<string, number>> = { "22": 0.749, "20": 0.909, "
 /** Past this many folds a deck is drawn flat, so one enormous deck can't stall a view. */
 const MOST_STRIPS = 6000;
 
-interface Point { readonly s: number; readonly p: number }
-
-/** The part of a convex ring on one side of a line of constant `p`. */
-function clip(ring: readonly Point[], at: number, above: boolean): Point[] {
-  const out: Point[] = [];
-  const inside = (q: Point): boolean => (above ? q.p >= at : q.p <= at);
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length] ?? a;
-    if (inside(a)) out.push(a);
-    if (inside(a) !== inside(b)) out.push({ s: a.s + ((b.s - a.s) * (at - a.p)) / (b.p - a.p), p: at });
-  });
-  return out;
-}
-
-const convex = (ring: readonly Vec2[]): boolean => {
-  let turn = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i], b = ring[(i + 1) % ring.length], c = ring[(i + 2) % ring.length];
-    if (!a || !b || !c) return false;
-    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-    if (Math.abs(cross) < 1e-6) continue;
-    if (turn && Math.sign(cross) !== turn) return false;
-    turn = Math.sign(cross);
-  }
-  return turn !== 0;
-};
-
-/** The fluted sheet under a level or sloped deck top, or null where it is drawn flat. `ribs` is how far across the deck each fold lies, mm. */
+/** Build closed strips in span coordinates (x along a rib, y across it). */
 export function fluteMesh(outline: readonly Vec2[], spanDirectionDeg: number, topZ: (q: Vec2) => number, depthMm: number, sheetMm: number): { positionsMm: number[]; indices: number[] } | null {
-  if (outline.length < 3 || !(depthMm > sheetMm) || !convex(outline)) return null;
+  if (outline.length < 3 || !(depthMm > sheetMm && sheetMm > 0) || !Number.isFinite(depthMm) || !isConvexRing(outline)) return null;
+  const area = signedPolygonArea(outline);
+  if (!Number.isFinite(area) || Math.abs(area) < 1e-6) return null;
   const r = (spanDirectionDeg * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
-  const ring = outline.map((v) => ({ s: v.x * c + v.y * sn, p: -v.x * sn + v.y * c }));
-  const p0 = Math.min(...ring.map((q) => q.p)), p1 = Math.max(...ring.map((q) => q.p));
+  const ring = outline.map((v) => ({ x: v.x * c + v.y * sn, y: -v.x * sn + v.y * c }));
+  if (area < 0) ring.reverse();
+  const p0 = ring.reduce((min, q) => Math.min(min, q.y), Infinity);
+  const p1 = ring.reduce((max, q) => Math.max(max, q.y), -Infinity);
   const { pitchMm, topFlatMm, webRunMm, bottomFlatMm } = B_DECK;
-  if (((p1 - p0) / pitchMm) * 4 > MOST_STRIPS) return null;
+  const count = Math.ceil((p1 - p0 - 1e-6) / pitchMm);
+  if (!Number.isFinite(count) || count * 4 > MOST_STRIPS) return null;
   const low = depthMm - sheetMm;
   // Offset across one rib, and how far its upper face sits under the deck's top there.
   const rib = [[0, 0], [topFlatMm, 0], [topFlatMm + webRunMm, low], [topFlatMm + webRunMm + bottomFlatMm, low], [pitchMm, 0]] as const;
   const positionsMm: number[] = [], indices: number[] = [];
-  for (let start = p0; start < p1 - 1e-6; start += pitchMm) {
+  for (let iRib = 0; iRib < count; iRib++) {
+    const start = p0 + iRib * pitchMm;
     for (let k = 1; k < rib.length; k++) {
       const [a, da] = rib[k - 1] ?? [0, 0], [b, db] = rib[k] ?? [0, 0];
       const lo = start + a, hi = Math.min(start + b, p1);
       if (hi - lo <= 1e-6) continue;
-      const piece = clip(clip(ring, lo, true), hi, false);
+      const piece = clipConvexHalfPlane(clipConvexHalfPlane(ring, (q) => q.y - lo), (q) => hi - q.y);
       const n = piece.length;
       if (n < 3) continue;
       const base = positionsMm.length / 3;
       for (const under of [sheetMm, 0]) {
         for (const q of piece) {
-          const xy = { x: q.s * c - q.p * sn, y: q.s * sn + q.p * c };
-          const drop = da + ((db - da) * (q.p - (start + a))) / (b - a);
+          const xy = { x: q.x * c - q.y * sn, y: q.x * sn + q.y * c };
+          const drop = da + ((db - da) * (q.y - (start + a))) / (b - a);
           positionsMm.push(xy.x, xy.y, topZ(xy) - drop - under);
         }
       }
@@ -88,16 +67,6 @@ export function fluteMesh(outline: readonly Vec2[], spanDirectionDeg: number, to
   return indices.length ? { positionsMm, indices } : null;
 }
 
-/** Counterclockwise in (s, p), which the face winding above assumes. */
-const counterClockwise = (ring: readonly Vec2[]): readonly Vec2[] => {
-  let twice = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length] ?? a;
-    twice += a.x * b.y - b.x * a.y;
-  });
-  return twice < 0 ? [...ring].reverse() : ring;
-};
-
 export const METAL_DECK_BODY: ClassSolidsRow = {
   classId: METAL_DECK_CLASS,
   label: "Metal deck profile",
@@ -105,12 +74,12 @@ export const METAL_DECK_BODY: ClassSolidsRow = {
     if (el.kind !== "slab" || el.placement?.kind !== "area" || el.placement.holes?.length) return null;
     const { spanDirectionDeg } = el.placement;
     const profile = elementTypeValue(ctx.elements, el, "struct.deck_profile");
-    if (spanDirectionDeg === undefined || typeof profile !== "string" || !/^1\.5\s*B/i.test(profile.trim())) return null;
+    if (spanDirectionDeg === undefined || typeof profile !== "string" || !/^1\.5\s*B$/i.test(profile.trim())) return null;
     const gauge = String(elementTypeValue(ctx.elements, el, "struct.deck_gauge") ?? "").trim();
     const top = slabTop(el);
     const { tilt } = top;
     const z = (q: Vec2): number => ctx.floorMm + top.topMm + (tilt ? tilt.rise.x * (q.x - tilt.at.x) + tilt.rise.y * (q.y - tilt.at.y) : 0);
-    const mesh = fluteMesh(counterClockwise(el.outline), spanDirectionDeg, z, el.thickness, SHEET_MM[gauge] ?? SHEET_MM["22"] ?? 0.749);
+    const mesh = fluteMesh(el.outline, spanDirectionDeg, z, el.thickness, SHEET_MM[gauge] ?? SHEET_MM["22"] ?? 0.749);
     return mesh && [{ shape: { form: "mesh", ...mesh, category: "structure", role: "architecture" } }];
   },
 };

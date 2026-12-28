@@ -2907,8 +2907,12 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       if (shown.dashed) dashed.add(el.id);
       continue;
     }
-    // A class with a body of its own (a fluted deck) is cut as that body, below; its outline pushed down would be a plate.
-    if (el.kind === "slab" && !(hasClassSolids() && classSolidsFace(el, model.elements, activeClassRegistry()))) {
+    // Cut a custom slab body (such as a fluted deck) once. Its provider can
+    // decline a profile or opening, leaving the usual slab cut in force.
+    const slabSolid = el.kind === "slab" && hasClassSolids() && classSolidsFace(el, model.elements, activeClassRegistry()) && reachesPlanBox(model, el, reach)
+      ? elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailFor(model, view, el, display))
+      : null;
+    if (el.kind === "slab" && !slabSolid) {
       const into: BuildingCut[] = resolveElementMaterial(model, el)?.pattern === "water" ? waterCuts : slabCuts;
       const polys = slabSectionCuts(el, cut, ownFloor(model, el, floor));
       const materials = polys.length > 0 ? materialsOf(el) : [];
@@ -2939,7 +2943,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       display.note(el);
       continue;
     }
-    const solid = elementSolid(model, el, floorMm, "display", standing, detailFor(model, view, el, display));
+    const solid = slabSolid ?? elementSolid(model, el, floorMm, "display", standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutBody = projectSolid(solid, projector);
     // A body divided round its openings is cut as its pieces, joined where they meet, and seen beyond the cut as whole plates.

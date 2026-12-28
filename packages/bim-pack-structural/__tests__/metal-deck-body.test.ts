@@ -32,3 +32,20 @@ it("runs its ribs along the span, and leaves a concave deck flat", () => {
   const ell = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 10, y: 10 }, { x: 10, y: 20 }, { x: 0, y: 20 }];
   expect(fluteMesh(ell, 0, () => 0, 38.1, 0.749)).toBeNull();
 });
+
+it("clips a fold through a corner without a collapsed face and accepts either winding", () => {
+  const taper = [{ x: 0, y: 0 }, { x: 500, y: 88.9 }, { x: 0, y: 152.4 }];
+  for (const ring of [taper, [...taper].reverse()]) {
+    const m = fluteMesh(ring, 0, ({ x }) => 0.02 * x, 38.1, 0.749)!;
+    expect(volume(m)).toBeCloseTo(0.5 * 152.4 * 500 * 0.749, 4);
+    for (let t = 0; t < m.indices.length; t += 3) {
+      const corners = m.indices.slice(t, t + 3).map((i) => m.positionsMm.slice(i * 3, i * 3 + 3).join(","));
+      expect(new Set(corners).size).toBe(3);
+    }
+  }
+});
+
+it("leaves degenerate and oversized decks to the flat body", () => {
+  expect(fluteMesh(square.map((q) => ({ ...q, y: 0 })), 0, () => 0, 38.1, 0.749)).toBeNull();
+  expect(fluteMesh(square.map((q) => ({ ...q, y: q.y * 1000 })), 0, () => 0, 38.1, 0.749)).toBeNull();
+});
