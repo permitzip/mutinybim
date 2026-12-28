@@ -255,6 +255,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "documents.checklist",
+    summary: "Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families and levels, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first). An element with no room or sheet reads null and is counted in the summary; one on no level while the filter names levels is reported in problems, never dropped; parts not placed yet are listed in notPlaced. Needs reads: { all: true }.",
+    signature: "checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist",
+    topics: ["checklist", "inspection", "quality", "qa/qc", "punch", "close-in", "above ceiling", "fire damper", "field verification", "site walk"],
+    example: kitExampleSource("inspection-checklist"),
+  },
+  {
+    name: "documents.checklistSchedule",
+    summary: "Create a live checklist schedule view from the same template: one row per element it takes, with tag, element, type, level, room and sheet, a box column per check to tick on paper or a tablet, and an initials / date column. A value the model doesn't hold prints NO TAG, NO ROOM or NO SHEET. Lists the same elements in the same order as documents.checklist and reads back with documents.scheduleRows. Returns the view id.",
+    signature: "checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string",
+    topics: ["checklist", "inspection", "quality", "schedule", "close-in", "field", "tablet", "print"],
+    example: kitExampleSource("inspection-checklist"),
+  },
+  {
     name: "documents.commissioningChecklist",
     summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.",
     signature: "commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist",
@@ -634,6 +648,13 @@ export default defineScript({
     signature: "roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff",
     topics: ["wall finish area", "room finish", "finish schedule", "paint area", "tile area", "wallcovering", "interior finish", "net wall area", "gross wall area", "which side of the wall", "wall face material", "room elevation area", "quantity takeoff"],
     example: kitExampleSource("room-wall-finishes"),
+  },
+  {
+    name: "cost.wallFinishBands",
+    summary: "Measure finishes that cover only some heights of a wall, such as a tile wainscot, a splashback or a shower surround, and check them against a height you state. bands: [{ id, materialId, from?, to, spaceIds?, faces? }], heights above the room's floor. Returns rows (band, room, wall side, gross, openings, net), totals per band, and remainders: the area left on those faces for the wall's own finish. Openings come out only where they reach into the band. required: [{ id, source, to, materialIds?, spaceIds?, faces? }] gives cover rows: covered, short (uncovered lists the bare heights and area), face_too_low (the wall or ceiling stops first) or not_known. The height and its source are yours: no code height is built in, and covered doesn't say the backing or waterproofing is right. Bands may meet but not overlap. A face that isn't found or measured makes complete false. Keep digest with a copy to see later whether it is out of date. Set reads: { all: true }. Edits nothing.",
+    signature: "wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff",
+    topics: ["wainscot", "splashback", "backsplash", "tile to height", "partial height finish", "shower surround", "wall protection", "finish band", "required finish height", "washable finish height", "wall tile area", "A-1131"],
+    example: kitExampleSource("wall-finish-bands"),
   },
   {
     name: "cost.takeoff",
@@ -2935,6 +2956,13 @@ export default defineScript({
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "building.roomFinishSchedule",
+    summary: "A room finish schedule for one level: each room's floor, wall and ceiling finish and how much of it, in m². Nothing is typed into the room. The floor is what shows from above (a floor finish, else the top face of the slab), within 300 mm of the level. Walls are the faces cost.roomWallFinishes measures, less openings. The ceiling is what shows from below, with its height, so a cloud hides the ceiling over it. problems lists a surface with no material, a material the model doesn't have, floor or ceiling that isn't drawn, and wall faces that can't be read. A ceiling's display default is never reported as its finish. Base and trim aren't listed. The live sheet block architecture.room_finishes prints it, with options rooms (\"101, 102\") and areas (true or false).",
+    signature: "roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule",
+    topics: ["room finish schedule", "finish schedule", "floor finish by room", "ceiling finish", "finishes by room", "interior finishes", "A-1137"],
+    example: kitExampleSource("room-finish-schedule"),
+  },
+  {
     name: "building.ratings",
     summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
     signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",
@@ -4304,6 +4332,20 @@ export default defineScript({
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
+    name: "checks.heldTrack",
+    summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
+    signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
+    example: kitExampleSource("check-held-track"),
+    topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"],
+  },
+  {
+    name: "checks.drivenMotion",
+    summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
+    signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
+    example: kitExampleSource("check-driven-arm"),
+    topics: ["driven motion", "linked rotations", "tier fixture", "rigid mechanism", "gear", "arm", "replay", "G-451"],
+  },
+  {
     name: "checks.move",
     searchPhrases: ["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "move arm joints together", "boom and stick collision"],
     summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A part made of several moving bodies, such as a forklift, is checked as one piece with its joints held where they are saved; its round wheels can rule contact out but never prove it. Wheels stay at their saved turn and don't roll as the part moves, so a part of a wheel that sticks out past its round could hit something this check reads as clear. Nothing travels with the part: a load on a forklift's forks counts as contact from the start. Every solid in such a part must be a straight extrusion of a convex four-sided or round outline: with a cut, pattern, mirror, revolve or loft it reads not-proven. Parked, it keeps every other part's move from being proven unless every solid in it is a straight extrusion of a rectangle. Name the floor it stands on in restsOn, or that floor stops the move at 0: as contact under a flat base, as not-proven under round wheels. A named element is excused only from a level slide, and only if all of it lies at or below the part's lowest point; coverage says which were. It doesn't check that the floor reaches or holds the part. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear. Distances and angles count from where the part is parked. A slide or turn that starts anywhere else reads clear only if the way there is clear too; what may be met on it is in unresolvedEvidence as `way-to-the-start-not-clear`. To ask about a part that got there some other way, place it at the start and ask from 0. kind 'vehicle' drives a rigid vehicle along straight runs and arcs instead, such as a van into a bay or a forklift between racks. Give upright boxes measured from the middle of the axle that doesn't steer (x ahead, y left, z above the level's floor), the wheelbase and the steering lock. Rear steer needs no setting: a forklift's origin is its front axle. Start the boxes just above the floor: touching a modelled slab counts as contact. contacts name the piece and the obstacle, a distance proven clear and one by which they surely touch, normally within 0.01 mm of each other. closest gives the gap a clear drive surely keeps, beside it, over it or under it, leaving out the floor. A near graze or a solid that isn't an upright box can read not-proven, never clear. A turn tighter than the lock ends the check there (halt). Leaves out trailers, turning on the spot, steering while rolling and tyre slip. To turn an arm's joints together, give frames of two or three independent angular instance parameters, from a placed schema 3 part with rectangular extrusions and direct revolute joints. Each leg takes equal time. Angles interpolate together without wrapping. Checks the current model, fixed pieces and self-contact. Only the end strips at a shared pin between end-centred moving links may overlap. Each strip extends one larger link width, capped at a quarter of either length. A blocked answer gives one strict overlap at normalized atS. Touch alone stays not-proven. Unknown objects or links prevent clear. maxPoses limits the total number of interval leaves.",
@@ -4655,10 +4697,10 @@ export default defineScript({
   },
   {
     name: "documents.exportModel",
-    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). For one combined PDF in list order use `scope: { sheets: [\"M-201\", \"M-101\"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model or chosen slabs and run segments (`scope: { elements: [...] }`, see campus-ifc), not one level. An IFC 4.3 file (`format: \"ifc\"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
+    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). For one combined PDF in list order use `scope: { sheets: [\"M-201\", \"M-101\"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model or chosen slabs and run segments (`scope: { elements: [...] }`, see campus-ifc), not one level. An IFC 4.3 file (`format: \"ifc\"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
-    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "DWG sheet", "DXF sheet", "CAD export", "CAD ZIP", "paper space", "editable dimensions", "DWG viewport", "DXF layout", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out", "bcf", "bcf 3.0", "questions", "record evidence", "globalid", "recordEvidenceIds", "ifc-record-evidence", "IFC manhole", "storm structures", "ifc-storm-parts"],
+    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "DWG sheet", "DXF sheet", "CAD export", "CAD ZIP", "paper space", "editable dimensions", "DWG viewport", "DXF layout", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out", "bcf", "bcf 3.0", "questions", "metrics-json", "metrics package", "record evidence", "globalid", "recordEvidenceIds", "ifc-record-evidence", "IFC manhole", "storm structures", "ifc-storm-parts"],
     searchPhrases: ["DWG with images", "DXF with images", "DWG with PDF", "DXF with PDF", "CAD with attachments", "export CAD layers", "drawing zip", "package a drawing", "send a DXF", "sheet with pictures", "DWG references"],
   },
   {
@@ -4683,6 +4725,19 @@ export default defineScript({
     ctx.report("BCF topics", topics.map((t) => ({ topic: t.title, status: t.topicStatus, comments: t.comments.length, viewpoint: t.viewpoint?.viewName ?? t.viewpointProblem })));
     if (topics.length) documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf" });`, '{ all: true }'),
     topics: ["bcf", "bcf 3.0", "bcfzip", "bcf export", "issues", "coordination issues", "rfi export", "questions export", "topics", "viewpoint", "comments", "solibri", "navisworks", "bimcollab", "revizto", "trimble connect", "ifc globalid", "documents.bcfTopics", "G-980"],
+  },
+  {
+    name: "documents.metricsPackage",
+    summary: "Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts. A metric set is data: { id, label?, metrics: [{ id, read, label?, ...the read's options }] }. Reads: quantity.total (kinds, measure: the takeoff total of a measure such as \"qto.area\" over those element kinds; not_available, naming them, when any element of those kinds gives no such measure), elements.count (kinds), questions.count (statuses, omitted for every question; an empty list is refused) and analysis.value (subject, analysis, quantity, key?, mode?: a value of a saved analysis result, not_available when there is none, it is out of date or several values match). Each value comes back with its unit, source and state; a value the model can't give is not_available with the reason, never filled in. The package carries the model id, revision, the set's own sha512 digest, valuesDigest over the set digest and the values, and digest over all of it: two parties computing the same set on the same revision get the same digest. Unknown reads and options, duplicate ids and unknown measure keys are refused. revision, when given, must be the revision the script opened. Needs reads: { all: true } (no level or zone filter) and no staged edits. Write it as a JSON file with documents.exportModel(ctx, { format: \"metrics-json\", metrics: set }); the host computes the file on the saved revision. G-997 on Showcase prints the starter set live. See metrics-package.",
+    signature: "metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage",
+    example: layout(`    const set = { id: "ipd-2027", metrics: [
+      { id: "slab_area", read: "quantity.total" as const, kinds: ["slab"], measure: "qto.area" },
+      { id: "open_rfis", read: "questions.count" as const, statuses: ["open" as const] },
+    ] };
+    const pkg = documents.metricsPackage(ctx, { set });
+    ctx.report("Metrics", { revision: pkg.revision, digest: pkg.digest, values: pkg.values });
+    documents.exportModel(ctx, { format: "metrics-json", metrics: set, fileName: "ipd-2027.json" });`, '{ all: true }'),
+    topics: ["metrics package", "metrics", "kpi", "key performance indicators", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "milestone report", "agreed metrics", "digest", "sha512", "reproducible", "metrics-json", "gross area", "open questions", "energy use intensity", "eui", "documents.metricsPackage", "G-997"],
   },
   {
     name: "documents.previewBcfImport",
@@ -6575,6 +6630,13 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-review"),
   },
   {
+    name: "plumbing.reviewHotWaterLoop",
+    summary: "Follow one water heater's hot water through the pipe drawn. It says whether a return pipe gets back to the heater or to the cold pipe that feeds it, finds the circulating pump and a check valve on the return, and measures the pipe from each outlet back to the nearest moving hot water, with what that pipe holds. Where nothing moves, it measures from the heater. Give maxLength, maxVolume or both, with source, to find the outlets that are too far. No limit is built in. A pump with a check valve inside counts when its check_valve value is true. notChecked lists what it never looks at, such as loop flow and balancing: size the return with plumbing.sizeSystem. Read part, part_type, run_segment, run_fitting, mep_system and load_point. The live sheet block plumbing.hot_water_loop prints it.",
+    signature: "reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview",
+    topics: ["recirculation", "hot water return", "hot water wait", "dead leg", "ipc 607.2", "circulator", "uncirculated branch", "pipe volume", "P-134"],
+    example: kitExampleSource("hot-water-loop-review"),
+  },
+  {
     name: "plumbing.reviewRoofDrainage",
     summary: "Compare one roof's drains with the roof itself. Storm sizing trusts the roof area typed on each drain; this adds those up and compares them with the area the roof is drawn at, to within 1%. It also looks for an overflow drain or a scupper you name, an overflow piped to the same system as the primary (which storm sizing would count twice), an overflow that would run before the primary, and a drain above the low point of its roof plane. Each drain gets its flow at the design rainfall, to compare with the maker's rating. standsAtDrain and deepest say how deep water stands, at the drain and at the roof's lowest point, when an overflow starts to run. problems lists what doesn't add up. notChecked lists what it never looks at, such as drain and scupper capacity and the roof structure. Read part, part_type, load_point, run_segment, run_fitting and mep_system. The live sheet block plumbing.roof_drainage prints it.",
     signature: "reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview",
@@ -7295,6 +7357,30 @@ export default defineScript({
     topics: ["civil", "site constraints", "elevation", "parcel footprint", "check access grade", "cross slope", "drainage grade", "utility cover"],
   },
   {
+    name: "civil.alignment",
+    summary: "Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station. Grades are straight between profile points, so there are no vertical curves. Plans draw it dashed with a tick and station at each 100 ft (20 m in metric). A road needs a radius at any corner over 5 degrees. A LandXML import with includeAlignments makes the same kind of centreline. Returns its id.",
+    signature: "alignment(ctx: ScriptContext, spec: AlignmentSpec): string",
+    topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "profile", "centerline"],
+    searchPhrases: ["draw a road centerline", "road alignment", "vertical profile"],
+    example: kitExampleSource("road-corridor"),
+  },
+  {
+    name: "civil.road",
+    summary: "Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked, and junctions aren't made. Returns the road's id.",
+    signature: "road(ctx: ScriptContext, spec: RoadSpec): string",
+    topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "road section", "street", "pavement"],
+    searchPhrases: ["lay out a street", "road cross section", "sweep a road along an alignment", "lanes and curbs"],
+    example: kitExampleSource("road-corridor"),
+  },
+  {
+    name: "civil.roadReport",
+    summary: "A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave. Edits nothing. The live sheet block civil.road_quantities prints it on a centreline, with options road and station (mm).",
+    signature: "roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport",
+    topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "road quantities", "pavement area", "paving takeoff"],
+    searchPhrases: ["road quantities", "pavement area and volume", "road levels at a station"],
+    example: kitExampleSource("road-corridor"),
+  },
+  {
     name: "civil.yieldStudy",
     summary: "Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.",
     signature: "yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy",
@@ -7878,10 +7964,10 @@ export default defineScript({
   },
   {
     name: "rendering.visualAssets",
-    summary: "Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.",
+    summary: "Lists registered 3D visual assets from every trade with compact details. Filter by `domain`, `category`, `materialId`, `componentType`, `catalogKind`, `featured` or `query`. Structural framing, trusses, connectors, steel and footings (`domain: \"structural\"`) each name the built-in part type to place them with (`partTypeId`), where their zero is (`origin`), and that their sizes are generic (`dimensionBasis`). Example `structural-visual-assets`.",
     signature: "visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[]",
     example: layout(`    const mep = rendering.visualAssets(ctx, { domain: "electrical" });\n    ctx.report("Electrical visual assets", { count: mep.length, ids: mep.map((a) => a.id) });`, "{}"),
-    topics: ["rendering", "visual asset", "library", "glb", "mep", "cable tray", "conduit", "trees", "vegetation", "catalog"],
+    topics: ["rendering", "visual asset", "library", "glb", "mep", "cable tray", "conduit", "trees", "vegetation", "catalog", "framing", "joist hanger", "hold-down", "truss", "i-joist", "glulam", "footing", "structural"],
   },
   {
     name: "rendering.visualAsset",
@@ -7892,7 +7978,7 @@ export default defineScript({
   },
   {
     name: "rendering.attachLibraryAsset",
-    summary: "Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.",
+    summary: "Attaches a registered visual asset to an existing `part_type` by asset id. An asset with a `partVisualId` is drawn from the part's own sizes and follows them. It goes only on a part with the same parameters and the same outline, and takes no scale or offset. The part's own geometry stays what checks, quantities and drawings read.",
     signature: "attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void",
     example: layout(`    const b = parts.part("Switchgear", { type: "480V Main", category: "electrical_equipment" });\n    b.box({ length: units.mm(1800), width: units.mm(960), height: units.mm(2280) });\n    ctx.edit({ type: "save_part_types", types: [{ typeId: "studio:switchgear@1", definition: b.build() }] });\n    rendering.attachLibraryAsset(ctx, "studio:switchgear@1", "electrical.switchgear_cabinet");`, "{}"),
     topics: ["rendering", "visual asset", "library", "part_type", "glb", "mep", "switchgear"],
@@ -8678,16 +8764,16 @@ const authoredRecipes = defineRecipes([
   {
     name: "IFC export",
     task: "ifc export",
-    summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab and run segment ids. There is no IFC2X3 or IFC4 output.",
+    summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab and run segment ids. For a supported whole model choose `schema: \"IFC4\"` for the bounded coordination profile. IFC2X3 is unavailable.",
     steps: [
-      "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Any other id, a copy inside a repeated group, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. It writes IFC 4.3 (IFC4X3_ADD2) only; if the person needs IFC2X3 or IFC4, say it isn't written.",
+      "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Any other id, a copy inside a repeated group, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. For a supported whole model call `documents.exportModel(ctx, { format: \"ifc\", schema: \"IFC4\" })`. IFC4 requires a unit grid factor to preserve survey heights. Try the ifc-interchange-services-site example on a blank model, then run `mutiny export ifc services.model.json --schema IFC4 --out services.ifc`. See Showcase G-938.",
       "An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.",
       "A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.",
       "Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.",
       "A pipe's or a part's pipe connector's number is written in the unit its system counts it in: a port's `VolumetricFlowRate` only where the system counts gallons per minute, a gas input (MBH) as `MutinyBIM_Run.GasLoad` in watts, fixture units in `MutinyBIM_FixtureUnits`. A system that names no unit leaves the number out and says so in the warnings. See the `ifc-connector-flow-units` example.",
     ],
     uses: ["documents.exportModel", "ctx.export"],
-    topics: ["ifc", "ifc export", "export ifc", "export", "ifc 4.3", "ifc4x3", "ifc2x3", "ifc4", "open bim", "file", "download", "write a file", "coordination model", "connector flow", "port flow", "VolumetricFlowRate", "gas load"],
+    topics: ["ifc", "ifc export", "export ifc", "export", "ifc 4.3", "ifc4x3", "ifc2x3", "ifc4", "surveyed site", "ifc-interchange-services-site", "open bim", "file", "download", "write a file", "coordination model", "connector flow", "port flow", "VolumetricFlowRate", "gas load"],
     example: layout(`    documents.exportModel(ctx, { format: "ifc", fileName: "coordination.ifc" });\n    ctx.report("IFC export of the saved model", { levels: ctx.model.levels().map((l) => l.name) });`),
   },
   {

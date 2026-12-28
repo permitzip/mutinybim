@@ -68,6 +68,7 @@ From an add-on.
 | `civil.pad_drainage_toward_building` | error | 2 | `default`, `issue` | none | Proposed grade slopes toward building pad instead of away |
 | `civil.daylight_outside_parcel` | error | 1 | `default`, `issue` | none | Daylight grading extends outside the parcel boundary |
 | `civil.water_trapped` | warning | 1 | `default`, `issue` | [`minPondingDepthMm`](#civilwater_trapped) | Potential trapped surface water or incomplete ponding evidence |
+| `civil.road_not_drawn` | error | 1 | `default`, `issue` | none | Road strip that can't be drawn on its centreline |
 | `civil.terrain_wall_contact` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain does not meet its designated wall face |
 | `civil.terrain_wall_grade` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain differs from the intended height along a wall |
 | `civil.hgl_surcharge` | warning | 1 | `default`, `issue` | none | Storm HGL surcharges pipe crown or violates rim freeboard |
