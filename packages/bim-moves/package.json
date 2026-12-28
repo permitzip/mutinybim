@@ -20,6 +20,7 @@
   },
   "peerDependencies": {
     "@permitzip/bim-kernel": "*",
-    "@permitzip/bim-lint": "*"
+    "@permitzip/bim-lint": "*",
+    "zod": "^4.0.0"
   }
 }

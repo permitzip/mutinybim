@@ -187,7 +187,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
-  hasLeafSizes, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
+  hasLeafSizes, isCurtainWall, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
@@ -240,7 +240,7 @@ import { placeValueRefusal } from "./place-values";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
-export type { GlazingDividers } from "@permitzip/bim-pack-architecture";
+export type { GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
 
 export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
@@ -4176,6 +4176,35 @@ export const building = {
     ctx.edit({ type: "set_element_type", elementIds: ids, typeId });
   },
   /**
+   * Every door, window and open hole in one level's fire-rated walls, held to the ratings you give for each wall
+   * rating. No rating is built in. Edits and approves nothing. Needs the complete model.
+   */
+  ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings {
+    const helper = "building.ratedOpenings";
+    assertKnownOptions(spec, RATED_OPENINGS_OPTIONS, helper);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const { level, ...rule } = spec;
+      const found = ratedOpenings(model.elements, { ...rule, levelId: level });
+      if ("refused" in found) throw new ScriptRunError(`${helper}: ${found.refused}`);
+      return found;
+    });
+  },
+  /**
+   * The floor, wall and ceiling finishes of one level's rooms, read from the materials on what is drawn, with areas.
+   * A surface with no material is listed as not stated. Edits nothing. Needs the complete model.
+   */
+  roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule {
+    const helper = "building.roomFinishSchedule";
+    assertKnownOptions(spec, ROOM_FINISH_SCHEDULE_OPTIONS, helper);
+    if (spec.numbers !== undefined && !Array.isArray(spec.numbers)) throw new ScriptRunError(`${helper}: numbers must be a list of room numbers.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const { level, ...rest } = spec;
+      const found = roomFinishSchedule(model, { ...rest, levelId: level });
+      if ("refused" in found) throw new ScriptRunError(`${helper}: ${found.refused}`);
+      return found;
+    });
+  },
+  /**
    * Every assembly rating an element carries (fire resistance, smoke barrier,
    * sound class, and any kind an add-on registers), read from the element,
    * then its type. With `typeId` (a model type, a starter type, or null for no
@@ -5204,6 +5233,29 @@ export interface ElementRatingsOptions {
   /** Also read each rating as it would be with this type: a model type id, a starter type id, or null for no type. */
   readonly typeId?: string | null;
 }
+
+/** One level's rated walls, for `building.ratedOpenings`. */
+export interface RatedOpeningsSpec {
+  readonly level: string;
+  /** Where the ratings come from: the code, its edition and table. */
+  readonly source: string;
+  readonly rows: readonly RatedOpeningsRow[];
+  /** Omit to review all phases. Otherwise check the completed work in this phase. */
+  readonly phaseId?: string;
+  /** With phaseId, use this drawing filter in place of Show complete. */
+  readonly phaseFilterId?: string;
+  /** The most of a rated wall's length its openings may take, percent. */
+  readonly maxWidthPercent?: number;
+}
+const RATED_OPENINGS_OPTIONS = knownOptionKeys<RatedOpeningsSpec>({ level: true, source: true, rows: true, maxWidthPercent: true, phaseId: true, phaseFilterId: true });
+
+/** One level's rooms, for `building.roomFinishSchedule`. */
+export interface RoomFinishScheduleSpec {
+  readonly level: string;
+  /** Only these room numbers. Default: every room on the level. */
+  readonly numbers?: readonly string[];
+}
+const ROOM_FINISH_SCHEDULE_OPTIONS = knownOptionKeys<RoomFinishScheduleSpec>({ level: true, numbers: true });
 
 const RATINGS_OPTION_KEYS = knownOptionKeys<ElementRatingsOptions>({ typeId: true });
 

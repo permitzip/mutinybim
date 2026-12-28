@@ -116,6 +116,7 @@ export class GeometryWriter {
   constructor(
     private readonly g: StepGraph,
     private readonly body: StepRef,
+    private readonly pointListHasTags = true,
   ) {}
 
   point(p: Vec3): StepRef {
@@ -249,7 +250,7 @@ export class GeometryWriter {
     for (let t = 0; t + 2 < indices.length; t += 3) {
       triParts.push(`(${(geometryAt(indices, t)) + 1},${(geometryAt(indices, t + 1)) + 1},${(geometryAt(indices, t + 2)) + 1})`);
     }
-    const pts = this.g.add("IFCCARTESIANPOINTLIST3D", [raw(`(${coordParts.join(",")})`), $]);
+    const pts = this.g.add("IFCCARTESIANPOINTLIST3D", [raw(`(${coordParts.join(",")})`), ...(this.pointListHasTags ? [$] : [])]);
     return this.g.add("IFCTRIANGULATEDFACESET", [pts, $, bool(closed), raw(`(${triParts.join(",")})`), $]);
   }
 
@@ -671,7 +672,7 @@ export class GeometryWriter {
    * `z0` through `tilt0`), the top face (`z1` through `tilt1`) and one upright quad per side. A block with fewer than
    * three corners, or whose top is not above its bottom at every corner, is left out. Null when none is left.
    */
-  private blockMeshes(blocks: readonly Block[], linear?: LinearFrame): StepRef | null {
+  blockMeshes(blocks: readonly Block[], linear?: LinearFrame): StepRef | null {
     const sets: StepRef[] = [];
     for (const b of blocks) {
       const found = this.ring(b.outline);

@@ -18,3 +18,14 @@ export type { JointPathMove, PinAllowance } from "./joint-path-model";
 export { solveVehicleSteer, type VehicleSteerWitness } from "./geometry/steering/vehicle-steer";
 export { checkVehicleSteerWitness, readVehicleSteerWitness, type VehicleSteerWitnessCheck, type VehicleSteerWitnessError } from "./geometry/steering/vehicle-steer-witness";
 export type { VehicleSteerInput, RoadCrabInput, RoadHingeInput, DifferentialInput, MecanumInput, SteerRect, WheelRates } from "./geometry/steering/vehicle-steer-types";
+export { checkDeclaredTierWitness, paveTier, tierPoseAt, type TierAnswer } from "./geometry/tier-pave";
+export {
+  tierProblem, type TierBody, type TierCheck, type TierDrive, type TierDriver,
+  type TierFixture, type TierJoint, type TierMeasure, type TierObstacle, type TierProof, type TierRequirement,
+  type TierResult, type TierRow, type TierStop, type TierSummary, type TierTravel, type TierVerdict, type TierWitness,
+} from "./geometry/tier-pave-witness";
+export { checkDeclaredHeldTrackWitness, proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "./geometry/held-track";
+export {
+  proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
+} from "./geometry/loaded-handover";
+export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";

@@ -401,6 +401,8 @@ export const editBatchCommandSchemas = [
     overrideDeterminationIds: z.array(z.string().min(1).max(ELEMENT_ID_MAX_LENGTH)).max(200).optional(),
     /** For an exact saved-revision preview: refuse rather than rebasing this batch onto a newer head. */
     expectedRevision: z.number().int().min(0).optional(),
+    /** Authority-issued copy identity. Presence opts into the stronger exact-copy contract, not numeric-only revision. */
+    exactCopy: z.object({ generation: z.string().uuid().optional() }).strict().optional(),
   }),
 ] as const;
 

@@ -1613,6 +1613,30 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-held-track distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-held-track"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
+  it("check-loaded-handover distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-loaded-handover"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
+  it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-driven-arm"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { verdict: "blocked", body: "stick-tip", obstacle: "PEG-A" } }]);
+  }, 120_000);
+
   it("check-joint-path finds the stick striking the peg between clear poses on G-451 without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-joint-path"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2865,6 +2889,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.framing_part"));
   }, 120_000);
 
+  it("structural-visual-assets: a bay of parts drawn in detail at their own sizes, and a detail that doesn't fit refused", async () => {
+    const { report, model } = await run("structural-visual-assets");
+    const value = (label: string) => report?.find((r) => r.label === label)?.value;
+    expect(value("Placed")).toMatchObject({ parts: 15, joists: 5 });
+    expect(value("Structural pieces by category")).toMatchObject({ "Dimensional lumber": 22, Trusses: 5, "Connection hardware": 14 });
+    expect(value("Refused")).toMatch(/can't show "Post cap"/);
+    expect(ofKind(model, "part")).toHaveLength(15);
+  }, 120_000);
+
   it("wood-trusses: nine trusses and a two-ply girder from their drawings, and every truss follows a revised web", async () => {
     const { report, model } = await run("wood-trusses");
     expect(report?.find((r) => r.label === "T1")?.value).toMatchObject({ placed: 9, check: [], members: { W2: expect.stringMatching(/^2x6/) } });
@@ -2922,6 +2955,24 @@ describe("examples: every showcase script runs through the core tools", () => {
       expect((to?.y ?? 0) - (from?.y ?? 0)).toBeCloseTo(size, 6);
     }
     expect(evaluateClashReport(changed.model, { scope: "all" }).total).toBe(0);
+  }, 240_000);
+
+  it("change-the-wall leaves a nearby frame outside the original wall alone", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    // The throat center is 80 mm from the wall axis, between the old and new half widths (62 and 95 mm).
+    const source = `import { building, equipment, defineScript, units } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+        const level = ctx.model.levels().find(l => l.name === "Level 1").id;
+        const frame = building.hollowMetalFrame(ctx, { id: "next-frame", mark: "HM-27", wall: units.mm(124) });
+        equipment.place(ctx, { id: "next-door", level, type: frame.opening, mark: "HM-27", rotationDeg: 0, at: { x: units.ft(16), y: units.mm(3) } });
+      }});`;
+    const added = await runScriptThroughCoreTools(built.model, source, { repoRoot: REPO_ROOT, apply: true });
+    expect(added.ok).toBe(true);
+    const changed = await runScriptThroughCoreTools(added.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    expect(changed.ok).toBe(true);
+    expect(changed.model.elements["shop-wall-1"]).toMatchObject({ thickness: 190 });
+    expect(changed.model.elements["next-door"]).toEqual(added.model.elements["next-door"]);
+    expect(changed.model.elements["next-frame"]).toEqual(added.model.elements["next-frame"]);
   }, 240_000);
 
   it("change-the-wall refuses a manually chained shop dimension without saving anything", async () => {
@@ -4440,6 +4491,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
+
+  it("metrics-package writes the same digests it reports and names missing values (#2298)", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["metrics-package"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect(file).toMatchObject({ target: "metrics-json", fileName: "starter-metrics.json" });
+    const pkg = JSON.parse(await readFile(file!.filePath!, "utf8"));
+    expect(pkg.digest).toMatch(/^sha512:[a-f0-9]{128}$/);
+    expect(report?.find((r) => r.label === "Metrics package")?.value).toMatchObject({
+      digest: pkg.digest, valuesDigest: pkg.valuesDigest, setDigest: pkg.set.digest, revision: pkg.revision, modelId: pkg.modelId,
+    });
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "site_eui", state: "not_available" }));
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "rooms", state: "computed", unit: "ea" }));
+  });
 
   it("questions-bcf writes every Showcase question as a BCF 3.0 topic: RFI-104 with its reply, its orthographic viewpoint and no private note", async () => {
     const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["questions-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
