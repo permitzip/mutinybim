@@ -452,9 +452,9 @@ describe("KindSurfaceQueryFace, terrain-query, and surface binding to terrain", 
       const afterDelete = { ...elements, [proposed.id]: removed };
       const target = { elementId: asElementId("surf-proposed") };
       expect(querySurfaceElevation(afterDelete, 2000, 5000, target)).toBeNull();
-      expect(querySurfaceElevation(afterDelete, 2000, 5000)?.elementId).toBe(existing.id);
+      expect(querySurfaceElevations(afterDelete, [{ x: 2000, y: 5000 }])[0]?.elementId).toBe(existing.id);
       const filter = jest.fn(() => true);
-      expect(querySurfaceElevations(afterDelete, [{ x: 2000, y: 5000 }], { filter })[0]?.elementId).toBe(existing.id);
+      expect(querySurfaceElevation(afterDelete, 2000, 5000, { filter })?.elementId).toBe(existing.id);
       expect(filter).not.toHaveBeenCalledWith(removed);
       const restored = { ...afterDelete, [proposed.id]: proposed };
       expect(querySurfaceElevation(restored, 2000, 5000, target)).toEqual(hi);
