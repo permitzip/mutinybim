@@ -58,8 +58,8 @@ const sampleModel = (modelId: string): ModelState => copyOfShowcase(modelId);
  * drawing My models never builds the campus inside a request.
  */
 const STARTERS = {
-  blank: { label: "A blank model", build: blankModel, outline: () => starterOutlineOf(blankModel("starter-preview-blank")) },
-  sample: { label: "The sample building showcase", build: sampleModel, outline: () => SHOWCASE_OUTLINE },
+  blank: { label: "Blank", build: blankModel, outline: () => starterOutlineOf(blankModel("starter-preview-blank")) },
+  sample: { label: "Sample building", build: sampleModel, outline: () => SHOWCASE_OUTLINE },
 } as const;
 
 export type StarterKind = keyof typeof STARTERS;

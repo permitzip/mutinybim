@@ -137,6 +137,7 @@ import { MECHANICAL_VENTILATION_INPUTS_PARAMETER_SET } from "./fields/ventilatio
 import { VENTILATION_FIELD_PROVIDER } from "./fields/ventilation";
 import { balanceRules } from "./lint/balance";
 import { routeCrossingRules } from "./lint/route-crossings";
+import { damperPlaceholderRule } from "./lint/damper-placeholder";
 import { energyCodeOptionRule } from "./lint/energy-code";
 import { occupancyBelowTableRule } from "./lint/occupancy";
 import { tapRimRule } from "./lint/tap-rim";
@@ -289,7 +290,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CHART_KIND_POINT, [UNIT_VENTILATION_CHART, STAGED_UNIT_CHART]),
   contribute(CHART_SPACE_POINT, [PSYCHROMETRIC_CHART_SPACE]),
   contribute(CHART_SOURCE_POINT, [UNIT_AIR_STATES_SOURCE, COOLING_HOURS_SOURCE]),
-  contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, energyCodeOptionRule, occupancyBelowTableRule, equipmentAirClearanceRule, serviceSpaceRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
+  contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, damperPlaceholderRule, ...opposedTakeoffRules, tapRimRule, energyCodeOptionRule, occupancyBelowTableRule, equipmentAirClearanceRule, serviceSpaceRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, [...MECHANICAL_PACK_READS, RTU_READ, RTU_SIMULATION, RTU_DRAWINGS]),
   contribute(MEASURE_RULE_POINT, [MECHANICAL_MEASURE_RULE]),

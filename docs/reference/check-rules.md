@@ -69,6 +69,7 @@ From an add-on.
 | `civil.daylight_outside_parcel` | error | 1 | `default`, `issue` | none | Daylight grading extends outside the parcel boundary |
 | `civil.water_trapped` | warning | 1 | `default`, `issue` | [`minPondingDepthMm`](#civilwater_trapped) | Potential trapped surface water or incomplete ponding evidence |
 | `civil.road_not_drawn` | error | 1 | `default`, `issue` | none | Road strip that can't be drawn on its centreline |
+| `civil.road_surface_out_of_date` | warning | 1 | `default`, `issue` | none | Graded road surface that no longer fits its road or ground |
 | `civil.terrain_wall_contact` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain does not meet its designated wall face |
 | `civil.terrain_wall_grade` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain differs from the intended height along a wall |
 | `civil.hgl_surcharge` | warning | 1 | `default`, `issue` | none | Storm HGL surcharges pipe crown or violates rim freeboard |
@@ -339,6 +340,7 @@ Built in.
 | `pressurization-airflow-missing` | info | 1 | `default`, `issue` | none | An exhaust fan, makeup air unit or unit with no airflow typed |
 | `makeup-air-tempering-unknown` | info | 1 | `default`, `issue` | none | Makeup air whose tempering or design temperatures aren't stated |
 | `duct-rated-crossing` | warning | 2 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
+| `duct-damper-placeholder` | warning | 1 | `default`, `issue` | none | Damper frame has no duct connection |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
 | `energy-code-option-missing` | warning | 1 | `default`, `issue` | limits: the project's energy code of record: mechanical.energyCode(ctx), changed with mechanical.saveEnergyCode | A unit is past an energy-code threshold without the option it requires |

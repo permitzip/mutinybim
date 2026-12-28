@@ -231,6 +231,9 @@
   "packages/bim-pack-architecture/__tests__/continuous-surface-split.test.ts": [
     "architecture.continuous_surface_split"
   ],
+  "packages/bim-pack-civil/__tests__/road-grading.test.ts": [
+    "civil.road_surface_out_of_date"
+  ],
   "packages/bim-pack-civil/__tests__/roads.test.ts": [
     "civil.road_not_drawn"
   ],
@@ -324,6 +327,7 @@
     "zone-pressure-off-target"
   ],
   "packages/bim-pack-mechanical/__tests__/m14-lint-rated-crossing.test.ts": [
+    "duct-damper-placeholder",
     "duct-ceiling-clearance",
     "duct-rated-crossing"
   ],

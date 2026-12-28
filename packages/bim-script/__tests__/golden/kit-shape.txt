@@ -111,6 +111,8 @@ building.columnHeadContact :: columnHeadContact(ctx: ScriptContext, spec: { read
 building.compareAssetBases :: compareAssetBases(previous: AssetDesignBasis, revised: AssetDesignBasis): { previous: string; revised: string; frameChanged: boolean; added: readonly string[]; removed: readonly string[]; changed: readonly string[]; unchanged: readonly string[] }
 building.compareMaterialFlowAlternatives :: compareMaterialFlowAlternatives(ctx: ScriptContext, input: MaterialFlowAlternativesSpec): MaterialFlowAlternativesReview
 building.compareWallAlternatives :: compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult
+building.compartment :: compartment(ctx: ScriptContext, spec: CompartmentSpec): string
+building.compartmentReport :: compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport
 building.copyMembers :: copyMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): string[]
 building.copyToLevels :: copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
 building.countertop :: countertop(ctx: ScriptContext, spec: CountertopSpec): string
@@ -337,6 +339,7 @@ civil.exportLandXml :: exportLandXml(ctx: ScriptContext, options?: CivilExportLa
 civil.featureLine :: featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string
 civil.featureLineExchange :: featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange
 civil.fireFlow :: fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult
+civil.gradeRoad :: gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string
 civil.gradingDiagnostics :: gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: "datum" | "project"; readonly minPondingDepthMm?: number }): unknown
 civil.groundcover :: groundcover(ctx: ScriptContext, spec: CivilGroundcoverSpec): string
 civil.hec22Hgl :: hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult
@@ -359,6 +362,7 @@ civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLa
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
 civil.road :: road(ctx: ScriptContext, spec: RoadSpec): string
+civil.roadGround :: roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport
 civil.roadReport :: roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
 civil.safetyZones :: safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
@@ -1159,6 +1163,7 @@ structural.steelWalls :: steelWalls(ctx: ScriptContext): SteelWallInfo[]
 structural.suggestNetworkRoutes :: suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions
 structural.suggestServiceRoutes :: suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
 structural.tagMasonryLintels :: tagMasonryLintels(ctx: ScriptContext, id: string, options: { readonly view: string; readonly styleId?: string }): string[]
+structural.trussFabricationSchedule :: trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }
 structural.trussReactions :: trussReactions(ctx: ScriptContext, spec: TrussReactionsSpec): Readonly<Record<string, readonly { readonly case: string; readonly verticalN: number; readonly horizontalN?: number }[]>>
 structural.unsaveFireBlocking :: unsaveFireBlocking(ctx: ScriptContext, id: string): void
 structural.unsaveFloorFraming :: unsaveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly deleted: number }
@@ -1266,6 +1271,7 @@ civil.create_alignment (add-on)
 civil.create_feature_line (add-on)
 civil.create_spot_elevation (add-on)
 civil.create_terrain_wall_contact (add-on)
+civil.grade_road (add-on)
 civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
 civil.import_street_reference (add-on)

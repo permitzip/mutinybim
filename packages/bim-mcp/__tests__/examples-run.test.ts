@@ -3589,9 +3589,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       { value: {
         status: "would_rejoin", snapshot: { modelId: model.modelId, revision: model.revision },
         parent: { id: "sp-219", number: "219" }, removedChildren: { total: 2, shown: ["sp-219a", "sp-219b"] },
-        references: { left: 0, total: 3, shown: [
+        references: { left: 0, total: 5, shown: [
           { id: "dc-zone-219-lights", targetId: "sp-219a", effect: "would_remove_membership" },
           { id: "dc-zone-219-lights", targetId: "sp-219b", effect: "would_remove_membership" },
+          { id: "zone-a1156-ops", targetId: "sp-219a", kind: "zone_membership", effect: "would_remove_membership" },
+          { id: "zone-a1156-ops", targetId: "sp-219b", kind: "zone_membership", effect: "would_remove_membership" },
           { id: "zone-thermal-ba201", targetId: "sp-219b", effect: "would_remove_membership" },
         ] },
       } },
