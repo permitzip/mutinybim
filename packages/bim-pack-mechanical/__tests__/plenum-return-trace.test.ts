@@ -9,7 +9,7 @@ import {
   asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy,
   type Command, type ModelState, type PartConnector, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
-import { supplyReview, traceAirflow } from "../src/automation/airflow";
+import { exhaustByRoom, supplyReview, traceAirflow } from "../src/automation/airflow";
 
 const port = (id: string, systemKind: string, flowDirection: "in" | "out", cfm: number): PartConnector => ({
   id, label: id, domain: "duct", systemKind, flowDirection, flow: cfm,
@@ -23,7 +23,8 @@ const type = (typeName: string, category: PartTypeDefinition["category"], connec
 
 const unit = type("Unit", "mechanical_equipment", [port("supply", "supply_air", "out", 2000), port("return", "return_air", "in", 1700)]);
 const grille = (cfm: number) => type(`Grille ${cfm}`, "air_terminal", [port("neck", "return_air", "in", cfm)]);
-const rect = (x: number) => [{ x, y: 0 }, { x: x + 8000, y: 0 }, { x: x + 8000, y: 8000 }, { x, y: 8000 }];
+// Room A contains the origin, where planned parts store their placeholder coordinates.
+const rect = (x: number) => [{ x, y: -1000 }, { x: x + 8000, y: -1000 }, { x: x + 8000, y: 7000 }, { x, y: 7000 }];
 const place = (partId: string, typeId: string, partType: PartTypeDefinition, x: number): Command =>
   ({ type: "place_part", partId, typeId, partType, levelId: "L1", position: { x, y: 4000 }, offsetMm: 2700, mark: partId });
 
@@ -37,7 +38,7 @@ function run(start: ModelState, commands: readonly Command[]): ModelState {
 
 const asPlaced = run({ modelId: "plenum-trace", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
   { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-  { type: "create_space", spaces: ["a", "b", "c"].map((id, i) => ({ spaceId: `sp-${id}`, levelId: "L1", number: `10${i + 1}`, name: `Room ${id}`, ceilingHeightMm: 2700, outline: rect(i * 10_000) })) },
+  { type: "create_space", spaces: ["a", "b", "c"].map((id, i) => ({ spaceId: `sp-${id}`, levelId: "L1", number: `10${i + 1}`, name: `Room ${id}`, ceilingHeightMm: 2700, outline: rect(i * 10_000 - 1000) })) },
   place("rtu", "test:unit@1", unit, 4000),
   place("rg-a", "test:grille-900@1", grille(900), 4000),
   place("rg-b", "test:grille-800@1", grille(800), 14_000),
@@ -81,5 +82,24 @@ describe("return airflow through a ceiling plenum", () => {
     const { flow: _flow, ...neck } = port("neck", "return_air", "in", 0);
     const unknown = run(open, [place("rg-d", "test:grille-open@1", type("Grille open", "air_terminal", [neck]), 6000)]);
     expect(review(unknown).returnCfm).toBeNull();
+  });
+});
+
+describe("planned grilles in a model with a room at the origin", () => {
+  it("removes a grille from the plenum return until it is placed again", () => {
+    const planned = run(open, [{ type: "unplace_part", partId: "rg-b" }]);
+    const { returnCfm, grilles } = review(planned);
+    expect(returnCfm).toBeCloseTo(900, 6);
+    expect(grilles.map(g => g.id)).toEqual(["rg-a"]);
+    const restored = run(planned, [{ type: "place_planned_part", partId: "rg-b", levelId: "L1", position: { x: 14000, y: 4000 } }]);
+    expect(review(restored).returnCfm).toBeCloseTo(1700, 6);
+  });
+
+  it("reports loose exhaust grilles only in rooms where they are placed", () => {
+    const exhaust = type("Exhaust", "air_terminal", [port("neck", "exhaust_air", "out", 200)]);
+    const placed = run(open, [place("eg", "test:exhaust@1", exhaust, 14000)]);
+    expect(exhaustByRoom(placed.elements).rooms.get(asElementId("sp-b"))?.uncounted).toHaveLength(1);
+    const planned = run(placed, [{ type: "unplace_part", partId: "eg" }]);
+    expect(exhaustByRoom(planned.elements).rooms.size).toBe(0);
   });
 });
