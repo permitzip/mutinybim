@@ -2879,13 +2879,6 @@ export default defineScript({
     topics: ["daylight", "daylight factor", "daylighting", "daylight study", "overcast sky", "CIE sky", "sun position", "solar", "illuminance", "lux", "footcandles", "workplane", "glazing", "window", "skylight", "roof light", "architecture"],
   },
   {
-    name: "building.ratedCrossings",
-    summary: "Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. A note is never checked against a listing, and nothing here says a firestop is right or was installed. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.rated_crossings\", at, { options: { evidenceKey: \"fire.firestop_note\" } }). Set reads: { all: true }. Edits nothing.",
-    signature: "ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport",
-    topics: ["firestop", "firestop schedule", "rated penetration", "penetration schedule", "pipe through rated wall", "duct through fire wall", "through penetration", "annular space", "fire barrier penetration", "sleeve", "A-1147"],
-    example: kitExampleSource("rated-crossings"),
-  },
-  {
     name: "building.countertop",
     summary: "Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.",
     signature: "countertop(ctx: ScriptContext, spec: CountertopSpec): string",
@@ -2898,6 +2891,27 @@ export default defineScript({
     signature: "countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]",
     topics: ["countertop", "counter area", "countertop takeoff", "countertop square feet", "sink cutout", "empty cutout", "overhang", "unsupported counter", "casework", "A-1143"],
     example: kitExampleSource("countertop"),
+  },
+  {
+    name: "building.compartment",
+    summary: "Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it. Returns the zone's id. It picks no room for you and sets no rating. Make the rooms with building.spaceInWalls so their walls can be checked. Read it back with building.compartmentReport. To change its rooms later, give edit_zone addSpaceIds or removeSpaceIds.",
+    signature: "compartment(ctx: ScriptContext, spec: CompartmentSpec): string",
+    topics: ["fire compartment", "fire area", "smoke compartment", "put rooms in a fire area", "assign rooms", "fire separation", "compartmentation", "A-1156"],
+    example: kitExampleSource("fire-compartments"),
+  },
+  {
+    name: "building.compartmentReport",
+    summary: "Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating. Give wallHours and openingHours from your code analysis to compare with; without them nothing is called too low. Give evidenceKey, the parameter where you keep each tested assembly number, to list ratings with no source. issues names a separation line or gap that isn't built, a missing or lower rating, a wall that stops short, a height that can't be checked, and an open hole. problems names a room in two compartments, gone, or with no walls to check. shared lists the walls two compartments share. Floors, ceilings, joints, pipes and ducts through a wall, and anything inside it are not read, so nothing found is not a pass, and this is not a code check. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.compartments\", at, { options: { wallHours: 2, openingHours: 1.5 } }). Set reads: { all: true }. Edits nothing.",
+    signature: "compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport",
+    topics: ["fire compartment", "fire area", "fire area walls rating", "rated wall", "fire barrier", "missing fire rating", "door in rated wall", "wall stops short", "continuity", "shared wall", "compartmentation", "A-1156"],
+    example: kitExampleSource("fire-compartments"),
+  },
+  {
+    name: "building.ratedCrossings",
+    summary: "Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. A note is never checked against a listing, and nothing here says a firestop is right or was installed. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.rated_crossings\", at, { options: { evidenceKey: \"fire.firestop_note\" } }). Set reads: { all: true }. Edits nothing.",
+    signature: "ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport",
+    topics: ["firestop", "firestop schedule", "rated penetration", "penetration schedule", "pipe through rated wall", "duct through fire wall", "through penetration", "annular space", "fire barrier penetration", "sleeve", "A-1147"],
+    example: kitExampleSource("rated-crossings"),
   },
   {
     name: "building.roomConstraints",
@@ -5756,7 +5770,7 @@ export default defineScript({
   },
   {
     name: "checks.groupedClashReport",
-    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked. `page: { group: { rule, level }, limit }` lists the findings themselves, a page at a time (limit 1 to 50, default 20), in the same order on every call (worst first, then by finding id); leave out `group` to page through every finding. While more remain the page has `next`: pass it back as `page.after`. A cursor from another revision, or from a list that changed (the script edited the model, or other rules or group), comes back `stale_cursor` instead of a shifted page; a finding too large to list comes back `oversized_finding` with its id and a `next` past it. `budgetMs` caps the lint pass: a cut-off says `evaluation: \"time_budget_exceeded\"` with no total and no page, never a short page that looks complete. An unknown rule or level is refused. The grouped-clash-pages example reads two pages of one rule.",
+    summary: "Read-only lint findings on the script's native working model, grouped by rule and level. Exact counts cover all matching instances, even when detail is omitted. Each shown group carries up to one sample. Coverage counts rules actually called, skipped (disabled, outside the ruleset, or no targets), and unavailable with a reason. This does not certify every shape was checked. Read the kinds you want linted. A partial script slice is labeled as such, and linked models are not checked. `page: { group: { rule, level }, limit }` lists the findings themselves, a page at a time (limit 1 to 50, default 20), in the same order on every call (worst first, then by finding id); leave out `group` to page through every finding. While more remain the page has `next`: pass it back as `page.after`. Set `page.includeNext` to get `nextPage` from the same check when the two pages together fit 4,000 bytes and 50 findings. If it is absent, use the cursor as usual. A cursor from another revision, or from a list that changed (the script edited the model, or other rules or group), comes back `stale_cursor` instead of a shifted page; a finding too large to list comes back `oversized_finding` with its id and a `next` past it. `budgetMs` caps the lint pass: a cut-off says `evaluation: \"time_budget_exceeded\"` with no total and no page, never a short page that looks complete. An unknown rule or level is refused. The grouped-clash-pages example reads two pages of one rule.",
     signature: "groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport",
     example: route(`    ctx.note({ publicNote: "Set up sample routes to inspect grouped lint findings." });\n    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(28, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 18)] });\n    ctx.report("Grouped coordination findings", checks.groupedClashReport(ctx));`, '{ levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "slab", "wall", "roof", "beam", "column", "covering"] }'),
     topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported", "page", "next page", "cursor", "all findings of a rule"],
@@ -7481,6 +7495,22 @@ export default defineScript({
     topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "road quantities", "pavement area", "paving takeoff"],
     searchPhrases: ["road quantities", "pavement area and volume", "road levels at a station"],
     example: kitExampleSource("road-corridor"),
+  },
+  {
+    name: "civil.roadGround",
+    summary: "A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all. It measures to the underside of the road's layers, or at: \"finish\" to the top. slopes gives the run for a rise of 1 in cut and in fill and the furthest to look; without them only the ground under the road counts. No total is given when some of the road has no ground under it or a slope doesn't land, and notCompared says where. surfaces lists what civil.gradeRoad made from this road and whether each still fits. Edits nothing. The live sheet block civil.road_ground prints it on a centreline, with options ground, road, at, every, cutRun, fillRun and maxDistance (mm).",
+    signature: "roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport",
+    topics: ["road", "corridor", "grading", "earthwork", "cut and fill", "subgrade", "formation", "side slopes", "daylight", "C-131"],
+    searchPhrases: ["road earthwork volumes", "cut and fill along a road", "road cross-section against existing ground"],
+    example: kitExampleSource("road-grading"),
+  },
+  {
+    name: "civil.gradeRoad",
+    summary: "Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name. Contours, spot heights, ponding checks and civil.earthwork read it like any other surface. It covers the road and its slopes only, not the rest of the site. It keeps what it was built from, and the model check civil.road_surface_out_of_date finds it when the road or the ground has moved. replace: true grades it again. Refuses, with the station, a slope that doesn't land, missing ground and slopes that fold over each other inside a curve. Returns the surface's id.",
+    signature: "gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string",
+    topics: ["road", "corridor", "grading", "earthwork", "cut and fill", "subgrade", "formation", "side slopes", "daylight", "C-131", "grading surface"],
+    searchPhrases: ["grade a road into the ground", "subgrade surface", "corridor surface with side slopes"],
+    example: kitExampleSource("road-grading"),
   },
   {
     name: "civil.yieldStudy",

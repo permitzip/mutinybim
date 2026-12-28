@@ -63,6 +63,13 @@ describe("ratedCrossings", () => {
     expect(rows(read(model(wall("a", 0), hole("bore", "a", 1000, 150, 150, 1425, "round"), pipe("p", [[1000, -1000, 1500], [1000, 1000, 1500]]))))[0]?.opening?.spaceMm).toBeGreaterThan(47);
   });
 
+  it("keeps the true vertical clearance of a tube skewed only in plan", () => {
+    // The ellipse is wider, but still 53.975 mm high in a 64 mm slot.
+    const slot = read(model(wall("a", 0), hole("slot", "a", 1000, 400, 64, 1468),
+      pipe("p", [[0, -1000, 1500], [2000, 1000, 1500]])));
+    expect(rows(slot)[0]?.opening?.spaceMm).toBeCloseTo((64 - 53.975) / 2, 5);
+  });
+
   it("measures the space round a run in its hole", () => {
     const m = model(wall("a", 0),
       // A 150 round bore on centre, and a 54 mm copper tube (2 in nominal is 2-1/8 in outside): (150 - 53.975) / 2.
@@ -77,6 +84,25 @@ describe("ratedCrossings", () => {
     expect(holes[0]?.spaceMm).toBeLessThanOrEqual((150 - 53.975) / 2 + 0.01);
     expect(holes[1]?.spaceMm).toBeCloseTo(10, 6);
     expect(holes[2]?.spaceMm).toBeCloseTo(-10, 6);
+  });
+
+  it("checks the bore at both wall faces and reports unsupported clearances on the sheet", () => {
+    const m = model(wall("a", 0),
+      hole("bore", "a", 1000, 150, 150, 1425, "round"),
+      pipe("p", [[0, -1000, 1500], [2000, 1000, 1500]]),
+      hole("slot", "a", 4000, 500, 300, 1350), duct("d", [3000, -1000, 1500], [5000, 1000, 1500]),
+    );
+    const [angled, unsupported] = rows(read(m));
+    // 100 mm drift at each face, plus the 45 degree projection of the tube radius.
+    const gap = angled?.opening?.spaceMm;
+    expect(gap).toBeLessThan(-62);
+    expect(gap).toBeGreaterThan(-65);
+    expect(unsupported?.opening).toMatchObject({ id: "slot", spaceMm: null });
+    const sheet = ratedCrossingSheetSpec(m, { template: RATED_CROSSING_SHEET_ID, options: {} } as never);
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    const words = sheet.sections?.flatMap(section => section.rows).flat().join(" ");
+    expect(words).toContain("too small");
+    expect(words).toContain("clearance not checked");
   });
 
   it("finds a riser through a rated floor, and the hole drawn in it", () => {

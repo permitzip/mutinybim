@@ -27,6 +27,7 @@ export function ratedCrossingSheetSpec(model: ModelState, request: CalcSheetBuil
   const what = (c: RatedCrossing): string => `${DOMAIN[c.domain] ?? c.domain} ${c.size}${c.insulated ? ", insulated" : ""}${c.system ? `, ${c.system}` : ""}`;
   const hole = (c: RatedCrossing): string => {
     if (!c.opening) return "No hole modeled";
+    if (c.opening.spaceMm === null) return c.opening.filled ? "Filled opening, clearance not checked" : "Hole, clearance not checked";
     const space = c.opening.spaceMm < 0 ? `too small by ${long(-c.opening.spaceMm)}` : `${long(c.opening.spaceMm)} around it`;
     return c.opening.filled ? `Through a door, window or part, ${space}` : c.opening.spaceMm < 0 ? `Hole ${space}` : `Hole with ${space}`;
   };
@@ -38,7 +39,7 @@ export function ratedCrossingSheetSpec(model: ModelState, request: CalcSheetBuil
   const typeOf = (id: ElementId): readonly ElementId[] => { const el = model.elements[id]; return el && "typeId" in el && typeof el.typeId === "string" ? [asElementId(el.typeId)] : []; };
   const sort = [
     ...report.sharedNotes.map((s) => [s.hostIds.map(nameOf).join(", "), `One note on ${s.runId} stands for ${s.hostIds.length} walls or floors. Check it covers each.`]),
-    ...report.hosts.flatMap((h) => { const n = h.crossings.filter((c) => c.opening && c.opening.spaceMm < 0).length; return n > 0 ? [[h.name, `${n} ${n === 1 ? "hole is" : "holes are"} too small for what goes through.`]] : []; }),
+    ...report.hosts.flatMap((h) => { const n = h.crossings.filter((c) => c.opening && c.opening.spaceMm !== null && c.opening.spaceMm < 0).length; return n > 0 ? [[h.name, `${n} ${n === 1 ? "hole is" : "holes are"} too small for what goes through.`]] : []; }),
     ...(report.notRead.length > 0 ? [["Not read", `${report.notRead.length}: ${report.notRead.slice(0, 3).map((n) => n.id).join(", ")}${report.notRead.length > 3 ? " and more" : ""}. ${[...new Set(report.notRead.map((n) => n.reason))].join(" ")}`]] : []),
   ];
   return {
