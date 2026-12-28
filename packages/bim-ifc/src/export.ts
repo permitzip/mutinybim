@@ -159,6 +159,7 @@ import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepV
 import { measureOf, UnitSet } from "./units";
 import { StyledMaterialWriter } from "./material-style";
 import { MaterialLayerWriter, flatLayerPlace, wallLayerPlace, type LayerPlace } from "./material-layers";
+import { writeWorkSchedule, type IfcWorkScheduleReport } from "./work-schedule";
 
 /**
  * Kernel model → IFC 4.3 ADD2 (KERNEL-FOUNDATION §4.3).
@@ -203,6 +204,12 @@ export interface IfcExportOptions {
   readonly author?: string;
   readonly organization?: string;
   readonly recordEvidenceIds?: readonly string[];
+  /**
+   * Write the construction stages as an IFC work schedule (#2306): one IfcWorkSchedule, an IfcTask per stage with its
+   * planned dates, the links as IfcRelSequence and the elements built in each through IfcRelAssignsToProcess. IFC 4.3
+   * whole-model exports only; absent or false: the file holds no 4D and the stages are listed in `skipped`.
+   */
+  readonly include4d?: boolean;
 }
 
 export interface IfcExportCounts {
@@ -245,6 +252,8 @@ export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
   /** The GlobalId each exported model record got, by its id. */
   readonly globalIds: Readonly<Record<string, string>>;
   readonly recordEvidence?: ExportRecordEvidence;
+  /** With `include4d`: what the work schedule in the file holds, and the stages and links it could not write in full. */
+  readonly workSchedule?: IfcWorkScheduleReport;
 }
 
 export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
@@ -3256,6 +3265,22 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   };
   for (const link of elements) if (link.kind === "service_link") guarded(link, writeCircuit);
 
+  // ---------------------------------------------------------------- construction stages as a work schedule (#2306)
+  let workSchedule: IfcWorkScheduleReport | undefined;
+  if (opts.include4d === true && schema === IFC_SCHEMA && pass === undefined) {
+    workSchedule = writeWorkSchedule(els, {
+      g, guids, tally, name: projectName, timeStamp: opts.timeStamp,
+      project: { ref: projectHandle, guid: projectGuid },
+      productOf: (id) => (leftOut.has(id) ? undefined : products.get(id)),
+      guarded: (stage, write) => guarded(stage, write),
+    });
+    // Written as tasks now, so no longer left out.
+    const asTasks = workSchedule.tasks;
+    const before = skipped["construction_stage"] ?? 0;
+    if (before > asTasks) skipped["construction_stage"] = before - asTasks;
+    else delete skipped["construction_stage"];
+  }
+
   // ---------------------------------------------------------------- groups, containment, units, project
   for (const [name, members] of [...groupMembers].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const guid = guids.derived(`group:${name}`);
@@ -3316,6 +3341,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       schema, counts, byEntity, skipped, warnings, globalIds: guids.byRecord,
       ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
       ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
+      ...(workSchedule ? { workSchedule } : {}),
     },
   };
 }

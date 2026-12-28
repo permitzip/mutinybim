@@ -353,6 +353,7 @@ import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-ther
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
+import { showcaseIfcWorkScheduleSheet } from "./showcase-ifc-work-schedule";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
@@ -10463,6 +10464,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-930: which of four chosen records an IFC export writes as its own object, as a read-only script asks
   // with documents.exportModel({ format: "ifc", recordEvidenceIds }).
   m = runCmds(m, showcaseIfcRecordEvidenceSheet());
+  // Sheet C-116 (#2306): the construction stages as an IFC work schedule, as a read-only script exports them with
+  // documents.exportModel({ format: "ifc", include4d: true }).
+  m = runCmds(m, showcaseIfcWorkScheduleSheet());
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcaseStudioBase(m));
   m = runCmds(m, showcasePathOfTravel(m));
