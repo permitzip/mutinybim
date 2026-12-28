@@ -93,6 +93,7 @@ import {
   formatSchedulePaperCell,
   formScheduleKinds,
   formScheduleKindLabel,
+  availableViewName,
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
@@ -779,11 +780,8 @@ function formScheduleViewName(model: ModelState, spec: FormScheduleSpec): string
   const equipment = resolvedElementId ? fieldText(model.elements, resolvedElementId, "name").trim() : "";
   const base = (equipment && generatedBoundScheduleName(spec.kind, equipment)) || formScheduleKindLabel(spec.kind);
   const taken = new Set(documentIndex(model).views.map((view) => view.name.trim().toLowerCase()));
-  if (base.length <= 120 && !taken.has(base.toLowerCase())) return base;
-  for (let n = 2; n < 100; n++) {
-    const next = `${base} ${n}`;
-    if (next.length <= 120 && !taken.has(next.toLowerCase())) return next;
-  }
+  const available = availableViewName(base, taken);
+  if (available) return available;
   throw new ScriptRunError(`Every name from "${base}" through "${base} 99" is taken, or the name is too long. Give this schedule a name.`);
 }
 
@@ -3123,6 +3121,7 @@ export interface ComponentFootprintsSpec {
 
 /** A framing plan's structural annotation, as `documents.structuralAnnotation` takes it. */
 export interface StructuralAnnotationSpec {
+  /** Kept so older scripts still run. A plan has one key, so it changes nothing. */
   readonly notation?: "compact" | "legacy";
   readonly references?: readonly {
     readonly id: string;
@@ -5230,7 +5229,7 @@ export const documents = {
    * that had to sit across a grid line or section cut (with their ids) or the
    * plan's own words.
    */
-  autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string; readonly code?: "no_mark" | "same_piece" }[]; readonly crossing: readonly { readonly elementId: string; readonly crosses: readonly string[] }[] } {
+  autoTag(ctx: ScriptContext, spec: AutoTagSpec): { readonly tagged: number; readonly skipped: readonly { readonly elementId: string; readonly reason: string; readonly code?: "no_mark" | "same_piece" | "plan_key" }[]; readonly crossing: readonly { readonly elementId: string; readonly crosses: readonly string[] }[] } {
     const { view, plan } = onWorking(ctx, "documents.autoTag", (model) => {
       const v = viewIn(model, spec.view, "view");
       return {
