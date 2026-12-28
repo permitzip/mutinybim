@@ -64,6 +64,14 @@ describe("plantList", () => {
     expect(problems(read(model(...plant("by", "MC", 5030, 5000))))).toEqual([]);
   });
 
+  it("ignores deleted placements and compares zero counts without adding a missing item", () => {
+    const m = model(), plant = m.elements.p1;
+    if (plant?.kind !== "part") throw new Error("Missing test plant");
+    const current = { ...m, elements: { ...m.elements, p1: { ...plant, deleted: true } } };
+    expect(read(current, { expected: { MC: 2, NONE: 0 } })).toMatchObject({ quantity: 2, problems: [] });
+    expect(plantList(m, { expected: { MC: -1 } })).toHaveProperty("refused");
+  });
+
   it("compares with a list", () => {
     const list = read(model(...plant("lg", "LG", 8000, 8000, { ...GRASS, "civil.botanical_name": "Liriope muscari" })), { expected: { MC: 4, QR: 2 } });
     expect(list.problems.map((p) => p.message)).toEqual(["The list has 4 of MC. 3 are placed.", "The list has 2 of QR. None is placed.", "1 of LG is placed. The list doesn't have it."]);
@@ -83,6 +91,12 @@ describe("the plant list block", () => {
     const sheet: Command[] = [{ type: "create_sheet", sheetId: "s", number: "C-1", name: "PLANTS", discipline: "civil" } as Command, { type: "add_field_block", itemId: "b", sheetId: "s", at: { x: 20, y: 20 }, block: { template: "Plants", calc: { template: PLANT_LIST_SHEET_ID, options: {} } } } as Command];
     const before = model(...sheet), after = model(...sheet, ...plant("new", "MC", 9000, 9000));
     expect(withModelStatePacks(after, () => findImpactedSheets(before, after)).map((x) => x.sheetId)).toContain("s");
+  });
+
+  it("preserves arbitrary expected keys in sheet comparisons", () => {
+    const s = spec({ expected: "MC=3, __proto__=4" });
+    if ("refused" in s) throw new Error(s.refused);
+    expect(s.sections?.find(row => row.title === "To sort out")?.rows).toEqual([["1", "The list has 4 of __proto__. None is placed."]]);
   });
 
   it("refuses in words", () => {

@@ -30,6 +30,9 @@ describe("civil.plantList", () => {
     const asking = (spec: unknown, reads: Parameters<typeof defineScript>[0]["reads"] = { all: true }) => defineScript({ kind: "layout", reads, parameters: {}, run(ctx) { ctx.report("x", civil.plantList(ctx, spec as CivilPlantListSpec)); } });
     await expect(run(asking({ bed: "x" }))).rejects.toThrow(/bed/);
     await expect(run(asking({ expected: { MC: 1.5 } }))).rejects.toThrow(/whole count/);
+    await expect(run(asking({ expected: { MC: 1, " MC ": 2 } }))).rejects.toThrow(/each plant key once/);
+    const oddKey = await run(asking({ expected: { ["__proto__"]: 2 } }));
+    expect(oddKey.report?.[0]?.value).toMatchObject({ problems: [{ problem: "not_placed", message: expect.stringContaining("__proto__") }] });
     await expect(run(asking({}, { kinds: ["zone"] }))).rejects.toThrow(/part/);
   });
 });

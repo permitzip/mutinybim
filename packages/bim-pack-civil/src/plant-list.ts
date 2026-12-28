@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, distance, elementMarkText, elementsOfKind, outlineAreaMm2, pointInOutline, unitSystemOf, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
+import { asElementId, isLiveElement, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, outlineAreaMm2, pointInOutline, unitSystemOf, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
@@ -52,7 +52,7 @@ const PLANT_TYPES = new Set<string>([
 ]);
 
 export const isPlant = (el: BimElement): el is PartInstance =>
-  el.kind === "part" && (el.classId === SITE_LAYOUT_CLASS.plant || PLANT_TYPES.has(el.typeId) || standardPlantCategory(el.typeId) !== null);
+  isLiveElement(el) && el.kind === "part" && (el.classId === SITE_LAYOUT_CLASS.plant || PLANT_TYPES.has(el.typeId) || standardPlantCategory(el.typeId) !== null);
 
 const text = (el: PartInstance, key: string): string | null => {
   const v = el.values?.[key];
@@ -72,11 +72,11 @@ const isBed = (el: BimElement): boolean => isGroundcover(el) || (el.kind === "zo
 function bedsIn(model: Pick<ModelState, "elements">): readonly Bed[] {
   const beds: Bed[] = [];
   for (const zone of elementsOfKind(model.elements, "zone")) {
-    const outline = isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.landscapeBed) ? zoneOutlineOf(zone) : null;
+    const outline = isLiveElement(zone) && isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.landscapeBed) ? zoneOutlineOf(zone) : null;
     if (outline) beds.push({ id: zone.id, name: zone.name, levelId: zone.bounds?.kind === "outline" ? zone.bounds.levelId : undefined, outline, holes: [], areaMm2: outlineAreaMm2(outline) });
   }
   for (const slab of elementsOfKind(model.elements, "slab")) {
-    if (!isGroundcover(slab)) continue;
+    if (!isLiveElement(slab) || !isGroundcover(slab)) continue;
     const placement = slab.placement?.kind === "area" ? slab.placement : null;
     beds.push({ id: slab.id, name: elementMarkText(slab).trim() || null, levelId: placement?.levelId, outline: slab.outline, holes: placement?.holes ?? [], areaMm2: outlineAreaMm2(slab.outline) });
   }
@@ -95,22 +95,22 @@ export function plantList(model: Pick<ModelState, "elements">, options: PlantLis
   const placed = elementsOfKind(model.elements, "part").filter(isPlant).map((plant) => ({ plant, bed: bedOf(plant) }))
     .filter(({ bed }) => options.bedIds === undefined || (bed !== null && options.bedIds.includes(bed.id)));
 
-  interface Draft { row: Omit<PlantListRow, "quantity" | "plantIds" | "beds">; quantity: number; ids: ElementId[]; beds: Map<ElementId | null, { name: string | null; quantity: number }> }
-  const drafts = new Map<string, Draft>();
-  for (const { plant, bed } of placed) {
-    const row = {
-      key: plant.mark?.trim() ? plant.mark.trim() : null, botanicalName: text(plant, SITE_LAYOUT_PARAM.botanicalName), commonName: text(plant, SITE_LAYOUT_PARAM.commonName),
+  const entries = options.expected ? Object.entries(options.expected) : undefined;
+  const expected = entries ? new Map(entries.map(([key, count]) => [key.trim(), count])) : undefined;
+  if (entries && expected?.size !== entries.length) return { refused: "Give each plant key once. Combine the quantities for repeated keys." };
+  const counts = reconcilePlacements(placed.map(({ plant, bed }) => ({
+    id: plant.id, mark: plant.mark?.trim() || null,
+    quantity: Math.max(1, Math.round(above0(plant, SITE_LAYOUT_PARAM.plantQuantity) ?? 1)),
+    location: bed ? { id: bed.id, label: bed.name } : null,
+    item: {
+      botanicalName: text(plant, SITE_LAYOUT_PARAM.botanicalName), commonName: text(plant, SITE_LAYOUT_PARAM.commonName),
       caliperIn: above0(plant, SITE_LAYOUT_PARAM.plantCaliperIn), heightFt: above0(plant, SITE_LAYOUT_PARAM.plantHeightFt), container: text(plant, SITE_LAYOUT_PARAM.plantContainer),
-    };
-    const quantity = Math.max(1, Math.round(above0(plant, SITE_LAYOUT_PARAM.plantQuantity) ?? 1));
-    const at = JSON.stringify(Object.values(row));
-    const draft: Draft = drafts.get(at) ?? { row, quantity: 0, ids: [], beds: new Map() };
-    draft.quantity += quantity;
-    draft.ids.push(plant.id);
-    draft.beds.set(bed?.id ?? null, { name: bed?.name ?? null, quantity: (draft.beds.get(bed?.id ?? null)?.quantity ?? 0) + quantity });
-    drafts.set(at, draft);
-  }
-  const rows = [...drafts.values()].map((d): PlantListRow => ({ ...d.row, quantity: d.quantity, plantIds: d.ids, beds: [...d.beds].map(([bedId, b]) => ({ bedId, ...b })) }))
+    },
+  })), expected);
+  if ("refused" in counts) return counts;
+  const rows = counts.rows.map(({ mark, item, ids, quantity, locations }): PlantListRow => ({
+    ...item, key: mark, quantity, plantIds: ids, beds: locations.map(({ id, label, quantity }) => ({ bedId: id, name: label, quantity })),
+  }))
     .sort((a, b) => Number(a.key === null) - Number(b.key === null) || (a.key ?? "").localeCompare(b.key ?? "", "en", { numeric: true }) || label(a).localeCompare(label(b)) || (a.plantIds[0] ?? "").localeCompare(b.plantIds[0] ?? ""));
 
   const problems: PlantList["problems"][number][] = [];
@@ -122,37 +122,21 @@ export function plantList(model: Pick<ModelState, "elements">, options: PlantLis
     if (row.caliperIn === null && row.heightFt === null) say("no_size", row.plantIds, `${what} has no caliper or height.`);
     if (row.container === null) say("no_container", row.plantIds, `${what} doesn't say how it's supplied.`);
   }
-  const plantOf = (r: PlantListRow): string => JSON.stringify([r.botanicalName, r.commonName, r.caliperIn, r.heightFt, r.container]);
-  for (const key of new Set(rows.flatMap((r) => (r.key === null ? [] : [r.key])))) {
-    const its = rows.filter((r) => r.key === key);
-    if (its.length > 1) say("key_shared", its.flatMap((r) => r.plantIds), `Key ${key} stands for ${its.length} different plants or sizes.`);
+  for (const [key, group] of counts.byMark) if (group.rows.length > 1)
+    say("key_shared", group.ids, `Key ${key} stands for ${group.rows.length} different plants or sizes.`);
+  for (const group of counts.multipleMarks) {
+    const name = group[0]?.item.botanicalName;
+    if (name) say("two_keys", group.flatMap(row => row.ids), `${name} in one size has ${group.length} keys: ${group.map(row => row.mark).join(", ")}.`);
   }
-  for (const plant of new Set(rows.filter((r) => r.key !== null && r.botanicalName !== null).map(plantOf))) {
-    const its = rows.filter((r) => r.key !== null && plantOf(r) === plant);
-    if (its.length > 1) say("two_keys", its.flatMap((r) => r.plantIds), `${its[0]?.botanicalName ?? "One plant"} in one size has ${its.length} keys: ${its.map((r) => r.key).join(", ")}.`);
+  for (const [other, plant] of nearbyPlacements(placed.map(({ plant }) => plant), SAME_PLACE_MM))
+    say("same_place", [other.id, plant.id], `${other.id} and ${plant.id} stand on the same spot, so one is counted twice.`);
+  for (const { kind, mark, ids, placed: n, expected: wanted } of counts.differences) {
+    const are = n === 1 ? "is" : "are";
+    if (kind === "not_placed") say(kind, ids, `The list has ${wanted} of ${mark}. None is placed.`);
+    else if (kind === "counts_differ") say(kind, ids, `The list has ${wanted} of ${mark}. ${n} ${are} placed.`);
+    else say(kind, ids, `${n} of ${mark} ${are} placed. The list doesn't have it.`);
   }
-
-  // Sorted along x, a plant only has to look at the ones just before it.
-  const along = placed.map(({ plant }) => plant).sort((a, b) => a.position.x - b.position.x || a.id.localeCompare(b.id));
-  along.forEach((plant, i) => {
-    for (let j = i - 1; j >= 0; j--) {
-      const other = along[j];
-      if (!other || plant.position.x - other.position.x > SAME_PLACE_MM) break;
-      if (other.levelId === plant.levelId && distance(other.position, plant.position) <= SAME_PLACE_MM) say("same_place", [other.id, plant.id], `${other.id} and ${plant.id} stand on the same spot, so one is counted twice.`);
-    }
-  });
-
-  if (options.expected) {
-    const count = new Map<string, { quantity: number; ids: ElementId[] }>();
-    for (const r of rows) if (r.key !== null) count.set(r.key, { quantity: (count.get(r.key)?.quantity ?? 0) + r.quantity, ids: [...(count.get(r.key)?.ids ?? []), ...r.plantIds] });
-    for (const [key, wanted] of Object.entries(options.expected)) {
-      const has = count.get(key);
-      if (!has) say("not_placed", [], `The list has ${wanted} of ${key}. None is placed.`);
-      else if (has.quantity !== wanted) say("counts_differ", has.ids, `The list has ${wanted} of ${key}. ${has.quantity} ${has.quantity === 1 ? "is" : "are"} placed.`);
-    }
-    for (const [key, has] of count) if (!Object.hasOwn(options.expected, key)) say("not_listed", has.ids, `${has.quantity} of ${key} ${has.quantity === 1 ? "is" : "are"} placed. The list doesn't have it.`);
-  }
-  return { rows, quantity: rows.reduce((sum, r) => sum + r.quantity, 0), problems };
+  return { rows, quantity: counts.quantity, problems };
 }
 
 export const PLANT_LIST_SHEET_ID = "civil.plant_list";
@@ -160,14 +144,15 @@ const HOW = 'Give expected as keys and counts with commas between: "QR=4, MC=36"
 
 /** A block's option holds one value, so the list to compare with is a line of text. */
 function expectedOf(line: string): Record<string, number> | null {
-  const out: Record<string, number> = {};
+  const out = new Map<string, number>();
   for (const item of line.split(",").map((x) => x.trim()).filter((x) => x !== "")) {
     const cut = item.lastIndexOf("=");
-    const [key, count] = [item.slice(0, cut).trim(), Number(item.slice(cut + 1))];
-    if (cut < 1 || key === "" || item.slice(cut + 1).trim() === "" || !Number.isInteger(count) || count < 0 || Object.hasOwn(out, key)) return null;
-    out[key] = count;
+    const [key, value] = [item.slice(0, cut).trim(), item.slice(cut + 1).trim()];
+    const count = Number(value);
+    if (cut < 1 || key === "" || !/^\d+$/.test(value) || !Number.isSafeInteger(count) || out.has(key)) return null;
+    out.set(key, count);
   }
-  return Object.keys(out).length > 0 ? out : null;
+  return out.size > 0 ? Object.fromEntries(out) : null;
 }
 
 const listOf = (v: string): readonly string[] => v.split(",").map((x) => x.trim()).filter((x) => x !== "");
@@ -218,7 +203,14 @@ export const PLANT_LIST_SHEET: CalcSheetTemplateRow = {
   additionalReads: () => (el: BimElement) => isPlant(el) || isBed(el),
 };
 
-const listInput = z.strictObject({ bedIds: z.array(z.string().trim().min(1).max(200)).max(500).optional(), expected: z.record(z.string().trim().min(1).max(60), z.number().int().min(0)).optional() });
+// Validate entries before reconstructing the object. A record parser can drop
+// "__proto__" and collapse keys with different leading or trailing spaces.
+const expectedInput = z.preprocess(value =>
+  value !== null && typeof value === "object" && Object.prototype.toString.call(value) === "[object Object]" ? Object.entries(value) : null,
+  z.array(z.tuple([z.string().refine(key => key.trim().length > 0 && key.trim().length <= 60), z.number().int().min(0)]))
+    .transform(entries => Object.fromEntries(entries)),
+);
+const listInput = z.strictObject({ bedIds: z.array(z.string().trim().min(1).max(200)).max(500).optional(), expected: expectedInput.optional() });
 
 export const CIVIL_PLANT_LIST_READ = {
   id: "civil.plant_list",
