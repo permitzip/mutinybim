@@ -237,7 +237,7 @@ test("a recess at the terrain edge's elevation is named and left out: terrain is
   };
   const named = findings(cut("left", 2500));
   expect(named).toHaveLength(1);
-  expect(named[0]!.message).toContain("meets a recess in the wall face");
+  expect(named[0]!.message).toContain("A recess in the wall face");
   expect(named[0]!.message).toMatch(/2.500 mm–3.000 mm/);
   expect(findings(cut("right", 2500))).toEqual([]);
   expect(findings(cut("left", 3500))).toEqual([]);
@@ -252,6 +252,37 @@ test("a recess at the terrain edge's elevation is named and left out: terrain is
   expect(findings({ ...both, elements: { ...both.elements, wall: twin } })).toHaveLength(2);
 });
 
+test.each([false, true])("lint keeps both clipped spans when recesses share a name and start (longer first: %s)", longerFirst => {
+  const saved = bind(site(surface([[0, 6000, 100, 1100, 1100]])), { from: at(1000), to: at(3000) });
+  const wall = saved.elements.wall;
+  if (wall?.kind !== "wall") throw new Error("no wall");
+  const short = { id: "r", kind: "recess", face: "left", fromMm: 500, toMm: 1500, bottomMm: 0, topMm: 1000, depthMm: 50 } as const;
+  const long = { ...short, fromMm: 750, toMm: 2500 };
+  const cuts = longerFirst ? [long, short] : [short, long];
+  const result = findings({ ...saved, elements: { ...saved.elements, wall: { ...wall, cuts } } });
+  expect(result.map(f => f.subject).sort()).toEqual(["recess/r/1000/1500", "recess/r/1000/2500"]);
+  expect(result.map(f => f.at.x_ft * 304.8).sort((a, b) => a - b)).toEqual([expect.closeTo(1250), expect.closeTo(1750)]);
+  for (const finding of result) expect(finding.elementIds).toEqual(["c", "tin", "wall"]);
+});
+
+test("a setback at recess height marks the clipped midpoint on a sloping wall base", () => {
+  const saved = bind(site(surface([[0, 6000, 150, 1500, 1500]])), { from: at(1000), to: at(3000) });
+  const wall = saved.elements.wall;
+  if (wall?.kind !== "wall") throw new Error("no wall");
+  const cuts = [{ id: "r", kind: "recess", face: "left", fromMm: 500, toMm: 2500, bottomMm: 0, topMm: 1000, depthMm: 50 }] as const;
+  const bodyProfile = [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 6000, baseMm: 600, topMm: 3600 }];
+  const model = { ...saved, elements: { ...saved.elements, wall: { ...wall, bodyProfile, cuts } } };
+  const raw = withPackSet(CIVIL_SET, () => evaluateTerrainWallContact(model, { ...contact, from: at(1000), to: at(3000) }, 12.7));
+  expect(raw.find(f => f.subject.startsWith("recess/"))?.span).toEqual({
+    kind: "recess", cutId: "r", fromMm: 1000, toMm: 2500, stationMm: 1750, distanceMm: null, elevationMm: null,
+  });
+  const result = findings(model).find(f => f.subject?.startsWith("recess/"));
+  // At 1750 mm along the clipped face the base has risen 175 mm above the 1000 mm level.
+  expect(result?.at).toMatchObject({ level: "Ground", x_ft: expect.closeTo(1750 / 304.8), y_ft: expect.closeTo(100 / 304.8), z_ft: expect.closeTo(1175 / 304.8) });
+  expect(result?.message).toContain("at the terrain edge's elevation");
+  expect(result?.message).not.toContain("meets");
+});
+
 test("a real door with the same id as a recess measurement keeps its own terrain finding", () => {
   const saved = bind(site(surface([[0, 6000, 100, 1100, 1100]])));
   const door = commit(saved, { type: "create_hosted", kind: "opening", hostId: "wall", side: 1,
@@ -262,7 +293,7 @@ test("a real door with the same id as a recess measurement keeps its own terrain
   const result = findings({ ...door, elements: { ...door.elements, wall: { ...wall, cuts } } });
   expect(result).toHaveLength(2);
   expect(result).toContainEqual(expect.objectContaining({ subject: "opening/recess/0/1750", elementIds: ["c", "recess/0", "tin", "wall"] }));
-  expect(result.filter(f => f.message.includes("meets a recess"))).toHaveLength(1);
+  expect(result.filter(f => f.message.includes("A recess in the wall face"))).toHaveLength(1);
 });
 
 test("a recessed wall is read again when its type becomes a curtain wall", () => {

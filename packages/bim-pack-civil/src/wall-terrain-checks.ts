@@ -22,6 +22,9 @@ type CheckModel = Pick<ModelState, "elements" | "settings">;
 
 export type { WallOpeningSpan } from "./wall-terrain-measure";
 
+/** A recess belongs to the wall. Keep the measured span without exposing a synthetic opening ID. */
+type WallRecessSpan = Omit<WallOpeningSpan, "kind" | "elementId"> & { readonly kind: "recess"; readonly cutId: string };
+
 export interface TerrainWallFinding {
   readonly rule: Rule;
   readonly severity: "warning";
@@ -31,7 +34,7 @@ export interface TerrainWallFinding {
   /** Model coordinates in mm. A plan-only marker has no measured elevation. */
   readonly atMm: { readonly x: number; readonly y: number; readonly z: number | null };
   /** Distances along the wall from its start, as it stands now. */
-  readonly span?: WallTerrainSpan | WallOpeningSpan;
+  readonly span?: WallTerrainSpan | WallOpeningSpan | WallRecessSpan;
 }
 
 // Decoding a TIN converts every vertex to a quantity. Share that work between contacts on the same immutable surface.
@@ -163,7 +166,8 @@ export function evaluateTerrainWallContact(
     const recess = span.kind === "opening" ? recesses.get(span.elementId) : undefined;
     if (recess) {
       findings.push({
-        ...problem(`recess/${recess.id}/${span.fromMm}`, `The terrain edge meets a recess in the wall face at ${stationsText(span, units)}. Terrain is only checked against the face, so check it there yourself.`),
+        ...problem(`recess/${recess.id}/${span.fromMm}/${span.toMm}`, `A recess in the wall face at ${stationsText(span, units)} is at the terrain edge's elevation. Check the distance to the recessed face by hand.`),
+        span: { kind: "recess", cutId: recess.id, fromMm: span.fromMm, toMm: span.toMm, stationMm: span.stationMm, distanceMm: null, elevationMm: null },
         atMm: { ...wallFaceFrame(wall, span.stationMm, side).position, z: null },
       });
       continue;

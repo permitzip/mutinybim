@@ -136,7 +136,7 @@ it("follows a contact's wall to its roof on a third storey when checking another
 });
 
 it.each([["wall", false], ["type", false], ["wall", true]] as const)("follows a recessed wall when only its project finish changes (finish on the %s, roof on a third storey: %s)", async (finishOn, withRoof) => {
-  const recess = { rule: "civil.terrain_wall_contact", subject: "recess/niche/500" };
+  const recess = { rule: "civil.terrain_wall_contact", subject: "recess/niche/500/1500" };
   expect(await preview(finishEdit("concrete"), { withRoof, model: recessedSite("glass", finishOn, withRoof) })).toMatchObject({ total: 1, findings: [recess] });
   expect(await preview(finishEdit("glass"), { withRoof, model: recessedSite("concrete", finishOn, withRoof) })).toMatchObject({ total: 0 });
   // An edit to the wall itself never takes a glazed wall for a solid one, whatever the script reads.
