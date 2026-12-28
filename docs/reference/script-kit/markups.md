@@ -88,6 +88,8 @@ list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all
 
 Topics: markups, redlines, list markups, model coordinates, review
 
+Search phrases: markup kind, revision status, proposed revisions, revision summary
+
 <details><summary>Example script</summary>
 
 ```ts

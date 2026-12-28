@@ -15,6 +15,7 @@ import {
   type Revision,
 } from "@permitzip/bim-kernel";
 import { defineScript, kitDeclarations, markups, runScript, sliceModel } from "../src/index";
+import { searchReference } from "../src/reference";
 import { typeCheck } from "./support/type-check";
 
 const FEATURES = [SHEET_MARKUPS_FEATURE] as const;
@@ -186,6 +187,13 @@ describe("bim-script WS-6 rich review markups & executable revisions", () => {
     expect(updatedCallout?.markup?.revision?.appliedAtRevision).toBe(2);
     expect(updatedCallout?.markup?.status).toBe("addressed");
   });
+
+  it.each(["markup kind", "revision status", "proposed revisions", "revision summary", "list markups"])(
+    "finds the sheet review reader for %s among the first three results",
+    (query) => {
+      expect(searchReference(query, 3).map((hit) => hit.name)).toContain("markups.list");
+    },
+  );
 
   it("lets a typed review script read the kind and optional revision of each markup", () => {
     const source = `

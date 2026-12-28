@@ -4950,6 +4950,7 @@ export default defineScript({
     signature: "list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | \"all\" }): readonly SheetMarkupSummary[]",
     example: layout(`    const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });\n    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];\n    ctx.report("Review on the first marked sheet", marks.map(m => ({\n      id: m.id, kind: m.markupKind, status: m.status, note: m.note,\n      change: m.revision?.summary, changeStatus: m.revisionStatus,\n    })));`, '{ kinds: ["sheet", "drawing_item", "view", "viewport"] }'),
     topics: ["markups", "redlines", "list markups", "model coordinates", "review"],
+    searchPhrases: ["markup kind", "revision status", "proposed revisions", "revision summary"],
   },
   {
     name: "markups.renderSheet",
