@@ -108,6 +108,8 @@ export interface ScriptExportRequest {
   readonly fileName?: string;
   /** For full saved IFC exports, ask for exact native-record emission by ID. */
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Center horizontal bounds at `(0, 0)` with base at `z = 0` (defaults to true for single-element/part-type exports). */
@@ -347,6 +349,7 @@ const exportRequestSchema = z
     scope: exportScopeSchema,
     label: z.string().trim().min(1).max(160),
     fileName: z.string().trim().min(1).max(160).optional(),
+    schema: z.enum(["IFC4", "IFC4X3_ADD2"]).optional(),
     recordEvidenceIds: z.array(z.string().min(1).max(200).refine((id) => id.trim() === id)).min(1).max(MAX_EXPORT_RECORD_EVIDENCE_IDS).optional(),
     detail: z.enum(["fine", "medium", "coarse"]).optional(),
     centerAtOrigin: z.boolean().optional(),
@@ -382,6 +385,9 @@ const exportRequestSchema = z
     render: presentationRenderSchema.optional(),
   })
   .strict()
+  .refine((r) => r.schema === undefined || (r.target === "ifc" && (r.schema !== "IFC4" || r.scope.kind === "model")), {
+    message: "schema is for IFC exports only. IFC4 requires the whole model.", path: ["schema"],
+  })
   .refine((r) => r.recordEvidenceIds === undefined || acceptsRecordEvidence(r.target, r.scope.kind), {
     message: RECORD_EVIDENCE_SCOPE_ERROR, path: ["recordEvidenceIds"],
   });
