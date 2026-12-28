@@ -1193,6 +1193,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ordered variants", "saved options", "tender deductions", "branch", "verified prefix", "G-975"],
   },
   {
+    name: "compare-to-base",
+    title: "Compare design options against their saved base",
+    builds: "Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.",
+    topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
+  },
+  {
     name: "branch-messages",
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",

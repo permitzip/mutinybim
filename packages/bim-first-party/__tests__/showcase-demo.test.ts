@@ -1740,6 +1740,7 @@ describe("createShowcaseDemoModel", () => {
       "G-970",
       "G-975",
       "G-977",
+      "G-978",
       "G-980",
       "G-985",
       "G-988",
@@ -2665,6 +2666,9 @@ describe("createShowcaseDemoModel", () => {
         // One live block: installed progress against the 4D plan (showcase-install-progress.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-978") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DESIGN OPTIONS AGAINST THEIR BASE");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-995") {
         // One live block: the construction stage of four E&SC elements, read from the model as it stands (showcase-stage-membership.test.ts).
