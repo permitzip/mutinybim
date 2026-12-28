@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, importObjectCheckRows, landImport, planIfcImport, type ImportObjectCheck, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, importObjectCheckRows, importObjectSourceReads, landImport, planIfcImport, type ImportObjectCheck, type ModelState } from "@permitzip/bim-kernel";
 import { readIfcSource } from "../src/import";
 import { IfcText, hostModel } from "./i9-fixtures";
 
@@ -66,6 +66,21 @@ it("reports a slab that lands at another height as Changed", () => {
     .toMatchObject({ outcome: "changed", sourceValue: { value: -550 }, branchValue: { value: -475 } });
 });
 
+it("refuses an ambiguous level name for a measurement but respects an explicit level id", () => {
+  const { plan, landed } = land(building().text, hostModel());
+  const level = landed.elements.L1;
+  if (level?.kind !== "level") throw new Error("Missing level");
+  const duplicate = { ...level, id: asElementId("also-L1"), elevationMm: 550 };
+  const bottom = (elements: ModelState["elements"], name: string) =>
+    importObjectCheckRows(plan, { ...landed, elements }).find((r) => r.name === name)?.objectChecks?.find((c) => c.field === "slab_bottom");
+  const both = { ...landed.elements, [duplicate.id]: duplicate };
+  expect(bottom(both, "Floor")).toMatchObject({ outcome: "not-carried", branchValue: null });
+  expect(bottom(both, "Sunken slab")).toMatchObject({ outcome: "preserved", branchValue: { value: -550 } });
+  const missing = { ...both };
+  delete missing.L1;
+  expect(bottom(missing, "Sunken slab")).toMatchObject({ outcome: "not-carried", branchValue: null });
+});
+
 it("leaves a storey stated twice, a system assigned twice and a sloped slab Unread", () => {
   const t = IfcText.start("mm");
   t.storey("Level 1", 0);
@@ -84,6 +99,9 @@ it("leaves a storey stated twice, a system assigned twice and a sloped slab Unre
   expect(check("Twice", "storey")).toMatchObject({ outcome: "unread", sourceValue: null });
   const ductSystem = check("Shared duct", "system");
   if (ductSystem) expect(ductSystem.outcome).toBe("unread");
+  const prism = source.products.find((p) => p.name === "Ramp");
+  if (!prism) throw new Error("Missing ramp source");
+  expect(importObjectSourceReads(prism)).toMatchObject({ slabBottomMm: null, slabThicknessMm: null });
   const ramp = check("Ramp", "slab_bottom");
   if (ramp) expect(ramp.outcome).toBe("unread");
 });
@@ -135,7 +153,11 @@ it("requires the run's own linked file even when two references use the same ver
 });
 
 it("compares an actual IFC2X3 wall standard case as G-934 presents it", () => {
-  const text = building().text.replace("FILE_SCHEMA(('IFC4'));", "FILE_SCHEMA(('IFC2X3'));").replace("=IFCWALL(", "=IFCWALLSTANDARDCASE(");
+  const t = IfcText.start("mm");
+  t.storey("Level 1", 0);
+  t.wall("Level 1", "Wall A", [0, 0], 6000, 200, 3000);
+  const text = t.text().replace("FILE_SCHEMA(('IFC4'));", "FILE_SCHEMA(('IFC2X3'));")
+    .replace("=IFCWALL(", "=IFCWALLSTANDARDCASE(").replace(",$,.STANDARD.);", ",$);");
   const { byName, check } = land(text, hostModel());
   expect(byName("Wall A")?.entity).toBe("IfcWallStandardCase");
   expect(check("Wall A", "class")).toMatchObject({

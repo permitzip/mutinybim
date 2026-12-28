@@ -1,4 +1,5 @@
 import { elementClass } from "../categories/element";
+import { levelCandidates, ownLevelId } from "../fields/providers/level-room";
 import { isIfcGuid } from "../ifc-ids";
 import { hostVoidRow } from "../hosting/contract";
 import { hostLineOf } from "../hosting/rows";
@@ -175,6 +176,20 @@ export function importObjectCheckRows(plan: IfcImportPlan, model: ModelState, am
   });
 }
 
+/** Display picks the last matching level name. A receipt needs one live level,
+ * and a missing explicit placement must never fall back to a different level. */
+function checkedLevel(elements: ModelState["elements"], landed: BimElement) {
+  const record = landed.kind === "opening" && !ownLevelId(landed) ? elements[landed.hostId] : landed;
+  if (!isLiveElement(record)) return null;
+  const id = ownLevelId(record);
+  if (id) {
+    const level = elements[id];
+    return level?.kind === "level" && isLiveElement(level) ? level : null;
+  }
+  const matches = levelCandidates(elements, record.partition?.level ?? "").filter(isLiveElement);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function landedObjectValue(probe: ObjectCheckProbe, landed: BimElement, model: ModelState): ImportFieldValue | null {
   switch (probe.field) {
     case "class": {
@@ -184,8 +199,8 @@ function landedObjectValue(probe: ObjectCheckProbe, landed: BimElement, model: M
     case "storey": {
       // A level carries a storey's GlobalId only when it was made from (or synced to) that storey of this linked model.
       // A match by name or height alone is not one, and a person's choice (`linkedStoreys`) names the storey, not its id.
-      const level = elementLevel(model.elements, landed);
-      if (!probe.referenceId || !isLiveElement(level)) return null;
+      const level = checkedLevel(model.elements, landed);
+      if (!probe.referenceId || !level) return null;
       return globalIdValue(level.source?.referenceId === probe.referenceId ? level.source.storeyId : undefined);
     }
     case "system": {
@@ -199,8 +214,8 @@ function landedObjectValue(probe: ObjectCheckProbe, landed: BimElement, model: M
       return landed.kind === "slab" ? finiteLengthValue(landed.thickness) : null;
     case "slab_bottom": {
       if (landed.kind !== "slab" || slabIsSloped(landed)) return null;
-      const level = elementLevel(model.elements, landed);
-      return isLiveElement(level) ? finiteLengthValue(level.elevationMm + flatSlabTopOffsetMm(landed) - landed.thickness) : null;
+      const level = checkedLevel(model.elements, landed);
+      return level ? finiteLengthValue(level.elevationMm + flatSlabTopOffsetMm(landed) - landed.thickness) : null;
     }
   }
 }
