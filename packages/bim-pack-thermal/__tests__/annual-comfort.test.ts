@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { asElementId, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
-import { ANNUAL_COMFORT_SOURCE, comfortCommands, compileModelToEpJson, parseEnergyPlusSummaryOutput, readComfort } from "../src";
+import { ANNUAL_COMFORT_SOURCE, comfortCommands, comfortRequests, compileModelToEpJson, parseEnergyPlusSummaryOutput, readComfort } from "../src";
 
 const id = asElementId("r1");
 const core = { version: 1, authoredRev: {} };
@@ -93,4 +93,75 @@ it("distinguishes starting percentages from simulation results and skips missing
   const skipped = compileModelToEpJson(missing, { annual: {} });
   expect(skipped.comfortRequests).toBeUndefined();
   expect(skipped.warnings).toContain("Select rooms with one thermal zone each to refresh Annual comfort.");
+});
+
+it("does not request or relink deleted charts or save to a deleted space", () => {
+  const m = fixture(typed);
+  const without = (key: string) => ({ ...m, elements: { ...m.elements, [key]: { ...m.elements[key], deleted: true } } }) as ModelState;
+  const result = { status: "succeeded", engineVersion: "26.1", watchedElementIds: [id],
+    annualComfort: [{ spaceId: id, zone: "Studio", limitF: 76, aboveHours: 450, totalHours: 8760 }] } as const;
+  const run = { ranAt: "2026-01-01T00:00:00.000Z" };
+  expect(compileModelToEpJson(without("v"), { annual: {} }).comfortRequests).toBeUndefined();
+  expect(comfortCommands(without("v"), result, run).some(c => c.type === "set_view_properties")).toBe(false);
+  expect(comfortCommands(without(id), result, run)).toEqual([]);
+});
+
+it("never mixes incompatible year lengths in the same chart", () => {
+  const requests = [{ spaceId: id, zone: "Studio", limitF: 76 }, { spaceId: asElementId("r2"), zone: "Office", limitF: 76 }];
+  const warnings: string[] = [];
+  expect(readComfort(requests, csv("Studio", 250) + "\n" + csv("Office", 300, 8784), warnings)).toEqual([]);
+  expect(warnings).toHaveLength(1);
+});
+
+it("preserves a shared two-room chart when a run includes only its first room", () => {
+  const second = asElementId("r2");
+  const both = { rooms: [...params.rooms, { id: second, label: "Office" }], limitF: 76 };
+  const m = fixture({ ...typed, source: "thermal.annual_comfort", params: both });
+  const solo = fixture({ ...typed, source: "thermal.annual_comfort", params });
+  let model = { ...m, elements: { ...m.elements, r2: { ...m.elements.r1, id: second, name: "Office", number: "2" }, solo: { ...solo.elements.v, id: "solo", name: "Solo" } } } as ModelState;
+  const warnings: string[] = [];
+  expect(comfortRequests(model, new Map([["Studio", id]]), warnings)).toEqual([]);
+  expect(warnings).toContainEqual(expect.stringContaining("Shared rooms"));
+  expect(comfortRequests(model, new Map([["Studio", id], ["Office", second]]), [])).toHaveLength(2);
+  function save(rooms: typeof both.rooms, day: string) {
+    const annualComfort = rooms.map(r => ({ spaceId: asElementId(r.id), zone: r.label, limitF: 76, totalHours: 8760, aboveHours: 500 }));
+    const result = { status: "succeeded", engineVersion: "26.1", annualComfort, watchedElementIds: [id, second] } as const;
+    for (const command of comfortCommands(model, result, { ranAt: day + "T00:00:00.000Z" })) {
+      const applied = withUpgradePolicy(() => true, () => executeCommand(model, command));
+      if (!applied.ok) throw new Error(applied.error.message);
+      model = applied.model;
+    }
+  }
+  save(both.rooms, "2026-01-01");
+  const complete = ANNUAL_COMFORT_SOURCE.read(model, both);
+  expect(complete).toMatchObject({ status: { kind: "saved" } });
+  save(params.rooms, "2026-01-02");
+  expect(ANNUAL_COMFORT_SOURCE.read(model, both)).toEqual(complete);
+});
+
+it("keeps unrelated thresholds available across chains of overlapping room charts", () => {
+  const base = fixture(typed);
+  const view = base.elements.v;
+  if (view?.kind !== "view" || !view.props?.chart) throw new Error("Missing chart");
+  const chart = view.props.chart;
+  function linked(key: string, ids: string[], limitF = 76) {
+    const rooms = ids.map(room => ({ id: room, label: room }));
+    const sources = [{ id: typed.id, source: "thermal.annual_comfort", params: { rooms, limitF } }];
+    return { ...view, id: asElementId(key), props: { chart: { ...chart, sources } } };
+  }
+  const model = { ...base, elements: {
+    ...base.elements, v: linked("v", ["a", "b"]), w: linked("w", ["b", "c"]), x: linked("x", ["a"], 72), y: linked("y", ["d"]),
+  } } as ModelState;
+  const requests = comfortRequests(model, new Map(["a", "b", "d"].map(r => [r, asElementId(r)])), []);
+  expect(requests).toEqual([{ spaceId: "a", zone: "a", limitF: 72 }, { spaceId: "d", zone: "d", limitF: 76 }]);
+});
+
+it("keeps a typed table when a series still needs one of its extra columns", () => {
+  const model = fixture(typed);
+  const view = model.elements.v;
+  if (view?.kind !== "view" || !view.props?.chart) throw new Error("Missing chart");
+  const chart = view.props.chart;
+  const layers = chart.layers.map(l => ({ ...l, fields: { ...l.fields, series: "spaceId" } }));
+  const changed = { ...model, elements: { ...model.elements, v: { ...view, props: { chart: { ...chart, layers } } } } };
+  expect(comfortRequests(changed, new Map([["Studio", id]]), [])).toEqual([]);
 });

@@ -12,6 +12,7 @@ const SOURCE = "thermal.annual_comfort";
 const limit = z.number().int().min(32).max(120);
 const rooms = z.array(z.object({ id: z.string().min(1), label: z.string().min(1).max(200), initialPercent: z.number().min(0).max(100).optional() })).min(1).max(100);
 const options = z.strictObject({ rooms, limitF: limit });
+const requestKey = (spaceId: string, limitF: number) => limitF + "/" + spaceId;
 const analysis = (f: number) => "thermal.annual_above_" + f + "F";
 
 // Only a named, explicitly opted-in seed table can become a linked source.
@@ -30,10 +31,47 @@ function binding(chart: ChartDefinition) {
   if (s.source === SOURCE) return options.safeParse(s.params).data;
   if (s.source !== "table" || s.id !== "annualComfort" || chart.layers.length !== 1 ||
     chart.layers[0]?.fields.x !== "room" || chart.layers[0].fields.y !== "time") return;
+  // An upgrade cannot remove a field that still drives a series, a label or a reference line.
+  const available = (field: string) => field === "room" || field === "time";
+  if (!Object.values(chart.layers[0].fields).every(available) ||
+    chart.references?.some(r => "field" in r.at && !available(r.at.field))) return;
   const rows = seed.safeParse(s.params).data?.rows;
   const limitF = rows?.[0]?.[3];
   if (!rows || !rows.every(row => row[3] === limitF)) return;
   return options.safeParse({ limitF, rooms: rows.map(([label, , id]) => ({ id, label })) }).data;
+}
+
+/**
+ * A room has one result per limit. Replacing just part of any linked chart
+ * would mix different runs and erase its last complete plot. Follow shared
+ * room keys transitively, leaving unrelated charts and limits independent.
+ * A typed table reads its own values until its first complete upgrade.
+ */
+function incompleteChartKeys(model: ModelState, available: ReadonlySet<string>): Set<string> {
+  const neighbors = new Map<string, string[]>();
+  const blocked = new Set<string>();
+  for (const view of elementsOfKind(model.elements, "view")) {
+    if (!isLiveElement(view)) continue;
+    const chart = view.props?.chart;
+    if (chart?.sources[0]?.source !== SOURCE) continue;
+    const link = binding(chart);
+    if (!link) continue;
+    let last: string | undefined;
+    for (const room of link.rooms) {
+      const key = requestKey(room.id, link.limitF);
+      if (!available.has(key)) blocked.add(key);
+      if (!neighbors.has(key)) neighbors.set(key, []);
+      if (last !== undefined) {
+        neighbors.get(last)?.push(key);
+        neighbors.get(key)?.push(last);
+      }
+      last = key;
+    }
+  }
+  for (const key of blocked) {
+    for (const neighbor of neighbors.get(key) ?? []) blocked.add(neighbor);
+  }
+  return blocked;
 }
 
 /** One annual report per distinct zone and threshold, independent of sheet count. */
@@ -56,6 +94,7 @@ export function comfortRequests(model: ModelState, zones: ReadonlyMap<string, El
   }
   const requests = new Map<string, ComfortRequest>();
   for (const view of elementsOfKind(model.elements, "view")) {
+    if (!isLiveElement(view)) continue;
     const link = view.props?.chart && binding(view.props.chart);
     if (!link) continue;
     if (link.rooms.some(r => !bySpace.has(r.id) || split.has(r.id))) {
@@ -64,9 +103,12 @@ export function comfortRequests(model: ModelState, zones: ReadonlyMap<string, El
     }
     for (const { id } of link.rooms) {
       const zone = bySpace.get(id);
-      if (zone) requests.set(link.limitF + "/" + id, { spaceId: asElementId(id), zone, limitF: link.limitF });
+      if (zone) requests.set(requestKey(id, link.limitF), { spaceId: asElementId(id), zone, limitF: link.limitF });
     }
   }
+  const before = requests.size;
+  for (const key of incompleteChartKeys(model, new Set(requests.keys()))) requests.delete(key);
+  if (requests.size < before) warnings.push("Run all rooms on linked annual charts together. Shared rooms keep their previous results.");
   return [...requests.values()].sort((a, b) => a.limitF - b.limitF || (a.zone < b.zone ? -1 : a.zone > b.zone ? 1 : 0));
 }
 
@@ -126,7 +168,8 @@ export function readComfort(requests: readonly ComfortRequest[], csv: string | u
       match = "";
     }
   }
-  return readings.size === requests.length ? [...readings.values()] : missing();
+  const rows = [...readings.values()];
+  return rows.length === requests.length && rows.every(r => r.totalHours === rows[0]?.totalHours) ? rows : missing();
 }
 
 /** Saved results are shared by charts looking at the same rooms and limit. */
@@ -171,6 +214,7 @@ export const ANNUAL_COMFORT_SOURCE = defineChartSource({
 export function comfortCommands(model: ModelState, result: Pick<ThermalSolveResult, "status" | "engineVersion" | "watchedElementIds" | "annualComfort">, run: { ranAt: string }): Command[] {
   const rows = result.annualComfort;
   if (result.status !== "succeeded" || !rows?.length) return [];
+  const blocked = incompleteChartKeys(model, new Set(rows.map(r => requestKey(r.spaceId, r.limitF))));
   const watch = thermalResultWatch(model, result.watchedElementIds);
   const ranOnInputs = analysisInputDigest(model, watch);
   const commands: Command[] = [];
@@ -178,7 +222,8 @@ export function comfortCommands(model: ModelState, result: Pick<ThermalSolveResu
   for (const { spaceId, limitF, aboveHours, totalHours } of rows) {
     if (!Number.isFinite(aboveHours) || aboveHours < 0 || aboveHours > totalHours ||
         (totalHours !== 8760 && totalHours !== 8784) || !limit.safeParse(limitF).success ||
-        model.elements[spaceId]?.kind !== "space") return [];
+        totalHours !== rows[0]?.totalHours || !isLiveElement(model.elements[spaceId]) || model.elements[spaceId]?.kind !== "space") return [];
+    if (blocked.has(requestKey(spaceId, limitF))) continue;
     const id = analysisResultId(spaceId, analysis(limitF));
     if (found.has(id)) return [];
     found.add(id);
@@ -197,6 +242,7 @@ export function comfortCommands(model: ModelState, result: Pick<ThermalSolveResu
   // A chart created on an older host can display the last known values in
   // a named table until the first complete writeback. Preserve its view ID.
   for (const view of elementsOfKind(model.elements, "view")) {
+    if (!isLiveElement(view)) continue;
     const chart = view.props?.chart;
     const source = chart?.sources[0];
     if (!chart || source?.source !== "table") continue;
