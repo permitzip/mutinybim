@@ -2917,6 +2917,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
   },
   {
+    name: "ifc-classification",
+    title: "Read classification codes the way an IFC export writes them",
+    builds: "Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.",
+    topics: ["ifc", "export", "classification", "cost code", "CSI", "MasterFormat", "UniFormat", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "type code", "G-933", "round trip"],
+  },
+  {
     name: "room-body",
     title: "Read the height and floor offset of rooms brought in from an IFC file",
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",

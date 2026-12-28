@@ -28,6 +28,7 @@ import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { footingStep as footingStepImpl, type FootingStepResult, type FootingStepSpec } from "./kit-footing-step";
 import { drawCountertop, reportCountertops, type CountertopReportSpec, type CountertopSpec } from "./kit-countertop";
+import { classificationOf, type ClassificationRead } from "./kit-classification";
 import type { CountertopReport } from "@permitzip/bim-pack-architecture";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
@@ -2063,6 +2064,15 @@ export const building = {
   },
   /** Review or stage one type-default mounted part on a different native storey wall. */
   storeyWallFacePartCopy,
+  /**
+   * An element's classification codes: its own, then its type's for every system it doesn't code itself, each with
+   * `from` (instance or type), the list's name and version, and the code's title only when a loaded list holds it.
+   * An IFC export writes exactly these (a type's on its type object, an instance's own on the occurrence). Set codes
+   * with ctx.edit({ type: "set_classification", elementIds, system, code }). Reads the model only.
+   */
+  classification(ctx: ScriptContext, elementId: string): ClassificationRead {
+    return classificationOf(ctx, elementId);
+  },
   /** Read the exact native delete outcome and known direct relationships without deleting anything. */
   previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview {
     return previewSpaceDelete(ctx, spaceId, expected);

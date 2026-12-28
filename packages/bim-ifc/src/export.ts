@@ -14,7 +14,9 @@ import {
   rectCorners,
   keepsOwnHeight,
   drawnWidth,
+  classificationTypeOf,
   elementsOfKind,
+  storedClassification,
   elementValues,
   tradeSizeEnvelope,
   fieldProviderRegistry,
@@ -158,6 +160,7 @@ import { isIfc4Terrain, IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal, asser
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
 import { measureOf, UnitSet } from "./units";
 import { StyledMaterialWriter } from "./material-style";
+import { ClassificationWriter } from "./classification-export";
 import { MaterialLayerWriter, flatLayerPlace, wallLayerPlace, type LayerPlace } from "./material-layers";
 
 /**
@@ -226,6 +229,12 @@ export interface IfcExportCounts {
   readonly assemblies: number;
   readonly propertySets: number;
   readonly quantitySets: number;
+  /** IfcClassification entities: one per classification system the model's codes use (#2145). */
+  readonly classificationSystems: number;
+  /** IfcClassificationReference entities: one per system and code. */
+  readonly classificationReferences: number;
+  /** Occurrences and type objects tied to at least one code: a type's codes on its type object, an instance's own on the occurrence. */
+  readonly classifiedObjects: number;
 }
 
 export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
@@ -980,7 +989,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const els = model.elements;
   const skipped: Record<string, number> = {};
   const byEntity: Record<string, number> = {};
-  const counts = { storeys: 0, spaces: 0, zones: 0, systems: 0, circuits: 0, elements: 0, openings: 0, planned: 0, ports: 0, types: 0, assemblies: 0, propertySets: 0, quantitySets: 0 };
+  const counts = { storeys: 0, spaces: 0, zones: 0, systems: 0, circuits: 0, elements: 0, openings: 0, planned: 0, ports: 0, types: 0, assemblies: 0, propertySets: 0, quantitySets: 0, classificationSystems: 0, classificationReferences: 0, classifiedObjects: 0 };
 
   // ---------------------------------------------------------------- one record at a time
   // A store can hold a record no command would write (an older file, a script, a peer on another release). Each
@@ -1462,6 +1471,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   };
 
   const typeObjects = new Map<string, { readonly predefinedType: string; readonly ref: StepRef; readonly guid: string; readonly members: StepRef[] }>();
+  /** The model type each type object was written for, by its handle: its codes go on that type object. */
+  const typeObjectSources = new Map<number, string>();
   const typicalMembers = new Map<string, { readonly levelId: string | null; readonly items: StepRef[] }>();
   const groupMembers = new Map<string, StepRef[]>();
 
@@ -2386,7 +2397,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const own = doorOperations.get(el.id);
       const other = own && typeOperation && JSON.stringify(own) !== JSON.stringify(typeOperation);
       if (other) Object.assign(extraEnums, { UserDefinedOperationType: $ }, own);
-      writeType(`etype:${elementType.id}|${cls.entity}${other ? `|${JSON.stringify(own)}` : ""}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, elementType.name, null, tb, extraEnums, cls.objectType).members.push(product.ref);
+      const typeObject = writeType(`etype:${elementType.id}|${cls.entity}${other ? `|${JSON.stringify(own)}` : ""}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, elementType.name, null, tb, extraEnums, cls.objectType);
+      typeObject.members.push(product.ref);
+      typeObjectSources.set(typeObject.ref.ref, elementType.id);
     }
     organizationSets(bag, el);
     // Several solids in one pose cannot convey the closure tying their joints together.
@@ -2521,6 +2534,33 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (t.members.length === 0) continue;
     g.add("IFCRELDEFINESBYTYPE", [str(guids.rel("IfcRelDefinesByType", [t.guid])), $, $, $, list(t.members), t.ref]);
+  }
+
+  // ---------------------------------------------------------------- classification codes (#2145)
+  // Only the codes the person stored: a type's on its type object, an instance's own on the occurrence. An occurrence
+  // whose model type wasn't written as a type object for it (a hole, a type its class has no IFC type for) carries its
+  // type's codes itself, for the systems it doesn't code, so no stored code is lost.
+  {
+    const codes = new ClassificationWriter(g);
+    const typed = new Map<number, string>();
+    for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const typeId = typeObjectSources.get(t.ref.ref);
+      if (t.members.length === 0 || typeId === undefined) continue;
+      const type = els[typeId];
+      codes.add(t.ref, storedClassification(type));
+      for (const m of t.members) typed.set(m.ref, typeId);
+    }
+    for (const [id, product] of products) {
+      const el = els[id];
+      if (!el) continue;
+      const own = storedClassification(el);
+      codes.add(product.ref, own);
+      const type = classificationTypeOf(els, el);
+      if (!type || typed.get(product.ref.ref) === type.id) continue;
+      const coded = new Set(own.map((c) => c.system));
+      codes.add(product.ref, storedClassification(type).filter((c) => !coded.has(c.system)));
+    }
+    Object.assign(counts, codes.finish((system, code) => guids.rel("IfcRelAssociatesClassification", [system, code])));
   }
 
   // ---------------------------------------------------------------- relationships (`kernel.ifc_relation`)

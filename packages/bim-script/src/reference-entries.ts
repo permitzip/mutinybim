@@ -8012,6 +8012,14 @@ export default defineScript({
     topics: ["ifc", "tray", "busway", "profile", "cable tray", "busbar", "BUSBARSEGMENT", "CABLETRAYSEGMENT", "import"],
   },
   {
+    name: "building.classification",
+    summary: "An element's classification codes (`{ elementId, typeId, codes }`): its own codes, then its type's for every code list it doesn't code itself. Each code gives `system` and `code` as saved, `from` (`instance` or `type`), `systemLabel` and `systemVersion` (the list's name and version when a loaded add-on has the list; otherwise the stored id and null), `title` (only when the loaded list holds the code, never guessed), and `status`/`warning` for a list or code no add-on knows (the code is kept either way). An IFC export writes exactly these: one IfcClassification per list (Name, Edition), one IfcClassificationReference per code (Identification, Name), tied with IfcRelAssociatesClassification, a type's code on its type object and an element's own code on the element; a list's licence note is never written. Read the element's type too when it has one. Set codes with `ctx.edit({ type: \"set_classification\", elementIds, system, code })`. Read-only.",
+    signature: "classification(ctx: ScriptContext, elementId: string): ClassificationRead",
+    example: kitExampleSource("ifc-classification"),
+    searchPhrases: ["what cost code does this wall have", "classification codes in the IFC export", "does the IFC file carry our CSI codes", "type code or instance code", "IfcClassificationReference for an element", "group by classification in another tool"],
+    topics: ["classification", "cost code", "CSI", "MasterFormat", "UniFormat", "ifc", "export", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "qto", "estimating"],
+  },
+  {
     name: "ifc.roomBody",
     summary: "A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to. A room brought in from an IFC file keeps both from its space's body (extrusion depth, and where it sits relative to its storey); `heightMm` is null for a room that states none, which an export sweeps to the next storey.",
     signature: "roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead",

@@ -2156,6 +2156,23 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Rooms below their level"]).toEqual(["imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002"]);
   }, 120_000);
 
+  it("ifc-classification reads each wall's codes, its own over its type's, as an IFC export writes them", async () => {
+    const result = await run("ifc-classification");
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Partition, its type's code"]).toEqual([{ list: "firm:csi_2018", edition: null, code: "09 21 16", title: null, from: "type", inIfcOn: "type object" }]);
+    expect(report["Partition, its own code wins"]).toEqual([{ list: "firm:csi_2018", edition: null, code: "09 22 16", title: null, from: "instance", inIfcOn: "element" }]);
+    expect(report["Wall, firm cost code"]).toEqual([{ list: "Firm cost codes", edition: "1", code: "PL-01", title: null, from: "instance", inIfcOn: "element" }]);
+  });
+
+  it("ifc-classification reads the coded data hall equipment on Showcase G-933, without edits", async () => {
+    const result = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["ifc-classification"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
+    expect(result.preview?.status).toBe("reported");
+    const rows = (result.preview?.report as { label: string; value: unknown }[] | undefined) ?? [];
+    const report = Object.fromEntries(rows.map((r) => [r.label, r.value])) as Record<string, Array<{ list: string; code: string; from: string }>>;
+    expect(report["Showcase wh-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "22 30 00", from: "instance" })]));
+    expect(report["Showcase rtu-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "23 74 00", from: "instance" })]));
+  }, 120_000);
+
   it("element-checks-listed lists the check on each beam, one met and one not, though neither is in a room", async () => {
     const result = await run("element-checks-listed");
     expect(result.report).toEqual([{
