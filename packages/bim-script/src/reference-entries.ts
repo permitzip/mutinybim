@@ -8142,6 +8142,14 @@ export default defineScript({
     topics: ["effects", "handles", "switches", "breakers", "thermostats", "what can be turned off"],
   },
   {
+    name: "ifc.exportReport",
+    summary: "What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` (\"IFC4X3_ADD2\"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets…), `byEntity` (\"IfcWall\": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), and the writer's `warnings` and `notes` unchanged. It runs the same writer as documents.exportModel(ctx, { format: \"ifc\" }) on the model as the script has it now, its own edits included, and drops the bytes. Makes no edit. Needs reads: { all: true }; it walks the whole model like an export, so call it once. Showcase sheet G-932 shows the coverage table.",
+    signature: "exportReport(ctx: ScriptContext): IfcExportReportRead",
+    example: kitExampleSource("ifc-export-report"),
+    searchPhrases: ["what will the IFC export write", "check the IFC export before exporting", "which walls have no quantity set in IFC", "IFC export coverage by class", "will my walls export as IfcWall or proxies", "IFC export report in a script", "count IFC entities before export", "base quantities missing from the IFC export"],
+    topics: ["ifc", "export", "export report", "coverage", "property set", "quantity set", "base quantities", "qto", "pset", "IfcWall", "IfcBuildingElementProxy", "proxy", "byEntity", "skipped", "warnings", "schema", "IFC4X3_ADD2", "G-932"],
+  },
+  {
     name: "ifc.importChoices",
     summary: "What the person chose at import where an imported element's IFC file was unclear: `pipe_material`, the product chosen for pipes whose file names a material this model doesn't know (\"Plastic\"; `fileMaterial` null when it named none), and `pipe_size`, a listed size reviewed for a pipe the file draws at its nominal size (`drawnMm` across in the file, `outsideMm` now). With an id, that element's (choices empty when it came in as the file says); with none, every element the script reads that came in by a choice. The choosing is the app's import step (Propose changes: Pipe material choices, Pipe size review), never a script; until a product is chosen those pipes stay linked. Read-only.",
     signature: "importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]",
