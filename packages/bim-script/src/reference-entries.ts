@@ -7492,6 +7492,22 @@ export default defineScript({
     example: kitExampleSource("pool"),
   },
   {
+    name: "civil.roadGround",
+    summary: "A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all. It measures to the underside of the road's layers, or at: \"finish\" to the top. slopes gives the run for a rise of 1 in cut and in fill and the furthest to look; without them only the ground under the road counts. No total is given when some of the road has no ground under it or a slope doesn't land, and notCompared says where. surfaces lists what civil.gradeRoad made from this road and whether each still fits. Edits nothing. The live sheet block civil.road_ground prints it on a centreline, with options ground, road, at, every, cutRun, fillRun and maxDistance (mm).",
+    signature: "roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport",
+    topics: ["road", "corridor", "grading", "earthwork", "cut and fill", "subgrade", "formation", "side slopes", "daylight", "C-131"],
+    searchPhrases: ["road earthwork volumes", "cut and fill along a road", "road cross-section against existing ground"],
+    example: kitExampleSource("road-grading"),
+  },
+  {
+    name: "civil.gradeRoad",
+    summary: "Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name. Contours, spot heights, ponding checks and civil.earthwork read it like any other surface. It covers the road and its slopes only, not the rest of the site. It keeps what it was built from, and the model check civil.road_surface_out_of_date finds it when the road or the ground has moved. replace: true grades it again. Refuses, with the station, a slope that doesn't land, missing ground and slopes that fold over each other inside a curve. Returns the surface's id.",
+    signature: "gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string",
+    topics: ["road", "corridor", "grading", "earthwork", "cut and fill", "subgrade", "formation", "side slopes", "daylight", "C-131", "grading surface"],
+    searchPhrases: ["grade a road into the ground", "subgrade surface", "corridor surface with side slopes"],
+    example: kitExampleSource("road-grading"),
+  },
+  {
     name: "civil.yieldStudy",
     summary: "Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.",
     signature: "yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy",

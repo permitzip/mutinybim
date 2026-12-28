@@ -1805,6 +1805,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
+  { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
   {
     name: "site-yield-sheet",
     title: "Live site yield block on a sheet (C-118)",
@@ -2485,6 +2486,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Angled air and power connectors",
     builds: "Check an outward connector at the centre of a revolved end cap. Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.",
     topics: ["radial connector", "angled connector", "revolved end cap", "connector warnings", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
+  },
+  {
+    name: "damper-placeholder",
+    title: "Check damper placeholders",
+    fixture: "showcase",
+    builds: "Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.",
+    topics: ["duct-damper-placeholder", "checks.clashes", "damper", "duct_ref"],
   },
   {
     name: "duct-registers",

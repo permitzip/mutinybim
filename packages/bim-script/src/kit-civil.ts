@@ -12,7 +12,7 @@ import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
 import { layPool, reportPool, type PoolReport, type PoolReportSpec, type PoolSpec } from "./kit-pools";
-import { drawAlignment, layRoad, reportRoad, type AlignmentSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
+import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
 import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
 /**
@@ -1610,6 +1610,19 @@ export const civil = {
   /** A road's lengths, areas, volumes and cross-section heights, and what is missing or can't be drawn. Edits nothing. */
   roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport {
     return reportRoad(ctx, spec);
+  },
+
+  /** A road's cut and fill against a grading surface, at each station and in all, with its side slopes if you give them. Edits nothing. */
+  roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport {
+    return compareRoadWithGround(ctx, spec);
+  },
+
+  /**
+   * Makes a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out
+   * to the ground. It remembers its road and ground, and a model check says when it no longer fits them. Returns its id.
+   */
+  gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string {
+    return gradeRoadSurface(ctx, spec);
   },
 
   /**
