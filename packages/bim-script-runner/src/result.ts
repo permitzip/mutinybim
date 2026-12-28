@@ -52,8 +52,15 @@ export function requestFileFor(request: ScriptRunRequest | DiscoveryRequest, lim
   // Resolve only solid geometry in this model's complete, authorized slice. Never forward other models'
   // bodies, pictures or skins. Leave room for base64, the decoded triangles and the writer in the child.
   const modelMeshes: [string, string][] = [];
+  // Surface files can contain pictures. Pass only names already in the slice,
+  // so a report can refuse a shape it cannot reproduce after the script's edits.
+  const exportUnavailableSurfaces: string[] = [];
   let remaining = limits.memoryMb * 1024 * 1024 / 8;
   for (const digest of meshFileDigestsOf(slice.elements)) {
+    if (meshFileBodies.skin(slice.modelId, digest)) {
+      exportUnavailableSurfaces.push(digest);
+      continue;
+    }
     if (!meshFileBodies.exactMesh(slice.modelId, digest)) continue;
     const file = meshFileBodies.file(slice.modelId, digest);
     if (!file) continue;
@@ -61,7 +68,8 @@ export function requestFileFor(request: ScriptRunRequest | DiscoveryRequest, lim
     if (remaining < 0) return { v: 1, limits, run: { ...run, slice: { ...slice, exportMeshLimit: true } } };
     modelMeshes.push([digest, Buffer.from(file).toString("base64")]);
   }
-  return { v: 1, limits, run: modelMeshes.length ? { ...run, modelMeshes } : run };
+  const authorized = exportUnavailableSurfaces.length ? { ...run, slice: { ...slice, exportUnavailableSurfaces } } : run;
+  return { v: 1, limits, run: modelMeshes.length ? { ...authorized, modelMeshes } : authorized };
 }
 
 /** Only a bounded JSON page can come back from a discovery job. */

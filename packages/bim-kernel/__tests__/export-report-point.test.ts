@@ -3,7 +3,8 @@
  * outside-reader projection as `exportTo`. A writer with no report entry, an unknown writer and a scope the writer
  * can't write are refused in words.
  */
-import { DEFAULT_SETTINGS, type ModelState, type Revision } from "../src";
+import { made, reed } from "./fixtures/reed";
+import { asElementId, type PartInstance, type PartTypeElement, DEFAULT_SETTINGS, type ModelState, type Revision } from "../src";
 import { ExportTargetError, exportReportOf, exportTargetRowProblems, registerBuiltinExportTarget, type ExportTargetDef, type ExportTargetInput } from "../src/formats";
 
 const model: ModelState = { modelId: "export-report", revision: 3 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -41,4 +42,24 @@ it("refuses an unknown writer, a scope it can't write and a writer with no repor
 it("names a report that isn't a function as a row problem", () => {
   expect(exportTargetRowProblems([{ ...withoutReport, report: 1 as never }])).toEqual(["export format zznoreport: its report must be a function"]);
   expect(exportTargetRowProblems([withReport])).toEqual([]);
+});
+
+it("requires only the surface files used by placed parts in the current model", () => {
+  const file = made();
+  const base = { version: 1, authoredRev: {} };
+  const type: PartTypeElement = { ...base, kind: "part_type", id: asElementId("t"), definition: reed(file) };
+  const part: PartInstance = {
+    ...base, kind: "part", id: asElementId("reed"), typeId: type.id, levelId: asElementId("level"),
+    mark: "Reed", values: {}, offsetMm: 0, position: { x: 0, y: 0 }, rotationDeg: 0,
+  };
+  const report = (parts: PartInstance[], missing = [file.info.digest]) =>
+    exportReportOf("zzreport", { ...input(), model: {
+      ...model, elements: { [type.id]: type, ...Object.fromEntries(parts.map((p) => [p.id, p])) },
+    } }, missing);
+  const planned = { ...part, planned: {}, id: asElementId("future") };
+  const deleted = { ...part, deleted: true, id: asElementId("removed") };
+  expect(report([]).summary).toBe("one");
+  expect(report([planned, deleted]).summary).toBe("one");
+  expect(report([part], []).summary).toBe("one");
+  expect(() => report([planned, deleted, part])).toThrow(/reed.*surface file.*host/i);
 });

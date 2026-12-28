@@ -15,7 +15,10 @@ import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { exportIfc, importIfc } from "@permitzip/bim-ifc";
 import { IfcText } from "../../bim-ifc/__tests__/i9-fixtures";
-import { asElementId, landImport, meshFileBodies, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { MeshCache } from "@permitzip/bim-geometry";
+import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
+import { made, reed } from "../../bim-kernel/__tests__/fixtures/reed";
+import { asElementId, executeCommand, landImport, meshFileBodies, meshFileRecord, setPartMeshProvider, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import type { ScriptExportRequest } from "@permitzip/bim-script";
@@ -173,6 +176,53 @@ describe("a chosen slab whose generated GlobalId an import already holds", () =>
       }
     } finally {
       release();
+    }
+  }, 120_000);
+
+  it("refuses a report when the host IFC uses Reed's surface file outside the isolated runner", async () => {
+    const host = starterModel("reed");
+    const file = made();
+    const record = meshFileRecord(file.info);
+    setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
+    const release = meshFileBodies.open(host.modelId);
+    try {
+      expect(meshFileBodies.add(host.modelId, file.info.digest, file.bytes)).toBeNull();
+      const placed = withUpgradePolicy(() => true, () => executeCommand({
+        ...host, elements: { ...host.elements, [record.id]: record },
+      }, {
+        type: "place_part", partId: "reed-1", typeId: "reed-type", partType: reed(file),
+        levelId: "level-1", position: { x: 5000, y: 3000 }, mark: "Reed",
+      }));
+      if (!placed.ok) throw new Error(placed.error.message);
+      const { model } = placed;
+      const out = exportIfc({ model, project: { id: LOCAL_PROJECT_ID, name: "" }, timeStamp: "2026-12-28T00:00:00Z" });
+      expect(out.text).toContain("IFCTRIANGULATEDFACESET");
+      expect(out.report.warnings.join(" ")).not.toContain("no body");
+      const calls = exporterCalls;
+      const check = (modelId: string) => call("bim_run_script", { model_id: modelId, script: {
+        reads: { all: true },
+        source: [
+          'import { defineScript, ifc } from "@permitzip/bim-script";',
+          'export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {',
+          '  ctx.report("warnings", ifc.exportReport(ctx).warnings);',
+          '} });',
+        ].join("\n"),
+      } });
+      // The same records with no loaded surface really do write a warning.
+      // Only the model with a host-side shape must refuse the isolated preview.
+      const unavailable = { ...model, modelId: "reed-without-file" };
+      await models.seed(unavailable);
+      const missing = await check(unavailable.modelId);
+      expect(missing.report).toContainEqual({ label: "warnings", value: expect.arrayContaining([expect.stringMatching(/reed-1.*no body/i)]) });
+      await models.seed(model);
+      const answer = await check(model.modelId);
+      expect(answer).toMatchObject({ message: expect.stringMatching(/reed-1.*surface file.*host/i) });
+      expect(answer.report).toBeUndefined();
+      expect(answer.apply_with).toBeUndefined();
+      expect(exporterCalls).toBe(calls);
+    } finally {
+      release();
+      setPartMeshProvider(null);
     }
   }, 120_000);
 

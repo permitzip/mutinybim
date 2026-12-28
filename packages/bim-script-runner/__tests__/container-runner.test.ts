@@ -11,6 +11,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { made } from "../../bim-kernel/__tests__/fixtures/reed";
 import { requestFileFor } from "../src/result";
 import { DEFAULT_SETTINGS, meshFileBodies, meshFileOf, meshFileRecord } from "@permitzip/bim-kernel";
 import { DISCOVERY_CAPS, RUNNER_CONTRACT, SLICE_FORMAT, type ModelSlice } from "@permitzip/bim-script";
@@ -397,6 +398,24 @@ it("passes only the named model’s complete, in-budget solid files outside the 
       expect(send(input)).toEqual({ ...REQUEST, slice: input });
     }
     expect(send(slice, 0)).toEqual({ ...REQUEST, slice: { ...slice, exportMeshLimit: true } });
+  } finally {
+    close();
+  }
+});
+
+it("keeps skin and picture bytes out of the runner, naming withheld surfaces only for a complete authorized slice", () => {
+  const file = made();
+  const record = meshFileRecord(file.info);
+  const slice = { ...EMPTY, modelId: "reed", complete: true as const, elements: { [record.id]: record } };
+  const close = meshFileBodies.open(slice.modelId);
+  const send = (input: ModelSlice) => requestFileFor({ ...REQUEST, slice: input }, RUNNER_CONTRACT).run;
+  try {
+    expect(send(slice)).toEqual({ ...REQUEST, slice });
+    expect(meshFileBodies.add(slice.modelId, file.info.digest, file.bytes)).toBeNull();
+    expect(send(slice)).toEqual({ ...REQUEST, slice: { ...slice, exportUnavailableSurfaces: [file.info.digest] } });
+    for (const input of [{ ...slice, modelId: "other" }, { ...slice, elements: {} }, { ...slice, complete: undefined }, { ...slice, areaOnly: true as const }]) {
+      expect(send(input)).toEqual({ ...REQUEST, slice: input });
+    }
   } finally {
     close();
   }

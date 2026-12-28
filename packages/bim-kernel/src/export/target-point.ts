@@ -4,6 +4,9 @@ import { projectModelForAudience } from "../graph/audience-projection";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet, withModelStatePacks } from "../packs/scope";
 import type { PackSet } from "../packs/set";
+import { shapeFileDigestsIn } from "../part-model/mesh-file";
+import { isPlaced } from "../placement/types";
+import { elementsOfKind, isLiveElement } from "../store";
 import type { ElementId, ModelState } from "../types";
 import type { MeshArtifactManifest } from "./mesh-manifest";
 import type { ExportRecordEvidence } from "./record-evidence";
@@ -226,7 +229,7 @@ export interface ExportReportRow extends ExportTargetReportOutput {
  * outside-reader projection as `exportTo`. Refuses in words when there is no such writer, it can't write the scope,
  * or it offers no report.
  */
-export function exportReportOf(target: string, input: ExportTargetInput): ExportReportRow {
+export function exportReportOf(target: string, input: ExportTargetInput, unavailableSurfaces?: readonly string[]): ExportReportRow {
   return withModelStatePacks(input.model, () => {
     const def = exportTargets().find((d) => d.id === target);
     if (!def) throw new ExportTargetError(`No writer for "${target}" on this model (it writes ${exportTargets().map((d) => d.label).join(", ") || "nothing yet"}), so there is nothing to report.`);
@@ -234,6 +237,20 @@ export function exportReportOf(target: string, input: ExportTargetInput): Export
     if (typeof def.report !== "function") throw new ExportTargetError(`The ${def.label} writer here doesn't say what it would write without writing the file.`);
     // The report must describe the file a person would get, so it sees the same projection the writer does.
     const model = projectModelForExport(input.model);
+    // A host may withhold surface files from an isolated reader. Work from the
+    // current projected model: an unused type, planned part or removed instance
+    // needs no body, and the reader may have placed a part since it got the slice.
+    if (unavailableSurfaces?.length) {
+      const missing = new Set(unavailableSurfaces);
+      const checked = new Set<string>();
+      for (const part of elementsOfKind(model.elements, "part")) {
+        if (!isLiveElement(part) || !isPlaced(part) || checked.has(part.typeId)) continue;
+        checked.add(part.typeId);
+        const type = model.elements[part.typeId];
+        if (type?.kind === "part_type" && shapeFileDigestsIn(type.definition).some((digest) => missing.has(digest)))
+          throw new ExportTargetError(`Part "${part.id}" needs a surface file that the isolated runner cannot receive. Read the host's ${def.label} export report instead.`);
+      }
+    }
     const out = def.report(model === input.model ? input : { ...input, model });
     return {
       target: def.id,
