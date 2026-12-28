@@ -135,7 +135,7 @@ export const ROAD_STRIP_KIND_ROW: ElementKindItem = {
       { name: "levelId", form: "text" }, { name: "name", form: "text", authored: true }, { name: "roadId", form: "text" }, { name: "roadName", form: "text", authored: true },
       { name: "alignmentId", form: "id", authored: true }, { name: "use", form: "text", authored: true }, { name: "side", form: "text", authored: true },
       { name: "innerMm", form: "number", authored: true }, { name: "widthMm", form: "number", authored: true }, { name: "innerRiseMm", form: "number", authored: true }, { name: "riseMm", form: "number", authored: true },
-      { name: "depthMm", form: "number", optional: true, authored: true }, 
+      { name: "depthMm", form: "number", optional: true, authored: true },
       { name: "fromStationMm", form: "number", optional: true, authored: true }, { name: "toStationMm", form: "number", optional: true, authored: true },
     ],
     accepts: (record) => readRoadStrip(record) !== null,

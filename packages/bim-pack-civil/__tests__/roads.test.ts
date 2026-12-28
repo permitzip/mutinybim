@@ -94,6 +94,7 @@ describe("roads along a centreline", () => {
     expect(() => commit(curved, longer)).not.toThrow();
     const gone = commit(curved, longer);
     expect(kinds(report(gone))).toContain("not_drawn");
+    expect(() => report(gone, [0])).toThrow(/undrawn/);
     expect(bodyOf(gone, "mill-l1")).toBeNull();
     const again = commit(gone, { ...CORNER, points: [{ x: 0, y: 0 }, { x: 50 * M, y: 0 }] });
     expect(report(again).strips[0]?.lengthM).toBeCloseTo(50, 6);
@@ -155,6 +156,15 @@ describe("roads along a centreline", () => {
     if (!el) throw new Error("no strip");
     const m = { ...curved, elements: { ...curved.elements, [el.id]: Object.assign({}, el, { innerMm: 3600 }) } } as ModelState;
     expect(kinds(report(m))).toEqual(["gap", "overlap"]);
+  });
+
+  it("keeps quantities but refuses a section across strips with different limits", () => {
+    const el = curved.elements[asElementId("mill-r1")];
+    if (!el) throw new Error("no strip");
+    const m = { ...curved, elements: { ...curved.elements, [el.id]: Object.assign({}, el, { toStationMm: 25 * M }) } } as ModelState;
+    expect(kinds(report(m))).toContain("uneven_ends");
+    expect(() => report(m, [50 * M])).toThrow(/stations/);
+    expect(() => report(curved, [NaN])).toThrow(/finite/);
   });
 
   it("prints a live table that watches for strips laid later", () => {

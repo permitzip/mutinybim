@@ -125,6 +125,9 @@ export function roadReport(model: ModelState, input: { readonly roadId: string; 
 
   const sections: { stationMm: number; station: string; points: RoadSectionPoint[] }[] = [];
   for (const stationMm of input.stationsMm ?? []) {
+    if (!Number.isFinite(stationMm)) return { refused: "Give a finite station in mm." };
+    if (mixed.length) return { refused: "Give all strips the same centreline and end stations before cutting a section." };
+    if (quantities.some((s) => s.areaM2 === null)) return { refused: "Fix the undrawn strips before cutting a section." };
     const at = road && roadStationAt(road, stationMm);
     if (!at) return { refused: `${civilStationText(stationMm, units)} isn't on ${first.roadName}.` };
     sections.push({

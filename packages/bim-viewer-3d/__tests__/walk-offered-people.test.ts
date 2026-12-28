@@ -41,7 +41,7 @@ function people() {
   };
   const avatars = new WalkAvatars(host);
   avatars.who("avery");
-  return { avatars, asked, come: (id: string) => here.add(id), list: (ids: readonly string[] = Object.keys(crew)) => { everyday = ids; } };
+  return { avatars, offered, asked, come: (id: string) => here.add(id), list: (ids: readonly string[] = Object.keys(crew)) => { everyday = ids; } };
 }
 
 function walkBehind({ avatars }: ReturnType<typeof people>) {
@@ -155,6 +155,15 @@ it("leaves the eyes of whoever chose nobody where they are", () => {
   avatars.wear("people.ann");
   avatars.fitEyes(walker);
   expect(walker.setEyeHeight).toHaveBeenLastCalledWith(1.2, expect.any(Number));
+});
+
+it("keeps plain gloves when an older host offers figures without hand colours", () => {
+  const { avatars, offered, list, asked } = people();
+  delete offered.hands;
+  list(["people.ann"]);
+  expect(avatars.worn()).toBe("people.ann");
+  expect(avatars.hands()).toBeNull();
+  expect(asked.size).toBe(0);
 });
 
 it("gives whoever chose nobody the hands of the one of the crew others see, before that figure is read", () => {

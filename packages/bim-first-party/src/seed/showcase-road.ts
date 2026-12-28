@@ -2,13 +2,13 @@
 import { commandSchema, type Command } from "@permitzip/bim-kernel";
 import { ROAD_QUANTITIES_SHEET_ID } from "@permitzip/bim-pack-civil";
 
-/** C-121: a street laid along one centreline, with its section and live quantities. The widths and falls are made up for the drawing. */
+/** C-123: a street laid along one centreline, with its section and live quantities. The widths and falls are made up for the drawing. */
 const FT = 304.8;
 const at = (x: number, y: number) => ({ x: Math.round(x * FT), y: Math.round(y * FT) });
 const ft = (n: number) => n * FT;
 
-export const ROAD_SHOWCASE = { sheet: "sheet-c121-road", alignment: "c121-centreline", road: "c121-road", station: ft(150) } as const;
-const PLAN = "view-c121-plan", SECTION = "view-c121-section";
+export const ROAD_SHOWCASE = { sheet: "sheet-c123-road", alignment: "c123-centreline", road: "c123-road", station: ft(150) } as const;
+const PLAN = "view-c123-plan", SECTION = "view-c123-section";
 /** Annotations of other trades. */
 const HIDDEN = ["grids", "electrical_devices", "electrical_equipment", "lighting_fixtures", "air_terminal", "run_labels", "part_marks"] as const;
 
@@ -40,11 +40,11 @@ export function showcaseRoad(): readonly Command[] {
         section: { start: at(210, -2200), end: at(210, -2260), direction: 1, depthMm: ft(1) },
       },
     },
-    { type: "create_sheet", sheetId: ROAD_SHOWCASE.sheet, number: "C-121", name: "ROAD ALONG A CENTRELINE", discipline: "civil", group: "Civil", sortOrder: 121, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-c121-plan", sheetId: ROAD_SHOWCASE.sheet, viewId: PLAN, center: { x: 95, y: 70 } },
-    { type: "place_viewport", viewportId: "vp-c121-section", sheetId: ROAD_SHOWCASE.sheet, viewId: SECTION, center: { x: 98, y: 150 } },
+    { type: "create_sheet", sheetId: ROAD_SHOWCASE.sheet, number: "C-123", name: "ROAD ALONG A CENTRELINE", discipline: "civil", group: "Civil", sortOrder: 121, titleBlock: "ansi_b_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-c123-plan", sheetId: ROAD_SHOWCASE.sheet, viewId: PLAN, center: { x: 95, y: 70 } },
+    { type: "place_viewport", viewportId: "vp-c123-section", sheetId: ROAD_SHOWCASE.sheet, viewId: SECTION, center: { x: 98, y: 150 } },
     {
-      type: "create_text_note", itemId: "note-c121", ownerId: ROAD_SHOWCASE.sheet, at: { x: 24, y: 185 }, width: 145, textSize: 2.2,
+      type: "create_text_note", itemId: "note-c123", ownerId: ROAD_SHOWCASE.sheet, at: { x: 24, y: 185 }, width: 145, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "ONE CENTRELINE, TEN STRIPS", bold: true }] },
         { runs: [{ text: "Each lane, gutter, curb, verge and sidewalk is its own element, swept along the centreline. Its length and area are measured along its own line, so the inside of the curve is shorter than the outside." }] },
@@ -53,7 +53,7 @@ export function showcaseRoad(): readonly Command[] {
       ],
     },
     {
-      type: "add_field_block", itemId: "calc-c121-road", sheetId: ROAD_SHOWCASE.sheet, at: { x: 182, y: 20 }, textSize: 1.8,
+      type: "add_field_block", itemId: "calc-c123-road", sheetId: ROAD_SHOWCASE.sheet, at: { x: 182, y: 20 }, textSize: 1.8,
       block: {
         template: "Road quantities", subjectId: ROAD_SHOWCASE.alignment, title: "SHOWCASE WAY QUANTITIES (LIVE)",
         calc: { template: ROAD_QUANTITIES_SHEET_ID, options: { road: ROAD_SHOWCASE.road, station: ROAD_SHOWCASE.station } },

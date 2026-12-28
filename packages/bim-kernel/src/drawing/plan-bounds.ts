@@ -100,16 +100,27 @@ function derivedBody(model: ModelState, el: BimElement): PlanBox | null {
   return box;
 }
 
-function solidBox(solid: ElementSolid): Growing {
+/** A partial bound could cull a visible body. Measure only complete rings and indexed mesh faces. */
+function solidBox(solid: ElementSolid): Growing | null {
   const box = nothing();
-  for (const piece of solid.pieces) for (const ring of [piece.r0, piece.r1]) for (const q of ring) growBox(box, q);
-  const at = solid.mesh?.positions;
-  if (at) for (let i = 0; i + 2 < at.length; i += 3) {
-    const x = at[i];
-    const y = at[i + 1];
-    if (x !== undefined && y !== undefined) growBox(box, { x, y });
+  for (const piece of solid.pieces) for (const ring of [piece.r0, piece.r1]) {
+    if (ring.length < 3) return null;
+    for (const q of ring) {
+      if (!Number.isFinite(q.x) || !Number.isFinite(q.y) || !Number.isFinite(q.z)) return null;
+      growBox(box, q);
+    }
   }
-  return box;
+  if (solid.mesh) {
+    const { positions, indices } = solid.mesh;
+    if (!indices.length || indices.length % 3 !== 0) return null;
+    for (const index of indices) {
+      const x = positions[index * 3] ?? NaN;
+      const y = positions[index * 3 + 1] ?? NaN;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(positions[index * 3 + 2])) return null;
+      growBox(box, { x, y });
+    }
+  }
+  return box.minX <= box.maxX ? box : null;
 }
 
 /** The box round these points. One with none meets nothing. */
@@ -205,17 +216,10 @@ function measuredBody(model: ModelState, el: BimElement, placed: (box: Growing) 
   const levels = levelHeights(model.elements);
   const held = BODY_BOXES.get(el);
   if (held && held.type === type && held.packs === packs && held.levels === levels) return held.box;
-  const box = nothing();
-  placed(box);
   // Heights don't matter here, so neither does the floor.
   const solid = elementSolid(model, el, 0);
-  if (solid) {
-    const body = solidBox(solid);
-    if (body.minX <= body.maxX) {
-      growBox(box, { x: body.minX, y: body.minY });
-      growBox(box, { x: body.maxX, y: body.maxY });
-    }
-  }
+  const box = (solid && solidBox(solid)) ?? nothing();
+  placed(box);
   BODY_BOXES.set(el, { type, packs, levels, box });
   return box;
 }

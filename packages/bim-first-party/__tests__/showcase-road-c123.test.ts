@@ -5,7 +5,7 @@ import { roadReport } from "@permitzip/bim-pack-civil";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { ROAD_SHOWCASE } from "../src/seed/showcase-road";
 
-describe("Showcase C-121 road", () => {
+describe("Showcase C-123 road", () => {
   const model = createShowcaseDemoModel();
 
   it("lays ten strips with nothing left to sort out", () => {

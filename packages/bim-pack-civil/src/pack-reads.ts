@@ -30,6 +30,7 @@ import { CIVIL_PLANT_SPREAD_READ } from "./plant-spread";
 import { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
 import { CIVIL_ROAD_REPORT_READ } from "./road-report";
 import { CIVIL_SITE_YIELD_READ } from "./site-yield";
+import { CIVIL_FEATURE_LINE_EXCHANGE_READ } from "./feature-line-exchange";
 import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
 import { evaluateTerrainWallContact, terrainWallReadIssue } from "./wall-terrain-checks";
 
@@ -588,6 +589,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_SITE_CONSTRAINTS_READ,
   CIVIL_SITE_EVIDENCE_PINS_READ,
   CIVIL_SITE_YIELD_READ,
+  CIVIL_FEATURE_LINE_EXCHANGE_READ,
   CIVIL_ROAD_REPORT_READ,
   CIVIL_STORM_HYDRAULICS_READ,
   CIVIL_GRADING_DIAGNOSTICS_READ,
