@@ -1,4 +1,4 @@
-import { sha256HexOf } from "@permitzip/bim-authorship";
+import { sha384Digest, utf8Bytes } from "@permitzip/bim-authorship";
 import { canonicalJson } from "../canonical";
 import { addMoney, convert, money, multiplyMoney, unitCandidates, zeroMoney, type MoneyAmount, type UnitCode } from "@permitzip/bim-units";
 import { resolveClassification } from "../classification/resolve";
@@ -717,7 +717,7 @@ export function evaluatePriceTakeoff(
     const priced: PricedTakeoff = {
       // Same id and effective date need not mean the same rates. Include unused rates too,
       // so adding a measured group alone cannot change the reader's pricing basis.
-      rateSnapshot: sha256HexOf(canonicalJson([source.currency, rates])),
+      rateSnapshot: sha384Digest(utf8Bytes(canonicalJson([source.currency, rates]))),
       ...(options.phaseId !== undefined ? { phaseId: options.phaseId } : {}),
       source: {
         id: source.id,

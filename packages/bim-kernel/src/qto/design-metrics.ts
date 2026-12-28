@@ -1,4 +1,4 @@
-import { sha256HexOf } from "@permitzip/bim-authorship";
+import { sha384Digest, utf8Bytes } from "@permitzip/bim-authorship";
 import { canonicalJson } from "../canonical";
 import { addMoney, convert, isCurrencyCode, measure, multiplyMoney, unitAllowed, zeroMoney, type Measure, type MoneyAmount, type UnitCode } from "@permitzip/bim-units";
 import type { PricedTakeoff } from "../cost/price";
@@ -477,7 +477,7 @@ function ratesKey(r: DesignMetricsRates): string {
     const h = r.uses[u]?.hardCost;
     return [u, h?.amount.minor, h?.per];
   });
-  return `rates:${sha256HexOf(canonicalJson([r.currency, uses]))}`;
+  return `rates:${sha384Digest(utf8Bytes(canonicalJson([r.currency, uses])))}`;
 }
 
 /** The cost of the metrics under what the reader bound; `not_bound`, in words, when nothing is. */

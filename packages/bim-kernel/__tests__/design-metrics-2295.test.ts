@@ -178,6 +178,7 @@ describe("design metrics (#2295)", () => {
     const c = designMetricsCost(d, { rates: RATES });
     if (c.state !== "priced") throw new Error("expected a price");
     // 15,000 sf of residential at $200.
+    expect(c.basisKey).toMatch(/^rates:sha384:[0-9a-f]{96}$/);
     expect(c.total).toEqual(usd(3_000_000));
     expect(c.coverage).toBe("partial");
     expect(c.unpriced.map((u) => [u.what, u.elementCount])).toEqual([
@@ -212,6 +213,11 @@ describe("design metrics (#2295)", () => {
     const delta = (p: PricedTakeoff) => designMetricsChange(first, read(p)).cost;
     expect(delta({ ...priced, total: usd(1_235) })).toEqual({ amount: usd(1) });
     expect(delta({ ...priced, rateSnapshot: "rates-2" })).toHaveProperty("withheld");
+    // Old snapshots remain readable. Without a snapshot the total still displays,
+    // but no delta can be attributed to a design change.
+    const { rateSnapshot: _snapshot, ...historical } = priced;
+    expect(read(historical).cost).toMatchObject({ state: "priced", total: usd(1_234) });
+    expect(delta(historical)).toHaveProperty("withheld");
     expect(delta({ ...priced, source: { ...priced.source, currency: "EUR" } })).toHaveProperty("withheld");
     expect(delta({ ...priced, unpriced: priced.unpriced.map(u => ({ ...u, groupLabel: "Exterior walls" })) })).toEqual({ amount: usd(0) });
     expect(delta({ ...priced, unpriced: priced.unpriced.map(u => ({ ...u, stageId: "stage-2" })) })).toHaveProperty("withheld");
