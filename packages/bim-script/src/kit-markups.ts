@@ -4,6 +4,7 @@ import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
   buildSheetBaseScene,
+  cropIsOn,
   documentIndex,
   layoutMarkupLabels,
   markupBounds,
@@ -11,6 +12,7 @@ import {
   markupOwnerWarning,
   markupViewportContext,
   sheetPaperSize,
+  sheetViewports,
   type DrawingItem,
   type MarkupLabel,
   type MarkupKind,
@@ -28,7 +30,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { MAX_MARKUP_CROP_IDS, MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
 import { resolveSheetElement } from "./sheet-reference";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
-import { onCompleteWorking, onWorking, queuedRenderCount, queueWorkingRender, sliceOf } from "./working";
+import { comparingResults, onCompleteWorking, onWorking, queuedRenderCount, queueWorkingRender, reportKeys, sliceOf } from "./working";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -54,6 +56,25 @@ function sheetMarkupsOf(model: ModelState, sheetId: string, status: MarkupStatus
   const items = documentIndex(model).markupsBySheet.get(sheetId) ?? [];
   if (status === "all") return items;
   return items.filter((item) => (item.markup?.status ?? "open") === status);
+}
+
+// An uncropped plan is centred on its visible geometry. Missing even one grid
+// can move that centre, including when a partial read still finds a hit.
+function markupHitsOnSheet(ctx: ScriptContext, model: ModelState, sheet: Sheet) {
+  const hits = (item: DrawingItem) => markupViewportContext(model, sheet.id, item);
+  const slice = sliceOf(ctx);
+  if (!slice || (slice.complete && !slice.areaOnly)) return hits;
+  const placed = sheetViewports(model, sheet);
+  const omitted = new Set<string>(placed.filter(({ view }) =>
+    (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") && !cropIsOn(view),
+  ).map(({ viewport }) => viewport.id));
+  if (!omitted.size) return hits;
+  const seen = reportKeys(ctx);
+  if (!comparingResults(ctx) && !seen.has("partial-markup-plans")) {
+    ctx.report("Markup viewport coverage", "Uncropped plans were omitted from markup locations because their centres depend on model geometry. Use reads: { all: true } without a level or zone filter to include them.");
+    seen.add("partial-markup-plans");
+  }
+  return (item: DrawingItem) => omitted.size === placed.length ? [] : hits(item).filter(hit => !omitted.has(hit.viewportId));
 }
 
 function unionBounds(items: readonly DrawingItem[], labels: readonly MarkupLabel[] = []): { readonly min: Vec2; readonly max: Vec2 } | null {
@@ -398,8 +419,8 @@ function buildCommentPinPoints(at: Vec2, radiusMm = 4): Vec2[] {
  * `markups`: sheet review markups (felt-tip marker and highlighter strokes drawn
  * on sheets) and visual inspection helpers. Agents use `markups.sheetsWithMarkups`,
  * `markups.list`, and `markups.renderSheet` / `markups.renderAllMarkedSheets` to
- * inspect human redlines as actual rendered sheet PNG images plus exact model
- * coordinates, then `markups.markAddressed` to yellow-line them after modelling.
+ * inspect human redlines as rendered sheet PNG images and sampled model
+ * points, then `markups.markAddressed` to yellow-line them after modelling.
  */
 export const markups = {
   /** Whole-model preflight. Orphans cannot be found by enumerating active sheets. */
@@ -432,9 +453,10 @@ export const markups = {
         }
         const matched = status === "all" ? all : all.filter((item) => (item.markup?.status ?? "open") === status);
         if (matched.length === 0) continue;
+        const hitsFor = markupHitsOnSheet(ctx, model, sheet);
         const vpMap = new Map<string, { readonly viewportId: string; readonly viewId: string; readonly viewName: string; readonly scale: number }>();
         for (const item of matched) {
-          for (const hit of markupViewportContext(model, sheet.id, item)) {
+          for (const hit of hitsFor(item)) {
             if (!vpMap.has(hit.viewportId)) {
               vpMap.set(hit.viewportId, { viewportId: hit.viewportId, viewId: hit.viewId, viewName: hit.viewName, scale: hit.scale });
             }
@@ -458,12 +480,14 @@ export const markups = {
     });
   },
 
-  /** Lists review markups on one sheet (by id or sheet number), including exact model coordinates for every viewport each stroke sits over. */
+  /** Lists review markups on one sheet (by id or sheet number), including sampled model coordinates for each viewport the ink touches. */
   list(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus | "all" } = {}): readonly SheetMarkupSummary[] {
     const status = opts.status ?? "all";
     return onWorking(ctx, "markups.list", (model) => {
       const sheet = resolveSheet(ctx, model, sheetRef);
       const items = sheetMarkupsOf(model, sheet.id, status);
+      if (!items.length) return [];
+      const hitsFor = markupHitsOnSheet(ctx, model, sheet);
       return items.map((item): SheetMarkupSummary => {
         const spec = item.markup;
         const b = markupBounds(item);
@@ -473,7 +497,7 @@ export const markups = {
               max: { x: r2(b.max.x / MM_PER_IN), y: r2(b.max.y / MM_PER_IN) },
             }
           : null;
-        const hits = markupViewportContext(model, sheet.id, item).map((hit) => ({
+        const hits = hitsFor(item).map((hit) => ({
           viewportId: hit.viewportId,
           viewId: hit.viewId,
           viewName: hit.viewName,

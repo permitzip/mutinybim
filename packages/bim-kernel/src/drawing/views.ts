@@ -51,7 +51,7 @@ import { evaluateChart } from "../charts/evaluate";
 import type { ChartReads } from "../charts/contract";
 import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
-import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
+import { layoutMarkupLabels, markupBounds, markupTouchesPolygon, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, GLOBAL_LEVEL, partitionOf } from "../partition";
 import { withDrawingCapitals } from "../annotation/drawing-caps";
 import { organizationOf, displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
@@ -319,21 +319,22 @@ function drawing(p: Painter, source?: PrimitiveSource): void {
   if (p.trace) p.trace.now = source;
 }
 
-function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], frame: ViewFrame, view: ViewElement, crop: Rect, blocks: TextBlock[], unclipped?: Set<Primitive>, trace?: SourceTrace): Painter {
+function drawingWindow(frame: ViewFrame, view: ViewElement) {
   const window = frame.windowSize ?? frame.size;
   const half = { x: (window.x * frame.scale) / 2, y: (window.y * frame.scale) / 2 };
   const min = sub(frame.modelCenter, half);
   const max = add(frame.modelCenter, half);
+  return { min, max, ...annotationWindow(view, { min, max }, frame.scale), toPaper: (p: Vec2) => modelToPaper(frame, p) };
+}
+
+function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], frame: ViewFrame, view: ViewElement, crop: Rect, blocks: TextBlock[], unclipped?: Set<Primitive>, trace?: SourceTrace): Painter {
   return {
     prims,
     fills,
     tags,
-    min,
-    max,
-    ...annotationWindow(view, { min, max }, frame.scale),
+    ...drawingWindow(frame, view),
     crop,
     scale: frame.scale,
-    toPaper: (p) => modelToPaper(frame, p),
     page: pageAxes(frame.rotationDeg),
     blocks,
     dash: undefined,
@@ -4190,7 +4191,7 @@ function primitiveExceedsRegion(prim: Primitive, region: SheetClipRegion): boole
  * first, screened unless the view turns halftone off; then fills and poche;
  * then the view's linework and annotations.
  */
-function modelClipRegionFor(p: Painter, frame: ViewFrame): SheetClipRegion {
+function modelClipRegionFor(p: Pick<Painter, "min" | "max" | "toPaper" | "clipPoly">, frame: ViewFrame): SheetClipRegion {
   if (p.clipPoly && p.clipPoly.length >= 3) {
     const polygon = p.clipPoly.map(p.toPaper);
     let minX = Infinity;
@@ -5363,10 +5364,31 @@ export interface MarkupViewportHit {
   readonly modelPointsMm: readonly Vec2[];
 }
 
+// Resolve live frames and decompose each crop once for a sheet full of review strokes.
+const markupFrames = new WeakMap<ModelState, Map<Viewport, { packs: PackSet; frame: ViewFrame; region: SheetClipRegion; outline: readonly Vec2[] }>>();
+
+function markupFrame(model: ModelState, viewport: Viewport, view: ViewElement) {
+  let frames = markupFrames.get(model);
+  if (!frames) {
+    frames = new Map();
+    markupFrames.set(model, frames);
+  }
+  const packs = activePackSet();
+  const cached = frames.get(viewport);
+  if (cached?.packs === packs) return cached;
+  const frame = frameForViewport(model, viewport, view);
+  const region = modelClipRegionFor(drawingWindow(frame, resolveViewElement(model.elements, view)), frame);
+  const { min, max } = region;
+  const outline = region.polygon ?? [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }];
+  const result = { packs, frame, region, outline };
+  frames.set(viewport, result);
+  return result;
+}
+
 /**
  * Resolve which placed viewports on `sheetId` a markup stroke sits over and map
  * its paper-mm points into each viewport's model coordinates (mm), so agents
- * get both the rendered sheet picture and exact model coordinates in feet/mm.
+ * get the original stroke vertices mapped to model millimetres.
  */
 export function markupViewportContext(model: ModelState, sheetId: string, item: Pick<DrawingItem, "points" | "markup">): MarkupViewportHit[] {
   const sheet = model.elements[sheetId];
@@ -5375,12 +5397,10 @@ export function markupViewportContext(model: ModelState, sheetId: string, item: 
   if (!bounds) return [];
   const hits: MarkupViewportHit[] = [];
   for (const { viewport, view } of sheetViewports(model, sheet)) {
-    const vpMinX = viewport.center.x - viewport.size.x / 2;
-    const vpMaxX = viewport.center.x + viewport.size.x / 2;
-    const vpMinY = viewport.center.y - viewport.size.y / 2;
-    const vpMaxY = viewport.center.y + viewport.size.y / 2;
-    if (bounds.max.x < vpMinX || bounds.min.x > vpMaxX || bounds.max.y < vpMinY || bounds.min.y > vpMaxY) continue;
-    const frame = frameForViewport(model, viewport, view);
+    const { frame, region, outline } = markupFrame(model, viewport, view);
+    const { min, max } = region;
+    if (bounds.max.x < min.x || bounds.min.x > max.x || bounds.max.y < min.y || bounds.min.y > max.y) continue;
+    if (!markupTouchesPolygon(item, outline)) continue;
     const modelPointsMm = item.points.map((p) => paperToModel(frame, p));
     let minX = Infinity;
     let minY = Infinity;
@@ -5397,7 +5417,7 @@ export function markupViewportContext(model: ModelState, sheetId: string, item: 
       viewId: view.id,
       viewName: view.name,
       viewType: view.viewType,
-      scale: viewport.scale,
+      scale: frame.scale,
       ...(view.props?.level ? { level: view.props.level } : {}),
       modelBoundsMm: { min: { x: Math.round(minX), y: Math.round(minY) }, max: { x: Math.round(maxX), y: Math.round(maxY) } },
       modelPointsMm: modelPointsMm.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })),

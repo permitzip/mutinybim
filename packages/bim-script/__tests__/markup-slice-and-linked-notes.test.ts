@@ -13,6 +13,7 @@
 import {
   DEFAULT_SETTINGS,
   SHEET_MARKUPS_FEATURE,
+  commandSchema,
   executeCommand,
   withUpgradePolicy,
   type Command,
@@ -75,6 +76,43 @@ function makeModelWithSheetMarkups(): ModelState {
 }
 
 describe("script slice markup hydration and partial-slice guards", () => {
+  it("keeps the review note without guessing an uncropped plan's centre from a partial read", async () => {
+    const grid = commandSchema.parse({
+      type: "create_element", elementId: "grid-a", kind: "grid", levelId: "lvl-1", label: "A",
+      placement: { kind: "line", start: { x: 30000, y: 6000 }, end: { x: 34000, y: 6000 } },
+    });
+    const fixed = makeModelWithSheetMarkups();
+    const added = withUpgradePolicy(() => true, () => executeCommand(fixed, grid));
+    if (!added.ok) throw new Error(added.error.message);
+    const fitted = runCmd(added.model, { type: "set_view_crop", viewId: "view-e203", cropView: false, keepViewportCenter: true });
+    const review = async (model: ModelState, all = false) => {
+      const reads = all ? { all: true } : { kinds: ["sheet", "viewport", "view", "drawing_item"] };
+      const script = defineScript({
+        kind: "layout", reads, parameters: {},
+        run(ctx) {
+          ctx.report("sheets", markups.sheetsWithMarkups(ctx));
+          ctx.report("items", markups.list(ctx, "E-203"));
+        },
+      });
+      return (await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "plan-centre" })).report;
+    };
+    expect(await review(fitted)).toMatchObject([
+      { label: "Markup viewport coverage", value: expect.stringContaining("all: true") },
+      { label: "sheets", value: [{ openCount: 1, viewports: [] }] },
+      { label: "items", value: [{ note: "Align troffers with ceiling grid", viewports: [] }] },
+    ]);
+    // The stroke starts 20 paper mm left and above the grid midpoint at 1:48.
+    const hit = { viewportId: "vp-e203" };
+    expect(await review(fitted, true)).toMatchObject([
+      { label: "sheets", value: [{ viewports: [hit] }] },
+      { label: "items", value: [{ viewports: [{ ...hit, modelPointsFt: [{ xFt: 101.84, yFt: 22.83 }, { xFt: 108.14, yFt: 16.54 }] }] }] },
+    ]);
+    expect(await review(fixed)).toMatchObject([
+      { label: "sheets", value: [{ viewports: [hit] }] },
+      { label: "items", value: [{ viewports: [hit] }] },
+    ]);
+  });
+
   it("hydrates sheet markups when reads.kinds includes only 'sheet' without pulling undeclared views/viewports", async () => {
     const model = makeModelWithSheetMarkups();
     const slice = sliceModel(model, { kinds: ["sheet"] }, [], FEATURES);
