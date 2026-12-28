@@ -526,33 +526,40 @@ test("migrateSqliteToSupabase copies records and remaps foreign keys when a conf
 test.each([
   { table: "assistant_clients", column: "redirect_uris", row: "client_id", id: "ac-1" },
   { table: "assistant_kept_scripts", column: "body", row: "id", id: "ks-1" },
-])("the copier stops before writing anything when $table has a damaged $column", async ({ table, column, row, id }) => {
+])("the copier stops before any request when $table has a damaged $column", async ({ table, column, row, id }) => {
   const sqlitePath = path.join(dataDir, "damaged.sqlite");
   const db = openDb(sqlitePath);
   const user = await db.createUser({ id: "ada", email: "ada@example.com", displayName: "Ada", passwordHash: null });
   await db.saveAssistantClient({ clientId: "ac-1", clientName: "Claude", redirectUris: ["https://claude.ai/cb"], kind: "registered" });
   await db.saveKeptScript({ id: "ks-1", userId: user.id, body: { code: "x" }, expiresAt: Date.now() + 60_000, keep: 5 });
   await db.close();
-  const writes: string[] = [];
+  const requests: string[] = [];
   const fetchImpl: Fetch = async (input, init) => {
+    requests.push(new URL(String(input)).pathname);
     if (init?.method === "GET") return Response.json([]);
-    writes.push(new URL(String(input)).pathname);
     return new Response(null, { status: 204 });
   };
   const copy = (dryRun: boolean) => migrateSqliteToSupabase({ sqlitePath, supabaseUrl: SUPABASE_URL, secretKey: SECRET_KEY, fetchImpl, dryRun });
   const damaged = '["private-value';
   const raw = new DatabaseSync(sqlitePath);
-  raw.prepare(`UPDATE ${table} SET ${column} = ?`).run(damaged);
   try {
-    for (const dryRun of [true, false]) {
-      const error: unknown = await copy(dryRun).catch((err: unknown) => err);
-      expect(error).toBeInstanceOf(Error);
-      expect(String(error)).toContain(`${table}.${column}`);
-      expect(String(error)).toContain(`${row} "${id}"`);
-      expect(inspect(error)).not.toContain("private-value");
+    // A BLOB, a NUL after a valid prefix, and invalid UTF-8 inside a JSON string can
+    // all be read as apparently valid data unless we check the bytes SQLite stored.
+    for (const value of [damaged, new TextEncoder().encode(damaged), "[]\0private-value", null]) {
+      if (value === null) raw.exec(`UPDATE ${table} SET ${column} = CAST(x'5B22FF225D' AS TEXT)`);
+      else raw.prepare(`UPDATE ${table} SET ${column} = ?`).run(value);
+      const read = raw.prepare(`SELECT typeof(${column}), hex(${column}) FROM ${table}`);
+      const before = read.get();
+      for (const dryRun of [true, false]) {
+        const error: unknown = await copy(dryRun).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(Error);
+        expect(String(error)).toContain(`${table}.${column}`);
+        expect(String(error)).toContain(`${row} "${id}"`);
+        expect(inspect(error)).not.toContain("private-value");
+      }
+      expect(requests).toEqual([]);
+      expect(read.get()).toEqual(before);
     }
-    expect(writes).toEqual([]);
-    expect(raw.prepare(`SELECT ${column} AS value FROM ${table}`).get()).toEqual({ value: damaged });
   } finally {
     raw.close();
   }

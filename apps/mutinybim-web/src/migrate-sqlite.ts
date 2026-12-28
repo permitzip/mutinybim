@@ -40,10 +40,10 @@ type Row = Record<string, unknown>;
 
 const TIMEOUT_MS = 15_000;
 
-function readTable(db: DatabaseSync, table: string): Row[] {
+function readTable(db: DatabaseSync, table: string, projection = "*"): Row[] {
   const exists = db.prepare("SELECT 1 AS one FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
   if (!exists) return [];
-  return db.prepare(`SELECT * FROM ${table}`).all() as Row[];
+  return db.prepare(`SELECT ${projection} FROM ${table}`).all() as Row[];
 }
 
 function asIsoOrNull(value: unknown): string | null {
@@ -56,15 +56,19 @@ function asBool(value: unknown): boolean {
 
 /** A table's rows with one JSON column read. Damaged JSON stops the copy: saving an empty value in its place would lose what was there. */
 function readJsonTable(db: DatabaseSync, table: string, idColumn: string, column: string, whenMissing: unknown): Row[] {
-  return readTable(db, table).map((row) => {
-    const value = row[column];
-    if (typeof value !== "string") return { ...row, [column]: value ?? whenMissing };
-    try {
-      return { ...row, [column]: JSON.parse(value) as unknown };
-    } catch {
-      // The parser's own message quotes the stored value, which can be private.
-      throw new Error(`${table}.${column} holds damaged JSON in the row with ${idColumn} "${String(row[idColumn])}". This run copied nothing. Repair or delete that row in the SQLite file, then run the copy again.`);
+  // node:sqlite can truncate TEXT at a NUL or replace invalid characters. Parse the original
+  // bytes in the database encoding. A BLOB in a TEXT column is not a JSON string either.
+  const decoder = new TextDecoder(String(db.prepare("PRAGMA encoding").get()?.encoding), { fatal: true, ignoreBOM: true });
+  return readTable(db, table, `*, CAST(${column} AS BLOB) AS jsonBytes`).map(({ jsonBytes, ...row }) => {
+    if (row[column] === null) return { ...row, [column]: whenMissing };
+    if (typeof row[column] === "string" && ArrayBuffer.isView(jsonBytes)) {
+      try {
+        return { ...row, [column]: JSON.parse(decoder.decode(jsonBytes)) as unknown };
+      } catch {
+        // Suppress the parser's message, which can quote a private value.
+      }
     }
+    throw new Error(`${table}.${column} holds damaged JSON in the row with ${idColumn} ${JSON.stringify(String(row[idColumn]))}. This run copied nothing. Repair or delete that row in the SQLite file, then run the copy again.`);
   });
 }
 
