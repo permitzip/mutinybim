@@ -14,7 +14,9 @@ import {
   lowerWalkBehindForOlderPeer,
   lowerWalkWearForOlderPeer,
   partTypeProtocolFeatures,
-  readablePartTypeDefinitionSchema,
+  knownHostingMode,
+  readPartCategory,
+  storedPartTypeDefinitionSchema,
   type MergeConflict,
   PIPES_ADDON_PRODUCTS_FEATURE,
   serverOnlyCommandRefusal,
@@ -1101,9 +1103,12 @@ export class SyncHub {
           if (value == null) continue;
           // Older merge hosts may omit the record kind. Other records also have a definition.
           if (conflict.elementKind === undefined && !(typeof value === "object" && "geometry" in value && "connectors" in value)) continue;
-          const definition = readablePartTypeDefinitionSchema.safeParse(value);
+          const definition = storedPartTypeDefinitionSchema.safeParse(value);
           if (!definition.success) return "This conflict carries an unreadable part definition. Reload the page to open the current model.";
-          const why = this.unreadableRecords(connectionId, [], [definition.data]);
+          // A category or mounting a newer version wrote reads as generic or blank everywhere, so it is no reason to refuse.
+          const { category, hosting, ...rest } = definition.data;
+          const mode = knownHostingMode(hosting);
+          const why = this.unreadableRecords(connectionId, [], [{ ...rest, category: readPartCategory(category)?.behavesAs ?? "generic", ...(mode ? { hosting: mode } : {}) }]);
           if (why) return why;
         }
       }

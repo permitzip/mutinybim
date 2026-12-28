@@ -50,7 +50,8 @@ describe("a part type with more than 64 solids on a model server", () => {
           branchId: "branch", branchName: "Branch", baseRevision: 1, branchHead: 2, mainHead: 2, parts: [], alreadyOnMain: 0,
           conflicts: [{
             elementId: kernel.asElementId("the-type"), elementKind: "part_type", words: "The part changed on both sides.",
-            fields: [{ path: "definition", base: solids(65), ours: solids(1), theirs: solids(2) }],
+            // A newer version may have saved a category or a mounting this one doesn't know. Neither is a reason to refuse.
+            fields: [{ path: "definition", base: solids(65), ours: solids(1), theirs: { ...solids(2), category: "struct.connection_plate", hosting: "roof_curb" } }],
           }],
         },
       }),
@@ -110,7 +111,10 @@ describe("a part type with more than 64 solids on a model server", () => {
     const { join } = await openModel();
     const current = await join("avery");
     const older = await join("older", kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
-    expect(await current.preview()).toMatchObject({ type: "merge_preview_result", requestId: "review" });
+    expect(await current.preview()).toMatchObject({
+      type: "merge_preview_result", requestId: "review",
+      preview: { conflicts: [{ fields: [{ theirs: { category: "struct.connection_plate", hosting: "roof_curb" } }] }] },
+    });
     expect(await older.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/reload/i) });
     expect(older.messages.some(m => m.type === "merge_preview_result")).toBe(false);
   });
