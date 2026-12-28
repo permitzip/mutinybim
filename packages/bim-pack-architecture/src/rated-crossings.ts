@@ -96,9 +96,10 @@ const distanceToEdge = (p: Vec2, ring: readonly Vec2[]): number => ring.reduce((
 }, Infinity);
 
 /** The least space round a section in a hole: a round one by its radius, a rectangle by its corners. */
-function spaceRound(at: Vec2, ring: readonly Vec2[], size: ReturnType<typeof runOuterSize>, across: Vec2): number {
+function spaceRound(at: Vec2, ring: readonly Vec2[], size: ReturnType<typeof runOuterSize>, across: Vec2, stretch = 1): number {
   const w = sizeWidth(size) / 2, h = sizeHeight(size) / 2;
-  if (size.shape === "round") return distanceToEdge(at, ring) - w;
+  // A round section cut at a slant is an ellipse on the face, with its long half-axis at w times the stretch.
+  if (size.shape === "round") return pointInOutline(at, ring) ? distanceToEdge(at, ring) - w * stretch : -(distanceToEdge(at, ring) + w * stretch);
   const up = { x: -across.y, y: across.x };
   const corners = [[w, h], [w, -h], [-w, -h], [-w, h]].map(([s = 0, t = 0]) => ({ x: at.x + across.x * s + up.x * t, y: at.y + across.y * s + up.y * t }));
   const out = corners.filter((c) => !pointInOutline(c, ring));
@@ -110,11 +111,19 @@ function nameOf(elements: Elements, el: BimElement): string {
   return typeof mark === "string" && mark.trim() !== "" ? mark.trim() : el.id;
 }
 
+/** How much longer a section is across a face when the run meets it at a slant: 1 for square on, capped at 10. */
+const slant = (direction: P3, normal: P3): number => {
+  const len = Math.hypot(direction.x, direction.y, direction.z);
+  return len > 0 ? Math.min(10, len / Math.max(1e-6, Math.abs(direction.x * normal.x + direction.y * normal.y + direction.z * normal.z))) : 1;
+};
+const smallest = (spaces: readonly number[]): number => Math.min(...spaces);
+
 /** One thing a run can go through: its frame, its extent in it, and the holes modeled in it. */
 interface Body {
   readonly box: { readonly min: P3; readonly max: P3 };
   read(run: Run, grow: boolean): { readonly from: P3; readonly to: P3; readonly throughBoth: boolean } | null;
-  hole(at: P3, run: Run): RatedCrossing["opening"];
+  /** `ends` are where the run meets the host's two faces: the room round it has to hold at both, not only halfway. */
+  hole(at: P3, run: Run, ends: readonly [P3, P3]): RatedCrossing["opening"];
 }
 
 function wallBody(elements: Elements, wall: Wall): Body | null {
@@ -139,10 +148,13 @@ function wallBody(elements: Elements, wall: Wall): Body | null {
       const acrossOf = (f: number): number => a[1] + (b[1] - a[1]) * f;
       return { from: mix(run.a, run.b, t[0]), to: mix(run.a, run.b, t[1]), throughBoth: Math.abs(acrossOf(t[1]) - acrossOf(t[0])) >= 2 * half - EPS_MM };
     },
-    hole(at, run) {
-      const [s, , z] = own(at), p = { x: s, y: z - datum - spanAt(s).base };
+    hole(at, run, ends) {
+      const place = (q: P3): Vec2 => { const [s, , z] = own(q); return { x: s, y: z - datum - spanAt(s).base }; };
+      const p = place(at);
       const found = hostVoidsOf(elements, wall.id).find((v) => v.profile.length > 2 && pointInOutline(p, v.profile));
-      return found ? { id: found.elementId, filled: found.role !== "open", spaceMm: spaceRound(p, found.profile, runOuterSize(run.seg.size, run.seg.insulation), { x: 1, y: 0 }) } : null;
+      if (!found) return null;
+      const size = runOuterSize(run.seg.size, run.seg.insulation), stretch = slant({ x: run.b.x - run.a.x, y: run.b.y - run.a.y, z: run.b.z - run.a.z }, { x: -u.y, y: u.x, z: 0 });
+      return { id: found.elementId, filled: found.role !== "open", spaceMm: smallest([p, ...ends.map(place)].map((q) => spaceRound(q, found.profile, size, { x: 1, y: 0 }, stretch))) };
     },
   };
 }
@@ -164,12 +176,14 @@ function slabBody(model: ModelState, slab: Slab): Body | null {
       if (!pointInOutline(middle, slab.outline) && !(near > 0 && distanceToEdge(middle, slab.outline) < near)) return null;
       return { from, to, throughBoth: Math.abs(over(to) - over(from)) >= slab.thickness - EPS_MM };
     },
-    hole(at, run) {
+    hole(at, run, ends) {
       const size = runOuterSize(run.seg.size, run.seg.insulation), axis = run.seg.widthAxis, len = axis ? Math.hypot(axis.x, axis.y) : 0;
       const across = axis && len > 1e-6 ? { x: axis.x / len, y: axis.y / len } : { x: 1, y: 0 };
       const hosted = hostVoidsOf(model.elements, slab.id).find((v) => v.profile.length > 2 && pointInOutline(at, v.profile));
       const ring = hosted?.profile ?? drawn.find((h) => pointInOutline(at, h));
-      return ring ? { id: hosted?.elementId ?? null, filled: hosted !== undefined && hosted.role !== "open", spaceMm: spaceRound(at, ring, size, across) } : null;
+      if (!ring) return null;
+      const stretch = slant({ x: run.b.x - run.a.x, y: run.b.y - run.a.y, z: run.b.z - run.a.z }, { x: 0, y: 0, z: 1 });
+      return { id: hosted?.elementId ?? null, filled: hosted !== undefined && hosted.role !== "open", spaceMm: smallest([at, ...ends].map((q) => spaceRound(q, ring, size, across, stretch))) };
     },
   };
 }
@@ -229,7 +243,7 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
     const crossings = near(body.box).flatMap((run): RatedCrossing[] => {
       const middle = body.read(run, false), met = middle ?? body.read(run, true);
       if (!met || Math.hypot(met.to.x - met.from.x, met.to.y - met.from.y, met.to.z - met.from.z) < 1) return [];
-      const at = mix(met.from, met.to, 0.5), opening = body.hole(at, run);
+      const at = mix(met.from, met.to, 0.5), opening = body.hole(at, run, [met.from, met.to]);
       const system = elements[run.seg.systemId], onOpening = note(opening?.id), evidence = onOpening ?? note(run.seg.id);
       return [{
         runId: run.seg.id, domain: run.seg.domain, system: system?.kind === "mep_system" ? system.name : null, size: sizeLabel(run.seg.size, unitSystemOf(model)), insulated: run.seg.insulation !== undefined,

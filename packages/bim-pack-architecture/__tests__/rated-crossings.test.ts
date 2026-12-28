@@ -55,6 +55,14 @@ describe("ratedCrossings", () => {
     expect(ways).toEqual([["ends", "inside"], ["edge", "edge"]]);
   });
 
+  it("measures the space at the faces for a run that crosses at a slant", () => {
+    // A 45 degree copper tube is on the bore's axis halfway through the 200 mm wall, but 100 mm off it at each face: outside a 75 mm radius.
+    const slanted = read(model(wall("a", 0), hole("bore", "a", 1000, 150, 150, 1425, "round"), pipe("p", [[0, -1000, 1500], [2000, 1000, 1500]])));
+    expect(rows(slanted)[0]?.opening?.spaceMm).toBeLessThan(0);
+    // The same tube square on is the control: it fits with room round it.
+    expect(rows(read(model(wall("a", 0), hole("bore", "a", 1000, 150, 150, 1425, "round"), pipe("p", [[1000, -1000, 1500], [1000, 1000, 1500]]))))[0]?.opening?.spaceMm).toBeGreaterThan(47);
+  });
+
   it("measures the space round a run in its hole", () => {
     const m = model(wall("a", 0),
       // A 150 round bore on centre, and a 54 mm copper tube (2 in nominal is 2-1/8 in outside): (150 - 53.975) / 2.
