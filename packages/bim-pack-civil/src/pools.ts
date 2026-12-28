@@ -307,9 +307,14 @@ export const POOL_KIND_ROW: ElementKindItem = {
     const found = poolOf(el, ctx.elements);
     if (!found) return null;
     const { pool, shape } = found, site = (p: Vec2): Vec2 => ({ x: p.x + shape.origin.x, y: p.y + shape.origin.y });
+    // Deleting or phasing the coping leaves the pool's authored dimensions unchanged.
+    // Only a live overhang in this phase draws the inner ring in place of the water edge.
+    const covered = pool.coping && pool.coping.overhangMm > 0 && hostedIds(ctx.elements, pool.id).some((id) => {
+      const child = ctx.elements[id], part = livePoolPart(child);
+      return child && part?.part === "coping" && part.feature === undefined && (ctx.standing?.cuts(el, child) ?? true);
+    });
     return [
-      // A coping that hangs over the water hides its edge.
-      ...(pool.coping && pool.coping.overhangMm > 0 ? [] : [{ form: "polyline" as const, points: shape.outline.map(site), closed: true, pen: "medium" as const }]),
+      ...(covered ? [] : [{ form: "polyline" as const, points: shape.outline.map(site), closed: true, pen: "medium" as const }]),
       ...shape.breaks.map((b): PlanGraphic => ({ form: "line", a: site(b.a), b: site(b.b), pen: "thin", dash: "dashed" })),
       ...depthLabels(pool, shape, ctx.scale, (v) => lengthText(v, ctx.unitSystem ?? "imperial")),
     ];

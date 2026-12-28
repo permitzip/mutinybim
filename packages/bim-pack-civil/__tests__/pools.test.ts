@@ -3,7 +3,7 @@
  *
  * Pools as stored elements: laid out, changed, drawn, scheduled, checked and copied for guests. Figures are worked by hand in each test.
  */
-import { applyChangeset, asElementId, buildViewScene, commandSchema, DEFAULT_PHASE_ID, DEFAULT_SETTINGS, displayResolver, executeCommand, kindRowOf, measureRuleFor, planCommit, playCopy, readModelSnapshot, tiltedZ, withUpgradePolicy, type Changeset, type KindSolidShape, type ModelState } from "@permitzip/bim-kernel";
+import { applyChangeset, asElementId, buildViewScene, commandSchema, DEFAULT_PHASE_ID, DEFAULT_SETTINGS, displayResolver, executeCommand, kindRowOf, measureRuleFor, phaseStandingOf, planCommit, planGraphicsContext, planGraphicsOf, playCopy, readModelSnapshot, tiltedZ, withUpgradePolicy, type Changeset, type KindSolidShape, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
 import { CIVIL_POOL_REPORT_READ, LAYOUT_POOL, POOL_CLASS, POOL_CUT_GRAPHICS, POOL_PART_LEFT_RULE, POOL_SHEET, POOL_SHEET_ID, poolReport, poolsIn, type PoolReport } from "../src";
@@ -60,6 +60,16 @@ function measure(shape: Extract<KindSolidShape, { form: "prisms" }> | null) {
 }
 const quantities = (m: ModelState, id: string) => withModelStatePacks(m, () => { const el = m.elements[asElementId(id)]!; return measureRuleFor(m.elements, el)!.measure(el, m.elements); });
 const texts = (m: ModelState, viewId: string) => withModelStatePacks(m, () => buildViewScene(m, viewId).scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])));
+
+const submit = (m: ModelState, command: unknown, log: Changeset[] = []) => {
+  const d = withUpgradePolicy(() => true, () => planCommit(m, [], {
+    actor: { id: "agent:test", name: "Test", kind: "agent" }, baseRevision: m.revision,
+    idempotencyKey: `pool-test-${m.revision}`, command: commandSchema.parse(command),
+  }, () => "2026-10-29T00:00:00.000Z", log));
+  if (!d.ok) throw new Error(d.error.message);
+  return d;
+};
+const reload = (m: ModelState) => readModelSnapshot(JSON.stringify(m), "pool");
 
 describe("a pool in the model", () => {
   const laid = model("pool-laid", LEVEL, POOL);
@@ -128,15 +138,6 @@ describe("a pool in the model", () => {
     const UPPER = { type: "create_level", levelId: "upper", name: "Roof deck", elevationMm: 104 * M };
     const authored = ["pool", ...PARTS].reduce((m, id) => commit(m, { type: "assign_elements_to_group", groupId: "g-pool", ids: [id] }),
       commit(commit(commit(commit(laid, UPPER), { type: "create_group", groupId: "g-pool", name: "Pool" }), { type: "create_phase", phaseId: "ph-later", name: "Later" }), { type: "set_element_phases", ids: ["pool-deck"], phaseCreated: "ph-later" }));
-    const submit = (m: ModelState, command: unknown, log: Changeset[] = []) => {
-      const d = withUpgradePolicy(() => true, () => planCommit(m, [], {
-        actor: { id: "agent:test", name: "Test", kind: "agent" }, baseRevision: m.revision,
-        idempotencyKey: `pool-move-${m.revision}`, command: commandSchema.parse(command),
-      }, () => "2026-10-29T00:00:00.000Z", log));
-      if (!d.ok) throw new Error(d.error.message);
-      return d;
-    };
-    const reload = (m: ModelState) => readModelSnapshot(JSON.stringify(m), "pool");
     const check = (m: ModelState, levelId: string, level: string, waterElevationMm: number) => {
       for (const id of ["pool", ...PARTS]) {
         expect(m.elements[asElementId(id)]).toMatchObject({ levelId, partition: { level }, groupId: "g-pool" });
@@ -170,6 +171,39 @@ describe("a pool in the model", () => {
     expect(measure(bodyOf(changed, "pool-floor")).high).toBeCloseTo(100_050 - 1500, 6);
     // A higher level carries it all.
     expect(report(commit(laid, { type: "update_level", levelId: "lvl", elevationMm: 101 * M })).waterElevationMm).toBe(101_050);
+  });
+
+  it("prints the exposed water edge when its 25 mm overhang is deleted and restores both coping rings on undo", () => {
+    const rings = (m: ModelState, phaseId: string = DEFAULT_PHASE_ID) => withModelStatePacks(m, () => {
+      const ctx = planGraphicsContext(m, { levelId: "lvl", drawing: "view", scale: 100, detail: "fine", standing: phaseStandingOf(m, { phaseId }) });
+      return ["pool", "pool-coping"].flatMap((id) => {
+        const el = m.elements[asElementId(id)];
+        if (!el || !displayResolver(m, { phaseId })(el).visible) return [];
+        return (planGraphicsOf(el, ctx) ?? []).flatMap((g) => {
+          if (g.form !== "polyline" || !g.closed) return [];
+          const xs = g.points.map((p) => p.x), ys = g.points.map((p) => p.y);
+          return [[id, g.pen, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]];
+        });
+      });
+    });
+    const covered = [
+      ["pool-coping", "medium", 25, 25, 9975, 4975],
+      ["pool-coping", "thin", -275, -275, 10275, 5275],
+    ];
+    const exposed = [["pool", "medium", 0, 0, 10000, 5000]];
+    expect(rings(laid)).toEqual(covered);
+    const removal = submit(laid, { type: "delete_elements", ids: ["pool-coping"], policy: "refuse" });
+    const cut = reload(applyChangeset(laid, removal.changeset));
+    expect(rings(cut)).toEqual(exposed);
+    const undo = submit(cut, { type: "undo", revision: removal.changeset.revision }, [removal.changeset]);
+    expect(rings(reload(undo.model))).toEqual(covered);
+    const coping = laid.elements[asElementId("pool-coping")]!;
+    const deleted = { ...coping, deleted: true };
+    expect(rings({ ...laid, elements: { ...laid.elements, [coping.id]: deleted } })).toEqual(exposed);
+    const staged = commit(commit(laid, { type: "create_phase", phaseId: "ph-later", name: "Later" }),
+      { type: "set_element_phases", ids: [coping.id], phaseCreated: "ph-later" });
+    expect(rings(staged)).toEqual(exposed);
+    expect(rings(staged, "ph-later")).toEqual(covered);
   });
 
   it("prints the depths in the plan and the section", () => {
