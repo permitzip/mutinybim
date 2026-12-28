@@ -8,6 +8,8 @@ import { HARDWARE_PIECES } from "./hardware";
 import { LUMBER_PIECES } from "./lumber";
 import { planGap, planMid, type Piece } from "./piece";
 import { dataUri, Sculpture, type V3 } from "./sculpt";
+import { COLD_FORMED_PIECES } from "./cold-formed";
+import { MASONRY_PIECES, REINFORCEMENT_PIECES } from "./masonry";
 import { FOUNDATION_PIECES, STEEL_PIECES } from "./steel-and-concrete";
 import { TRUSS_PIECES } from "./trusses";
 
@@ -18,7 +20,7 @@ import { TRUSS_PIECES } from "./trusses";
  * Every piece is a generic illustration made here in code. None is a maker's product, none gives a capacity, and none
  * is read by a structural check.
  */
-export const STRUCTURAL_VISUAL_PIECES: readonly Piece[] = [...LUMBER_PIECES, ...ENGINEERED_PIECES, ...TRUSS_PIECES, ...HARDWARE_PIECES, ...STEEL_PIECES, ...FOUNDATION_PIECES];
+export const STRUCTURAL_VISUAL_PIECES: readonly Piece[] = [...LUMBER_PIECES, ...ENGINEERED_PIECES, ...TRUSS_PIECES, ...HARDWARE_PIECES, ...STEEL_PIECES, ...FOUNDATION_PIECES, ...MASONRY_PIECES, ...REINFORCEMENT_PIECES, ...COLD_FORMED_PIECES];
 
 export const structuralVisualId = (slug: string): string => `structural.${slug.replace(/-/g, "_")}`;
 export const structuralPartTypeId = (slug: string): string => `builtin:struct-${slug}@1`;
@@ -113,7 +115,7 @@ function asBuilt(definition: PartTypeDefinition): PartVisualSource {
   return { definition, value: (name) => start.get(name) };
 }
 
-const SWATCH = { "Dimensional lumber": "#d9bd8c", "Engineered wood": "#c4945e", Trusses: "#cfae7a", "Connection hardware": "#b4bbc0", Steel: "#6b737a", Foundations: "#b6b3ab" } as const;
+const SWATCH = { "Dimensional lumber": "#d9bd8c", "Engineered wood": "#c4945e", Trusses: "#cfae7a", "Connection hardware": "#b4bbc0", Steel: "#6b737a", Foundations: "#b6b3ab", Masonry: "#a9a69e", Reinforcement: "#6c4f43", "Cold-formed steel": "#aeb6bc" } as const;
 
 /**
  * The same pieces as asset browsers list them. Each mesh is made when its picture is first asked for. Listing, filtering

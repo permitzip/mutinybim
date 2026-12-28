@@ -36,7 +36,7 @@ export interface Piece {
   readonly draw: (s: Sculpture, n: (name: string) => number, source: PartVisualSource) => void;
 }
 
-export const PIECE_CATEGORIES = ["Dimensional lumber", "Engineered wood", "Trusses", "Connection hardware", "Steel", "Foundations"] as const;
+export const PIECE_CATEGORIES = ["Dimensional lumber", "Engineered wood", "Trusses", "Connection hardware", "Steel", "Foundations", "Masonry", "Reinforcement", "Cold-formed steel"] as const;
 export type PieceCategory = (typeof PIECE_CATEGORIES)[number];
 
 export interface PieceParam {
@@ -74,6 +74,11 @@ export const across = (material: string, outline: readonly (readonly [E, E])[], 
 /** An outline in plan, from z0 to z1. */
 export const flat = (material: string, outline: readonly (readonly [E, E])[], z0: E, z1: E): PartPrimitive =>
   ({ kind: "extrusion", profile: outline.map(([x, y]) => [dim(x), dim(y)]), z: dim(z0), height: gap(z0, z1), material });
+/** A round bar along x, y or z, running `from` to `to` along its own axis, at `u` and `v` across it (y and z for x, x and z for y, x and y for z). */
+export const rod = (material: string, axis: "x" | "y" | "z", from: E, to: E, u: E, v: E, r: E): PartPrimitive => ({
+  kind: "cylinder", axis, material, radius: dim(r), height: gap(from, to),
+  center: axis === "x" ? [mid(from, to), dim(u), dim(v)] : axis === "y" ? [dim(u), mid(from, to), dim(v)] : [dim(u), dim(v), mid(from, to)],
+});
 export const planMid = mid;
 export const planGap = gap;
 

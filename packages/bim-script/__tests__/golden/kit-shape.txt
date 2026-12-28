@@ -113,6 +113,8 @@ building.compareMaterialFlowAlternatives :: compareMaterialFlowAlternatives(ctx:
 building.compareWallAlternatives :: compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult
 building.copyMembers :: copyMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): string[]
 building.copyToLevels :: copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
+building.countertop :: countertop(ctx: ScriptContext, spec: CountertopSpec): string
+building.countertopReport :: countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]
 building.createPhase :: createPhase(ctx: ScriptContext, spec: { name: string; after?: string | null; id?: string }): string
 building.curtainWall :: curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string
 building.curtainWallPanels :: curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels
@@ -304,7 +306,7 @@ checks.insulationFit :: insulationFit(ctx: ScriptContext, spec: InsulationFitSpe
 checks.insulationPenetration :: insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult
 checks.loadedHandover :: loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>
 checks.mergeBranches :: mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; changedOnTheirs?: readonly string[]; changedOnOurs?: readonly string[]; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[]; baseSettings?: ModelSettings; oursSettings?: ModelSettings; theirsSettings?: ModelSettings }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[]; settings?: SettingsMergeResult }
-checks.move :: move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>
+checks.move :: move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>; move(ctx: ScriptContext, spec: readonly [VehicleCheckSpec, VehicleCheckSpec]): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>
 checks.openEnds :: openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport
 checks.openSpaceBoundaries :: openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult
 checks.orphanRuns :: orphanRuns(ctx: ScriptContext, options?: OrphanRunsOptions): OrphanRunsReport
@@ -418,6 +420,7 @@ cost.roofEdges :: roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: read
 cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
+cost.tileLayout :: tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout
 cost.versionDelta :: versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
 cost.wallFinishBands :: wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff
 cost.wallPaint :: wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff
@@ -888,6 +891,7 @@ plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: Propose
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
 plumbing.reviewCombustionAir :: reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
+plumbing.reviewExpansionTank :: reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview
 plumbing.reviewHotWaterLoop :: reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview
 plumbing.reviewIndirectWaste :: reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview
 plumbing.reviewRoofDrainage :: reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview
@@ -1108,6 +1112,9 @@ structural.proposeStudPacks :: proposeStudPacks(ctx: ScriptContext, transfer: st
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
+structural.roofUplift :: roofUplift(ctx: ScriptContext, spec: RoofUpliftSpec): string
+structural.roofUpliftOf :: roofUpliftOf(ctx: ScriptContext, id: string): RoofUpliftInfo
+structural.roofUplifts :: roofUplifts(ctx: ScriptContext): RoofUpliftInfo[]
 structural.saveFireBlocking :: saveFireBlocking(ctx: ScriptContext, id: string): readonly string[]
 structural.saveFloorFraming :: saveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveRoofFraming :: saveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly parts: readonly string[]; readonly replaced: number }

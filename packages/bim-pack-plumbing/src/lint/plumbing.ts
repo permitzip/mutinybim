@@ -73,7 +73,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 const MM_PER_FT = 304.8;
 
 const DRAIN_KINDS: ReadonlySet<string> = new Set(["sanitary", "grease_waste", "indirect_waste"]);
-const POTABLE_KINDS: ReadonlySet<string> = new Set(["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"]);
+export const POTABLE_KINDS: ReadonlySet<string> = new Set(["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"]);
 
 // ------------------------------------------------------------------ shared helpers
 
@@ -634,7 +634,7 @@ function isPrvFitting(els: Elements, fit: RunFitting): boolean {
   return rf?.family.pipe?.accessory === "prv" || /\bprv\b/i.test(fit.family ?? "");
 }
 
-function isCheckOrClosingFitting(els: Elements, fit: RunFitting): boolean {
+export function isCheckOrClosingFitting(els: Elements, fit: RunFitting): boolean {
   if (isPrvFitting(els, fit) || fit.family === "pipe.valve.check") return true;
   return /\b(check|prv|backflow|rpz|dcva)\b/i.test(fit.family ?? "");
 }
@@ -648,7 +648,7 @@ export function hasCheckValve(els: Elements, part: PartInstance): boolean {
   return def.category === "pipe_accessory" && [def.familyName, def.typeName].some((name) => /^(?:swing |spring |lift |double )?check[- ]?valve\b/i.test(name));
 }
 
-function isClosingDevicePart(els: Elements, part: PartInstance): boolean {
+export function isClosingDevicePart(els: Elements, part: PartInstance): boolean {
   if (backflowDeviceKindOf(els, part) !== null || isPrvPart(els, part)) return true;
   const def = partDef(els, part);
   if (!def) return false;
@@ -656,7 +656,7 @@ function isClosingDevicePart(els: Elements, part: PartInstance): boolean {
   return def.category === "pipe_accessory" && /\b(check[- ]?valve|backflow|pressure[- ]?reducing)\b/i.test(partWords(def, part));
 }
 
-function isExpansionTankPart(els: Elements, part: PartInstance): boolean {
+export function isExpansionTankPart(els: Elements, part: PartInstance): boolean {
   const def = partDef(els, part);
   if (!def) return false;
   if (readParam(def, part, "expansion_tank") === true) return true;

@@ -268,12 +268,13 @@ export class Sculpture {
     this.prism(paint, circle(0, 0, r, n), f, z0, z1);
   }
 
-  /** A round bar bent along points (an anchor's hook), closed at both ends. */
-  pipe(paint: Paint, path: readonly V3[], r: number, n = 10): void {
+  /** A round bar bent along points (an anchor's hook), closed at both ends. `up` is the way its rings are held when it lies flat. */
+  pipe(paint: Paint, path: readonly V3[], r: number, n = 10, up?: V3): void {
     const rings = path.map((p, i) => {
       const a = path[Math.max(0, i - 1)] ?? p, b = path[Math.min(path.length - 1, i + 1)] ?? p;
       const along = vunit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
-      const side = Math.abs(along[1]) < 0.9 ? Y : X;
+      // A bar that lies in one plane keeps one side all along, or its rings would turn against each other where it bends.
+      const side = up && Math.abs(along[0] * up[0] + along[1] * up[1] + along[2] * up[2]) < 0.9 ? up : Math.abs(along[1]) < 0.9 ? Y : X;
       const u = vunit(vcross(side, along)), v = vcross(along, u);
       return { along, points: Array.from({ length: n }, (_, k) => {
         const t = (2 * Math.PI * k) / n;

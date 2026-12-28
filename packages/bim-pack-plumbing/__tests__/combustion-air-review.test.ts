@@ -107,6 +107,40 @@ describe("plumbing.review_combustion_air", () => {
     expect(() => review(p, byOpening(), { openings: [{ id: "ST-1", freeArea: in2(200) }] })).toThrow(/louver/);
   });
 
+  it("refuses an outdoor-air fan as a second opening in the review and on the sheet", () => {
+    const p = new Plant().place("FAN", "builtin:inline-fan-oa-10@1", 9);
+    const openings = [{ id: "low", freeArea: in2(200) }, { id: "FAN", freeArea: in2(200) }];
+    expect(() => review(p, byOpening({ count: 2 }), { openings })).toThrow(/louver/);
+    const options = { source: "Example rule", openingIn2PerMbh: 1, openingCount: 2, openings: "low:200, FAN:200" };
+    expect(combustionAirSpec(p.head, { subjectId: asElementId("mech"), options })).toHaveProperty("refused");
+  });
+
+  it("counts a live outdoor-air louver and follows its instance choice", () => {
+    const typeId = "builtin:makeup-air-unit-480@2";
+    const p = new Plant().place("MAU", typeId, 18);
+    const openings = [{ id: "low", freeArea: in2(200) }, { id: "MAU", freeArea: in2(200) }];
+    const check = () => review(p, byOpening({ count: 2 }), { openings });
+    const choose = (kind: "louver" | "none" | "screen") => p.ok({ type: "set_parameters", id: "MAU", scope: "instance", intakes: { outdoor_air: kind } });
+    choose("louver");
+    expect(check()).toMatchObject({ status: "enough", byOpenings: "enough" });
+    const options = { source: "Example rule", openingIn2PerMbh: 1, openingCount: 2, openings: "low:200, MAU:200" };
+    const block = (model = p.head) => combustionAirSpec(model, { subjectId: asElementId("mech"), options });
+    const spec = block();
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.reads).toEqual(expect.arrayContaining(["low", "MAU", typeId]));
+    expect(spec.sections?.[1]?.rows.at(-1)?.at(-1)).toBe("Enough");
+    for (const id of ["low", "MAU", typeId]) {
+      const element = p.head.elements[id];
+      if (!element) throw new Error(id);
+      const removed = { ...element, deleted: true };
+      expect(block({ ...p.head, elements: { ...p.head.elements, [id]: removed } })).toHaveProperty("refused");
+    }
+    choose("none");
+    expect(check).toThrow(/louver/);
+    choose("screen");
+    expect(block()).toHaveProperty("refused");
+  });
+
   it("never says enough when something is missing", () => {
     expect(review(new Plant(), byRoom(5), { openTo: ["loft"] })).toMatchObject({ status: "not_known", roomVolume: null, problems: [{ problem: "height_missing", elementIds: ["loft"] }] });
     expect(review(new Plant(), {})).toMatchObject({ status: "not_known", problems: [{ problem: "rule_missing" }] });
