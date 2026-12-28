@@ -2212,12 +2212,21 @@ export const building = {
     ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
     return roomId;
   },
-  /** Read only. Finds unclaimed/overlapping plan area on one rectangular slab, considering only the supplied rooms. */
+  /** Read only. Finds unclaimed/overlapping plan area on one slab of any straight-edged outline (notched, with openings, diagonal or sloped), considering only the supplied rooms. */
   floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage {
-    if (!sliceOf(ctx)?.reads.levels && !sliceOf(ctx)?.reads.all) {
+    const slice = sliceOf(ctx);
+    if (!slice || (!slice.reads.levels && !slice.reads.all)) {
       return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
     }
-    return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+    return onWorking(ctx, "building.floorRoomCoverage", (model) => {
+      // A cut hosted on the slab changes its floor. Its record must be in the read to be seen.
+      const missing = activePackSet().items(HOST_VOID_POINT)
+        .filter((row) => row.hostKinds.includes("slab") && !sliceHoldsAll(slice, row.kind)).map((row) => row.kind);
+      if (missing.length) {
+        return { status: "not_checked", slabId, reason: `Add ${missing.join(", ")} to reads.kinds, or use reads.all, so cuts hosted on the slab are seen.`, excluded: [] };
+      }
+      return floorRoomCoverage(model.elements, slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+    });
   },
   /** Traces one space's values and named native section surfaces at a probe point, without editing. */
   roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport {
