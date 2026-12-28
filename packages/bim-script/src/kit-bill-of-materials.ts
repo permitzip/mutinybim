@@ -33,6 +33,7 @@ export interface BillOfMaterialsReadOptions {
 /** What `documents.billOfMaterialsSchedule` takes. */
 type BillOfMaterialsScheduleOptions = BillOfMaterialsReadOptions & { readonly name?: string; readonly id?: string };
 
+const THRESHOLD_OPTIONS = knownOptionKeys<NonNullable<BillOfMaterialsReadOptions["longLeadOver"]>>({ weeks: true });
 const READ_OPTIONS = knownOptionKeys<BillOfMaterialsReadOptions>({ longLeadOver: true, families: true });
 const SCHEDULE_OPTIONS = knownOptionKeys<BillOfMaterialsScheduleOptions>({ longLeadOver: true, families: true, name: true, id: true });
 
@@ -43,6 +44,7 @@ function kernelOptions(helper: string, options: BillOfMaterialsReadOptions): Bil
   if (options.longLeadOver !== undefined && (typeof weeks !== "number" || !Number.isFinite(weeks) || weeks < 0)) {
     throw new ScriptRunError(`${helper}: longLeadOver.weeks must be a number of weeks, 0 or more.`);
   }
+  if (options.longLeadOver) assertKnownOptions(options.longLeadOver, THRESHOLD_OPTIONS, `${helper}.longLeadOver`);
   if (options.families !== undefined && (!Array.isArray(options.families) || options.families.some((f) => typeof f !== "string"))) {
     throw new ScriptRunError(`${helper}: families must be a list of family names.`);
   }

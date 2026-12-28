@@ -135,4 +135,45 @@ describe("longLeadTimeline (#2285)", () => {
     expect(col("lead_order_by").slice(0, 3).every((v) => v === "" || v === null)).toBe(true);
     expect(() => longLeadTimelineScheduleDefinition({ longLeadOverWeeks: Number.NaN })).toThrow(/0 or more/);
   });
+
+  it("refreshes a live grid across the threshold, stage rescheduling and source removal", () => {
+    const base = model();
+    const state = (elements: typeof base) => ({ elements, connections: [], modelId: "timeline", revision: 1 as Revision, settings: DEFAULT_SETTINGS });
+    const def = longLeadTimelineScheduleDefinition({ longLeadOverWeeks: 12, families: ["ups"] });
+    const session = openScheduleWithFallback(state(base), def, { viewId: "v", revision: 1 as Revision });
+    const dates = () => {
+      const grid = session.rows();
+      const order = grid.values.get("lead_order_by");
+      return grid.rowElementIds?.map((ids, i) => [ids, order?.type === "text" ? order.values[i] : null]);
+    };
+    expect(dates()).toEqual([]);
+    const delayed = { ...base, "t.ups": typeEl("t.ups", withLeadTime(UPS, { weeks: 30, source: "Revised quote" })) };
+    session.apply({ model: state(delayed), revision: 2, changedIds: ["t.ups"] });
+    expect(dates()).toEqual([[["ups-1"], "2026-06-08"]]);
+    const shifted = { ...delayed, "st.early": stageEl("st.early", "Early power", 1, "2027-01-11", "2027-02-26") };
+    session.apply({ model: state(shifted), revision: 3, changedIds: ["st.early"] });
+    expect(dates()).toEqual([[["ups-1"], "2026-06-15"]]);
+    const unquoted = { ...shifted, "t.ups": typeEl("t.ups", { ...UPS, typeValues: { [LEAD_TIME_WEEKS_PARAM]: 30 } }) };
+    session.apply({ model: state(unquoted), revision: 4, changedIds: ["t.ups"] });
+    expect(dates()).toEqual([]);
+    session.apply({ model: state(shifted), revision: 5, changedIds: ["t.ups"] });
+    expect(dates()).toEqual([[["ups-1"], "2026-06-15"]]);
+    session.apply({ model: state(base), revision: 6, changedIds: ["t.ups", "st.early"] });
+    expect(dates()).toEqual([]);
+  });
+
+  it("readmits an excluded row when only its stage acquires a planned start", () => {
+    const base = model();
+    const state = { elements: base, connections: [], modelId: "timeline", revision: 1 as Revision, settings: DEFAULT_SETTINGS };
+    const def = longLeadTimelineScheduleDefinition({ longLeadOverWeeks: 12, families: ["Generator"] });
+    const session = openScheduleWithFallback(state, {
+      ...def, filters: [...def.filters, { path: "stage_need_by", op: "present" }],
+    }, { viewId: "v", revision: 1 as Revision });
+    expect(session.rows().rowElementIds).toEqual([]);
+    const elements = { ...base, "st.future": stageEl("st.future", "Future fit-out", 3, "2028-02-29", "2028-03-31") };
+    session.apply({ model: { ...state, elements }, revision: 2, changedIds: ["st.future"] });
+    expect(session.rows().rowElementIds).toEqual([["gen-1"]]);
+    const order = session.rows().values.get("lead_order_by");
+    expect(order?.type === "text" && order.values[0]).toBe("2027-03-02");
+  });
 });

@@ -29,9 +29,10 @@ export interface PartStageNeed {
 }
 
 /** The stage a placed or planned part is assigned to, or null when it is in none (or the stage is gone). */
-export function partStageNeed(elements: Elements, el: BimElement): PartStageNeed | null {
+export function partStageNeed(elements: Elements, el: BimElement, trackRead?: (id: string) => void): PartStageNeed | null {
   const stageId = constructionStageIdOf(el);
   if (stageId === null) return null;
+  trackRead?.(stageId);
   const stage = elements[stageId];
   if (!isConstructionStage(stage)) return null;
   const start = stage.stage.plannedStart?.slice(0, 10);
@@ -40,17 +41,19 @@ export function partStageNeed(elements: Elements, el: BimElement): PartStageNeed
 
 /** The date `weeks` calendar weeks before `needBy` (YYYY-MM-DD). */
 export function orderByDate(needBy: string, weeks: number): string {
-  return addCalendarDays(needBy, -Math.round(weeks * 7));
+  // Orders are dated to the day. A partial day requires the preceding date
+  // so the entire quoted lead time fits before the planned start.
+  return addCalendarDays(needBy, -Math.ceil(weeks * 7));
 }
 
 /** A part's order-by date: its stage's planned start less its type's stored lead time. Null when either is missing. */
-export function partOrderBy(elements: Elements, el: BimElement): string | null {
+export function partOrderBy(elements: Elements, el: BimElement, trackRead?: (id: string) => void): string | null {
   if (el.kind !== "part") return null;
   const type = elements[el.typeId];
   if (type?.kind !== "part_type") return null;
   const { weeks, source } = productValues(type.definition.typeValues);
   if (weeks === null || source === null) return null;
-  const need = partStageNeed(elements, el);
+  const need = partStageNeed(elements, el, trackRead);
   return need?.plannedStart ? orderByDate(need.plannedStart, weeks) : null;
 }
 

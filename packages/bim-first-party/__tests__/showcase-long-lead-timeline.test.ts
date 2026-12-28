@@ -10,6 +10,8 @@
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { buildSheetSceneFor, longLeadTimeline, sceneToSvg } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { commit } from "../../bim-kernel/__tests__/q7-fixtures";
 import { BILL_OF_MATERIALS_FAMILIES, BILL_OF_MATERIALS_LONG_LEAD_WEEKS } from "../src/seed/showcase-bill-of-materials";
 import { LONG_LEAD_TIMELINE_SHEET, LONG_LEAD_TIMELINE_VIEW } from "../src/seed/showcase-long-lead-timeline";
 
@@ -37,5 +39,14 @@ describe("Showcase E-154: long-lead timeline against the 4D stages", () => {
     // The UPS is under the threshold: not on the timeline.
     expect(words).not.toContain("Uninterruptible");
     expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BUILDING B — LONG-LEAD TIMELINE AGAINST THE 4D STAGES");
+  });
+
+  it("replaces the printed dates everywhere when Phase 2B moves one week", () => {
+    const next = withModelStatePacks(m, () => commit(m, {
+      type: "edit_construction_stage", stageId: "stage-campus-b-mep", plannedStart: "2026-12-08",
+    }));
+    const svg = sceneToSvg(buildSheetSceneFor(next, LONG_LEAD_TIMELINE_SHEET, { projectName: "Showcase" }));
+    for (const date of ["2026-03-03", "2026-06-09", "2026-12-08"]) expect(svg).toContain(date);
+    for (const date of ["2026-02-24", "2026-06-02", "2026-12-01"]) expect(svg).not.toContain(date);
   });
 });

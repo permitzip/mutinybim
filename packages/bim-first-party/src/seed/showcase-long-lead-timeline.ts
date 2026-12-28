@@ -10,14 +10,13 @@ export const LONG_LEAD_TIMELINE_VIEW = "view-e154-long-lead-timeline";
  * the lead times E-153 stored on the equipment types and the 4D stage the
  * data hall equipment is assigned to (Phase 2B), and prints a live schedule
  * of the long-lead types with the stage's planned start (NEED BY) and that
- * date less the lead time (ORDER BY). The note's dates come from the same
- * read a script gets (`schedule.longLeadTimeline`). Run after E-153.
+ * date less the lead time (ORDER BY). The note describes the live schedule
+ * without freezing the order dates at seed time. Run after E-153.
  */
 export function showcaseLongLeadTimeline(model: ModelState): readonly Command[] {
   const timeline = longLeadTimeline(model.elements, { longLeadOverWeeks: BILL_OF_MATERIALS_LONG_LEAD_WEEKS, families: BILL_OF_MATERIALS_FAMILIES });
   const dated = timeline.rows.filter((r) => r.orderBy !== null);
-  const first = dated[0];
-  if (!first || dated.length !== 2 || dated.length !== timeline.rows.length) throw new Error(`showcase: E-154 expects two dated long-lead types, read ${dated.length} of ${timeline.rows.length}`);
+  if (dated.length !== 2 || dated.length !== timeline.rows.length) throw new Error(`showcase: E-154 expects two dated long-lead types, read ${dated.length} of ${timeline.rows.length}`);
   const definition = longLeadTimelineScheduleDefinition({
     name: "BUILDING B — LONG-LEAD ORDER-BY DATES BY 4D STAGE",
     longLeadOverWeeks: BILL_OF_MATERIALS_LONG_LEAD_WEEKS,
@@ -35,8 +34,8 @@ export function showcaseLongLeadTimeline(model: ModelState): readonly Command[] 
       width: 680,
       paragraphs: [
         { runs: [{ text: "BUILDING B — LONG-LEAD TIMELINE AGAINST THE 4D STAGES", bold: true }] },
-        { runs: [{ text: `Each type with a lead time over ${BILL_OF_MATERIALS_LONG_LEAD_WEEKS} weeks (stored on E-153 with its source) against the 4D stage that first needs it. NEED BY is that stage's planned start; ORDER BY is NEED BY less the lead time.` }] },
-        { runs: [{ text: `First to order: ${first.label.split(":")[0]} by ${first.orderBy} (${first.leadTime.weeks} weeks before ${first.stage?.name ?? "its stage"} starts ${first.needBy}). Dates follow the stage and the lead time; none is typed in. Quotes are synthetic demo references.` }] },
+        { runs: [{ text: `Each type with a sourced lead time over ${BILL_OF_MATERIALS_LONG_LEAD_WEEKS} weeks on E-153 is listed by 4D stage. NEED BY is the stage’s planned start. ORDER BY allows the full lead time before that date.` }] },
+        { runs: [{ text: "Read the first dated row for the earliest order deadline. Blank dates mean the part needs a stage or its stage needs a planned start. Quotes are synthetic demo references." }] },
       ],
     },
   ];

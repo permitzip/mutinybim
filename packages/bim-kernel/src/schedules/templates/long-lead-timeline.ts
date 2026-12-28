@@ -50,7 +50,7 @@ export function longLeadTimelineScheduleDefinition(options: LongLeadTimelineSche
       field("family", "FAMILY", 44),
       field("type_name", "TYPE", 50),
       { id: "product", kind: "formula", heading: "PRODUCT", expression: `coalesce({product_manufacturer}, "${GENERIC_NOT_SELECTED}")`, widthMm: 34 },
-      { ...parameter(LEAD_TIME_WEEKS_PARAM, "LEAD TIME (WK)", 22), precision: { kind: "decimals", digits: 0 } },
+      { ...parameter(LEAD_TIME_WEEKS_PARAM, "LEAD TIME (WK)", 22), precision: { kind: "decimals", digits: 2 } },
       parameter(LEAD_TIME_SOURCE_PARAM, "LEAD TIME SOURCE", 40),
       field("construction_stage_name", "4D STAGE", 56),
       field("stage_need_by", "NEED BY (STAGE START)", 28),
