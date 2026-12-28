@@ -28,6 +28,19 @@ function baseboard(options: Partial<TrimStockOptions> = {}, model = office): Tri
 const lengths = (l: TrimStockLine) => l.cuts.map((c) => Math.round(c.cutMm)).sort((a, b) => b - a);
 
 describe("trimStockTakeoff", () => {
+  it("keeps the better offcut layout and accounts for allowances when choosing joint positions", () => {
+    const m = room(box("w", 0, 0, 5000, 2600), []);
+    const options = { stockMm: [2400, 3600], shortestJoinedMm: 1200 };
+    expect(lengths(baseboard(options, m))).toEqual(Array(6).fill(2400));
+    const withEnds = baseboard({ ...options, allowanceMm: 10 }, m);
+    expect(withEnds.cuts.every(c => c.cutMm === c.netMm + 10)).toBe(true);
+    expect(withEnds.cuts.every(c => c.netMm >= 1200)).toBe(true);
+    expect(withEnds.plan.netMm).toBe(14460);
+    const narrow = room(box("w", 0, 0, 5000, 1250), [], { x: 2500, y: 600 });
+    // Each 1200 piece shares a stick with a short wall. Six whole sticks cost more.
+    expect(baseboard(options, narrow).plan.boughtMm).toBe(12000);
+  });
+
   it("cuts each stretch whole, from the least length that can be bought", () => {
     const line = baseboard();
     expect(lengths(line)).toEqual([5800, 3800, 3800, 3450, 1450]);

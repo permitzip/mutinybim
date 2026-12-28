@@ -36,13 +36,14 @@ describe("the trim block", () => {
   });
 
   it("limits the least-length claim to the listed cuts when a wall needs a joint", () => {
-    // A 4800 × 2400 room could use six 2400s by joining each long wall in the middle.
-    // The chosen 3600 + 1200 cuts need more because the two short pieces plus kerf exceed 2400.
+    // With kerf, two 1200s will not fit one 2400. Joining at the midpoint saves 1200.
     const room = office(5000, 2600).head;
     const options = { ...GOOD, stockMm: "2400, 3600", shortestJoinedMm: 1200 };
     const line = trimStockTakeoff(room.elements, { ...options, stockMm: [2400, 3600] }).lines[0];
     expect(line?.plan.least).toBe(true);
-    expect(line?.plan.boughtMm).toBeGreaterThan(6 * 2400);
+    expect(line?.plan.boughtMm).toBe(6 * 2400);
+    expect(line?.buy).toEqual([{ stockMm: 2400, count: 6 }]);
+    expect(line?.joints).toBe(2);
     const table = trimStockSheetSpec(room, { subjectId: asElementId("s"), options });
     if ("refused" in table) throw new Error(table.refused);
     expect(table.sections?.[0]?.headers.at(-1)).toBe("Least for these cuts?");

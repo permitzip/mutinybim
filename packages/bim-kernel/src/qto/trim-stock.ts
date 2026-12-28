@@ -3,7 +3,7 @@
  * Baseboard and crown to buy and how to cut them: the unbroken stretches `roomTrimTakeoff` measures, cut from the
  * lengths the caller can buy. Stock lengths, saw cut and allowances are the caller's own. Nothing is assumed or priced.
  */
-import { planStock, splitStockLength, type StockPlan } from "../stock/stock-plan";
+import { planStock, splitStockLength, wholeStockJoint, type StockPlan } from "../stock/stock-plan";
 import type { BimElement, ElementId } from "../types";
 import { roomTrimTakeoff, type RoomNotMeasuredReason, type RoomTrimOptions, type TrimIssue, type TrimPiece, type TrimRun } from "./room-trim";
 
@@ -92,17 +92,20 @@ export function trimStockTakeoff(elements: Elements, options: TrimStockOptions):
   if (allowanceMm >= longest) throw new RangeError("The allowance must be less than the longest stock length.");
   if (shortestJoinedMm !== undefined && !(positive(shortestJoinedMm) && shortestJoinedMm + allowanceMm <= longest)) throw new RangeError("The shortest joined piece must be more than 0 and fit the longest stock length.");
 
+  const whole = wholeStockJoint(stockMm, allowanceMm);
   const { rooms, notMeasured } = roomTrimTakeoff(elements, trim);
   const line = (kind: TrimStockLine["trim"]): TrimStockLine | null => {
     const runs = rooms.flatMap((r) => { const run = r[kind]; return run ? [{ room: r, run }] : []; });
     if (runs.length === 0) return null;
-    const cuts: TrimCut[] = [];
+    let cuts: TrimCut[] = [];
+    const alternatives = new Map<number, number>();
     const tooLong: TrimCut[] = [];
     let joints = 0;
     // Two rooms may share a number. The id then tells their pieces apart.
-    const numbers = runs.map(({ room }) => room.number);
+    const numbers = new Map<string, number>();
+    for (const { room } of runs) numbers.set(room.number, (numbers.get(room.number) ?? 0) + 1);
     for (const { room, run } of runs) {
-      const name = room.number !== "" && numbers.filter((n) => n === room.number).length === 1 ? room.number : room.spaceId;
+      const name = room.number !== "" && numbers.get(room.number) === 1 ? room.number : room.spaceId;
       stretchesOf(run).forEach((s, i) => {
         const key = `${name} ${kind === "baseboard" ? "B" : "C"}${i + 1}`;
         const cut = (k: string, netMm: number): TrimCut => ({ key: k, spaceId: room.spaceId, hostIds: s.hostIds, netMm, cutMm: netMm + allowanceMm });
@@ -110,10 +113,27 @@ export function trimStockTakeoff(elements: Elements, options: TrimStockOptions):
         const parts = shortestJoinedMm === undefined ? [] : splitStockLength(s.lengthMm, longest - allowanceMm, shortestJoinedMm);
         if (parts.length === 0) return void tooLong.push(cut(key, s.lengthMm));
         joints += parts.length - 1;
-        parts.forEach((mm, k) => cuts.push(cut(`${key}.${k + 1}`, mm)));
+        const even = whole(s.lengthMm, parts.length, shortestJoinedMm ?? 0);
+        parts.forEach((mm, k) => {
+          if (even !== undefined && even !== mm) alternatives.set(cuts.length, even);
+          cuts.push(cut(`${key}.${k + 1}`, mm));
+        });
       });
     }
-    const plan = planStock({ pieces: cuts.map((c) => ({ key: c.key, lengthMm: Math.min(c.cutMm, longest), count: 1 })), stockMm, kerfMm });
+    const pack = (list: readonly TrimCut[]) => planStock({ pieces: list.map((c) => ({ key: c.key, lengthMm: Math.min(c.cutMm, longest), count: 1 })), stockMm, kerfMm });
+    let plan = pack(cuts);
+    // Offcuts can satisfy other rooms. Compare complete orders before moving joints.
+    if (alternatives.size && plan.boughtMm > plan.netMm) {
+      const other = cuts.map((c, i) => {
+        const netMm = alternatives.get(i);
+        return netMm === undefined ? c : { ...c, netMm, cutMm: netMm + allowanceMm };
+      });
+      const candidate = pack(other);
+      if (candidate.boughtMm < plan.boughtMm) {
+        cuts = other;
+        plan = candidate;
+      }
+    }
     const counts = new Map<number, number>();
     for (const s of plan.sticks) counts.set(s.stockMm, (counts.get(s.stockMm) ?? 0) + 1);
     return {
