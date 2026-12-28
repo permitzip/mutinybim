@@ -296,9 +296,15 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
   const scopeTypeElements = new Set(scopeTypes.flatMap((t) => byType.get(t) ?? []));
   const scopeElementTypes = new Set(scopeElements.map((id) => { const el = live(elements, id); return el ? typeIdOf(el) : null; }).filter((t): t is string => t !== null));
   const requirementSet = new Set(scopeRequirements);
+  // A named member narrows a type offer for instance checks. Type and requirement
+  // rows still match their own keys, independent of the instance scope.
+  const matchInstance = (b: DesignBasisRef, member: (id: string) => boolean, type: (id: string) => boolean) =>
+    b.elementIds?.length ? (b.elementIds.some(member) ? "element" : null)
+      : b.typeIds?.some(type) ? "type" : null;
   const touchesScope = (b: DesignBasisRef): boolean =>
-    (b.typeIds ?? []).some((t) => typeSet.has(t) || scopeElementTypes.has(t)) ||
-    (b.elementIds ?? []).some((e) => elementSet.has(e) || scopeTypeElements.has(e)) ||
+    matchInstance(b, (id) => elementSet.has(id), (id) => scopeElementTypes.has(id)) !== null ||
+    (b.typeIds ?? []).some((t) => typeSet.has(t)) ||
+    (b.elementIds ?? []).some((e) => scopeTypeElements.has(e)) ||
     (b.requirementRefs ?? []).some((r) => requirementSet.has(r));
   const missingIn = (b: DesignBasisRef): string[] => [...(b.elementIds ?? []), ...(b.typeIds ?? [])].filter((id) => !live(elements, id));
 
@@ -359,8 +365,7 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
       const el = elements[elementId];
       const typeId = el ? typeIdOf(el) : null;
       return entry({ elementId }, labelOf(el, elementId), [elementId], (b) =>
-        b.elementIds?.length ? (b.elementIds.some((id) => id === elementId) ? "element" : null)
-          : typeId !== null && b.typeIds?.some((id) => id === typeId) ? "type" : null);
+        matchInstance(b, (id) => id === elementId, (id) => id === typeId));
     }),
     ...scopeRequirements.map((requirementRef) => entry({ requirementRef }, requirementRef, [], (b) => ((b.requirementRefs ?? []).includes(requirementRef) ? "requirement" : null))),
   ];

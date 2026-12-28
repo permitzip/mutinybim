@@ -115,6 +115,19 @@ describe("submittal coverage (#2303)", () => {
     ]);
   });
 
+  it("uses the same explicit members for the scope warning and instance coverage", () => {
+    const items = [{ id: "1", label: "Grille data" }];
+    const offered = { typeIds: ["GR-1"] };
+    const one = add(typed("coverage-one"), "SUB-1", items, { ...offered, elementIds: ["W-12"] });
+    const other = submittalCoverage(one.elements, { elementIds: ["W-13"] });
+    expect(other.totals.submitted).toBe(0);
+    expect(other.notInDesign).toMatchObject([{ itemId: "1", why: "not_in_scope" }]);
+    const all = add(typed("coverage-all"), "SUB-1", items, offered);
+    const covered = submittalCoverage(all.elements, { elementIds: ["W-13"] });
+    expect(covered.totals.submitted).toBe(1);
+    expect(covered.notInDesign).toEqual([]);
+  });
+
   it("lists an item naming a deleted element and one naming nothing in scope", () => {
     let m = typed("cov-d");
     m = add(m, "SUB-1", [
