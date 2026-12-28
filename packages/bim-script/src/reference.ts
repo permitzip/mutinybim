@@ -13439,6 +13439,43 @@ export interface CaseworkRuns {
   readonly notMeasured: readonly { readonly elementId: string; readonly reason: CaseworkNotMeasured }[];
 }
 
+/** A tile laid in rows. Every size is yours. */
+export interface TileLayoutSpec {
+  /** A slab, a room, or a floor finish drawn as an area. */
+  readonly target: string;
+  /** length runs along the rows. */
+  readonly tile: { readonly length: Measure; readonly width: Measure; readonly joint: Measure };
+  /** A corner of one tile, in plan. */
+  readonly start: { readonly x: Measure; readonly y: Measure };
+  /** Direction of the rows, counter-clockwise from +X, in degrees. Left out: 0. */
+  readonly angle?: number;
+  /** How far each row steps along from the last, as a ratio of a tile and its joint: units.of("ratio", 50, "%"). Left out: 0. */
+  readonly rowOffset?: Measure;
+  /** Extra tiles, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  readonly perBox?: number;
+  /** Count the cuts with a side shorter than this. */
+  readonly minCut?: Measure;
+}
+/** Areas are m2 and sizes mm. */
+export interface TileLayout {
+  readonly planM2: number;
+  /** On the slope. The same as planM2 on a flat face. */
+  readonly surfaceM2: number;
+  /** Laid tile, less joints. */
+  readonly tileM2: number;
+  readonly full: number;
+  readonly cut: number;
+  /** Largest count first. rectangle is false for a notched or angled piece. */
+  readonly cuts: readonly { readonly lengthMm: number; readonly widthMm: number; readonly rectangle: boolean; readonly count: number }[];
+  readonly smallestCutMm: number | null;
+  /** Cuts with a side under minCut. Null when it isn't given. */
+  readonly narrowCuts: number | null;
+  /** Full and cut tiles, one new tile for each cut, before waste. */
+  readonly needed: number;
+  readonly order: number;
+  readonly boxes: number | null;
+}
 export type LayerSpace = "solid" | "framed" | "cavity";
 export interface LayerTakeoffLine {
   readonly materialId: string;

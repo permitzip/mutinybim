@@ -32,6 +32,9 @@ import {
   isMaterialLayerFunction,
   type LayerTakeoff,
   type LayerTakeoffOptions,
+  tileFaceOf,
+  tileLayout,
+  type TileLayout,
   roomTrimTakeoff,
   type RoomTrimTakeoff,
   type AssemblyPattern,
@@ -79,6 +82,8 @@ export type {
   LayerTakeoffLine,
   LayerTakeoffOptions,
   LayerThicknessMismatch,
+  TileCut,
+  TileLayout,
   RoomNotMeasuredReason,
   RoomTrim,
   RoomTrimTakeoff,
@@ -238,6 +243,26 @@ export interface RoomWallFinishesSpec {
   /** Space ids. Default: every room in the model. */
   readonly spaceIds?: readonly string[];
 }
+/** A tile laid in rows. Every size is yours. */
+export interface TileLayoutSpec {
+  /** A slab, a room, or a floor finish drawn as an area. */
+  readonly target: string;
+  /** `length` runs along the rows. */
+  readonly tile: { readonly length: Measure; readonly width: Measure; readonly joint: Measure };
+  /** A corner of one tile, in plan. */
+  readonly start: { readonly x: Measure; readonly y: Measure };
+  /** Direction of the rows, counter-clockwise from +X, in degrees. Left out: 0. */
+  readonly angle?: number;
+  /** How far each row steps along from the last, as a ratio of a tile and its joint: units.of("ratio", 50, "%"). Left out: 0. */
+  readonly rowOffset?: Measure;
+  /** Extra tiles, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  readonly perBox?: number;
+  /** Count the cuts with a side shorter than this. */
+  readonly minCut?: Measure;
+}
+const TILE_LAYOUT_OPTIONS = knownOptionKeys<TileLayoutSpec>({ target: true, tile: true, start: true, angle: true, rowOffset: true, waste: true, perBox: true, minCut: true });
+const TILE_OPTIONS = knownOptionKeys<TileLayoutSpec["tile"]>({ length: true, width: true, joint: true });
 const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
 const VERSION_DELTA_OPTIONS = knownOptionKeys<VersionDeltaSpec>({ from: true, to: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
@@ -303,6 +328,40 @@ export const cost = {
     assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
     if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
     return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
+  /**
+   * Lay a tile pattern over a slab, a room or a floor finish: whole tiles, cut tiles by size, the smallest cut, and how
+   * many tiles and boxes to order. Each cut takes a new tile. Areas are m², sizes mm. Reads only, no prices.
+   */
+  tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout {
+    const helper = "cost.tileLayout";
+    if (!spec?.tile || !spec.start || !spec.waste || typeof spec.target !== "string") throw new ScriptRunError(`${helper} needs target, tile, start and waste.`);
+    assertKnownOptions(spec, TILE_LAYOUT_OPTIONS, helper);
+    assertKnownOptions(spec.tile, TILE_OPTIONS, `${helper}.tile`);
+    const inUnit = (m: Measure, unit: "mm" | "1", what: string): number => {
+      try {
+        return measureIn(m, unit);
+      } catch {
+        throw new ScriptRunError(`${helper}: ${what}.`);
+      }
+    };
+    const long = (m: Measure, what: string): number => inUnit(m, "mm", `${what} must be a length`);
+    const ratio = (m: Measure, what: string): number => inUnit(m, "1", `give ${what} as a ratio, such as units.of("ratio", 10, "%")`);
+    const pattern = {
+      lengthMm: long(spec.tile.length, "tile.length"), widthMm: long(spec.tile.width, "tile.width"), jointMm: long(spec.tile.joint, "tile.joint"),
+      start: { x: long(spec.start.x, "start.x"), y: long(spec.start.y, "start.y") }, wasteRatio: ratio(spec.waste, "waste"),
+      ...(spec.angle === undefined ? {} : { angleDeg: spec.angle }), ...(spec.rowOffset ? { rowOffset: ratio(spec.rowOffset, "rowOffset") } : {}),
+      ...(spec.perBox === undefined ? {} : { perBox: spec.perBox }), ...(spec.minCut ? { minCutMm: long(spec.minCut, "minCut") } : {}),
+    };
+    return onCompleteWorking(ctx, helper, (model) => {
+      const face = tileFaceOf(model.elements, spec.target);
+      if ("refused" in face) throw new ScriptRunError(`${helper}: ${face.refused}`);
+      try {
+        return tileLayout(face, pattern);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
