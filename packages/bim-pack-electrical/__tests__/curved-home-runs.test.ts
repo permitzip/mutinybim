@@ -83,6 +83,18 @@ it("mirrors at a cropped left edge and respects the plan's working angle", () =>
   expect((turned.tip.y - turned.from.y) - (turned.tip.x - turned.from.x)).toBeCloseTo(6.72 * 48 * Math.SQRT2);
 });
 
+it("keeps a visible arrow in a short crop even when no direction has the full label margin", () => {
+  const { model, shown, view, run } = fixture();
+  const tight = { ...view, cropMin: { x: -180, y: -480 }, cropMax: { x: 5000, y: 480 } };
+  const hr = run(tight);
+  if (!hr) throw new Error("Missing home run");
+  expect(hr.tip.x).toBeGreaterThan(0);
+  const toPaper = ({ x, y }: Vec2) => ({ x: x / 48, y: -y / 48 });
+  const prims: Primitive[] = [];
+  drawCircuitGraphics({ scale: 48, toPaper, prims, window: { min: { x: -180 / 48, y: -10 }, max: { x: 5000 / 48, y: 10 } } }, model, tight, shown);
+  expect(prims).toContainEqual(expect.objectContaining({ kind: "text", text: hr.label, anchor: "middle" }));
+});
+
 it("refuses explicit writes with an older peer", () => {
   const { model, view } = fixture("floor_plan", false);
   const edit = withUpgradePolicy(() => false, () => executeCommand(model, {

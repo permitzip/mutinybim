@@ -350,6 +350,7 @@ export function withCircuitHomeRun(view: ViewElement, linkId: string, homeRun: H
   const nextHr: HomeRunHint | undefined = homeRun
     ? {
         ...(homeRun.memberId !== undefined ? { memberId: homeRun.memberId } : {}),
+        ...(homeRun.note !== undefined ? { note: homeRun.note } : {}),
         ...(homeRun.tipOffset !== undefined ? { tipOffset: roundPt(homeRun.tipOffset) } : {}),
         ...(homeRun.bendOffset !== undefined ? { bendOffset: roundPt(homeRun.bendOffset) } : {}),
         ...(homeRun.labelOffset !== undefined ? { labelOffset: roundPt(homeRun.labelOffset) } : {}),
@@ -1243,13 +1244,17 @@ function sweptHomeRun(home: Node, scale: number, view: ViewElement, turn: number
   };
   const fits = (p: Vec2) => p.x >= view.cropMin.x && p.x <= view.cropMax.x && p.y >= view.cropMin.y && p.y <= view.cropMax.y;
   const first = sweep(-1, 1);
+  let visible: typeof first | undefined;
   for (const y of [1, -1]) {
     for (const x of [-1, 1]) {
       const candidate = x === -1 && y === 1 ? first : sweep(x, y);
-      if (fits(candidate.tip) && fits(step(candidate.tip, x * 5, y * 3.5))) return candidate;
+      if (!fits(candidate.tip)) continue;
+      visible ??= candidate;
+      if (fits(step(candidate.tip, x * 5, y * 3.5))) return candidate;
     }
   }
-  return first;
+  // A narrow crop may fit the arrow but need an alternate label position.
+  return visible ?? first;
 }
 
 /** The circuit drawing for one link in model mm, or null when none of its members is shown. */
@@ -1907,6 +1912,8 @@ export interface CircuitHomeRunOnPaper {
   readonly fromPaper: Vec2;
   readonly tipPaper: Vec2;
   readonly tipModel: Vec2;
+  /** Dragging the shaft takes over the automatic sweep, including its tip. */
+  readonly sweep?: boolean;
   /** Current mid-shaft point on paper (for curving the home run). */
   readonly midPaper: Vec2;
   readonly pathPaper: readonly Vec2[];
@@ -1958,6 +1965,7 @@ export function circuitHomeRunsOnPaper(model: ModelState, rawView: ViewElement, 
       fromPaper,
       tipPaper,
       tipModel: hr.tip,
+      ...(hr.sweep ? { sweep: true } : {}),
       midPaper: mid,
       pathPaper,
       label: text,
