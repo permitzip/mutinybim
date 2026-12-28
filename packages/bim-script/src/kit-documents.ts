@@ -351,13 +351,14 @@ import { clarificationEvidenceReview, type ClarificationEvidenceReview, type Cla
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
-import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
+import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { assetRegisterSchedule } from "./kit-asset-register";
+import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
@@ -3116,6 +3117,13 @@ function requireConflictQuestions(ctx: ScriptContext): void {
 }
 
 export const documents = {
+  /** The Files page's next issue per sheet. Null when the host does not supply issued sets. */
+  issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null {
+    const slice = sliceOf(ctx);
+    if (!slice?.reads.issuedAgain) throw new ScriptReadError("Declare reads.issuedAgain: true to compare issued drawing sets.");
+    return slice.issuedAgain ?? null;
+  },
+
   /**
    * Named layout points on one level for a total station or layout tool: grid intersections (`A-3`), both ends of named
    * walls (`<wall>-S`, `<wall>-E`) and the centre of every wall sleeve, each with its model position and its site
@@ -3383,6 +3391,10 @@ export const documents = {
   billOfMaterialsSchedule,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
+  /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), and every step that dropped out with the reason. */
+  commissioningChecklist: commissioningChecklistRead,
+  /** A live commissioning checklist block for `documents.placeCalcBlock`: stores one template (and optionally the parts) and reads the model each time the sheet draws. */
+  commissioningChecklistBlock,
   /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
