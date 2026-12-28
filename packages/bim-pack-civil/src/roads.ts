@@ -130,6 +130,12 @@ export const ROAD_STRIP_KIND_ROW: ElementKindItem = {
   viewCategory: "structure",
   scheduleListing: "stored_order",
   upgrade: { newForOlderPeers: true },
+  play: {
+    // The strip mesh depends on its path and cross section. Road names and
+    // user-supplied identifiers used only for schedules stay in the project.
+    fields: ["levelId", "alignmentId", "use", "side", "innerMm", "widthMm", "innerRiseMm", "riseMm", "depthMm", "fromStationMm", "toStationMm"],
+    blank: { name: "Strip", roadName: "Road", roadId: "road" },
+  },
   shape: {
     fields: [
       { name: "levelId", form: "text" }, { name: "name", form: "text", authored: true }, { name: "roadId", form: "text" }, { name: "roadName", form: "text", authored: true },

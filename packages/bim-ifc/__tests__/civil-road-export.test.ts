@@ -21,8 +21,10 @@ it("writes each strip of a road as its own element", () => {
   const { text } = exportIfc({ model: m.head, project: { id: "4a7c9e21-8b3d-4f6a-9c12-7e5f8a2b4c6e", name: "Road" }, timeStamp: "2026-12-28T00:00:00Z" });
   const file = readStep(text);
   expect(danglingReferences(file)).toEqual([]);
-  expect(entityCounts(file)).toMatchObject({ IFCPAVEMENT: 2, IFCKERB: 1, IFCGEOGRAPHICELEMENT: 1 });
+  expect(entityCounts(file)).toMatchObject({ IFCALIGNMENT: 1, IFCALIGNMENTHORIZONTAL: 1, IFCALIGNMENTVERTICAL: 1, IFCPAVEMENT: 2, IFCKERB: 1, IFCGEOGRAPHICELEMENT: 1 });
   expect(text).toMatch(/=IFCKERB\('[^']+',[^,]*,'Curb, left'/);
+  expect(text).not.toContain("IFCFURNISHINGELEMENT(");
+  expect(text).toMatch(/=IFCALIGNMENT\([^;]*,#\d+,#\d+[,)]/);
   // Every strip has a placed shape.
   expect([...text.matchAll(/=IFC(?:PAVEMENT|KERB|GEOGRAPHICELEMENT)\(([^;]*)\);/g)].map((e) => /#\d+,#\d+/.test(e[1] ?? ""))).toEqual([true, true, true, true]);
 });

@@ -3,10 +3,10 @@
  *
  * Roads along a stationed centreline. The expected figures are worked by hand in each test, not taken from the code.
  */
-import { asElementId, buildViewScene, closedTriangleMeshVolumeM3, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, renderCalcBlock, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, buildViewScene, closedTriangleMeshVolumeM3, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, renderCalcBlock, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { bindModelPacks, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
-import { CIVIL_ROAD_REPORT_READ, filletedPath, ROAD_QUANTITIES_SHEET, ROAD_QUANTITIES_SHEET_ID, ROAD_LINT_RULES, roadReport, roadStrips, type RoadReport } from "../src";
+import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
+import { CIVIL_ROAD_REPORT_READ, filletedPath, ROAD_QUANTITIES_SHEET, ROAD_QUANTITIES_SHEET_ID, roadReport, roadStrips, type RoadReport } from "../src";
 import { CIVIL_SET, commit } from "./fixtures/synthetic-site";
 
 function refusal(m: ModelState, step: object): string {
@@ -102,12 +102,7 @@ describe("roads along a centreline", () => {
   });
 
   it("reports a missing centreline as a model check", () => {
-    const rule = ROAD_LINT_RULES[0];
-    const run = (m: ModelState) => {
-      const out: { readonly message: string }[] = [];
-      withModelStatePacks(m, () => { for (const s of roadStrips(m.elements)) rule?.run({ model: m, levelNameOf: () => "Site", emit: (f: { message: string }) => { out.push(f); } } as never, m.elements[asElementId(s.id)] as BimElement); });
-      return out;
-    };
+    const run = (m: ModelState) => runPackLint(m, CIVIL_SET).filter(f => f.rule === "civil.road_not_drawn");
     expect(run(curved)).toEqual([]);
     const found = run(commit(curved, { type: "delete_elements", ids: ["cl"], policy: "disconnect" }));
     expect(found).toHaveLength(4);
