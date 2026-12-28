@@ -12,6 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
+import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
 import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-move-copy";
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
@@ -1417,6 +1418,7 @@ describe("createShowcaseDemoModel", () => {
       "C-109",
       "C-110",
       "C-111",
+      "C-112",
       "C-118",
       "C-120",
       "C-301",
@@ -1429,6 +1431,7 @@ describe("createShowcaseDemoModel", () => {
       "E-106",
       "E-152",
       "E-153",
+      "E-170",
       "E-201",
       "E-202",
       "E-203",
@@ -1450,6 +1453,7 @@ describe("createShowcaseDemoModel", () => {
       "G-031",
       "G-032",
       "G-033",
+      "G-034",
       "G-057",
       "G-058",
       "G-059",
@@ -1482,6 +1486,7 @@ describe("createShowcaseDemoModel", () => {
       "G-462",
       "G-463",
       "G-464",
+      "G-465",
       "G-466",
       "G-700",
       "G-704",
@@ -1526,16 +1531,19 @@ describe("createShowcaseDemoModel", () => {
       "G-935",
       "G-937",
       "G-938",
+      "G-939",
       "G-940",
       "G-941",
       "G-945",
       "G-946",
       "G-950",
       "G-955",
+      "G-957",
       "G-962",
       "G-965",
       "G-970",
       "G-975",
+      "G-977",
       "G-980",
       "G-985",
       "G-988",
@@ -1585,6 +1593,7 @@ describe("createShowcaseDemoModel", () => {
       "M-320",
       "M-321",
       "M-322",
+      "M-330",
       "M-401",
       "M-402",
       "M-403",
@@ -1596,6 +1605,7 @@ describe("createShowcaseDemoModel", () => {
       "M-409",
       "M-501",
       "M-701",
+      "M-710",
       "M-730",
       "P-001",
       "P-101",
@@ -1615,7 +1625,9 @@ describe("createShowcaseDemoModel", () => {
       "P-115",
       "P-116",
       "P-117",
+      "P-118",
       "P-119",
+      "P-131",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1718,6 +1730,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1117",
       "A-1118",
       "A-1120",
+      "A-1125",
       "A-1130",
       "A-1140",
       wallOpeningSheet,
@@ -1780,7 +1793,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
       } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152" || sh.number === "G-905") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
-      } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-027" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "G-908" || sh.number === "Q-001" || sh.number === "Q-005") {
+      } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-027" || sh.number === "G-034" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "G-908" || sh.number === "Q-001" || sh.number === "Q-005") {
         // Drawing-control and review notes sheets: text, title block and selected viewports only.
         expect((scene.textBlocks?.length ?? 0) + scene.primitives.length).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-704") {
@@ -2044,7 +2057,7 @@ describe("createShowcaseDemoModel", () => {
         for (const mark of ["D-RENO-A", "D-RENO-B", "D-RENO-C"]) expect(text).toContain(mark);
         expect(text).toContain("WALLS JOIN BY WHAT STANDS");
         // New walls and the wall coming out at their own rates; the door coming out has none, and what stays is only counted.
-        for (const words of ["PRICED BY PHASE", "$8,268", "$574", "No rate", "Not work", "$11,242"]) expect(text).toContain(words);
+        for (const words of ["PRICED BY PHASE", "$8,268", "$574", "No rate", "Not work", "$11,242", "TAKE OUT THE PARTITION AND DOOR", "+16 ft of walls to demolish", "+1 door to demolish"]) expect(text).toContain(words);
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2191,6 +2204,9 @@ describe("createShowcaseDemoModel", () => {
         // One small wall elevation and a plan of the wall and a slab, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OPENINGS NOTHING FILLS, FROM AN IFC FILE (mm)");
+      } else if (sh.number === "G-939") {
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("INSULATION ON A CONICAL TAP IN THE IFC FILE");
       } else if (sh.number === "G-941") {
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A DATA TRAY AND A BUSWAY ENVELOPE");
@@ -2322,6 +2338,9 @@ describe("createShowcaseDemoModel", () => {
         // One short sanitary branch, its tags and the preview note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p117-pipe-grade")).toBe(true);
         expect(scene.primitives.length).toBeGreaterThan(50);
+      } else if (sh.number === "P-118") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CW-118");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-116") {
         // Three short mains and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
@@ -2406,6 +2425,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "E-170") {
+        // One live block: LP-1's declared load scenarios, totals worked out as it draws (showcase-load-scenarios.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Receptacles with EF-1 starting");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e170-load-scenarios")).toBe(true);
       } else if (sh.number === "A-1130") {
         // The design studio's plan and its live room-constraints table (showcase-room-constraints.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2443,10 +2467,20 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(120);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-330") {
+        // Two live blocks: synthetic utility years against the model's estimate, month by month (showcase-measured-energy.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(120);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-980") {
         // One live schedule: the questions as BCF 3.0 topics (showcase-bcf-topics.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g980-bcf-topics")).toBe(true);
+      } else if (sh.number === "G-977") {
+        // One live block: the design value report, with what it can't compare or won't show named (showcase-design-value.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(120);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED OR NOT SHOWN, AND WHY");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-985") {
         // One live block: the as-built record set check of A-101 and A-106 (showcase-record-set.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -2456,10 +2490,18 @@ describe("createShowcaseDemoModel", () => {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-465") {
+        // A small plan of two round ducts, a beam and a supply duct, and two live readings (showcase-round-clearance.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-962") {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-112") {
+        const svg = sceneToSvg(scene);
+        expect(svg).toContain("C-101 GRADING LINES AS 3D CURVES (LIVE FROM THE MODEL)");
+        expect(svg).toContain(">South Drainage Swale<");
       } else if (sh.number === "C-120") {
         // One live table: the site safety zones as the GeoJSON zone file writes them (showcase-site-safety-zones.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -2494,6 +2536,11 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "G-034") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        expect(plain).toContain("ISSUED AGAIN LATER");
+        expect(plain).toContain("ISSUED FOR COORDINATION");
+      }
       if (sh.number === "G-905") {
         const plain = svg.replace(/\u00a0/g, " ");
         expect(plain).toContain("SAME-SCALE PLAN REVIEW");
@@ -3186,7 +3233,9 @@ describe("createShowcaseDemoModel", () => {
     // has a column below it. Retain each end in the load path report.
     // S-636's beam carries steel joists; its columns are not modelled, and the sheet says so.
     const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2], "s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
-      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins];
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins,
+      // G-465's beam only stands over a round duct to show its clearance range; it carries nothing.
+      ROUND_CLEARANCE_BEAM];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
