@@ -193,8 +193,14 @@ function linkedAround(linked: readonly LinkedSurfaceSource[], near: Aabb): Pick<
   return { bodies, linkedNear: linkedNear.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)) };
 }
 
-export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], near: Aabb, clearMm: number): Around {
+/**
+ * `search` is how far a route's line may go. What stands past it can still be too near a route at its edge, so what is
+ * read reaches further, by the service's own size and the clearance: a short reach never hides something in the way.
+ */
+export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], search: Aabb, clearMm: number): Around {
   const { elements } = model;
+  const swept = Math.max(0, ...runs.map((r) => { const line = isService(r) ? serviceBodyOf(elements, r)?.line : null; return line ? Math.max(line.w, line.h) : 0; }));
+  const near = growAabb(search, clearMm + swept);
   const boxOf = (e: BimElement) => elementShape(elements, e, () => null)?.box;
   const within = (e: BimElement) => { const b = boxOf(e); return b !== undefined && aabbOverlap(b, near); };
   const hosts = [...elementsOfKind(elements, "component"), ...elementsOfKind(elements, "part")].filter((e) => isContactHost(elements, e) && within(e));
