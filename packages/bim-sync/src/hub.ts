@@ -5,6 +5,7 @@ import {
   elementCount,
   elementKindTable,
   elementValues,
+  beamDepthScale,
   isListFilter,
   isServerOnlyCommand,
   KINDS_ADDON_OWNED_FEATURE,
@@ -381,6 +382,9 @@ export class SyncHub {
           this.pendingSenders.set(revision, sender);
           this.addPending(this.pendingBySender, sender, revision);
         }
+      } else {
+        // A serial commit is saved before this broadcast. Its durable callback runs afterwards.
+        this.durable = Math.max(this.durable, revision);
       }
       // Schedules are evaluated here, on the server: a lost client broadcast (drill) does not skip them.
       this.schedules?.onCommit(changeset);
@@ -1087,6 +1091,7 @@ export class SyncHub {
     const readsFixedUnits = peerHas(peer, PROTOCOL_FEATURES.annotationDimensionFixedUnits);
     const readsCount = peerHas(peer, PROTOCOL_FEATURES.scheduleAutoCount);
     const readsLists = peerHas(peer, PROTOCOL_FEATURES.schedulesListFilters);
+    const readsSquareDepth = peerHas(peer, PROTOCOL_FEATURES.beamsDepthSquare);
     for (const el of elements) {
       if (!readsMarkerLevel && el.kind === "view" && !el.deleted && el.props?.markerLevelId !== undefined) {
         return "This model has a section or elevation with a separate marker level. Reload the page to update the app, then open the model again";
@@ -1099,6 +1104,10 @@ export class SyncHub {
       }
       if (!readsLists && el.kind === "view" && !el.deleted && el.props?.scheduleV2?.filters.some(isListFilter)) {
         return "This model has a schedule with a list filter that this version of the app can't read. Reload the page to update the app, then open the model again";
+      }
+      // A level beam is the same either way, so an older app keeps working in a model with no sloped one.
+      if (!readsSquareDepth && el.kind === "beam" && beamDepthScale(el) !== 1) {
+        return "This model has a sloped beam whose depth is measured square to it. Reload the page to update the app, then open the model again";
       }
       if (!readsBorders && el.kind === "sheet" && !el.deleted && el.props?.titleBlockRow?.definition.borderStyles) {
         return "This model has custom sheet borders. Reload the page to update the app, then open the model again";

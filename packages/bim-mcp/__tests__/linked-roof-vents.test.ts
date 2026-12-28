@@ -25,7 +25,7 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
   ctx.report("vents", { findings: (report.findings ?? []).map((f) => [f.rule, f.message]) });
 } });`;
 
-const link = (id: string): IfcReference => ({ id, label: "Architect", currentVersionId: `${id}-v1`, disciplines: ["architecture"], contributor: null,
+const link = (id: string, label = "Architect"): IfcReference => ({ id, label, currentVersionId: `${id}-v1`, disciplines: ["architecture"], contributor: null,
   adjustment: { x: 0, y: 0, z: 0, rotationDeg: 0 }, adjustedAt: null,
   versions: [{ id: `${id}-v1`, number: 1, bytes: 1, fragBytes: 2, fileId: "f", originalFileName: "a.ifc", createdAt: "now", suppliedBy: { name: "T", organization: null } }] });
 /** A flat linked roof over the vent, its top at `topFt`. */
@@ -35,7 +35,7 @@ const roof = (topFt: number): LinkedSurfaceElement => {
 };
 
 let refs: readonly IfcReference[] = [];
-let read: () => { elements: LinkedSurfaceElement[]; skipped: number };
+let read: (version: string) => { elements: LinkedSurfaceElement[]; skipped: number };
 let client: Client;
 let close: () => Promise<void>;
 
@@ -44,7 +44,7 @@ beforeAll(async () => {
   const store = startInMemoryModelServer();
   const model: ModelState = { modelId: "vents", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   await store.seed(model);
-  const linkedSurfaces: BimToolHost["linkedSurfaces"] = (_extra, _project, modelId) => hostedSurfaces(async () => refs, async () => read())(modelId ?? "", async () => true);
+  const linkedSurfaces: BimToolHost["linkedSurfaces"] = (_extra, _project, modelId) => hostedSurfaces(async () => refs, async (version) => read(version))(modelId ?? "", async () => true);
   const host = createLocalHost({ server: store, repoRoot: resolve(__dirname, "../../.."), linkedSurfaces });
   const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS });
   client = new Client({ name: "linked-roof-vents", version: "1" });
@@ -61,6 +61,11 @@ async function vents(options = ""): Promise<unknown> {
   if (!result.report?.[0]) throw new Error(text);
   return result.report[0].value.findings;
 }
+/** The architect's link holds `element`; every other link fails to read. */
+const besideUnread = (element: LinkedSurfaceElement) => (version: string) => {
+  if (version !== "a-v1") throw new Error("no file");
+  return { elements: [element], skipped: 0 };
+};
 const review = (words: RegExp) => [["vent-roof-review", expect.stringMatching(words)]];
 
 it.each<[string, () => void, string, unknown]>([
@@ -68,8 +73,12 @@ it.each<[string, () => void, string, unknown]>([
   ["a linked roof the vent clears: no finding", () => { refs = [link("a")]; read = () => ({ elements: [roof(9)], skipped: 0 }); }, "", []],
   ["a linked roof above the vent: an error", () => { refs = [link("a")]; read = () => ({ elements: [roof(14)], skipped: 0 }); }, "",
     [["vent-roof-terminal", expect.stringMatching(/below the top of the linked roof over it \(Main roof\)/)]]],
-  ["a link that is still loading", () => { refs = [link("a")]; read = () => { throw new Error("still loading"); }; }, "", review(/linked models were not fully read$/)],
-  ["a link with objects the reader left out", () => { refs = [link("a")]; read = () => ({ elements: [{ ...roof(9), kind: "wall" }], skipped: 3 }); }, "", review(/linked models were not fully read$/)],
+  ["a link that is still loading", () => { refs = [link("a")]; read = () => { throw new Error("still loading"); }; }, "", review(/linked model "Architect" was not fully read$/)],
+  ["a link with objects the reader left out", () => { refs = [link("a")]; read = () => ({ elements: [{ ...roof(9), kind: "wall" }], skipped: 3 }); }, "", review(/linked model "Architect" was not fully read$/)],
+  ["a linked roof above the vent, beside a link that can't be read: still an error", () => { refs = [link("b", "Structure"), link("a")]; read = besideUnread(roof(14)); }, "",
+    [["vent-roof-terminal", expect.stringMatching(/below the top of the linked roof over it \(Main roof\)/)]]],
+  ["no roof in the link that was read: the message names the one that wasn't", () => { refs = [link("a"), link("b", "Structure")]; read = besideUnread({ ...roof(9), kind: "wall" }); }, "",
+    review(/this model has none there, and linked model "Structure" was not fully read$/)],
   ["links the script leaves out", () => { refs = [link("a")]; read = () => ({ elements: [roof(14)], skipped: 0 }); }, ", includeLinked: false", review(/linked models are left out of this check$/)],
 ])("%s", async (_name, arrange, options, expected) => {
   arrange();

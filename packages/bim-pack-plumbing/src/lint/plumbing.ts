@@ -865,7 +865,7 @@ const ventConnections = (ctx: RuleContext): ReadonlyMap<string, readonly Venting
     return by;
   });
 const trapVenting = (ctx: RuleContext): VentingBySystem => ctx.once("plumbing.venting.trap", () => byFixturePiping(ctx.model.elements, checkTrapVenting(ctx.model)));
-const ventLayout = (ctx: RuleContext) => ctx.once("plumbing.venting.layout", () => analyzeVentLayout(ctx.model, undefined, ctx.linked, ctx.linkedGap));
+const ventLayout = (ctx: RuleContext) => ctx.once("plumbing.venting.layout", () => analyzeVentLayout(ctx.model, undefined, ctx.linked, ctx.linkedGap, ctx.linkedUnread));
 
 const isDrainSystem = (el: BimElement): el is MepSystem => el.kind === "mep_system" && (el.systemKind === "sanitary" || el.systemKind === "grease_waste");
 const isVentSystem = (el: BimElement): el is MepSystem => el.kind === "mep_system" && el.systemKind === "vent";
@@ -901,6 +901,7 @@ function ventLayoutRule(spec: { readonly id: VentLayoutRule; readonly title: str
           subject: f.code,
           severity: f.severity,
           elementIds: [...f.elementIds],
+          ...(f.group ? { group: f.group } : {}),
           ...(f.linkedRoof ? { linked: [{ modelId: f.linkedRoof.modelId, globalId: f.linkedRoof.globalId, name: f.linkedRoof.name, ifcClass: f.linkedRoof.ifcClass }] } : {}),
           at: { level: ctx.levelNameOf(anchor), x_ft: feet(f.at.x), y_ft: feet(f.at.y), z_ft: feet(f.at.z) },
           message: clip(f.message),

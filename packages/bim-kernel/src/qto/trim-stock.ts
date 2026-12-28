@@ -36,7 +36,7 @@ export interface TrimStockLine {
   readonly cuts: readonly TrimCut[];
   /** How many of each length to buy, longest first. */
   readonly buy: readonly { readonly stockMm: number; readonly count: number }[];
-  /** Stick by stick. `least` says whether nothing shorter could be bought. */
+  /** Stick by stick. `least` says whether the total length bought is minimal for these cuts, with joint positions fixed. */
   readonly plan: StockPlan;
   /** Stretches longer than every stock length, left out of `buy`. */
   readonly tooLong: readonly TrimCut[];

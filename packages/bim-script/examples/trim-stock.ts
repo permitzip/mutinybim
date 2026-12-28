@@ -32,7 +32,7 @@ export default defineScript({
         trim: l.trim,
         buy: l.buy.map((b) => `${b.count} at ${b.stockMm} mm`),
         cut: l.plan.sticks.map((s) => `${s.stockMm}: ${s.pieces.map((p) => `${p.key} ${Math.round(p.lengthMm)}`).join(", ")}`),
-        leastPossible: l.plan.least,
+        leastForTheseCuts: l.plan.least,
       })) });
     };
     tell("With a 900 mm door");

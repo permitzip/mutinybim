@@ -36,6 +36,19 @@ import { faceHoldsUp, isRoofSlab, surfaceFaceKinds, surfaceFaceRow, type FacePai
  * comes from the space index.
  */
 
+/** A straight service segment fitted to its linked faces in host millimetres. */
+export interface LinkedStraightBody {
+  readonly from: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+  readonly shape: "round" | "rect";
+  /** The outside diameter, or the section along `side`. */
+  readonly widthMm: number;
+  /** The outside diameter again, or the section the other way. */
+  readonly heightMm: number;
+  /** A rectangular section's width direction. */
+  readonly side?: readonly [number, number, number];
+}
+
 /** A linked model's element as the host indexes it (bim-lint `LinkedElement` fits as is). */
 export interface LinkedSurfaceElement {
   readonly globalId: string;
@@ -50,6 +63,8 @@ export interface LinkedSurfaceElement {
   readonly hull?: readonly number[];
   /** All faces of this occurrence in the host frame, nine coordinates per triangle. Missing means bounds only. */
   readonly trianglesMm?: readonly number[];
+  /** A service run's own axis and outside size, where its faces are one straight prism. Missing means its bounds are all that is known. */
+  readonly straight?: LinkedStraightBody;
   /** Host-mm exterior segments [x1,y1,x2,y2,...] at a known plan cut. */
   readonly wallCuts?: readonly { readonly zMm: number; readonly segments: readonly number[] }[];
   // What the linked file states about this occurrence. Every field below is
@@ -371,6 +386,30 @@ function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2, includ
     const face = f.row.faceAt(f.el, model.elements, point);
     if (face) yield { f, face, opening };
   }
+}
+
+/** A floor or roof with its top at a plan point, or with a hole there. */
+export interface StandingTop {
+  readonly element: BimElement;
+  readonly topMm: number;
+  /** The point is in one of its openings, so nothing is at `topMm` there. */
+  readonly opening: boolean;
+}
+
+/**
+ * This model's floors, decks and roofs at a plan point that start at or under
+ * `reachMm`: what someone looking down from there can be standing on. One that
+ * is over it everywhere (a roof drawn on the floor below it) is left out, and a
+ * ramp that climbs past it isn't.
+ */
+export function standingTopsAt(model: Pick<ModelState, "elements">, point: Vec2, reachMm: number): StandingTop[] {
+  const out: StandingTop[] = [];
+  for (const { f, face, opening } of nativeFacesAt(model, point, true)) {
+    if (f.row.bindingOnly) continue;
+    const starts = face.top <= reachMm || f.outline.some((p) => (f.row.faceAt(f.el, model.elements, p)?.top ?? Infinity) <= reachMm);
+    if (starts) out.push({ element: f.el, topMm: face.top, opening });
+  }
+  return out;
 }
 
 /** The structure over a point as `surfacesAt` finds it in this model: the face, what it is and the element that offers it. */

@@ -21,14 +21,14 @@ describe("cost.trimStock", () => {
 
   it("runs its example: the list follows a wider door", async () => {
     const out = await run(example);
-    const [before, after] = (out.report ?? []).map((r) => r.value) as { complete: boolean; trim: { trim: string; cut: string[]; leastPossible: boolean }[] }[];
+    const [before, after] = (out.report ?? []).map((r) => r.value) as { complete: boolean; trim: { trim: string; cut: string[]; leastForTheseCuts: boolean }[] }[];
     const lengths = (line?: { cut: string[] }) => (line?.cut ?? []).flatMap((c) => c.split(": ")[1]!.split(", ").map((p) => Number(p.split(" ")[2]))).sort((a, b) => b - a);
     // Inside 5800 × 3800. The 900 door leaves 1450 and 3450, the full-height opening 2 × 1400 + 1000: each with 20 added.
     expect(before?.complete).toBe(true);
     expect(lengths(before?.trim[0])).toEqual([3820, 3820, 3470, 3420, 1470, 1420]);
     expect(lengths(before?.trim[1])).toEqual([5820, 3820, 3820, 3420, 1420]);
     expect(lengths(after?.trim[0])).toEqual([3820, 3820, 3420, 3020, 1420, 1020]);
-    expect(before?.trim.every((l) => l.leastPossible)).toBe(true);
+    expect(before?.trim.every((l) => l.leastForTheseCuts)).toBe(true);
   });
 
   it("refuses missing or misspelled options in plain words", async () => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, hostedIds, lengthText, trimStockTakeoff, unitSystemOf, type ElementId, type ModelState, type TrimStockLine, type TrimStockTakeoff } from "@permitzip/bim-kernel";
+import { asElementId, hostedIds, lengthText, trimStockTakeoff, unitSystemOf, type ModelState, type TrimStockLine, type TrimStockTakeoff } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 
 /**
@@ -68,8 +68,19 @@ export function trimStockSheetSpec(model: ModelState, request: CalcSheetBuildReq
       ...l.issues.map((i) => `${TITLE[l.trim]} in ${nameOf(i.spaceId)}, ${len(i.lengthMm)} of wall: ${i.elementIds.join(", ")} ${ISSUE[i.problem]}.`),
     ]),
   ];
-  const walls = [...new Set(t.lines.flatMap((l) => [...l.cuts, ...l.tooLong].flatMap((c) => c.hostIds)))];
-  const typeOf = (id: ElementId): readonly ElementId[] => { const el = model.elements[id]; return el && "typeId" in el && typeof el.typeId === "string" ? [asElementId(el.typeId)] : []; };
+  // Even a wall covered by a single opening can gain trim when the opening changes.
+  const walls = new Set(spaceIds.flatMap((id) => {
+    const space = model.elements[id];
+    return space?.kind === "space" && space.bounds.kind === "bounded" ? space.bounds.boundary.map((edge) => edge.elementId) : [];
+  }));
+  const reads = new Set(spaceIds.map(asElementId));
+  for (const wall of walls) {
+    for (const id of [wall, ...hostedIds(model.elements, wall)]) {
+      reads.add(asElementId(id));
+      const element = model.elements[id];
+      if (element && "typeId" in element && typeof element.typeId === "string") reads.add(asElementId(element.typeId));
+    }
+  }
   return {
     template: TRIM_STOCK_SHEET_ID,
     title: `Trim to buy and cut: ${spaceIds.map(nameOf).join(", ")}`,
@@ -81,13 +92,13 @@ export function trimStockSheetSpec(model: ModelState, request: CalcSheetBuildReq
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "Length", note: "Along the inside wall faces, corner to corner, less the openings the trim meets. Inside corners add no length." },
-      { section: "Least?", note: "Yes: no shorter total length of whole sticks would do." },
+      { section: "Least for these cuts?", note: "Yes means no shorter total length of stock covers the listed cuts. Other joint positions may use less stock." },
       { section: "Piece", note: "Room, B for baseboard or C for crown, and its place round the room." },
     ],
     sections: [
       {
         title: "Buy",
-        headers: ["Trim", "Lengths to buy", "Total", "On wall", "Left", "Least?"],
+        headers: ["Trim", "Lengths to buy", "Total", "On wall", "Left", "Least for these cuts?"],
         rows: t.lines.map((l) => [
           SHORT[l.trim], l.buy.map((b) => `${b.count} at ${len(b.stockMm)}`).join(", ") || "none", len(l.plan.boughtMm),
           len(l.cuts.reduce((sum, c) => sum + c.netMm, 0)), len(l.plan.offcutMm), l.plan.least ? "yes" : "not sure",
@@ -101,7 +112,7 @@ export function trimStockSheetSpec(model: ModelState, request: CalcSheetBuildReq
       ...(left.length > 0 ? [{ title: "Not in this list", headers: ["What", "Why"], rows: left.map((why, i) => [String(i + 1), why]) }] : []),
     ],
     result: { key: "left", label: "Not in this list" },
-    reads: [...new Set<ElementId>([...spaceIds.map(asElementId), ...walls.flatMap((id) => [id, ...typeOf(id), ...[...hostedIds(model.elements, id)].map(asElementId)])])],
+    reads: [...reads],
   };
 }
 
