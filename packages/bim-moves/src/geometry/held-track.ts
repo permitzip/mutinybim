@@ -11,7 +11,7 @@
  * This is a form-closed path, not a force-closed camHoldAt branch. The same interval
  * algebra underlies both, but no positive spring reaction is used to establish slot retention.
  */
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { isPlainData, canonicalJson } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { add, mul, exactly as pt, reciprocal as recip, square as sqr, sub, type Interval as I } from "../interval";
 import { checkHeldTrackWitness, heldTrackDigest, type HeldTrackReader } from "./held-track-witness";
@@ -200,6 +200,7 @@ export function proveHeldTrack(input: HeldTrackInput): HeldTrackWitness {
 /** Verify the independent receipt against the declared receiving question. */
 export function checkDeclaredHeldTrackWitness(input: unknown, receiving: HeldTrackInput): HeldTrackReader | { readonly ok: false; readonly reason: "receiving fixture required" | "stale" } {
   if (!receiving || !shape(receiving)) return { ok: false, reason: "receiving fixture required" };
+  if (!isPlainData(input)) return { ok: false, reason: "shape" };
   const parsed = heldTrackWitnessSchema.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "shape" };
   const witness = parsed.data;

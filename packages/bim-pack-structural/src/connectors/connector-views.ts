@@ -24,7 +24,7 @@ function boxes(placements: ReturnType<typeof connectorPlacements>): number[][] {
   return placements.flatMap((c) => c.points.map((p) => {
     const [l, w, h] = sizeOf(c.product.drawn);
     // On the carried member, from its end inwards; under a post's top.
-    const z = p.kind === "post_top" ? p.z - h : p.z;
+    const z = p.kind === "post_top" || (p.kind === "wall_tie" && p.id.endsWith("/top")) ? p.z - h : p.z;
     return [p.at.x + (p.dir.x * l) / 2, p.at.y + (p.dir.y * l) / 2, z, (Math.atan2(p.dir.y, p.dir.x) * 180) / Math.PI, l, w, h].map((v) => Math.round(v * 10) / 10);
   }));
 }

@@ -279,14 +279,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.connectors",
-    summary: "State a set of wood connectors and hardware: hangers, post bases and caps, hold-downs, straps, ties, roof-to-wall ties. scope names the gravityTransfer and lateralSystem its demands are read from, and duration (the NDS Table 2.3.2 factor of each load). library holds the products by name as the engineer enters them from a source: origin (manufacturer needs maker and revision; engineer for a generic one), model, source, use, basis, capacities by direction (down, up, along, across) with the load each is published for (duration, the load duration factor, for ASD; timeEffect, the time effect factor of NDS Table N3, for LRFD), fasteners, the member sizes it fits, limits on skew, slope and service, and an interaction rule only where the source gives one. No rating is built in, and none is filled in when missing. connections name the member ends (framing, members, end) or shear wall chords (lateral, chords) as structural.connectorPoints lists them, optionally with a product, service condition, specified fasteners, stated demands (such as rafter uplift; each with its duration or timeEffect, or it is not checked) and the anchorage's own stated capacity: a foundation anchor is compared with that, never designed. Give id to rewrite a set. Read component, wall, slab, opening, architecture.roof and determination.",
+    summary: "State a set of wood connectors and hardware: hangers, post bases and caps, hold-downs, straps, ties, roof-to-wall ties. scope names the gravityTransfer, lateralSystem and roofUplift its demands are read from, and duration (the NDS Table 2.3.2 factor of each load). library holds the products by name as the engineer enters them from a source: origin (manufacturer needs maker and revision; engineer for a generic one), model, source, use, basis, capacities by direction (down, up, along, across) with the load each is published for (duration, the load duration factor, for ASD; timeEffect, the time effect factor of NDS Table N3, for LRFD), fasteners, the member sizes it fits, limits on skew, slope and service, and an interaction rule only where the source gives one. No rating is built in, and none is filled in when missing. connections name the member ends (framing, members, end) or shear wall chords (lateral, chords) as structural.connectorPoints lists them, optionally with a product, service condition, specified fasteners, stated demands (such as rafter uplift; each with its duration or timeEffect, or it is not checked) and the anchorage's own stated capacity: a foundation anchor is compared with that, never designed. Give id to rewrite a set. Read component, wall, slab, opening, architecture.roof and determination.",
     topics: ["structural", "wood", "connector", "hardware", "joist hanger", "hanger", "hold-down", "strap", "tie", "hurricane tie", "post base", "post cap", "roof to wall", "anchor", "fastener", "nail", "manufacturer", "evaluation report", "capacity", "demand", "uplift", "load duration", "residential"],
     signature: "connectors(ctx: ScriptContext, spec: ConnectorSetSpec): string",
     example: kitExampleSource("residential-wood-design"),
   },
   {
     name: "structural.connectorPoints",
-    summary: "List where connectors can go in a set: every member end, post top and base and shear wall chord of its gravity transfer and lateral system, with what it lands on, whether it is hung, its actual size, skew and slope, and the loads there with direction, basis and duration (timeEffect for LRFD). only filters by kind or hung.",
+    summary: "List where connectors can go in a set: every member end, post top and base and shear wall chord of its gravity transfer and lateral system, and each truss and stud line its roof uplift lifts (kind wall_tie), with what it lands on, whether it is hung, its actual size, skew and slope, and the loads there with direction, basis and duration (timeEffect for LRFD). only filters by kind or hung.",
     topics: ["structural", "wood", "connector", "hardware", "joist hanger", "hanger", "hold-down", "strap", "tie", "hurricane tie", "post base", "post cap", "roof to wall", "anchor", "fastener", "nail", "manufacturer", "evaluation report", "capacity", "demand", "uplift", "load duration", "residential"],
     signature: "connectorPoints(ctx: ScriptContext, id: string, only?: { readonly kind?: ConnectorPointKind; readonly hung?: boolean }): ConnectorPointInfo[]",
     example: kitExampleSource("residential-wood-design"),
@@ -339,6 +339,27 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "wood", "connector", "catalog", "manufacturer", "evaluation report", "hanger", "hold-down", "post base", "hardware", "capacity", "revision", "import", "CSV", "compare", "search"],
     signature: "findConnectors(ctx: ScriptContext, filter?: ConnectorProductFilter): ConnectorProductInfo[]",
     example: kitExampleSource("connector-catalog"),
+  },
+  {
+    name: "structural.roofUplift",
+    summary: "Carry roof uplift down a gravity transfer's path to the foundations. The engineer states each wind case as net uplift on the roof's horizontal projection (strength level, with a source; a zone by member keys), the dead load allowed against it, and the walls' weight. A truss roof brings the uplift on its supplier's drawings. Net force is 0.6W - 0.6D (asd) or 1.0W - 0.9D (strength), under a confirmed ASCE 7-16 or 7-22. In place of a pressure, `site` (speed, risk category, exposure, height, enclosure, kzt) and a coefficient from its licensed figure give the ASCE 7 pressure by the case's method. `lateral` pairs a case with a lateral system's wind (from each main case's stated `direction`, or `pairs`), so each shear wall chord gets every story's overturning and the uplift with the dead load counted once; earthquake and components wind are never added. `members` checks rafters, ridges, headers, studs, jambs, plates and posts bent or pulled up, to NDS 2018 with stated design values; an I-joist only by its maker's values upside down. `sheathing` checks panels that carry uplift and shear at once (SDPWS 2021 4.4.1: the nominal value typed from its table, or from the nails, and its construction rules). `solePlates` checks the detail that keeps a bottom plate from bending across its grain, which has no design value, and its bolts and washers. `bearing` checks wood under straps and washers. `footings` checks that each stays down, stands, doesn't slide and doesn't overload its soil, whatever its outline, pedestal or posts; `footingStrength` its own bending, and `footingJoints` makes two footings one body where steel through the joint is stated. ASCE 7-22's tornado loads are only said to apply or not (`site.tornado`). It picks no connector. Give the set to structural.connectors as scope.roofUplift to check ties, straps and hold-downs.",
+    topics: ["structural", "wood", "roof", "uplift", "wind uplift", "load path", "hurricane tie", "rafter tie", "roof-to-wall", "strap", "hold-down", "truss reaction", "anchorage", "residential"],
+    signature: "roofUplift(ctx: ScriptContext, spec: RoofUpliftSpec): string",
+    example: kitExampleSource("roof-uplift-to-connectors"),
+  },
+  {
+    name: "structural.roofUpliftOf",
+    summary: "Read a roof uplift set: the net uplift, wind and dead load at each rafter end, truss bearing, stud line (top and base of each wall, openings' jambs marked) and post, by case in pounds; what reaches each foundation; the balance; the pressures with method, direction, zone and coefficient; whether tornado loads apply; chords, members, walls (panels, bottom plates, bolts), seats and footings checked with it; loadPath, every link from the roof to the ground with its governing case, demand, capacity and what is not resolved; and findings: a roof with no uplift stated, uplift with nothing under it, a ridge board that needs a strap, a wind paired that doesn't act with the shear walls, a footing that lifts.",
+    topics: ["structural", "wood", "roof", "uplift", "wind uplift", "load path", "hurricane tie", "rafter tie", "roof-to-wall", "strap", "hold-down", "truss reaction", "anchorage", "residential"],
+    signature: "roofUpliftOf(ctx: ScriptContext, id: string): RoofUpliftInfo",
+    example: kitExampleSource("roof-uplift-to-connectors"),
+  },
+  {
+    name: "structural.roofUplifts",
+    summary: "Every roof uplift set in the model, read as structural.roofUpliftOf reads one.",
+    topics: ["structural", "wood", "roof", "uplift", "wind uplift", "load path", "hurricane tie", "rafter tie", "roof-to-wall", "strap", "hold-down", "truss reaction", "anchorage", "residential"],
+    signature: "roofUplifts(ctx: ScriptContext): RoofUpliftInfo[]",
+    example: kitExampleSource("roof-uplift-to-connectors"),
   },
   {
     name: "structural.connectorCatalog",
@@ -468,7 +489,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelRoof",
-    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes, alone or with the roofs that meet it in valleys. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), ties (size, netAreaIn2: a tie on the walls across every pair of rafters of a plain gable, whose ridge then carries nothing and has no posts), hip (size, plies: needed by hip roofs), joined (ids of other roofs that meet this one, such as a cross gable or a dormer's roof) and valley (needed wherever two planes meet in a valley: { kind: rafters, size, plies } for members that carry the jacks of both, or { kind: overbuilt, size } to stand the other roof on a track laid flat over this one), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. A roof built over another carries its own snow and wind, and leaves only dead load on the deck under it. A pyramid, an angled roof edge, a rafter bearing on a dormer's cheek wall, and ties on anything but a plain gable without openings are reported as not framed. A truss is its supplier's: it is never framed as rafters. A roof framed in wood is refused. Read wall, component, determination and architecture.roof. In place of layout, trusses takes supplier-designed steel trusses already placed (building.steelTruss, building.placeWoodTrusses): their fit, spacing, bearings and openings are checked, the loads asked for are compared with those their drawings state, and seat strengths with the supplier's reactions; what a drawing leaves out stays not checked.",
+    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes, alone or with the roofs that meet it in valleys. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), ties (size, netAreaIn2: a tie on the walls across every pair of rafters of a plain gable, whose ridge then carries nothing and has no posts), hip (size, plies: needed by hip roofs), joined (ids of other roofs that meet this one, such as a cross gable or a dormer's roof) and valley (needed wherever two planes meet in a valley: { kind: rafters, size, plies } for members that carry the jacks of both, or { kind: overbuilt, size } to stand the other roof on a track laid flat over this one), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. The schedule's cut list prints slopes as 6/12, or in a metric model as degrees (percent under 2 in 12). A roof built over another carries its own snow and wind, and leaves only dead load on the deck under it. A pyramid, an angled roof edge, a rafter bearing on a dormer's cheek wall, and ties on anything but a plain gable without openings are reported as not framed. A truss is its supplier's: it is never framed as rafters. A roof framed in wood is refused. Read wall, component, determination and architecture.roof. In place of layout, trusses takes supplier-designed steel trusses already placed (building.steelTruss, building.placeWoodTrusses): their fit, spacing, bearings and openings are checked, the loads asked for are compared with those their drawings state, and seat strengths with the supplier's reactions; what a drawing leaves out stays not checked.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel rafter", "metal rafter", "roof framing", "rafter", "jack rafter", "hip", "valley", "cross gable", "dormer", "ridge", "gable", "shed roof", "header", "trimmer", "skylight", "uplift", "bridging", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string",
     example: kitExampleSource("steel-roof-framing"),
@@ -3710,7 +3731,9 @@ export interface ConnectorProduct {
 }
 export interface ConnectorConnection {
   readonly id: string; readonly product?: string;
-  readonly at: { readonly framing: string; readonly members: readonly string[]; readonly end: "a" | "b" | "both" | "top" | "base" } | { readonly lateral: string; readonly chords: readonly string[] };
+  readonly at: { readonly framing: string; readonly members: readonly string[]; readonly end: "a" | "b" | "both" | "between" | "top" | "base" } | { readonly lateral: string; readonly chords: readonly string[] }
+    /** Stud lines and trusses a roof uplift set lifts. */
+    | { readonly uplift: string; readonly walls: readonly string[]; readonly end: "top" | "base"; readonly where?: "jambs" | "field" } | { readonly uplift: string; readonly trusses: "all" | readonly string[] };
   readonly service?: string; readonly fasteners?: readonly ConnectorFastener[];
   readonly demands?: readonly { readonly direction: "down" | "up" | "along" | "across"; readonly lb: number; readonly basis: "asd" | "lrfd"; readonly duration?: number; readonly timeEffect?: number; readonly source: string; readonly combination?: string }[];
   readonly anchorage?: { readonly basis: "asd" | "lrfd"; readonly up?: number; readonly along?: number; readonly source: string };
@@ -3720,12 +3743,12 @@ export interface ConnectorConnection {
   readonly chosenFor?: string;
 }
 export interface ConnectorSetSpec {
-  readonly scope: { readonly gravityTransfer?: string; readonly lateralSystem?: string; readonly duration?: { readonly floor_live: number; readonly roof_live: number; readonly snow: number; readonly lateral: number; readonly source: string } };
+  readonly scope: { readonly gravityTransfer?: string; readonly lateralSystem?: string; readonly roofUplift?: string; readonly duration?: { readonly floor_live: number; readonly roof_live: number; readonly snow: number; readonly lateral: number; readonly source: string } };
   readonly library: Readonly<Record<string, ConnectorProduct>>;
   readonly connections: readonly ConnectorConnection[];
   readonly id?: string;
 }
-export type ConnectorPointKind = "member_end" | "post_top" | "post_base" | "chord";
+export type ConnectorPointKind = "member_end" | "post_top" | "post_base" | "chord" | "wall_tie";
 export interface ConnectorPointInfo {
   readonly in: string; readonly key: string; readonly end: string; readonly kind: ConnectorPointKind; readonly hung: boolean; readonly to: string;
   readonly widthIn: number | null; readonly depthIn: number | null; readonly skewDeg: number | null; readonly slopeDeg: number | null;
@@ -3809,6 +3832,90 @@ export interface ConnectorSetInfo {
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
+export interface UpliftCheckInfo {
+  readonly check: string;
+  readonly on: string;
+  readonly case: string;
+  readonly demand: number;
+  readonly capacity: number | null;
+  readonly unit: string;
+  readonly ratio: number | null;
+  readonly status: "ok" | "over" | "unresolved";
+  readonly basis: string;
+  readonly missing?: string;
+}
+export interface RoofUpliftSpec {
+  readonly gravityTransfer: string;
+  /** asd: 0.6W less 0.6D. strength: 1.0W less 0.9D. ASCE 7-16 and 7-22, 2.4.1 and 2.3.1. */
+  readonly basis: "asd" | "strength";
+  /** Each wind case on its own: net uplift pressure, strength level, on the roof's horizontal projection. */
+  readonly cases?: readonly { readonly name: string; readonly roofs: readonly { readonly framing: string; readonly source: string; /** The pressure as stated, or the coefficient it is worked out from: one of them. */ readonly psf?: number; /** The external coefficient with G in it (GCp, GCpf or G times Cp) from its figure, negative for suction. 'internal' false: an overhang's, which has both faces in it. */ readonly coefficient?: { readonly value: number; readonly zone: string; readonly internal?: false }; /** Only these members (a corner or edge zone); a later entry goes over an earlier one. */ readonly members?: readonly string[] }[]; /** 'roofs' may be empty where trusses bring the only uplift: the case then names their wind and its method. How its pressures are found. directional or envelope: the main wind system's, which act with the shear walls' forces. components: on one member and what holds it, never added to them. */ readonly method?: "directional" | "envelope" | "components"; /** Which way the main system's wind blows, by the lateral system's axes. Stated in every main case, the pairs follow from it. */ readonly direction?: "x" | "y"; /** Only that way of it; left out, both. */ readonly sense?: "stated" | "reversed" }[];
+  /** Dead load that is surely there, by framing set. It is not the gravity design's dead load, which is rounded up. */
+  readonly resistingDead?: readonly { readonly framing: string; readonly psf: number; readonly source: string }[];
+  /** A wall's own weight for each foot of its solid length. Openings count for nothing. */
+  readonly wallWeight?: readonly { readonly wall: string; readonly plf: number; readonly source: string }[];
+  /** Roofs of trusses: the net uplift each truss's own drawing states at its bearings, and the basis the supplier gives it on. */
+  readonly trusses?: { readonly framing: readonly string[]; readonly basis: "asd" | "strength"; readonly source: string; /** Which wind the supplier's value is for. Left out, the path is not resolved. */ readonly method?: "directional" | "envelope" | "components" };
+  readonly site?: { readonly speedMph: number; readonly riskCategory: "I" | "II" | "III" | "IV"; readonly exposure: "B" | "C" | "D"; readonly meanRoofHeightFt: number; readonly leastWidthFt: number; readonly enclosure: "enclosed" | "partially_enclosed" | "partially_open" | "open"; /** 1 where 26.8 doesn't apply. */ readonly kzt: number; readonly source: string; readonly elevationFt?: number; /** ASCE 7-22 Chapter 32, for Risk Category III and IV: whether the site is in the tornado-prone region, and its tornado speed from the hazard tool. Tornado loads are not worked out: where they apply the path stays open. */ readonly tornado?: { readonly prone: boolean; readonly speedMph?: number; readonly source: string } };
+  /** The shear walls' overturning in the same wind. Each pair is an uplift case with the lateral system's wind in one direction; left out, they follow from each case's direction. */
+  readonly lateral?: { readonly system: string; readonly pairs?: readonly { readonly case: string; readonly direction: "x" | "y"; readonly sense?: "stated" | "reversed" }[]; /** hold_downs: a segment's panels gather its studs' uplift and the hold-downs take it. ties: straps take each stud line's own uplift straight down, and the hold-downs the overturning. */ readonly upliftBy: "hold_downs" | "ties"; readonly source: string };
+  readonly members?: readonly { readonly id: string; readonly on: { readonly framing: string; readonly members: readonly string[] | "all"; readonly role?: string } | { readonly framing: string; readonly posts: readonly string[] | "all" } | { readonly walls: readonly string[]; readonly part: "headers" | "studs" | "jambs" | "top_plate" | /** The posts at the shear walls' ends, pulled by overturning and uplift. */ "chords" }; /** Load duration for wind, NDS Table 2.3.2; the size factors on Fb and Ft; repetitive use; flat use; every other factor as one number. */ readonly cd: number; readonly source: string; /** Needed for headers, studs, jambs, plates and posts. A framing member's own size is read when it is sawn. */ readonly section?: { readonly thicknessIn: number; readonly depthIn: number; readonly plies?: number }; /** Reference design values, psi, for each check wanted, all from 'source'. */ readonly fb?: number; readonly fv?: number; readonly ft?: number; readonly e?: number; readonly emin?: number; readonly cf?: number; readonly cft?: number; readonly cr?: number; readonly cfu?: number; readonly other?: number; /** How far apart the bottom edge is held, ft; 0 along its whole length. Sheathing on top does not hold it. */ readonly bottomBraceFt?: number; /** 240 means L/240, up. */ readonly deflection?: number; /** What the fasteners between plies carry at one end, lb, at this load duration. */ readonly pliesLb?: number; /** Studs and plates. */ readonly studSpacingIn?: number; readonly holeIn?: number; /** Wind on the wall's face with the uplift, strength level, for its studs' bending. */ readonly facePsf?: number; /** Left out: sawn. Needed for a section that is not a sawn size. */ readonly family?: "sawn" | "scl" | "glulam" | "i_joist"; /** Volume factor, NDS 5.3.6 or the maker's. */ readonly cv?: number; /** Glued laminated: Fb with the top edge in tension, which is what uplift does. */ readonly fbNeg?: number; /** An I-joist upside down, only as its maker rates it, at the load duration 'cd'. */ readonly reversed?: { readonly momentLbFt: number; readonly shearLb: number; readonly reactionLb: number; readonly unbracedFt: number; readonly webStiffeners: "fitted" | "not_required"; readonly eiLbIn2?: number; readonly source: string } }[];
+  /** What holds a footing down and still: its own weight and the soil over it, and the soil under it. */
+  readonly footings?: { readonly concretePcf: number; readonly source: string; readonly soilPcf?: number; readonly soilDepthFt?: number; readonly allowablePsf?: number; readonly friction?: number; readonly slidingFactor?: number };
+  /** Wood structural panels that carry uplift and shear at once, SDPWS 2021 4.4.1. 'nominal' is typed from Table 4.4.1, or 'nails' is what it is made of: one of them. */
+  readonly sheathing?: readonly {
+    readonly walls: readonly string[]; readonly panel: "osb" | "plywood"; readonly otherSpecies?: true; readonly thicknessIn: number; /** Specific gravity of the plates and studs. */ readonly g: { readonly value: number; readonly source: string };
+    readonly nominal?: { readonly plf: number; readonly source: string }; /** Nails a foot at the plate, those the shear needs, and one nail's NDS value. */ readonly nails?: { readonly plateFt: number; readonly shearFt: number; readonly zLb: number; readonly cd: number; readonly source: string };
+    readonly rows: 1 | 2; readonly rowSpacingIn: number; readonly edgeIn: number; /** Horizontal joints within the story: over blocking whose nailing carries this nominal uplift, or by tension splice plates. */ readonly joints: "none" | "splice_plates" | { readonly blockedPlf: number; readonly source: string };
+    readonly top: { readonly upperPlate: boolean; /** The ties from above are on the panels' side. */ readonly sameSide: boolean };
+    /** Bolts to a foundation (the 'solePlates' ones), the member both stories' panels are nailed to, or connectors at each stud. */
+    readonly base: { readonly to: "foundation"; readonly maxSpacingIn: number; readonly endMinIn: number; readonly endMaxIn: number; readonly source: string } | { readonly to: "common_member"; readonly rows: 1 | 2; readonly spacingIn: number } | { readonly to: "connectors" };
+    readonly source: string;
+  }[];
+  /** What keeps a bottom plate from bending across its grain, which has no design value (NDS 3.8.2). past_plate: straps go past it. through_plate: its bolts hold it, with plate washers by SDPWS 2021 4.3.6.4.3. */
+  readonly solePlates?: readonly { readonly walls: readonly string[]; readonly load: "past_plate" | "through_plate"; readonly washer?: { readonly thicknessIn: number; readonly widthIn: number; readonly lengthIn: number; /** To the plate's sheathed edge. */ readonly edgeIn: number; readonly slot?: { readonly overIn: number; readonly lengthIn: number; readonly cutWasher: boolean } }; readonly bolt?: { readonly diaIn: number; readonly spacingIn: number; /** One bolt and its anchorage, pulled up. */ readonly upLb: number; readonly basis: "asd" | "strength"; readonly source: string }; readonly fcPerp?: { readonly psi: number; readonly factor?: number; readonly source: string }; readonly source: string }[];
+  /** Wood squeezed across its grain by a strap or washer, NDS 2018 3.10.2. lengthIn is along the grain. */
+  readonly bearing?: readonly { readonly id: string; readonly on: { readonly framing: string; readonly members: "all" | readonly string[] } | { readonly framing: string; readonly posts: "top" | "base" } | { readonly walls: readonly string[]; readonly end: "top" | "base"; readonly jambs?: boolean }; readonly kind: "washer" | "strap" | "plate"; readonly lengthIn: number; readonly widthIn: number; readonly round?: true; readonly holeIn?: number; readonly endIn: number; readonly seats?: number; readonly fcPerp: number; readonly factor?: number; readonly source: string }[];
+  /** What a rectangular footing's own section can take, a foot of its width: top pulled, bottom pulled, and shear. */
+  readonly footingStrength?: readonly { readonly footings: readonly string[]; readonly hogLbFt: number; readonly sagLbFt: number; readonly shearLb: number; readonly basis: "asd" | "strength"; readonly source: string }[];
+  /** Two footings made one body by steel through the joint between them, and what the joint carries. Without it each stands alone. */
+  readonly footingJoints?: readonly { readonly a: string; readonly b: string; readonly momentLbFt: number; readonly shearLb: number; readonly basis: "asd" | "strength"; readonly source: string }[];
+  /** The level whose plan draws it. Left out: the gravity transfer's own. */
+  readonly level?: string;
+  /** Rewrite this set; leave out to create one. */
+  readonly id?: string;
+}
+export interface UpliftJointInfo {
+  readonly id: string; readonly kind: "member_end" | "truss" | "wall_top" | "wall_base" | "post_top" | "post_base"; readonly in: string; readonly label: string; readonly jamb: boolean; readonly to: string;
+  readonly worst: UpliftForceInfo; readonly forces: readonly UpliftForceInfo[];
+}
+export interface RoofUpliftInfo {
+  readonly id: string;
+  /** Every stated uplift is carried to a foundation or a member handed to another analysis. It is not a check of any connection. */
+  readonly complete: boolean;
+  readonly basis: "asd" | "strength" | null;
+  readonly combination: string | null;
+  readonly standard: string;
+  readonly joints: readonly UpliftJointInfo[];
+  readonly foundations: readonly { readonly id: string; readonly worst: UpliftForceInfo }[];
+  readonly balance: readonly { readonly case: string; readonly rows: readonly { readonly what: string; readonly windLb: number; readonly trussNetLb: number; readonly deadLb: number }[] }[];
+  /** Each uplift pressure: which wind it is (main system by either method, or components), the way it blows, its zone and coefficient, and how it was worked out where it was. */
+  readonly pressures: readonly { readonly case: string; readonly method: "directional" | "envelope" | "components" | null; readonly direction: string | null; readonly zone: string | null; readonly coefficient: number | null; readonly framing: string; readonly members: readonly string[] | null; readonly psf: number; readonly how: string | null; readonly source: string }[];
+  /** Whether ASCE 7-22's tornado loads apply. They are never worked out here: required or unknown leaves the path open. */
+  readonly tornado: { readonly state: "none" | "not_required" | "required" | "unknown"; readonly why: string } | null;
+  /** Shear wall chords with the paired uplift added. Pounds, up positive. */
+  readonly chords: readonly { readonly chord: string; readonly wall: string; readonly case: string; readonly overturningLb: number; readonly upliftLb: number; readonly netLb: number; readonly holdDownLb: number | null; readonly status: "ok" | "over" | "unresolved"; readonly forces: readonly { readonly case: string; readonly netLb: number }[] }[];
+  readonly members: readonly { readonly id: string; readonly on: string; readonly count: number; readonly turned: number; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
+  /** Walls pulled up: panels that carry uplift with shear (SDPWS 2021 4.4), the bottom plate's detail, its bolts and washers. */
+  readonly walls: readonly { readonly id: string; readonly label: string; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
+  /** Wood under the straps and washers that hold it down. */
+  readonly seats: readonly { readonly id: string; readonly on: string; readonly count: number; readonly pulled: number; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
+  readonly footings: readonly { readonly id: string; readonly label: string; readonly contact: number | null; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
+  /** Every link from the roof to the ground, with the case that governs it. 'resolved' only when each is checked and holds. */
+  readonly loadPath: { readonly resolved: boolean; readonly links: readonly { readonly step: string; readonly what: string; readonly on: string; readonly case: string; readonly demandLb: number | null; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly basis: "asd" | "strength" | null; readonly by: string }[]; readonly unresolved: readonly string[]; readonly notes: readonly string[] };
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface UpliftForceInfo { readonly case: string; readonly windLb: number; readonly trussNetLb: number; readonly deadLb: number; readonly netLb: number }
 export interface ConnectorCatalogSource {
   readonly maker: string; readonly document: string; readonly revision: string; readonly validUntil?: string;
   readonly obtained: { readonly how: "typed_from_document" | "file_from_maker" | "licensed_dataset"; readonly statement: string };
@@ -11533,6 +11640,48 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface ExpansionTankSpec {
+  readonly tank: string;
+  /** The most pressure the system may reach at the tank: some way below the relief valve's setting. */
+  readonly maxPressurePsi?: number;
+  /** Water pressure at the tank with the system cold. Leave out to use the cold water system's supply pressure. */
+  readonly fillPressurePsi?: number;
+  /** The air charge the tank was set to, instead of the part's precharge_psi. */
+  readonly prechargePsi?: number;
+  /** Leave out to use the water temperature stated on the cold system. */
+  readonly coldF?: number;
+  /** Stored hot water. Leave out to use the water temperature stated on the hot system. */
+  readonly hotF?: number;
+  /** Heated water in pipe that isn't drawn, US gallons. */
+  readonly addedGal?: number;
+}
+export interface ExpansionTankReview {
+  readonly tank: string; readonly mark: string;
+  readonly tankGal: number | null;
+  readonly prechargePsi: number | null;
+  readonly prechargeFrom: "call" | "part" | "type" | null;
+  readonly heaters: readonly { readonly id: string; readonly mark: string; readonly storageGal: number | null }[];
+  /** Hot and return pipe drawn from those heaters. */
+  readonly pipes: readonly { readonly systemId: string; readonly name: string; readonly gal: number }[];
+  readonly addedGal: number;
+  /** All the water that heats up. Null while a heater's storage is unknown. */
+  readonly heatedGal: number | null;
+  readonly coldF: number | null; readonly hotF: number | null;
+  readonly fillPressurePsi: number | null; readonly maxPressurePsi: number | null;
+  readonly expansionGal: number | null;
+  /** The smallest tank that takes it when charged to the water pressure. */
+  readonly requiredGal: number | null;
+  /** The same with the charge the tank has now. Null when unknown, or when it would take no water. */
+  readonly requiredAsChargedGal: number | null;
+  /** By volume, as charged now. */
+  readonly status: "enough" | "too_small" | "not_known";
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "no_heater" | "cut_off" | "heater_volume_missing" | "input_missing" | "input_wrong" | "too_small" | "charge_missing" | "charge_not_fill" | "other_tanks";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface CombustionAirRule {
   /** The code, its edition and section, or the appliance maker. */
   readonly source: string;
@@ -14531,6 +14680,76 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+/** A hole through the top: a box centred at at, or its own corners. */
+export interface CountertopCutoutSpec {
+  readonly at?: PlanPoint;
+  readonly width?: Measure;
+  readonly depth?: Measure;
+  /** Counter-clockwise. Default 0. */
+  readonly rotationDeg?: number;
+  readonly points?: readonly PlanPoint[];
+}
+
+export interface CountertopSpec {
+  /** Cabinets in one straight run. The top takes their line, depth and height. Or give level, points and underside. */
+  readonly casework?: readonly string[];
+  /** Past the run. left and right are as seen looking along it, the way its cabinets are turned. */
+  readonly overhang?: { readonly start?: Measure; readonly end?: Measure; readonly left?: Measure; readonly right?: Measure };
+  readonly level?: string;
+  readonly points?: readonly PlanPoint[];
+  /** The underside above the level. */
+  readonly underside?: Measure;
+  readonly thickness: Measure;
+  readonly cutouts?: readonly CountertopCutoutSpec[];
+  /** Material id, such as "architecture.quartz_counter". */
+  readonly material?: string;
+  readonly mark?: string;
+  readonly id?: string;
+}
+
+export interface CountertopReportSpec {
+  /** Only these tops. Default: every countertop. */
+  readonly ids?: readonly string[];
+  /** Report a top that reaches further than this past the casework under it. */
+  readonly maxReach?: Measure;
+  /** Report a cutout that leaves a narrower strip of top than this. */
+  readonly minStrip?: Measure;
+}
+export interface CountertopCutout {
+  /** Along its longest side, and across. */
+  readonly lengthMm: number;
+  readonly widthMm: number;
+  readonly areaM2: number;
+  /** The narrowest strip of top left beside it, to the edge or to another cutout. */
+  readonly stripMm: number;
+  /** What stands in it: the sink, the cooktop. */
+  readonly itemIds: readonly string[];
+}
+
+export interface CountertopReport {
+  readonly id: string;
+  readonly mark: string | null;
+  readonly levelId: string;
+  /** Top surface above its level. */
+  readonly heightMm: number;
+  readonly thicknessMm: number;
+  readonly materialId: string | null;
+  /** The whole outline, and what is left after the cutouts. */
+  readonly grossM2: number;
+  readonly areaM2: number;
+  readonly volumeM3: number;
+  readonly outerEdgeMm: number;
+  readonly cutoutEdgeMm: number;
+  readonly cutouts: readonly CountertopCutout[];
+  /** Casework whose top meets the underside. */
+  readonly onIds: readonly string[];
+  /** Top with no casework under it, and how far its furthest spot is from the nearest piece (to 10 mm). Null with none under it. */
+  readonly unsupportedM2: number;
+  readonly furthestMm: number | null;
+  /** What stands on the top, clear of the cutouts. */
+  readonly standingIds: readonly string[];
+  readonly problems: readonly { readonly problem: "nothing_under" | "reaches_too_far" | "empty_cutout" | "strip_too_thin" | "runs_into" | "no_material" | "unread"; readonly ids: readonly string[]; readonly message: string }[];
+}
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
@@ -14594,6 +14813,43 @@ export interface CaseworkRuns {
   readonly notMeasured: readonly { readonly elementId: string; readonly reason: CaseworkNotMeasured }[];
 }
 
+/** A tile laid in rows. Every size is yours. */
+export interface TileLayoutSpec {
+  /** A slab, a room, or a floor finish drawn as an area. */
+  readonly target: string;
+  /** length runs along the rows. */
+  readonly tile: { readonly length: Measure; readonly width: Measure; readonly joint: Measure };
+  /** A corner of one tile, in plan. */
+  readonly start: { readonly x: Measure; readonly y: Measure };
+  /** Direction of the rows, counter-clockwise from +X, in degrees. Left out: 0. */
+  readonly angle?: number;
+  /** How far each row steps along from the last, as a ratio of a tile and its joint: units.of("ratio", 50, "%"). Left out: 0. */
+  readonly rowOffset?: Measure;
+  /** Extra tiles, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  readonly perBox?: number;
+  /** Count the cuts with a side shorter than this. */
+  readonly minCut?: Measure;
+}
+/** Areas are m2 and sizes mm. */
+export interface TileLayout {
+  readonly planM2: number;
+  /** On the slope. The same as planM2 on a flat face. */
+  readonly surfaceM2: number;
+  /** Laid tile, less joints. */
+  readonly tileM2: number;
+  readonly full: number;
+  readonly cut: number;
+  /** Largest count first. rectangle is false for a notched or angled piece. */
+  readonly cuts: readonly { readonly lengthMm: number; readonly widthMm: number; readonly rectangle: boolean; readonly count: number }[];
+  readonly smallestCutMm: number | null;
+  /** Cuts with a side under minCut. Null when it isn't given. */
+  readonly narrowCuts: number | null;
+  /** Full and cut tiles, one new tile for each cut, before waste. */
+  readonly needed: number;
+  readonly order: number;
+  readonly boxes: number | null;
+}
 export type LayerSpace = "solid" | "framed" | "cavity";
 export interface ProductRecord {
   /** The product's own number in that catalog. */

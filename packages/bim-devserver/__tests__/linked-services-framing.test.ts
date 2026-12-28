@@ -254,6 +254,26 @@ it("invalidates a linked result when a native hole changes its spacing", async (
   expect((await contacts(await withPipe(240), linked, { since: first.basis })).stale).toEqual([]);
 }, 120_000);
 
+it("checks the fitted pipe against the joists even when its mesh stops short", async () => {
+  const read = (gap: number, half: number, clearance?: number) => {
+    // The joists start 98 in above the floor. Only the mesh orientation changes the box.
+    const y = 6 * 304.8, z = 98 * 25.4 - 150 - gap;
+    return contacts(house, [{ modelId: "services", label: "Services", elements: [{
+      globalId: PIPE, ifcClass: "IFCPIPESEGMENT", kind: "other", name: "Water pipe",
+      box: [600, y - half, z - half, 3600, y + half, z + half],
+      straight: { shape: "round", from: [600, y, z], to: [3600, y, z], widthMm: 300, heightMm: 300 },
+    }] }], { hosts: [floor], ...(clearance === undefined ? {} : { clearance: units.mm(clearance) }) });
+  };
+  // A half-facet turn of an octagon puts the top of its box 11.42 mm below the fitted pipe's crown.
+  const rotated = 150 * Math.cos(Math.PI / 8);
+  const cut = await read(-5, 150), turned = await read(-5, rotated);
+  expect(tally(cut)["Water pipe"]).toEqual(["prohibited_cut"]);
+  expect(turned.contacts).toEqual(cut.contacts);
+  expect(turned.links[0]).toMatchObject({ measured: 1, near: 1 });
+  expect(tally(await read(39, rotated, 40))["Water pipe"]).toEqual(["clearance"]);
+  expect((await read(41, rotated, 40)).contacts).toEqual([]);
+});
+
 it("measures a turned upright IFC duct and checks the required gap when only a box is available", async () => {
   const joist = cutBoxesOf(house.elements, house.elements[floor]!).boxes.find((b) => Math.abs(b.l.y) > 0.99 && b.corner.x > 1000 && b.corner.x < 3000);
   if (!joist) throw new Error("Expected an interior joist along Y");
