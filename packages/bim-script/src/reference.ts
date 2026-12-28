@@ -9912,6 +9912,8 @@ export interface LintFindingPageRequest {
   /** 1 to 50, default 20. A page also stops before about 4 KB of rows; next carries on. */
   readonly limit?: number;
   readonly after?: LintFindingPageCursor;
+  /** Also return nextPage when both full pages together fit 4,000 bytes and 50 findings. */
+  readonly includeNext?: boolean;
 }
 export interface LintFindingRow {
   readonly id: string;
@@ -9956,6 +9958,8 @@ export interface GroupedLintReport {
   readonly omittedFindings: number;
   /** Only when page was asked for. */
   readonly page?: LintFindingPage;
+  /** Next page from this pass, when requested and it fits. Otherwise use page.next as page.after. */
+  readonly nextPage?: LintFindingPage;
   readonly coverage: {
     readonly checked: number;
     readonly skipped: number;
