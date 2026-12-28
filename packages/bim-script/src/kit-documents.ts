@@ -7278,6 +7278,9 @@ export const documents = {
         }
         const resolvedIds: string[] = [];
         const seen = new Set<string>();
+        // Direct ids need no scan. Index names once per selection, in model
+        // order so duplicate marks and type names keep the first live match.
+        let byName: Map<string, string> | undefined;
         for (const ref of rawScope.elements) {
           const trimmed = ref.trim();
           if (!trimmed) continue;
@@ -7289,20 +7292,16 @@ export const documents = {
             }
             continue;
           }
-          const lower = trimmed.toLowerCase();
-          let matchedId: string | null = null;
-          for (const el of Object.values(model.elements)) {
-            if ("deleted" in el && el.deleted) continue;
-            if (el.kind === "part" && el.mark.trim().toLowerCase() === lower) {
-              matchedId = el.id;
-              break;
-            }
-            if (el.kind === "part_type" && el.definition.typeName.trim().toLowerCase() === lower) {
-              matchedId = el.id;
-              break;
+          if (!byName) {
+            byName = new Map<string, string>();
+            for (const el of elementsOfKind(model.elements, "part", "part_type")) {
+              if ("deleted" in el && el.deleted) continue;
+              const name = (el.kind === "part" ? el.mark : el.definition.typeName).trim().toLowerCase();
+              if (!byName.has(name)) byName.set(name, el.id);
             }
           }
-          const finalId = matchedId ?? trimmed;
+          // An id outside the script's slice may exist in the saved model.
+          const finalId = byName.get(trimmed.toLowerCase()) ?? trimmed;
           if (!seen.has(finalId)) {
             seen.add(finalId);
             resolvedIds.push(finalId);

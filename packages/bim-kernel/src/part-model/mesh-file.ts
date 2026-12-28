@@ -10,6 +10,7 @@ import { modelInForce } from "../packs/scope";
 import type { PartTypeDefinition } from "../parts";
 import { PART_MODEL_SCHEMA_2, type ImportedBodyRef, type PartModel2, type SkinSurfaceRef } from "./schema-2";
 import { isSkinFile, readSkinFile, SKIN_FILE_FORMAT, skinFileInfoSchema, skinPictureDigests, type SkinFile, type SkinFileInfo } from "./skin-file";
+import { elementValues, isFrozenElements, recordsOfKinds } from "../store";
 import { storedField } from "../stored-record";
 import { VISUAL_FILE_FORMAT, visualFileIn, visualFileInfoSchema, type VisualFileInfo } from "./visual-file";
 
@@ -838,7 +839,8 @@ export function memoryMeshFileStore(): MeshFileStore & { readonly files: Readonl
  */
 export function meshFileDigestsOf(elements: Readonly<Record<string, BimElement>>): readonly string[] {
   const out = new Set<string>();
-  for (const el of Object.values(elements)) {
+  const candidates = isFrozenElements(elements) ? recordsOfKinds(elements, [MESH_FILE_KIND, "part_type"]) : elementValues(elements);
+  for (const el of candidates) {
     const info = storedFileInfoOf(el);
     if (info) { if (info.format !== VISUAL_FILE_FORMAT) out.add(info.digest); }
     else if (el.kind === "part_type") for (const digest of shapeFileDigestsIn(el.definition)) out.add(digest);
