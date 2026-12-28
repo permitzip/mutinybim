@@ -14171,6 +14171,68 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+/** A piece to try in a room before you place it: a box turned about its middle. */
+export interface RoomLayoutPieceSpec {
+  /** What you call it. Two pieces can't share a label. */
+  readonly label: string;
+  readonly at: PlanPoint;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  /** Its bottom above the floor, for a wall cabinet. Default 0. */
+  readonly baseOffset?: Measure;
+  readonly rotationDeg?: number;
+}
+
+export interface RoomLayoutSpec {
+  /** The room, by id or number. */
+  readonly space: string;
+  /** Pieces to try. Leave out to check the furniture and casework standing in the room, and what also names. */
+  readonly pieces?: readonly RoomLayoutPieceSpec[];
+  /** Placed parts to treat as pieces too, by id, such as a sofa placed from the part library. */
+  readonly also?: readonly string[];
+  /** Ids to read as not there: a piece you are about to move, or something a person looked at and says isn't in the way. */
+  readonly setAside?: readonly string[];
+  /** How deep a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
+  readonly approach?: Measure;
+  /** How far a piece may overlap something and still only touch it. Default 1 mm, at most 50 mm. */
+  readonly touch?: Measure;
+}
+
+/** Something a piece runs into. */
+export interface RoomLayoutClash {
+  readonly kind: "outside_room" | "body" | "piece" | "door_swing" | "door_path" | "part_clearance";
+  /** The element, the other piece, or the door or part whose clear zone it stands in. Null outside the room. */
+  readonly with: string | null;
+  readonly label: string;
+  /** Floor the two share, or floor outside the room. */
+  readonly overlap: Measure;
+}
+
+export interface RoomLayoutPieceResult {
+  /** The element's id. A piece being tried has its label here. */
+  readonly id: string;
+  readonly label: string;
+  /** False for a piece being tried. */
+  readonly placed: boolean;
+  /** clear: nothing found. clash: see clashes. unknown: nothing found, but something couldn't be read exactly. */
+  readonly status: "clear" | "clash" | "unknown";
+  readonly footprint: readonly PlanPoint[];
+  readonly clashes: readonly RoomLayoutClash[];
+  /** Bodies read only as a hull larger than they are, which this piece may or may not touch. */
+  readonly unsure: readonly string[];
+}
+
+export interface RoomLayoutResult {
+  readonly space: string;
+  readonly number: string;
+  readonly name: string;
+  readonly approach: Measure;
+  readonly pieces: readonly RoomLayoutPieceResult[];
+  /** Elements on the level whose body couldn't be read. While any is listed, no piece is called clear. */
+  readonly unread: readonly string[];
+}
+
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */

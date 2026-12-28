@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { checkRoomLayout, ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID, type LayoutPiece, type RoomLayoutCheck } from "../src";
+
+beforeAll(() => installFirstPartyAddOns());
+
+/**
+ * A 5 × 4 m room inside 200 mm walls, on wall lines 5.2 × 4.2 m apart. A 900 mm door in the south wall, its
+ * middle 1 m from the west wall line, opens in.
+ */
+const wall = (id: string, x1: number, y1: number, x2: number, y2: number) => ({
+  type: "create_element", kind: "wall", elementId: id, levelId: "G", placement: { kind: "line", start: { x: x1, y: y1 }, end: { x: x2, y: y2 } }, size: { thicknessMm: 200, heightMm: 2700 },
+});
+function office(...more: object[]): ModelState {
+  return withUpgradePolicy(() => true, () => {
+    const t = twoLevels("room-layout");
+    for (const c of [
+      { type: "create_level", levelId: "G", name: "Ground", elevationMm: 20_000 },
+      wall("S", 0, 0, 5200, 0), wall("E", 5200, 0, 5200, 4200), wall("N", 5200, 4200, 0, 4200), wall("W", 0, 4200, 0, 0),
+      { type: "add_architecture", levelId: "G", walls: [], rooms: [], casework: [], openings: [{ openingId: "D1", wallId: "S", kind: "door", offsetMm: 1000, widthMm: 900, heightMm: 2100, mark: "D1" }] },
+      { type: "create_space", spaces: [{ spaceId: "R", number: "101", name: "Office", levelId: "G", outline: [{ x: 100, y: 100 }, { x: 5100, y: 100 }, { x: 5100, y: 4100 }, { x: 100, y: 4100 }] }] },
+      ...more,
+    ]) t.ok(c as Command);
+    return t.head;
+  });
+}
+const piece = (id: string, x: number, y: number, more: Partial<LayoutPiece> = {}): LayoutPiece =>
+  ({ id, label: id, at: { x, y }, widthMm: 1600, depthMm: 800, heightMm: 740, baseMm: 0, rotationDeg: 0, ...more });
+function check(...args: Parameters<typeof checkRoomLayout>): RoomLayoutCheck {
+  const out = checkRoomLayout(...args);
+  if ("refused" in out) throw new Error(out.refused);
+  return out;
+}
+const kinds = (out: RoomLayoutCheck) => out.pieces.map((p) => [p.id, p.status, p.clashes.map((c) => `${c.kind}:${c.with}`)]);
+
+describe("checkRoomLayout", () => {
+  it("calls a desk flush in a corner clear", () => {
+    // The corner is at 5100, 4100. A 1600 x 800 desk centred 800 and 400 from it touches both walls.
+    expect(kinds(check(office(), { spaceId: "R", pieces: [piece("desk", 4300, 3700)] }))).toEqual([["desk", "clear", []]]);
+  });
+
+  it("finds a piece through a wall, with the floor it takes, worked by hand", () => {
+    // 100 mm into the wall, less 1 mm each side: (100 - 1) x (800 - 2) = 79,002 mm².
+    const out = check(office(), { spaceId: "R", pieces: [piece("desk", 4400, 3000)] });
+    expect(out.pieces[0]?.clashes).toEqual([
+      { kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 79_002 },
+      expect.objectContaining({ kind: "body", with: "E", overlapMm2: 79_002 }),
+    ]);
+  });
+
+  it("keeps the door's swing and path clear, as deep as you say", () => {
+    const at = piece("cabinet", 1000, 1500, { widthMm: 600, depthMm: 400 });
+    // Its near face is 1.2 m from the wall face: past the 900 mm leaf, inside the default 1.219 m path.
+    expect(kinds(check(office(), { spaceId: "R", pieces: [at] }))).toEqual([["cabinet", "clash", ["door_path:D1"]]]);
+    expect(kinds(check(office(), { spaceId: "R", pieces: [at], approachMm: 1100 }))).toEqual([["cabinet", "clear", []]]);
+    expect(kinds(check(office(), { spaceId: "R", pieces: [{ ...at, at: { x: 1000, y: 700 } }], approachMm: 200 }))[0]?.[2]).toContain("door_swing:D1");
+  });
+
+  it("finds two pieces in one place, but not a wall cabinet over a counter", () => {
+    const counter = piece("counter", 4000, 3800, { depthMm: 600, heightMm: 900 });
+    const uppers = piece("uppers", 4000, 3925, { depthMm: 350, heightMm: 750, baseMm: 1400 });
+    expect(kinds(check(office(), { spaceId: "R", pieces: [counter, uppers] })).map((p) => p[1])).toEqual(["clear", "clear"]);
+    const out = check(office(), { spaceId: "R", pieces: [counter, { ...uppers, baseMm: 800 }] });
+    expect(kinds(out)).toEqual([["counter", "clash", ["piece:uppers"]], ["uppers", "clash", ["piece:counter"]]]);
+  });
+
+  it("turns a piece about its middle", () => {
+    // 1,600 mm deep once turned, its end is 100 mm past the wall face at 4,100.
+    expect(kinds(check(office(), { spaceId: "R", pieces: [piece("desk", 3000, 3400, { rotationDeg: 90 })] }))[0]?.[1]).toBe("clash");
+    expect(kinds(check(office(), { spaceId: "R", pieces: [piece("desk", 3000, 3300, { rotationDeg: 90 })] }))[0]?.[1]).toBe("clear");
+  });
+
+  it("checks what stands in the room, and reads a piece you are moving as gone", () => {
+    const m = office(
+      { type: "create_element", kind: "component", elementId: "table", levelId: "G", category: "furniture", label: "Table", placement: { kind: "point", position: { x: 3000, y: 2000 } }, size: { widthMm: 1600, depthMm: 800, heightMm: 740 } },
+    );
+    expect(kinds(check(m, { spaceId: "R" }))).toEqual([["table", "clear", []]]);
+    expect(kinds(check(m, { spaceId: "R", pieces: [piece("desk", 3000, 2100)] }))).toEqual([["desk", "clash", ["piece:table"]]]);
+    expect(kinds(check(m, { spaceId: "R", pieces: [piece("desk", 3000, 2100)], setAside: ["table"] }))).toEqual([["desk", "clear", []]]);
+  });
+
+  it("lets a piece overlap a little when you say so", () => {
+    const desk = [piece("desk", 4315, 3000)];
+    expect(kinds(check(office(), { spaceId: "R", pieces: desk }))[0]?.[1]).toBe("clash");
+    expect(kinds(check(office(), { spaceId: "R", pieces: desk, touchMm: 20 }))[0]?.[1]).toBe("clear");
+  });
+
+  it.each([
+    [{ spaceId: "none" }, /No space none/],
+    [{ spaceId: "R", touchMm: 60 }, /from 0 to 50 mm/],
+    [{ spaceId: "R", setAside: ["ghost"] }, /ghost can't be set aside/],
+    [{ spaceId: "R", pieces: [piece("a", 0, 0, { heightMm: 0 })] }, /a height above 0/],
+    [{ spaceId: "R", pieces: [piece("a", 3000, 3000), piece("a", 3000, 2000)] }, /Two pieces have the id a/],
+    [{ spaceId: "R", pieces: [piece("W", 3000, 3000)] }, /W is already in the model/],
+  ])("refuses %j in plain words", (query, message) => {
+    const out = checkRoomLayout(office(), query);
+    expect("refused" in out ? out.refused : "").toMatch(message);
+  });
+
+  it("marks the sheet for another look when something new stands in the room", () => {
+    const sheet = [
+      { type: "create_sheet", sheetId: "A1", number: "A-1", name: "Layout", discipline: "architecture" },
+      { type: "add_field_block", itemId: "b", sheetId: "A1", at: { x: 10, y: 10 }, block: { template: "Room layout", title: "ROOM LAYOUT", calc: { template: ROOM_LAYOUT_SHEET_ID, options: { spaceId: "R" } } } },
+    ];
+    const table = { type: "create_element", kind: "component", elementId: "table", levelId: "G", category: "furniture", label: "Table", placement: { kind: "point", position: { x: 3000, y: 2000 } }, size: { widthMm: 1600, depthMm: 800, heightMm: 740 } };
+    const before = office(table, ...sheet);
+    const after = office(table, ...sheet, { type: "create_element", kind: "component", elementId: "box", levelId: "G", category: "equipment", label: "Box", placement: { kind: "point", position: { x: 3000, y: 2000 } }, size: { widthMm: 500, depthMm: 500 } });
+    expect(findImpactedSheets(before, after).map((s) => s.sheetId)).toContain("A1");
+  });
+
+  it("prints each piece with what it runs into", () => {
+    const m = office(
+      { type: "create_element", kind: "component", elementId: "table", levelId: "G", category: "furniture", label: "Table", placement: { kind: "point", position: { x: 1000, y: 700 } }, size: { widthMm: 600, depthMm: 600, heightMm: 740 } },
+    );
+    const out = ROOM_LAYOUT_SHEET.build(m, { options: { spaceId: "R" } });
+    if ("refused" in out) throw new Error(out.refused);
+    expect(out.sections?.[0]?.rows).toEqual([["Table", "table", "In the way", "D1 swing; D1 clear path"]]);
+    expect(ROOM_LAYOUT_SHEET.build(m, { options: { spaceId: "R", depth: 1 } })).toHaveProperty("refused");
+  });
+});
