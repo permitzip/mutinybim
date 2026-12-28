@@ -34,7 +34,7 @@ export const SLAB_TYPE_KEYS = {
   rebarLayer: "struct.slab_rebar_layer",
   /** Construction notes of the type. Entered, they take the place of the full note's standard wording after the reinforcement. */
   notes: "struct.slab_notes",
-  /** A slab's own added instruction, written after the model-linked text of its note. */
+  /** An added instruction on the type or the slab, printed after the model-linked note. */
   customNote: "struct.slab_custom_note",
   /** The sheet the general notes are on (`S0.00`), named in the full note. */
   reference: "struct.slab_reference",
@@ -169,10 +169,9 @@ export function slabIsOnGrade(els: Elements, slab: Slab): boolean {
   return true;
 }
 
-/** The slab's own added instruction, upper case, or null. */
-export function slabCustomNote(_els: Elements, slab: BimElement): string | null {
-  const own = slab.kind === "slab" ? slab.values?.[SLAB_TYPE_KEYS.customNote] : null;
-  return text(own)?.toUpperCase() ?? null;
+/** A slab-specific instruction overrides its type's until the override is cleared. */
+export function slabCustomNote(els: Elements, slab: BimElement): string | null {
+  return text(value(els, slab, SLAB_TYPE_KEYS.customNote))?.toUpperCase() ?? null;
 }
 
 /**
