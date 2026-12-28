@@ -8,8 +8,11 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { activeClassRegistry, classSolidsOf, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { connectorOptions, connectorSettingValues, connectorSetOf, lateralSettingValues, lateralSystemOf, readRoofUpliftSettings, roofUpliftOf, roofUpliftValues, upliftChecksOf, upliftLoadPathOf, type ConnectorConnection, type RoofUpliftInput } from "@permitzip/bim-pack-structural";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { DOOR_CLEARANCE_RULES } from "@permitzip/bim-pack-architecture";
 import { GRAVITY_TRANSFER_IDS as H, showcaseGravityTransfer } from "../src/seed/showcase-gravity-transfer";
-import { ROOF_UPLIFT_IDS as IDS, showcaseRoofUplift } from "../src/seed/showcase-roof-uplift";
+import { ROOF_UPLIFT_IDS as IDS, showcaseRoofUplift, showcaseRoofUpliftConnectors } from "../src/seed/showcase-roof-uplift";
 
 installFirstPartyAddOns();
 const src = "SAMPLE", LB = 4.4482216152605;
@@ -65,6 +68,22 @@ beforeAll(() => { whole = buildWhole(); });
 const lb = (n: number) => n / LB;
 
 describe("two stories of shear walls with the roof's uplift", () => {
+  it("draws both jamb ties into the studs without obstructing the opening", () => {
+    const house = model(true);
+    const m = run(house, showcaseRoofUpliftConnectors(house));
+    withModelStatePacks(m, () => {
+      const joints = roofUpliftOf(m.elements, m.elements[IDS.uplift]!)!.joints;
+      const jambs = joints.filter((j) => j.kind === "wall_base" && j.in === south && j.jamb).sort((a, b) => a.at.x - b.at.x);
+      expect(jambs.map((j) => j.dir.x)).toEqual([-1, 1]);
+      const ties = connectorSetOf(m.elements, m.elements[IDS.set]!)!.connections.find((c) => c.id === "UP4")!;
+      for (const jamb of jambs) expect(ties.points).toContainEqual(expect.objectContaining({ at: jamb.at, dir: jamb.dir }));
+      const engine = new LintEngine();
+      engine.build(m);
+      const findings = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" }, onlyRules: DOOR_CLEARANCE_RULES });
+      expect(findings.filter((f) => f.elementIds.includes(IDS.set))).toEqual([]);
+    });
+  });
+
   it("places all connectors without reading the NDS version and still pairs roof loads for design", () => {
     const nds = whole.elements["det-nds"]!;
     let read = false;

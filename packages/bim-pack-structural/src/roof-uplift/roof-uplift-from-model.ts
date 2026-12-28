@@ -58,7 +58,7 @@ export interface UpliftJoint {
   readonly label: string;
   readonly at: Vec2;
   readonly z: number;
-  /** In plan, along the member or the wall. */
+  /** In plan, along the member or the wall, away from the opening at a jamb. */
   readonly dir: Vec2;
   /** At the side of an opening in a wall, with the header's share. */
   readonly jamb: boolean;
@@ -287,7 +287,10 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
         const p = lerp(node, station);
         const own = weights.get(w.id)?.get(station) ?? 0;
         const e = from.find((x) => near(x.at, p));
-        const base = { in: w.id, at: p, dir, jamb: node.openings.some((o) => Math.abs(o.u0 - station) < 2 || Math.abs(o.u1 - station) < 2) };
+        // Hardware extends from the station into the supporting stud, on opposite sides of an opening.
+        const startJamb = node.openings.some((o) => Math.abs(o.u0 - station) < 2);
+        const jamb = startJamb || node.openings.some((o) => Math.abs(o.u1 - station) < 2);
+        const base = { in: w.id, at: p, dir: startJamb ? unit(node.b, node.a) : dir, jamb };
         put({ ...base, id: `${w.id}@${station}/top`, kind: "wall_top", label: `${node.label} at ${lengthText(station, units)}`, z: node.topZ, to: { kind: "studs", id: w.id } }, name, force(v[W], v[N], v[D] - own));
         put({ ...base, id: `${w.id}@${station}/base`, kind: "wall_base", label: `${node.label} at ${lengthText(station, units)}`, z: node.baseZ, to: e ? { kind: e.toKind === "span" ? "member" : e.toKind, id: e.to } : { kind: "missing", id: "nothing" } }, name, v);
       }
