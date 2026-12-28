@@ -81,7 +81,8 @@ function describeChange(model: ModelState, id: ElementId, parent?: ParentItems) 
   return item
 }
 
-export function MergeItems({ model, ids, parent }: { model: ModelState; ids: readonly ElementId[]; parent?: ParentItems }) {
+/** `atBranchHead`: `model` is the whole branch at the compared revision, so a listed record it doesn't hold is one the branch removed. */
+export function MergeItems({ model, ids, parent, atBranchHead = false }: { model: ModelState; ids: readonly ElementId[]; parent?: ParentItems; atBranchHead?: boolean }) {
   const [limit, setLimit] = useState(4)
   if (ids.length === 0) return null
   const hidden = ids.length - limit
@@ -89,7 +90,7 @@ export function MergeItems({ model, ids, parent }: { model: ModelState; ids: rea
     <div className="min-w-0 basis-full rounded-md border bg-muted/30 px-2.5">
       <ul aria-label="Changed items" className="divide-y text-xs">
         {ids.slice(0, limit).map(id => {
-          const { name, detail } = describeChange(model, id, parent)
+          const { name, detail } = atBranchHead && !parent && !model.elements[id] ? { name: id, detail: 'Removed on this branch' } : describeChange(model, id, parent)
           return (
             <li key={id} className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5 [overflow-wrap:anywhere]">
               <span className="font-medium first-letter:uppercase">{name}</span>

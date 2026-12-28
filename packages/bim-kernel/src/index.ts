@@ -97,6 +97,7 @@ export * from "./construction/stage-at";
 export * from "./annotation/keynotes";
 export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
+export * from "./drawing/fitting-insulation-shell";
 export { FaceIndex, planeOf, sectionProjector, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
 export * from "./view3d";
@@ -259,7 +260,7 @@ export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, t
 export * from "./use/settings";
 export * from "./use/ride-schema";
 export * from "./use/ride";
-export { notingReads, ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
+export { directReadsInPass, notingReads, ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
 export { avatarSteps } from "./part-model/avatar-cycle";
@@ -310,9 +311,11 @@ export * from "./commands/copy-to-levels";
 export * from "./qto/types";
 export * from "./qto";
 export { trailingNumberSequence } from "./trailing-number";
+export * from "./commissioning";
 export * from "./drawing/issue-variants";
 export * from "./drawing/deliverable-matrix";
 export * from "./drawing/deliverable-approval";
+export * from "./drawing/record-set";
 export * from "./drawing/phase-readiness";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
@@ -477,6 +480,7 @@ export { recordValidityOf, registerBedrockRelianceSources } from "./validity/rec
 export * from "./coordination/technical-room-fit";
 export * from "./coordination/element-removals";
 export * from "./coordination/register-crosswalk";
+export * from "./coordination/pcf-reference";
 // Field-level 3-way merge, conflict resolution & command/proposal rebase primitives.
 export { hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, MAX_MERGE_INTO_CHOICES, mergeIntoResolutionsInputSchema, mergeResolutionInputSchema, mergeResolutionsInputSchema } from "./branches/merge-types";
 export { expandMergeIntoResolutions, groupedKeepRefusal, type ExpandedMergeIntoResolutions } from "./branches/merge-into";

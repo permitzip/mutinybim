@@ -52,6 +52,7 @@ import { levelOf } from "./levels";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
 import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { onCompleteWorking, onWorking } from "./working";
+import { slopeCommand, slopeOrder } from "./slope-steps";
 import { partTypeRef } from "./part-type-ref";
 import { resolveSheetElement } from "./sheet-reference";
 import { clearSpools, makeSpools, proposeSpools, spoolNumbers, spoolTakeoff } from "./kit-spools";
@@ -979,7 +980,8 @@ export const routes = {
    * plumb runs stretch, a fixed part refuses). A tee or double vent tee hosted partway along a piece keeps
    * its station on the graded centreline and carries its branch runs the same way. Pieces are graded in drain order, so a header of several
    * pieces falls continuously into what it drains to. A piece already at the slope is left alone.
-   * Returns the ids it graded. Reads: `run_segment`.
+   * Returns the ids it graded. Reads: `run_segment`. To see the invert at both ends first, call
+   * `plumbing.previewPipeGrade` with the same options.
    *
    * Not `drag_run` with a `grip`: that moves one end of a piece together with everything joined at that
    * end, the way a rise is made taller, so a header held at both ends refuses it.
@@ -994,36 +996,11 @@ export const routes = {
       if (el.kind !== "run_segment") throw new ScriptRunError(`routes.slope: ${id} is a ${el.kind}; give the run's straight pieces (run_segment ids).`);
       return el;
     };
-    const plan = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-    // Which end of each piece is downstream, from the plan, before anything moves (grading only changes heights).
-    const order: { id: string; toward?: "start" | "end" }[] = [];
-    let previous: ReturnType<typeof piece> | null = null;
-    for (const [i, id] of opts.segments.entries()) {
-      const seg = piece(id);
-      const prev = previous;
-      previous = seg;
-      if (plan(seg.start, seg.end) < 1) continue;
-      if (i === 0 || !prev) {
-        order.push({ id, ...(opts.toward ? { toward: opts.toward } : {}) });
-        continue;
-      }
-      const near = (p: { x: number; y: number }) => Math.min(plan(p, prev.start), plan(p, prev.end));
-      const toward = near(seg.start) <= near(seg.end) ? "start" : "end";
-      if (Math.min(near(seg.start), near(seg.end)) > Math.max(1000, plan(seg.start, seg.end))) {
-        throw new ScriptRunError(`routes.slope: ${id} doesn't join ${opts.segments[i - 1]}; list the pieces in the order the run drains, each next to the one before.`);
-      }
-      order.push({ id, toward });
-    }
-    if (order.length === 0) throw new ScriptRunError("routes.slope: every piece given is plumb; slope is set on level pipe.");
-    // Hold the drainage end: grade from it outward. Hold the far end: grade from there inward.
-    const steps = keep === "downstream" ? order : [...order].reverse();
     const graded: string[] = [];
-    for (const step of steps) {
-      const seg = piece(step.id);
-      const run = plan(seg.start, seg.end);
-      const fall = step.toward === "end" ? seg.start.z - seg.end.z : step.toward === "start" ? seg.end.z - seg.start.z : Math.abs(seg.start.z - seg.end.z);
-      if (Math.abs((fall / run) * 12 - inPerFt) < 1e-3) continue;
-      ctx.edit({ type: "set_slope", segmentId: step.id, inPerFt, keep, ...(step.toward ? { flow: step.toward === "end" ? "toward_end" : "toward_start" } : {}) });
+    for (const step of slopeOrder(opts.segments, piece, opts.toward, keep)) {
+      const command = slopeCommand(piece(step.id), step, inPerFt, keep);
+      if (!command) continue;
+      ctx.edit(command);
       graded.push(step.id);
     }
     return graded;
