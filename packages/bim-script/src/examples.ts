@@ -526,7 +526,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-in-wall-opening", title: "Storefront set in an opening of a masonry wall", builds: "A storefront with a door in a framed wall opening. The energy tools count its glass once, on that wall, with its own U-value and SHGC, and name a second opening with nothing in it.", topics: ["storefront", "curtain wall", "wall opening", "glazing", "window to wall ratio", "u-value", "shgc", "envelope", "thermal", "energyplus"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
-  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "the-garage", fixture: "showcase", title: "The Garage · moving door panels", builds: "Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.", topics: ["Moves", "Garage", "sectional door", "OH-1", "duct", "A-109"] },
   {
     name: "cross-sheet-keynotes",
     title: "Compare keynotes across sheets",
@@ -971,6 +972,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
+  { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",

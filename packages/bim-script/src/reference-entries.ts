@@ -517,6 +517,13 @@ export default defineScript({
     example: kitExampleSource("layer-takeoff"),
   },
   {
+    name: "cost.layerPackages",
+    summary: "Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab. For each product give materialId, covers (an area, or width and length) and waste; add thickness when one material comes in two. The area is cost.layerTakeoff's, net of openings, and each layer counts, so board on both faces is two. Each product is rounded up once for the lot. Nothing is assumed: layers no product covers are in unordered, products nothing uses in unused, elements with no layers in notMeasured. It counts by area. It doesn't lay out sheets, so leave enough waste for narrow or tall walls. To print it on a sheet and have it follow the walls, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.layer_packages\", at, { subjectId: wallId, options: { products: \"architecture.gypsum_partition, 2.973, 10\" } }), with products as material, m2 each, waste % and an optional thickness in mm, semicolons between them, and more elements in elementIds with commas between. No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "layerPackages(ctx: ScriptContext, spec: LayerPackagesSpec): LayerPackageTakeoff",
+    topics: ["drywall sheets", "gypsum board count", "plywood sheets", "sheathing count", "insulation boards", "tile boxes", "how many sheets", "4x8", "board order", "waste", "layer quantity", "wall layers", "A-1135"],
+    example: kitExampleSource("layer-packages"),
+  },
+  {
     name: "cost.versionDelta",
     summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
     signature: "versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta",
@@ -4142,6 +4149,14 @@ export default defineScript({
     signature: "inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus",
     example: workcellLayout(`    ctx.report("parked slider", workcells.inspectSavedSlide(ctx, "shuttle"));`),
     topics: ["saved slider", "named pose", "workcell", "realignment", "reopen"],
+  },
+  {
+    name: "workcells.checkSectionalDuct",
+    summary: "Check high-lift door panels against one parallel bare rectangular straight duct piece on the same level, after native fitting cutbacks. Fitting bodies are not checked; unresolved fitted ends are not proven. Reads the complete working model. Reports blocked, separated or not proven. Travel is the fraction of top roller travel from closed to open. The modeled backroom must fit the bend and full horizontal return. Separation requires a strict continuous height gap, or a strict axial gap beyond the panel width on a cardinal host. Zero gaps do not prove separation. Optional raiseBy is a nonnegative length for a hypothetical duct rise. Fractional millimetres are supported. Quick search first probes phase midpoints for a contact. Detailed search checks intervals from the start and may take longer. Neither guarantees the first hit. The receipt names the evidence and any unresolved phases. No edits.",
+    signature: "checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure, search?: \"quick\" | \"detailed\"): Promise<SectionalDuctCheck>",
+    example: workcellLayout(`    const r = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("Garage panel travel", { ...r });`),
+    topics: ["The Garage", "A-109", "OH-1", "sectional door", "overhead door", "panel travel", "duct collision", "high lift", "Moves"],
   },
   {
     name: "workcells.checkSavedSlide",
@@ -8339,6 +8354,7 @@ const authoredRecipes = defineRecipes([
     summary: "Bringing an IFC model in is a step the person takes in the app, not a script call: a script can't read a file.",
     steps: [
       "Ask the person to use Link a model in the app. An app that doesn't keep linked model files shows Link a model switched off and says why.",
+      "Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.",
       "Once the model is linked, a script reads and edits around the linked reference.",
       "Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.",
       "To send the model out as IFC, a script can make the file: search: \"ifc export\".",
