@@ -32,6 +32,16 @@ describe("a floor that changes depth at a corner", () => {
   const DIAMOND = [{ x: 0, y: 2 * M }, { x: 5 * M, y: 0 }, { x: 10 * M, y: 2 * M }, { x: 5 * M, y: 4 * M }];
   const along = (...depths: readonly (readonly [number, number])[]): PoolShapeInput => ({ ...LEVEL, outline: DIAMOND, depthLine: { from: { x: 0, y: 0 }, to: { x: M, y: 0 } }, depths: depths.map(([a, d]) => ({ alongMm: a * M, depthMm: d * M })) });
 
+  it("splits the break across a concave pool without drawing through the notch", () => {
+    const outline = [[0, 0], [10, 0], [10, 2], [2, 2], [2, 4], [10, 4], [10, 6], [0, 6]]
+      .map(([x, y]) => ({ x: x! * M, y: y! * M }));
+    const shape = ok({ ...SLOPED, outline });
+    expect(shape.breaks.map(({ a, b }) => [a.x, a.y, b.x, b.y])).toEqual([
+      [3000, 0, 3000, 2000], [3000, 4000, 3000, 6000],
+      [8000, 0, 8000, 2000], [8000, 4000, 8000, 6000],
+    ]);
+  });
+
   it("counts a break that runs through two vertices once", () => {
     // 1 m deep at 0 and 5 m, 2 m deep at 10 m: the 4 m break at x = 5 m goes from one corner to the other.
     const s = ok(along([0, 1], [5, 1], [10, 2]));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, outlineFault, pointInPolygon, uncoveredPolygonPieces, type Tilt, type Vec2 } from "@permitzip/bim-kernel";
+import { clipSegmentToPolygon, lengthText, outlineFault, pointInPolygon, uncoveredPolygonPieces, type Tilt, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * The shape of a pool, worked out from what is stated about it: an outline, how deep the water is along one line, steps,
@@ -221,27 +221,10 @@ function placeTreads(input: PoolShapeInput, ring: readonly Vec2[], sides: readon
   return treads;
 }
 
-/**
- * Where `ring` crosses the line `along` = `s`. An edge that changes sides crosses once. A vertex on the line counts
- * once when the ring passes through it, and not when it only touches the line or runs along it.
- */
-const crossings = (ring: readonly Vec2[], along: (p: Vec2) => number, s: number): Vec2[] => {
-  if (!Number.isFinite(s)) return [];
-  const n = ring.length;
-  const d = ring.map((p) => { const v = along(p) - s; return Math.abs(v) < 1e-6 ? 0 : v; });
-  const out: Vec2[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = d[i] ?? 0, b = d[(i + 1) % n] ?? 0, p = at(ring, i);
-    if ((a < 0 && b > 0) || (a > 0 && b < 0)) out.push(add(p, sub(at(ring, i + 1), p), a / (a - b)));
-    else if (a === 0 && (d[(i + n - 1) % n] ?? 0) !== 0) {
-      // First vertex of a run on the line: it is crossed when the sides before and after the run differ.
-      let q = (i + 1) % n;
-      for (let k = 0; k < n && d[q] === 0; k++) q = (q + 1) % n;
-      if ((d[(i + n - 1) % n] ?? 0) * (d[q] ?? 0) < 0) out.push(p);
-    }
-  }
-  return out;
-};
+const crossings = (ring: readonly Vec2[], along: (p: Vec2) => number, s: number): Vec2[] => !Number.isFinite(s) ? [] : ring.flatMap((p, i) => {
+  const q = at(ring, i + 1), a = along(p) - s, b = along(q) - s;
+  return (a < 0 && b > 0) || (a > 0 && b < 0) ? [add(p, sub(q, p), a / (a - b))] : [];
+});
 
 /** What part of `ring` lies in a convex, counterclockwise `clip`. Exact in area even where a concave ring leaves a seam. */
 function clipTo(ring: readonly Vec2[], clip: readonly Vec2[]): Vec2[] {
@@ -416,13 +399,22 @@ function solve(input: PoolShapeInput, origin: Vec2, say: Say): PoolShape {
   }
   const deckPieces = deckRings && uncoveredPolygonPieces(deckRings.outer, [deckRings.inner]);
   if (deckRings && !deckPieces) fail("its deck can't be cut round the pool");
-  // An outline the same as the pool's, or the coping's, leaves nothing to pave.
-  if (deckRings && deckPieces?.length === 0) fail("its deck has no area outside the pool and its coping. Give it a wider outline");
+  if (deckRings && !deckPieces?.length) fail("its deck has no area outside the pool or coping");
 
   const depthsHere = [...ring, ...floor.bands.flatMap((b) => crossings(ring, floor.along, b.to))].map((p) => floor.depthAt(p));
-  const breaks = floor.bands.slice(0, -1).flatMap((b) => {
-    const across = crossings(ring, floor.along, b.to).sort((p, q) => cross(floor.axis, p) - cross(floor.axis, q));
-    return across.length < 2 ? [] : across.flatMap((p, i) => (i % 2 === 0 && across[i + 1] ? [{ depthMm: b.toDepth, a: p, b: across[i + 1] as Vec2 }] : []));
+  // Clip each depth break as a line, including corners crossed exactly once.
+  // An isolated tangent is not a span. A concave outline can give several spans.
+  const transverse = { x: -floor.axis.y, y: floor.axis.x };
+  const anchor = at(ring, 0);
+  const offsets = ring.map(p => dot(sub(p, anchor), transverse));
+  const first = Math.min(...offsets), last = Math.max(...offsets);
+  const stations = ring.map(floor.along);
+  const start = Math.min(...stations), end = Math.max(...stations);
+  const breaks = floor.bands.slice(0, -1).flatMap(band => {
+    if (band.to <= start || band.to >= end) return [];
+    const p = add(anchor, floor.axis, band.to - floor.along(anchor));
+    return clipSegmentToPolygon(add(p, transverse, first), add(p, transverse, last), ring)
+      .map(([a, b]) => ({ depthMm: band.toDepth, a, b }));
   });
   const perimeter = ring.reduce((s, p, i) => s + Math.hypot(at(ring, i + 1).x - p.x, at(ring, i + 1).y - p.y), 0);
   const ringArea = (r: { readonly inner: readonly Vec2[]; readonly outer: readonly Vec2[] } | null): number | null => (r ? signedAreaMm2(r.outer) - signedAreaMm2(r.inner) : null);

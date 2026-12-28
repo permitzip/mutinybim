@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import {
-  asElementId, draftElements, finish, guard, hostedIds, isLiveElement, lengthText, MATERIAL_ID_KEY, materialIn, packElementRecord, pointInPolygon, recordsOfKinds, refuse, tiltedZ, TrackedReader, unitSystemOf,
+  asElementId, draftElements, finish, guard, hostedIds, isLiveElement, lengthText, MATERIAL_ID_KEY, materialIn, packElementRecord, pointInPolygon, rebuiltElementBase, recordsOfKinds, refuse, tiltedZ, TrackedReader, unitSystemOf,
   type BimElement, type ClassPlanGraphicsRow, type ElementId, type ElementKindItem, type ExecuteResult, type KindSolidShape, type MeasureRuleDef, type ModelState, type PackCommand, type PlanGraphic, type SectionGraphic, type SectionGraphicsContext, type Vec2,
 } from "@permitzip/bim-kernel";
 import type { PackClass, PackCommandDef, RuleDef } from "@permitzip/bim-pack/runtime";
@@ -397,7 +397,7 @@ function layoutPool(model: ModelState, command: PackCommand): ExecuteResult {
   if ((floorMaterialId !== undefined || wallMaterialId !== undefined) && given.finishMm === undefined) refuse("invalid_value", "A finish needs a thickness before it can have a material.");
   const reader = new TrackedReader(model);
   const working = draftElements(model.elements);
-  const at = asElementId(poolId), before = model.elements[at];
+  const at = asElementId(poolId), before = reader.find(at);
   if (before && !(readPool(before) && replace)) refuse("already_exists", readPool(before) ? `${given.name} is already in the model. Pass replace: true to change it.` : `${poolId} is already used by something else. Give the pool another id.`, [at]);
   const level = reader.get(asElementId(given.levelId));
   if (level.kind !== "level") refuse("invalid_value", `${given.levelId} isn't a level.`, [level.id]);
@@ -411,22 +411,21 @@ function layoutPool(model: ModelState, command: PackCommand): ExecuteResult {
   for (const m of [...Object.values(materials), ...features.map((f) => f.materialId)]) if (m !== undefined && !materialIn(working, m)) refuse("invalid_value", `There's no material ${m} in this model or its add-ons.`);
 
   const touched: ElementId[] = [];
-  // Each element keeps the organization it was given, such as a phase. Only the level follows the pool when it moves.
-  const partitionOf = (was: BimElement | undefined): NonNullable<BimElement["partition"]> => ({ ...(was?.partition ?? before?.partition ?? { zone: "Z1", discipline: "civil" }), level: level.name });
+  const partition = { level: level.name, zone: before?.partition?.zone ?? "Z1", discipline: "civil" } as const;
   // What this layout doesn't state goes; anything else someone put on an element stays.
   const write = (row: ElementKindItem, elementId: ElementId, was: BimElement | undefined, content: object, classId: string, materialId: string | undefined): void => {
     const kept = (row.kind === POOL_KIND ? readPool(was) : readPoolPart(was))?.values ?? {};
     const { [MATERIAL_ID_KEY]: _old, ...others } = kept, now = { ...others, ...(materialId !== undefined ? { [MATERIAL_ID_KEY]: materialId } : {}) };
-    // Group and phases are authored on each element, so each keeps its own.
-    const groupId = was && "groupId" in was && typeof was.groupId === "string" ? { groupId: was.groupId } : {};
-    const phases = { ...(was?.phaseCreated !== undefined ? { phaseCreated: was.phaseCreated } : {}), ...(was?.phaseDemolished !== undefined ? { phaseDemolished: was.phaseDemolished } : {}) };
-    working[elementId] = packElementRecord([row], { id: elementId, kind: row.kind, version: was?.version ?? 0, authoredRev: was?.authoredRev ?? {}, partition: partitionOf(was), classId, ...groupId, ...phases, ...content, ...(Object.keys(now).length > 0 ? { values: now } : {}) });
+    working[elementId] = packElementRecord([row], {
+      ...rebuiltElementBase(elementId, was, partition), kind: row.kind, classId, ...content,
+      ...(Object.keys(now).length > 0 ? { values: now } : {}),
+    });
     touched.push(elementId);
   };
   write(POOL_KIND_ROW, at, before, fields, POOL_CLASS.water, CIVIL_MATERIAL.waterPool);
   const old = new Set(hostedIds(model.elements, poolId).filter((h) => readPoolPart(model.elements[h])));
   for (const p of partsOf(fields)) {
-    const partId = asElementId(`${poolId}-${p.key}`), was = model.elements[partId];
+    const partId = asElementId(`${poolId}-${p.key}`), was = reader.find(partId);
     if (was && readPoolPart(was)?.hostId !== poolId) refuse("already_exists", `${partId} is already used by something else. Give the pool another id.`, [partId]);
     const materialId = p.part === "feature" ? features[p.feature ?? -1]?.materialId : materials[p.part];
     write(POOL_PART_KIND_ROW, partId, was, { name: p.name, levelId: given.levelId, hostId: poolId, part: p.part, ...(p.feature !== undefined ? { feature: p.feature } : {}) }, PART_CLASS[p.part], materialId);

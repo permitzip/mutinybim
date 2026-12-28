@@ -3,7 +3,7 @@
  *
  * Pools as stored elements: laid out, changed, drawn, scheduled, checked and copied for guests. Figures are worked by hand in each test.
  */
-import { asElementId, buildViewScene, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, playCopy, tiltedZ, type KindSolidShape, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, kindRowOf, measureRuleFor, playCopy, tiltedZ, type KindSolidShape, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
 import { CIVIL_POOL_REPORT_READ, LAYOUT_POOL, POOL_CLASS, POOL_CUT_GRAPHICS, POOL_PART_LEFT_RULE, POOL_SHEET, POOL_SHEET_ID, poolReport, poolsIn, type PoolReport } from "../src";
@@ -94,6 +94,34 @@ describe("a pool in the model", () => {
     expect(quantities(laid, "pool")).toMatchObject({ "qto.volume": expect.closeTo(VOLUME, 9), "qto.area": expect.closeTo(50, 9), "qto.count": 1 });
     expect(quantities(laid, "pool-coping")).toMatchObject({ "qto.length": expect.closeTo(30, 9), "qto.area": expect.closeTo(10.55 * 5.55 - 9.95 * 4.95, 9) });
     expect(quantities(laid, "pool-f1")).toMatchObject({ "qto.area": expect.closeTo(1.8, 9), "qto.volume": expect.closeTo(0.9, 9) });
+  });
+
+  it("tracks the versions of the pool and its parts when carrying their metadata across edits", () => {
+    const changed = executeCommand(laid, commandSchema.parse({ ...POOL, name: "New name", replace: true }));
+    if (!changed.ok) throw new Error(changed.error.message);
+    for (const id of ["pool", ...PARTS]) {
+      const before = laid.elements[asElementId(id)];
+      if (!before) throw new Error("Missing pool or part");
+      expect(changed.readSet[id]).toBe(before.version);
+    }
+  });
+
+  it("keeps separately assigned phases, group and zone when a pool and its deck move levels", () => {
+    const source = commit(laid, { ...LEVEL, levelId: "roof", name: "Roof", elevationMm: 105 * M });
+    const elements = { ...source.elements };
+    for (const id of ["pool", "pool-deck"]) {
+      const row = elements[id];
+      if (!row?.partition) throw new Error("missing pool partition");
+      elements[id] = { ...row, groupId: id + "-group", phaseCreated: "original", phaseDemolished: "removal",
+        partition: { ...row.partition, zone: id + "-zone" } };
+    }
+    const result = commit({ ...source, elements }, { ...POOL, levelId: "roof", replace: true });
+    for (const id of ["pool", "pool-deck"]) {
+      expect(result.elements[id]).toMatchObject({
+        groupId: id + "-group", phaseCreated: "original", phaseDemolished: "removal",
+        levelId: "roof", partition: { level: "Roof", zone: id + "-zone" },
+      });
+    }
   });
 
   it("keeps each part's group and phase, and moves them all to the new level", () => {
