@@ -27,6 +27,7 @@ import { evaluateEscPlan } from "./esc";
 import { CIVIL_CLEAR_VISION_READ } from "./clear-vision";
 import { evaluateLandscaping } from "./landscaping";
 import { CIVIL_PLANT_SPREAD_READ } from "./plant-spread";
+import { CIVIL_PLANT_LIST_READ } from "./plant-list";
 import { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
 import { CIVIL_POOL_REPORT_READ } from "./pool-report";
 import { CIVIL_ROAD_GROUND_READ } from "./road-grading";
@@ -593,6 +594,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_SITE_DIAGNOSTICS_READ,
   CIVIL_SITE_CONSTRAINTS_READ,
   CIVIL_SITE_EVIDENCE_PINS_READ,
+  CIVIL_PLANT_LIST_READ,
   CIVIL_SLOPE_TIE_IN_READ,
   CIVIL_SITE_YIELD_READ,
   CIVIL_MASSING_FIT_READ,
