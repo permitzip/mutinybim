@@ -985,6 +985,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
+  { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",

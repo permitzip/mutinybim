@@ -13858,6 +13858,62 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+export interface RatedCrossingSpec {
+  /** Only these walls and floors. Default: every one with a fire rating. */
+  readonly hostIds?: readonly string[];
+  /** The parameter that holds each crossing's firestop note, on the opening or on the run. */
+  readonly evidenceKey?: string;
+}
+
+/** documented: a note is given. missing: none is. not_assessed: no evidenceKey was given, so none was looked for. */
+export type RatedCrossingStatus = "documented" | "missing" | "not_assessed";
+/** through: in one face and out of another. inside: it ends or runs along in there. edge: part of its section is, and its middle isn't. */
+export type RatedCrossingWay = "through" | "inside" | "edge";
+
+export interface RatedCrossing {
+  readonly runId: string;
+  /** pipe, duct, conduit or profile (cable tray, busway). */
+  readonly domain: string;
+  readonly system: string | null;
+  readonly size: string;
+  readonly insulated: boolean;
+  readonly way: RatedCrossingWay;
+  /** Where its middle is inside, model coordinates, mm. */
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  /** The modeled hole it goes through. Null when none is modeled there. */
+  readonly opening: {
+    /** Null for a hole drawn in the floor itself. */
+    readonly id: string | null;
+    /** What fills it: nothing, or a door, window or other part. */
+    readonly filled: boolean;
+    /** The least space between the run, insulation included, and the hole's edge, mm. Below 0 it doesn't fit. */
+    readonly spaceMm: number;
+  } | null;
+  readonly status: RatedCrossingStatus;
+  readonly evidence: string | null;
+  /** The element the note is on. */
+  readonly evidenceOn: string | null;
+}
+
+export interface RatedCrossingHost {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "wall" | "slab";
+  readonly hours: number;
+  readonly crossings: readonly RatedCrossing[];
+}
+
+export interface RatedCrossingReport {
+  /** Rated walls and floors something goes through, most hours first. */
+  readonly hosts: readonly RatedCrossingHost[];
+  /** Rated walls and floors read, those nothing goes through included. */
+  readonly ratedCount: number;
+  readonly count: number;
+  /** Notes on a run that goes through more than one: check it covers each. */
+  readonly sharedNotes: readonly { readonly runId: string; readonly hostIds: readonly string[] }[];
+  readonly notRead: readonly { readonly id: string; readonly reason: string }[];
+}
+
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
