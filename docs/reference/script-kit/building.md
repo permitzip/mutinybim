@@ -1701,7 +1701,7 @@ export default defineScript({
 
 ## building.annotateDeck
 
-Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`. `null` clears a text. A bare steel deck with nothing entered prints no tag.
+Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`. `null` clears a text. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.
 
 ```ts
 annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void
@@ -1728,7 +1728,7 @@ export default defineScript({
 
 ## building.annotateColumn
 
-Enters what a steel column's key prints, on the plan of the level the column starts at: `basePlate` (a mark such as `BP1`), `basePlateSize` (typed, e.g. `PL 14"X14"X1"`), `gradeNote` (typed, printed after the base plate: `BP9 - 65 KSI`), `note` (a further comment there) and `footing` (the id of the footing it stands on, needed only when the column is over none or two). A footing prints its own key: its type mark over its top elevation. `null` clears a value.
+Enters what a steel column's key prints, on the plan of the level the column starts at: `basePlate` (a mark such as `BP1`), `basePlateSize` (typed, e.g. `PL 14"X14"X1"`), `gradeNote` (typed, printed after the base plate: `BP9 - 65 KSI`), `note` (a further comment there) and `footing` (the id of the footing it stands on, needed only when the column is over none or two). A continuing column with the same section, grade and notes skips a repeated key. A change of grade, plate or comment shows the upper key on its starting level. Use `building.turnKey` for an explicit leader. A footing prints its own type mark over its top elevation. `null` clears a value.
 
 ```ts
 annotateColumn(ctx: ScriptContext, columnIds: string | readonly string[], spec: ColumnAnnotationSpec): void
