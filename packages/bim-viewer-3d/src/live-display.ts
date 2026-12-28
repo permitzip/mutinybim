@@ -68,5 +68,5 @@ export function liveViewRangeExcludes(model: ModelState, view: CategoryView | nu
   if (!planMode || !view?.props) return null;
   const range = planViewRangeExcludes(model, { viewType: view.viewType === "ceiling_plan" ? "ceiling_plan" : "floor_plan", props: view.props });
   if (!view.props.discipline) return range;
-  return (el) => leftOutOfDisciplineView(view, el) || (range?.(el) ?? false);
+  return (el) => leftOutOfDisciplineView(view, el, model.elements) || (range?.(el) ?? false);
 }
