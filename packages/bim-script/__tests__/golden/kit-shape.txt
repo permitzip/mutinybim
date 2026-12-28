@@ -117,10 +117,12 @@ building.copyToLevels :: copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec
 building.countertop :: countertop(ctx: ScriptContext, spec: CountertopSpec): string
 building.countertopReport :: countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]
 building.createPhase :: createPhase(ctx: ScriptContext, spec: { name: string; after?: string | null; id?: string }): string
+building.creationPhaseReview :: creationPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string }): PhaseFieldReview
 building.curtainWall :: curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string
 building.curtainWallPanels :: curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels
 building.daylight :: daylight(ctx: ScriptContext, spec?: DaylightStudySpec): DaylightStudy
 building.deleteLoadTemplate :: deleteLoadTemplate(ctx: ScriptContext, key: string): void
+building.demolitionPhaseReview :: demolitionPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string | null }): PhaseFieldReview
 building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
 building.doorTravel :: doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
 building.duplicateFoundationType :: duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }

@@ -81,3 +81,42 @@ it("offers no edit when nothing can change, and refuses a missing phase or an em
   expect(previewDemolitionPhase(model, ["eligible"], "gone")).toEqual({ ok: false, message: expect.stringMatching(/no longer available/) });
   expect(previewCreationPhase(model, ["eligible"], null as unknown as string)).toEqual({ ok: false, message: expect.stringMatching(/Choose a phase/) });
 });
+
+it("preserves the unreviewed stored phase and does not claim it as an authored edit", () => {
+  const model = modelWith([
+    wall("old", { x: 0, y: 0 }, { x: 5000, y: 0 }, { phaseCreated: "phase-new" }),
+    wall("legacy", { x: 0, y: 2000 }, { x: 5000, y: 2000 }, { phaseDemolished: "phase-no-longer-loaded" }),
+  ]);
+  for (const [id, review, field, value] of [
+    ["old", previewDemolitionPhase(model, ["old"], "phase-new"), "phaseDemolished", "phase-new"],
+    ["legacy", previewCreationPhase(model, ["legacy"], "phase-existing"), "phaseCreated", "phase-existing"],
+  ] as const) {
+    if (!review.ok || !review.command) throw new Error("Expected an eligible record");
+    const result = executeCommand(model, review.command);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.authored).toEqual([{ elementId: id, field: `org.${field}`, value }]);
+    expect(result.model.elements[id]).toEqual({ ...model.elements[id], [field]: value });
+  }
+});
+
+it("requires an explicit list and does not turn a string or prototype property into model ids", () => {
+  const model = modelWith([wall("a", { x: 0, y: 0 }, { x: 5000, y: 0 })]);
+  for (const invalid of ["abc", [1], null, ["  "], new Array<string>(1)]) {
+    expect(previewCreationPhase(model, invalid as readonly string[], "phase-existing")).toMatchObject({ ok: false });
+  }
+  expect(previewCreationPhase(model, ["constructor", "__proto__", "a"], "phase-existing")).toMatchObject({
+    ok: true, unavailable: 2, command: { ids: ["a"] },
+  });
+});
+
+it("uses the existing group and phase command limit on distinct ids, including selections larger than 64", () => {
+  const ids = Array.from({ length: 65 }, (_, i) => `wall-${i}`);
+  const model = modelWith(ids.map((id, i) => wall(id, { x: 0, y: 1000 * i }, { x: 5000, y: 1000 * i })));
+  for (const size of [64, 65]) {
+    const selected = ids.slice(0, size);
+    expect(previewCreationPhase(model, selected, "phase-existing")).toMatchObject({ ok: true, eligible: size, command: { ids: selected } });
+  }
+  const limit = Array.from({ length: 50_000 }, (_, i) => `wall-${i}`);
+  expect(previewDemolitionPhase(model, [...limit, ids[0]!], "phase-new")).toMatchObject({ ok: true, total: 50_000, eligible: 65 });
+  expect(previewCreationPhase(model, [...limit, "extra"], "phase-existing")).toMatchObject({ ok: false, message: expect.stringContaining("50,000") });
+});

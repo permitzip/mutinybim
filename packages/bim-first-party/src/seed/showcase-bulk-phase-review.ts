@@ -50,7 +50,7 @@ export function showcaseBulkPhaseReview(model: ModelState): readonly Command[] {
   return [
     { type: "create_sheet", sheetId: BULK_PHASE_REVIEW_SHEET, number: "G-469", name: "BULK PHASE REVIEW", discipline: "general", group: "General", sortOrder: 469, titleBlock: "ansi_b_mutinybim" },
     {
-      type: "create_text_note", itemId: "note-g469-bulk-phase-review", ownerId: BULK_PHASE_REVIEW_SHEET, at: { x: 19, y: 20 }, width: 220, textSize: 2.2,
+      type: "create_text_note", itemId: "note-g469-bulk-phase-review", ownerId: BULK_PHASE_REVIEW_SHEET, at: { x: 19, y: 20 }, width: 178, textSize: 3.1,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: CHANGE A PHASE ON A MIXED SELECTION", bold: true }] },
         { runs: [{ text: "Three walls and Level 1 are selected. Each review changes one field only and leaves out what it can't change, saying why. It returns one command for the rest and saves nothing; a person applies it after reading it." }] },
@@ -60,8 +60,8 @@ export function showcaseBulkPhaseReview(model: ModelState): readonly Command[] {
         { runs: [{ text: "building.creationPhaseReview(ctx, { ids, phase }) and building.demolitionPhaseReview(ctx, { ids, phase }) give these rows; phase: null clears Demolished in. The bulk-phase-review example runs both." }] },
       ],
     },
-    // The Group assignment review plan's crop at half its scale, so it fits beside the rows.
+    // The Group assignment review plan's crop at half its scale, centered beside the rows.
     { type: "create_view", viewId: BULK_PHASE_REVIEW_VIEW, name: "Bulk phase review", viewType: "floor_plan", crop: { min: { x: 3100, y: 24800 }, max: { x: 9100, y: 30000 } }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
-    { type: "place_viewport", viewportId: "vp-g469-bulk-phase-review", sheetId: BULK_PHASE_REVIEW_SHEET, viewId: BULK_PHASE_REVIEW_VIEW, center: { x: 330, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g469-bulk-phase-review", sheetId: BULK_PHASE_REVIEW_SHEET, viewId: BULK_PHASE_REVIEW_VIEW, center: { x: 266, y: 130 }, title: "none" },
   ];
 }
