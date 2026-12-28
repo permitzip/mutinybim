@@ -435,11 +435,15 @@ export interface BranchWireResult {
   readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
 }
 
+const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
+
 export const electrical = {
   /** Override a single-set branch for voltage drop, keeping its breaker and material. */
   setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult {
-    const result = ctx.read<BranchWireResult>("electrical.branch_wire", spec);
-    ctx.edit({ type: "edit_service_link", linkId: spec.linkId, electrical: { conductors: result.conductors } });
+    assertKnownOptions(spec, BRANCH_WIRE_OPTIONS, "electrical.setBranchWire");
+    // Only the branch checked by the pack may receive this conductor set.
+    const { linkId, ...result } = ctx.read<BranchWireResult & { linkId: string }>("electrical.branch_wire", spec);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { conductors: result.conductors } });
     return result;
   },
 

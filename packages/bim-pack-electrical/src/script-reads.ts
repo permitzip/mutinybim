@@ -693,8 +693,9 @@ function branchWireRead(model: ModelState, input: unknown, scope?: PackReadScope
   const link = model.elements[linkId];
   if (link?.kind !== "service_link") return { refused: "Include the branch circuit in the script reads." };
   const existing = electricalLinkDesign(link);
-  return branchWireForVoltageDrop(model, link, phaseSize, existing?.conductors?.material ?? "cu",
+  const result = branchWireForVoltageDrop(model, link, phaseSize, existing?.conductors?.material ?? "cu",
     existing?.ratingA ?? null, year ? necEdition(year) : undefined);
+  return result.conductors ? { linkId, ...result } : result;
 }
 
 function disconnectRead(model: ModelState, input: unknown) {
