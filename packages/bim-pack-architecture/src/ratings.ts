@@ -1,6 +1,10 @@
+import { type BimElement } from "@permitzip/bim-kernel";
 import { type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
+import { readDurationText } from "@permitzip/bim-units";
 import { ACOUSTIC_RATING_KEY, SMOKE_BARRIER_KEY } from "./parameters";
 import { valueOf } from "./values";
+
+type Elements = Readonly<Record<string, BimElement>>;
 
 /**
  * Assembly ratings walls, floors, ceilings and doors carry, read from the
@@ -11,15 +15,14 @@ import { valueOf } from "./values";
 export const FIRE_RESISTANCE_KEY = "arch.fire_resistance";
 export const DOOR_FIRE_RATING_KEY = "arch.fire_rating";
 
-/** "90 min", "1-1/2 hr", "2 h", "1" (hours) as hours; null when it doesn't read as a time. */
+/**
+ * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr" as hours; a bare number ("2") as hours;
+ * null when it doesn't read as a time.
+ */
 export function ratingHours(text: string): number | null {
-  const m = /^\s*(\d+(?:\.\d+)?)(?:-(\d+)\/(\d+))?\s*(min|minutes?|h|hr|hrs|hours?)?\s*$/i.exec(text);
-  if (!m) return null;
-  const whole = Number(m[1]);
-  const frac = m[2] && m[3] ? Number(m[2]) / Number(m[3]) : 0;
-  const value = whole + frac;
-  if (!Number.isFinite(value)) return null;
-  return /^min/i.test(m[4] ?? "") ? value / 60 : value;
+  const r = readDurationText(text);
+  if (r.s === "minutes") return r.minutes / 60;
+  return r.s === "no_unit" ? r.number : null;
 }
 
 export const FIRE_RESISTANCE_RATING: RatingKindRow = {
@@ -37,6 +40,22 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   },
   format: (h) => (h < 1 ? `${Math.round(h * 60)}-minute` : `${h}-hour`),
 };
+
+const NOT_RATED = /^(?:-|nr|n\/a|na|none|no|(?:un|non[- ]?|not )rated|0+(?:\.0+)?(?:\s*(?:min(?:utes?)?|h(?:rs?|ours?)?))?)$/i;
+
+/**
+ * The fire rating written on an element or its type: hours when it reads as one of the rating levels or less,
+ * the text as written (cut to 40 characters) when it doesn't, null when none is written or it says not rated.
+ * "90" with no unit reads as 90 hours, above every level, so it comes back as text.
+ */
+export function writtenFireRating(elements: Elements, el: BimElement): { readonly hours: number } | { readonly raw: string } | null {
+  const [raw] = [valueOf(el, elements, FIRE_RESISTANCE_KEY), valueOf(el, elements, DOOR_FIRE_RATING_KEY)]
+    .filter((v) => typeof v === "string" || typeof v === "number").map((v) => String(v).trim()).filter((v) => v !== "" && !NOT_RATED.test(v));
+  if (raw === undefined) return null;
+  const top = FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4;
+  const hours = FIRE_RESISTANCE_RATING.read?.(el, elements) ?? null;
+  return hours === null || hours > top + 1e-9 ? { raw: raw.slice(0, 40) } : { hours };
+}
 
 export const SMOKE_BARRIER_RATING: RatingKindRow = {
   id: "smoke_barrier",
