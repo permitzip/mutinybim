@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   auditPricingIntegrity,
+  bidPackageProblems,
+  bidPackageSplit,
+  type BidPackageDef,
+  type BidPackageOptions,
+  type BidPackageSplit,
   capturePricingBaseline,
   coatingQuantities,
   compareCostSources,
@@ -66,7 +71,7 @@ import {
   type WallPaintTakeoff,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
-import { QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
+import { BID_PACKAGES_SHEET_ID, bidPackagesSheetOptions, QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { roofEdgeTakeoff, type RoofEdgeTakeoff } from "@permitzip/bim-pack-architecture";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
@@ -77,6 +82,14 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  BidPackageDef,
+  BidPackageDoubleAssignment,
+  BidPackageLine,
+  BidPackageNamedProblem,
+  BidPackageOptions,
+  BidPackageResult,
+  BidPackageSplit,
+  BidPackageWork,
   CaseworkGap,
   CaseworkJoint,
   CaseworkJointKind,
@@ -225,7 +238,13 @@ export interface QuantityChangeBlock {
   readonly options: Readonly<Record<string, string>>;
 }
 
-const QUANTITY_CHANGE_OPTIONS = knownOptionKeys<QuantityChangeSpec>({ added: true });
+/** What `documents.placeCalcBlock` takes to place a live bid package coverage block (`cost.bidPackagesBlock`). */
+export interface BidPackagesBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string>>;
+}
+
+const QUANTITY_CHANGE_OPTIONS =knownOptionKeys<QuantityChangeSpec>({ added: true });
 const QUANTITY_CHANGE_BLOCK_OPTIONS = knownOptionKeys<QuantityChangeBlockSpec>({ added: true, from: true, to: true });
 
 function addedIds(helper: string, spec: unknown): readonly string[] {
@@ -620,6 +639,45 @@ export const cost = {
     const checked = quantityChangeInputFromOptions(options);
     if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);
     return { template: QUANTITY_CHANGE_SHEET_ID, options };
+  },
+  /**
+   * Split the model's work into bid packages by trade (#2284). A package is `{ id, label?, system?, codes?, exclude?,
+   * include? }`: code prefixes in one code system ("03" takes "03 30 00"), elements taken out by id, elements put in
+   * by id. Returns each package's takeoff lines with their quantities and elements, then the lines in no package
+   * (`unassigned`: coded, so a gap; `uncoded`: no code in any package's system), the elements in more than one
+   * package (`doubleAssigned`), the packages with no lines (`empty`), ids named that couldn't be used, and code
+   * prefixes no element matched. Work is what pricing counts (`phaseId`: one phase alone); rooms and spaces are left
+   * out and counted. Packages are inputs: nothing is stored and no money is read. An empty list puts every line in
+   * no package. Needs the complete model (reads: { all: true }).
+   */
+  bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options: BidPackageOptions = {}): BidPackageSplit {
+    const helper = "cost.bidPackages";
+    if (packages === undefined) throw new ScriptRunError(`${helper}(ctx, packages) takes a list of packages: { id, label?, system?, codes?, exclude?, include? }.`);
+    const problems = bidPackageProblems(packages, options);
+    if (problems.length > 0) throw new ScriptRunError(`${helper}: ${problems.join("; ")}.`);
+    return onCompleteWorking(ctx, helper, (model) =>
+      withPackSet(modelPackSet(model.modelId), () => {
+        try {
+          return bidPackageSplit(model, packages, options);
+        } catch (err) {
+          throw new ScriptRunError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+  },
+  /**
+   * A live bid package coverage block for a sheet: pass `template` and `options` to `documents.placeCalcBlock`. The
+   * block stores only the packages and the options; each time the sheet draws or prints it splits the model again
+   * (`cost.bidPackages`), so a new element, a changed code or a deleted element changes the printed lines. It prints
+   * quantities and element counts, never amounts. At most 40 packages, and each package's codes or ids must fit in
+   * one block option (400 characters).
+   */
+  bidPackagesBlock(packages: readonly BidPackageDef[], options: BidPackageOptions = {}): BidPackagesBlock {
+    const helper = "cost.bidPackagesBlock";
+    if (packages === undefined) throw new ScriptRunError(`${helper}(packages) takes a list of packages: { id, label?, system?, codes?, exclude?, include? }.`);
+    const flat = bidPackagesSheetOptions({ packages, options });
+    if ("refused" in flat) throw new ScriptRunError(`${helper}: ${flat.refused}`);
+    return { template: BID_PACKAGES_SHEET_ID, options: flat };
   },
   /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
   compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {
