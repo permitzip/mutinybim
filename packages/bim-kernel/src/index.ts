@@ -68,6 +68,7 @@ export * from "./drawing/svg";
 export { drawingCaps, drawingText, unitSymbolRanges, withDrawingCapitals } from "./annotation/drawing-caps";
 export { printedScene } from "./drawing/printed-scene";
 export * from "./documents";
+export * from "./documents/sheet-citations";
 export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";

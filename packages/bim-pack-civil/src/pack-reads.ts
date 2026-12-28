@@ -33,6 +33,7 @@ import { CIVIL_SLOPE_TIE_IN_READ } from "./slope-tie-in";
 import { CIVIL_SITE_YIELD_READ } from "./site-yield";
 import { CIVIL_MASSING_FIT_READ } from "./massing-fit";
 import { CIVIL_FEATURE_LINE_EXCHANGE_READ } from "./feature-line-exchange";
+import { CIVIL_STREET_REFERENCE_READ } from "./street-reference";
 import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
 import { evaluateTerrainWallContact, terrainWallReadIssue } from "./wall-terrain-checks";
 
@@ -595,6 +596,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_MASSING_FIT_READ,
   CIVIL_FEATURE_LINE_EXCHANGE_READ,
   CIVIL_ROAD_REPORT_READ,
+  CIVIL_STREET_REFERENCE_READ,
   CIVIL_STORM_HYDRAULICS_READ,
   CIVIL_GRADING_DIAGNOSTICS_READ,
   CIVIL_SITE_UTILITIES_READ,
