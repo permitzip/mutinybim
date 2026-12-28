@@ -97,6 +97,8 @@ building.anchorStatus :: anchorStatus(ctx: ScriptContext, element: string): Anch
 building.anchoredTo :: anchoredTo(ctx: ScriptContext, element: string): readonly string[]
 building.annotateBeam :: annotateBeam(ctx: ScriptContext, beamIds: string | readonly string[], spec: BeamAnnotationSpec): void
 building.annotateColumn :: annotateColumn(ctx: ScriptContext, columnIds: string | readonly string[], spec: ColumnAnnotationSpec): void
+building.annotateDeck :: annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void
+building.annotateSlab :: annotateSlab(ctx: ScriptContext, slabIds: string | readonly string[], spec: SlabAnnotationSpec): void
 building.assemblyThermal :: assemblyThermal(layers: readonly { readonly materialId: string; readonly thickness: Measure }[], opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary; assemblyThermal(ctx: ScriptContext, layersOrLayerSetId: readonly { readonly materialId: string; readonly thickness: Measure }[] | string, opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary
 building.assignFoundationType :: assignFoundationType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string): void
 building.beam :: beam(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly section?: string | WideFlangeSpec; readonly grade?: string; readonly elasticModulus?: Measure; readonly camber?: Measure; readonly mark?: string; readonly baseOffset?: Measure; readonly startOffset?: Measure; readonly endOffset?: Measure; readonly blockouts?: readonly BeamBlockout[]; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly outline?: readonly PlanPoint[]; readonly sectionHole?: readonly PlanPoint[]; readonly label?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
@@ -263,6 +265,7 @@ building.sweepAlongWall :: sweepAlongWall(ctx: ScriptContext, wallId: string, sp
 building.syncLevels :: syncLevels(ctx: ScriptContext, spec: { reference: string; storeys: readonly { storeyId: string; name: string; elevation: Measure; levelId?: string }[] }): void
 building.thermalShellFromLink :: thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromLinkSpec): ThermalShellResult
 building.trimProfile :: trimProfile(shape: 'cornice' | 'band' | 'sill' | 'half_round', spec?: { readonly projection?: Measure; readonly height?: Measure }): PlanPoint[]
+building.turnKey :: turnKey(ctx: ScriptContext, ids: string | readonly string[], side: "up_left" | "up_right" | "down_left" | "down_right" | null): void
 building.turningSpace :: turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): TurningSpace
 building.unanchor :: unanchor(ctx: ScriptContext, element: string): void
 building.unbuttFooting :: unbuttFooting(ctx: ScriptContext, spec: { readonly strip: string; readonly from?: readonly string[] }): { strip: string; released: string[]; pads: string[] }
@@ -372,7 +375,7 @@ civil.setSitePlanGraphics :: setSitePlanGraphics(ctx: ScriptContext, view: strin
 civil.setZoningRequirements :: setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void
 civil.siteCompliance :: siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown
 civil.siteConstraints :: siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport
-civil.siteDiagnostics :: siteDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string }): unknown
+civil.siteDiagnostics :: siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown
 civil.siteEvidencePins :: siteEvidencePins(ctx: ScriptContext, ids: readonly string[]): readonly (CivilSiteEvidencePin | null)[]
 civil.siteLight :: siteLight(ctx: ScriptContext, spec: CivilSiteLightSpec): PlacedPart
 civil.siteStatistics :: siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult
@@ -491,7 +494,7 @@ documents.attachEvidence :: attachEvidence(ctx: ScriptContext, recordId: string,
 documents.attachQuestionExchangeResponse :: attachQuestionExchangeResponse(ctx: ScriptContext, exchange: QuestionExchangeReplyInput): "queued" | "duplicate"
 documents.audienceWithheld :: audienceWithheld(ctx: ScriptContext, readerPartyId?: string | null): { readonly records: number; readonly notes: number }
 documents.autoDimension :: autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: "each" | "chain"; direction?: "horizontal" | "vertical"; offset?: Measure; side?: "top" | "bottom" | "left" | "right"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; mask?: boolean; skipExisting?: boolean }): { added: number; skipped: readonly string[] }
-documents.autoTag :: autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: "no_mark" | "same_piece" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
+documents.autoTag :: autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: "no_mark" | "same_piece" | "plan_key" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
 documents.bcfTopics :: bcfTopics(ctx: ScriptContext, opts?: { questions?: readonly string[] }): readonly BcfTopicPlan[]
 documents.billOfMaterialsSchedule :: billOfMaterialsSchedule(ctx: ScriptContext, input?: BillOfMaterialsReadOptions & { name?: string; id?: string }): string
 documents.bindReviewedTitleBlock :: bindReviewedTitleBlock(ctx: ScriptContext, sheetId: string, profile: ReviewedTitleProfile): void
