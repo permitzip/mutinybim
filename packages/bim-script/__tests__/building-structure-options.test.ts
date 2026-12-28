@@ -145,6 +145,39 @@ it("a list of loads is read once, so each load keeps its own anchor", async () =
   expect(outputs).toEqual([["u1"], expect.objectContaining({ anchor: expect.objectContaining({ position: { x: 304.8, y: 304.8 } }) })]);
 });
 
+it("an anchor's kind is read once to check it", async () => {
+  const outputs: unknown[] = [];
+  await run((ctx) => {
+    template(ctx);
+    const kinds = ["none", "none"];
+    const anchor = { get kind() { return kinds.shift(); } } as never;
+    outputs.push(building.placeTemplateLoads(ctx, { template: "UNIT", instances: [{ id: "u1", anchor }] }).ids);
+  }, {});
+  expect(outputs).toEqual([["u1"]]);
+});
+
+it("a template's items are read once, so the quantity saved is the one checked", async () => {
+  const outputs: unknown[] = [];
+  await run((ctx) => {
+    const rows = [{ connectionType: "LAV", count: 2 }, { connectionType: "LAV", count: 9 }];
+    building.loadTemplate(ctx, { key: "UNIT", name: "Unit", items: Object.defineProperty([], 0, { enumerable: true, get: () => rows.shift() }) });
+    outputs.push(rows.length);
+  }, {});
+  expect(outputs).toEqual([1]);
+});
+
+it("a wall mount is checked once, so hosting several parts never stops halfway", async () => {
+  const outputs: unknown[] = [];
+  await run((ctx) => {
+    const id = wall(ctx);
+    const parts = [lamp(ctx).id, equipment.place(ctx, { id: "lamp2", level, type: "t.lamp", at: at(4, 1) }).id];
+    // The first read of `side` adds a property of its own.
+    const mount = { wall: id, get side() { return ((this as { kept?: 1 }).kept ??= 1); } };
+    outputs.push(equipment.hostOnWall(ctx, parts, mount).map((m) => m.partId));
+  }, {});
+  expect(outputs).toEqual([["lamp", "lamp2"]]);
+});
+
 it("a preset ceiling grid refuses the spacing it would not use", async () => {
   await expect(run((ctx) => building.ceilingTileCenter(ctx, { preset: "2x4", spacingX: ft(10), spacingY: ft(10) } as never, at(5, 5)), {})).rejects.toThrow('Unknown ceiling grid options "spacingX", "spacingY"');
 });

@@ -2133,13 +2133,14 @@ const LOAD_ANCHOR_OPTIONS = {
 };
 function assertLoadAnchor(anchor: TemplateLoadAnchorSpec): void {
   const label = "placeTemplateLoads anchor";
+  const kind = anchor.kind;
   // A list such as ["none"] would pass as the name "none".
-  if (typeof anchor.kind !== "string" || !Object.hasOwn(LOAD_ANCHOR_OPTIONS, anchor.kind)) {
+  if (typeof kind !== "string" || !Object.hasOwn(LOAD_ANCHOR_OPTIONS, kind)) {
     // A misspelt `kind` is named like any other option.
     assertKnownOptions(anchor, new Set(Object.values(LOAD_ANCHOR_OPTIONS).flatMap((keys) => [...keys])), label);
-    throw new ScriptRunError(`building.placeTemplateLoads: an anchor's kind must be one of ${Object.keys(LOAD_ANCHOR_OPTIONS).join(", ")}; got ${typeof anchor.kind === "string" ? JSON.stringify(anchor.kind) : "something other than text"}.`);
+    throw new ScriptRunError(`building.placeTemplateLoads: an anchor's kind must be one of ${Object.keys(LOAD_ANCHOR_OPTIONS).join(", ")}; got ${typeof kind === "string" ? JSON.stringify(kind) : "something other than text"}.`);
   }
-  assertKnownOptions(anchor, LOAD_ANCHOR_OPTIONS[anchor.kind], label);
+  assertKnownOptions(anchor, LOAD_ANCHOR_OPTIONS[kind], label);
 }
 
 export const building = {
@@ -2256,7 +2257,6 @@ export const building = {
       return;
     }
     assertKnownOptions(spec, SITE_CRS_OPTIONS, "setSiteCrs");
-    for (const b of spec.benchmarks ?? []) assertKnownOptions(b, BENCHMARK_OPTIONS, "setSiteCrs benchmark");
     const crs: SiteCrs = {
       ...(spec.crsCode !== undefined ? { crsCode: spec.crsCode } : {}),
       ...(spec.crsLabel !== undefined ? { crsLabel: spec.crsLabel } : {}),
@@ -2266,14 +2266,17 @@ export const building = {
       ...(spec.gridScaleFactor !== undefined ? { gridScaleFactor: spec.gridScaleFactor } : {}),
       ...(spec.benchmarks !== undefined
         ? {
-            benchmarks: spec.benchmarks.map((b) => ({
-              id: b.id,
-              name: b.name,
-              elevationMm: mm(b.elevation, `Benchmark ${b.name} elevation`),
-              ...(b.easting !== undefined ? { eastingMm: mm(b.easting, `Benchmark ${b.name} easting`) } : {}),
-              ...(b.northing !== undefined ? { northingMm: mm(b.northing, `Benchmark ${b.name} northing`) } : {}),
-              ...(b.description !== undefined ? { description: b.description } : {}),
-            })),
+            benchmarks: spec.benchmarks.map((b) => {
+              assertKnownOptions(b, BENCHMARK_OPTIONS, "setSiteCrs benchmark");
+              return {
+                id: b.id,
+                name: b.name,
+                elevationMm: mm(b.elevation, `Benchmark ${b.name} elevation`),
+                ...(b.easting !== undefined ? { eastingMm: mm(b.easting, `Benchmark ${b.name} easting`) } : {}),
+                ...(b.northing !== undefined ? { northingMm: mm(b.northing, `Benchmark ${b.name} northing`) } : {}),
+                ...(b.description !== undefined ? { description: b.description } : {}),
+              };
+            }),
           }
         : {}),
     };
@@ -5133,7 +5136,6 @@ export const building = {
   setSiteLocation(ctx: ScriptContext, spec: SetSiteLocationSpec): void {
     assertKnownOptions(spec, SITE_LOCATION_OPTIONS, "setSiteLocation");
     if (spec.location) assertKnownOptions(spec.location, LOCATION_OPTIONS, "setSiteLocation location");
-    for (const d of spec.designConditions ?? []) assertKnownOptions(d, DESIGN_CONDITION_OPTIONS, "setSiteLocation design condition");
     const tempC = (v: Measure | number, what: string): number => {
       if (typeof v === "number") {
         if (!Number.isFinite(v)) throw new ScriptRunError(`${what} must be a finite number.`);
@@ -5175,23 +5177,26 @@ export const building = {
         ? undefined
         : spec.designConditions === null
           ? null
-          : spec.designConditions.map((d) => ({
-              id: d.id,
-              label: d.label,
-              season: d.season,
-              ...(d.basis !== undefined ? { basis: d.basis } : {}),
-              dryBulbC: tempC(d.dryBulb, `Design condition "${d.id}" dryBulb`),
-              ...(d.wetBulb !== undefined ? { wetBulbC: tempC(d.wetBulb, `Design condition "${d.id}" wetBulb`) } : {}),
-              ...(d.dewPoint !== undefined ? { dewPointC: tempC(d.dewPoint, `Design condition "${d.id}" dewPoint`) } : {}),
-              ...(d.enthalpy !== undefined || d.enthalpyBtuLb !== undefined ? { enthalpyKJPerKg: moistAirInputKJPerKg(d.enthalpy, d.enthalpyBtuLb, `Design condition "${d.id}" enthalpy`) } : {}),
-              ...(d.relativeHumidity !== undefined ? { relativeHumidity: d.relativeHumidity } : {}),
-              ...(d.dailyRange !== undefined ? { dailyRangeC: deltaC(d.dailyRange, `Design condition "${d.id}" dailyRange`) } : {}),
-              ...(d.month !== undefined ? { month: d.month } : {}),
-              ...(d.day !== undefined ? { day: d.day } : {}),
-              ...(d.windSpeed !== undefined ? { windSpeedMPerS: speedMPerS(d.windSpeed, `Design condition "${d.id}" windSpeed`) } : {}),
-              ...(d.windDirectionDeg !== undefined ? { windDirectionDeg: d.windDirectionDeg } : {}),
-              ...(d.skyClearness !== undefined ? { skyClearness: d.skyClearness } : {}),
-            }));
+          : spec.designConditions.map((d) => {
+              assertKnownOptions(d, DESIGN_CONDITION_OPTIONS, "setSiteLocation design condition");
+              return {
+                id: d.id,
+                label: d.label,
+                season: d.season,
+                ...(d.basis !== undefined ? { basis: d.basis } : {}),
+                dryBulbC: tempC(d.dryBulb, `Design condition "${d.id}" dryBulb`),
+                ...(d.wetBulb !== undefined ? { wetBulbC: tempC(d.wetBulb, `Design condition "${d.id}" wetBulb`) } : {}),
+                ...(d.dewPoint !== undefined ? { dewPointC: tempC(d.dewPoint, `Design condition "${d.id}" dewPoint`) } : {}),
+                ...(d.enthalpy !== undefined || d.enthalpyBtuLb !== undefined ? { enthalpyKJPerKg: moistAirInputKJPerKg(d.enthalpy, d.enthalpyBtuLb, `Design condition "${d.id}" enthalpy`) } : {}),
+                ...(d.relativeHumidity !== undefined ? { relativeHumidity: d.relativeHumidity } : {}),
+                ...(d.dailyRange !== undefined ? { dailyRangeC: deltaC(d.dailyRange, `Design condition "${d.id}" dailyRange`) } : {}),
+                ...(d.month !== undefined ? { month: d.month } : {}),
+                ...(d.day !== undefined ? { day: d.day } : {}),
+                ...(d.windSpeed !== undefined ? { windSpeedMPerS: speedMPerS(d.windSpeed, `Design condition "${d.id}" windSpeed`) } : {}),
+                ...(d.windDirectionDeg !== undefined ? { windDirectionDeg: d.windDirectionDeg } : {}),
+                ...(d.skyClearness !== undefined ? { skyClearness: d.skyClearness } : {}),
+              };
+            });
     ctx.edit({
       type: "set_site_location",
       ...(location !== undefined ? { location } : {}),
@@ -5349,15 +5354,16 @@ export const building = {
    */
   loadTemplate(ctx: ScriptContext, spec: LoadTemplateSpec): LoadTemplateSummary {
     assertKnownOptions(spec, LOAD_TEMPLATE_OPTIONS, "loadTemplate");
-    const given = spec.items ?? [];
-    for (const item of given) assertKnownOptions(item, LOAD_TEMPLATE_ITEM_OPTIONS, "loadTemplate item");
-    const items: LoadTemplateItem[] = given.map((item) => ({
-      ...(item.connectionType ? { connectionType: item.connectionType } : {}),
-      count: item.count ?? 1,
-      ...(item.service ? { service: item.service } : {}),
-      ...(item.label ? { label: item.label } : {}),
-      ...(item.values ? { values: item.values } : {}),
-    }));
+    const items: LoadTemplateItem[] = (spec.items ?? []).map((item) => {
+      assertKnownOptions(item, LOAD_TEMPLATE_ITEM_OPTIONS, "loadTemplate item");
+      return {
+        ...(item.connectionType ? { connectionType: item.connectionType } : {}),
+        count: item.count ?? 1,
+        ...(item.service ? { service: item.service } : {}),
+        ...(item.label ? { label: item.label } : {}),
+        ...(item.values ? { values: item.values } : {}),
+      };
+    });
     // Auto-adopt missing starter connection types referenced by the template's items.
     const missingStarters = onWorkingIfAny(ctx, (model) => {
       const needed: string[] = [];
@@ -5990,7 +5996,6 @@ function resolveWallMount(
   fallbackAt?: { x: number; y: number },
   maxDistanceMm = 1500,
 ): { readonly host: Extract<PartHost, { kind: "wall_face" }>; readonly position: { x: number; y: number }; readonly rotationDeg: number } {
-  if (onWall !== "nearest") assertKnownOptions(onWall, WALL_MOUNT_OPTIONS, "onWall");
   return onWorking(ctx, "equipment.onWall", (model) => {
     if (onWall === "nearest") {
       if (!fallbackAt) throw new ScriptRunError('onWall: "nearest" needs a position (`at`) to snap to a wall face.');
@@ -6085,7 +6090,9 @@ export const equipment = {
     if (spec.curb !== undefined && spec.height) throw new ScriptRunError("equipment.place: `curb` seats the part on its slab or roof, so it takes no `height`. Use one or the other.");
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
     const heightMm = spec.height ? mm(spec.height, "Height") : 0;
-    const wallMount = spec.onWall ? resolveWallMount(ctx, levelId, spec.onWall, heightMm, rawAt) : null;
+    const onWall = spec.onWall;
+    if (onWall && onWall !== "nearest") assertKnownOptions(onWall, WALL_MOUNT_OPTIONS, "onWall");
+    const wallMount = onWall ? resolveWallMount(ctx, levelId, onWall, heightMm, rawAt) : null;
     const carrierId = spec.onPart ?? spec.onPointComponent;
     const partMount = carrierId !== undefined ? resolvePartMount(ctx, levelId, carrierId, rawAt, heightMm, spec.rotationDeg, spec.onPart !== undefined ? "part" : "point_component") : null;
     const position = wallMount ? wallMount.position : partMount ? partMount.position : rawAt;
