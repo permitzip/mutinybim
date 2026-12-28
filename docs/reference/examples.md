@@ -1216,9 +1216,11 @@ export default defineScript({
 
     // Show the intermediate clash in this working copy. The complete edit remains one undo.
     const connected = walls.filter((wall) => joinedIds.includes(wall.id));
+    ctx.history.begin();
     ctx.edit({ type: "set_element_thickness", elementIds: [host.id], thicknessMm: inMm(thickness) });
     const says = () => checks.clashes(ctx, { ids: [part.id], involving: true, scope: "all" }).map(({ message }) => message);
     const wallOnly = says();
+    ctx.history.undo(); // Determine frame ownership at the original wall thickness.
 
     // Use the same planner as Walk, so a second frame is never stranded on a joined wall.
     const affected = [host, ...connected.filter((wall) => wall.id !== host.id)].flatMap((wall) =>
@@ -11246,6 +11248,68 @@ export default defineScript({
 });
 ```
 
+## List each room's finishes
+
+A washroom and an office with floor, wall and ceiling finishes, and a new sheet that lists them as a live block. The office ceiling has no material, and the schedule says so.
+
+Run it: `npm run example -- room-finish-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/room-finish-schedule.ts`](../../packages/bim-script/examples/room-finish-schedule.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- room-finish-schedule
+ * Builds a washroom and an office, then lists each room's floor, wall and ceiling finish from what is drawn. The office
+ * ceiling has no material, so the schedule says so.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "A-1138", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build two rooms with floor, wall and ceiling finishes, and list them on a new sheet." });
+    const at = (x: number, y: number) => ({ x: m(x), y: m(y) });
+    const rect = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 4), at(x0, 4)];
+    const level = building.level(ctx, { name: "Finish schedule study", elevation: m(120) });
+    const material = (id: string, name: string, color: string) => rendering.defineMaterial(ctx, { id: `project.${id}`, name, category: "finish", color });
+    const paint = material("schedule_paint", "Paint", "#efe9dc");
+    const tile = material("schedule_tile", "Ceramic tile", "#a9c4cc");
+    const carpet = material("schedule_carpet", "Carpet tile", "#6b7280");
+
+    const size = { level, height: mm(3000), thickness: mm(200) };
+    const shell = building.walls(ctx, { ...size, closed: true, points: rect(0, 7) });
+    rendering.setMaterial(ctx, [1, 2, 3, 4].map((n) => shell.element(n)), paint);
+    // Drawn south to north, so the washroom is on its left.
+    const shared = building.wall(ctx, { ...size, from: at(3, 0), to: at(3, 4) });
+    rendering.setFaceMaterials(ctx, shared, { exterior: tile, interior: paint, exteriorSide: "left" });
+    building.door(ctx, { wall: shared, along: m(1), width: mm(900), height: mm(2100) });
+
+    // Each room's floor finish is its own slab area here.
+    const floor = (x0: number, x1: number, finish: string) => rendering.setMaterial(ctx, building.floor(ctx, { level, points: rect(x0, x1), thickness: mm(150) }), finish);
+    floor(0, 3, tile);
+    floor(3, 7, carpet);
+    building.spaceInWalls(ctx, { level, inside: at(1, 2), number: "101", name: "WASHROOM" });
+    building.spaceInWalls(ctx, { level, inside: at(5, 2), number: "102", name: "OFFICE" });
+    building.ceiling(ctx, { level, outline: rect(0, 3), height: mm(2400), material: paint });
+    building.ceiling(ctx, { level, outline: rect(3, 7), height: mm(2700) });
+
+    const schedule = building.roomFinishSchedule(ctx, { level });
+    const words = (all: readonly { name: string | null; areaM2: number | null }[]) => all.map((f) => `${f.name ?? "not stated"} ${f.areaM2?.toFixed(1) ?? "?"}`).join(", ");
+    ctx.report("Room finishes, m²", {
+      rooms: schedule.rooms.map((r) => `${r.number} floor ${words(r.floor)} / walls ${words(r.walls)} / ceiling ${words(r.ceiling)}`),
+      problems: schedule.rooms.flatMap((r) => r.problems.map((p) => p.message)),
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOM FINISHES", discipline: "architecture", titleBlock: "ansi_b_mutinybim" });
+    // Live: painting a wall or drawing a ceiling redraws the sheet.
+    documents.placeCalcBlock(ctx, sheet, "architecture.room_finishes", { x: mm(18), y: mm(20) }, { subjectId: level, title: "ROOM FINISHES" });
+  },
+});
+```
+
 ## Gutter and downpipe on one roof eave
 
 Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.
@@ -13060,6 +13124,63 @@ export default defineScript({
     const view = ctx.model.get(night);
     ctx.report("Walks", { day, night, look: view.kind === "view" ? view.props?.atmosphere : null });
     ctx.label("Add a daytime walk and an after-hours walk of one room");
+  },
+});
+```
+
+## Replay a driven arm against its peg
+
+Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.
+
+Run it: `npm run example -- check-driven-arm --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-driven-arm.ts`](../../packages/bim-script/examples/check-driven-arm.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared G-451 arm and peg. Only the named boxes are checked.
+ * The two rotations cancel, so the stick points east throughout the turn. */
+import { checks, defineScript, type TierFixture } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the declared G-451 arm against its peg." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    const arm = parts.find(p => p.mark === "ARM-A");
+    const peg = parts.find(p => p.mark === "PEG-A");
+    if (!arm || !peg) {
+      ctx.report("Open Showcase", "Use ARM-A and PEG-A beside the door on G-451.");
+      return;
+    }
+    const x = (peg.position.x - arm.position.x) / 1000;
+    const y = (peg.position.y - arm.position.y) / 1000;
+    // Dimensions and axes are the G-451 example's. Only the two plan positions are read from the model.
+    const fixture: TierFixture = {
+      drivers: [{ id: "boom", unit: "deg", range: [0, 90] }],
+      joints: [
+        { id: "base", parent: -1, kind: "R", axis: 2, at: [0, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: 1 }] },
+        { id: "elbow", parent: 0, kind: "R", axis: 2, at: [0.48, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: -1 }] },
+      ],
+      // The peg crosses only the end. Split the 240 mm stick so the end box's
+      // centre can witness an overlap while the two boxes still cover the link.
+      bodies: [
+        { id: "stick", frame: 1, center: [0.11, 0, 0.77], half: [0.11, 0.02, 0.05] },
+        { id: "stick-tip", frame: 1, center: [0.23, 0, 0.77], half: [0.01, 0.02, 0.05] },
+      ],
+      obstacles: [{ id: "PEG-A", min: [x - 0.02, y - 0.02, 0], max: [x + 0.02, y + 0.02, 0.96] }],
+      requirements: [], maxDepth: 8, maxLeaves: 128,
+    };
+    const { witness } = await checks.drivenMotion(fixture);
+    const { check } = await checks.drivenMotion(fixture, { witness });
+    if (check.status === "rejected") {
+      ctx.report("Receipt rejected", check.reason);
+      return;
+    }
+    const { verdict, contact } = check.summary;
+    ctx.report("Declared stick and peg", {
+      verdict, body: contact?.body ?? null, obstacle: contact?.obstacle ?? null, boomRangeDegrees: contact?.at[0] ?? null,
+    });
   },
 });
 ```
@@ -19621,6 +19742,62 @@ export default defineScript({
 });
 ```
 
+## Native service and site IFC exchange witness
+
+An authored duct offset, a copper pipe bend, a buried storm pipe, and a sloping terrain TIN on a surveyed synthetic site. Queues the bounded IFC4 export after approval.
+
+Run it: `npm run example -- ifc-interchange-services-site`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-interchange-services-site.ts`](../../packages/bim-script/examples/ifc-interchange-services-site.ts).
+
+```ts
+/**
+ * Synthetic IFC4 service and civil witnesses, not a design or sizing example.
+ * The native commands author each route, site datum and TIN from explicit inputs.
+ */
+import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const landXml = `<?xml version="1.0"?>
+<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>
+<Surface name="Synthetic sloping site" desc="Existing grade"><Definition surfType="TIN">
+<Pnts><P id="1">10 10 1.0</P><P id="2">10 16 1.3</P><P id="3">15 16 1.6</P><P id="4">15 10 1.2</P></Pnts>
+<Faces><F>1 2 3</F><F>1 3 4</F></Faces>
+</Definition></Surface></Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["site"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Authored exact synthetic service routes, a local survey frame, and two terrain triangles for independent IFC4 readback." });
+    const deck = building.level(ctx, { id: "b08-deck", name: "Synthetic services deck", elevation: mm(3200) });
+    const grade = building.level(ctx, { id: "b08-grade", name: "Synthetic survey level", elevation: mm(0) });
+    ctx.edit({ type: "set_true_north", angleDeg: 90 });
+    ctx.edit({ type: "set_project_origin", mode: "move_point", position: { x: 2000, y: 1000, z: 500 } });
+    ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { northSouth: 456000, eastWest: 123000, elevation: 7000 } });
+    building.setSiteCrs(ctx, { crsCode: "LOCAL:SYNTHETIC", crsLabel: "Synthetic survey grid", horizontalDatum: "Synthetic horizontal datum", verticalDatum: "Synthetic vertical datum", linearUnit: "m", gridScaleFactor: 1 });
+    civil.importLandXml(ctx, { landXml, level: grade });
+
+    routes.along(ctx, {
+      id: "b08-offset", level: deck, domain: "duct", height: mm(1000), size: routes.rect(mm(200), mm(100)),
+      system: { id: "b08-air", name: "Witness supply air", kind: "supply_air" },
+      riseStyle: "45", points: [at(0, 0), { ...at(2400, 0), height: mm(1600) }, at(6000, 0)],
+    });
+    routes.along(ctx, {
+      id: "b08-copper", level: deck, domain: "pipe", height: mm(800), size: routes.pipe(mm(25.4), "copper"),
+      system: { id: "b08-water", name: "Witness heating water", kind: "heating_water_supply" },
+      points: [at(0, 2500), at(2000, 2500), at(2000, 4500)],
+    });
+    routes.along(ctx, {
+      id: "b08-storm", level: grade, domain: "pipe", height: mm(-1000), size: routes.pipe(mm(101.6), "pvc"),
+      system: { id: "b08-storm-network", name: "Witness site stormwater", kind: "civil.storm" },
+      points: [at(10000, 12000), at(14000, 12000)],
+    });
+    documents.exportModel(ctx, { format: "ifc", schema: "IFC4", fileName: "services-site.ifc" });
+  },
+});
+```
+
 ## Native and IFC interchange witness
 
 One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.
@@ -20275,6 +20452,76 @@ export default defineScript({
 
     const view = documents.billOfMaterialsSchedule(ctx, { name: "Bill of materials", longLeadOver: { weeks: 12 } });
     ctx.report("Schedule", view);
+  },
+});
+```
+
+## Prefab pipe spool sheets with cut lengths
+
+Routes a steel chilled water header with an elbow and a branch off a tee, proposes spools no longer than 32 ft that split at branches, stores them, reads each spool's cut list less fitting take-outs with its fittings and shop and field joints, and draws one live sheet per spool plus a spool schedule.
+
+Run it: `npm run example -- spool-sheets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/spool-sheets.ts`](../../packages/bim-script/examples/spool-sheets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ *
+ * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
+ * 32 ft that split at branches. The header and its tee and elbow become one
+ * spool; the branch is its own, joined to the header's tee in the field. It
+ * stores them, reads each spool's cut list (centre to centre, less each
+ * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ *
+ * Nothing on the sheets is typed in: each block reads the model at every
+ * print, so stretching a leg or swapping a fitting changes the cut list.
+ *
+ * Outside the building in the Showcase demo, on a separate synthetic system.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- spool-sheets`.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "run_segment", "run_fitting", "mep_system", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
+    const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
+    const header = routes.along(ctx, {
+      level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+    });
+    const branch = routes.branch(ctx, {
+      level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
+      size: routes.pipe(units.in(2), "steel"), points: [ft(10, 0), ft(10, -5)],
+    });
+
+    const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
+      maxLength: units.ft(32), startNumber: "EX-101",
+    });
+    ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
+    ctx.report("Problems", proposal.problems);
+    routes.makeSpools(ctx, proposal.spools);
+
+    for (const s of proposal.spools) {
+      const t = routes.spoolTakeoff(ctx, s.number);
+      ctx.report(`Spool ${s.number}`, {
+        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
+        problems: t.problems.map((p) => p.message),
+      });
+    }
+
+    const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
+    ctx.report("Sheets", sheets);
+    ctx.label("Spool the example header and draw its shop sheets");
   },
 });
 ```

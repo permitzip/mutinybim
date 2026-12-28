@@ -81,6 +81,10 @@ describe("kit reference declarations and examples", () => {
         const link: "service_link" = model.ofKind("service_link")[0].kind;
         const device: "vendor.device" = model.ofKind("vendor.device")[0].kind;
         const elevation: number = model.ofKind("level")[0].elevationMm;
+        const arm = model.ofKind("part").find(part => part.mark === "ARM-A");
+        const end: number = arm ? arm.position.x + arm.position.y : 0;
+        // @ts-expect-error Insertion points are read-only.
+        if (arm) arm.position.x = 0;
         const systems = new Set(["supply", "transfer"]);
         model.ofKind("run_segment").filter(segment => systems.has(segment.systemId));
         const fittingSystem: string = model.ofKind("run_fitting")[0].systemId;

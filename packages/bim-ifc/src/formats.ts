@@ -1,6 +1,7 @@
 import { typicalOfGroup, type BimElement } from "@permitzip/bim-kernel";
 import { ExportTargetError, exportRecordEvidenceIds, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
-import { IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, exportIfcSelection, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
+import { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal } from "./schema-ifc4-architecture";
+import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, exportIfcSelection, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
 import { readIfcSource } from "./import";
 import { BCF_EXPORT_TARGET } from "./bcf";
 
@@ -25,7 +26,7 @@ export const IFC_IMPORT_SOURCE: ImportSourceDef = {
 };
 
 export interface IfcTargetOutput extends ExportTargetOutput {
-  readonly report: IfcExportReport;
+  readonly report: IfcExportReport<typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>;
 }
 
 /** The kinds an `elements` scope can name, for now. */
@@ -80,10 +81,16 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
       ...(input.organization !== undefined ? { organization: input.organization } : {}),
       ...(input.options?.recordEvidenceIds !== undefined ? { recordEvidenceIds: exportRecordEvidenceIds(input.options.recordEvidenceIds) } : {}),
     };
-    let result: ReturnType<typeof exportIfc>;
+    const schema = input.options?.schema;
+    if (schema !== undefined && schema !== IFC4_ARCHITECTURE_SCHEMA && schema !== IFC_SCHEMA) {
+      throw new ExportTargetError("IFC schema must be IFC4 or IFC4X3_ADD2.");
+    }
+    if (schema === IFC4_ARCHITECTURE_SCHEMA && records) throw new ExportTargetError("IFC4 requires the whole model.");
+    let result: ReturnType<typeof exportIfc> | ReturnType<typeof exportIfc4Architecture>;
     try {
-      result = records ? exportIfcSelection(opts, records) : exportIfc(opts);
+      result = schema === IFC4_ARCHITECTURE_SCHEMA ? exportIfc4Architecture(opts) : records ? exportIfcSelection(opts, records) : exportIfc(opts);
     } catch (error) {
+      if (error instanceof Ifc4ArchitectureRefusal) throw new ExportTargetError(error.message);
       if (error instanceof IfcSelectionIdentityError) throw new ExportTargetError(`${error.message} Check the whole export report. Nothing was written.`);
       if (error instanceof IfcSelectionShapeError) throw new ExportTargetError(`IFC could not write "${error.elementId}": it has no shape to write. Fix or redraw it, then export again. Nothing was written.`);
       throw error;

@@ -304,6 +304,13 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("bill-of-materials"),
   },
   {
+    name: "documents.spoolSheets",
+    summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.",
+    signature: "spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld", "spool schedule", "live sheet", "field block"],
+  },
+  {
     name: "cost.procurementPlanDigest",
     summary: "Pin a separately retained procurement plan before reviewing it. The digest does not approve spend or confirm a date.",
     signature: "procurementPlanDigest(plan: ProcurementPlan): string",
@@ -1270,6 +1277,41 @@ export default defineScript({
     signature: "placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string",
     example: kitExampleSource("anchor-drill-points"),
     topics: ["anchor points on a sheet", "live anchor list", "drill points on a sheet", "ring anchor holes", "anchor point plan", "hanger anchors", "ceiling anchors", "field block"],
+  },
+  {
+    name: "routes.proposeSpools",
+    summary: "Divide pipe segments into prefab spools for a person to review: walks each connected run from an end through elbows and reducers, starts a new spool at a branch (splitAtBranches, default true) or before the segments' centreline length would pass maxLength. Segments are never cut: one longer than maxLength is its own spool with a longer_than_max problem. Numbers count up from startNumber (default SP-101), passing over numbers other segments already carry. Ids that aren't live pipe segments are named in problems. Writes nothing; store the result with routes.makeSpools.",
+    signature: "proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld"],
+  },
+  {
+    name: "routes.makeSpools",
+    summary: "Store spool numbers on their pipe segments (the fab.spool value); fittings go with their host segment, or the segment at their first port. Refuses, writing nothing, when a segment is already in another spool (clear it first) or a number is already on segments not listed. Every other value is kept. Takes routes.proposeSpools(...).spools as is. Returns the numbers stored.",
+    signature: "makeSpools(ctx: ScriptContext, spools: readonly { number: string; segmentIds: readonly string[] }[]): readonly string[]",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld"],
+  },
+  {
+    name: "routes.clearSpools",
+    summary: "Take spool numbers off every segment that carries them. A number no segment carries is refused. Returns the segment ids cleared.",
+    signature: "clearSpools(ctx: ScriptContext, numbers: readonly string[]): readonly string[]",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "prefab", "clear spool", "renumber spool"],
+  },
+  {
+    name: "routes.spoolNumbers",
+    summary: "The spool numbers in the model in natural order (SP-2 before SP-10); with system, only spools with a segment on that system.",
+    signature: "spoolNumbers(ctx: ScriptContext, options?: { system?: string }): readonly string[]",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "prefab", "spool list"],
+  },
+  {
+    name: "routes.spoolTakeoff",
+    summary: "One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe, mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings, the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule \"takeout\" (default) is centre to centre less each fitting's take-out; \"centre\" is centre to centre. A fitting with no take-out to read is a missing_takeout problem, never a silent zero; a duct, flexible or zero-length segment is named and left out.",
+    signature: "spoolTakeoff(ctx: ScriptContext, number: string, options?: SpoolTakeoffOptions): SpoolTakeoff",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld"],
   },
   {
     name: "routes.serviceRuns",
@@ -2893,6 +2935,13 @@ export default defineScript({
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "building.roomFinishSchedule",
+    summary: "A room finish schedule for one level: each room's floor, wall and ceiling finish and how much of it, in m². Nothing is typed into the room. The floor is what shows from above (a floor finish, else the top face of the slab), within 300 mm of the level. Walls are the faces cost.roomWallFinishes measures, less openings. The ceiling is what shows from below, with its height, so a cloud hides the ceiling over it. problems lists a surface with no material, a material the model doesn't have, floor or ceiling that isn't drawn, and wall faces that can't be read. A ceiling's display default is never reported as its finish. Base and trim aren't listed. The live sheet block architecture.room_finishes prints it, with options rooms (\"101, 102\") and areas (true or false).",
+    signature: "roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule",
+    topics: ["room finish schedule", "finish schedule", "floor finish by room", "ceiling finish", "finishes by room", "interior finishes", "A-1137"],
+    example: kitExampleSource("room-finish-schedule"),
+  },
+  {
     name: "building.ratings",
     summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
     signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",
@@ -4260,6 +4309,13 @@ export default defineScript({
       travel: a && { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8),
         contactCount: a.contacts.length, unresolvedCount: a.unresolved.length, unresolved: a.unresolvedEvidence.slice(0, 3) } });`),
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
+  },
+  {
+    name: "checks.drivenMotion",
+    summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
+    signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
+    example: kitExampleSource("check-driven-arm"),
+    topics: ["driven motion", "linked rotations", "tier fixture", "rigid mechanism", "gear", "arm", "replay", "G-451"],
   },
   {
     name: "checks.move",
@@ -8643,16 +8699,16 @@ const authoredRecipes = defineRecipes([
   {
     name: "IFC export",
     task: "ifc export",
-    summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab and run segment ids. There is no IFC2X3 or IFC4 output.",
+    summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab and run segment ids. For a supported whole model choose `schema: \"IFC4\"` for the bounded coordination profile. IFC2X3 is unavailable.",
     steps: [
-      "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Any other id, a copy inside a repeated group, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. It writes IFC 4.3 (IFC4X3_ADD2) only; if the person needs IFC2X3 or IFC4, say it isn't written.",
+      "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Any other id, a copy inside a repeated group, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. For a supported whole model call `documents.exportModel(ctx, { format: \"ifc\", schema: \"IFC4\" })`. IFC4 requires a unit grid factor to preserve survey heights. Try the ifc-interchange-services-site example on a blank model, then run `mutiny export ifc services.model.json --schema IFC4 --out services.ifc`. See Showcase G-938.",
       "An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.",
       "A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.",
       "Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.",
       "A pipe's or a part's pipe connector's number is written in the unit its system counts it in: a port's `VolumetricFlowRate` only where the system counts gallons per minute, a gas input (MBH) as `MutinyBIM_Run.GasLoad` in watts, fixture units in `MutinyBIM_FixtureUnits`. A system that names no unit leaves the number out and says so in the warnings. See the `ifc-connector-flow-units` example.",
     ],
     uses: ["documents.exportModel", "ctx.export"],
-    topics: ["ifc", "ifc export", "export ifc", "export", "ifc 4.3", "ifc4x3", "ifc2x3", "ifc4", "open bim", "file", "download", "write a file", "coordination model", "connector flow", "port flow", "VolumetricFlowRate", "gas load"],
+    topics: ["ifc", "ifc export", "export ifc", "export", "ifc 4.3", "ifc4x3", "ifc2x3", "ifc4", "surveyed site", "ifc-interchange-services-site", "open bim", "file", "download", "write a file", "coordination model", "connector flow", "port flow", "VolumetricFlowRate", "gas load"],
     example: layout(`    documents.exportModel(ctx, { format: "ifc", fileName: "coordination.ifc" });\n    ctx.report("IFC export of the saved model", { levels: ctx.model.levels().map((l) => l.name) });`),
   },
   {

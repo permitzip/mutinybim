@@ -6780,6 +6780,34 @@ export type WallGapRepairPreview =
     }
   | { readonly ok: false; readonly message: string };
 /** One assembly rating an element carries (fire, smoke, sound or an add-on's), read from the element, then its type. */
+/** One level's rooms, for building.roomFinishSchedule. */
+export interface RoomFinishScheduleSpec {
+  readonly level: string;
+  /** Only these room numbers. Default: every room on the level. */
+  readonly numbers?: readonly string[];
+}
+/** One finish of a floor, the walls or a ceiling. name is null when nothing states one. */
+export interface RoomFinish {
+  readonly name: string | null; readonly materialId: string | null;
+  /** Plan area for a floor or ceiling. For walls, less openings, and null when an opening can't be placed. */
+  readonly areaM2: number | null;
+  readonly elementIds: readonly string[];
+}
+export interface RoomFinishRow {
+  readonly spaceId: string; readonly number: string; readonly name: string; readonly areaM2: number;
+  /** Largest first, as seen from above: a finish hides the slab under it. */
+  readonly floor: readonly RoomFinish[];
+  readonly walls: readonly RoomFinish[];
+  /** Largest first, as seen from below. Heights are above the room's level, mm. */
+  readonly ceiling: readonly (RoomFinish & { readonly lowMm: number; readonly highMm: number })[];
+  /** Plan area with no ceiling drawn over it. */
+  readonly noCeilingM2: number;
+  readonly problems: readonly {
+    readonly problem: "floor_not_drawn" | "floor_not_stated" | "walls_not_stated" | "walls_not_read" | "ceiling_not_drawn" | "ceiling_not_stated" | "unknown_material" | "room_not_read";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+}
+export interface RoomFinishSchedule { readonly levelId: string; readonly rooms: readonly RoomFinishRow[]; readonly notChecked: readonly string[] }
 export interface ElementRating { readonly kind: string; readonly label: string; readonly value: number | null; readonly text: string | null; readonly after?: number | null; readonly afterText?: string | null; readonly lost?: boolean; readonly lowered?: boolean }
 /** building.ratings: every rating now and, with typeId, after a retype and what it loses or lowers. Never writes. */
 export interface ElementRatingsReport { readonly elementId: string; readonly typeId?: string | null; readonly ratings: readonly ElementRating[]; readonly losses: readonly string[] }
@@ -6938,9 +6966,10 @@ export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elev
 export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
-/** These identities belong to every routed segment and fitting, in any discipline. */
+/** Common authored fields guaranteed by each kernel record kind, in any discipline. */
 type SliceElement<K extends string> =
   K extends Level["kind"] ? Level :
+  K extends "part" ? BimElement & { readonly kind: K; readonly mark: string; readonly position: { readonly x: number; readonly y: number } } :
   K extends "run_segment" | "run_fitting" ? BimElement & { readonly kind: K; readonly systemId: string; readonly levelId: string } :
   BimElement & { readonly kind: K };
 export interface SliceReader {
@@ -8105,6 +8134,29 @@ export interface UnhostedAnchor { readonly id: string; readonly supportId: strin
 export interface AnchorPointSet { readonly points: readonly AnchorPoint[]; readonly unhosted: readonly UnhostedAnchor[]; readonly skipped: readonly { readonly supportId: string; readonly reason: string }[]; readonly siteDefined: boolean; readonly edgeZoneMm: number; readonly beamZoneMm: number; }
 /** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
 export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
+/** routes.proposeSpools options. maxLength: start a new spool before the segments' centreline length passes it (absent: no limit). splitAtBranches absent: true. startNumber absent: "SP-101". */
+export interface ProposeSpoolsOptions { readonly maxLength?: Measure; readonly splitAtBranches?: boolean; readonly startNumber?: string; }
+export type SpoolProblemCode = "not_found" | "not_pipe" | "flexible" | "no_length" | "missing_takeout" | "unknown_family" | "too_short" | "longer_than_max" | "broken_link" | "number_in_use";
+/** Something to check before cutting: named, never dropped. */
+export interface SpoolProblem { readonly code: SpoolProblemCode; readonly elementIds: readonly string[]; readonly message: string; }
+/** A proposed spool: its segments, the fittings that go with it, and the segments' centreline length (mm). */
+export interface ProposedSpool { readonly number: string; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly centrelineMm: number; }
+/** skippedNumbers: numbers passed over because a segment outside the proposal already carries them. */
+export interface SpoolProposal { readonly spools: readonly ProposedSpool[]; readonly skippedNumbers: readonly string[]; readonly problems: readonly SpoolProblem[]; }
+/** "takeout": centre to centre less each fitting's take-out (default). "centre": centre to centre, no take-out. */
+export type SpoolCutRule = "takeout" | "centre";
+export interface SpoolTakeoffOptions { readonly cutRule?: SpoolCutRule; }
+/** One piece of pipe to cut (mm). A segment with a hosted tee or valve gives two or more pieces. */
+export interface SpoolPiece { readonly mark: number; readonly segmentId: string; readonly piece: number; readonly size: string; readonly nominalMm: number; readonly cutLengthMm: number; readonly takeoutStartMm: number; readonly takeoutEndMm: number; }
+export interface SpoolFitting { readonly id: string; readonly fittingType: string; readonly label: string; readonly family: string | null; readonly size: string; readonly hostId: string | null; }
+/** shop: welded or made up inside the spool. field: where it meets pipe outside it (to, and that pipe's spool). open: a free end. */
+export interface SpoolJoint { readonly kind: "shop" | "field" | "open"; readonly at: string; readonly to?: string; readonly toSpool?: string | null; }
+/** routes.spoolTakeoff: one spool read from the model now. A number no segment carries gives no pieces and a not_found problem. */
+export interface SpoolTakeoff { readonly number: string; readonly cutRule: SpoolCutRule; readonly systems: readonly { readonly id: string; readonly name: string }[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly pieces: readonly SpoolPiece[]; readonly fittings: readonly SpoolFitting[]; readonly joints: { readonly shop: number; readonly field: number; readonly open: number; readonly list: readonly SpoolJoint[] }; readonly totalCutLengthMm: number; readonly problems: readonly SpoolProblem[]; }
+/** documents.spoolSheets: the spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. */
+export interface SpoolSheetsSpec { readonly spools: readonly string[]; readonly firstSheet: string; readonly scheduleSheet?: string; readonly cutRule?: SpoolCutRule; readonly textSize?: Measure; }
+/** Sheet id by spool number, and the schedule sheet's id (null when none was asked for). */
+export interface SpoolSheets { readonly sheets: Readonly<Record<string, string>>; readonly scheduleSheetId: string | null; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
 export type SprinklerEvidenceState = "specified" | "drawn" | "modelled" | "tested";
@@ -9244,6 +9296,53 @@ export interface SectionalDuctCheck {
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+type TierRange = readonly [number, number];
+type TierPoint = readonly [number, number, number];
+type TierAxis = 0 | 1 | 2;
+type TierDomain = readonly TierRange[];
+export interface TierDriver { id: string; unit: "m" | "deg"; range: TierRange }
+export type TierDrive =
+  | { kind: "direct"; driver: number; factor: number }
+  | { kind: "gear"; driver: number; teethIn: number; teethOut: number; sign: 1 | -1 }
+  | { kind: "screw"; driver: number; lead: number }
+  | { kind: "roll"; driver: number; radius: number }
+  | { kind: "rope"; driver: number; parts: number }
+  | { kind: "linear-cam"; driver: number; degPerMetre: number };
+/** An offset in the parent, then a right-hand rotation or slide in its local axes.
+ * A plumb load starts at that attachment, translates down and stays world-aligned.
+ * Each contribution is in the joint's output unit. An empty sum is a fixed frame. */
+export interface TierJoint {
+  id: string; parent: number; at: TierPoint; kind: "R" | "P" | "plumb"; axis: TierAxis;
+  offset: number; terms: readonly TierDrive[];
+}
+export interface TierBody { id: string; frame: number; center: TierPoint; half: TierPoint }
+export interface TierObstacle { id: string; min: TierPoint; max: TierPoint }
+export type TierMeasure =
+  | { kind: "position"; frame: number; point: TierPoint; axis: TierAxis }
+  | { kind: "distance2"; frame: number; point: TierPoint; target: TierPoint }
+  | { kind: "span2"; frame: number; point: TierPoint; other: number; end: TierPoint }
+  | { kind: "joint"; frame: number };
+export interface TierRequirement {
+  id: string; measure: TierMeasure; relation: ">=" | "<=" | ">"; limit: number;
+}
+export interface TierTravel {
+  drivers: readonly TierDriver[]; joints: readonly TierJoint[];
+  maxDepth: number; maxLeaves: number;
+}
+export interface TierFixture extends TierTravel {
+  bodies: readonly TierBody[]; obstacles: readonly TierObstacle[]; requirements: readonly TierRequirement[];
+}
+export type TierResult = "met" | "short" | "not_proven";
+export type TierVerdict = "clear" | "blocked" | "not_proven";
+export interface TierRow { id: string; status: TierResult; at: TierDomain | null }
+export type TierStop = "contact" | "limit" | "depth-limit" | "leaf-budget" | "precision" | null;
+export interface TierSummary {
+  verdict: TierVerdict; stop: TierStop; rows: readonly TierRow[];
+  contact: { body: string; obstacle: string; at: TierDomain } | null;
+  /** Prefix of the left-to-right leaves that cleared every test. Never a scalar travel fraction. */
+  prefix: number; leaves: number; unresolved: number;
+}
+export type TierCheck = { status: "ok"; summary: TierSummary } | { status: "rejected"; reason: string };
 /** Name every direct revolute angle in every frame. Each leg takes equal time. */
 export interface JointPathCheckSpec {
   kind: "joint-path"; partId: string; frames: readonly Readonly<Record<string, Measure>>[];
@@ -9842,6 +9941,8 @@ export interface ScriptExportRequest {
   readonly label: string;
   readonly fileName?: string;
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   readonly detail?: "fine" | "medium" | "coarse";
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
@@ -9914,6 +10015,8 @@ export interface ExportModelSpec {
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
