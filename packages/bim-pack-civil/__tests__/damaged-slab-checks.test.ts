@@ -445,10 +445,30 @@ it("still fails a limit when a slab with too few corners can't turn a counted fl
   }
 });
 
-it("reads the one sound floor beside a slab with no corners and a space with no outline", () => {
+it("reads the one sound floor beside a slab with no corners and a damaged space", () => {
   const space = { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command;
   const lot = damagedAs(smallLot(FLOOR, slab("lost", [12_000, 0], [17_000, 5_000]), space), "lost", "an empty list");
-  expect(buildingSlabs(withBounds(lot, "sp", null as never)).floors.map((s) => s.id)).toEqual(["floor"]);
+  const { sp } = lot.elements;
+  for (const damaged of [withBounds(lot, "sp", null as never), { ...lot, elements: { ...lot.elements, sp: { ...sp, bounds: null } } } as unknown as ModelState]) {
+    expect(buildingSlabs(damaged).floors.map((s) => s.id)).toEqual(["floor"]);
+  }
+});
+
+it("still fails a limit on a lone upper floor with a room on it when the slab below has no corners", () => {
+  const upper = (at: readonly [Pt, Pt]) => ({ type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline: box(...at) }] }) as Command;
+  const lot = (at: readonly [Pt, Pt]) => damagedAs(smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), upper(at)), "floor", "an empty list");
+  expect(outcome(lot([[1_000, 1_000], [9_000, 4_000]]), false).found).toContain("FAR");
+  // Off the slab, the space doesn't show that anyone uses it.
+  expect(outcome(lot([[12_000, 0], [15_000, 3_000]]), false).found).toBe("totals, unread");
+});
+
+it("never passes a limit because the space that shows an upper floor is damaged", () => {
+  const space = { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline: box([0, 0], [10_000, 5_000]) }] } as Command;
+  const ground = { type: "create_space", spaces: [{ spaceId: "gr", number: "G", name: "G", levelId: "L1", outline: box([0, 0], [10_000, 5_000]) }] } as Command;
+  const lot = smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), space, ground);
+  expect(areas(lot)).toMatchObject({ floor: 100 });
+  // It stops, as before, rather than give a smaller area.
+  expect(() => areas(withBounds(lot, "sp", null as never))).toThrow();
 });
 
 it("does not infer site failures from a sound building outside the parcel", () => {

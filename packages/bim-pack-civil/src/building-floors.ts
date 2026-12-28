@@ -15,7 +15,9 @@ import {
   wallSpan,
   type ElementId,
   type ModelState,
+  type Room,
   type Slab,
+  type Space,
   type Vec2,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
@@ -160,6 +162,40 @@ export interface BuildingSlabs {
   readonly possibleLowerSlabs?: readonly Slab[];
 }
 
+function roomFloorMm(elements: Elements, room: Room): number {
+  return (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm;
+}
+
+/** True when the one slab with a shape could be a roof over a slab without one: no room or space with a whole outline shows its use. */
+function maybeRoofAlone(elements: Elements, only: Floor): boolean {
+  const onIt = (outline: readonly Vec2[], floorMm: number): boolean => Math.abs(floorMm - only.topMm) <= FLOOR_STEP_MM && overlaps(only, shapeOf(outline));
+  const rooms = elementsOfKind(elements, "room");
+  const spaces = elementsOfKind(elements, "space");
+  if (rooms.some((room) => isWholeOutline(room.outline) && onIt(room.outline, roomFloorMm(elements, room)))) return false;
+  for (const space of spaces) {
+    // A damaged space can have no bounds at all.
+    const bounds: Space["bounds"] | null = space.bounds;
+    const outline = bounds && "outline" in bounds ? bounds.outline : [];
+    if (isWholeOutline(outline) && onIt(outline, elementLevel(elements, space)?.elevationMm ?? 0)) return false;
+  }
+  return only.raisedMm > FLOOR_STEP_MM || rooms.length + spaces.length > 0 || elementsOfKind(elements, "wall").length > 0;
+}
+
+/**
+ * The slabs that may lie below `topMm`. A missing outline cannot establish overlap, so this only checks the same vertical
+ * separation as the roof test.
+ */
+function slabsBelow(elements: Elements, missing: readonly Slab[], topMm: number): Slab[] {
+  return missing.filter((slab) => {
+    if (topMm === -Infinity) return false;
+    // Damaged records can lack a usable level too. They cannot rule out a deck.
+    if (slab.partition?.level !== undefined && typeof slab.partition.level !== "string") return true;
+    const level = elementLevel(elements, slab);
+    if (!level) return true;
+    return level.elevationMm + slabTopRange({ ...slab, outline: [] }).lowMm < topMm - FLOOR_STEP_MM;
+  });
+}
+
 /**
  * Sorts a building's slabs into floors, pads and roof decks (left out of both).
  * A slab with a room, a space or a storey's walls on it, or with walls all
@@ -193,13 +229,21 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   }
   if (slabs.length === 0 || (slabs.length === 1 && missing.length === 0)) return { floors: slabs.map((s) => s.slab), pads: [] };
 
+  // The only slab with a shape is a floor whatever else is there, so a damaged room, space or wall can't stop this.
+  const [only] = slabs.length === 1 ? slabs : [];
+  if (only) {
+    const result: BuildingSlabs = { floors: [only.slab], pads: [], possibleLowerSlabs: maybeRoofAlone(elements, only) ? slabsBelow(elements, missing, only.topMm) : [] };
+    sorted.set(elements, result);
+    return result;
+  }
+
   const rooms: RoomFloor[] = [];
   for (const room of elementsOfKind(elements, "room")) {
-    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm: (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm });
+    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm: roomFloorMm(elements, room) });
   }
   for (const space of elementsOfKind(elements, "space")) {
     // A space that follows rooms is already here as its rooms.
-    if (space.bounds.kind !== "rooms" && "outline" in space.bounds && Array.isArray(space.bounds.outline)) rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
+    if (space.bounds.kind !== "rooms" && "outline" in space.bounds) rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
   }
   const walls: StoreyWall[] = [];
   for (const wall of elementsOfKind(elements, "wall")) {
@@ -237,18 +281,7 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
       if (couldBeRoof) highestUnconfirmedMm = Math.max(highestUnconfirmedMm, s.topMm);
     }
   }
-  // A missing outline cannot establish overlap. Keep the measured areas, but
-  // flag the same vertical separation used by the roof test above.
-  const possibleLowerSlabs = missing.filter((slab) => {
-    if (highestUnconfirmedMm === -Infinity) return false;
-    // Damaged records can lack a usable level too. They cannot rule out a deck.
-    if (slab.partition?.level !== undefined && typeof slab.partition.level !== "string") return true;
-    const level = elementLevel(elements, slab);
-    if (!level) return true;
-    const top = slabTopRange({ ...slab, outline: [] });
-    return level.elevationMm + top.lowMm < highestUnconfirmedMm - FLOOR_STEP_MM;
-  });
-  const result: BuildingSlabs = { floors, pads, possibleLowerSlabs };
+  const result: BuildingSlabs = { floors, pads, possibleLowerSlabs: slabsBelow(elements, missing, highestUnconfirmedMm) };
   sorted.set(elements, result);
   return result;
 }
