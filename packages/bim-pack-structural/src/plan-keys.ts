@@ -1,4 +1,5 @@
 import { draftingItemShown, elevationText, elementsOfKind, paperTextWidth, readableSlab, type Beam, type BimElement, type PlanGraphic, type PlanGraphicsContext, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { beamTosMm, relativeOffsetText, structuralAnnotationOf, tosOffsetFor } from "./annotation-model";
 import { footingPlanFootprint, footingPlanOutline, footingTopMm, pedestalOutline } from "./bodies";
 import { columnKeyLines } from "./foundation-annotation";
@@ -170,19 +171,20 @@ const COLUMN_LEADER_DEG = 35;
 const STACK_PLAN_MM = 150;
 const STACK_HEIGHT_MM = 600;
 
-/** Whether a column carries on from one below it with the same section: the one below states it. */
-function continuesFromBelow(ctx: PlanGraphicsContext, el: BimElement): boolean {
+/** Only an unambiguous continuation can rely on the specification below it. */
+function sameSectionBelow(ctx: PlanGraphicsContext, el: BimElement, section: string): BimElement | null {
   const supports = frameSupportsOf({ elements: ctx.elements });
   const me = supports.columnById.get(el.id);
-  const section = sectionNameOf(ctx.elements, el);
-  if (!me || !section) return false;
+  if (!me || !section) return null;
+  let found: BimElement | null = null;
   for (const other of supports.columnById.values()) {
     if (other.id === me.id || other.baseZMm >= me.baseZMm - 1) continue;
     if (Math.hypot(other.position.x - me.position.x, other.position.y - me.position.y) > STACK_PLAN_MM || Math.abs(other.topZMm - me.baseZMm) > STACK_HEIGHT_MM) continue;
     const below = ctx.elements[other.id];
-    if (below && sectionNameOf(ctx.elements, below)?.toUpperCase() === section.toUpperCase()) return true;
+    if (!below || found || sectionNameOf(ctx.elements, below)?.toUpperCase() !== section.toUpperCase()) return null;
+    found = below;
   }
-  return false;
+  return found;
 }
 
 /**
@@ -202,10 +204,20 @@ export function columnStartLevel(els: PlanGraphicsContext["elements"], el: BimEl
 
 function columnKeyAt(el: BimElement, ctx: PlanGraphicsContext, side: KeySide): readonly PlanGraphic[] | null {
   if (el.kind !== "column") return null;
-  const { section, plate } = columnKeyLines(ctx.elements, el);
-  if (!section && !plate) return null;
+  const lines = columnKeyLines(ctx.elements, el);
+  const { section } = lines;
+  if (!section && !lines.plate) return null;
   const levelId = columnStartLevel(ctx.elements, el);
-  if ((ctx.levelId && levelId && levelId !== ctx.levelId) || continuesFromBelow(ctx, el)) return [];
+  if (ctx.levelId && levelId && levelId !== ctx.levelId) return [];
+  const below = sameSectionBelow(ctx, el, section);
+  let plate = lines.plate;
+  if (below) {
+    // Use the same instance-or-type grade as the column schedule. An explicit leader always requests a key.
+    const grade = words(elementTypeValue(ctx.elements, el, "struct.grade"));
+    const previous = words(elementTypeValue(ctx.elements, below, "struct.grade"));
+    if (!chosenSide(el) && grade === previous && plate === columnKeyLines(ctx.elements, below).plate) return [];
+    if (grade && grade !== previous && grade !== words(own(el, "struct.grade_note"))) plate = [plate, grade].filter(Boolean).join(" - ");
+  }
   const { x: right, y: upward } = SIDE_SIGNS[side];
   const rad = (COLUMN_LEADER_DEG * Math.PI) / 180;
   const along = { x: right * Math.cos(rad), y: upward * Math.sin(rad) };

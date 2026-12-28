@@ -11,7 +11,7 @@ import { beamPlanKey, columnPlanKey, foundationPlanKey, slabPlanKey } from "../s
 import { KEY_SIDE_KEY } from "../src/key-side";
 import { deckSpanCommand } from "../src/slab-types";
 import { frameSupportsOf } from "../src/frame";
-import { FT, twoBayFrame } from "./two-bay-frame";
+import { COLUMN_TYPE, FT, twoBayFrame } from "./two-bay-frame";
 
 const SET = PackSet.create([...installedFirstPartyPacks()]);
 const inPack = <R>(fn: () => R): R => withPackSet(SET, fn);
@@ -89,15 +89,49 @@ describe("column key", () => {
     expect(words(key(columnPlanKey, m0, "C1A", { levelId: "level-roof" }))).toEqual([]);
   });
 
-  it("a column carrying on from the same section below is not keyed again; a new section is", () => {
+  function splice() {
     const base = m0.elements.C1A as BimElement;
     const top = inPack(() => frameSupportsOf(m0).columnById.get("C1A")!.topZMm);
     const rise = top - inPack(() => frameSupportsOf(m0).columnById.get("C1A")!.baseZMm);
     const upper = { ...base, id: "C1A-up", placement: { ...(base as { placement: object }).placement, levelId: "level-roof", startOffsetMm: 0, endOffsetMm: 3000, topLevelId: undefined } } as unknown as BimElement;
     const m = { ...m0, elements: { ...m0.elements, "C1A-up": upper } } as ModelState;
     expect(rise).toBeGreaterThan(0);
+    return m;
+  }
+
+  it("a column carrying on from the same section below is not keyed again; a new section is", () => {
+    const m = splice();
     expect(words(key(columnPlanKey, m, "C1A-up", { levelId: "level-roof" }))).toEqual([]);
     expect(words(key(columnPlanKey, withValues(m, "C1A-up", { "struct.section": "W10X33" }), "C1A-up", { levelId: "level-roof" }))).toEqual(["W10X33"]);
+  });
+
+  it("shows a change in steel grade inherited from the type or set on the upper piece", () => {
+    const m = withValues(splice(), COLUMN_TYPE, { "struct.grade": "A992" });
+    const roof = { levelId: "level-roof" };
+    expect(words(key(columnPlanKey, m, "C1A-up", roof))).toEqual([]);
+    const upper = withValues(m, "C1A-up", { "struct.grade": "A36" });
+    expect(words(key(columnPlanKey, upper, "C1A-up", roof))).toEqual(["W8X31", "A36"]);
+    const lower = withValues(m, "C1A", { "struct.grade": "A36" });
+    expect(words(key(columnPlanKey, lower, "C1A-up", roof))).toEqual(["W8X31", "A992"]);
+  });
+
+  it("shows an upper piece's own plate and notes and respects the chosen leader side", () => {
+    const m = splice();
+    const roof = { levelId: "level-roof" };
+    for (const field of ["struct.grade_note", "struct.base_note", "struct.base_plate", "struct.base_plate_size"]) {
+      const changed = withValues(m, "C1A-up", { [field]: "Special" });
+      expect(words(key(columnPlanKey, changed, "C1A-up", roof))).toEqual(["W8X31", "Special"]);
+      expect(words(key(columnPlanKey, changed, "C1A-up"))).toEqual([]);
+    }
+    const pinned = withValues(m, "C1A-up", { [KEY_SIDE_KEY]: "up_right" });
+    expect(words(key(columnPlanKey, pinned, "C1A-up", roof))).toEqual(["W8X31"]);
+    const manual = withValues(m, "C1A-up", { "struct.grade_note": "65 KSI", [KEY_SIDE_KEY]: "down_right" });
+    const graphics = key(columnPlanKey, manual, "C1A-up", roof);
+    expect(words(graphics)).toEqual(["W8X31", "65 KSI"]);
+    const leader = graphics?.find((g) => g.form === "line");
+    if (!leader || leader.form !== "line") throw new Error("Missing manual leader");
+    expect(leader.b.x).toBeGreaterThan(leader.a.x);
+    expect(leader.b.y).toBeLessThan(leader.a.y);
   });
 });
 
