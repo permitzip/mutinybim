@@ -27999,13 +27999,15 @@ export default defineScript({
 
 ## Review electrical symbols against the drawing legend
 
-Checks for boxed disconnect labels and overlapping downlight symbols. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
+Checks for wall receptacles that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
 
 Run it: `npm run example -- electrical-plan-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/electrical-plan-symbols.ts`](../../packages/bim-script/examples/electrical-plan-symbols.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Compare the source PDF's legend, schedules and plan with the rendered sheet.
+// Compare wall GFCI-M1 and floor box FB-1 on Showcase E-101. A square
+// around a wall outlet may mean a floor box in the source legend.
 // This report cannot see the reference or decide which symbol a project requires.
 import { checks, defineScript } from "@permitzip/bim-script";
 

@@ -95,3 +95,31 @@ it("refreshes an old pinned symbol on the rotated plan and live legend without c
   expect(legend().some(p => p.kind === "text" && p.text.includes("Disconnect switch"))).toBe(true);
   expect(refreshBuiltinPartTypes(m.head, { typeIds: [typeId] }).command).toBeNull();
 });
+
+const wallOutlet = builtinPartType("builtin:gfci-receptacle@1")!.definition;
+const ring = { kind: "circle", center: [0, 2], radius: 1.5, fill: "mask", units: "paper" } satisfies PartTypeDefinition["symbol"][number];
+const frame = { kind: "rect", center: [0, 2], size: [4, 4], fill: "mask", units: "paper" } satisfies PartTypeDefinition["symbol"][number];
+const blades = wallOutlet.symbol.filter(mark => mark.kind === "line");
+
+it("checks the wall mount against a boxed duplex and clears when the shared symbol uses a GFI dot", () => {
+  const m = place({ ...wallOutlet, symbol: [frame, ring, ...blades] });
+  expect(hits(m)).toMatchObject([{ severity: "warning", elementIds: ["device"], message: expect.stringContaining("floor box") }]);
+  expect(mergeProposalChecks(m.head, ["custom"]).top.some(f => f.rule === rule)).toBe(true);
+  const before = m.head.elements.device;
+  m.ok({ type: "save_part_types", types: [{ typeId: "custom", definition: { ...wallOutlet, symbol: [
+    ring, ...blades, { kind: "circle", center: [1.6, 3.5], radius: 0.35, fill: "solid", units: "paper" },
+  ] } }] });
+  expect(hits(m)).toEqual([]);
+  expect(m.head.elements.device).toEqual(before);
+  expect(m.head.elements.custom).toMatchObject({ definition: { connectors: wallOutlet.connectors, geometry: wallOutlet.geometry } });
+});
+
+it("keeps real floor boxes, GFI labels and unrelated geometry out of wall symbol warnings", () => {
+  for (const type of ["floor-receptacle", "floor-receptacle-quad", "gfci-receptacle", "countertop-receptacle"]) {
+    expect(hits(place(builtinPartType("builtin:" + type + "@1")!.definition))).toEqual([]);
+  }
+  expect(hits(place({ ...wallOutlet, symbol: [ring, frame] }))).toEqual([]);
+  expect(hits(place({ ...wallOutlet, symbol: [ring, ...blades, { ...frame, units: "model" }] }))).toEqual([]);
+  expect(hits(place({ ...wallOutlet, symbol: [ring, ...blades, { ...frame, center: [4, 2] }] }))).toEqual([]);
+  expect(hits(place({ ...wallOutlet, symbol: [{ ...ring, detailLevels: ["fine"] }, ...blades, { ...frame, detailLevels: ["coarse"] }] }))).toEqual([]);
+});
