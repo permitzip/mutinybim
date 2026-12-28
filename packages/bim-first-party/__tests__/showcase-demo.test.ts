@@ -1644,6 +1644,7 @@ describe("createShowcaseDemoModel", () => {
       "C-110",
       "C-111",
       "C-112",
+      "C-114",
       "C-118",
       "C-120",
       "C-121",
@@ -2827,6 +2828,11 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Room area by use");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g033-charts")).toBe(true);
+      } else if (sh.number === "C-114") {
+        // A few street lines on their own, with their names and credit (showcase-street-reference-c114.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("not surveyed");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-119") {
         // One elevation of four vents, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

@@ -980,6 +980,72 @@ interface SiteYieldReadResult extends Omit<CivilYieldStudy, "parcelArea" | "buil
   readonly netAreaMm2: number | null;
 }
 
+/** Where a street extract came from. All three are printed with the streets. */
+export interface CivilStreetSource {
+  /** The credit the source asks for. OpenStreetMap: "© OpenStreetMap contributors". */
+  readonly attribution: string;
+  /** Its license. OpenStreetMap: "ODbL 1.0". */
+  readonly license: string;
+  /** The day the data was exported, YYYY-MM-DD. */
+  readonly extractedOn: string;
+}
+
+export interface CivilStreetReferenceSpec {
+  readonly id: string;
+  readonly name: string;
+  /** An OpenStreetMap export as GeoJSON: its text, or the parsed object. Nothing is downloaded. */
+  readonly geoJson: string | object;
+  readonly source: CivilStreetSource;
+  /** Streets are cut to a circle this far around the site's base point. At most 2 km. */
+  readonly radius: Measure;
+  /** Only these `highway` values, such as "primary" or "residential". Leave out for every built one. */
+  readonly roadClasses?: readonly string[];
+  readonly level?: string;
+  /** Put this extract in place of the one with the same id. */
+  readonly replace?: boolean;
+}
+
+export interface CivilReferenceStreet {
+  /** The way in the source, such as "way/123". */
+  readonly sourceId: string;
+  /** Null when the source gives no name. */
+  readonly name: string | null;
+  /** The `highway` value in the source. */
+  readonly roadClass: string;
+  readonly length: Measure;
+  /** The parts inside the circle, as plan points. No elevations: the source has none for this site. */
+  readonly paths: readonly (readonly PlanPoint[])[];
+}
+
+export interface CivilStreetReference {
+  readonly id: string;
+  readonly name: string;
+  readonly source: CivilStreetSource;
+  readonly radius: Measure;
+  /** "site_changed": the site's location, true north or base point has changed since. Import the streets again. */
+  readonly status: "current" | "site_changed";
+  /** Always false. A street reference is someone else's map. */
+  readonly surveyed: false;
+  readonly placedWith: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly trueNorthDeg: number; readonly basePoint: PlanPoint };
+  /** The most the flat map can shift a point inside the circle. The source's own error is not known. */
+  readonly flatMapError: Measure;
+  readonly streets: readonly CivilReferenceStreet[];
+  /** What in the file was not placed, by reason. */
+  readonly leftOut: { readonly outside: number; readonly notBuilt: number; readonly otherClass: number; readonly noId: number; readonly unreadable: number };
+}
+
+interface StreetReferenceReadRow {
+  readonly id: string; readonly name: string; readonly source: CivilStreetSource; readonly radiusMm: number;
+  readonly status: "current" | "site_changed"; readonly flatMapErrorMm: number; readonly leftOut: CivilStreetReference["leftOut"];
+  readonly placedWith: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly trueNorthDeg: number; readonly basePointMm: { readonly x: number; readonly y: number } };
+  readonly streets: readonly { readonly sourceId: string; readonly name?: string; readonly roadClass: string; readonly paths: readonly (readonly { readonly x: number; readonly y: number }[])[] }[];
+}
+
+const STREET_REFERENCE_OPTIONS = knownOptionKeys<CivilStreetReferenceSpec>({
+  id: true, name: true, geoJson: true, source: true, radius: true, roadClasses: true, level: true, replace: true,
+});
+const STREET_REFERENCE_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof civil.placeStreetReference>[4]>>({ id: true, title: true, textSize: true });
+
 /** Which feature lines to read: omit for every feature line in the model, or pass [] for none. */
 export interface CivilFeatureLineExchangeSpec {
   readonly featureLineIds?: readonly string[];
@@ -1692,6 +1758,74 @@ export const civil = {
       title: options.title ?? "FEATURE LINES IN AN IFC FILE",
       caption: "Feature lines in an IFC file",
       ...(ids !== undefined ? { options: optionPieces("featureLineIds", JSON.stringify(ids)) } : {}),
+      ...(options.id !== undefined ? { id: options.id } : {}),
+      ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
+    });
+  },
+
+  /**
+   * Places the street centerlines of an OpenStreetMap GeoJSON export as reference linework (`civil.street_reference`),
+   * laid out from the site's latitude, longitude and true north and cut to a circle about its base point. It keeps each
+   * way's number, name and class with the credit, license and date you give, and prints the credit on civil plans. It is
+   * never a survey: it has no widths or elevations, a grading surface can't use it, and an IFC file leaves it out. A
+   * street that is proposed, under construction or gone is left out and counted. Reads the file only. Nothing is
+   * downloaded. Returns its element id.
+   */
+  importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string {
+    assertKnownOptions(spec, STREET_REFERENCE_OPTIONS, "civil.importStreetReference");
+    const id = spec.id.trim();
+    ctx.edit({
+      type: "civil.import_street_reference",
+      id, name: spec.name,
+      geoJson: typeof spec.geoJson === "string" ? spec.geoJson : JSON.stringify(spec.geoJson),
+      source: { attribution: spec.source.attribution, license: spec.source.license, extractedOn: spec.source.extractedOn },
+      radiusMm: lengthMm(spec.radius, "Street reference radius"),
+      ...(spec.roadClasses !== undefined ? { roadClasses: [...spec.roadClasses] } : {}),
+      ...(spec.level !== undefined ? { levelId: levelOf(ctx, spec.level) } : {}),
+      ...(spec.replace !== undefined ? { replace: spec.replace } : {}),
+    } as PackCommand);
+    return id;
+  },
+
+  /**
+   * Reads every street reference: its streets as plan points, where they came from, what was left out, and whether the
+   * site's location has changed since. Read "civil.street_reference" and "site" in reads.kinds. Writes nothing.
+   */
+  streetReferences(ctx: ScriptContext): readonly CivilStreetReference[] {
+    const len = (mm: number) => measure("length", mm, "mm");
+    const at = (p: { readonly x: number; readonly y: number }): PlanPoint => ({ x: len(p.x), y: len(p.y) });
+    return ctx.read<readonly StreetReferenceReadRow[]>("civil.street_references", {}).map((r) => ({
+      id: r.id, name: r.name, source: r.source, radius: len(r.radiusMm), status: r.status, surveyed: false,
+      placedWith: { latitudeDeg: r.placedWith.latitudeDeg, longitudeDeg: r.placedWith.longitudeDeg, trueNorthDeg: r.placedWith.trueNorthDeg, basePoint: at(r.placedWith.basePointMm) },
+      flatMapError: len(r.flatMapErrorMm),
+      streets: r.streets.map((s) => ({
+        sourceId: s.sourceId, name: s.name ?? null, roadClass: s.roadClass, paths: s.paths.map((path) => path.map(at)),
+        length: len(s.paths.reduce((sum, path) => path.reduce((n, p, i) => {
+          const q = path[i - 1];
+          return q ? n + Math.hypot(p.x - q.x, p.y - q.y) : n;
+        }, sum), 0)),
+      })),
+      leftOut: r.leftOut,
+    }));
+  },
+
+  /**
+   * Places a live table of one street reference on a sheet (`civil.street_reference`): the credit, license, date and
+   * placement, whether the site has moved since, and each street with its source number. `at` is the block's top-left
+   * corner on the sheet. Returns the block's id.
+   */
+  placeStreetReference(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    referenceId: string,
+    options: { readonly id?: string; readonly title?: string; readonly textSize?: Measure } = {},
+  ): string {
+    assertKnownOptions(options, STREET_REFERENCE_BLOCK_OPTIONS, "civil.placeStreetReference");
+    return documents.placeCalcBlock(ctx, sheet, "civil.street_reference", at, {
+      title: options.title ?? "STREET REFERENCE",
+      caption: "Street reference",
+      options: { referenceId },
       ...(options.id !== undefined ? { id: options.id } : {}),
       ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
     });

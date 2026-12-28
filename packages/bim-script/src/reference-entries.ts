@@ -12,6 +12,9 @@ import { REFERENCE_SOURCE } from "./reference-source";
 
 const { calcCodeEditions: CALC_CODE_EDITION_WORDS, maxMergeIntoChoices: MAX_MERGE_INTO_CHOICES, maxMergeResolutions: MAX_MERGE_RESOLUTIONS } = REFERENCE_SOURCE;
 
+const { partGeometry } = REFERENCE_SOURCE;
+const partSolidLimits = `A part can have up to ${partGeometry.extended} simple solids when the server and all connected pages support ${partGeometry.feature}. Otherwise the limit is ${partGeometry.standard}. Each section needs 3 to 64 corners. IFC railing import still accepts at most ${partGeometry.standard} solids.`;
+
 const resolutionLimit = `Supply up to ${MAX_MERGE_RESOLUTIONS} resolutions in one request within the script output size limit. Older servers may still allow only 500.`;
 
 /** Whole queries that request a kit namespace. Opt in explicitly because a
@@ -1986,7 +1989,7 @@ export default defineScript({
   },
   {
     name: "parts.pieceAlong",
-    summary: "One solid of a simple part type pushed from one point to another in the part's own frame, with its section across the push (centred on the line): a level or sloped rail, a raked baluster, a post. Pushed straight up it is an upright extrusion; any other way an oriented_extrusion (section x level and square across the push, y the rest of the frame). Put several in one part type's geometry (up to 64): 3D, sections, clash, mesh and IFC export read each where it is. An IFC railing drawn as separate solids comes in as these.",
+    summary: `Push a section between two points in the part's own frame to form a post, rail or baluster. A vertical push makes an upright extrusion. Other directions make an oriented_extrusion with the section's x axis horizontal and perpendicular to the push. The 3D view, sections, clash checks, mesh and IFC export use each solid's actual position. ${partSolidLimits}`,
     signature: "pieceAlong(from: { x: Length; y: Length; z: Length }, to: { x: Length; y: Length; z: Length }, section: [Length, Length][], opts?: { material?: string }): PiecePrimitive",
     example: layout(`    const sq: [number, number][] = [[-25, -25], [25, -25], [25, 25], [-25, 25]];\n    const rail = parts.pieceAlong({ x: units.mm(0), y: units.mm(0), z: units.mm(1000) }, { x: units.mm(3000), y: units.mm(0), z: units.mm(2732) }, sq);\n    const post = parts.pieceAlong({ x: units.mm(0), y: units.mm(0), z: units.mm(0) }, { x: units.mm(0), y: units.mm(0), z: units.mm(1000) }, sq);\n    ctx.report("pieces", [post.kind, rail.kind]);`),
     topics: ["railing", "rail", "sloped rail", "baluster", "post", "pieces", "several solids", "oriented_extrusion", "pushed along", "direction", "part geometry"],
@@ -3773,8 +3776,8 @@ export default defineScript({
   },
   {
     name: "documents.setSheet",
-    summary: "Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.",
-    signature: "setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void",
+    summary: "Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text. Note numbers stay unchanged. Use `coordinateCitations: false` for a sheet-only edit. Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.",
+    signature: "setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; coordinateCitations?: boolean; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void",
     example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", group: "Mechanical" });\n    documents.setSheet(ctx, s, { name: "Mechanical plan, Level 1", discipline: "mechanical", sortOrder: 401, fields: { drawn_by: "KE" } });\n    documents.setSheet(ctx, s, { discipline: null, group: null, sortOrder: null });`),
     topics: ["sheet", "rename", "title block fields", "sheet group", "sort order", "change sheet discipline", "sheet discipline", "discipline id"],
   },
@@ -5689,9 +5692,9 @@ export default defineScript({
   },
   {
     name: "checks.mergeBranches",
-    summary: "Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element (and optional `baseSettings` / `oursSettings` / `theirsSettings` via `threeWayMergeSettings`, returned on `settings`), reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically. When calling this helper with a partial read, supply the complete `ours` snapshot explicitly.",
+    summary: "Use `compareClashes: true` with reads.all and reads.linked and omit ours to compare hard clashes on the working target before and after conflict-free element writes. Use `compareClashes: \"writes\"` to compare the written elements and instances of changed types. Returns native and linked findings by stable identity. Read clashComparisonWarning when rule coverage differs or linked geometry is incomplete. Without a complete linked read, linked is null. linkedUnread lists names supplied by the host separately from unloaded model IDs. This does not change hosted proposal gates. Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element (and optional `baseSettings` / `oursSettings` / `theirsSettings` via `threeWayMergeSettings`, returned on `settings`), reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically. When calling this helper with a partial read, supply the complete `ours` snapshot explicitly.",
     signature:
-      'mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; changedOnTheirs?: readonly string[]; changedOnOurs?: readonly string[]; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[]; baseSettings?: ModelSettings; oursSettings?: ModelSettings; theirsSettings?: ModelSettings }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[]; settings?: SettingsMergeResult }',
+      'mergeBranches(ctx: ScriptContext, spec: { compareClashes?: boolean | "writes"; base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; changedOnTheirs?: readonly string[]; changedOnOurs?: readonly string[]; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[]; baseSettings?: ModelSettings; oursSettings?: ModelSettings; theirsSettings?: ModelSettings }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[]; settings?: SettingsMergeResult; clashComparisonWarning?: string; clashComparison?: { native: MergeClashDelta; linked: MergeClashDelta | null; linkedModelIds: readonly string[]; unloadedModelIds: readonly string[]; linkedUnread: readonly string[] } }',
     example: layout(`    const base = {};\n    const ours = {};\n    const theirs = {};\n    const report = checks.mergeBranches(ctx, {\n      base,\n      ours,\n      theirs,\n      baseSettings: { minStraightMm: 100, tapEndClearanceMm: 100, minTapSpacingMm: 100, connectorToleranceMm: 2, unitSystem: "imperial" },\n      oursSettings: { minStraightMm: 100, tapEndClearanceMm: 100, minTapSpacingMm: 100, connectorToleranceMm: 2, unitSystem: "imperial", strictProvenance: true },\n      theirsSettings: { minStraightMm: 100, tapEndClearanceMm: 100, minTapSpacingMm: 100, connectorToleranceMm: 2, unitSystem: "metric" },\n    });\n    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts, settings: report.settings });`),
     topics: ["merge", "branch merge", "merge conflicts", "three-way merge", "resolve conflict", "rebase", "model settings", "settings merge", "unitSystem", "threeWayMergeSettings"],
   },
@@ -6709,7 +6712,7 @@ export default defineScript({
   },
   {
     name: "plumbing.reviewCombustionAir",
-    summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
+    summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read level, space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
     signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",
     topics: ["combustion air opening", "confined space", "louver free area", "mechanical room louver", "gas appliance room", "ifgc 304", "room volume", "P-135"],
     example: kitExampleSource("combustion-air-review"),
@@ -7535,6 +7538,30 @@ export default defineScript({
     example: kitExampleSource("feature-line-ifc-curves"),
     topics: ["civil", "feature line", "ifc", "3d curve", "live sheet", "calculation block", "sheet table", "C-112"],
     searchPhrases: ["put feature line curves on a sheet", "live feature line ifc table"],
+  },
+  {
+    name: "civil.importStreetReference",
+    summary: "Places the street centerlines of an OpenStreetMap GeoJSON export on the plan as reference linework (civil.street_reference), laid out from the site's latitude, longitude and true north and cut to a circle of up to 2 km about its base point. Each street keeps its way number, name and highway class, and the credit, license and extract date you give are stored and printed on civil plans. It is not a survey: it has no widths or elevations, a grading surface can't use it, and an IFC file leaves it out. Streets that are proposed, under construction or gone, or that have no way number, are left out and counted. Reads the file you pass and downloads nothing. For OpenStreetMap data the credit is \"© OpenStreetMap contributors\" and the license \"ODbL 1.0\".",
+    signature: "importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string",
+    example: kitExampleSource("street-reference"),
+    topics: ["civil", "street", "road", "centerline", "openstreetmap", "osm", "geojson", "highway", "site context", "vicinity", "reference linework", "attribution", "ODbL", "C-114"],
+    searchPhrases: ["import streets from openstreetmap", "road centerlines from osm", "vicinity map streets", "import street geojson"],
+  },
+  {
+    name: "civil.streetReferences",
+    summary: "Reads every street reference in the model: each street's plan points, way number, name and class, the credit, license and extract date, what was left out and why, the most the flat map can shift a point, and status site_changed when the site's location, true north or base point is no longer what the streets were placed with. surveyed is always false. Read civil.street_reference and site in reads.kinds. Writes nothing.",
+    signature: "streetReferences(ctx: ScriptContext): readonly CivilStreetReference[]",
+    example: kitExampleSource("street-reference"),
+    topics: ["civil", "street", "road", "centerline", "openstreetmap", "osm", "stale", "source", "license", "C-114"],
+    searchPhrases: ["list imported streets", "did the site move since the streets were imported"],
+  },
+  {
+    name: "civil.placeStreetReference",
+    summary: "Places a live table of one street reference on a sheet (calculation block civil.street_reference): its credit, license, extract date and placement, whether the site has moved since, what was left out, and each street with its source number, class and length. Returns the block's id.",
+    signature: "placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string",
+    example: kitExampleSource("street-reference"),
+    topics: ["civil", "street", "openstreetmap", "source", "attribution", "live sheet", "calculation block", "C-114"],
+    searchPhrases: ["put the street source on a sheet", "openstreetmap credit on a drawing"],
   },
   {
     name: "civil.setSitePlanGraphics",
@@ -8817,7 +8844,7 @@ const authoredRecipes = defineRecipes([
     summary: "Build a part type of several solids, each pushed along its own direction: upright posts, a level or sloped rail, balusters (parts.pieceAlong(from, to, section)). A solid that isn't upright is stored as an oriented_extrusion: its section across the push (x level and square across it, y the rest of the frame), pushed along axis. The 3D view, sections, elevations, picking, clash, mesh export and IFC export read each piece where it is, never the railing's box; the part editor moves such a piece but doesn't resize or turn it. An IFC railing the file draws as separate solids comes in as one part of all its exact pieces (upright or directed prisms, cylinders upright or along or across it), every face checked, keeping its class and predefined type, and is written back as an IfcRailing of the same pieces. If any piece isn't one (a bent rail drawn as one solid, a swept tube, a solid with a face of more than 64 corners, more than 64 pieces), the whole railing stays linked and the reason says which; a guardrail stays linked as before.",
     steps: [
       "parts.pieceAlong({ x, y, z }, { x, y, z }, section) for each piece, from one point to the other in the part's own frame; section is its outline across the push, centred on the line.",
-      "ctx.edit({ type: \"save_part_types\" }) with those pieces as the definition's geometry (up to 64), then equipment.place.",
+      `Save the pieces as the definition's geometry with ctx.edit({ type: "save_part_types" }), then place the part with equipment.place. ${partSolidLimits}`,
       "checks.clashes with ids and involving: true: under a sloped rail, inside the railing's box, nothing clashes; through the rail it does.",
     ],
     uses: ["parts.pieceAlong", "equipment.place", "checks.clashes"],
