@@ -3,7 +3,7 @@
  *
  * Pools as stored elements: laid out, changed, drawn, scheduled, checked and copied for guests. Figures are worked by hand in each test.
  */
-import { asElementId, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, kindRowOf, measureRuleFor, playCopy, tiltedZ, type KindSolidShape, type ModelState } from "@permitzip/bim-kernel";
+import { applyChangeset, asElementId, buildViewScene, commandSchema, DEFAULT_PHASE_ID, DEFAULT_SETTINGS, displayResolver, executeCommand, kindRowOf, measureRuleFor, planCommit, playCopy, readModelSnapshot, tiltedZ, withUpgradePolicy, type Changeset, type KindSolidShape, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
 import { CIVIL_POOL_REPORT_READ, LAYOUT_POOL, POOL_CLASS, POOL_CUT_GRAPHICS, POOL_PART_LEFT_RULE, POOL_SHEET, POOL_SHEET_ID, poolReport, poolsIn, type PoolReport } from "../src";
@@ -128,17 +128,37 @@ describe("a pool in the model", () => {
     const UPPER = { type: "create_level", levelId: "upper", name: "Roof deck", elevationMm: 104 * M };
     const authored = ["pool", ...PARTS].reduce((m, id) => commit(m, { type: "assign_elements_to_group", groupId: "g-pool", ids: [id] }),
       commit(commit(commit(commit(laid, UPPER), { type: "create_group", groupId: "g-pool", name: "Pool" }), { type: "create_phase", phaseId: "ph-later", name: "Later" }), { type: "set_element_phases", ids: ["pool-deck"], phaseCreated: "ph-later" }));
-    const moved = commit(authored, { ...POOL, levelId: "upper", replace: true });
-    for (const id of ["pool", ...PARTS]) {
-      expect(moved.elements[asElementId(id)]).toMatchObject({ partition: { level: "Roof deck" }, groupId: "g-pool" });
-    }
-    expect(moved.elements[asElementId("pool-deck")]).toMatchObject({ phaseCreated: "ph-later" });
-    expect(moved.elements[asElementId("pool-coping")]?.phaseCreated).toBeUndefined();
-    expect(report(moved).waterVolumeM3).toBeCloseTo(VOLUME, 9);
+    const submit = (m: ModelState, command: unknown, log: Changeset[] = []) => {
+      const d = withUpgradePolicy(() => true, () => planCommit(m, [], {
+        actor: { id: "agent:test", name: "Test", kind: "agent" }, baseRevision: m.revision,
+        idempotencyKey: `pool-move-${m.revision}`, command: commandSchema.parse(command),
+      }, () => "2026-10-29T00:00:00.000Z", log));
+      if (!d.ok) throw new Error(d.error.message);
+      return d;
+    };
+    const reload = (m: ModelState) => readModelSnapshot(JSON.stringify(m), "pool");
+    const check = (m: ModelState, levelId: string, level: string, waterElevationMm: number) => {
+      for (const id of ["pool", ...PARTS]) {
+        expect(m.elements[asElementId(id)]).toMatchObject({ levelId, partition: { level }, groupId: "g-pool" });
+      }
+      const deck = m.elements[asElementId("pool-deck")]!;
+      expect(deck.phaseCreated).toBe("ph-later");
+      expect(displayResolver(m, { phaseId: DEFAULT_PHASE_ID })(deck).visible).toBe(false);
+      expect(displayResolver(m, { phaseId: "ph-later" })(deck).visible).toBe(true);
+      expect(m.elements[asElementId("pool-coping")]?.phaseCreated).toBeUndefined();
+      expect(quantities(m, "pool-deck")["qto.area"]).toBeCloseTo(12.95 * 7.95 - 10.55 * 5.55, 9);
+      expect(report(m)).toMatchObject({ waterElevationMm, waterVolumeM3: expect.closeTo(VOLUME, 9) });
+    };
+    const move = submit(authored, { ...POOL, levelId: "upper", replace: true });
+    const moved = reload(applyChangeset(authored, move.changeset));
+    check(moved, "upper", "Roof deck", 104_050);
+    const undo = submit(moved, { type: "undo", revision: move.changeset.revision }, [move.changeset]);
+    check(reload(undo.model), "lvl", "Terrace", 100_050);
     // A part the layout no longer has leaves the totals.
     const { deck: _deck, ...noDeck } = POOL;
     const dropped = commit(moved, { ...noDeck, levelId: "upper", replace: true });
     expect(dropped.elements[asElementId("pool-deck")]).toBeUndefined();
+    expect(report(reload(dropped)).parts.map((p) => p.elementId)).not.toContain("pool-deck");
     expect(report(dropped).waterVolumeM3).toBeCloseTo(VOLUME, 9);
   });
 
