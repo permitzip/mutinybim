@@ -94,7 +94,7 @@ function inputMbh(elements: Elements, part: PartInstance): number | null {
   if (type?.kind !== "part_type") return null;
   const gas = resolveConnectors(type.definition, part.values).find((c) => c.domain === "pipe" && (c.systemKind === "natural_gas" || c.systemKind === "propane"));
   const read = gasInputOf(elements, part, gas?.id ?? "", {});
-  return read.found && read.mbh > 0 ? read.mbh : null;
+  return read.found && Number.isFinite(read.mbh) && read.mbh > 0 ? read.mbh : null;
 }
 
 function review(model: ModelState, input: unknown, scope?: PackReadScope): { readonly result: CombustionAirReview; readonly reads: readonly string[] } | { readonly refused: string } {
@@ -114,7 +114,19 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
   const [space] = spaces;
   if (!space) return { refused: "Name the space." };
   const openings = (parsed.data.openings ?? []).map((o) => ({ ...o, el: elements[o.id] }));
-  for (const o of openings) if (!o.el) return { refused: `The opening ${o.id} is not in this read.` };
+  const counted = new Set<string>();
+  for (const o of openings) {
+    if (!o.el) return { refused: `The opening ${o.id} is not in this read.` };
+    if (counted.has(o.id)) return { refused: `Count opening ${o.id} only once.` };
+    if (o.el.kind !== "opening" && !(o.el.kind === "part" && o.el.planned === undefined))
+      return { refused: `Use a wall opening or a placed louver for ${o.id}.` };
+    if (o.el.kind === "part") {
+      const type = elements[o.el.typeId];
+      if (type?.kind !== "part_type" || burnsGas(o.el, type.definition)) return { refused: `Use a placed louver for ${o.id}.` };
+    }
+    if (!Number.isFinite(measureIn(o.freeArea, "mm2"))) return { refused: `Check the free area units for ${o.id}.` };
+    counted.add(o.id);
+  }
   const leaveOut = new Map((parsed.data.leaveOut ?? []).map((l) => [l.id, l.reason]));
 
   const problems: { problem: CombustionAirProblem; elementIds: readonly string[]; message: string }[] = [];
@@ -156,6 +168,8 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
 
   // ---- its openings
   const neededMm2 = rule.opening && totalMbh !== null ? Math.max((measureIn(rule.opening.area, "mm2") * totalMbh) / measureIn(rule.opening.per, "MBH"), rule.opening.least ? measureIn(rule.opening.least, "mm2") : 0) : null;
+  if ([totalMbh, roomM3, neededM3, neededMm2].some((v) => v !== null && !Number.isFinite(v)))
+    return { refused: "The combustion air quantities exceed the calculation range. Check the input and rule units." };
   const count = rule.opening?.count ?? 1;
   const rows = openings.map((o) => {
     const mm2 = measureIn(o.freeArea, "mm2");

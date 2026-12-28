@@ -65,6 +65,15 @@ describe("plumbing.review_combustion_air", () => {
     expect(review(new Plant(), byRoom(6), { openTo: ["hall"] })).toMatchObject({ status: "enough", name: "1 MECH + 2 HALL" });
   });
 
+  it("refuses repeated openings, unrelated records and overflowing ratios", () => {
+    const p = new Plant();
+    const inlet = { id: "low", freeArea: in2(200) };
+    expect(() => review(p, byOpening({ count: 2 }), { openings: [inlet, inlet] })).toThrow(/only once/);
+    expect(() => review(p, byOpening(), { openings: [{ ...inlet, id: "wall" }] })).toThrow(/wall opening/);
+    expect(() => review(p, byOpening(), { openings: [{ ...inlet, id: "WH-1" }] })).toThrow(/louver/);
+    expect(() => review(p, byOpening({ area: { kind: "area", value: Number.MAX_VALUE } }), both())).toThrow(/range/);
+  });
+
   it("holds each opening to its ratio and the least size, and takes either way", () => {
     expect(review(new Plant(), byOpening({ count: 2 }), both())).toMatchObject({ status: "enough", byVolume: "not_used" });
     expect(review(new Plant(), byOpening({ count: 2 }), both(198)).problems.map((p) => [p.problem, p.elementIds])).toEqual([["opening_too_small", ["low"]]]);
