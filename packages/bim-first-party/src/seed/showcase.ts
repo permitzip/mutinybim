@@ -96,6 +96,7 @@ import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from
 import { showcaseRoad } from "./showcase-road";
 import { showcaseRoadGrading } from "./showcase-road-grading";
 import { showcaseSiteYield } from "./showcase-site-yield";
+import { showcaseCadastralParcel } from "./showcase-cadastral-parcel";
 import { showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
 import { showcaseStreetReference } from "./showcase-street-reference";
@@ -9712,6 +9713,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSweptSolids());
   // C-118: the site yield of Parcel B-1 from stated zoning controls; the unverified FAR leaves it not checked.
   m = runCmds(m, showcaseSiteYield(m, CIVIL_C100_SITE_PLAN_HIDE));
+  // C-133: Parcel B-1 read from a made-up survey WKT file through the saved site grid, compared with the drawn parcel; nothing written.
+  m = runCmds(m, showcaseCadastralParcel(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-121: three massing options on a lot of their own, each checked live against its zoning envelope; the tower breaks the height cap.
   m = runCmds(m, showcaseMassingOptions());
   m = runCmds(m, showcaseMassingOptionsSheet(m));
