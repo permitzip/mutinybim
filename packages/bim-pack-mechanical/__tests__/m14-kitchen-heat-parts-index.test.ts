@@ -143,7 +143,16 @@ describe("m14 kitchen heat reads the parts a space holds", () => {
     const { elements } = kitchen().head;
     const table = { ...FIRM, rows: [["Fryer", "not hooded", 22000, 9000]] };
     expect(partHeatGainCell(elements, asElementId("fr-1"), { firm: [table] })?.text).toBe("No row in the table");
+    expect(draftHeatGainCell("Fryer, hooded", { firm: [table] })).toMatchObject({
+      text: "No row in the table", title: expect.stringContaining("Fryer, hooded"),
+    });
+    const hoodedOnly = { ...FIRM, rows: [["Fryer", "hooded", 14500, 2100]] };
+    expect(draftHeatGainCell("Fryer, no hood", { firm: [hoodedOnly] })).toMatchObject({
+      text: "No row in the table", title: expect.stringContaining("Fryer, not hooded"),
+    });
+    expect(draftHeatGainCell("Fryer, hooded, no hood", { firm: [table] })?.text).toBe("Say hooded or not hooded");
     const fallback = { ...table, rows: [...table.rows, ["Fryer", null, 8000, 1000]] };
+    expect(partHeatGainCell(elements, asElementId("fr-1"), { firm: [fallback] })?.text).toContain("9,000 Btu/h");
     expect(draftHeatGainCell("Fryer, hooded", { firm: [fallback] })?.text).toBe("9,000 Btu/h");
     expect(draftHeatGainCell("Fryer, no hood", { firm: [fallback] })?.text).toBe("31,000 Btu/h");
   });
