@@ -2,8 +2,7 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTableSection, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import {
-  MEASURED_ENERGY_FUELS,
-  MEASURED_ENERGY_UNIT_KWH,
+  readMeasuredSeries,
   compareMeasuredEnergyInModel,
   readReadingSource,
   measuredFuelOf,
@@ -83,42 +82,31 @@ export function readMeasuredEnergyBlockOptions(options: Readonly<Record<string, 
 
 /** One measured series as block options; refuses what a block option can't hold. */
 export function measuredEnergyBlockOptions(series: MeasuredSeries): Record<string, string | number> {
-  if (!series || typeof series !== "object") throw new Error("Give one measured series: { meter, fuel, unit, months, scope?, source? }.");
-  const out: Record<string, string | number> = {};
-  const meter: unknown = series.meter;
-  if (typeof meter === "string") out.meter = meter;
-  else if (meter && typeof meter === "object" && typeof Reflect.get(meter, "element") === "string") out.meterElement = Reflect.get(meter, "element") as string;
-  else throw new Error("meter is a label or { element } naming a meter in the model.");
-  if (!(MEASURED_ENERGY_FUELS as readonly string[]).includes(series.fuel)) throw new Error(`fuel is one of ${MEASURED_ENERGY_FUELS.join(", ")}.`);
-  if (!(series.unit in MEASURED_ENERGY_UNIT_KWH)) throw new Error(`unit is one of ${Object.keys(MEASURED_ENERGY_UNIT_KWH).join(", ")}.`);
-  out.fuel = series.fuel;
-  out.unit = series.unit;
-  if (series.scope !== undefined) out.scope = series.scope;
-  if (series.source !== undefined) {
-    const s = readReadingSource("the series", series.source);
-    out.source = s.ref;
-    if (s.digest) out.digest = s.digest;
+  const data = readMeasuredSeries(series, "measured");
+  // A block holds a single meter. There is no second series to supply its year.
+  if (data.year === undefined) throw new Error('No measured month is given. Give a month such as "2026-01" with a reading or null.');
+  const out: Record<string, string | number> = { fuel: data.fuel, unit: data.unit };
+  if (data.element === undefined) out.meter = data.label;
+  else out.meterElement = data.element;
+  if (series.scope !== undefined) out.scope = data.scope;
+  if (data.source) {
+    out.source = data.source.ref;
+    if (data.source.digest) out.digest = data.source.digest;
   }
-  if (!series.months || typeof series.months !== "object") throw new Error("months is an object of \"YYYY-MM\" readings.");
-  let year: string | undefined;
   let firstMissing: string | undefined;
   let hasReading = false;
-  for (const [month, reading] of Object.entries(series.months)) {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`month "${month}" is not a calendar month; write it as YYYY-MM.`);
-    const value = reading !== null && typeof reading === "object" ? reading.value : reading;
-    if (year && year !== month.slice(0, 4)) throw new Error("Compare one calendar year at a time.");
-    year = month.slice(0, 4);
-    if (value === null || value === undefined) {
+  for (const [index, { raw, source }] of data.months) {
+    const month = `${String(data.year).padStart(4, "0")}-${String(index + 1).padStart(2, "0")}`;
+    if (raw === null) {
       firstMissing ??= month;
       continue;
     }
+    if (typeof raw !== "number" || !Number.isFinite(raw)) throw new Error(`month ${month} must be a finite number or null.`);
     hasReading = true;
-    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`month ${month} must be a finite number or null.`);
-    out[month] = value;
-    if (reading !== null && typeof reading === "object" && reading.source !== undefined) {
-      const s = readReadingSource(`month ${month}`, reading.source);
-      out[`${month} source`] = s.ref;
-      if (s.digest) out[`${month} digest`] = s.digest;
+    out[month] = raw;
+    if (source) {
+      out[`${month} source`] = source.ref;
+      if (source.digest) out[`${month} digest`] = source.digest;
     }
   }
   // Block options hold scalars only. Keep a month key even for an entirely

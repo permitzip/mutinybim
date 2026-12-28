@@ -214,6 +214,15 @@ describe("block options", () => {
     expect(readMeasuredEnergyBlockOptions(options)).toEqual({ ...series, months: { "2026-01": 120, "2026-02": { value: 110, source: "bill-02#p2" } } });
   });
 
+  it("refuses invalid meter and reading options before storing a block", () => {
+    const block = (input: unknown) => () => measuredEnergyBlockOptions(input as MeasuredSeries);
+    expect(block({ ...elec(), unit: "toString" })).toThrow(/unit/);
+    expect(block(elec({ meter: " " }))).toThrow(/meter.*non-empty/);
+    expect(block(elec({ months: {} }))).toThrow(/No measured month/);
+    expect(block({ ...elec(), months: { "2026-01": { vaue: 100 } } })).toThrow(/vaue/);
+    expect(block({ ...elec(), months: { "2026-01": { source: "bill" } } })).toThrow(/number or null/);
+  });
+
   it("refuses an unknown option, both or neither meter, and a month source without its reading", () => {
     expect(() => readMeasuredEnergyBlockOptions({ meter: "a", fuel: "electricity", unit: "kWh", colour: "red" })).toThrow("Not options of this block: colour");
     expect(() => readMeasuredEnergyBlockOptions({ meter: "a", meterElement: "b", fuel: "electricity", unit: "kWh" })).toThrow("Give one of meter");

@@ -221,8 +221,8 @@ interface ReadSeries {
   readonly year?: number;
 }
 
-function readSeries(v: unknown, i: number): ReadSeries {
-  const where = `measured[${i}]`;
+/** Shared input validation for a meter read and a meter placed on a live sheet. */
+export function readMeasuredSeries(v: unknown, where: string): ReadSeries {
   if (!isRecord(v)) throw new Error(`${where} is { meter, fuel, unit, months, scope?, source? }.`);
   unknownKeys(where, v, SERIES_KEYS);
   let label: string;
@@ -310,7 +310,7 @@ export function compareMeasuredEnergy(
   if (input.measured === undefined) throw new Error("measured is required: a list of meter series, each with its months.");
   if (!Array.isArray(input.measured)) throw new Error("measured is a list of meter series.");
   if (input.measured.length === 0) throw new Error("measured is empty: give at least one meter series to compare.");
-  const series = input.measured.map((s: unknown, i: number) => readSeries(s, i));
+  const series = input.measured.map((s: unknown, i: number) => readMeasuredSeries(s, `measured[${i}]`));
   const years = [...new Set(series.flatMap((s) => (s.year === undefined ? [] : [s.year])))];
   if (years.length === 0) throw new Error("No measured month is given. Give each reading under its month, such as \"2026-01\".");
   if (years.length > 1) throw new Error(`The measured series cover ${years.sort().join(" and ")}. Compare one calendar year at a time.`);
