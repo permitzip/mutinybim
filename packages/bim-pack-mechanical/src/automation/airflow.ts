@@ -173,7 +173,9 @@ function traceTerminals(elements: ModelState["elements"], part: PartInstance, de
       continue;
     }
     const neighbours = runNeighbours(elements, node);
-    if (!neighbours.length || (el.kind === "run_segment" && (!el.links.start || !el.links.end))) complete = false;
+    // A loose elbow still has a neighbour on its upstream side. linksOf only sees the connected ports.
+    if (!neighbours.length || (el.kind === "run_segment" && (!el.links.start || !el.links.end)) ||
+      (el.kind === "run_fitting" && el.ports.some(port => !port.link))) complete = false;
     pending.push(...neighbours);
   }
   return { kind, visited, terminals, complete };
