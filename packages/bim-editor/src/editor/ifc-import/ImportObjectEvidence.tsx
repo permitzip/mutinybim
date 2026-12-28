@@ -67,11 +67,12 @@ export function ImportObjectEvidence({ evidence, focus }: { readonly evidence: I
   const [query, setQuery] = useState('')
   const [outcome, setOutcome] = useState('all')
   const [page, setPage] = useState(0)
-  const [selected, setSelected] = useState<EvidenceRow | null>(null)
+  const [picked, setSelected] = useState<EvidenceRow | null>(null)
+  const selected = picked && evidence.rows.includes(picked) ? picked : null
   const search = query.trim()
   const ambiguous = selected?.outcome === 'converted' &&
     (selected.ambiguousSource === true || evidence.rows.filter((row) => row.sourceId === selected.sourceId).length > 1)
-  const target = focus && evidence.landing && selected?.outcome === 'converted' && !ambiguous && evidence.rows.includes(selected)
+  const target = focus && evidence.landing && selected?.outcome === 'converted' && !ambiguous
     ? proposalObjectFocus(evidence.landing, focus.branchId, selected.elementId, selected.sourceId, focus.sourceVersion) : null
   const matches = open ? evidence.rows.flatMap((row, index) =>
     (outcome === 'all' || row.outcome === outcome) && row.sourceId.includes(search) ? [{ row, index }] : [],

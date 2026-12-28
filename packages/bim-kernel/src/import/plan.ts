@@ -860,7 +860,10 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
     }
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
     if (own && convertedRows && convertedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
-      recordImportObjectEvidence(convertedRows, product, { outcome: "converted", elementId: own.id, classLabel: evidenceText(landed.label, 120) });
+      recordImportObjectEvidence(convertedRows, product, {
+        outcome: "converted", elementId: own.id, classLabel: evidenceText(landed.label, 120),
+        ...(source.duplicateSourceIds?.includes(product.sourceId) ? { ambiguousSource: true as const } : {}),
+      });
       if (fieldProbes && convertedRows[convertedRows.length - 1]?.elementId === own.id) {
         const probes = choice.rule.id === "kernel.wall" && own.kind === "wall" ? wallFieldProbes(product, withPackParameters(registry).fieldsFor(cls.id))
           : choice.rule.id === "kernel.opening" && own.kind === "opening" ? openingFieldProbes(product)

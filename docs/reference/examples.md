@@ -47739,15 +47739,15 @@ export default defineScript({
   },
   parameters: {},
   run(ctx) {
-    const results = [];
-    for (const { id, file } of FILE) {
-      try {
-        results.push(ifc.importChecks(ctx, id, file));
-      } catch {
-        ctx.report("No imported objects", "This model has no G-934 import check objects. Run with --showcase.");
-        return;
-      }
+    const present = FILE.filter(({ id }) => ctx.model.find(id));
+    if (present.length === 0) {
+      ctx.report("No imported objects", "This model has no G-934 import check objects. Run with --showcase.");
+      return;
     }
+    if (present.length !== FILE.length) {
+      ctx.report("Missing G-934 objects", FILE.filter(({ id }) => !ctx.model.find(id)).map(({ id }) => id));
+    }
+    const results = present.map(({ id, file }) => ifc.importChecks(ctx, id, file));
     ctx.report("Object checks", results.map((r) => ({
       element: r.elementId,
       checks: r.checks.map((c) => `${c.field}: ${c.status}`),

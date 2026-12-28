@@ -648,7 +648,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   for (const r of all("IFCRELCONTAINEDINSPATIALSTRUCTURE")) {
     const target = refs(r.args[5])[0] ?? -1;
     if (target >= 0) containedContainerIds.add(target);
-    const exact = r.args[5]?.kind === "ref" && r.args[4]?.kind === "list" && r.args[4].items.every((item) => item.kind === "ref");
+    const exact = containments && r.args[5]?.kind === "ref" && r.args[4]?.kind === "list" && r.args[4].items.every((item) => item.kind === "ref");
     for (const child of refs(r.args[4])) {
       container.set(child, target);
       containments?.set(child, exact && !containments.has(child) ? target : null);
@@ -669,11 +669,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   const facilityLevels = new Set(storeys.filter((s) => s.facilityKind && facilityKinds.has(s.facilityKind)).map((s) => s.sourceId));
   /** Object evidence only: a storey GlobalId that names exactly one storey in the file. */
   const storeyGuids = new Map<string, number>();
-  if (containments) for (const s of storeys) storeyGuids.set(s.sourceId, (storeyGuids.get(s.sourceId) ?? 0) + 1);
+  // The level planner deduplicates GlobalIds and also admits sites and facilities as levels.
+  // Neither a duplicate nor a fallback level proves the source building storey.
+  if (containments) for (const s of all("IFCBUILDINGSTOREY")) {
+    const id = globalIdOf(s);
+    if (id) storeyGuids.set(id, (storeyGuids.get(id) ?? 0) + 1);
+  }
   /** The storey of one explicit containment of this very product, never one reached through a parent or a space. */
   const verifiedStoreyOf = (id: number): string | undefined => {
     const target = containments?.get(id);
-    if (target == null || !storeyIds.has(target)) return undefined;
+    if (target == null || file.entities.get(target)?.type !== "IFCBUILDINGSTOREY") return undefined;
     const value = gid(target);
     return isIfcGuid(value) && storeyGuids.get(value) === 1 ? value : undefined;
   };
@@ -1713,6 +1718,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // An IFC2X3 general entity whose type says what it is (an IfcFlowSegment typed IfcPipeSegmentType) reads as that entity.
     const specific = specificEntityOf(written, type?.type);
     const entity = specific ?? written;
+    // A type and the base class select the conversion. The receipt must describe
+    // the actual occurrence, including legacy cases outside the current schema.
+    const receiptEntity = !opts.collectObjectEvidence ? entity
+      : e.type.endsWith("STANDARDCASE") ? `${written}StandardCase`
+      : e.type.endsWith("ELEMENTEDCASE") ? `${written}ElementedCase` : written;
     const predefinedIndex = spatial ? 9 : ownIndex(written, "PredefinedType");
     // What a product is may be said once, on its type: its own PredefinedType wins, and the type's fills in when it is unset.
     const own = predefinedIndex !== null ? enumOf(e.args[predefinedIndex]) : null;
@@ -1738,7 +1748,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         const detail = placementRef?.kind !== "ref" ? "it has no placement reference in the file"
           : placement ? `#${placementRef.id} is not a placement`
           : `its placement refers to #${placementRef.id}, which is missing from the file`;
-        recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: detail });
+        recordImportObjectEvidence(unreadableObjects, { sourceId, entity: receiptEntity, name }, { outcome: "unreadable", reason: detail });
       }
       continue;
     }
@@ -1798,7 +1808,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (!hasShape && e.args[6]?.kind !== "ref" && !incomplete && parts.length === 0) {
       opts.onUnreadable?.(e.id, entity, noShape);
       shapeless.set(entity, (shapeless.get(entity) ?? 0) + 1);
-      if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: noShape });
+      if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(unreadableObjects, { sourceId, entity: receiptEntity, name }, { outcome: "unreadable", reason: noShape });
       continue;
     }
     const widthIndex = ownIndex(entity, "OverallWidth");
@@ -1991,6 +2001,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     products.push({
       sourceId,
       entity,
+      ...(receiptEntity !== entity ? { writtenEntity: receiptEntity } : {}),
       ...(general.length > 0 ? { generalEntities: general } : {}),
       ...(partExportClass ? { partExportClass } : {}),
       // A whole made of other elements isn't boxed when no class takes it: its parts come in on their own. Nor is a part its whole already draws.

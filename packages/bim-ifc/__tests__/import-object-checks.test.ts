@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { importObjectCheckRows, landImport, planIfcImport, type ImportObjectCheck, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, importObjectCheckRows, landImport, planIfcImport, type ImportObjectCheck, type ModelState } from "@permitzip/bim-kernel";
 import { readIfcSource } from "../src/import";
 import { IfcText, hostModel } from "./i9-fixtures";
 
@@ -57,11 +57,13 @@ it("reports a level matched only by name and height as Not carried, never as the
 });
 
 it("reports a slab that lands at another height as Changed", () => {
-  const { check } = land(building().text, hostModel());
-  const bottom = check("Sunken slab", "slab_bottom");
-  expect(bottom?.sourceValue).toEqual({ kind: "length", unit: "mm", value: -550 });
-  expect(bottom?.outcome === "preserved" || bottom?.outcome === "changed").toBe(true);
-  if (bottom?.outcome === "changed") expect(bottom.branchValue).not.toEqual(bottom.sourceValue);
+  const { plan, landed, check } = land(building().text, hostModel());
+  expect(check("Sunken slab", "slab_bottom")).toMatchObject({ outcome: "preserved", sourceValue: { value: -550 } });
+  const level = landed.elements.L1;
+  if (level?.kind !== "level") throw new Error("Missing imported level");
+  const moved = importObjectCheckRows(plan, { ...landed, elements: { ...landed.elements, L1: { ...level, elevationMm: 75 } } });
+  expect(moved.find((r) => r.name === "Sunken slab")?.objectChecks?.find((c) => c.field === "slab_bottom"))
+    .toMatchObject({ outcome: "changed", sourceValue: { value: -550 }, branchValue: { value: -475 } });
 });
 
 it("leaves a storey stated twice, a system assigned twice and a sloped slab Unread", () => {
@@ -89,4 +91,54 @@ it("leaves a storey stated twice, a system assigned twice and a sloped slab Unre
 it("doesn't read storey or system evidence on an ordinary import", () => {
   const source = readIfcSource(building().text, { sourceId: "ver-1", label: "Checks", disciplines: ["architecture"] });
   expect(source.products.some((p) => p.verifiedStoreyId || p.verifiedSystemId || p.measuredSlabBody)).toBe(false);
+});
+
+it("does not mistake a deduplicated storey or an IFC site used as a level for one explicit building storey", () => {
+  const t = IfcText.start("mm");
+  t.storey("Level 1", 0);
+  t.wall("Level 1", "Wall", [0, 0], 6000, 200, 3000);
+  const text = t.text();
+  const storey = land(text, hostModel([])).source.storeys[0]!;
+  const duplicate = text.replace("DATA;", `DATA;\n#9001=IFCBUILDINGSTOREY('${storey.sourceId}',$,'Duplicate',$,$,$,$,$,.ELEMENT.,0.);`);
+  const also = text.replace("ENDSEC;\nEND-ISO", `#9001=IFCBUILDINGSTOREY('${storey.sourceId}',$,'Duplicate',$,$,$,$,$,.ELEMENT.,0.);\nENDSEC;\nEND-ISO`);
+  for (const file of [duplicate, also, text.replace("IFCBUILDINGSTOREY", "IFCSITE")]) {
+    const { source, check } = land(file, hostModel());
+    expect(source.products[0]?.verifiedStoreyId).toBeUndefined();
+    expect(check("Wall", "storey")).toMatchObject({ outcome: "unread", sourceValue: null });
+  }
+});
+
+it("keeps ambiguous, replaced and aggregate children out of exact object comparisons", () => {
+  const text = building().text;
+  const { plan, landed, byName } = land(text, hostModel([]));
+  const wall = byName("Wall A")!;
+  const original = landed.elements[wall.elementId]!;
+  const changed = (other: typeof original) => importObjectCheckRows({ ...plan, objectEvidence: { total: 1, rows: [wall] } },
+    { ...landed, elements: { ...landed.elements, [other.id]: other } });
+  expect(changed({ ...original, id: asElementId("same-source") })).toEqual([]);
+  expect(changed({ ...original, provenance: { source: "ver-1", ifcGlobalId: wall.sourceId, ifcReferenceId: "different-file" } } as typeof original)).toEqual([]);
+  expect(importObjectCheckRows({ ...plan, objectEvidence: { total: 1, rows: [{ ...wall, sourceId: "child" }] } }, landed)).toEqual([]);
+  const duplicate = text.replace("DATA;", `DATA;\n#9001=IFCWALL('${wall.sourceId}',$,'Duplicate',$,$,$,$,$,.STANDARD.);`);
+  expect(land(duplicate, hostModel([])).byName("Wall A")).toBeUndefined();
+});
+
+it("requires the run's own linked file even when two references use the same version identifier", () => {
+  const { plan, landed, byName } = land(building().text, hostModel([]));
+  const duct = landed.elements[byName("Duct 1")!.elementId];
+  if (duct?.kind !== "run_segment") throw new Error("Missing imported duct");
+  const system = landed.elements[duct.systemId];
+  if (system?.kind !== "mep_system") throw new Error("Missing imported system");
+  const other = { ...system, provenance: { ...system.provenance, ifcReferenceId: "other-reference" } };
+  const rows = importObjectCheckRows(plan, { ...landed, elements: { ...landed.elements, [system.id]: other } });
+  expect(rows.find((r) => r.name === "Duct 1")?.objectChecks?.find((c) => c.field === "system"))
+    .toMatchObject({ outcome: "not-carried", branchValue: null });
+});
+
+it("compares an actual IFC2X3 wall standard case as G-934 presents it", () => {
+  const text = building().text.replace("FILE_SCHEMA(('IFC4'));", "FILE_SCHEMA(('IFC2X3'));").replace("=IFCWALL(", "=IFCWALLSTANDARDCASE(");
+  const { byName, check } = land(text, hostModel());
+  expect(byName("Wall A")?.entity).toBe("IfcWallStandardCase");
+  expect(check("Wall A", "class")).toMatchObject({
+    outcome: "changed", sourceValue: { value: "IfcWallStandardCase" }, branchValue: { value: "IfcWall" },
+  });
 });

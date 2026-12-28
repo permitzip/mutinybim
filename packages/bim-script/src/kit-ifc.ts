@@ -3,6 +3,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { globalIdOf, readFlex, readRunFittings, type IfcFlexRead, type IfcRunFittingsRead } from "./ifc-reads";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 export interface IfcProfileRunRead {
   readonly runId: string;
@@ -179,6 +180,8 @@ export interface IfcImportChecksRead {
   readonly checks: readonly IfcImportCheck[];
 }
 
+const IMPORT_READ_KEYS = knownOptionKeys<IfcImportFileReads>({ entity: true, storeyId: true, systemId: true, slabBottomMm: true, slabThicknessMm: true });
+
 export const ifc = {
   /**
    * What the person chose at import for an element where its IFC file was unclear; or, with no id, every element
@@ -344,7 +347,8 @@ export const ifc = {
    */
   importChecks(ctx: ScriptContext, elementId: string, file: IfcImportFileReads): IfcImportChecksRead {
     const el = elementOf(ctx, "ifc.importChecks", elementId);
-    if (!file || typeof file !== "object") throw new ScriptRunError("ifc.importChecks needs what the file says of the element, such as { entity: \"IfcWall\" }.");
+    if (!file || typeof file !== "object" || Array.isArray(file)) throw new ScriptRunError("ifc.importChecks needs what the file says of the element, such as { entity: \"IfcWall\" }.");
+    assertKnownOptions(file, IMPORT_READ_KEYS, "ifc.importChecks file");
     const text = (key: "entity" | "storeyId" | "systemId") => {
       const v = file[key];
       if (v !== undefined && v !== null && typeof v !== "string") throw new ScriptRunError(`ifc.importChecks: file.${key} must be a string or null.`);

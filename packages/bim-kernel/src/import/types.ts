@@ -363,6 +363,8 @@ export interface ImportProduct {
   readonly measuredOpeningPlacement?: true;
   /** Object evidence only. The reader verified a single direct rectangle extrusion, including its body and profile frames. */
   readonly measuredOpeningBody?: true;
+  /** Receipt only. The occurrence as written, when the conversion uses a base entity or a more specific type. */
+  readonly writtenEntity?: string;
   /** Object evidence only. A slab whose world placement and one direct, upright, straight-edged prism the reader read without fallback. */
   readonly measuredSlabBody?: true;
   /** Object evidence only. The storey (GlobalId) of one explicit, unambiguous containment relationship. Absent: none, several or indirect. */

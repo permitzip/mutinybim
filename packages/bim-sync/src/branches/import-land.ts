@@ -3,10 +3,10 @@ import {
   IMPORT_RETRIES,
   canStoreDiscipline,
   checkImportFields,
-  checkImportObjects,
+  importObjectCheckRows,
   isObjectCheckProbe,
   disciplineLabel,
-  elementValues,
+  ambiguousImportSourceIds,
   importChunks,
   importSummary,
   importRefusals,
@@ -264,16 +264,8 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     await closeQuietly(deps, branch.modelId);
     return { status: "cancelled", report, landed };
   }
-  const ambiguous = new Set(input.source.duplicateSourceIds ?? []);
-  const seen = new Set<string>();
   const branchElements = branchHead?.elements;
-  for (const element of branchElements ? elementValues(branchElements) : []) {
-    if (("deleted" in element && element.deleted) || !("provenance" in element) || element.provenance?.source !== input.source.id) continue;
-    const id = element.provenance.ifcGlobalId;
-    if (!id) continue;
-    if (seen.has(id)) ambiguous.add(id);
-    else seen.add(id);
-  }
+  const ambiguous = branchElements ? ambiguousImportSourceIds(branchElements, input.source.id, input.source.duplicateSourceIds) : new Set<string>();
   const landing = branchElements && landedRevision !== undefined && input.source.duplicateSourceIds
     ? { modelId: branch.modelId, revision: landedRevision, ambiguous } : undefined;
   return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing], true, branchHead, landing), revisions, landed };
@@ -320,6 +312,7 @@ function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refuse
   }
   const rows: ImportObjectEvidenceRow[] = [];
   const linked: Extract<ImportObjectEvidenceRow, { outcome: "linked" }>[] = [];
+  const checks = new Map(branchHead ? importObjectCheckRows(plan, branchHead, landing?.ambiguous).map((row) => [row.sourceId, row.objectChecks]) : []);
   for (const row of plan.objectEvidence.rows) {
     if (row.outcome === "linked") recordImportObjectEvidence(linked, row, { outcome: "linked", reason: row.reason });
     else if (row.outcome === "unreadable") rows.push(row);
@@ -330,14 +323,12 @@ function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refuse
         const all = plan.fieldProbes?.get(row.elementId);
         const branchElements = branchHead?.elements;
         const element = branchElements?.[row.elementId];
-        const objects = all?.filter(isObjectCheckProbe);
         const probes = all?.filter((p) => !isObjectCheckProbe(p));
         const openingGeometry = probes?.filter((p) => p.kind === "opening-bottom" || p.kind === "opening-width-axis");
         const fields = openingGeometry?.length ? probes?.filter((p) => p.kind !== "opening-bottom" && p.kind !== "opening-width-axis") : probes;
         const fieldChecks = fields?.length ? checkImportFields(fields, element, branchElements) : undefined;
         const openingGeometryChecks = openingGeometry?.length ? checkImportFields(openingGeometry, element, branchElements) : undefined;
-        // An ambiguous source id names more than one landed record: its relationships can't be attributed to this one.
-        const objectChecks = branchHead && objects?.length && !landing?.ambiguous.has(row.sourceId) ? checkImportObjects(objects, element, branchHead) : undefined;
+        const objectChecks = checks.get(row.sourceId);
         rows.push({ ...row, ...(landing?.ambiguous.has(row.sourceId) ? { ambiguousSource: true as const } : {}),
           ...(fieldChecks ? { fieldChecks } : {}), ...(openingGeometryChecks ? { openingGeometryChecks } : {}), ...(objectChecks ? { objectChecks } : {}) });
       }

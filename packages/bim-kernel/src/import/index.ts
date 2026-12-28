@@ -9,7 +9,7 @@ export * from "./reverse-map";
 export * from "./plan";
 export * from "./apply";
 export { importSourceOf } from "./source-of";
-export { IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
+export { IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, ambiguousImportSourceIds, recordImportObjectEvidence } from "./object-evidence";
 export { checkImportFields, checkImportObjects, checkImportedObject, importObjectCheckRows, importObjectSourceReads, isObjectCheckProbe, type ImportObjectCheck, type ImportObjectSourceReads } from "./field-evidence";
 export { IFC_SET_KIND, hasKeptSets, hostedOpenings, keptProperty, keptSetKey, keptSetsCurrent, keptSetsFingerprint, keptSetsOf, keptValueText, mergeKeptSets, sharedKeptSetIds, type IfcSetRecord } from "./kept-sets";
 export { simpleRing as simplePrismRing } from "./prism-evidence";

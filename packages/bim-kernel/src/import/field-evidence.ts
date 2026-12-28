@@ -1,4 +1,5 @@
 import { elementClass } from "../categories/element";
+import { isIfcGuid } from "../ifc-ids";
 import { hostVoidRow } from "../hosting/contract";
 import { hostLineOf } from "../hosting/rows";
 import { withModelStatePacks } from "../packs/scope";
@@ -10,7 +11,8 @@ import { elementLevel } from "../surfaces/faces";
 import type { BimElement, ModelState, Opening } from "../types";
 import { rectangleAxis, straightPieceAxis, verticalPrism } from "./shape";
 import type { IfcImportPlan, ImportFieldCheck, ImportFieldProbe, ImportFieldValue, ImportObjectCheckField, ImportObjectCheckProbe, ImportObjectEvidenceRow, ImportProduct } from "./types";
-import { evidenceText } from "./object-evidence";
+import { isLiveElement } from "../store";
+import { ambiguousImportSourceIds, evidenceText } from "./object-evidence";
 
 /** Comparisons are opt-in and limited to fields with a corresponding source read and a known native field. */
 export function wallFieldProbes(product: ImportProduct, fields: readonly FieldDef[]): ImportFieldProbe[] {
@@ -95,11 +97,12 @@ export interface ImportObjectSourceReads {
 export function importObjectSourceReads(product: ImportProduct): ImportObjectSourceReads {
   const [solid] = product.geometry.extrusions;
   // One upright prism with a flat base and no cuts. A sloped, holed or cut body says nothing about one bottom or depth.
-  const prism = product.measuredSlabBody && solid && !solid.circle && !solid.outerBound && !product.openings && !product.features?.length &&
+  const prism = product.measuredSlabBody && solid && !solid.circle && !solid.outerBound &&
+    !solid.holes?.length && !solid.topCuts?.length && !solid.footCuts?.length && !product.openings && !product.features?.length &&
     Math.hypot(solid.along.x, solid.along.y) <= 1e-6 && solid.base.every((p) => Math.abs(p.z - (solid.base[0]?.z ?? NaN)) <= 1e-6)
     ? verticalPrism(product.geometry) : null;
   return {
-    entity: product.entity, storeyId: product.verifiedStoreyId ?? null, systemId: product.verifiedSystemId ?? null,
+    entity: product.writtenEntity ?? product.entity, storeyId: product.verifiedStoreyId ?? null, systemId: product.verifiedSystemId ?? null,
     slabBottomMm: prism ? prism.bottom : null, slabThicknessMm: prism ? prism.top - prism.bottom : null,
   };
 }
@@ -156,11 +159,18 @@ export function checkImportObjects(probes: readonly ObjectCheckProbe[], landed: 
  * The object checks for every sampled converted row of `plan`, against `model` with the plan landed: the same
  * comparison a finished proposal's receipt makes, for a caller that lands the plan itself.
  */
-export function importObjectCheckRows(plan: IfcImportPlan, model: ModelState): Extract<ImportObjectEvidenceRow, { outcome: "converted" }>[] {
-  return (plan.objectEvidence?.rows ?? []).flatMap((row) => {
-    if (row.outcome !== "converted") return [];
+export function importObjectCheckRows(plan: IfcImportPlan, model: ModelState, ambiguousIds?: ReadonlySet<string>): Extract<ImportObjectEvidenceRow, { outcome: "converted" }>[] {
+  if (!plan.objectEvidence || !plan.fieldProbes) return [];
+  const ambiguous = ambiguousIds ?? ambiguousImportSourceIds(model.elements, plan.report.source.id);
+  return plan.objectEvidence.rows.flatMap((row) => {
+    if (row.outcome !== "converted" || row.ambiguousSource || ambiguous.has(row.sourceId)) return [];
     const probes = plan.fieldProbes?.get(row.elementId)?.filter(isObjectCheckProbe) ?? [];
-    const objectChecks = checkImportObjects(probes, model.elements[row.elementId], model);
+    // An aggregate can map a child to its parent's record. Never repeat the
+    // parent's evidence as proof of the child, or compare a reused record id.
+    const landed = model.elements[row.elementId];
+    const source = landed && "provenance" in landed ? landed.provenance : undefined;
+    if (!source || source.ifcGlobalId !== row.sourceId || source.source !== plan.report.source.id || source.ifcReferenceId !== probes[0]?.referenceId) return [];
+    const objectChecks = checkImportObjects(probes, landed, model);
     return objectChecks ? [{ ...row, objectChecks }] : [];
   });
 }
@@ -175,13 +185,14 @@ function landedObjectValue(probe: ObjectCheckProbe, landed: BimElement, model: M
       // A level carries a storey's GlobalId only when it was made from (or synced to) that storey of this linked model.
       // A match by name or height alone is not one, and a person's choice (`linkedStoreys`) names the storey, not its id.
       const level = elementLevel(model.elements, landed);
-      if (!probe.referenceId) return null;
-      return globalIdValue(level?.source?.referenceId === probe.referenceId ? level.source.storeyId : undefined);
+      if (!probe.referenceId || !isLiveElement(level)) return null;
+      return globalIdValue(level.source?.referenceId === probe.referenceId ? level.source.storeyId : undefined);
     }
     case "system": {
       if ((landed.kind !== "run_segment" && landed.kind !== "run_fitting") || !probe.sourceVersion) return null;
       const system = landed.systemId ? model.elements[landed.systemId] : undefined;
-      return landed.provenance?.source === probe.sourceVersion && system?.kind === "mep_system" && !("deleted" in system && system.deleted) && system.provenance?.source === probe.sourceVersion
+      return landed.provenance?.source === probe.sourceVersion && system?.kind === "mep_system" && isLiveElement(system) &&
+        system.provenance?.source === probe.sourceVersion && system.provenance.ifcReferenceId === landed.provenance.ifcReferenceId
         ? globalIdValue(system.provenance.ifcGlobalId) : null;
     }
     case "slab_thickness":
@@ -189,7 +200,7 @@ function landedObjectValue(probe: ObjectCheckProbe, landed: BimElement, model: M
     case "slab_bottom": {
       if (landed.kind !== "slab" || slabIsSloped(landed)) return null;
       const level = elementLevel(model.elements, landed);
-      return level ? finiteLengthValue(level.elevationMm + flatSlabTopOffsetMm(landed) - landed.thickness) : null;
+      return isLiveElement(level) ? finiteLengthValue(level.elevationMm + flatSlabTopOffsetMm(landed) - landed.thickness) : null;
     }
   }
 }
@@ -263,5 +274,5 @@ function finiteLengthValue(value: number): ImportFieldValue | null {
 }
 
 function globalIdValue(value: string | undefined): ImportFieldValue | null {
-  return value && /^[0-3][0-9A-Za-z_$]{21}$/.test(value) ? { kind: "global-id", value } : null;
+  return isIfcGuid(value) ? { kind: "global-id", value } : null;
 }
