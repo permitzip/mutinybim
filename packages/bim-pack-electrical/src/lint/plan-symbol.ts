@@ -1,9 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  DETAIL_LEVELS, elementSymbolId, isSolidProgramModel, resolveSymbol, symbolById,
-  type ModelState, type PartInstance, type PartTypeElement,
+  DETAIL_LEVELS, elementSymbolId, isSolidProgramModel, length, resolveSymbol, symbolById,
+  type ModelState, type PartInstance, type PartTypeElement, type ResolvedSymbol, type Vec2,
 } from "@permitzip/bim-kernel";
 import { distributionKindOf } from "../connections/systems";
+
+function insideRect(box: Extract<ResolvedSymbol, { kind: "rect" }>, point: Vec2): boolean {
+  return box.size.x > 0 && box.size.y > 0 &&
+    Math.abs(point.x - box.center.x) <= box.size.x / 2 && Math.abs(point.y - box.center.y) <= box.size.y / 2;
+}
+
+// Both registered downlights draw at the insertion point. Testing whether a
+// fill covers that point works in paper or model units at any view scale.
+function coversLamp(mark: ResolvedSymbol): boolean {
+  if (mark.kind === "circle" && mark.fill) return mark.radius > 0 && length(mark.center) <= mark.radius;
+  return mark.kind === "rect" && !!mark.fill && insideRect(mark, { x: 0, y: 0 });
+}
 
 /** Review ambiguous graphics, never infer electrical properties from lettering.
  * A class symbol wins over both sources in the plan and live legend. */
@@ -26,17 +38,14 @@ export function planSymbolConcern(type: PartTypeElement, part: PartInstance, ele
       const label = marks.find(s => s.kind === "text" && /^D[SF]$/i.test(s.text.trim()));
       // Allow the old mounting bar and fuse slash, but leave drawn handles alone.
       const box = marks.find(s => s.kind === "rect" && s.fill !== "solid");
-      if (label?.kind === "text" && box?.kind === "rect" && box.size.x > 0 && box.size.y > 0) {
-        const inside = (p: { x: number; y: number }) =>
-          Math.abs(p.x - box.center.x) <= box.size.x / 2 && Math.abs(p.y - box.center.y) <= box.size.y / 2;
+      if (label?.kind === "text" && box?.kind === "rect") {
+        const inside = (point: Vec2) => insideRect(box, point);
         if (inside(label.at) && marks.every(s => s.kind === "rect" || s.kind === "text" || (s.kind === "line" && inside(s.from) && inside(s.to)))) {
           return "uses a boxed " + label.text.trim() + " for its disconnect";
         }
       }
     }
-    if (lamps?.some(s => s.detailLevels.includes(level)) && marks.some(s =>
-      (s.kind === "circle" || s.kind === "rect") && s.fill && s.center.x === 0 && s.center.y === 0 &&
-      (s.kind === "circle" ? s.radius > 0 : s.size.x > 0 && s.size.y > 0))) {
+    if (lamps?.some(s => s.detailLevels.includes(level)) && marks.some(coversLamp)) {
       return "layers a custom fixture body over a downlight at " + level + " detail";
     }
   }

@@ -53,6 +53,20 @@ it("warns when a second body covers a downlight, allowing labels and separate vi
   expect(hits(fixture([{ kind: "text", at: [2, 2], text: "X", heightMm: 1.5 }]))).toEqual([]);
 });
 
+it.each(["mask", "solid"] as const)("checks offset %s bodies over the lamp at the same detail level", fill => {
+  const rect = { kind: "rect", center: [0.5, 0], size: [6, 6], fill, units: "paper" } satisfies PartTypeDefinition["symbol"][number];
+  const circle = { kind: "circle", center: [-0.5, 0.5], radius: 3, fill, units: "paper" } satisfies PartTypeDefinition["symbol"][number];
+  for (const mark of [rect, circle]) {
+    const m = fixture([mark]);
+    expect(hits(m)).toMatchObject([{ elementIds: ["device"], message: expect.stringContaining("medium detail") }]);
+    expect(mergeProposalChecks(m.head, ["custom"]).top.some(f => f.rule === rule)).toBe(true);
+    expect(hits(fixture([{ ...mark, detailLevels: ["coarse", "fine"] }]))).toEqual([]);
+  }
+  expect(hits(fixture([{ ...rect, center: [6, 0] }]))).toEqual([]);
+  // Its bounding square includes the origin, but the disk misses the lamp entirely.
+  expect(hits(fixture([{ ...circle, center: [6, 6], radius: 6.1 }]))).toEqual([]);
+});
+
 it("refreshes an old pinned symbol on the rotated plan and live legend without changing equipment", () => {
   const m = new Model();
   const typeId = "builtin:disconnect-nf-60-480@1";
