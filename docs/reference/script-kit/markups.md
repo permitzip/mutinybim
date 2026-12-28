@@ -23,7 +23,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`markups.resolve`](#markupsresolve): Marks one or more sheet review markups as resolved (hidden from active review views).
 - [`markups.setNote`](#markupssetnote): Writes the note on one or more sheet review markups (null removes it).
 - [`markups.reopen`](#markupsreopen): Reopens addressed or resolved sheet review markups back to open redline status.
-- [`markups.clear`](#markupsclear): Deletes sheet review markups on a sheet (optionally only those matching status).
+- [`markups.clear`](#markupsclear): Deletes review marks from one sheet.
 
 ## markups.orphaned
 
@@ -82,15 +82,15 @@ export default defineScript({
 
 ## markups.list
 
-Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Use reads: { all: true } for frames that depend on model geometry, including uncropped plans and sections. Partial reads omit uncertain matches and retain the marks. Ordinary uncropped details need all drawing items. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
+Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Set includePaperPoints to true for paperPointsMm, all stored points in drawing order (up to 500 per stroke), even outside viewports. Use reads: { all: true } for frames that depend on model geometry, including uncropped plans and sections. Partial reads omit uncertain matches and retain the marks. Ordinary uncropped details need all drawing items. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.
 
 ```ts
-list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all" }): readonly SheetMarkupSummary[]
+list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all"; includePaperPoints?: boolean }): readonly SheetMarkupSummary[]
 ```
 
 Topics: markups, redlines, list markups, model coordinates, review
 
-Search phrases: markup kind, revision status, proposed revisions, revision summary
+Search phrases: markup paper coordinates, markup stroke points, redline endpoints, markup kind, revision status, proposed revisions, revision summary
 
 <details><summary>Example script</summary>
 
@@ -102,9 +102,9 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });
-    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];
+    const marks = sheet ? markups.list(ctx, sheet.sheetId, { includePaperPoints: true }) : [];
     ctx.report("Review on the first marked sheet", marks.map(m => ({
-      id: m.id, kind: m.markupKind, status: m.status, note: m.note,
+      id: m.id, kind: m.markupKind, status: m.status, note: m.note, startMm: m.paperPointsMm?.[0],
       change: m.revision?.summary, changeStatus: m.revisionStatus,
     })));
   },
@@ -507,13 +507,15 @@ export default defineScript({
 
 ## markups.clear
 
-Deletes sheet review markups on a sheet (optionally only those matching status).
+Deletes review marks from one sheet. Use status to clear only open, addressed or resolved marks. Omitting the filter clears all three. Unknown options and invalid status values are refused.
 
 ```ts
 clear(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus }): void
 ```
 
 Topics: markups, clear markups, delete markups
+
+Search phrases: clear all markups, clear addressed markups, remove resolved markups, delete redlines
 
 <details><summary>Example script</summary>
 

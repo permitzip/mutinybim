@@ -823,6 +823,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  // #2330: a parcel file in the saved site grid, placed through the site frame.
+  it("showcase-cadastral-parcel reads Parcel B-1's survey file through the 0.99995 grid and finds it about 6 mm from the drawn parcel, without an edit", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["showcase-cadastral-parcel"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ label: "C-133 parcel review", value: {
+      vertices: 4, gridScaleFactor: 0.99995, proposedZone: null,
+      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1) },
+    } }]);
+    expect(result.model.elements["sheet-c133"]).toMatchObject({ kind: "sheet", number: "C-133" });
+  }, 120_000);
+
+  it("cadastral-parcel lands the survey file as one civil.parcel zone only through the applied run", async () => {
+    const result = await run("cadastral-parcel");
+    const zones = ofKind(result.model, "zone");
+    expect(zones.map((z) => [z.id, field<string>(z, "purpose")])).toEqual([["parcel-syn-0001", "civil.parcel"]]);
+    expect(result.report?.[0]).toMatchObject({ label: "Cadastral parcel", value: { vertices: 4, perimeterM: 97.536, proposedZone: "parcel-syn-0001" } });
+  }, 120_000);
+
   it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2156,6 +2174,23 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Rooms below their level"]).toEqual(["imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002"]);
   }, 120_000);
 
+  it("ifc-classification reads each wall's codes, its own over its type's, as an IFC export writes them", async () => {
+    const result = await run("ifc-classification");
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Partition, its type's code"]).toEqual([{ list: "firm:csi_2018", edition: null, code: "09 21 16", title: null, from: "type", inIfcOn: "type object" }]);
+    expect(report["Partition, its own code wins"]).toEqual([{ list: "firm:csi_2018", edition: null, code: "09 22 16", title: null, from: "instance", inIfcOn: "element" }]);
+    expect(report["Wall, firm cost code"]).toEqual([{ list: "Firm cost codes", edition: "1", code: "PL-01", title: null, from: "instance", inIfcOn: "element" }]);
+  });
+
+  it("ifc-classification reads the coded data hall equipment on Showcase G-933, without edits", async () => {
+    const result = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["ifc-classification"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
+    expect(result.preview?.status).toBe("reported");
+    const rows = (result.preview?.report as { label: string; value: unknown }[] | undefined) ?? [];
+    const report = Object.fromEntries(rows.map((r) => [r.label, r.value])) as Record<string, Array<{ list: string; code: string; from: string }>>;
+    expect(report["Showcase wh-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "22 30 00", from: "instance" })]));
+    expect(report["Showcase rtu-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "23 74 00", from: "instance" })]));
+  }, 120_000);
+
   it("element-checks-listed lists the check on each beam, one met and one not, though neither is in a room", async () => {
     const result = await run("element-checks-listed");
     expect(result.report).toEqual([{
@@ -2369,6 +2404,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("estimate-arithmetic reports each arithmetic finding by source row without applying anything", async () => {
+    const result = await run("estimate-arithmetic");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
+      status: "findings",
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      findings: [
+        { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
+        { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
+        { kind: "possible_subtotal", severity: "warning", sourceLine: "BOQ!A23:F23" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F16" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F24" },
+      ],
+      subtotals: [
+        { category: "03 Concrete", sourceLine: "BOQ!F16", status: "material_difference" },
+        { category: "05 Metals", sourceLine: "BOQ!F24", status: "material_difference" },
+      ],
+    } }]);
+  }, 120_000);
+
   it("design-option-brief measures existing Showcase outlines without editing", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["design-option-brief"]!, {
       repoRoot: REPO_ROOT, start: freshShowcase("design-option-brief"),
@@ -2475,9 +2532,10 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
-    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[]; addedByKind: string[] } }];
     expect(read.label).toBe("Quantity change");
     expect(read.value.notInModel).toEqual([]);
+    expect(read.value.addedByKind).toEqual(["4 part", "3 run_segment"]);
     expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
     const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
     expect(sheet).toBeDefined();
@@ -2942,6 +3000,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(says(built.report, "Does the steel connect?")).toEqual({ findings: 0, says: [] });
     expect(says(built.report, "Whole-model check")).toEqual({ by_rule: {}, by_severity: { error: 0, warning: 0, info: 0 } });
     expect(ofKind(built.model, "sheet").map((sheet) => field<string>(sheet, "number")).sort()).toEqual(["A-101", "HM-101", "S-101"]);
+    // The door's front view shows fine detail and no level lines.
+    const front = field<{ hiddenElementIds?: string[]; detailLevel?: string }>(built.model.elements["shop-door-front"], "props");
+    expect(front?.hiddenElementIds?.map((id) => built.model.elements[id]?.kind)).toEqual(["level", "level"]);
+    expect(front?.detailLevel).toBe("fine");
     // A cut list counts what is laid flat, so every piece of the frame must be there.
     expect(ofKind(built.model, "part").filter((part) => part.id.startsWith("shop-flat-"))).toHaveLength(26);
     const steel = says(built.report, "Steel list") as { mark: string }[];
@@ -4594,8 +4656,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const [file] = exported ?? [];
     expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones.geojson"]);
     const listed = report?.find((r) => r.label === "Site safety zones")?.value as { zone: string; kind: string }[];
-    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
-    expect(file?.metadata).toMatchObject({ counts: { zones: 6, restricted: 2, hazard: 1, muster: 1, level_boundary: 2 } });
+    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: 7, restricted: 3, hazard: 1, muster: 1, level_boundary: 2 } });
     expect(String(file?.metadata?.summary)).toContain("EPSG:2283");
     const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { type: string; crs: { properties: { name: string } }; mutinybim: { model_revision: number }; features: { geometry: { type: string }; properties: { name: string } }[] };
     expect(geo.type).toBe("FeatureCollection");
@@ -4624,6 +4686,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const { model } = await runExample(script(all, `(ctx.note({ publicNote: "Make the stockpile a restricted zone." }), civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted", replace: true }))`), { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect((model.elements["esc-stockpile-1"] as unknown as { values: Record<string, unknown> }).values["site_safety.zone"]).toBe("restricted");
   }, 240_000);
+
+  it("site-safety-zone-series lists Showcase's zones period by period and writes the zone file for the day asked, as C-129 lists them", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zone-series"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const periods = report?.find((r) => r.label === "Site safety zones by period")?.value as { from: string; until: string; stages: string[]; zones: string[] }[];
+    expect(periods[0]).toMatchObject({ from: "start", until: "2026-03-31", stages: [] });
+    expect(periods[1]).toMatchObject({ from: "2026-04-01", until: "2026-06-15", stages: ["E&SC Stage 1 — Initial Clearing & Grading"] });
+    expect(periods[1]!.zones).toContain("Excavation E-1 edge");
+    expect(periods[0]!.zones).not.toContain("Excavation E-1 edge");
+    expect(periods.at(-1)).toMatchObject({ until: "on", stages: [] });
+    // 2026-05-01 falls in E&SC Stage 1: the excavation is in force and names the stage it follows.
+    const inForce = report?.find((r) => r.label === "In force on 2026-05-01")?.value as { zone: string; stage: string | null; window: string }[];
+    expect(inForce.find((z) => z.zone === "Excavation E-1 edge")).toEqual({ zone: "Excavation E-1 edge", kind: "restricted", window: "2026-04-01 to 2026-06-15", stage: "E&SC Stage 1 — Initial Clearing & Grading" });
+    expect(inForce.map((z) => z.zone)).not.toContain("Tower crane TC-1 swing");
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones-2026-04-01.geojson"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: inForce.length } });
+    const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { crs: { properties: { name: string } }; features: { properties: { name: string; stage?: string; stage_id?: string; from?: string; to?: string } }[] };
+    expect(geo.crs.properties.name).toBe("urn:ogc:def:crs:EPSG::2283");
+    expect(geo.features.find((f) => f.properties.name === "Excavation E-1 edge")?.properties).toMatchObject({ from: "2026-04-01", to: "2026-06-15", stage: "E&SC Stage 1 — Initial Clearing & Grading", stage_id: "esc-stage-1" });
+  }, 120_000);
 
   it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
     const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
