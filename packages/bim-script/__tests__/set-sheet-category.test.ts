@@ -5,7 +5,7 @@
  * discipline, browser group, and sort order with null.
  */
 import { ALIGNMENT_GUIDES_FEATURE, DEFAULT_SETTINGS, planCommit, snapSheetDelta, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { serverProtocol } from "@permitzip/bim-sync";
+import { InMemoryCommitStore, Sequencer, serverProtocol } from "@permitzip/bim-sync";
 import { defineScript, documents, parts, units, runScript, sliceModel } from "../src";
 
 const peerReads = () => true;
@@ -135,4 +135,43 @@ it("refuses to coordinate citations when the script only reads sheets", async ()
   expect(slice.complete).not.toBe(true);
   await expect(runScript(script, { slice, values: {}, scriptHash: "partial" }))
     .rejects.toThrow(/coordinateCitations: false/);
+});
+
+it("renumbers only the cited sheet, including inherited notes, in one undoable preview", async () => {
+  const empty: ModelState = { modelId: "longer", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const sample = parts.part("Sample", { type: "Reference", category: "duct_accessory" });
+  sample.box({ length: units.in(12), width: units.in(6), height: units.in(10) });
+  sample.instanceParam("basis", { kind: "text", label: "Basis" });
+  sample.instanceParam("note", { kind: "text", label: "Note", default: "See M-101 note 04." });
+  const basis = "Sheet M-101, note 02. Sheet M-101 A, note 03.";
+  const setup: Command[] = [
+    { type: "create_sheet", sheetId: "short", number: "M-101", name: "Plan" },
+    { type: "create_sheet", sheetId: "long", number: "M-101 A", name: "Detail" },
+    { type: "create_level", levelId: "floor", name: "Floor", elevationMm: 0 },
+    { type: "place_part", partId: "frame", typeId: "frame-type", partType: sample.build(), levelId: "floor",
+      position: { x: 0, y: 0 }, values: { basis } },
+  ];
+  const model = setup.reduce(commit, empty);
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) { documents.setSheet(ctx, "short", { number: "M-201" }); },
+  });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "longer" });
+  if (out.kind !== "edits" || !out.batches[0]) throw new Error("Missing renumber batch");
+  const values = { basis: "Sheet M-201, note 02. Sheet M-101 A, note 03.", note: "See M-201 note 04." };
+  expect(out.batches).toHaveLength(1);
+  expect(out.batches[0].commands).toMatchObject([
+    { type: "set_sheet_properties", sheetId: "short", number: "M-201" },
+    { type: "set_parameters", id: "frame", values },
+  ]);
+  expect(model.elements.frame).toMatchObject({ values: { basis } });
+  const seq = await Sequencer.start(new InMemoryCommitStore(model));
+  const actor = { id: "lee", name: "Lee", kind: "human" as const };
+  expect(await seq.submit({ actor, baseRevision: model.revision, idempotencyKey: "renumber", command: out.batches[0] })).toMatchObject({ status: "committed" });
+  const saved = await seq.head();
+  expect(saved.elements).toMatchObject({ short: { number: "M-201" }, long: { number: "M-101 A" }, frame: { values } });
+  expect(await seq.submit({ actor, baseRevision: saved.revision, idempotencyKey: "undo", command: { type: "undo", revision: saved.revision } })).toMatchObject({ status: "committed" });
+  const restored = await seq.head();
+  expect(restored.elements).toMatchObject({ short: { number: "M-101" }, long: { number: "M-101 A" }, frame: { values: { basis } } });
+  expect(restored.elements.frame).not.toHaveProperty("values.note");
 });
