@@ -93,6 +93,29 @@ describe("shaped footings in the model", () => {
     expect(foundationMoved(bay, bay.elements[laid.made.strips[h.bay]!]!)).toMatchObject({ hostId: h.bay });
   });
 
+  it("requires the type catalogue before replacing a typed strip and reuses its prior size on replay", async () => {
+    const h = await shapes();
+    const spec = (width: number): FoundationSpec => ({
+      level: h.spec.level, replace: true,
+      walls: [{ wall: h.spec.walls![0]!.wall, strip: { ...deep, width: inch(width) }, stem }],
+    });
+    const wide = await lay(h.model, spec(20));
+    const id = Object.values(wide.laid.made.strips)[0]!;
+    const first = wide.model.elements[id];
+    if (first?.kind !== "component" || !first.typeId) throw new Error("Expected a typed strip");
+    const narrow = await lay(wide.model, spec(16));
+    const relayout = (catalogue: boolean) => defineScript({
+      kind: "layout", parameters: {},
+      reads: { levels: true, kinds: ["component", "wall", ...(catalogue ? ["element_type"] : [])] },
+      run(ctx) { structural.layFoundation(ctx, spec(20)); ctx.report("laid", true); },
+    });
+    await expect(runOn(narrow.model, relayout(false))).rejects.toThrow(/element_type/);
+    const restored = await runOn(narrow.model, relayout(true));
+    expect(restored.elements[id]).toMatchObject({ typeId: first.typeId });
+    const typeIds = (m: ModelState) => Object.values(m.elements).filter((e) => e.kind === "element_type").map((e) => e.id).sort();
+    expect(typeIds(restored)).toEqual(typeIds(narrow.model));
+  });
+
   it("retains the designed strip type and reports a width override after relayout", async () => {
     const h = await shapes();
     const first = await lay(h.model, h.spec);
