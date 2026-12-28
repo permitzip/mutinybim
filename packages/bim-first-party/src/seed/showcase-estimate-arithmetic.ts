@@ -41,25 +41,19 @@ export function showcaseEstimateArithmetic(): CostReportCheck {
   return checkCostReport(ESTIMATE_ARITHMETIC_REPORT, { roundingTolerance: usd(100), subtotals: ESTIMATE_ARITHMETIC_SUBTOTALS });
 }
 
-const WHAT: Readonly<Record<CostReportFinding["kind"], string>> = {
-  amount_mismatch: "quantity x unit rate is not the amount",
-  unit_missing: "quantity without a known unit",
-  negative_not_deduction: "negative, not marked as a deduction",
-  possible_subtotal: "equals the other rows in its category (warning)",
-  subtotal_mismatch: "printed subtotal is not the sum of its rows",
-};
-
 function lineOf(finding: CostReportFinding): string {
   if (finding.kind === "subtotal_mismatch") return `${finding.category ?? "whole report"} subtotal`;
   return `${finding.category} / ${finding.line}`;
 }
 
-function detailOf(finding: CostReportFinding): string {
+/** What the check saw, in words, without any amount. */
+function sawOf(finding: CostReportFinding): string {
   switch (finding.kind) {
-    case "possible_subtotal": return `matches ${finding.matches.join(", ")}`;
-    case "negative_not_deduction": return `negative ${finding.fields.join(" and ")}`;
-    case "unit_missing": return finding.reason === "no_unit" ? "no unit" : `unknown unit ${finding.unit ?? ""}`.trim();
-    default: return "—";
+    case "amount_mismatch": return "quantity x unit rate is not the amount";
+    case "unit_missing": return finding.reason === "no_unit" ? "quantity with no unit" : `unit ${finding.unit ?? ""} is not known`;
+    case "negative_not_deduction": return `negative ${finding.fields.join(" and ")}, not marked as a deduction`;
+    case "possible_subtotal": return `equals ${finding.matches.join(" + ")} (warning)`;
+    case "subtotal_mismatch": return "printed subtotal is not the sum of its rows";
   }
 }
 
@@ -78,12 +72,12 @@ export function showcaseEstimateArithmeticSheet(): Command[] {
       ],
     },
     {
-      type: "add_field_block", itemId: "block-g906-findings", sheetId: ESTIMATE_ARITHMETIC_SHEET, at: { x: 19, y: 92 }, textSize: 2.4,
+      type: "add_field_block", itemId: "block-g906-findings", sheetId: ESTIMATE_ARITHMETIC_SHEET, at: { x: 19, y: 62 }, textSize: 2.4,
       block: {
-        title: "FINDINGS BY SOURCE ROW", graphics: { maxWidthMm: 380 },
+        title: "FINDINGS BY SOURCE ROW", graphics: { maxWidthMm: 300 },
         template: [
-          "Source row | Line | Finding | What the check saw | Detail",
-          ...check.findings.map((finding) => `${finding.sourceLine} | ${lineOf(finding)} | ${finding.kind} | ${WHAT[finding.kind]} | ${detailOf(finding)}`),
+          "Source row | Line | Finding | What the check saw",
+          ...check.findings.map((finding) => `${finding.sourceLine} | ${lineOf(finding)} | ${finding.kind} | ${sawOf(finding)}`),
           "Section: The sheet's printed subtotals against the sum of their rows",
           "Printed subtotal | Category | Rows | Standing",
           ...check.subtotals.map((subtotal) => `${subtotal.sourceLine} | ${subtotal.category ?? "whole report"} | ${subtotal.rows} | ${subtotal.status.replace(/_/g, " ")}`),
