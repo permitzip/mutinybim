@@ -129,6 +129,9 @@
     "connector-shape-size-mismatch",
     "connector-touching-not-joined"
   ],
+  "packages/bim-lint/__tests__/electrical-plan-symbol.test.ts": [
+    "electrical-plan-symbol-review"
+  ],
   "packages/bim-lint/__tests__/lighting-control-plan-symbol.test.ts": [
     "lighting-control-plan-symbol"
   ],
