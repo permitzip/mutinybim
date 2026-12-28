@@ -6028,6 +6028,30 @@ export default defineScript({
 });
 ```
 
+## Review an open water drop for a shorter route
+
+Finds an open hot or cold water branch with one elbow below its own main. Read-only check on the middle main on P-116.
+
+Run it: `npm run example -- water-straight-drop --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/water-straight-drop.ts`](../../packages/bim-script/examples/water-straight-drop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Review open hot and cold branches that turn back under their own main.
+// On the Showcase see the middle main on P-116. A clear route still needs
+// inlet, tee spacing and support checks. This report moves nothing.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const hits = checks.clashes(ctx, { onlyRules: ["water-straight-drop"], minSeverity: "info" });
+    ctx.report("Review for a straight water drop", hits.map(f => ({ ids: f.elementIds, message: f.message })));
+  },
+});
+```
+
 ## Plumbing venting check
 
 Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.
