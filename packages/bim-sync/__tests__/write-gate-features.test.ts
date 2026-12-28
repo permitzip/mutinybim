@@ -38,6 +38,7 @@ test("the model server and the page both announce every feature the write gate c
 describe("a part type with more than 64 solids on a model server", () => {
   const solids = (count: number): PartTypeDefinition => ({
     ...exampleFloorDrain(),
+    symbol: [{ kind: "circle", center: [0, 0], radius: 10 }],
     geometry: Array.from({ length: count }, (_, i) => ({ kind: "box" as const, center: [i * 20, 0, 0], size: [10, 10, 10] })),
   });
 
@@ -68,6 +69,8 @@ describe("a part type with more than 64 solids on a model server", () => {
       const submit = async (command: Command) => {
         const idempotencyKey = `${id}-edits-${++serial}`;
         await hub.handle(conn, JSON.stringify({ type: "command", request: { actor, baseRevision: (await store.head()).revision, command, idempotencyKey } }));
+        const last = messages.at(-1);
+        if (last?.type === "error") return last;
         const reply = messages.find((m) => m.type === "outcome" && m.idempotencyKey === idempotencyKey);
         if (reply?.type !== "outcome") throw new Error("The hub gave no answer");
         return reply.outcome;
@@ -82,11 +85,15 @@ describe("a part type with more than 64 solids on a model server", () => {
     return { store, join };
   }
 
-  it("keeps the per-part limit at 256 solids", () => {
+  it.each([false, true])("rejects a 257th solid with extended geometry support set to %s", async extended => {
+    const { store, join } = await openModel();
+    const page = await join("avery", extended ? undefined : kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
     expect(kernel.partTypeDefinitionSchema.safeParse(solids(257)).success).toBe(false);
+    expect(await page.save(257)).toMatchObject({ type: "error", messageType: "command" });
+    expect((await store.head()).elements["the-type"]).toBeUndefined();
   });
 
-  it.each([65, 256])("saves %i solids", async (count) => {
+  it.each([64, 65, 256])("saves %i solids", async (count) => {
     const { store, join } = await openModel();
     const page = await join("avery");
     expect(await page.save(count)).toMatchObject({ status: "committed" });
