@@ -154,6 +154,23 @@ describe("hydronic schematic branch flows", () => {
     });
   });
 
+  // One coil can draw more than any boiler gives, and even matching totals fit more than one split.
+  it.each([
+    { name: "two coils", coils: [10, 40] },
+    { name: "three coils", coils: [10, 15, 25] },
+    { name: "coils that ask for more than the boilers give", coils: [5, 55] },
+  ])("leaves the paths blank, not the boxes, where two boilers feed $name", ({ coils }) => {
+    const model = loop([
+      { id: "B-1", x: 0, y: 0, plant: true, gpm: 20 },
+      { id: "B-2", x: 4000, y: 3000, plant: true, gpm: 30 },
+      ...coils.map((gpm, i) => ({ id: `C-${i + 1}`, x: 8000 + 4000 * i, y: i === coils.length - 1 ? 0 : 3000, gpm })),
+    ]);
+    const { edges, boxes } = printed(model);
+    expect(Object.keys(edges)).toHaveLength(4 * coils.length);
+    expect(Object.values(edges).filter((load) => load !== undefined)).toEqual([]);
+    expect(boxes).toEqual({ "B-1": "20 GPM", "B-2": "30 GPM", ...Object.fromEntries(coils.map((gpm, i) => [`C-${i + 1}`, `${gpm} GPM`])) });
+  });
+
   it("leaves a coil with no scheduled flow blank instead of printing the main's flow", () => {
     const model = loop([
       { id: "B-1", x: 0, y: 0, plant: true },

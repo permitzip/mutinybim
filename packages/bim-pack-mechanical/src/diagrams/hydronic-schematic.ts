@@ -521,8 +521,9 @@ function discoverRoutedHydronicEdges(
           system,
           segments,
           elementIds: chainIds,
-          // Where several outlets join to feed one unit, the branches are at the source end.
-          gpm: sources.length > 1 && targets.length === 1 ? r2(share) : r2(targetGpm),
+          // Where several outlets join to feed one unit, the branches are at the source end. Where they feed several,
+          // the units' totals don't say how much goes from which outlet to which unit, so the path stays blank.
+          gpm: sources.length === 1 ? r2(targetGpm) : targets.length === 1 ? r2(share) : 0,
           source: bfsRoot,
           sourceGpm: r2(sourceGpm),
           target,
