@@ -985,6 +985,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-engineering-checks"),
   },
   {
+    name: "structural.trussFabricationSchedule",
+    summary: "Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
+    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
+    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }",
+    example: kitExampleSource("wood-engineering-checks"),
+  },
+  {
     name: "structural.woodEngineeringOf",
     summary: "Read a saved wood engineering check as the model is now: status, governing check, every check in words, stale, findings, and a truss analysis's reactions by load set, joint and case in pounds.",
     topics: ["structural", "wood", "engineering check", "stale", "reactions", "struct.wood_engineering"],
@@ -3239,7 +3246,7 @@ export interface WoodCheckInfo {
   readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface WoodEngineeringSpec {
-  readonly kind: "cut_section" | "fastener_group" | "truss_analysis"; readonly name: string;
+  readonly kind: "cut_section" | "fastener_group" | "truss_analysis" | "truss_fabrication"; readonly name: string;
   /** cut_section: the framing set and the member's key in it. */
   readonly member?: { readonly framing: string; readonly key: string };
   /** The calc's input, without what the model gives: nds, and for a cut the size, the length and the services' cuts. */
@@ -9912,6 +9919,8 @@ export interface LintFindingPageRequest {
   /** 1 to 50, default 20. A page also stops before about 4 KB of rows; next carries on. */
   readonly limit?: number;
   readonly after?: LintFindingPageCursor;
+  /** Also return nextPage when both full pages together fit 4,000 bytes and 50 findings. */
+  readonly includeNext?: boolean;
 }
 export interface LintFindingRow {
   readonly id: string;
@@ -9956,6 +9965,8 @@ export interface GroupedLintReport {
   readonly omittedFindings: number;
   /** Only when page was asked for. */
   readonly page?: LintFindingPage;
+  /** Next page from this pass, when requested and it fits. Otherwise use page.next as page.after. */
+  readonly nextPage?: LintFindingPage;
   readonly coverage: {
     readonly checked: number;
     readonly skipped: number;
@@ -10118,6 +10129,7 @@ export interface ModelSettings {
   readonly strictProvenance?: boolean;
   readonly unitSystem?: "imperial" | "metric";
 }
+export interface MergeClashDelta { readonly introduced: readonly Finding[]; readonly inherited: readonly Finding[]; readonly resolved: readonly Finding[] }
 export interface SettingsMergeResult {
   readonly nextSettings: ModelSettings | null;
   readonly changedKeys: readonly string[];
@@ -14051,6 +14063,56 @@ export interface StackedOption {
   readonly bands: readonly { readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure; readonly floorArea: Measure; readonly slabIds: readonly string[] }[];
   readonly target: { readonly area: Measure; readonly difference: Measure; readonly met: boolean } | null;
   readonly envelope: "inside" | "outside" | "unknown"; readonly breaches: readonly MassingFitBreachRead[]; readonly fit: MassingFit | null;
+}
+/** Where a street extract came from. All three are printed with the streets. */
+export interface CivilStreetSource {
+  /** The credit the source asks for. OpenStreetMap: "© OpenStreetMap contributors". */
+  readonly attribution: string;
+  /** Its license. OpenStreetMap: "ODbL 1.0". */
+  readonly license: string;
+  /** The day the data was exported, YYYY-MM-DD. */
+  readonly extractedOn: string;
+}
+export interface CivilStreetReferenceSpec {
+  readonly id: string;
+  readonly name: string;
+  /** An OpenStreetMap export as GeoJSON: its text, or the parsed object. Nothing is downloaded. */
+  readonly geoJson: string | object;
+  readonly source: CivilStreetSource;
+  /** Streets are cut to a circle this far around the site's base point. At most 2 km. */
+  readonly radius: Measure;
+  /** Only these highway values, such as "primary" or "residential". Leave out for every built one. */
+  readonly roadClasses?: readonly string[];
+  readonly level?: string;
+  /** Put this extract in place of the one with the same id. */
+  readonly replace?: boolean;
+}
+export interface CivilReferenceStreet {
+  /** The way in the source, such as "way/123". */
+  readonly sourceId: string;
+  /** Null when the source gives no name. */
+  readonly name: string | null;
+  /** The highway value in the source. */
+  readonly roadClass: string;
+  readonly length: Measure;
+  /** The parts inside the circle, as plan points. No elevations: the source has none for this site. */
+  readonly paths: readonly (readonly PlanPoint[])[];
+}
+export interface CivilStreetReference {
+  readonly id: string;
+  readonly name: string;
+  readonly source: CivilStreetSource;
+  readonly radius: Measure;
+  /** "site_changed": the site's location, true north or base point has changed since. Import the streets again. */
+  readonly status: "current" | "site_changed";
+  /** Always false. A street reference is someone else's map. */
+  readonly surveyed: false;
+  readonly placedWith: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly trueNorthDeg: number; readonly basePoint: PlanPoint };
+  /** The most the flat map can shift a point inside the circle. The source's own error is not known. */
+  readonly flatMapError: Measure;
+  readonly streets: readonly CivilReferenceStreet[];
+  /** What in the file was not placed, by reason. */
+  readonly leftOut: { readonly outside: number; readonly notBuilt: number; readonly otherClass: number; readonly noId: number; readonly unreadable: number };
 }
 /** Omit featureLineIds for every feature line, or pass [] for none. */
 export interface CivilFeatureLineExchangeSpec { readonly featureLineIds?: readonly string[] }

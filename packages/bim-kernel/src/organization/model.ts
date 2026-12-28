@@ -1,7 +1,7 @@
 import { GLOBAL_LEVEL, partitionMembers } from "../partition";
 import { readingKinds } from "../elements/reads";
 import { elementReader, slotReaderOf } from "../store";
-import type { BimElement, ElementId, ModelState, Partition, Vec2, ViewElement } from "../types";
+import type { BimElement, ElementId, ModelElementBase, ModelState, Partition, Vec2, ViewElement } from "../types";
 import type { DisciplineDef } from "../disciplines/types";
 import type { PackDigest, PackTier } from "../packs/pin";
 import type { OperatingSchedule, PerformanceCurve } from "../performance";
@@ -658,6 +658,28 @@ export function carryOrganization(from: Readonly<Record<string, BimElement>>, to
     if (from[id]?.kind === "organization" || to[id]?.kind === "organization") return;
   }
   cache.set(to, org);
+}
+
+/**
+ * Base fields for rebuilding the same element from a new specification.
+ * A replacement is an edit. Keep its explicit group, phases, attribution
+ * and work partition, without carrying over obsolete geometry or values.
+ * A supplied level follows the rebuilt geometry. Creation and version
+ * increments still belong to the ordinary command and commit paths.
+ */
+export function rebuiltElementBase(id: ElementId, previous: ModelElementBase | undefined, placement?: Partition): ModelElementBase {
+  if (previous && previous.id !== id) throw new Error("Cannot rebuild an element from another element's record.");
+  const partition = placement && previous?.partition
+    ? { ...previous.partition, level: placement.level }
+    : placement ?? previous?.partition;
+  return {
+    id, version: previous?.version ?? 0, authoredRev: previous?.authoredRev ?? {},
+    ...(partition ? { partition } : {}),
+    ...(previous?.sourceNotice !== undefined ? { sourceNotice: previous.sourceNotice } : {}),
+    ...(previous?.groupId !== undefined ? { groupId: previous.groupId } : {}),
+    ...(previous?.phaseCreated !== undefined ? { phaseCreated: previous.phaseCreated } : {}),
+    ...(previous?.phaseDemolished !== undefined ? { phaseDemolished: previous.phaseDemolished } : {}),
+  };
 }
 
 /** Kinds that are not model content: they belong to no group and no phase. */

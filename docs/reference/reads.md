@@ -29,6 +29,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.slope_tie_in` | Find where slopes from a graded edge meet a surface |
 | `civil.storm_hydraulics` | FHWA HEC-22 storm pipe capacity (Tc/IDF/CA) and HGL/EGL backwater results |
 | `civil.storm_network` | Civil storm network (follow the water: structures, catchments, pipes, runoff & findings) |
+| `civil.street_references` | Streets placed from a map extract: their paths, source, date, and whether the site has moved since |
 | `civil.terrain_wall_findings` | Terrain contact and design grade along a named wall face |
 | `electrical.catalog` | Connection types, feeder types and room templates |
 | `electrical.check` | The electrical design check |

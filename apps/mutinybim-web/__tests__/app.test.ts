@@ -1105,9 +1105,10 @@ test("sharing: view only can look but not edit, edit can edit, only the owner sh
 
   await shareByInvitation(base, dataDir, { owner, recipient: guest, modelId: id, email: "GUEST@example.com", role: "view" });
   const list = await (await fetch(`${base}/models`, { headers: { cookie: guest } })).text();
-  expect(list).toContain("Shared with you");
   expect(list).toContain("Shared warehouse");
-  expect(list).toContain("View only");
+  expect(list).toContain("Olive Owner, <time");
+  expect(list).toContain(", view only");
+  expect(list).not.toContain(`/models/${id}/share`);
   expect((await fetch(`${base}/api/hosted/models/${id}/summary`, { headers: { cookie: guest } })).status).toBe(200);
   expect(await agentEdit(guestKey, id, "level-view")).not.toMatchObject({ status: "saved" });
   expect((await post(`/models/${id}/rename`, { name: "Mine now" }, guest)).status).toBe(403);
@@ -1143,9 +1144,9 @@ test("East plant team edit survives personal unsharing, while the original hando
   const offer = `/models/${id}/transfer`;
   const terms = { recipient: beaId, retained: "none" };
   const list = await (await fetch(base + "/models", { headers: { cookie: bea } })).text();
-  expect(list.match(/East plant room/g)).toHaveLength(1);
-  expect(list).toContain("Can edit");
-  expect(list).toContain("via Mechanical");
+  expect(list.match(/data-testid="shared-model"/g)).toHaveLength(1);
+  expect(list).toContain("Alex via Mechanical, <time");
+  expect(list).not.toContain("view only");
   expect((await fetch(base + share, { headers: { cookie: bea } })).status).toBe(403);
   expect(await app.db.sharesOf(id)).toEqual([]);
   const directPage = await (await fetch(base + share, { headers: { cookie: alex } })).text();

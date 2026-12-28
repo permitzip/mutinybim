@@ -146,7 +146,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 24 |
+| Lint rules | 25 |
 | Load save checks | 1 |
 | Load sections | 1 |
 | Materials | 7 |
@@ -237,7 +237,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 25 |
 | Built-in part types | 83 |
 | Calculation sheets | 31 |
-| Calculations | 48 |
+| Calculations | 49 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -281,11 +281,11 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 5 |
+| Calculation sheets | 6 |
 | Calculations | 17 |
-| Commands | 10 |
+| Commands | 11 |
 | Element classes | 51 |
-| Element kinds | 5 |
+| Element kinds | 6 |
 | Existing conditions | 2 |
 | Field providers | 1 |
 | Form schedules | 4 |
@@ -293,7 +293,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 4 |
 | Network adapters | 1 |
-| Pack reads | 20 |
+| Pack reads | 21 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 1 |

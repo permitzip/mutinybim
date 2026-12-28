@@ -2318,20 +2318,21 @@ export default defineScript({
       routes.along(ctx, { level: on, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 22)] });
     }
 
-    const grouped = checks.groupedClashReport(ctx);
+    const group = { rule, level };
+    const grouped = checks.groupedClashReport(ctx, { page: { group, limit, includeNext: true } });
     ctx.report("Groups", {
       total: grouped.total,
       groups: grouped.groups.map((g) => ({ rule: g.rule, level: g.level, count: g.count })),
       notListed: grouped.omittedGroups,
     });
 
-    const group = { rule, level };
-    const first = checks.groupedClashReport(ctx, { page: { group, limit } }).page;
+    const first = grouped.page;
     if (first?.status !== "available") return ctx.report("First page", first);
     ctx.report("First page", { total: first.total, ids: first.findings.map((f) => f.id), more: first.next !== undefined });
     if (!first.next) return;
     // The cursor holds the revision and the last finding read, so this page carries on exactly where the first stopped.
-    const second = checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
+    // Larger pages need a separate request.
+    const second = grouped.nextPage ?? checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
     if (second?.status !== "available") return ctx.report("Second page", second);
     ctx.report("Second page", { offset: second.offset, ids: second.findings.map((f) => f.id), more: second.next !== undefined });
   },
@@ -19154,6 +19155,37 @@ export default defineScript({
 });
 ```
 
+## Coordinate citations on sheet renumber
+
+Previews a sheet renumber and the corresponding note citation in a sample part.
+
+Run it: `npm run example -- sheet-citations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/sheet-citations.ts`](../../packages/bim-script/examples/sheet-citations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Demonstrate a sheet renumber and its part note in one preview." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const sheet = documents.sheet(ctx, { number: "DEMO-102", name: "Reference notes" });
+    const partId = ctx.id("sample");
+    const sample = parts.part("Sample", { type: "Reference", category: "duct_accessory" });
+    sample.box({ length: units.in(12), width: units.in(6), height: units.in(10) });
+    sample.instanceParam("basis", { kind: "text", label: "Basis" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("sample-type"), partType: sample.build(),
+      position: { x: 330000, y: 0 }, levelId, values: { basis: "See DEMO-102 note 03." } });
+    documents.setSheet(ctx, sheet, { number: "DEMO-201" });
+    ctx.report("Inspect updated citation", { partId, sheet });
+  },
+});
+```
+
 ## Check sheet values in a generator
 
 Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.
@@ -24403,6 +24435,43 @@ export default defineScript({
 });
 ```
 
+## Compare merge clashes with the target
+
+Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.
+
+Run it: `npm run example -- merge-clash-comparison --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/merge-clash-comparison.ts`](../../packages/bim-script/examples/merge-clash-comparison.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // Model the single incoming addition from G-711 without saving it.
+    const unit = ctx.model.find("dc-crah-1");
+    if (!unit) {
+      ctx.report("G-711 hard clashes", "Open the Showcase model to compare the incoming unit with CRAH-1.");
+      return;
+    }
+    const id = ctx.id("review-crah") as typeof unit.id;
+    const report = checks.mergeBranches(ctx, {
+      base: {}, theirs: { [id]: { ...unit, id } }, changedOnTheirs: [id], changedOnOurs: [], compareClashes: "writes",
+    });
+    if (report.clashComparisonWarning) ctx.report("Check coverage", report.clashComparisonWarning);
+    const delta = report.clashComparison;
+    if (delta) ctx.report("G-711 hard clashes involving the incoming unit", {
+      introduced: delta.native.introduced.map(f => f.elementIds),
+      inherited: delta.native.inherited.length, resolved: delta.native.resolved.length,
+      linked: delta.linked?.introduced.length ?? "Linked clashes were not compared",
+      unreadLinks: delta.linkedUnread, unloadedModelIds: delta.unloadedModelIds,
+    });
+  },
+});
+```
+
 ## Automated checks on a merge proposal
 
 Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.
@@ -29015,6 +29084,81 @@ export default defineScript({
 });
 ```
 
+## Bring OpenStreetMap streets in as reference linework
+
+Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.
+
+Run it: `npm run example -- street-reference`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/street-reference.ts`](../../packages/bim-script/examples/street-reference.ts).
+
+```ts
+/**
+ * Streets around a site from an OpenStreetMap export, as reference linework.
+ *
+ * The extract here is made up, in the form OpenStreetMap exports GeoJSON. It
+ * stands in for a file you export yourself, so the example runs offline and
+ * gives the same answer each time. For real data, credit "© OpenStreetMap
+ * contributors", give the license "ODbL 1.0" and the day you exported it.
+ *
+ * It places the streets within 1,000 ft of the site, reads them back, then
+ * corrects the site's longitude to show that the streets go out of date, and
+ * places them again. The street list prints on sheet C-115.
+ *
+ * It sets the site's location, so run it on a blank model or a copy.
+ *
+ * Run: npm run example -- street-reference
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+/** Made-up streets near 40° N, 75° W. One is only proposed. */
+const EXTRACT = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "way/1001", properties: { highway: "primary", name: "Sample Avenue" }, geometry: { type: "LineString", coordinates: [[-75.006, 40.0015], [-74.9995, 40.0015], [-74.994, 40.0018]] } },
+    { type: "Feature", id: "way/1002", properties: { highway: "residential", name: "Example Street" }, geometry: { type: "LineString", coordinates: [[-74.9985, 40.0015], [-74.9985, 39.996]] } },
+    { type: "Feature", id: "way/1003", properties: { highway: "service" }, geometry: { type: "LineString", coordinates: [[-74.9985, 39.9992], [-74.9995, 39.9992]] } },
+    { type: "Feature", id: "way/1004", properties: { highway: "proposed", name: "Future Way" }, geometry: { type: "LineString", coordinates: [[-75.001, 40.001], [-75.001, 39.999]] } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "sheet", "civil.street_reference"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place streets from an OpenStreetMap export as reference linework and list where they came from." });
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const site = { latitudeDeg: 40, longitudeDeg: -75, elevation: ft(100), timeZoneOffsetHours: -5, label: "Sample site" };
+    building.setSiteLocation(ctx, { location: site });
+
+    const streets = {
+      id: "sample-streets", name: "Streets around the site", geoJson: EXTRACT, level, radius: ft(1000),
+      source: { attribution: "Sample streets, made up for this example", license: "Apache-2.0", extractedOn: "2026-12-01" },
+    };
+    const id = civil.importStreetReference(ctx, streets);
+    const read = () => civil.streetReferences(ctx).find((s) => s.id === id);
+    const placed = read();
+    ctx.report("Placed", {
+      streets: placed?.streets.map((s) => ({ id: s.sourceId, name: s.name, class: s.roadClass, feet: Math.round(units.in_(s.length, "ft")) })),
+      leftOut: placed?.leftOut, surveyed: placed?.surveyed,
+    });
+
+    building.setSiteLocation(ctx, { location: { ...site, longitudeDeg: -75.0002 } });
+    const moved = read();
+    civil.importStreetReference(ctx, { ...streets, replace: true });
+    const again = read();
+    ctx.report("After correcting the longitude", { before: moved?.status, afterImportingAgain: again?.status });
+
+    const plan = documents.planView(ctx, { level, name: "Streets around the site", scale: 4800, discipline: "civil",
+      crop: { from: { x: ft(-1050), y: ft(-1050) }, to: { x: ft(1050), y: ft(1050) } } });
+    const sheet = documents.sheet(ctx, { number: "C-115", name: "STREETS AROUND THE SITE", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: units.mm(95), y: units.mm(110) });
+    civil.placeStreetReference(ctx, sheet, { x: units.mm(182), y: units.mm(20) }, id, { textSize: units.mm(1.8) });
+  },
+});
+```
+
 ## Drape a georeferenced aerial on the site and print it
 
 Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1" = 100' site context plan placed on sheet C-001, which prints it with the credit line.
@@ -31672,6 +31816,32 @@ export default defineScript({
     const plates = Object.entries(meets).flatMap(([joint, on]) => on.map((id) => ({ joint, member: id, capacity_lb: 2400, source: "SAMPLE plate value, not a maker's" })));
     const analysis = structural.woodEngineering(ctx, { ...spec, revision: "A", level: l2, input: truss(plates) });
     ctx.report("4. With stated plate values", { ...say(analysis), reactions: structural.woodEngineeringOf(ctx, analysis).reactions });
+    // This is a layout example only. A real handoff needs the actual end cuts,
+    // plate placement and matching external design records for this revision.
+    // For the 6:12 sample, cut horizontal seats over the bottom chord and a plumb ridge.
+    const halfChord = 5.5 / 2, heel = halfChord * Math.sqrt(5);
+    const cut = (member: string, start: number, end: number, a: number, b: number) => ({
+      member, start_inset_in: start, end_inset_in: end, start_angle_deg: Math.atan(a) * 180 / Math.PI, end_angle_deg: Math.atan(b) * 180 / Math.PI,
+    });
+    const fabrication = structural.woodEngineering(ctx, {
+      kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
+      input: {
+        analysis: truss(plates),
+        pieces: [
+          cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
+          cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
+          cut("W2", halfChord, heel / 2 + 1.75 / 2, 0, 0),
+          cut("W3", 3 * Math.sqrt(5), halfChord / 0.8, -2, -0.75),
+        ],
+        plates: Object.keys(meets).flatMap((joint) => (["near", "far"] as const).map((face) => ({
+          joint, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 16, height_in: 12, dx_in: 0, dy_in: 0, angle_deg: 0,
+        }))),
+      },
+    });
+    ctx.report("4. Fabrication without external design records", {
+      status: structural.woodEngineeringOf(ctx, fabrication).status,
+      schedule: structural.trussFabricationSchedule(ctx, fabrication),
+    });
     const type = building.woodTruss(ctx, {
       mark: "T1", configuration: "king_post", span: ft(24), pitch: 6, heel: inch(6), spacing: inch(24),
       lumber: { topChord: { size: "2x6" }, bottomChord: { size: "2x6" }, webs: { size: "2x4" } }, plates: [],
@@ -42650,6 +42820,35 @@ export default defineScript({
     ctx.edit({ type: "save_part_types", label: "Create radial air unit", types: [{ typeId, definition }] });
     equipment.place(ctx, { level, type: typeId, at: { x: units.mm(1200), y: units.mm(1200) }, mark: "DEMO-1" });
     ctx.report("Connector frames and electrical inputs", definition.connectors);
+  },
+});
+```
+
+## Check damper placeholders
+
+Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.
+
+Run it: `npm run example -- damper-placeholder --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/damper-placeholder.ts`](../../packages/bim-script/examples/damper-placeholder.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Review a temporary frame with a text-only duct reference." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const partId = ctx.id("frame");
+    const frame = parts.part("FSD frame", { type: "Coordination only", category: "duct_accessory" });
+    frame.box({ length: units.in(18), width: units.in(6), height: units.in(12) });
+    frame.instanceParam("duct_ref", { kind: "text", label: "Duct reference" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("frame-type"), partType: frame.build(),
+      position: { x: 320000, y: 0 }, levelId, values: { duct_ref: "m204-branch-s1" } });
+    ctx.report("Frames for review", checks.clashes(ctx, { ids: [partId], onlyRules: ["duct-damper-placeholder"], includeLinked: false }));
   },
 });
 ```

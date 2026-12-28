@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  clipPolygonToConvex, convexHull2D, elementsOfKind, elementValues, modelLevels, organizationOf, phaseDemolishedOf, phasesCoexist, recordsOfKinds, resolveLevelRef, slabTopAt,
+  clipPolygonToConvex, convexHull2D, elementsOfKind, elementValues, inspectPlanRings, modelLevels, organizationOf, phaseDemolishedOf, phasesCoexist, recordsOfKinds, resolveLevelRef, slabIsSloped, slabTopAt,
   type BimElement, type ModelState, type Slab, type Vec2,
 } from "@permitzip/bim-kernel";
 import { elementShape, verticalSpan, type Aabb, type Convex } from "@permitzip/bim-pack/runtime";
-import { isSiteSlab } from "./building-floors";
+import { hasCoordinates, isSiteSlab, withSoundCorners } from "./building-floors";
 import { groundLevelOf, pointInPolygon, polygonCentroid } from "./site-zoning";
 import { gradingSurfaceQuery, GRADING_SURFACE_KIND } from "./surfaces";
 
@@ -97,7 +97,15 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
   };
   const site = [...elementsOfKind(model.elements, "slab")]
     .filter((slab) => isSiteSlab(model.elements, slab))
-    .map((slab) => ({ slab, top: topOf(slab) }));
+    .map((stored) => {
+      const slab = withSoundCorners(stored);
+      // Only edges between two stored corners: dropping a corner must not draw a new edge across the gap.
+      const edges = Array.isArray(stored.outline) ? edgesOf(stored.outline).filter((edge) => edge.every(hasCoordinates)) : [];
+      // A ramp's low corner sets the entire plane, even when only the placement retained it.
+      const rings = slab !== stored && slabIsSloped(stored) ? inspectPlanRings(stored) : null;
+      const plane = rings ? { ...stored, outline: rings.outline } : slab;
+      return { slab, top: topOf(plane), edges, damaged: slab !== stored };
+    });
   const surfaces = [...recordsOfKinds(model.elements, [GRADING_SURFACE_KIND])]
     .sort((a, b) => Number(isProposed(b)) - Number(isProposed(a)))
     .flatMap((el) => gradingSurfaceQuery(el) ?? []);
@@ -113,7 +121,8 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
     const standing = [0.2, 0.5, 0.8].flatMap((t) => {
       const p = { x: ((fl.x + fr.x) * (1 - t) + (rl.x + rr.x) * t) / 2, y: ((fl.y + fr.y) * (1 - t) + (rl.y + rr.y) * t) / 2 };
       let best: (typeof site)[number] | undefined;
-      for (const s of site) if (pointInPolygon(p, s.slab.outline) && (!best || s.top(p) > best.top(p))) best = s;
+      // A gap can leave real curb edges, but no closed pavement to raise the vehicle.
+      for (const s of site) if (!s.damaged && pointInPolygon(p, s.slab.outline) && (!best || s.top(p) > best.top(p))) best = s;
       return best ? [best] : [];
     });
     return (p: Vec2, self: string): Height => {
@@ -199,12 +208,15 @@ export function solidsUnderVehicle(
   const route = planBounds(rects.flat());
   const all: Aabb = { min: { x: route.x0, y: route.y0, z: -Infinity }, max: { x: route.x1, y: route.y1, z: Infinity } };
   const meets = (box: Aabb, b: { x0: number; x1: number; y0: number; y1: number }) => box.min.x <= b.x1 && box.max.x >= b.x0 && box.min.y <= b.y1 && box.max.y >= b.y0;
-  const near = options.solidsNear?.(all) ?? modelSolids(model).filter((s) => meets(s.box, route));
+  const slabById = new Map(site.map((s) => [String(s.slab.id), s]));
+  // Where a damaged slab ends isn't known, so it is near every route.
+  const damaged = site.filter((s) => s.damaged).map(({ slab }) => ({ id: slab.id, box: all, pieces: () => [] }));
+  const indexed = options.solidsNear?.(all) ?? modelSolids(model).filter((s) => meets(s.box, route));
+  const near = damaged.length ? [...[...indexed].filter((s) => !slabById.get(s.id)?.damaged), ...damaged] : indexed;
 
   const hits: SweptSolidHit[] = [];
   const heightsFrom = new Set<Height["from"]>();
   let flushOrBelow = 0, overhead = 0, unread = 0;
-  const slabById = new Map(site.map((s) => [String(s.slab.id), s]));
   for (const solid of near) {
     const el = model.elements[solid.id];
     if (!el || options.skip(solid.id) || !stands(el)) continue;
@@ -220,14 +232,14 @@ export function solidsUnderVehicle(
     const slab = slabById.get(solid.id);
     if (slab) {
       // A vehicle drives up a sloped slab from its flush edge. Only a step at an edge is in the way.
-      const edges = edgesOf(slab.slab.outline);
       for (const b of bodies) {
         if (!meets(solid.box, b)) continue;
-        for (const [from, to] of edges) {
+        for (const [from, to] of slab.edges) {
           for (const p of insideRing(from, to, b.ring)) see(p, slab.top(p), -Infinity, b.height(p, solid.id));
         }
       }
       if (found.hit) hits.push(found.hit);
+      else if (slab.damaged) unread++; // the rest of it could be in the way
       continue;
     }
 

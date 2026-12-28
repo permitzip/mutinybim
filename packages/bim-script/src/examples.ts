@@ -720,6 +720,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["door", "pocket door", "cased opening", "trim", "passage", "no leaf", "sliding", "schedule"],
   },
   {
+    name: "sheet-citations",
+    title: "Coordinate citations on sheet renumber",
+    fixture: "showcase",
+    builds: "Previews a sheet renumber and the corresponding note citation in a sample part.",
+    topics: ["documents.setSheet", "renumber", "citations"],
+  },
+  {
     name: "sheet-values",
     title: "Check sheet values in a generator",
     builds: "Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.",
@@ -1263,6 +1270,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
+    name: "merge-clash-comparison",
+    title: "Compare merge clashes with the target",
+    fixture: "showcase",
+    builds: "Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.",
+    topics: ["checks.mergeBranches", "linked", "merge", "clashes"],
+  },
+  {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
     builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.",
@@ -1681,6 +1695,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Catch a ridge missed by a coarser elevation grid",
     builds: "Replays the synthetic 21 by 21 DEM on C-001, builds a proposed Civil TIN and compares centreline peaks at two spacings. Runs offline.",
     topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
+  },
+  {
+    name: "street-reference",
+    title: "Bring OpenStreetMap streets in as reference linework",
+    builds: "Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.",
+    topics: ["openstreetmap", "osm", "street", "centerline", "geojson", "site context", "vicinity", "attribution"],
   },
   {
     name: "site-aerial-drape",
@@ -2464,6 +2484,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Angled air and power connectors",
     builds: "Check an outward connector at the centre of a revolved end cap. Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.",
     topics: ["radial connector", "angled connector", "revolved end cap", "connector warnings", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
+  },
+  {
+    name: "damper-placeholder",
+    title: "Check damper placeholders",
+    fixture: "showcase",
+    builds: "Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.",
+    topics: ["duct-damper-placeholder", "checks.clashes", "damper", "duct_ref"],
   },
   {
     name: "duct-registers",

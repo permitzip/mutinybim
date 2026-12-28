@@ -143,6 +143,33 @@ model must be previewed again. Check the save status after submitting an edit.
 The setup does not select sizes or check strength. To change the settings,
 edit them and propose again. Clear the checkbox to forget them.
 
+### Truss fabrication handoff
+
+Save a `structural.woodEngineering` check with kind `truss_fabrication`.
+Its input includes the truss analysis, one stated pair of end cuts per member,
+and a plate layout on both faces of each joint. The project supplies the NDS
+edition. This workflow supports straight, single-ply sawn members only.
+
+End insets are measured along the member from the end joint toward the member.
+At transverse offset `y`, the cut positions are `start_inset + y*tan(start_angle)`
+and `length - end_inset + y*tan(end_angle)`. Positive `y` points left when
+looking from the first joint to the last. Plate offsets are in the truss's
+global x and y axes, relative to the named joint. Angles are in degrees.
+The stock length encloses all four cut corners. Adjacent pieces can meet
+at their edges. If the cut outlines overlap in the truss plane, export stops.
+
+Read `fabrication_basis` from the check's values. The external designer's
+record must identify this SHA-384 digest and supply joint and bearing checks,
+deflection, bracing and handling references. Changing the analysis or layout
+invalidates the record. The digest identifies the inputs, and does not
+authenticate the designer or the source documents.
+
+`structural.trussFabricationSchedule` returns cut and plate CSV schedules and a
+planar SVG layout only when the saved handoff is current and all recorded checks are within limits.
+The tool does not size metal connector plates, verify plate teeth or source
+documents, design bracing, generate machine instructions, or authorize
+production. See the synthetic `wood-engineering-checks` example and sheet S-657.
+
 ## What works, and where it stops
 
 | Subject | Works | Refused, or not looked at |
