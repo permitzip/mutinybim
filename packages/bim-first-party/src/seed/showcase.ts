@@ -10045,6 +10045,9 @@ function buildShowcase(modelId: string): ModelState {
       partType: hingeDoorType },
     { type: "place_part", partId: "showcase-hinge-stop", typeId: "showcase-hinge-stop-type", levelId: "L1",
       position: pt(hingeDoorAt.x + 500, hingeDoorAt.y + 500), mark: "HD-1 Stop", discipline: "architecture" },
+    { type: "create_view", viewId: "view-hinge-stop", name: "Plan symbols — HD-1 Stop", viewType: "floor_plan",
+      crop: { min: pt(hingeDoorAt.x - 1600, hingeDoorAt.y - 1000), max: pt(hingeDoorAt.x + 2600, hingeDoorAt.y + 2000) },
+      props: { level: "Level 1", scale: 12, viewTemplateId: "vt-arch-plan" } },
   ]);
 
   // Sheet C-001: the georeferenced aerial (USDA NAIP, public domain) as a halftone underlay under the

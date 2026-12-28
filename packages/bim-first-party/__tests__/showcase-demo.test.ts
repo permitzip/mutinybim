@@ -990,13 +990,16 @@ describe("createShowcaseDemoModel", () => {
 
   it("resizes the selected plan symbol without changing its solid, shared definition or other placements", () => {
     const part = model.elements["showcase-hinge-stop"];
-    const plan = model.elements["view-plan-l1"];
+    const plan = model.elements["view-hinge-stop"];
     if (part?.kind !== "part" || plan?.kind !== "view") throw new Error("Missing plan fixture");
     const type = model.elements[part.typeId];
     if (type?.kind !== "part_type") throw new Error("Missing part definition");
     const def = type.definition;
-    const axes = planSymbolResize(model, plan, part, 48);
+    const axes = planSymbolResize(model, plan, part, 12);
     expect(axes).toMatchObject({ width: { name: "symbol_width", mm: 600 }, depth: { name: "symbol_depth", mm: 300 } });
+    const plot = (state: typeof model) => sceneToSvg(buildViewScene(state, plan.id).scene);
+    const before = plot(model);
+    expect(before).toContain("HD-1 Stop");
     const siblings = ["other-a", "other-b", "other-c", "other-d"].map(id => ({ ...part, id: asElementId(id), mark: id }));
     const elements = { ...model.elements };
     for (const sibling of siblings) elements[sibling.id] = sibling;
@@ -1008,12 +1011,13 @@ describe("createShowcaseDemoModel", () => {
     if (updated?.kind !== "part") throw new Error("Missing edited part");
     expect(resolveSymbol(def, updated.values)[0]).toMatchObject({ size: { x: 400, y: 200 } });
     expect(resolveGeometry(def, updated.values)).toEqual(resolveGeometry(def, part.values));
+    expect(plot(changed.model)).not.toBe(plot({ ...model, elements }));
     expect(updated.position).toEqual(part.position);
     expect(changed.model.elements[type.id]).toEqual(type);
     for (const sibling of siblings) expect(changed.model.elements[sibling.id]).toEqual(sibling);
 
     const eligible = (definition: typeof def) =>
-      planSymbolResize({ ...model, elements: { ...model.elements, [type.id]: { ...type, definition } } }, plan, part, 48);
+      planSymbolResize({ ...model, elements: { ...model.elements, [type.id]: { ...type, definition } } }, plan, part, 12);
     expect(eligible({ ...def, instanceParams: [] })).toBeNull();
     expect(eligible({ ...def, instanceParams: def.instanceParams.map(p => ({ ...p, formula: "200" })) })).toBeNull();
     expect(eligible({ ...def, geometry: [{ kind: "box", center: [0, 0, 0], size: [{ param: "symbol_width" }, 300, 600] }] })).toBeNull();

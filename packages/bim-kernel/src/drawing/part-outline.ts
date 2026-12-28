@@ -212,6 +212,10 @@ export function growBox(box: { minX: number; minY: number; maxX: number; maxY: n
   if (p.y > box.maxY) box.maxY = p.y;
 }
 
+function symbolAtDetail(symbol: Pick<ResolvedSymbol, "detailLevels">, detail: DetailLevel): boolean {
+  return !symbol.detailLevels || symbol.detailLevels.includes(detail);
+}
+
 /** Shared class, detail and instance lines for drawing and symbol checks. */
 function planLines(model: Pick<ModelState, "elements">, part: PartInstance, type: PartTypeElement, detail: DetailLevel) {
   const classSymbolId = elementSymbolId(model.elements, part);
@@ -227,7 +231,7 @@ function planLines(model: Pick<ModelState, "elements">, part: PartInstance, type
         : levelSymbol
       : null;
   const rawSymbols = placedSymbol(symbolSource ? { ...type, definition: { ...type.definition, symbol: symbolSource } } : type, part);
-  const filteredSymbols = rawSymbols.filter((s) => !s.detailLevels || s.detailLevels.includes(detail));
+  const filteredSymbols = rawSymbols.filter((s) => symbolAtDetail(s, detail));
   const typeDisplay = solidProgram && !classSymbol && levelSymbol === null && directSymbol.length === 0 ? "model" : type.definition.model?.planDisplay;
   return { filteredSymbols, typeDisplay };
 }
@@ -269,6 +273,7 @@ export interface SymbolSizeAxis {
 export function planSymbolResize(model: ModelState, view: ViewElement, part: PartInstance, scale: number) {
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type" || part.planned || part.mount) return null;
+  if (view.deleted || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") || !Number.isFinite(scale) || scale <= 0) return null;
   const def = type.definition;
   const [rect] = def.symbol;
   if (def.symbol.length !== 1 || rect?.kind !== "rect" || rect.units === "paper" || rect.when || rect.upright) return null;
@@ -279,7 +284,10 @@ export function planSymbolResize(model: ModelState, view: ViewElement, part: Par
     if (p?.kind !== "length" || p.formula !== undefined) return null;
     const mm = paramValue(def, part.values, p.name);
     if (typeof mm !== "number" || !Number.isFinite(mm) || mm <= 0) return null;
-    return { name: p.name, mm, min: Math.max(0.01, p.min ?? 0), max: p.max ?? Infinity };
+    const min = Math.max(0.01, p.min ?? 0);
+    const max = p.max ?? Infinity;
+    if (min >= max || mm < min || mm > max) return null;
+    return { name: p.name, mm, min, max };
   };
   const width = axis(rect.size[0]);
   const depth = axis(rect.size[1]);
@@ -293,6 +301,8 @@ export function planSymbolResize(model: ModelState, view: ViewElement, part: Par
   const plan = view === model.elements[view.id] ? resolveViewElement(model.elements, view) : view;
   const look = elementLook(model, plan, part);
   const detail = look.detailLevel ?? plan.props?.detailLevel ?? "medium";
+  // A model's registry symbol may supply a different rectangle at this detail.
+  if (!symbolAtDetail(rect, detail)) return null;
   const symbolScale = plan.props?.symbolScale ?? 1;
   const classId = elementSymbolId(model.elements, part);
   if (classId !== null && symbolById(classId)) return null;

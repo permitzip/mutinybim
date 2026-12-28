@@ -50,9 +50,10 @@ it('coalesces a right-wheel gesture into one undoable instance edit and leaves z
   const { grip, submit, zoom } = fixture()
   fireEvent.wheel(grip, { deltaY: 100 })
   fireEvent.wheel(grip, { buttons: 2, ctrlKey: true, deltaY: 100 })
-  expect(zoom).toHaveBeenCalledTimes(2)
+  fireEvent.wheel(grip, { buttons: 2, altKey: true, deltaY: 100 })
+  expect(zoom).toHaveBeenCalledTimes(3)
   for (let i = 0; i < 2; i++) fireEvent.wheel(grip, { buttons: 2, deltaY: -100 })
-  expect(zoom).toHaveBeenCalledTimes(2)
+  expect(zoom).toHaveBeenCalledTimes(3)
   expect(screen.getByText(/Plan only/)).toBeTruthy()
   expect(submit).not.toHaveBeenCalled()
   fireEvent.mouseUp(window, { button: 2 })
@@ -108,4 +109,19 @@ it('previews a real corner drag and commits only on release', () => {
   expect(submit).toHaveBeenCalledWith({
     type: 'set_parameters', scope: 'instance', id: 'only-selected', values: { w: 600, d: 300 },
   }, 'resize plan symbol')
+})
+
+it('discards the entire held wheel gesture on Escape, including trailing events before release', () => {
+  const { grip, submit } = fixture()
+  const scroll = () => fireEvent.wheel(grip, { buttons: 2, deltaY: -100 })
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
+  scroll()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  scroll()
+  fireEvent.mouseUp(window, { button: 2 })
+  expect(submit).not.toHaveBeenCalled()
+  fireEvent.mouseDown(grip, { button: 2, buttons: 2 })
+  scroll()
+  fireEvent.mouseUp(window, { button: 2 })
+  expect(submit).toHaveBeenCalledTimes(1)
 })

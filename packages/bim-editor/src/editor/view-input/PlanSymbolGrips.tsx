@@ -33,6 +33,7 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
   const [preview, setPreview] = useState<Vec2 | null>(null)
   const suppressMenuUntil = useRef(0)
   const rightHeld = useRef(false)
+  const cancelledWheel = useRef(false)
 
   function finish(save: boolean) {
     const gesture = active.current
@@ -64,14 +65,17 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
     // Some devices omit the held button from WheelEvent.buttons. Remember
     // a genuine press here, and clear it even if the mouse is released outside.
     const press = (e: MouseEvent) => {
+      if (e.button === 2) cancelledWheel.current = false
       rightHeld.current = e.button === 2 && (overGrip(e) || overSymbol(e))
     }
     const wheel = (e: WheelEvent) => {
       if (e.buttons !== 2 && !(e.buttons === 0 && rightHeld.current)) return
-      if (e.ctrlKey || e.shiftKey || e.metaKey || !e.deltaY || active.current?.kind === 'corner') return
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !e.deltaY || active.current?.kind === 'corner') return
       if (!active.current && !overGrip(e) && !overSymbol(e)) return
       e.preventDefault()
       e.stopPropagation()
+      // A device can send trailing scroll ticks after Escape while the button stays down.
+      if (cancelledWheel.current) return
       const size = wheelSize(axes, active.current?.size ?? sizeOf(axes), e.deltaY)
       active.current = { kind: 'wheel', size }
       setPreview(size)
@@ -84,10 +88,12 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
     }
     const release = (e: MouseEvent) => {
       if (e.button !== 2) return
+      cancelledWheel.current = false
       rightHeld.current = false
       if (active.current?.kind === 'wheel') finish(true)
     }
     const cancel = () => {
+      if (active.current?.kind === 'wheel') cancelledWheel.current = true
       rightHeld.current = false
       finish(false)
     }
@@ -129,7 +135,7 @@ export function PlanSymbolGrips({ id, clipId, axes, frame, pixel, units, submit,
         <g pointerEvents="none">
           <polygon points={points.map(p => p.x + ',' + p.y).join(' ')} stroke={INK} strokeWidth={1.5 * pixel} strokeDasharray={4 * pixel + ' ' + 2 * pixel} fill={INK} fillOpacity={0.1} />
           <rect x={frame.center.x - labelWidth / 2} y={top - 34 * pixel} rx={4 * pixel} width={labelWidth} height={22 * pixel} fill={SURFACE} stroke={INK} strokeWidth={pixel} />
-          <text x={frame.center.x} y={top - 19 * pixel} fontSize={12 * pixel} textAnchor="middle" fill={INK}>{label}</text>
+          <text x={frame.center.x} y={top - 19 * pixel} fontSize={12 * pixel} textAnchor="middle" fill="var(--mutiny-text)">{label}</text>
         </g>
       )}
       {points.map((p, i) => (
