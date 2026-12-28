@@ -108,6 +108,9 @@ export const mutinyDarkTheme: MutinyTheme = {
     danger: "#E8705A",
     dangerForeground: MUTINY_PALETTE.ink,
     focusRing: MUTINY_PALETTE.lime,
+    paper: MUTINY_PALETTE.paperCream,
+    paperText: MUTINY_PALETTE.ink,
+    paperMuted: "#625F54",
   },
   viewer: {
     background: MUTINY_PALETTE.ink,
@@ -174,6 +177,7 @@ const COLOR_PAIRS: readonly (readonly [ColorSlot, ColorSlot, number])[] = [
   ["text", "field", TEXT],
   ["muted", "field", TEXT],
   ["text", "accentSubtle", TEXT],
+  ["muted", "accentSubtle", TEXT],
   ["accentForeground", "accent", TEXT],
   ["dangerForeground", "danger", TEXT],
   ["danger", "panel", TEXT],
@@ -190,6 +194,8 @@ const COLOR_PAIRS: readonly (readonly [ColorSlot, ColorSlot, number])[] = [
   ["selection", "surface", GRAPHIC],
   ["selection", "panel", GRAPHIC],
   ["selection", "accentSubtle", GRAPHIC],
+  ["paperText", "paper", TEXT],
+  ["paperMuted", "paper", TEXT],
 ];
 
 const VIEWER_PAIRS: readonly (readonly [ViewerSlot, ViewerSlot, number])[] = [

@@ -69,6 +69,7 @@ From an add-on.
 | `civil.daylight_outside_parcel` | error | 1 | `default`, `issue` | none | Daylight grading extends outside the parcel boundary |
 | `civil.water_trapped` | warning | 1 | `default`, `issue` | [`minPondingDepthMm`](#civilwater_trapped) | Potential trapped surface water or incomplete ponding evidence |
 | `civil.road_not_drawn` | error | 1 | `default`, `issue` | none | Road strip that can't be drawn on its centreline |
+| `civil.road_surface_out_of_date` | warning | 1 | `default`, `issue` | none | Graded road surface that no longer fits its road or ground |
 | `civil.terrain_wall_contact` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain does not meet its designated wall face |
 | `civil.terrain_wall_grade` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain differs from the intended height along a wall |
 | `civil.hgl_surcharge` | warning | 1 | `default`, `issue` | none | Storm HGL surcharges pipe crown or violates rim freeboard |
@@ -95,7 +96,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue`, `constructability` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue`, `constructability` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
-| `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
+| `duct-ceiling-clearance` | warning | 4 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
 | `equipment-air-clearance-missing` | warning | 3 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
 | `equipment-service-space` | warning | 1 | `default`, `coordination`, `issue` | [`depth_in`](#equipment-service-space), [`height_in`](#equipment-service-space), [`width_in`](#equipment-service-space) | Mechanical equipment with no clear space to service it, or a closed ceiling through its service access |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
@@ -339,6 +340,7 @@ Built in.
 | `pressurization-airflow-missing` | info | 1 | `default`, `issue` | none | An exhaust fan, makeup air unit or unit with no airflow typed |
 | `makeup-air-tempering-unknown` | info | 1 | `default`, `issue` | none | Makeup air whose tempering or design temperatures aren't stated |
 | `duct-rated-crossing` | warning | 2 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
+| `duct-damper-placeholder` | warning | 1 | `default`, `issue` | none | Damper frame has no duct connection |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
 | `energy-code-option-missing` | warning | 1 | `default`, `issue` | limits: the project's energy code of record: mechanical.energyCode(ctx), changed with mechanical.saveEnergyCode | A unit is past an energy-code threshold without the option it requires |

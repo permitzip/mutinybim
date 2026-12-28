@@ -28,6 +28,7 @@ import { CIVIL_CLEAR_VISION_READ } from "./clear-vision";
 import { evaluateLandscaping } from "./landscaping";
 import { CIVIL_PLANT_SPREAD_READ } from "./plant-spread";
 import { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
+import { CIVIL_ROAD_GROUND_READ } from "./road-grading";
 import { CIVIL_ROAD_REPORT_READ } from "./road-report";
 import { CIVIL_SLOPE_TIE_IN_READ } from "./slope-tie-in";
 import { CIVIL_SITE_YIELD_READ } from "./site-yield";
@@ -597,6 +598,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_FEATURE_LINE_EXCHANGE_READ,
   CIVIL_ROAD_REPORT_READ,
   CIVIL_STREET_REFERENCE_READ,
+  CIVIL_ROAD_GROUND_READ,
   CIVIL_STORM_HYDRAULICS_READ,
   CIVIL_GRADING_DIAGNOSTICS_READ,
   CIVIL_SITE_UTILITIES_READ,

@@ -64,7 +64,9 @@ describe("the Mechanical add-on", () => {
     // One occupancy rule: fewer people than the table with no approval recorded.
     // One clearance rule: equipment that declares no zone for its outdoor or condenser air.
     // One service rule: a unit with nowhere to stand and work on it.
-    expect(lint).toHaveLength(24);
+    // A damper frame with no duct connection cannot protect the crossing.
+    expect(lint).toHaveLength(25);
+    expect(lint).toContainEqual(expect.objectContaining({ id: "duct-damper-placeholder", version: 1, severity: "warning" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "energy-code-option-missing", version: 1, severity: "warning" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "equipment-service-space", version: 1, severity: "warning" }));
