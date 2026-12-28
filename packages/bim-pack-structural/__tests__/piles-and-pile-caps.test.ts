@@ -94,8 +94,8 @@ describe("piles and pile caps", () => {
     const cap = planGraphicsOf(el("pc-1"), ctx);
     expect(cap).toContainEqual(expect.objectContaining({ form: "polyline", closed: true, dash: "hidden" }));
     expect(cap).toContainEqual(expect.objectContaining({ form: "tag_place" }));
-    for (const [id, x, y] of [["p-1", 609.6, -609.6], ["p-2", -609.6, 609.6]] as const) {
-      expect(planGraphicsOf(el(id), ctx)).toMatchObject([{ form: "arc", center: { x, y }, radiusMm: 203.2, sweepDeg: 360 }, { form: "tag_place", text: "P0" }]);
+    for (const [id, x, y, mark] of [["p-1", 609.6, -609.6, "P0"], ["p-2", -609.6, 609.6, "P1"]] as const) {
+      expect(planGraphicsOf(el(id), ctx)).toMatchObject([{ form: "arc", center: { x, y }, radiusMm: 203.2, sweepDeg: 360 }, { form: "tag_place", text: mark }]);
     }
   });
 
