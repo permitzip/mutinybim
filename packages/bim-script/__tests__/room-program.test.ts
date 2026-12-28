@@ -157,3 +157,8 @@ it("keeps exact tallies when detailed evidence has to fit a script report", () =
   expect(report.spaces.length + report.omittedSpaceDetails).toBe(64);
   expect(jsonBytes([{ label: "Reviewed room program", value: report }])).toBeLessThan(16 * 1024);
 });
+
+it("refuses an option it does not read", async () => {
+  await expect(run(model, { ...spec(["office"]), actualSpaceIDs: ["office"] } as never)).rejects.toThrow("actualSpaceIDs");
+  await expect(run(model, spec(["office"], [{ use: office, required: 2 } as never]))).rejects.toThrow("required");
+});

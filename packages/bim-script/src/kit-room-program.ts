@@ -5,6 +5,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { measure, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { jsonBytes, MAX_SCRIPT_REPORT_BYTES } from "./output";
 import { sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
@@ -54,6 +55,7 @@ export type SpaceAdjacencyReport =
     };
 
 const MAX_ADJACENCY_PAIRS = 64;
+const PAIR_OPTIONS = knownOptionKeys<SpaceAdjacencyPair>({ a: true, b: true, relation: true });
 const ADJACENCY_RELATIONS: readonly string[] = ["required", "preferred", "prohibited"];
 /** Everything the boundaries read: rooms, the walls and lines between them, what is in the walls, and what closes them above and below. */
 const ADJACENCY_KINDS = ["level", "space", "wall", "opening", "space_separator", "ceiling", "slab", "roof"] as const;
@@ -129,6 +131,7 @@ export function spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacenc
   if (!Array.isArray(pairs) || pairs.length === 0 || pairs.length > MAX_ADJACENCY_PAIRS) fail(`give 1 to ${MAX_ADJACENCY_PAIRS} pairs of { a, b, relation }.`);
   for (const p of pairs) {
     if (typeof p?.a !== "string" || typeof p.b !== "string" || !p.a || !p.b) fail("each pair needs the space IDs `a` and `b`.");
+    assertKnownOptions(p, PAIR_OPTIONS, "spaceAdjacency.pairs");
     if (p.a === p.b) fail(`${p.a} is paired with itself. Name two different spaces.`);
     if (!ADJACENCY_RELATIONS.includes(p.relation)) fail(`the relation for ${p.a} and ${p.b} must be "required", "preferred" or "prohibited".`);
   }
@@ -324,7 +327,12 @@ export function compareRoomProgram(spec: RoomProgramSpec, find: (id: string) => 
   return { ...summary, spaces, omittedSpaceDetails: evidence.length - spaces.length };
 }
 
+const PROGRAM_OPTIONS = knownOptionKeys<RoomProgramSpec>({ name: true, targets: true, actualSpaceIds: true });
+const TARGET_OPTIONS = knownOptionKeys<RoomProgramTarget>({ use: true, requiredCount: true, targetAreaPerSpace: true });
+
 /** Read only. Compares the supplied spaces with a brief's counts and areas per space use. */
 export function roomProgramComparison(ctx: ScriptContext, spec: RoomProgramSpec): RoomProgramComparison {
+  assertKnownOptions(spec, PROGRAM_OPTIONS, "roomProgramComparison");
+  if (Array.isArray(spec?.targets)) for (const t of spec.targets) assertKnownOptions(t, TARGET_OPTIONS, "roomProgramComparison.targets");
   return compareRoomProgram(spec, (id) => ctx.model.find(id));
 }
