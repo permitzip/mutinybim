@@ -233,6 +233,26 @@ The trade tabs size whole systems:
   are suggested; nothing changes until you accept. On, suggested sizes apply
   as you model.
 
+### Upsize branch wire for voltage drop
+
+Open **Electrical › Panel view**, choose a panel and select a circuit.
+Leave **Breaker (A)** at the required rating. Under **Wire**, choose the
+larger size you need. Check the equipment ground shown below the selector
+before you save. This step uses NEC 250.122(B) for a single set of
+conductors. Check the actual voltage drop separately.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/branch-wire-dark.png">
+  <img alt="Circuit HP-1-7 with a 20 A breaker, #8 copper wire and a proposed #8 equipment ground" src="images/branch-wire-light.png" width="720">
+</picture>
+
+Try circuit 7 on panel HP-1 in the Showcase model. Change the wire from
+`#10` to `#8` and save. The **Wire** column on sheet E-101 reads `2#8, #8 G`.
+A larger existing ground is kept. To clear the manual conductor sizes and
+resume automatic sizing, choose **Default for the breaker** and save.
+
+![Panel HP-1 with #8 wire and ground on circuit 7, #10 on circuit 9 and #12 on circuit 11, each at 20 A](images/branch-wire-schedule.png)
+
 ## Spaces and rooms
 
 Spaces are the rooms and zones you design for. Open them from the **Plan**
