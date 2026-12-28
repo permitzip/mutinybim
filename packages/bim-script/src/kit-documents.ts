@@ -2643,8 +2643,14 @@ function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, 
  * the whole model a script and the sheet read the same value; on part of it, a stack's fixture units
  * (or any value walked over the model) come out smaller with no sign they are, so refuse instead.
  */
-export function scheduleReadIssue(slice: Pick<ModelSlice, "complete" | "reads">, name: string, reads: ScheduleReads | undefined, what: "Schedule" | "Chart" = "Schedule"): string | null {
-  if (!reads || slice.complete || slice.reads.all) return null;
+export function scheduleReadIssue(slice: Pick<ModelSlice, "complete" | "areaOnly" | "reads">, name: string, reads: ScheduleReads | undefined, what: "Schedule" | "Chart" = "Schedule"): string | null {
+  if (!reads) return null;
+  // A host may load every record within a level or zone. Even reads.all then
+  // cannot establish that a key occurs on only one row of the full schedule.
+  if (slice.areaOnly && (reads.whole || reads.connections || reads.kinds.length)) {
+    return `${what} "${name}" needs records beyond this area. Run without a level or zone filter.`;
+  }
+  if (slice.complete || slice.reads.all) return null;
   const why = `so its values could differ from what the sheet prints`;
   if (reads.whole) return `${what} "${name}" reads the whole model, and this script's reads bring only part of it, ${why}. Set reads: { all: true } and run the script again.`;
   const missing = reads.kinds.filter((kind) => !sliceHoldsAll(slice, kind));

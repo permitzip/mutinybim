@@ -256,13 +256,16 @@ export function stageScheduleCsvFill(session: ScheduleSession, spec: ScheduleCsv
   const keyAt = at(spec.match.csv);
   const keyColumn = columnOf(spec.match.column);
   if (keyColumn.valueType !== "text" && keyColumn.valueType !== "choice") fail(`Match lines on a text column such as a mark; "${keyColumn.heading}" holds ${keyColumn.valueType} values.`);
+  const keysOf = (column: RowSetColumn) => [`column:${column.id}`, ...(session.writeKeys?.(column.id) ?? [])];
+  const protectedKeys = new Set(keysOf(keyColumn));
   const mapped = new Set<string>();
   const maps = Array.from(spec.columns, (m) => {
     if (!m || typeof m !== "object") return fail("Each column map is { csv, column }.");
     const column = columnOf(m.column);
-    if (column.id === keyColumn.id) fail(`"${m.column}" is the column lines are matched by. It is not written.`);
-    if (mapped.has(column.id)) fail(`"${m.column}" is mapped twice. Choose one CSV heading for it.`);
-    mapped.add(column.id);
+    const keys = keysOf(column);
+    if (keys.some((key) => protectedKeys.has(key))) fail(`"${m.column}" is the column lines are matched by. It is not written.`);
+    if (keys.some((key) => mapped.has(key))) fail(`"${m.column}" is mapped twice. Choose one CSV heading for it.`);
+    for (const key of keys) mapped.add(key);
     if (!column.writer || column.kind === "expand") fail(`"${column.heading}" can't be typed in${column.lockedReason ? `: ${column.lockedReason}` : ""}, so a CSV can't fill it.`);
     if (column.writer?.scope === "type") fail(`"${column.heading}" is a type value: one edit changes every element of the type. Edit it with typed cell edits instead.`);
     if (m.unit !== undefined && m.unitFrom !== undefined) fail(`Give "${m.column}" a unit or a unit heading (unitFrom), not both.`);

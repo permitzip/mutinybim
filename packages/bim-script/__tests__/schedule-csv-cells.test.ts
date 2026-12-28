@@ -9,6 +9,7 @@
  * is refused, and nothing in the text is run as a formula.
  */
 import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { scheduleV1ToV2 } from "@permitzip/bim-kernel/schedules";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { building, checkScriptOutput, defineScript, documents, equipment, parts, runScript, sliceModel, units, type ScheduleCellEditResult, type ScheduleCsvFillSpec, type ScheduleCsvLine, type ScriptDefinition } from "../src";
 
@@ -31,9 +32,19 @@ async function setup(): Promise<ModelState> {
       box.box({ length: units.mm(400), width: units.mm(400), height: units.mm(400) });
       ctx.edit({ type: "save_part_types", types: [{ typeId: TYPE, definition: box.build() }] });
       for (const [n, mark] of ["B-1", "B-2", "B-3", "B-4", "B-5"].entries()) equipment.place(ctx, { id: `p${n + 1}`, level, type: TYPE, at: { x: units.mm(1000 * n), y: units.mm(0) }, mark, values: { note: "original" } });
-      // Two parts share a mark: a CSV line for it matches two rows.
-      equipment.place(ctx, { id: "p6", level, type: TYPE, at: { x: units.mm(6000), y: units.mm(0) }, mark: "B-5", values: {} });
+      // B-5 occurs on two levels. A script seeing just one level must not treat it as unique.
+      const upper = building.level(ctx, { id: "upper", name: "Upper", elevation: units.mm(3000) });
+      equipment.place(ctx, { id: "p6", level: upper, type: TYPE, at: { x: units.mm(6000), y: units.mm(0) }, mark: "B-5", values: {} });
       documents.schedule(ctx, { id: "sched", name: "Box schedule", category: "generic", columns: ["mark", "run_length", "count_each", "note", "rating"] });
+      const base = scheduleV1ToV2({ title: "Aliases", category: "generic", columns: [{ field: "mark" }, { field: "note" }] });
+      ctx.edit({
+        type: "create_view", viewType: "schedule", name: base.name, viewId: "aliases",
+        props: { scheduleV2: { ...base, columns: [
+          ...base.columns,
+          { id: "mark_copy", kind: "field", path: "mark", heading: "Second mark" },
+          { id: "note_copy", kind: "field", path: "param.note", heading: "Second note" },
+        ] } },
+      });
     },
   });
   let model: ModelState | undefined;
@@ -254,5 +265,64 @@ it("restores the whole fill if a script catches a later parameter refusal", asyn
   const result = await execute(model, script);
   if (result.kind !== "edits") throw new Error("Expected a report");
   expect(result.report?.[0]?.value).toEqual({ caught: true, notes: ["original", "original"], lengths: [null, null] });
+  expect(result.batches).toEqual([]);
+});
+
+it("cannot treat a duplicate mark as unique on a level-scoped all-records read", async () => {
+  const spec = { ...SPEC, csv: "Mark,Note\nB-5,ambiguous", columns: [{ csv: "Note", column: "note" }], apply: [2] };
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      try {
+        ctx.report("result", documents.editScheduleCells(ctx, "sched", spec));
+      } catch (error) {
+        ctx.report("refusal", error instanceof Error ? error.message : String(error));
+      }
+    },
+  });
+  const elements = { ...model.elements };
+  delete elements.p6;
+  delete elements.upper;
+  const slice = sliceModel({ ...model, elements }, script.manifest.reads, [], SERVER_FEATURES, {}, { areaOnly: true });
+  expect(slice).toMatchObject({ areaOnly: true, complete: true, reads: { all: true } });
+  const partial = await runScript(script, { slice, values: {}, scriptHash: "level-scoped" });
+  const complete = await execute(model, script);
+  if (partial.kind !== "edits" || complete.kind !== "edits") throw new Error("Expected CSV reports");
+  expect(complete.report?.[0]?.value).toMatchObject({ edited: 0, csv: { counts: { several_rows: 1 } } });
+  expect(complete.batches).toEqual([]);
+  expect(partial.report?.[0]).toMatchObject({ label: "refusal", value: expect.stringMatching(/without a level or zone/i) });
+  expect(partial.batches).toEqual([]);
+});
+
+it("protects the match writer and prevents duplicate writes through aliases", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const attempt = (key: string, ref: string, other?: string) => {
+        try {
+          documents.editScheduleCells(ctx, "aliases", {
+            csv: "Key,New,Also\nB-1,replacement,different",
+            match: { csv: "Key", column: key },
+            columns: [{ csv: "New", column: ref }, ...(other ? [{ csv: "Also", column: other }] : [])],
+            apply: [2],
+          });
+          return "accepted";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
+      const forward = attempt("mark", "mark_copy");
+      const reverse = attempt("Second mark", "mark");
+      const duplicate = attempt("mark", "note", "note_copy");
+      const first = documents.scheduleRows(ctx, "aliases").rows.find((row) => row.element === "p1");
+      ctx.report("after", { forward, reverse, duplicate, mark: first?.cells.mark, note: first?.cells.note });
+    },
+  });
+  const result = await execute(model, script);
+  if (result.kind !== "edits") throw new Error("Expected a report");
+  expect(result.report?.[0]?.value).toMatchObject({
+    forward: expect.stringMatching(/matched by/), reverse: expect.stringMatching(/matched by/),
+    duplicate: expect.stringMatching(/mapped twice/), mark: "B-1", note: "original",
+  });
   expect(result.batches).toEqual([]);
 });
