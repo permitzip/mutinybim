@@ -105,6 +105,7 @@ export type { WhichChangedGroup, WhichChangedReport, WhichChangedSpec } from "./
 export * from "./kit-cost";
 export type { CompareOptionsSpec, PlaceOptionComparisonSpec, DesignOptionComparison, DesignOptionCost, DesignOptionEnergy, DesignOptionMetric, DesignOptionNotCompared, DesignOptionRow } from "./kit-design-options";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal } from "./kit-design-value";
+export type { CompareMeasuredSpec, PlaceMeasuredEnergySpec, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMonth, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergyUnit, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PredictedFuelSeries, PredictedRun, ReadingSource } from "./kit-measured-energy";
 export * from "./kit-schedule";
 export type { BillBasis, BillLeadTime, BillOfMaterials, BillOfMaterialsProblem, BillOfMaterialsReadOptions, BillOfMaterialsRow, BillSubmittal, LeadTimeInput } from "./kit-bill-of-materials";
 export type { RecordSetCheck, RecordSetCheckInput, RecordSetManifest, RecordSetPlan, RecordSetPlanOptions, RecordSetVerifyInput } from "./kit-record-set";
@@ -140,7 +141,7 @@ export type { WoodCutInfo, WoodCutListInfo, WoodCutListOptions } from "./kit-woo
 export type { CatalogHoleRulesSpec, FramingCutInfo, HoleRuleSpec, ServiceContactInfo, ServiceContactsInfo, ServiceContactsOptions } from "./kit-framing-cuts";
 export type { ServiceRouteCandidate, ServiceRoutesSpec, ServiceRouteSuggestions, ServiceRouteThrough } from "./kit-service-routes";
 export type { WallBracingInfo, WallBracingLineInfo, WallBracingSpec } from "./kit-wall-bracing";
-export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, StudPackDesignSpec, StudPackProposal, WoodMemberCheckInfo } from "./kit-wood-member";
+export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, SlopedMemberDesignInfo, SlopedMemberDesignSpec, StudPackDesignSpec, StudPackProposal, WoodMemberCheckInfo } from "./kit-wood-member";
 export type { PanelConstruction } from "@permitzip/bim-pack-structural";
 export type { NdsCodeOfRecordInfo, WallHeaderDesignInfo, WallHeaderDesignSpec, WallStudDesignInfo, WallStudDesignSpec, WoodCheckInfo, WoodDesignCandidateInfo, WoodDesignRecordInfo } from "./kit-wood-design";
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
