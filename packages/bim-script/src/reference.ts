@@ -13477,6 +13477,76 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+/** A hole through the top: a box centred at at, or its own corners. */
+export interface CountertopCutoutSpec {
+  readonly at?: PlanPoint;
+  readonly width?: Measure;
+  readonly depth?: Measure;
+  /** Counter-clockwise. Default 0. */
+  readonly rotationDeg?: number;
+  readonly points?: readonly PlanPoint[];
+}
+
+export interface CountertopSpec {
+  /** Cabinets in one straight run. The top takes their line, depth and height. Or give level, points and underside. */
+  readonly casework?: readonly string[];
+  /** Past the run. left and right are as seen looking along it, the way its cabinets are turned. */
+  readonly overhang?: { readonly start?: Measure; readonly end?: Measure; readonly left?: Measure; readonly right?: Measure };
+  readonly level?: string;
+  readonly points?: readonly PlanPoint[];
+  /** The underside above the level. */
+  readonly underside?: Measure;
+  readonly thickness: Measure;
+  readonly cutouts?: readonly CountertopCutoutSpec[];
+  /** Material id, such as "architecture.quartz_counter". */
+  readonly material?: string;
+  readonly mark?: string;
+  readonly id?: string;
+}
+
+export interface CountertopReportSpec {
+  /** Only these tops. Default: every countertop. */
+  readonly ids?: readonly string[];
+  /** Report a top that reaches further than this past the casework under it. */
+  readonly maxReach?: Measure;
+  /** Report a cutout that leaves a narrower strip of top than this. */
+  readonly minStrip?: Measure;
+}
+export interface CountertopCutout {
+  /** Along its longest side, and across. */
+  readonly lengthMm: number;
+  readonly widthMm: number;
+  readonly areaM2: number;
+  /** The narrowest strip of top left beside it, to the edge or to another cutout. */
+  readonly stripMm: number;
+  /** What stands in it: the sink, the cooktop. */
+  readonly itemIds: readonly string[];
+}
+
+export interface CountertopReport {
+  readonly id: string;
+  readonly mark: string | null;
+  readonly levelId: string;
+  /** Top surface above its level. */
+  readonly heightMm: number;
+  readonly thicknessMm: number;
+  readonly materialId: string | null;
+  /** The whole outline, and what is left after the cutouts. */
+  readonly grossM2: number;
+  readonly areaM2: number;
+  readonly volumeM3: number;
+  readonly outerEdgeMm: number;
+  readonly cutoutEdgeMm: number;
+  readonly cutouts: readonly CountertopCutout[];
+  /** Casework whose top meets the underside. */
+  readonly onIds: readonly string[];
+  /** Top with no casework under it, and how far its furthest spot is from the nearest piece (to 10 mm). Null with none under it. */
+  readonly unsupportedM2: number;
+  readonly furthestMm: number | null;
+  /** What stands on the top, clear of the cutouts. */
+  readonly standingIds: readonly string[];
+  readonly problems: readonly { readonly problem: "nothing_under" | "reaches_too_far" | "empty_cutout" | "strip_too_thin" | "runs_into" | "no_material" | "unread"; readonly ids: readonly string[]; readonly message: string }[];
+}
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
