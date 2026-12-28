@@ -4,7 +4,7 @@
  * Showcase sheet P-120 (#2328): two cold water runs on Level 1 that don't meet, measured end to end the way
  * routes.measureEnds does, and an angular dimension at the low run's 45 degree offset.
  */
-import { buildSheetSceneFor, dimensionLabels, sceneToSvg, validateModel, type DrawingItem, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, dimensionLabels, sceneToSvg, sheetProof, validateModel, type DrawingItem, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
   RUN_END_MEASURE_ANGLE, RUN_END_MEASURE_FROM, RUN_END_MEASURE_NOTE, RUN_END_MEASURE_PLAN, RUN_END_MEASURE_SHEET, RUN_END_MEASURE_TO, runEndMeasureNumbers,
@@ -32,12 +32,19 @@ describe("Showcase P-120: measure between run ends, and an angular plan dimensio
     expect(n.angleDeg).toBeCloseTo(180, 6);
   });
 
+  it("keeps the remote study off the building water riser", () => {
+    expect(sheetProof(model, "sheet-p101").counts.viewport_overhang).toBe(0);
+  });
+
   it("prints the 45 degree offset as an angular dimension, and quotes the numbers in the note", () => {
     const item = model.elements[RUN_END_MEASURE_ANGLE] as DrawingItem;
     expect(item.dim).toMatchObject({ kind: "angular" });
     const view = model.elements[RUN_END_MEASURE_PLAN] as ViewElement;
     expect(dimensionLabels(model, view, item)).toEqual(["45°"]);
     const scene = buildSheetSceneFor(model, RUN_END_MEASURE_SHEET, { projectName: "Showcase" });
+    const title = scene.titleBlockFits?.find(fit => fit.field === "sheet_title");
+    expect(title).toBeUndefined();
+    expect(scene.primitives.some(p => p.kind === "text" && p.text === "PIPE ENDS & OFFSET ANGLE")).toBe(true);
     expect(scene.textBlocks?.some((block) => block.itemId === RUN_END_MEASURE_NOTE)).toBe(true);
     const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
     expect(printed).toContain("45°");

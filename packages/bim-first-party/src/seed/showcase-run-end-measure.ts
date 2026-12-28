@@ -76,7 +76,7 @@ export function showcaseRunEndMeasureSheet(model: ModelState): readonly Command[
       { id: "low", at: pt(1, -1.6), text: "LOW RUN, 9'-0\" UP: OPEN END AT EAST" },
       { id: "high", at: pt(17, 7), text: "HIGH RUN, 11'-0\" UP: START AT WEST" },
     ].map(({ id, at, text }): Command => ({ type: "add_drawing_item", itemId: `tag-p120-${id}`, ownerId: RUN_END_MEASURE_PLAN, shape: "text", points: [at], text, textSize: 2.2 })),
-    { type: "create_sheet", sheetId: RUN_END_MEASURE_SHEET, number: "P-120", name: "RUN END MEASUREMENT AND AN OFFSET ANGLE", discipline: "plumbing", group: "Plumbing", sortOrder: 620 },
+    { type: "create_sheet", sheetId: RUN_END_MEASURE_SHEET, number: "P-120", name: "PIPE ENDS & OFFSET ANGLE", discipline: "plumbing", group: "Plumbing", sortOrder: 620 },
     { type: "place_viewport", viewportId: "vp-p120-run-ends", sheetId: RUN_END_MEASURE_SHEET, viewId: RUN_END_MEASURE_PLAN, center: { x: 380, y: 330 }, scale: 24 },
     {
       type: "create_text_note",
