@@ -3,7 +3,7 @@ import { asElementId, isLiveElement, type ElementId, type ModelState, type Vec2,
 import { z } from "zod";
 import { offsetPoint, roadStationAt, roadStations, type RoadPath, type RoadStation } from "./road-geometry";
 import { pathOfStrip, roadStrips, stripProblem, stripSection } from "./road-strips";
-import { roadJunctions, stripCuts } from "./road-junction-solve";
+import { gradingJunctionReads, stripCuts } from "./road-junction-solve";
 import { civilStationText } from "./stationing";
 import { decodeGradingRecord, GRADING_SURFACE_KIND, gradingSurfaceQuery, type TinFace } from "./surfaces";
 
@@ -179,7 +179,6 @@ export function gradeRoad(model: ModelState, ask: RoadGroundAsk): GradedRoad | {
   const endsAtJunction = fromMm > whole.fromMm || toMm < whole.toMm;
   const road = endsAtJunction ? pathOfStrip(elements, { alignmentId: first.alignmentId, fromStationMm: fromMm, toStationMm: toMm }) : whole;
   if (!road || "problem" in road) return { refused: `${first.roadName} has nothing left to grade outside its junctions.` };
-  const junctionIds = roadJunctions(elements).filter((j) => j.sideRoadId === ask.roadId).map((j) => asElementId(j.id));
 
   // Right to left, each strip's two edges at the height the ground is graded to.
   const across = strips.map((s) => {
@@ -228,7 +227,7 @@ export function gradeRoad(model: ModelState, ask: RoadGroundAsk): GradedRoad | {
   const level = road.path.levelId;
   return {
     roadId: ask.roadId, name: first.roadName, alignmentId: first.alignmentId, road, everyMm, sections, endsAtJunction,
-    reads: [asElementId(first.alignmentId), ...(level ? [level] : []), ...strips.map((s) => asElementId(s.id)), asElementId(ask.groundId), ...junctionIds],
+    reads: [...new Set([asElementId(first.alignmentId), ...(level ? [level] : []), ...strips.map((s) => asElementId(s.id)), asElementId(ask.groundId), ...gradingJunctionReads(elements, ask.roadId)])],
   };
 }
 

@@ -278,13 +278,14 @@ export function joinRoads(ctx: ScriptContext, spec: JunctionSpec): string {
   const helper = "civil.junction";
   assertKnownOptions(spec, JUNCTION_KEYS, helper);
   const r = spec.radius;
-  if (r && !("kind" in r)) assertKnownOptions(r, RADIUS_KEYS, `${helper} radius`);
-  const [left, right] = r && !("kind" in r) ? [r.left, r.right] : [r, r];
+  const paired = r && typeof r === "object" && !("kind" in r);
+  if (paired) assertKnownOptions(r, RADIUS_KEYS, `${helper} radius`);
+  const [left, right] = paired ? [r.left, r.right] : [r, r];
   const junctionId = spec.id ?? ctx.id("junction");
   ctx.edit({
     type: "civil.layout_junction", junctionId, name: spec.name, throughRoadId: spec.through, sideRoadId: spec.side,
     leftRadiusMm: mm(left, `${helper}: radius`), rightRadiusMm: mm(right, `${helper}: radius`),
-    ...(spec.end !== undefined ? { sideEnd: spec.end } : {}), ...(spec.depth ? { depthMm: mm(spec.depth, `${helper}: depth`) } : {}),
+    ...(spec.end !== undefined ? { sideEnd: spec.end } : {}), ...(spec.depth !== undefined ? { depthMm: mm(spec.depth, `${helper}: depth`) } : {}),
     ...(spec.material !== undefined ? { materialId: spec.material } : {}), ...(spec.replace !== undefined ? { replace: spec.replace } : {}),
   } as PackCommand);
   return junctionId;

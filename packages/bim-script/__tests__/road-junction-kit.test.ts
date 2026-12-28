@@ -39,6 +39,8 @@ describe("civil.junction, civil.junctionReport and civil.roadNetwork", () => {
         civil.junction(ctx, { name: "Corner", through: line("A", [0, 0], [60, 0]), side: line("B", [30, -30], [30, 0]), ...spec } as JunctionSpec);
       },
     });
+    await expect(run(asking({ radius: 5 }))).rejects.toThrow(/radius must be a length/);
+    await expect(run(asking({ radius: units.m(5), depth: 0 }))).rejects.toThrow(/depth must be a length/);
     await expect(run(asking({}))).rejects.toThrow(/radius must be a length/);
     await expect(run(asking({ radius: { left: units.m(5) } }))).rejects.toThrow(/radius must be a length/);
     await expect(run(asking({ radius: units.m(5), speed: 30 }))).rejects.toThrow(/speed/);

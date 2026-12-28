@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { isLiveElement, recordsOfKinds, type BimElement, type Component, type PathPlacement, type UnitSystem } from "@permitzip/bim-kernel";
+import { isLiveElement, recordSlots, recordsOfKinds, type BimElement, type Component, type PathPlacement, type UnitSystem } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS } from "./ids";
 import { foldStation, roadPath, roadStations, ROAD_JOINT_MAX_DEG, type RoadPath, type RoadPathProblem, type StripSection } from "./road-geometry";
 import { civilStationText } from "./stationing";
@@ -48,10 +48,31 @@ export function stripSection(strip: Pick<RoadStrip, "side" | "innerMm" | "widthM
 
 type Elements = Readonly<Record<string, BimElement>>;
 
+// A solve reads the same through road for each side road. Index immutable
+// records once per snapshot and decode only the requested road. A draft
+// never outlives this read and no mutable parsed result is shared.
+const stripsByRoad = new WeakMap<Elements, Map<string, BimElement[]>>();
+function candidateStrips(elements: Elements, roadId?: string): readonly BimElement[] {
+  if (roadId === undefined) return recordsOfKinds(elements, [ROAD_STRIP_KIND]);
+  let index = stripsByRoad.get(elements);
+  if (!index) {
+    index = new Map<string, BimElement[]>();
+    for (const el of recordsOfKinds(elements, [ROAD_STRIP_KIND])) {
+      if (!("roadId" in el) || typeof el.roadId !== "string") continue;
+      const id = el.roadId.trim();
+      const group = index.get(id);
+      if (group) group.push(el);
+      else index.set(id, [el]);
+    }
+    if (recordSlots(elements)) stripsByRoad.set(elements, index);
+  }
+  return index.get(roadId) ?? [];
+}
+
 /** The strips of one road, live, in the order they lie from the far left to the far right. */
 export function roadStrips(elements: Elements, roadId?: string): RoadStrip[] {
   const out: RoadStrip[] = [];
-  for (const el of recordsOfKinds(elements, [ROAD_STRIP_KIND])) {
+  for (const el of candidateStrips(elements, roadId)) {
     const strip = isLiveElement(el) ? readRoadStrip(el) : null;
     if (strip && (roadId === undefined || strip.roadId === roadId)) out.push(strip);
   }
@@ -72,7 +93,7 @@ export function alignmentPath(elements: Elements, alignmentId: string): { readon
   const el = elements[alignmentId];
   if (el?.kind !== "component" || !isLiveElement(el) || el.classId !== CIVIL_CLASS.alignment || el.placement?.kind !== "path") return null;
   const level = elements[el.placement.levelId];
-  return level?.kind === "level" ? { element: el, path: el.placement, levelMm: level.elevationMm } : null;
+  return level?.kind === "level" && isLiveElement(level) ? { element: el, path: el.placement, levelMm: level.elevationMm } : null;
 }
 
 /** The centreline a strip follows, cut to its stations, or why it can't be read. */

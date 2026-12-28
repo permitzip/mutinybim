@@ -69,6 +69,7 @@ export interface SolvedJunction {
   readonly at: Vec2;
   readonly throughStationMm: number;
   readonly throughSide: "left" | "right";
+  readonly opening: { readonly fromMm: number; readonly toMm: number };
   /** The side road's station where its lanes stop. */
   readonly mouthStationMm: number;
   /** Between the two centrelines, 90 when square. */
@@ -242,7 +243,7 @@ export function solveJunction(elements: Elements, input: JunctionInput, units: U
   }, 0);
   const onEdge = zOf(through.path, found.stationMm) + edge.edgeRiseMm, runMm = Math.abs(sideStation(at) - mouthStationMm) - edge.edgeMm / sin;
   return {
-    at, throughStationMm: found.stationMm, throughSide, mouthStationMm, angleDeg, corners: { left, right }, outer: edge.outer,
+    at, throughStationMm: found.stationMm, throughSide, opening, mouthStationMm, angleDeg, corners: { left, right }, outer: edge.outer,
     mouth: { outline, triangles, areaMm2: Math.abs(twice) / 2 - slivers }, cuts, mouthGradePct: runMm > 1 ? ((mouthAt.z - onEdge) / runMm) * 100 : 0,
   };
 }
@@ -251,6 +252,12 @@ export function solveJunction(elements: Elements, input: JunctionInput, units: U
 export function roadJunctions(elements: Elements): RoadJunction[] {
   return recordsOfKinds(elements, [ROAD_JUNCTION_KIND]).flatMap((el) => { const j = isLiveElement(el) ? readRoadJunction(el) : null; return j ? [j] : []; }).sort((a, b) => a.id.localeCompare(b.id));
 }
+/** An explicit id lookup must follow the same deletion rule as the network scan. */
+export function liveJunction(elements: Elements, id: string): RoadJunction | null {
+  const row = elements[asElementId(id)];
+  return isLiveElement(row) ? readRoadJunction(row) : null;
+}
+
 export function roadCorners(elements: Elements, junctionId?: string): RoadCornerStrip[] {
   return recordsOfKinds(elements, [ROAD_CORNER_KIND]).flatMap((el) => { const c = isLiveElement(el) ? readRoadCorner(el) : null; return c && (junctionId === undefined || c.junctionId === junctionId) ? [c] : []; }).sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -304,4 +311,9 @@ export function junctionReads(elements: Elements, j: Pick<RoadJunction, "through
   const strips = [...roadStrips(elements, j.throughRoadId), ...roadStrips(elements, j.sideRoadId)];
   const lines = [...new Set(strips.map((s) => s.alignmentId))];
   return [...strips.map((s) => s.id), ...lines, ...lines.flatMap((l) => { const at = alignmentPath(elements, l)?.path.levelId; return at ? [at] : []; })].map(asElementId);
+}
+
+/** Either alignment and either set of strips can change a side road's grading limit. */
+export function gradingJunctionReads(elements: Elements, roadId: string): ElementId[] {
+  return roadJunctions(elements).flatMap(j => j.sideRoadId === roadId ? [asElementId(j.id), ...junctionReads(elements, j)] : []);
 }

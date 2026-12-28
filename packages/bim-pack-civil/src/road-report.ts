@@ -6,7 +6,7 @@ import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { CIVIL_PACK_ID } from "./ids";
 import { offsetLengthMm, offsetPoint, roadStationAt, selfCrossing } from "./road-geometry";
-import { junctionReads, readRoadJunction, roadJunctions, stripCuts } from "./road-junction-solve";
+import { junctionReads, ROAD_JUNCTION_KIND, readRoadJunction, roadJunctions, stripPieces } from "./road-junction-solve";
 import { alignmentPath, pathOfStrip, readRoadStrip, ROAD_STRIP_KIND, roadStrips, stripProblem, stripSection, type RoadStrip, type RoadStripUse } from "./road-strips";
 import { stripAreaOf } from "./roads";
 import { civilStationText } from "./stationing";
@@ -124,8 +124,10 @@ export function roadReport(model: ModelState, input: { readonly roadId: string; 
   listed("unknown_material", quantities.filter((s) => s.materialId !== null && s.materialName === null), (names) => `The material named for ${names} isn't in the model or its add-ons.`);
   listed("no_depth", quantities.filter((s) => s.depthMm === null), (names) => `No depth is given for ${names}, so there's no volume.`);
 
-  /** Whether a junction has taken a strip at a station. At its very edge the strip is still there. */
-  const taken = (id: string, stationMm: number): boolean => stripCuts(elements, { id }).some((cut) => stationMm > cut.fromMm + 1 && stationMm < cut.toMm - 1);
+  // A cut can reach the end of a road. Sample the same remaining pieces
+  // as the drawing and quantities so the strip cannot reappear at that end.
+  const pieces = new Map(road && input.stationsMm?.length
+    ? strips.map(strip => [strip.id, stripPieces(elements, strip, road)] as const) : []);
   const sections: { stationMm: number; station: string; points: RoadSectionPoint[] }[] = [];
   for (const stationMm of input.stationsMm ?? []) {
     if (!Number.isFinite(stationMm)) return { refused: "Give a finite station in mm." };
@@ -135,7 +137,7 @@ export function roadReport(model: ModelState, input: { readonly roadId: string; 
     if (!at) return { refused: `${civilStationText(stationMm, units)} isn't on ${first.roadName}.` };
     sections.push({
       stationMm, station: civilStationText(stationMm, units),
-      points: strips.filter((s) => !taken(s.id, stationMm)).flatMap((s) => {
+      points: strips.filter((s) => pieces.get(s.id)?.some(piece => stationMm >= piece.fromMm - 1 && stationMm <= piece.toMm + 1)).flatMap((s) => {
         const c = stripSection(s);
         const edge = (offsetMm: number, rise: number, which: "near" | "far"): RoadSectionPoint => ({ offsetMm, elevationMm: at.z + rise, ...offsetPoint(at, offsetMm), elementId: asElementId(s.id), edge: which });
         const near = edge(c.innerOffsetMm, c.innerRiseMm, "near"), far = edge(c.outerOffsetMm, c.outerRiseMm, "far");
@@ -286,7 +288,7 @@ export const CIVIL_ROAD_REPORT_READ = {
   run(model: ModelState, input: unknown, scope?: PackReadScope): RoadReport | { readonly refused: string } {
     const parsed = reportInput.safeParse(input);
     if (!parsed.success) return { refused: "civil.road_report takes a road's id and up to 200 stations." };
-    const missing = scope?.complete ? [] : [ROAD_STRIP_KIND, "component", "level"].filter((kind) => !scope?.holdsAll(kind));
+    const missing = scope?.complete ? [] : [ROAD_STRIP_KIND, ROAD_JUNCTION_KIND, "component", "level"].filter((kind) => !scope?.holdsAll(kind));
     if (missing.length > 0) return { refused: `A road report needs every ${missing.join(", ")} in the script's reads. Add them to reads.kinds, or use reads: { all: true }.` };
     const { roadId, stationsMm } = parsed.data;
     return roadReport(model, { roadId, ...(stationsMm ? { stationsMm } : {}) });

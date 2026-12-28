@@ -5,7 +5,7 @@ import type { PackReadDef, PackReadScope } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { offsetPoint, roadStationAt, roadStations, type RoadPath } from "./road-geometry";
-import { junctionReads, junctionsSolved, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction, type JunctionCorner } from "./road-junction-solve";
+import { junctionReads, junctionsSolved, liveJunction, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction, type JunctionCorner } from "./road-junction-solve";
 import { cornersMatch, junctionPartAreaOf } from "./road-junctions";
 import { pathOfStrip, readRoadStrip, roadStrips, ROAD_STRIP_KIND, type RoadStrip, type RoadStripUse } from "./road-strips";
 import { civilStationText } from "./stationing";
@@ -47,7 +47,7 @@ export const JUNCTION_NOT_CHECKED: readonly string[] = [
 
 export function roadJunctionReport(model: ModelState, junctionId: string): RoadJunctionReport | { readonly refused: string } {
   const { elements } = model;
-  const j = readRoadJunction(elements[asElementId(junctionId)]);
+  const j = liveJunction(elements, junctionId);
   if (!j) return { refused: `There's no junction ${junctionId} in this model.` };
   const units = unitSystemOf(model);
   const solved = solveJunction(elements, j, units), ok = "refused" in solved ? null : solved;

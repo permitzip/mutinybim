@@ -9,7 +9,7 @@ import { qty, to } from "@permitzip/bim-units";
 import { CIVIL_PACK_ID } from "./ids";
 import { roadStationAt, roadStations, stripAreaMm2, stripBody, stripOutline } from "./road-geometry";
 import {
-  cornerOf, cornerSection, junctionReads, junctionsSolved, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction,
+  cornerOf, cornerSection, junctionReads, junctionsSolved, liveJunction, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction,
   type JunctionCorner, type RoadCornerStrip, type RoadJunction, type SolvedJunction,
 } from "./road-junction-solve";
 import { alignmentPath, guestRoadId, pathOfStrip, roadStrips } from "./road-strips";
@@ -144,7 +144,7 @@ export const ROAD_JUNCTION_MEASURE_RULE: MeasureRuleDef = {
     return { ...(area === null ? {} : { "qto.area": area / 1e6, ...(depth !== undefined ? { "qto.volume": (area * depth) / 1e9 } : {}) }), "qto.count": 1 };
   },
   reads(el, elements): readonly string[] {
-    const c = readRoadCorner(el), j = c ? readRoadJunction(elements[asElementId(c.junctionId)]) : readRoadJunction(el);
+    const c = readRoadCorner(el), j = c ? liveJunction(elements, c.junctionId) : readRoadJunction(el);
     return [...(c ? [c.junctionId] : []), ...(j ? junctionReads(elements, j) : [])];
   },
 };
@@ -202,7 +202,11 @@ function layoutJunction(model: ModelState, command: PackCommand): ExecuteResult 
     if (other.id === data.junctionId) continue;
     const theirs = solvedOf(model.elements, other.id);
     const clash = theirs && [...solved.cuts].find(([strip, c]) => { const t = theirs.cuts.get(strip); return t && c.fromMm < t.toMm - 1 && t.fromMm < c.toMm - 1; });
-    if (clash) refuse("invalid_value", `${data.name} would take part of ${data.throughRoadId} or ${data.sideRoadId} that ${other.name} already takes. Move them apart or use smaller radii.`, [asElementId(other.id)]);
+    // With no through-side curb or sidewalk there are no shared strip
+    // cuts to compare. Reserve the mouth interval on that lane edge too.
+    const sharesOpening = theirs && other.throughRoadId === data.throughRoadId && theirs.throughSide === solved.throughSide &&
+      solved.opening.fromMm < theirs.opening.toMm - 1 && theirs.opening.fromMm < solved.opening.toMm - 1;
+    if (clash || sharesOpening) refuse("invalid_value", `${data.name} would take part of ${data.throughRoadId} or ${data.sideRoadId} that ${other.name} already takes. Move them apart or use smaller radii.`, [asElementId(other.id)]);
   }
 
   const side = roadStrips(model.elements, data.sideRoadId);
@@ -216,7 +220,7 @@ function layoutJunction(model: ModelState, command: PackCommand): ExecuteResult 
   const old = new Map(roadCorners(model.elements, data.junctionId).map((c) => [String(c.id), c]));
   const write = (kind: string, row: ElementKindItem, elementId: string, fields: object, material: string | undefined): void => {
     const at = asElementId(elementId), was = working[at];
-    if (was && String(was.kind) !== kind) refuse("invalid_value", `${elementId} is already used by something else. Give the junction another id.`, [at]);
+    if (was && (String(was.kind) !== kind || (kind === ROAD_CORNER_KIND && !old.has(elementId)))) refuse("invalid_value", `${elementId} is already used by something else. Give the junction another id.`, [at]);
     const { [MATERIAL_ID_KEY]: _material, ...kept } = (kind === ROAD_JUNCTION_KIND ? readRoadJunction(was) : readRoadCorner(was))?.values ?? {};
     const values = { ...kept, ...(material !== undefined ? { [MATERIAL_ID_KEY]: material } : {}) };
     working[at] = packElementRecord([row], {
@@ -282,7 +286,7 @@ export const ROAD_JUNCTION_LINT_RULES: readonly RuleDef[] = [{
       const solved = solveJunction(elements, j, unitSystemOf(ctx.model));
       if ("refused" in solved) why = `${j.name} isn't drawn because ${solved.refused}.`;
       else if (!cornersMatch(elements, j.id, solved)) why = `The corners of ${j.name} aren't the curb and sidewalk its roads have now. Lay it out again with replace.`;
-    } else if (c && !readRoadJunction(elements[asElementId(c.junctionId)])) why = `${c.name} is left over from a junction that was deleted. Delete it too.`;
+    } else if (c && !liveJunction(elements, c.junctionId)) why = `${c.name} is left over from a junction that was deleted. Delete it too.`;
     if (!why) return;
     const line = j && roadStrips(elements, j.throughRoadId)[0], found = line ? alignmentPath(elements, line.alignmentId) : null, at = found?.path.start ?? { x: 0, y: 0 };
     const ft = (value: number): number => to(qty("length", value, "mm"), "ft");

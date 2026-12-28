@@ -6,7 +6,7 @@
 import { asElementId, buildViewScene, closedTriangleMeshVolumeM3, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, playCopy, renderCalcBlock, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
-import { CIVIL_JUNCTION_REPORT_READ, CIVIL_ROAD_NETWORK_READ, JUNCTION_BROKEN_RULE, junctionPartAreaOf, roadGroundReport, roadJunctionReport, roadNetwork, roadReport, roadStrips, ROAD_JUNCTION_SHEET, ROAD_JUNCTION_SHEET_ID, solveJunction, type RoadJunctionReport } from "../src";
+import { CIVIL_ROAD_REPORT_READ, CIVIL_ROAD_GROUND_READ, gradeRoad, ROAD_GROUND_SHEET, roadGroundSheetSpec, CIVIL_JUNCTION_REPORT_READ, CIVIL_ROAD_NETWORK_READ, JUNCTION_BROKEN_RULE, junctionPartAreaOf, roadGroundReport, roadJunctionReport, roadNetwork, roadReport, roadStrips, ROAD_JUNCTION_SHEET, ROAD_JUNCTION_SHEET_ID, solveJunction, type RoadJunctionReport } from "../src";
 import { CIVIL_SET, commit } from "./fixtures/synthetic-site";
 
 const M = 1000;
@@ -253,6 +253,29 @@ describe("a side road ending on a through road", () => {
     expect(withModelStatePacks(tee, () => CIVIL_JUNCTION_REPORT_READ.run(tee, { junctionId: "nope" }, WHOLE_MODEL_READ_SCOPE))).toMatchObject({ refused: expect.stringContaining("no junction nope") });
   });
 
+  it("leaves a deleted junction out of reports and flags its orphaned corners", () => {
+    const j = tee.elements.j;
+    if (!j) throw Error("Missing junction fixture");
+    const deleted = { ...tee, elements: { ...tee.elements, j: { ...j, deleted: true as const } } };
+    expect(withModelStatePacks(deleted, () => roadJunctionReport(deleted, "j"))).toMatchObject({ refused: expect.stringContaining("no junction") });
+    expect(network(deleted).nodes.some(n => n.nodeId === "j")).toBe(false);
+    expect(withModelStatePacks(deleted, () => runPackLint(deleted, CIVIL_SET)).filter(f => f.rule === JUNCTION_BROKEN_RULE)).toHaveLength(4);
+  });
+
+  it("does not reopen strips at the end of a road inside a junction mouth", () => {
+    const r = withModelStatePacks(tee, () => roadReport(tee, { roadId: "s", stationsMm: [30.5 * M, 37 * M, 40 * M] }));
+    if ("refused" in r) throw Error(r.refused);
+    expect(r.sections.map(row => row.points.length)).toEqual([12, 0, 0]);
+  });
+
+  it("refuses two mouths sharing the same kerbless through lane", () => {
+    const bare = model("tee-no-edge", LEVEL, MAIN, SIDE, both("m", "Main", "main", [LANE]), both("s", "Side", "side", [SIDE_LANE]), TEE,
+      { ...SIDE, id: "other", name: "Next", points: [{ x: 60 * M, y: -40 * M }, { x: 60 * M, y: 0 }] },
+      both("other", "Next", "other", [SIDE_LANE]));
+    // The two lane centres are 10 m apart, but each mouth opens 9 m either way.
+    expect(refusal(bare, { ...TEE, junctionId: "next", sideRoadId: "other" })).toContain("already takes");
+  });
+
   it("stays quick with many junctions", () => {
     const many: object[] = [LEVEL, { ...MAIN, points: [{ x: 0, y: 0 }, { x: 3000 * M, y: 0 }], profile: undefined }, both("m", "Main Street", "main", [LANE, CURB, WALK])];
     for (let i = 0; i < 60; i++) many.push({ ...SIDE, id: `side${i}`, points: [{ x: (25 + i * 50) * M, y: -40 * M }, { x: (25 + i * 50) * M, y: 0 }], profile: undefined }, both(`s${i}`, `Side ${i}`, `side${i}`, [SIDE_LANE, CURB, WALK]), { ...TEE, junctionId: `j${i}`, name: `Junction ${i}`, sideRoadId: `s${i}` });
@@ -289,6 +312,51 @@ describe("cut and fill along a road that ends at a junction", () => {
     expect(joined.stations.at(-1)?.stationMm).toBeCloseTo(30.5 * M, 0);
     expect(joined.fillM3).toBeLessThan(along(before).fillM3 ?? 0);
     expect(joined.notChecked.join(" ")).toContain("mouth and corners");
+  });
+
+  it("won't count a full length from a script slice that omits junctions", () => {
+    const scope = { ...WHOLE_MODEL_READ_SCOPE, complete: false, holdsAll: (kind: string) => kind !== "civil.road_junction" };
+    const ask = { roadId: "s", groundId: "eg" };
+    withModelStatePacks(after, () => {
+      expect(CIVIL_ROAD_REPORT_READ.run(after, { roadId: "s" }, scope)).toMatchObject({ refused: expect.stringContaining("civil.road_junction") });
+      expect(CIVIL_ROAD_GROUND_READ.run(after, ask, scope)).toMatchObject({ refused: expect.stringContaining("civil.road_junction") });
+      expect(CIVIL_ROAD_GROUND_READ.run(after, ask, WHOLE_MODEL_READ_SCOPE)).toMatchObject({ roadId: "s" });
+    });
+  });
+
+  it("updates full-scope lane area and grading together after replacing the junction", () => {
+    const widened = commit(after, { ...TEE, leftRadiusMm: 8 * M, rightRadiusMm: 8 * M, replace: true });
+    // 40 m minus a 3.5 m through lane and each 6 m or 8 m return.
+    for (const [state, lengthM, areaM2] of [[before, 40, 120], [after, 30.5, 91.5], [widened, 28.5, 85.5]] as const) {
+      withModelStatePacks(state, () => {
+        const road = CIVIL_ROAD_REPORT_READ.run(state, { roadId: "s" }, WHOLE_MODEL_READ_SCOPE);
+        const grade = CIVIL_ROAD_GROUND_READ.run(state, { roadId: "s", groundId: "eg" }, WHOLE_MODEL_READ_SCOPE);
+        if ("refused" in road) throw Error(road.refused);
+        if ("refused" in grade) throw Error(grade.refused);
+        const lanes = road.strips.filter(strip => strip.use === "lane");
+        expect(lanes).toHaveLength(2);
+        for (const lane of lanes) {
+          expect(lane.lengthM).toBeCloseTo(lengthM, 7);
+          expect(lane.areaM2).toBeCloseTo(areaM2, 7);
+        }
+        expect(grade.stations.at(-1)?.stationMm).toBeCloseTo(lengthM * M, 5);
+      });
+    }
+  });
+
+  it("tracks both roads for grading and refreshes the cut and fill block when a junction arrives", () => {
+    const request = { subjectId: asElementId("side"), options: { ground: "eg" } };
+    withModelStatePacks(after, () => {
+      const grade = gradeRoad(after, { roadId: "s", groundId: "eg" });
+      const sheet = roadGroundSheetSpec(after, request);
+      for (const result of [grade, sheet]) {
+        if ("refused" in result) throw Error(result.refused);
+        expect(result.reads).toEqual(expect.arrayContaining(["main", "m-r1", "j", "side", "s-l1", "eg"]));
+      }
+      const j = after.elements.j;
+      if (!j) throw Error("Missing junction fixture");
+      expect(ROAD_GROUND_SHEET.additionalReads?.(before, request)?.(j)).toBe(true);
+    });
   });
 
   it("marks a surface graded before the junction as out of date", () => {
