@@ -14894,6 +14894,18 @@ export interface BillOfMaterialsRow {
 export interface BillOfMaterialsProblem { readonly typeId: string; readonly message: string }
 /** notSelected: type ids with no manufacturer. problems: stored values not used (a lead time with no source). */
 export interface BillOfMaterials { readonly rows: readonly BillOfMaterialsRow[]; readonly notSelected: readonly string[]; readonly longLeadOverWeeks: number | null; readonly problems: readonly BillOfMaterialsProblem[] }
+/** schedule.longLeadTimeline options. longLeadOver is required (no default threshold). on: a status date YYYY-MM-DD for daysToOrder and late; absent, neither is worked out. */
+export interface LongLeadTimelineReadOptions { readonly longLeadOver: { readonly weeks: number }; readonly families?: readonly string[]; readonly on?: string }
+/** Why a long-lead type has no dates: no_stage (no placed part is in a 4D stage), stage_undated (its stages have no planned start). */
+export type LongLeadUndated = "no_stage" | "stage_undated";
+/** One long-lead type on the timeline. stage: the dated stage with the earliest planned start holding one of its parts. needBy: that start. orderBy: needBy less the lead time in weeks. All YYYY-MM-DD. */
+export interface LongLeadTimelineRow {
+  readonly typeId: string; readonly label: string; readonly product: string; readonly leadTime: BillLeadTime; readonly partIds: readonly string[];
+  readonly stage: { readonly id: string; readonly name: string } | null; readonly needBy: string | null; readonly orderBy: string | null;
+  readonly undated: LongLeadUndated | null; readonly partsWithoutDate: readonly string[]; readonly daysToOrder: number | null; readonly late: boolean;
+}
+/** rows: dated ones first, earliest orderBy first, then undated ones by label. problems: stored lead times with no source. */
+export interface LongLeadTimeline { readonly rows: readonly LongLeadTimelineRow[]; readonly longLeadOverWeeks: number; readonly statusDate: string | null; readonly problems: readonly BillOfMaterialsProblem[] }
 /** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
 export type InstallStatus = "not_started" | "installed" | "inspected";
 /** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
