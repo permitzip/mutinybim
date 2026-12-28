@@ -6,7 +6,6 @@ import {
   mergeIntoBase,
   planBranchMergeInto,
   NOTHING_RECEIVED,
-  receivedThrough,
   settingsAt,
   stateAt,
   withUpgradePolicy,
@@ -14,15 +13,12 @@ import {
   type BimElement,
   type BranchMergeIntoPlan,
   type BranchRef,
-  type BranchStart,
-  type CarryingLine,
   type Changeset,
   type ElementId,
   type MergeIntoBase,
   type MergeIntoResolutionInput,
   type ModelSettings,
   type ModelState,
-  type ReceivedThrough,
   type UpgradePolicy,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
@@ -30,6 +26,7 @@ import { connectionChangesSinceFork, netConnectionChanges } from "@permitzip/bim
 import { thisServerReads } from "../upgrade-policy";
 import type { LineageRow } from "../lineages/rights";
 import type { HistoryReader } from "./history";
+import { receivedByTarget, type CarryingBranch, type ReceivingSides } from "./received";
 
 /**
  * Host-independent branch-to-branch merge (#1339). Reads only the
@@ -68,18 +65,6 @@ export interface BranchMergeIntoHost {
     readonly recheck: () => Promise<string | null>;
   }): Promise<{ readonly ok: true; readonly revision: number } | { readonly ok: false; readonly message: string }>;
 }
-
-/** A branch that merged into the target, or into Main before the target started: work of the source may have come through it. */
-export interface CarryingBranch {
-  /** Where its revisions start now. */
-  readonly start: BranchStart;
-  /** The newest source revision its line holds from where the two split. */
-  readonly sharedRevision: number;
-  readonly history: HistoryReader;
-}
-
-/** How many branches' histories one merge follows to find where the target's records came from. */
-export const MAX_CARRYING_BRANCHES = 8;
 
 export interface ComputeBranchMergeIntoInput {
   readonly source: BranchRef;
@@ -133,30 +118,6 @@ async function settingsOn(model: ModelState, history: HistoryReader, revision: n
   }
 }
 
-/** What the target already received from the source through other branches. Reads each branch's history once, and none when no record needs it. */
-async function receivedByTarget(input: ComputeBranchMergeIntoInput, sides: Pick<Parameters<typeof receivedThrough>[0], "source" | "target">): Promise<{ readonly received: ReceivedThrough; readonly cutShort: boolean }> {
-  if (!input.carrying) return { received: NOTHING_RECEIVED, cutShort: false };
-  const lines = new Map<string, CarryingLine | null>();
-  let followed = 0;
-  let cutShort = false;
-  for (;;) {
-    const received = receivedThrough({ ...sides, lines });
-    if (received.missing.length === 0) return { received, cutShort };
-    for (const modelId of received.missing) {
-      if (followed === MAX_CARRYING_BRANCHES) cutShort = true;
-      const carrying = cutShort ? null : await input.carrying(modelId);
-      if (!carrying) {
-        lines.set(modelId, null);
-        continue;
-      }
-      followed++;
-      const { start, sharedRevision, history } = carrying;
-      const head = await history.headRevision();
-      lines.set(modelId, { start, head, sharedRevision, changes: await history.changesBetween(sharedRevision, head) });
-    }
-  }
-}
-
 /** Plans merging `source` into `target`: base, both sides' changes since it, and the field-level three-way merge. */
 export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput): Promise<ComputedBranchMergeInto> {
   const [sourceModel, targetModel] = await Promise.all([input.sourceLine.head(), input.targetLine.head()]);
@@ -174,10 +135,11 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const atBase = await readAt(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges, all);
   const baseSettings = await settingsOn(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges);
   const from = base.sourceRevision;
-  const { received, cutShort } = await receivedByTarget(input, {
+  const sides: ReceivingSides = {
     source: { modelId: input.source.modelId, start: input.source, head: sourceHead, from, base: (id) => atBase[id] ?? null, changes: sourceChanges, now: (id) => sourceModel.elements[id] ?? null },
     target: { sharedRevision: ancestor, changes: targetSince, after: base.targetFrom, now: (id) => targetModel.elements[id] ?? null },
-  });
+  };
+  const { received, cutShort } = input.carrying ? await receivedByTarget(sides, input.carrying) : { received: NOTHING_RECEIVED, cutShort: false };
   const { records } = received;
   const reviewReverts = last !== null && base.kind === "fork";
   // The model's own add-ons say what its catalog records are named by.
@@ -204,6 +166,6 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     targetModel,
     // Conflict words name both branches, never Main (a branch-to-branch merge never touches Main).
     sides: { receiving: `"${input.target.name}"`, incoming: `"${input.source.name}"` },
-  })));
+  })), thisServerReads);
   return { base, sourceHead, targetHead, plan, cutShort };
 }
