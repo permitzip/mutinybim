@@ -25,10 +25,10 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     inspectDecision insulationFit insulationPenetration mergeBranches move openEnds orphanRuns partInventory rebaseCommands routingZones rules
     stairArrival whichChanged`,
   civil: `
-    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine fireFlow gradingDiagnostics hec22Hgl importLandXml
-    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart pressureHydraulics sanitaryHydraulics setZoningRequirements
+    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine gradingDiagnostics hec22Hgl importLandXml
+    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart sanitaryHydraulics setZoningRequirements
     siteCompliance siteConstraints siteDiagnostics siteStatistics siteUtilities siteZone spotElevation stormHydraulics stormNetwork sweptPath
-    terrainWallContact timeOfConcentration utilityDemand`,
+    terrainWallContact timeOfConcentration`,
   controls: `
     addPoints link pointsList setPoint starterPoints`,
   cost: `

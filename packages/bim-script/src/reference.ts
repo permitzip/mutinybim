@@ -6388,7 +6388,7 @@ export interface PartConnectorRead {
 /** A connector on a placed part; placed.connector("supply") gives one. */
 export interface ConnectorOnPart { readonly partId: string; readonly connectorId: string }
 /** facing "opposed": they face each other, as joined ports do. "same": as a plug's mouth and the opening it comes out through do. */
-export interface ConnectorFitInput { readonly from: ConnectorOnPart; readonly to: ConnectorOnPart; readonly facing: "opposed" | "same"; readonly within: Measure; readonly withinDeg: number }
+export interface ConnectorFitInput { readonly from: ConnectorOnPart; readonly to: ConnectorOnPart | Extract<RouteEnd, { kind: "run_end" }>; readonly facing: "opposed" | "same"; readonly within: Measure; readonly withinDeg: number }
 export interface ConnectorPoseRead { readonly x: Measure; readonly y: Measure; readonly elevation: Measure; readonly direction: { readonly x: number; readonly y: number; readonly z: number } }
 /** "unknown" always has a reason, and no measurements when something isn't there to measure. */
 export interface ConnectorFitRead { readonly result: "pass" | "fail" | "unknown"; readonly reason?: string; readonly offBy?: Measure; readonly turnedDeg?: number; readonly from?: ConnectorPoseRead; readonly to?: ConnectorPoseRead }
@@ -7635,7 +7635,7 @@ export type PassageSectionEvidence = { readonly sectionIndex: number; readonly k
   { readonly status: "measured"; readonly modeledWidth: Measure; readonly hostId?: string } | { readonly status: "not_checked"; readonly reason: string });
 export type PassageBottleneckEvidence = { readonly scope: "selected_modeled_widths_only"; readonly level: string; readonly sections: readonly PassageSectionEvidence[] } & (
   { readonly status: "measured"; readonly limitingWidth: Measure; readonly limitingSectionIndexes: readonly number[] } | { readonly status: "not_checked"; readonly reason: string });
-export interface PlacedPart { readonly id: string; connector(connectorId: string): RouteEnd }
+export interface PlacedPart { readonly id: string; connector(connectorId: string): Extract<RouteEnd, { kind: "part" }> }
 export type SystemLinePattern = "solid" | "dashed" | "dotted" | "dash_dot" | "dash_dot_dot" | "dash_dot_dot_dot" | "long_dash";
 export type SystemLineWeight = "thin" | "medium" | "wide" | "heavy";
 export interface CategoryOverrideSpec {
@@ -13884,20 +13884,60 @@ export interface CivilInletChartBoxSpec {
 }
 export interface CivilInletChartOptions { readonly id?: string; readonly title?: string; readonly curveId?: string; readonly autoZoom?: boolean; readonly maxHeadFt?: number; readonly maxFlowCfs?: number; readonly designHeadFt?: number; readonly designFlowCfs?: number; }
 export interface CivilFireFlowSpec {
-  readonly areaFt2?: number; readonly area?: Measure | number; readonly constructionType?: string;
-  readonly occupancyFactor?: number; readonly sprinklerReductionPct?: number; readonly minimumFloorGpm?: number;
-  readonly isSprinklered?: boolean; readonly buildingType?: string;
+  readonly areaFt2: number;
+  /** Give constructionType or constructionFactor. The factor wins when both are given. */
+  readonly constructionType?: "IA" | "IB" | "IIA" | "IIB" | "IIIA" | "IIIB" | "IV" | "VA" | "VB";
+  readonly constructionFactor?: number;
+  /** 0 to 75. */
+  readonly sprinklerReductionPct?: number;
+  /** Floor on the required flow. Default 1,500 gpm, or 1,000 with a sprinkler reduction. */
+  readonly minFireFlowGpm?: number;
+}
+export interface CivilUtilityDemandUseSpec {
+  readonly label?: string;
+  readonly useType: "office" | "warehouse" | "industrial_flex" | "retail" | "restaurant" | "assembly" | "residential" | "medical";
+  readonly areaFt2: number;
+  /** People, seats or beds. Above 0, demand is per occupant instead of per 1,000 ft2. */
+  readonly occupancyCount?: number;
+  /** Your own water rate: gpd per occupant with an occupancyCount above 0, otherwise gpd per 1,000 ft2. */
+  readonly rateGpdPerUnit?: number;
+  /** Share of this use's water that reaches the sewer, 0 to 1. */
+  readonly sanitaryReturnFraction?: number;
 }
 export interface CivilUtilityDemandSpec {
-  readonly uses?: readonly { readonly label?: string; readonly useType: string; readonly areaFt2?: number; readonly count?: number; readonly customGpd?: number }[];
-  readonly readModelSpaces?: boolean; readonly defaultModelUseType?: string;
-  readonly waterPeakDayFactor?: number; readonly waterPeakHourFactor?: number; readonly sanitaryReturnFraction?: number;
+  /** Give uses, readModelSpaces or both. */
+  readonly uses?: readonly CivilUtilityDemandUseSpec[];
+  /** Adds the spaces the script has read or made, or the rooms when none of those spaces has an area or occupants. */
+  readonly readModelSpaces?: boolean;
+  /** For model spaces whose name and use match no known type. */
+  readonly defaultModelUseType?: CivilUtilityDemandUseSpec["useType"];
+  readonly waterPeakDayFactor?: number;
+  readonly waterPeakHourFactor?: number;
+  /** Replaces the Harmon peaking factor. */
+  readonly sanitaryPeakingFactor?: number;
 }
 export interface CivilPressureHydraulicsSpec {
-  readonly length: Measure | number; readonly diameter: Measure | number; readonly flowGpm: number;
-  readonly material?: string; readonly hazenWilliamsC?: number; readonly inletPressurePsi?: number;
-  readonly elevationGain?: Measure | number; readonly fitting?: string; readonly testPressurePsi?: number;
-  readonly soilBearingPsf?: number; readonly coverDepth?: Measure | number;
+  /** A plain number is feet. */
+  readonly length: Measure | number;
+  /** Inside diameter. A plain number is inches. */
+  readonly diameter: Measure | number;
+  readonly flowGpm: number;
+  /** Used instead of the material's C. */
+  readonly hazenWilliamsC?: number;
+  readonly material?: string;
+  /** Needed for a residual pressure. */
+  readonly inletPressurePsi?: number;
+  /** Outlet height minus inlet height. Uphill is positive and lowers the residual pressure. A plain number is feet. */
+  readonly elevationChange?: Measure | number;
+  /** Give fitting and testPressurePsi together to size thrust restraint. The options below apply only to that. */
+  readonly fitting?: "dead_end" | "tee" | "bend_90" | "bend_45" | "bend_22_5" | "bend_11_25";
+  readonly testPressurePsi?: number;
+  readonly soilBearingPsf?: number;
+  readonly safetyFactor?: number;
+  /** A plain number is feet. */
+  readonly coverDepth?: Measure | number;
+  readonly soilUnitWeightPcf?: number;
+  readonly soilFrictionAngleDeg?: number;
 }
 export interface CivilSanitaryHydraulicsSpec {
   readonly diameter: Measure | number; readonly slopePct: number; readonly peakFlowGpm?: number;
@@ -14387,6 +14427,31 @@ export interface RoadGroundReport {
   /** Surfaces graded from this road, and whether each still fits the road and ground. */
   readonly surfaces: readonly { readonly surfaceId: string; readonly name: string; readonly fits: boolean; readonly message: string }[];
   readonly notChecked: readonly string[];
+}
+
+export interface CivilPlantListSpec {
+  /** Only plants standing in these beds: landscape bed zones or groundcover areas. Left out: every plant. */
+  readonly beds?: readonly string[];
+  /** How many of each key there should be, such as { QR: 4, MC: 36 }, to compare with what is placed. */
+  readonly expected?: Readonly<Record<string, number>>;
+}
+/** The placed plants by key, species and size. What a plant doesn't state is null, never read from its symbol. */
+export interface CivilPlantList {
+  readonly rows: readonly {
+    readonly key: string | null; readonly botanicalName: string | null; readonly commonName: string | null;
+    readonly caliperIn: number | null; readonly heightFt: number | null; readonly container: string | null;
+    /** The quantities the plants state, added up. More than plantIds has when one symbol stands for several. */
+    readonly quantity: number;
+    readonly plantIds: readonly string[];
+    /** bedId is null for plants in no bed. */
+    readonly beds: readonly { readonly bedId: string | null; readonly name: string | null; readonly quantity: number }[];
+  }[];
+  readonly quantity: number;
+  readonly problems: readonly {
+    readonly problem: "no_name" | "no_size" | "no_container" | "no_key" | "key_shared" | "two_keys" | "same_place" | "counts_differ" | "not_placed" | "not_listed";
+    readonly plantIds: readonly string[];
+    readonly message: string;
+  }[];
 }
 
 /** One plant of a mix. */
@@ -15117,6 +15182,51 @@ export interface CompartmentReport {
   readonly shared: readonly { readonly between: readonly [string, string]; readonly elementIds: readonly string[] }[];
   /** Rooms on the same levels that no compartment of this purpose holds. */
   readonly unassignedRoomIds: readonly string[];
+}
+
+/** One line of a furniture list to compare with. */
+export interface FurnitureListLineSpec {
+  readonly mark: string;
+  readonly quantity: number;
+  /** Manufacturer and model as the model gives them. Leave out to compare the count alone. */
+  readonly product?: string;
+}
+
+export interface FurnitureListSpec {
+  /** Only pieces standing in these rooms, by id or number. */
+  readonly rooms?: readonly string[];
+  /** Only these pieces: furniture, casework or placed library parts, by id. Default: every piece of furniture and casework. */
+  readonly ids?: readonly string[];
+  /** The list to compare with, such as a supplier's or an owner's. */
+  readonly expected?: readonly FurnitureListLineSpec[];
+  /** A schedule view in the model, by id. Pieces it leaves out are named. */
+  readonly schedule?: string;
+}
+
+export interface FurnitureListRow {
+  /** Null when it has none. */
+  readonly mark: string | null;
+  readonly name: string;
+  readonly category: "furniture" | "casework" | "part";
+  /** Manufacturer and model, from the piece or its type. Null when neither is given. */
+  readonly product: string | null;
+  /** Null for a library part, whose shape isn't one box. */
+  readonly size: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null } | null;
+  readonly quantity: number;
+  readonly ids: readonly string[];
+  /** The rooms they stand in, with how many. space is null for those in none. */
+  readonly rooms: readonly { readonly space: string | null; readonly number: string | null; readonly quantity: number }[];
+}
+
+export interface FurnitureListResult {
+  readonly rows: readonly FurnitureListRow[];
+  readonly quantity: number;
+  /** What to sort out, in plain words, with the pieces it is about. */
+  readonly problems: readonly {
+    readonly problem: "no_mark" | "no_product" | "in_no_room" | "mark_shared" | "two_marks" | "same_place" | "not_placed" | "counts_differ" | "product_differs" | "not_listed" | "not_scheduled";
+    readonly ids: readonly string[];
+    readonly message: string;
+  }[];
 }
 
 /** What cost.caseworkRuns measures. */
