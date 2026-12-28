@@ -353,6 +353,41 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
   return null;
 }
 
+// The default annual export requests these end uses alongside the facility
+// meters. They describe the same energy, so keep them out of site reconciliation.
+function monthlyEndUses(
+  headers: readonly string[], lines: readonly string[], year: ReadonlySet<number>,
+  hasElectricity: boolean, hasGas: boolean,
+) {
+  const rows = Array.from(year, (r) => splitCsvLine(lines[r] ?? ""));
+  const names = headers.map((h) => /^([a-z]+:[a-z]+)\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]\(Monthly\)$/i.exec(h)?.[1]?.toLowerCase());
+  function annual(...meters: string[]) {
+    let total = 0;
+    for (const meter of meters) {
+      const i = names.indexOf(meter.toLowerCase());
+      if (i < 0) continue;
+      // A gas-only site total cannot account for electric equipment, or vice versa.
+      if (meter.endsWith(":Electricity") ? !hasElectricity : !hasGas) return 0;
+      const scale = unitScaleToKwh(headers[i] ?? "");
+      for (const row of rows) {
+        const value = finiteNum(row[i], NaN);
+        // A blank in either heating fuel leaves the whole category incomplete.
+        if (!isConsumption(value)) return 0;
+        total += value * scale;
+      }
+    }
+    return roundN(total, 2);
+  }
+  return {
+    heatingKwh: annual("Heating:Electricity", "Heating:NaturalGas"),
+    coolingKwh: annual("Cooling:Electricity"),
+    lightingKwh: annual("InteriorLights:Electricity"),
+    equipmentKwh: annual("InteriorEquipment:Electricity"),
+    fansKwh: annual("Fans:Electricity"),
+    pumpsKwh: annual("Pumps:Electricity"),
+  };
+}
+
 function isDesignDayOrSizingTimestamp(raw: string): boolean {
   const s = raw.trim();
   if (!s) return true;
@@ -734,6 +769,7 @@ export function parseAnnualEnergyResults(
   }
 
   // 3. Parse EnergyPlus meter CSV (`eplusmtr.csv`)
+  let meterBreakdown: ReturnType<typeof monthlyEndUses> | undefined;
   const meterMonthly = new Map<number, number>();
   const partialMeterMonths = new Set<number>();
   if (meterCsv) {
@@ -899,6 +935,9 @@ export function parseAnnualEnergyResults(
         if (partialMeterMonths.has(month) && summaryMonths.has(month)) continue;
         monthly[month] = kwh;
       }
+      if (!tabularCsv && !summaryJson && year && meterMonthly.size === 12 && partialMeterMonths.size === 0) {
+        meterBreakdown = monthlyEndUses(headers, lines, year, elecIdx >= 0, gasIdx >= 0);
+      }
       if (meterMonthly.size < 12) {
         warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
@@ -1012,6 +1051,7 @@ export function parseAnnualEnergyResults(
       heatRejectionKwh: roundN(heatRejectionKwh, 2),
       waterSystemsKwh: roundN(waterSystemsKwh, 2),
       otherKwh: roundN(otherKwh, 2),
+      ...meterBreakdown,
       electricityTotalKwh: roundN(electricityTotalKwh, 2),
       fuelTotalKwh: roundN(fuelTotalKwh, 2),
     },
