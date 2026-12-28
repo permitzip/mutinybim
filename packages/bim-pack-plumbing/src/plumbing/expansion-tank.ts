@@ -71,11 +71,11 @@ export function expansionTankCheck(input: ExpansionTankInputs): ExpansionTankChe
   return { kind: "checked", expansionGal, requiredGal, tankGal, ok, message };
 }
 
-/** Water in a system's drawn pipe, US gal (inside diameter × length, every segment once). */
-export function drawnPipeVolumeGal(elements: Elements, systemId: string): number {
+/** Water in a system's drawn pipe, US gal (inside diameter × length, every segment once). Pass a reach set for a connected part of the system. */
+export function drawnPipeVolumeGal(elements: Elements, systemId: string, reached?: ReadonlySet<string>): number {
   let mm3 = 0;
   for (const seg of elementsOfKind(elements, "run_segment")) {
-    if (seg.systemId !== systemId || seg.size.shape !== "pipe") continue;
+    if (seg.systemId !== systemId || seg.size.shape !== "pipe" || (reached && !reached.has(seg.id))) continue;
     const r = pipeDims(seg.size).idMm / 2;
     mm3 += Math.PI * r * r * Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y, seg.end.z - seg.start.z);
   }

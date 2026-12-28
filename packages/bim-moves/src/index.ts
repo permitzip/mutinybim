@@ -13,3 +13,8 @@ export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 export { checkJointPathMove, type JointPathAnswer } from "./move-joint-path";
 export type { JointPathMove, PinAllowance } from "./joint-path-model";
+
+// Declared-scene planar steering proofs. These do not read model or link inventories.
+export { solveVehicleSteer, type VehicleSteerWitness } from "./geometry/steering/vehicle-steer";
+export { checkVehicleSteerWitness, readVehicleSteerWitness, type VehicleSteerWitnessCheck, type VehicleSteerWitnessError } from "./geometry/steering/vehicle-steer-witness";
+export type { VehicleSteerInput, RoadCrabInput, RoadHingeInput, DifferentialInput, MecanumInput, SteerRect, WheelRates } from "./geometry/steering/vehicle-steer-types";

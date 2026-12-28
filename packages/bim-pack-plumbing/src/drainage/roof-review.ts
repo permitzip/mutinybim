@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  distanceToOutline, elementLevel, elementsOfKind, openingPosition, lengthText, loadPointPosition, loadPointSystemKind, measuredValue, openingBottomOffsetMm, partBaseMm, pointInOutline, polygonAreaAndCentroid, resolveConnectors, runNeighbours,
+  add, convexFaceDistance3, hostLineOf, openingHoleSpan, perp, scale, sub, unit, type Opening,
+  elementLevel, elementsOfKind, openingPosition, lengthText, loadPointPosition, loadPointSystemKind, measuredValue, openingBottomOffsetMm, partBaseMm, pointInOutline, polygonAreaAndCentroid, resolveConnectors, runNeighbours,
   surfaceFaceRow, unitSystemOf, type BimElement, type ElementId, type LoadPointElement, type ModelState, type PartInstance, type SurfaceFaceRow, type Vec2,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
@@ -143,6 +144,24 @@ function aboveLowPoint(row: SurfaceFaceRow, roof: BimElement, elements: ModelSta
 const nameOf = (el: BimElement): string => ("mark" in el && typeof el.mark === "string" && el.mark !== "" ? el.mark : el.id);
 const list = (names: readonly string[]): string => names.join(", ");
 
+/** Test the cut through the wall in plan. The wall can run past the roof, and either face can be flush with its edge. */
+function scupperAtPerimeter(opening: Opening, wall: BimElement, elements: ModelState["elements"], outline: readonly Vec2[]): boolean {
+  const line = hostLineOf(wall, elements);
+  if (!line || !(line.widthMm > 0)) return false;
+  const along = unit(sub(line.end, line.start));
+  if (along.x === 0 && along.y === 0) return false;
+  const { a, b } = openingHoleSpan(opening, elements);
+  const start = add(line.start, scale(along, a)), end = add(line.start, scale(along, b));
+  const side = scale(perp(along), line.widthMm / 2);
+  // Flatten both to the same plane. The sill height is checked separately.
+  const plan = (p: Vec2) => ({ x: p.x, y: p.y, z: 0 });
+  const cut = convexFaceDistance3([sub(start, side), sub(end, side), add(end, side), add(start, side)].map(plan), { x: 0, y: 0, z: 1 });
+  return outline.some((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    return q !== undefined && cut(plan(p), plan(q), 1e-12) !== null; // Squared mm, for roundoff at a shared face.
+  });
+}
+
 /** Read one roof's drainage. `refused` says what the call got wrong; everything about the roof itself is in `problems`. */
 export function reviewRoofDrainage(model: ModelState, input: unknown, scope?: PackReadScope): RoofDrainageReview | { readonly refused: string } {
   const parsed = inputSchema.safeParse(input);
@@ -251,7 +270,7 @@ export function reviewRoofDrainage(model: ModelState, input: unknown, scope?: Pa
     const at = openingPosition(host, el.offset, el);
     const inlet = level.elevationMm + openingBottomOffsetMm(el, elements);
     const localTop = row.faceAt(roof, elements, at)?.top;
-    if (distanceToOutline(at, outline) > host.thickness / 2 + EVEN_MM ||
+    if (!scupperAtPerimeter(el, host, elements, outline) ||
         localTop === undefined || Math.abs(inlet - localTop) > ON_ROOF_MM) {
       say("not_on_roof", [el, host], `${nameOf(el)} is outside this roof's perimeter or elevation. Check the overflow path.`);
       continue;

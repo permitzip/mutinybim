@@ -5,7 +5,7 @@ import { round } from "@permitzip/bim-calc";
 import { measure, measureIn } from "@permitzip/bim-units";
 import { z } from "zod";
 import { isCheckOrClosingFitting, isClosingDevicePart, isExpansionTankPart, isWaterHeaterPart, POTABLE_KINDS } from "../lint/plumbing";
-import { drawnPipeVolumeGal, expansionTankCheck, tankAcceptance } from "./expansion-tank";
+import { drawnPipeVolumeGal, expansionTankCheck } from "./expansion-tank";
 
 /**
  * One thermal expansion tank against the water it stands for. The water is
@@ -18,7 +18,7 @@ import { drawnPipeVolumeGal, expansionTankCheck, tankAcceptance } from "./expans
  * heater by a check valve, and an air charge that isn't the fill pressure.
  */
 
-/** Air charges are read off a gauge, so a difference under this is not reported. */
+/** Allow for gauge precision unless the charge changes whether the tank can take the expansion. */
 const CHARGE_SLACK_PSI = 1;
 
 const psi = z.number().finite().min(0).max(1000);
@@ -205,7 +205,7 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
   const unknown = heaters.filter((_, i) => stored[i]?.storageGal === null);
   if (unknown.length > 0) say("heater_volume_missing", unknown, `${names(unknown)}: add the storage volume (capacity_gal).`);
   const hot = hotSystems(elements, heaters);
-  const pipes = hot.map((systemId) => { const s = elements[systemId]; return { systemId, name: s?.kind === "mep_system" ? s.name : systemId, gal: drawnPipeVolumeGal(elements, systemId) }; });
+  const pipes = hot.map((systemId) => { const s = elements[systemId]; return { systemId, name: s?.kind === "mep_system" ? s.name : systemId, gal: drawnPipeVolumeGal(elements, systemId, far.runs) }; });
   const heatedGal = heaters.length === 0 || unknown.length > 0 ? null : stored.reduce((t, h) => t + (h.storageGal ?? 0), 0) + pipes.reduce((t, p) => t + p.gal, 0) + addedGal;
 
   // ---- what the systems state, unless the call does
@@ -232,15 +232,30 @@ export function reviewExpansionTank(model: ModelState, input: unknown, scope?: P
     else if (missing.length > 0) say("input_missing", [tank], `Can't check ${mark}'s volume yet: add ${missing.join(", ")}.`);
   }
   const checked = atFill.kind === "checked" ? atFill : null;
-  const asCharged = checked && charge && fill !== null && max !== null && tankAcceptance(charge.value, fill, max) > 0 ? expansionTankCheck({ ...given, prechargePsi: charge.value }) : null;
+  const asCharged = checked && charge ? expansionTankCheck({ ...given, prechargePsi: charge.value }) : null;
   const required = asCharged?.kind === "checked" ? asCharged.requiredGal : null;
   if (!charge) say("charge_missing", [tank], `${mark} has no air charge (precharge_psi).${fill === null ? "" : ` It should be set to the water pressure, ${press(fill)}.`}`);
   if (checked && !checked.ok) say("too_small", [tank], `${mark} is ${vol(checked.tankGal)}. ${vol(heatedGal ?? 0)} heated from ${temp(coldF ?? 0)} to ${temp(hotF ?? 0)} grows ${vol(checked.expansionGal, 2)}, and that needs a tank of ${vol(checked.requiredGal)} or more, charged to ${press(fill ?? 0)}.`);
-  if (charge && fill !== null && Math.abs(charge.value - fill) > CHARGE_SLACK_PSI) {
-    const effect = !checked ? "" : required === null ? " Charged like that it takes no water before the most pressure is passed." : checked.ok && required > checked.tankGal ? ` Charged like that it would need ${vol(required)}, and it is ${vol(checked.tankGal)}.` : ` Charged like that it needs ${vol(required)} instead of ${vol(checked.requiredGal)}.`;
+  const enoughAsCharged = asCharged?.kind === "checked" && asCharged.ok;
+  if (charge && fill !== null && (Math.abs(charge.value - fill) > CHARGE_SLACK_PSI || (checked?.ok && !enoughAsCharged))) {
+    let effect = "";
+    if (checked && required === null) {
+      effect = " Charged like that it takes no water before the most pressure is passed.";
+    } else if (checked && required !== null) {
+      if (checked.ok && !enoughAsCharged) {
+        // A small shortfall can round both volumes to the same tenth, even the same hundredth.
+        const installed = vol(checked.tankGal);
+        const needs = vol(required) === installed ? vol(required, 2) : vol(required);
+        effect = needs === installed
+          ? ` Charged like that the ${installed} tank is too small, even though the rounded volumes agree.`
+          : ` Charged like that it would need ${needs}, and it is ${installed}.`;
+      } else {
+        effect = ` Charged like that it needs ${vol(required)} instead of ${vol(checked.requiredGal)}.`;
+      }
+    }
     say("charge_not_fill", [tank], `${mark} is charged to ${press(charge.value)}${charge.from === "type" ? " (its library type's figure)" : ""} and the water is at ${press(fill)}. Set the charge to the water pressure.${effect}`);
   }
-  const status = !checked || !charge || heaters.length === 0 || cutOff.length > 0 ? "not_known" : required !== null && checked.tankGal >= required - 1e-9 ? "enough" : "too_small";
+  const status = !checked || !charge || heaters.length === 0 || cutOff.length > 0 ? "not_known" : enoughAsCharged ? "enough" : "too_small";
 
   return {
     tank: tank.id, mark, tankGal, prechargePsi: charge?.value ?? null, prechargeFrom: charge?.from ?? null,

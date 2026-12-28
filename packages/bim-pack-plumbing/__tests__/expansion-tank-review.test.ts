@@ -76,6 +76,44 @@ describe("plumbing.review_expansion_tank", () => {
     expect(r.heatedGal).toBeCloseTo(110 + r.pipes[0]!.gal, 6);
   });
 
+  it("counts a disconnected hot branch only after it joins the heater, and watches that branch", () => {
+    const hot = room().ok({ type: "route_run", idPrefix: "hw", levelId: "L1", domain: "pipe", size: copper(2), system: DHW, from: { kind: "part", partId: "WH-1", connectorId: "hw" }, points: [{ x: 32 * FT - 100, y: 20 * FT }, { x: 132 * FT - 100, y: 20 * FT }] });
+    const before = review(hot).heatedGal!;
+    hot.ok({ type: "route_run", idPrefix: "spare", levelId: "L1", domain: "pipe", size: copper(2), system: DHW, elevationMm: 8 * FT,
+      points: [{ x: 70 * FT, y: 30 * FT }, { x: 70 * FT, y: 130 * FT }] });
+    const block = () => {
+      const spec = expansionTankSpec(hot.head, { subjectId: asElementId("ET-1"), options: SAID });
+      if ("refused" in spec) throw new Error(spec.refused);
+      return spec;
+    };
+    expect(review(hot).heatedGal).toBeCloseTo(before, 6);
+    expect(block().reads).not.toContain("spare-s1");
+    const main = Object.values(hot.head.elements).find((e) => e.kind === "run_segment" && e.id.startsWith("hw-") && Math.abs(e.start.x - e.end.x) > 90 * FT);
+    hot.ok({ type: "connect_into", from: [{ elementId: "spare-s1", port: "start" }], into: main!.id, idPrefix: "tie" });
+    expect(block().reads).toContain("spare-s1");
+    // The 100 ft of 1.985 in ID copper alone adds 16.08 gal, plus the short tie-in.
+    expect(review(hot).heatedGal).toBeGreaterThan(before + 16);
+    expect(review(hot).heatedGal).toBeLessThan(before + 21);
+  });
+
+  it("explains a shortage at the actual charge even within the pressure tolerance", () => {
+    const r = room();
+    const options = { ...SAID, addedGal: 27, prechargePsi: 64 };
+    const result = review(r, options);
+    expect(result.requiredGal).toBeCloseTo(4.97, 2);
+    expect(result.requiredAsChargedGal).toBeCloseTo(5.03, 2);
+    expect(result.status).toBe("too_small");
+    expect(result.problems).toMatchObject([{ problem: "charge_not_fill", message: expect.stringContaining("5.03 gal") }]);
+    const spec = expansionTankSpec(r.head, { subjectId: asElementId("ET-1"), options });
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.inputs.find((i) => i.key === "problems")).toMatchObject({ bind: { value: 1 }, basis: "see below" });
+    const slight = review(r, { ...options, addedGal: 26.25 });
+    expect(slight.requiredAsChargedGal).toBeGreaterThan(5);
+    expect(slight.requiredAsChargedGal).toBeLessThan(5.005);
+    expect(slight.problems[0]?.message).toContain("too small");
+    expect(review(r, { ...options, addedGal: 0 })).toMatchObject({ status: "enough", problems: [] });
+  });
+
   it("reads what the systems state, and names what nobody has", () => {
     const stated = room().ok({ type: "set_system_design", systemId: "sys-dcw", design: { pipe: { supplyPressurePsi: 60, waterTempF: 45 } } });
     expect(review(stated, {})).toMatchObject({ coldF: 45, fillPressurePsi: 60, hotF: null, maxPressurePsi: null, requiredGal: null, status: "not_known" });
