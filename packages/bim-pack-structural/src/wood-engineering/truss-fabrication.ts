@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { convexIntersectionArea, sha384Digest } from "@permitzip/bim-kernel";
+import { canonicalBytes, convexIntersectionArea, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
-import { canonicalBytes } from "@permitzip/bim-kernel/received-files";
 import type { WordSystem } from "../calc-words";
 import { sectionOf } from "../wood-member/member-material";
 import { ndsBasisSchema } from "../wood-design/nds-edition";
