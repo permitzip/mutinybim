@@ -71,6 +71,24 @@ describe("takeoff fit on a square duct", () => {
     expect(validateModel(m)).toEqual([]);
   });
 
+  it("keeps the width across the riser when resizing the branch or the riser", () => {
+    const small = ok(riser(), branch("E", R4x4, { x: 1, y: 0 }));
+    const tall: RunSize = { shape: "rect", width: 4 * IN, height: 10 * IN };
+    const resized = ok(small, { type: "resize_stretch", idPrefix: "grow", segmentIds: ["E-s1"], size: tall });
+    const bigger = ok(resized, { type: "resize_stretch", idPrefix: "host", segmentIds: ["R-s1"], size: { shape: "rect", width: 9 * IN, height: 9 * IN } });
+    const tap = bigger.elements[riserOf(bigger).branches[0]!];
+    if (tap?.kind !== "run_fitting") throw new Error("fixture: no takeoff");
+    expect(tap.ports[0]?.size).toEqual(tall);
+    expect(takeoffRimFit(bigger.elements, tap)?.marginMm).toBeGreaterThan(0);
+    expect(validateModel(bigger)).toEqual([]);
+  });
+
+  it("refuses to widen the branch beyond a riser's face by resizing the stretch", () => {
+    const small = ok(riser(), branch("E", R4x4, { x: 1, y: 0 }));
+    const result = submit(small, { type: "resize_stretch", idPrefix: "wide", segmentIds: ["E-s1"], size: { shape: "rect", width: 10 * IN, height: 4 * IN } });
+    expect(result).toMatchObject({ ok: false, error: { code: "profile_incompatible" } });
+  });
+
   it("still checks height for an angled side branch on a level main", () => {
     const base = { type: "route_run", levelId: "lvl-1", domain: "duct", elevationMm: H, system: EA } as const;
     const m = ok(riser(), { ...base, idPrefix: "main", size: R8x8, points: [{ x: 5 * FT, y: 0 }, { x: 15 * FT, y: 0 }] });
