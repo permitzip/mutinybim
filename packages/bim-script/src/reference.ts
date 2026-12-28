@@ -9855,6 +9855,33 @@ export interface DrawingScheduleRead {
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
 }
+/** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
+export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }
+export interface PlacePcfLineworkOptions extends PcfLineworkSpec { readonly title: string; readonly id?: string }
+/** A point in millimetres. */
+export interface PcfPointMm { readonly x: number; readonly y: number; readonly z: number }
+export interface PcfPipe {
+  readonly pipeline: string; readonly sourceLine: number;
+  /** Model millimetres (through the underlay's frame when one is given). */
+  readonly start: PcfPointMm; readonly end: PcfPointMm;
+  /** The file's own axes, in millimetres. */
+  readonly sourceMm: { readonly start: PcfPointMm; readonly end: PcfPointMm };
+  /** Nominal bore as written, in units.bore. */
+  readonly bore: number; readonly boreMm: number; readonly lengthMm: number;
+}
+export interface PcfNotRead { readonly kind: string; readonly pipeline: string; readonly line: number; readonly reason: "not-supported" | "malformed-end-point" | "end-point-count" | "zero-length" | "bore-mismatch" }
+export interface PcfLineworkRead {
+  /** sha384: of the text, to tell whether two reads read the same file. */
+  readonly digest: string;
+  readonly units: { readonly coordinates: "MM" | "INCH" | "MM-HUNDREDTHS"; readonly bore: "MM" | "INCH" | "INCH-SIXTEENTH" };
+  readonly frame: "source" | "underlay"; readonly underlayId?: string;
+  readonly pipelines: readonly string[]; readonly pipes: readonly PcfPipe[];
+  /** Records not read, counted by keyword ({ ELBOW: 4, TEE: 1 }), including straight pipes that couldn't be read. */
+  readonly skipped: Readonly<Record<string, number>>;
+  /** The first 300 records not read, each with its line and reason; the rest are counted in notReadOmitted. */
+  readonly notRead: readonly PcfNotRead[]; readonly notReadOmitted: number;
+  readonly opaqueLines: number;
+}
 export interface ReadDrawingTagsSpec { readonly prefixes: readonly string[]; readonly layers?: readonly string[] }
 export interface DrawingTag {
   readonly mark: string; readonly prefix: string; readonly text: string; readonly at: PlanPoint; readonly locatedBy: "tag_text";
@@ -14396,6 +14423,8 @@ export interface DesignOptionEnergy {
   readonly siteEuiKbtuPerFt2Yr: number;
   readonly siteEuiKwhPerM2Yr: number;
   readonly annualSiteKwh: number;
+  readonly electricityKwh: number;
+  readonly fuelKwh: number;
   readonly annualEnergyCostUsd: number;
   readonly peakCoolingW: number;
   readonly peakHeatingW: number;
@@ -14433,6 +14462,89 @@ export interface DesignOptionComparison {
   /** Per metric, lowest first; rows not compared on a metric are left out. No blended score. */
   readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
   readonly warnings: readonly string[];
+}
+export type DesignValueColumn = "quantities" | "firstCost" | "annualEnergy" | "annualEnergyCost" | "payback" | "carbon";
+export interface DesignValueEnergyPrice {
+  /** Three capital letters; the same as the book's for a payback. */
+  readonly currency: string;
+  /** Major units per kWh. Needed when a decision changes electricity use. */
+  readonly electricityPerKwh?: number;
+  /** Major units per kWh. Needed when a decision changes fuel use. */
+  readonly fuelPerKwh?: number;
+}
+export interface DesignValueDecisionInput {
+  /** The decision's Storybook record (a determination id). */
+  readonly recordId: string;
+  readonly label?: string;
+  /** "model" (the model as it stands) or a ScenarioOverlay. */
+  readonly from: "model" | ScenarioOverlay;
+  readonly to: "model" | ScenarioOverlay;
+}
+export interface DesignValueSpec {
+  /** One to four decisions. */
+  readonly decisions: readonly DesignValueDecisionInput[];
+  /** Your own price book, read in memory only. Without it first cost and payback are "not compared". */
+  readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Your own energy prices, read in memory only. Without them energy cost and payback are "not compared". */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Passed to thermal.compareScenarios as is. */
+  readonly energy?: CompareScenariosOptions;
+}
+export interface DesignValueNotCompared { readonly column: DesignValueColumn; readonly reason: string }
+export type DesignValueRecord =
+  | { readonly found: true; readonly id: string; readonly title: string; readonly key: string; readonly value: number | string | boolean; readonly status: string }
+  | { readonly found: false; readonly id: string };
+export interface DesignValueFirstCost { readonly sourceId: string; readonly currency: string; readonly fromMinor: number; readonly toMinor: number; readonly deltaMinor: number }
+export interface DesignValueEnergy {
+  readonly fromKwh: number;
+  readonly toKwh: number;
+  /** To less from; negative uses less. */
+  readonly deltaKwh: number;
+  readonly electricityDeltaKwh: number;
+  readonly fuelDeltaKwh: number;
+  readonly fromSource: string;
+  readonly toSource: string;
+}
+export interface DesignValueEnergyCost { readonly currency: string; /** Per year, major units; negative saves. */ readonly delta: number; readonly price: DesignValueEnergyPrice }
+export type DesignValuePayback = { readonly kind: "years"; readonly years: number } | { readonly kind: "no_saving" } | { readonly kind: "no_extra_cost" };
+export interface DesignValueRow {
+  readonly recordId: string;
+  readonly label: string;
+  readonly record: DesignValueRecord;
+  /** "model", or the overlay's scenario id. */
+  readonly from: string;
+  readonly to: string;
+  readonly changedIds: readonly string[];
+  readonly skippedIds: readonly string[];
+  readonly quantities: readonly QuantityDelta[];
+  readonly firstCost?: DesignValueFirstCost;
+  readonly annualEnergy?: DesignValueEnergy;
+  readonly annualEnergyCost?: DesignValueEnergyCost;
+  readonly payback?: DesignValuePayback;
+  readonly notCompared: readonly DesignValueNotCompared[];
+}
+export interface DesignValueTotal<T> { readonly value?: T; readonly leftOut: readonly string[] }
+export interface DesignValueLedger {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly rows: readonly DesignValueRow[];
+  readonly totals: {
+    readonly firstCost: DesignValueTotal<{ readonly currency: string; readonly deltaMinor: number }>;
+    readonly annualEnergy: DesignValueTotal<{ readonly deltaKwh: number }>;
+    readonly annualEnergyCost: DesignValueTotal<{ readonly currency: string; readonly delta: number }>;
+    readonly payback: DesignValueTotal<DesignValuePayback>;
+  };
+  readonly warnings: readonly string[];
+}
+export interface PlaceDesignValueSpec {
+  /** One to four decisions, stored on the block as JSON (at most 400 characters each). */
+  readonly decisions: readonly DesignValueDecisionInput[];
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  /** Stored and printed; refused without showAmounts: true. */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Prints energy cost and payback. Default false. */
+  readonly showAmounts?: boolean;
+  readonly title?: string;
+  readonly id?: string;
 }
 export interface PlaceOptionComparisonSpec {
   /** One to four options, stored on the block as JSON (at most 400 characters each). */

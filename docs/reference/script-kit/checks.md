@@ -114,7 +114,7 @@ move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: reado
 
 Topics: jointed arm, excavator, boom, stick, bucket, synchronized joints, self collision, move, translation, stroke, service pull-out, forklift, drive, aisle, stands on a floor, door swing, hinge, door opens and hits a duct, vehicle, truck, swept path, turning radius, tail swing, rear steer, steering lock
 
-Search phrases: slide a part, does a part collide, swing a door, check paths, will it fit, move arm joints together, boom and stick collision
+Search phrases: slide a part, does a part collide, swing a door, check paths, will it fit, move a part up a slope, will a carrier clear the crossbar, move arm joints together, boom and stick collision
 
 <details><summary>Example script</summary>
 
