@@ -104,7 +104,7 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
       const issues = engine.check({ config: DEFAULT_LINT_CONFIG });
       expect(issues.some(f => f.rule === DUCT_RATED_CROSSING_RULE_ID && f.elementIds.includes("corridor"))).toBe(true);
       expect(issues.some(f => f.rule === "duct-damper-placeholder" && f.elementIds.includes("frame"))).toBe(true);
-      expect(routeFinishPlan(m.head, [lower], "verify").left.some(({ hit }) => hit.hostId === "corridor")).toBe(true);
+      expect(routeFinishPlan(m.head, [lower], "verify").left.find(({ hit }) => hit.hostId === "corridor")?.why).toContain("without extra values");
       const ready = withDamperType(m.head, "z-device", "fire_smoke");
       const fix = routeFinishPlan(ready, [lower], "verify");
       expect(fix.placed.some(hit => hit.hostId === "corridor")).toBe(true);

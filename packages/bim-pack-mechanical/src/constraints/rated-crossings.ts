@@ -34,18 +34,21 @@ function hasTextReference(def: PartTypeDefinition, values: PartInstance["values"
 }
 
 /** The model's damper part types by damper kind (types are few: this never walks placed parts). */
-function damperTypes(model: ModelState): ReadonlyMap<ElementId, string> {
+function damperTypes(model: ModelState, kinds: readonly string[]) {
+  let declared = false;
   const out = new Map<ElementId, string>();
   for (const type of elementsOfKind(model.elements, "part_type")) {
     const kind = type.definition.typeValues[DAMPER_KIND_PARAM] ?? type.definition.typeValues[LEGACY_DAMPER_KIND_PARAM];
+    if (typeof kind !== "string" || !kinds.includes(kind)) continue;
+    declared = true;
     // Finish supplies no instance values. Apply the same validation as place_part.
-    if (typeof kind !== "string" || instanceValueIssues(type.definition, {}).length > 0) continue;
+    if (instanceValueIssues(type.definition, {}).length > 0) continue;
     // Finish must not offer another unconnected frame as the correction.
     if (type.definition.category === "duct_accessory" && !type.definition.connectors.some(port => port.domain === "duct")
       && hasTextReference(type.definition, {})) continue;
     out.set(type.id, kind);
   }
-  return out;
+  return { declared, candidates: out };
 }
 
 /** A wall host or a text reference can locate a coordination frame without connecting it. */
@@ -87,7 +90,9 @@ function damperAt(model: ModelState, hit: RouteConstraintHit, kinds: readonly st
 
 /** The damper type Finish places: the first (by id) of the preferred kind, else of an accepted one. */
 function placeDamper(model: ModelState, kinds: readonly string[], words: string): CrossingPlacement | PackRefusal {
-  const types = [...damperTypes(model)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const { declared, candidates } = damperTypes(model, kinds);
+  if (!declared) return { refused: `There's no ${words} type in this model yet: add one from the firm library (Parts), then Fix places it here` };
+  const types = [...candidates].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const want of kinds) {
     const hit = types.find(([, kind]) => kind === want);
     if (hit) return { typeId: hit[0] };
