@@ -433,9 +433,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "grouped-row-locked-item", title: "Grouped schedule row with a locked item",
     builds: "Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text \"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\" On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.",
     topics: ["grouped schedule", "itemize false", "schedule edit", "editScheduleCells", "locked", "lock", "locked item", "skip locked", "set_element_locks", "partial edit", "confirm"] },
-  { name: "drawing-index", title: "Live drawing index with left-aligned titles",
-    builds: "A cover sheet with a live list of the model's sheets. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
-    topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
+  { name: "drawing-index", title: "Live drawing index by discipline",
+    builds: "A cover sheet with a live list of the model's sheets, in the order the set prints (`set_order`), under a heading for each discipline. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
+    topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "set order", "set_order", "sheet order", "discipline headings", "sort sheets", "group by discipline", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
   { name: "schedule-pick-values", title: "Schedule of picked values",
     builds: "Two schedules from one filter each: the stacks whose number is in a list, and the stacks whose number is not in it. The same `in` and `not_in` conditions work on any schedule field, in place of a formula, several schedules or a stack of not_equals filters.",
     topics: ["schedule filter", "filter", "in", "not_in", "not in", "one of", "any of", "several values", "list of values", "pick rows", "exclude rows", "exclude groups", "selected stacks"] },
@@ -1199,6 +1199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ordered variants", "saved options", "tender deductions", "branch", "verified prefix", "G-975"],
   },
   {
+    name: "compare-to-base",
+    title: "Compare design options against their saved base",
+    builds: "Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.",
+    topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
+  },
+  {
     name: "branch-messages",
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
@@ -1673,6 +1679,42 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "water line", "amenity deck", "refraction", "ior", "transmission", "water hatch", "rendering.materials", "rendering.setMaterial"],
   },
   {
+    name: "annotation-conflict-audit",
+    title: "Annotation conflict audit",
+    builds: "Three small details in different trades, each with an annotation fault on purpose (crossing leaders, overlapping notes, a clean layout), audited with drafting.annotationConflicts. It reports where annotations collide and moves nothing.",
+    topics: ["annotation conflict", "crossing leaders", "text overlap", "collision detection", "drafting quality", "audit", "drafting.annotationConflicts"],
+  },
+  {
+    name: "leader-follows-target",
+    title: "Note leaders that follow what they point at",
+    builds: "Three small details in different trades, each with a note whose leader follows a line's named point (drafting.follow) rather than a coordinate: one split in two so the leader moves onto the piece that holds that end, one moved, and one detached on purpose. drafting.anchorState and drafting.check report whether each reference still resolves.",
+    topics: ["leader follows element", "associative leader", "geometry associated annotation", "orphaned leader", "detach reference", "drafting.follow", "drafting.anchorState", "drafting.detachReferences", "drafting quality"],
+  },
+  {
+    name: "leader-routing",
+    title: "Note leaders routed automatically",
+    builds: "Three small details in different trades, each note's leader following a line's named point with route \"auto\": an architectural sill whose leader bends around another note, a mechanical duct raised after its note was drawn so the leader follows and is routed again, and a structural footing whose note sits beyond a dimension, so the route is reported unresolved and still prints. drafting.leaderRoutes reads each status; drafting.leaderRouting turns one back into a leader placed by hand.",
+    topics: ["leader routing", "auto route leader", "avoid crossing leaders", "elbow leader", "leader collision", "drafting.leaderRouting", "drafting.leaderRoutes", "drafting quality"],
+  },
+  {
+    name: "compose-notes",
+    title: "Notes composed across a view",
+    builds: "A window jamb whose routed notes were dropped in a heap beside the work, plus one note placed by hand. drafting.composeNotes proposes where the routed notes should sit and changes nothing; its report gives each note's outcome and move and the view's conflicts before and after, read from the drawing. drafting.applyComposition then makes the moves as ordinary note moves; the note placed by hand, every tip and what each leader follows stay as they were.",
+    topics: ["compose annotations", "arrange notes", "note placement", "declutter", "annotation layout", "drafting.composeNotes", "drafting.applyComposition", "drafting quality"],
+  },
+  {
+    name: "structural-reinforcement-details",
+    title: "Reinforced structural details",
+    builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",
+    topics: ["reinforcement", "rebar", "reinforcing bar", "dowel", "stirrup", "tie", "hook", "bend", "bar section", "grade line", "earth", "datum", "elevation marker", "top of concrete", "break line", "bar callout", "footing", "slab on grade", "structural details", "drafting.path", "drafting.distribute", "drafting.regionBelow", "drafting.elevationMarker"],
+  },
+  {
+    name: "structural-detail-styles",
+    title: "Structural details under graphic styles",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
@@ -1868,6 +1910,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Services through wood framing: each contact, hole rules and another way",
     builds: "Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
+  },
+  {
+    name: "wood-network-routes",
+    title: "Whole services past wood framing: a branched water main, a drain and a duct together",
+    builds: "Frames a 2x10 floor, runs a cold water main with a branch and two risers and a sloped drain with its own branch, both through the joists' edges, and asks structural.suggestNetworkRoutes for ways to move the two trades together. Reports what each member allows, each way with its steps, and what limited the search. Puts one in the preview when use_route names its rank. Any linked IFC file's pipes and ducts near the framing are read with structural.linkedServiceContacts. Code record is a SAMPLE.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "route", "reroute", "network", "branch", "riser", "drain", "slope", "multi-trade", "linked IFC", "pipe", "joist", "IRC 2021", "R502.8"],
   },
   {
     name: "residential-wall-bracing",
@@ -2249,6 +2297,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
   },
   {
+    name: "bcf-import",
+    title: "A BCF file back into questions",
+    fixture: "showcase",
+    builds: "Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.",
+    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "rfi", "questions", "solibri", "navisworks", "bimcollab", "documents.previewBcfImport", "documents.applyBcfImport", "G-982"],
+  },
+  {
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
@@ -2272,6 +2327,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
     topics: ["plumbing", "fixtures", "sink", "lockers", "furniture", "symbols", "pdf", "plan read", "ifc", "shower", "floor drain"],
+  },
+  {
+    name: "ifc-storm-parts",
+    title: "Storm structures and their IFC connections",
+    builds: "Build an inlet, a round manhole and an outfall with two pipes in a blank project. Export the model and run again after import to check the measured parts and their connections.",
+    topics: ["storm structures", "IFC manhole", "storm inlet", "storm outfall", "IFC connections", "ifc"],
   },
   {
     name: "ifc-connector-flow-units",
@@ -2694,6 +2755,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the two wrapped conical takeoffs on Showcase G-939: the one on a bare trunk gets a closed insulation shell in the IFC file, the one on a wrapped trunk keeps its thickness with no shape and names why. Then lists every insulated fitting with a shell or its reason. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
+  },
+  {
+    name: "ifc-flex",
+    title: "Read the flex duct an imported duct came back with on sheet M-720",
+    builds: "Reads the imported 8\" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "axis", "centreline", "round trip", "IfcDuctSegment", "M-720", "did the flex come back as flex"],
   },
   {
     name: "room-wall-finishes",

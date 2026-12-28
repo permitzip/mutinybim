@@ -51,6 +51,9 @@ describe("Showcase P-131 roof drainage", () => {
     const { "vp-p131-plan": _plan, ...elements } = model.elements;
     Object.assign(elements, { [SHEET]: { ...model.elements[SHEET], viewIds: [] } });
     const alone = { ...model, elements };
-    expect(sheetDependsOn(alone, SHEET)("rd-2", { ...rd, id: "rd-2", mark: "RD-2" } as BimElement)).toBe(true);
+    const watches = sheetDependsOn(alone, SHEET);
+    const second = { ...rd, id: "rd-2", mark: "RD-2" } as BimElement;
+    expect(watches("rd-2", second)).toBe(true);
+    expect(watches("rd-2", { ...second, position: { ...rd.position, x: rd.position.x + 100 * 304.8 } } as BimElement)).toBe(false);
   });
 });

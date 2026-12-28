@@ -73,6 +73,9 @@ export function facetDepthMm(pieces: readonly Convex[]): number {
 export type ClearanceGap = { readonly kind: "overlap" } | { readonly kind: "gap"; readonly gapMm: number; readonly leastMm: number };
 
 export function clearanceGap(a: readonly Convex[], b: readonly Convex[], clearanceMm: number): ClearanceGap {
+  // The sampled flats can be apart even when the actual barrels meet.
+  const hit = straightRunOverlap(a, b);
+  if (hit?.kind === "overlap") return hit.depthMm > 0 ? { kind: "overlap" } : { kind: "gap", gapMm: 0, leastMm: 0 };
   const slack = facetDepthMm(a) + facetDepthMm(b);
   const m = measurePair(a, b, clearanceMm + slack + 1, "intersection", 0);
   if (m.kind === "overlap") return { kind: "overlap" };
@@ -740,6 +743,14 @@ export function piecesTouch(a: readonly Convex[], b: readonly Convex[], toleranc
 
 /** `atLeast`: the bodies are proved to be this deep, and may be deeper. */
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number; readonly atLeast?: true } | { readonly kind: "gap"; readonly gapMm: number };
+
+/** Shared by clash inspection and clearance readings. A single cylinder must describe each whole body. */
+export function straightRunOverlap(a: readonly Convex[], b: readonly Convex[]): PairMeasure | undefined {
+  if (a.length === 1 && b.length === 1 && a[0]?.cylinder && b[0]?.cylinder) {
+    return cylinderOverlap(a[0].cylinder, b[0].cylinder);
+  }
+  return undefined;
+}
 
 /** Two finite straight cylinders, after any end cuts. Keep using the sampled
  * pieces for positive clearances, skew axes and crossings near both ends. */

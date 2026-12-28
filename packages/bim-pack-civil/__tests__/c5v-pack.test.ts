@@ -48,7 +48,7 @@ describe("civil pack contract", () => {
       reads: activePackSet().items(PACK_READ_POINT).map((r) => r.id).filter((id) => id.startsWith("civil.")),
       charts: activePackSet().items(CHART_KIND_POINT).map((c) => c.id).filter((id) => id.startsWith("civil.")),
     }));
-    expect(inside.manhole).toEqual({ entity: "IfcDistributionChamberElement", predefinedType: "MANHOLE" });
+    expect(inside.manhole).toEqual({ entity: "IfcDistributionChamberElement", predefinedType: "MANHOLE", import: { rule: "kernel.part", options: { nativeRoundPartCategory: "pipe_accessory", nativeRoundPartSystem: "civil.storm" } } });
     expect(inside.storm && isWalkedService(inside.storm)).toBe(true);
     expect(inside.network).toEqual(["civil.runoff"]);
     expect(inside.rcp).toBe("pe");
@@ -137,7 +137,7 @@ describe("civil pack contract", () => {
 
     // First-party: Civil is always active beside Electrical, Architecture and Structural.
     expect(activePackSet().has("civil")).toBe(true);
-    expect(activeClassRegistry().getClass("civil.manhole")?.ifc).toEqual({ entity: "IfcDistributionChamberElement", predefinedType: "MANHOLE" });
+    expect(activeClassRegistry().getClass("civil.manhole")?.ifc).toEqual({ entity: "IfcDistributionChamberElement", predefinedType: "MANHOLE", import: { rule: "kernel.part", options: { nativeRoundPartCategory: "pipe_accessory", nativeRoundPartSystem: "civil.storm" } } });
     expect(serviceById("civil.storm")?.id).toBe("civil.storm");
     expect(pipeMaterialRow("civil.rcp")?.fallback).toBe("pe");
     expect(withPackSet(set, () => serviceById("storm"))).toBe(serviceById("storm"));

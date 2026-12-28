@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
+import { lengthText, pointInOutline, surfaceFaceRow, unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { round } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -63,7 +63,7 @@ export function roofDrainageSpec(model: ModelState, request: CalcSheetBuildReque
         title: "Drains",
         headers: ["Drain", "Role", "Area", "Flow", "System", "Above low"],
         rows: r.drains.map((d) => [
-          d.mark, ROLE[d.role], d.area === null ? "not entered" : `${area(d.area)} ${areaUnit}`, d.flow === null ? "no rainfall" : flow(d.flow),
+          d.mark, ROLE[d.role], d.area === null ? "not entered" : `${area(d.area)} ${areaUnit}`, d.area === null ? "no area" : d.flow === null ? "no rainfall" : flow(d.flow),
           systemName(d.systemId), d.aboveLowPoint === null ? "not known" : len(d.aboveLowPoint),
         ]),
       }] : []),
@@ -85,6 +85,15 @@ export const ROOF_DRAINAGE_TEMPLATE: CalcSheetTemplateRow = {
   discipline: "plumbing",
   subjectKinds: ["architecture.roof", "slab"],
   build: (model, request) => roofDrainageSpec(model, request),
-  // A drain added to the roof has no id to watch yet.
-  additionalReads: () => (el) => el.kind === "part" || el.kind === "load_point",
+  additionalReads(model, { subjectId, options }) {
+    // Watch even a named drain that is missing when the block draws.
+    if (typeof options?.drains === "string") {
+      const ids = new Set(listOf(options.drains));
+      return (el) => ids.has(el.id);
+    }
+    // Keep only the outline across revisions. A load point's position lives on its host.
+    const roof = subjectId && model.elements[subjectId];
+    const outline = roof ? surfaceFaceRow(roof.kind)?.footprint(roof, model.elements) : null;
+    return (el) => el.kind === "load_point" || (el.kind === "part" && (!outline || pointInOutline(el.position, outline)));
+  },
 };
