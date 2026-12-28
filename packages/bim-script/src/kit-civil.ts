@@ -1256,7 +1256,7 @@ export const civil = {
       landXml: spec.landXml,
       ...(levelId !== undefined ? { levelId } : {}),
       ...(spec.roles !== undefined ? { roles: spec.roles } : {}),
-    } as unknown as Command);
+    });
   },
 
   /** Authors a 3D grading feature line (`civil.feature_line`) with elevation, grade-from-previous, or surface-relative vertices; returns its element id. */
@@ -1287,7 +1287,7 @@ export const civil = {
       ...(spec.targetSurfaceId !== undefined ? { targetSurfaceId: spec.targetSurfaceId } : {}),
       ...(spec.stageId !== undefined ? { stageId: spec.stageId } : {}),
       ...(levelId !== undefined ? { levelId } : {}),
-    } as unknown as Command);
+    });
     return id;
   },
 
@@ -1305,7 +1305,7 @@ export const civil = {
       basis: spec.basis,
       ...(spec.label !== undefined ? { label: spec.label } : {}),
       ...(levelId !== undefined ? { levelId } : {}),
-    } as unknown as Command);
+    });
     return id;
   },
 
@@ -1344,7 +1344,7 @@ export const civil = {
       id, wallId: spec.wallId, wallSide: spec.wallSide, terrainId: spec.terrainId,
       from: point(spec.from, "Wall contact start"), to: point(spec.to, "Wall contact end"),
       ...(spec.gradeLineId !== undefined ? { gradeLineId: spec.gradeLineId } : {}),
-    } as unknown as Command);
+    });
     return id;
   },
 
@@ -1390,7 +1390,7 @@ export const civil = {
       ...(spec.hideBoundaries !== undefined ? { hideBoundaries: spec.hideBoundaries.map((poly, i) => mapPoly(poly, `Hide boundary ${i + 1}`)) } : {}),
       ...(spec.compositeBaseSurfaceId !== undefined ? { compositeBaseSurfaceId: spec.compositeBaseSurfaceId } : {}),
       ...(levelId !== undefined ? { levelId } : {}),
-    } as unknown as Command);
+    });
     return id;
   },
 
@@ -1939,7 +1939,7 @@ export const civil = {
       ...(levelId !== undefined ? { levelId } : {}),
       ...(spec.idPrefix !== undefined ? { idPrefix: spec.idPrefix } : {}),
       ...(spec.includeAlignments !== undefined ? { includeAlignments: spec.includeAlignments } : {}),
-    } as unknown as Command);
+    });
   },
 
   /** Exports native civil pipe networks, structures, grading TIN surfaces, and alignments to a LandXML 1.2 XML document (`civil.export_landxml`). */
@@ -1961,20 +1961,20 @@ export const civil = {
       name: spec.name,
       purpose: spec.purpose,
       outline: { levelId, outline },
-    } as unknown as Command);
+    } satisfies Command);
     if (spec.values && Object.keys(spec.values).length > 0) {
       ctx.edit({
         type: "set_element_values",
         elementIds: [zoneId],
         values: spec.values,
-      } as unknown as Command);
+      } satisfies Command);
     }
     if (spec.stageId) {
       ctx.edit({
         type: "set_construction_stage",
         elementIds: [zoneId],
         stageId: spec.stageId,
-      } as unknown as Command);
+      } satisfies Command);
     }
     return zoneId;
   },
@@ -2085,7 +2085,7 @@ export const civil = {
       type: "set_element_values",
       elementIds: [parcelId],
       values,
-    } as unknown as Command);
+    } satisfies Command);
   },
 
   /**
