@@ -1026,6 +1026,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     if (view?.kind !== "view" || !view.props?.profile) throw new Error("Expected a profile view");
     expect(view.props.profile.series?.map((s) => s.points.length)).toEqual([4, 4]);
     expect(view.props.profile.bands?.[0]?.values.filter((v) => v.text === "NO GROUND").map((v) => v.stationMm)).toEqual([4000, 5000]);
+    // The terrain rises 100 mm per metre, starting at 5 m. The first station is 0.5 m from its edge.
+    expect(view.props.profile.bands?.[0]?.values.map((v) => v.elevationMm ?? null)).toEqual([
+      5050, 5150, 5250, 5350, null, null, 5650, 5750, 5850, 5950,
+    ]);
     expect(result.report).toContainEqual({
       label: "Ground along the pipe",
       value: expect.objectContaining({ invertBasis: "pipe_geometry", groundPieces: 2, coverage: { requested: 10, known: 8, missingStationsMm: [4000, 5000] } }),

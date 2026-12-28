@@ -5,10 +5,10 @@
  * drawn only from civil.utility_ground_profile: one ground series per stretch with ground, the pipe from the first
  * and last stations, and bands of ground, crown and invert with NO GROUND where the surface has no face.
  */
-import { buildSheetSceneFor, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sheetProof, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { OUTER_DIAMETER_KEY } from "@permitzip/bim-pack/runtime";
 import { utilityGroundProfile } from "@permitzip/bim-pack-civil";
-import { createShowcaseDemoModel } from "../src/seed";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import {
   PIPE_GROUND_NOTE, PIPE_GROUND_PIPE, PIPE_GROUND_SHEET, PIPE_GROUND_SURFACE, PIPE_GROUND_VIEW, pipeGroundRead,
 } from "../src/seed/showcase-pipe-ground";
@@ -72,6 +72,13 @@ describe("Showcase C-303: pipe under sampled ground", () => {
     expect(sample({})).toMatchObject({ state: "not_read", reason: "outer_diameter_unknown" });
     expect(sample({ [OUTER_DIAMETER_KEY]: 230 })).toMatchObject({
       state: "read", diameterBasis: "recorded_outer_diameter", outerDiameterMm: 230,
+    });
+  });
+
+  it.each(["imperial", "metric"] as const)("prints the sampled elevations in the %s profile units", (unit) => {
+    const current = showcaseInUnits(model, unit);
+    expect(sheetProof(current, PIPE_GROUND_SHEET, { projectName: "Showcase" }).counts).toMatchObject({
+      unit_leak: 0, viewport_overhang: 0, collision: 0, title_block_overflow: 0,
     });
   });
 
