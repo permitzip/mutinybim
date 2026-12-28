@@ -252,6 +252,19 @@ test("a recess at the terrain edge's elevation is named and left out: terrain is
   expect(findings({ ...both, elements: { ...both.elements, wall: twin } })).toHaveLength(2);
 });
 
+test("a real door with the same id as a recess measurement keeps its own terrain finding", () => {
+  const saved = bind(site(surface([[0, 6000, 100, 1100, 1100]])));
+  const door = commit(saved, { type: "create_hosted", kind: "opening", hostId: "wall", side: 1,
+    elementId: "recess/0", openingType: "door", s: 2200, size: { widthMm: 900, heightMm: 2100 } });
+  const wall = door.elements.wall;
+  if (wall?.kind !== "wall") throw new Error("no wall");
+  const cuts = [{ id: "r", kind: "recess", face: "left", fromMm: 500, toMm: 1500, bottomMm: 0, topMm: 1000, depthMm: 50 }] as const;
+  const result = findings({ ...door, elements: { ...door.elements, wall: { ...wall, cuts } } });
+  expect(result).toHaveLength(2);
+  expect(result).toContainEqual(expect.objectContaining({ subject: "opening/recess/0/1750", elementIds: ["c", "recess/0", "tin", "wall"] }));
+  expect(result.filter(f => f.message.includes("meets a recess"))).toHaveLength(1);
+});
+
 test("a recessed wall is read again when its type becomes a curtain wall", () => {
   const saved = bind(site(surface([[0, 6000, 100, 1100, 1100]])));
   const wall = saved.elements.wall;

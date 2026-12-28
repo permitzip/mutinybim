@@ -143,14 +143,20 @@ export function evaluateTerrainWallContact(
   const { normal } = wallFaceFrame(wall, 0, side);
   const x = normal.x * wall.thickness / 2, y = normal.y * wall.thickness / 2;
   // The measure takes the face as flat, so a recess in it is left out like an opening.
-  const recesses = new Map<string, WallTerrainOpening & { readonly id: string }>(wallCutsOf(model.elements, wall).recesses.filter((r) => r.side === side).map((r, i) => {
+  const openings = wallOpenings(model, wall, level.elevationMm, stretch);
+  const openingIds = wall.cuts?.length ? new Set(openings.map(o => o.elementId)) : null;
+  let next = 0;
+  const recesses = new Map<string, WallTerrainOpening & { readonly id: string }>(wallCutsOf(model.elements, wall).recesses.filter((r) => r.side === side).map((r) => {
     const foot = level.elevationMm + r.footMm;
-    // By its place in the list: two stored recesses can share an id.
-    return [`recess/${i}`, { id: r.id, elementId: `recess/${i}`, fromMm: Math.max(r.a, stretch.fromMm), toMm: Math.min(r.b, stretch.toMm), sillMm: foot + r.lo, headMm: foot + r.hi }] as const;
+    // Two recesses can share a stored id. Keep each measurement separate
+    // from the others and from real openings, even a door named "recess/0".
+    let elementId = `recess/${next++}`;
+    while (openingIds?.has(elementId)) elementId = `recess/${next++}`;
+    return [elementId, { id: r.id, elementId, fromMm: Math.max(r.a, stretch.fromMm), toMm: Math.min(r.b, stretch.toMm), sillMm: foot + r.lo, headMm: foot + r.hi }] as const;
   }).filter(([, r]) => r.toMm > r.fromMm));
   const face: WallTerrainFace = {
     start: { x: wall.start.x + x, y: wall.start.y + y }, end: { x: wall.end.x + x, y: wall.end.y + y },
-    side: stretch.side, fromMm: stretch.fromMm, toMm: stretch.toMm, profile, openings: [...wallOpenings(model, wall, level.elevationMm, stretch), ...recesses.values()], ...(grade ? { grade } : {}),
+    side: stretch.side, fromMm: stretch.fromMm, toMm: stretch.toMm, profile, openings: [...openings, ...recesses.values()], ...(grade ? { grade } : {}),
   };
   const units = unitSystemOf(model);
   for (const span of measureWallTerrain(terrain.surface, face, toleranceMm)) {
