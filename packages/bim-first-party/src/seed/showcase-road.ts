@@ -40,7 +40,7 @@ export function showcaseRoad(): readonly Command[] {
         section: { start: at(210, -2200), end: at(210, -2260), direction: 1, depthMm: ft(1) },
       },
     },
-    { type: "create_sheet", sheetId: ROAD_SHOWCASE.sheet, number: "C-123", name: "ROAD ALONG A CENTRELINE", discipline: "civil", group: "Civil", sortOrder: 121, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: ROAD_SHOWCASE.sheet, number: "C-123", name: "ROAD ALONG A CENTRELINE", discipline: "civil", group: "Civil", sortOrder: 123, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-c123-plan", sheetId: ROAD_SHOWCASE.sheet, viewId: PLAN, center: { x: 95, y: 70 } },
     { type: "place_viewport", viewportId: "vp-c123-section", sheetId: ROAD_SHOWCASE.sheet, viewId: SECTION, center: { x: 98, y: 150 } },
     {
