@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { asElementId, paramValue, spaceAt, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, isPlaced, paramValue, spaceAt, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { controlContext, controlsVersion, missingRtuReads } from "./controls";
 import { csvRows, pointKey, rtuMap } from "./bacnet";
@@ -45,7 +45,7 @@ function reviewContext(elements: ModelState["elements"], context: NonNullable<Re
   // The unit's own room temperature point says which sensor it has; an older record names one.
   const placed = wired.find(p => p.purpose === "space.temperature" && !p.older && p.hostId !== equipmentId);
   const roomPart = placed ? elements[placed.hostId] : undefined;
-  const at = roomPart?.kind === "part" ? spaceAt(elements, roomPart.levelId, roomPart.position)?.id : undefined;
+  const at = roomPart?.kind === "part" && isPlaced(roomPart) ? spaceAt(elements, roomPart.levelId, roomPart.position)?.id : undefined;
   const room = placed && at && spaces.has(at) ? { sensorId: placed.hostId, spaceId: at as string } : null;
   const confirmed = room !== null || (!!active && context.confirmed);
   const sensorId = active?.sensorId || room?.sensorId || null;

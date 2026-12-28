@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import {
-  asElementId, draftElements, elementsOfKind, finish, guard, isLiveElement, refuse,
+  asElementId, draftElements, elementsOfKind, finish, guard, isLiveElement, isPlaced, refuse,
   leafSpaceIndex, paramValue, spaceAt, TrackedReader, zoneSpaceIds, zonesServedBy, type BimElement, type ElementKindItem,
   type ModelElementBase, type ModelState, type PackCommandDef, type PartInstance,
 } from "@permitzip/bim-kernel";
@@ -147,7 +147,7 @@ export function controlContext(elements: Elements, equipmentId: string) {
     ...s,
     measuresTemperature: s.def.sections?.some(sec => sec.role === "sensor" && sec.params?.zone_temperature === true),
     measuresCO2: s.def.sections?.some(sec => sec.role === "sensor" && sec.params?.zone_co2 === true),
-    spaceId: spaceAt(elements, s.part.levelId, s.part.position)?.id,
+    spaceId: isPlaced(s.part) ? spaceAt(elements, s.part.levelId, s.part.position)?.id : undefined,
   })) : [];
   const zones = zonesServedBy(elements, unit.part.id).filter(isLiveElement);
   const leaves = leafSpaceIndex(elements);
