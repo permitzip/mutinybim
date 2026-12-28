@@ -335,6 +335,7 @@ civil.groundcover :: groundcover(ctx: ScriptContext, spec: CivilGroundcoverSpec)
 civil.hec22Hgl :: hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult
 civil.importLandXml :: importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void
 civil.importLandXmlPipeNetworks :: importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
+civil.importStreetReference :: importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string
 civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
 civil.layoutStorm :: layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void
@@ -343,6 +344,7 @@ civil.massingFit :: massingFit(ctx: ScriptContext, parcelId: string, spec: Massi
 civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
 civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+civil.placeStreetReference :: placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
 civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview
@@ -367,6 +369,7 @@ civil.siteZone :: siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string
 civil.spotElevation :: spotElevation(ctx: ScriptContext, spec: CivilSpotElevationSpec): string
 civil.stormHydraulics :: stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown
 civil.stormNetwork :: stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown
+civil.streetReferences :: streetReferences(ctx: ScriptContext): readonly CivilStreetReference[]
 civil.sweptPath :: sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult
 civil.terrainWallContact :: terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string
 civil.terrainWallFindings :: terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown
@@ -1234,6 +1237,7 @@ civil.create_spot_elevation (add-on)
 civil.create_terrain_wall_contact (add-on)
 civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
+civil.import_street_reference (add-on)
 civil.layout_road (add-on)
 civil.layout_storm (add-on)
 clear_classification (kernel)

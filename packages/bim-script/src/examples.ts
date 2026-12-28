@@ -1673,6 +1673,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
   },
   {
+    name: "street-reference",
+    title: "Bring OpenStreetMap streets in as reference linework",
+    builds: "Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.",
+    topics: ["openstreetmap", "osm", "street", "centerline", "geojson", "site context", "vicinity", "attribution"],
+  },
+  {
     name: "site-aerial-drape",
     title: "Drape a georeferenced aerial on the site and print it",
     builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",
