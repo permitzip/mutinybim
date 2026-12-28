@@ -14285,6 +14285,74 @@ export interface CoatingQuantity extends CoatingVolumes {
   /** Rounded up once for the product. Absent without a containerVolume. */
   readonly containers?: { readonly count: number; readonly purchaseVolume: Measure; readonly leftoverVolume: Measure };
 }
+/** One product in a finish recipe. A figure you don't know yet can be left out: its line is then not worked, and missing names it. */
+export interface FinishRecipeProduct {
+  readonly product: string;
+  /** A whole number, 1 or more. */
+  readonly coats?: number;
+  /** One coat of this volume covers this area. */
+  readonly coverage?: { readonly area: Measure; readonly volume: Measure };
+  /** A ratio, such as units.of("ratio", 10, "%"). 0 for none. */
+  readonly waste?: Measure;
+  /** Absent: no containers are counted. */
+  readonly containerVolume?: Measure;
+}
+export interface FinishRecipe {
+  readonly id: string;
+  /** Change it whenever a figure changes. */
+  readonly revision: string;
+  /** Where the figures come from, such as a data sheet and its date. */
+  readonly source: string;
+  /** Faces that show this material take the recipe. Absent: only faces that name the recipe do. */
+  readonly materialId?: string;
+  /** In the order they go on. */
+  readonly products: readonly FinishRecipeProduct[];
+}
+/** One wall face. Without a side or a room, every face of the wall that a read room shows. */
+export interface WallPaintFace { readonly wallId: string; readonly side?: "left" | "right" | "end"; readonly spaceId?: string; readonly recipeId?: string }
+/** What cost.wallPaint covers. Default: every wall face of every room. */
+export interface WallPaintOptions { readonly recipes: readonly FinishRecipe[]; readonly spaceIds?: readonly string[]; readonly faces?: readonly WallPaintFace[] }
+export type WallPaintGap = "material_not_told" | "no_recipe" | "net_area_not_known" | "shown_by_two_rooms";
+export interface WallPaintRow extends Pick<RoomWallFace, "wallId" | "side" | "start" | "end" | "lengthMm" | "heightMm" | "openings" | "material" | "materialProblem" | "candidates" | "unplacedOpenings"> {
+  readonly spaceId: string; readonly roomNumber: string; readonly roomName: string;
+  readonly grossArea: Measure; readonly openingsArea: Measure | null; readonly netArea: Measure | null;
+  readonly recipeId: string | null; readonly recipeFrom?: "face" | "material";
+  /** Why the row is left out of the paint. Absent: it is counted. */
+  readonly gap?: WallPaintGap;
+  readonly alsoShownBy?: readonly string[];
+}
+export type RecipeField = "coats" | "coverage" | "waste";
+export interface PaintProductUse {
+  readonly recipeId: string; readonly recipeRevision: string; readonly layer: number; readonly netArea: Measure; readonly coats?: number;
+  readonly requiredVolume: Measure | null; readonly missing: readonly RecipeField[];
+}
+export interface PaintProductLine {
+  readonly product: string; readonly uses: readonly PaintProductUse[];
+  /** Null when any use has a figure missing. */
+  readonly appliedVolume: Measure | null; readonly wasteVolume: Measure | null; readonly requiredVolume: Measure | null;
+  /** Rounded up once over every use. */
+  readonly containers?: { readonly count: number; readonly containerVolume: Measure; readonly purchaseVolume: Measure; readonly leftoverVolume: Measure };
+}
+export interface WallPaintTakeoff {
+  readonly rows: readonly WallPaintRow[]; readonly products: readonly PaintProductLine[];
+  readonly recipes: readonly { readonly id: string; readonly revision: string; readonly source: string; readonly digest: string }[];
+  readonly notMeasured: readonly { readonly spaceId: string; readonly elementId: string; readonly lengthMm: number; readonly reason: "missing_element" | "not_a_wall" | "no_wall_height" | "outside_room_height" | "sloped_ceiling" | "ceiling_varies" }[];
+  readonly notRead: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+  /** Chosen faces no read room shows, such as an outside face. */
+  readonly facesNotFound: readonly WallPaintFace[];
+  /** Every chosen face counted and every product worked. */
+  readonly complete: boolean;
+  /** Keep it with a saved takeoff. cost.wallPaintReview compares it. */
+  readonly digest: string;
+}
+export interface WallPaintRowChange {
+  readonly spaceId: string; readonly wallId: string; readonly side: "left" | "right" | "end"; readonly change: "added" | "removed" | "changed";
+  readonly netAreaBefore?: Measure | null; readonly netAreaNow?: Measure | null;
+}
+export interface WallPaintReview {
+  readonly status: "current" | "stale"; readonly rows: readonly WallPaintRowChange[];
+  readonly recipes: readonly { readonly id: string; readonly revisionBefore: string | null; readonly revisionNow: string | null }[];
+}
 export interface CurrencyEvidenceReceipt {
   readonly schema: "mutiny-currency-evidence/v1"; readonly scenario: string; readonly asOf: string;
   readonly rounding: "half-away-from-zero" | "half-even";

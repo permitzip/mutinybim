@@ -460,6 +460,7 @@ import { showcaseIndirectOpenEndRuns, showcaseIndirectOpenEndSheet } from "./sho
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
 import { showcaseCoatingSheet } from "./showcase-coating-quantities";
+import { showcaseWallPaintSheet } from "./showcase-wall-paint";
 import { showcaseWallBandsSheet } from "./showcase-wall-finish-bands";
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackIsometrics, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
@@ -10332,6 +10333,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePathOfTravel(m));
   // Sheet A-1115: floor coating for office 219 from its measured rooms, rounded to containers once.
   m = runCmds(m, showcaseCoatingSheet(m));
+  // Sheet A-1116: primer and topcoat for the walls of office 219, from its measured faces and an example recipe.
+  m = runCmds(m, showcaseWallPaintSheet(m));
   // Sheet A-1131: a tile wainscot on the break room side of office 219, against a height the project states.
   m = runCmds(m, showcaseWallBandsSheet(m));
   m = runCmds(m, showcaseTurningSpace(m));
