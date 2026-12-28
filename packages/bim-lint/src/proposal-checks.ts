@@ -336,7 +336,11 @@ function* clashFindings(model: ModelState, present: readonly string[], limit: nu
   try {
     // A type-only edit can move a placed body or its clearance into another element.
     // Use the same indexed expansion as lintEdit, bounded by the proposal budget.
-    affected = engine.withTypedInstances(candidates.slice(0, limit), model, model);
+    const typed = engine.withTypedInstances(candidates.slice(0, limit), model, model);
+    // The framing of a moved wall moves with it, and its own record says nothing of that. A level is left out:
+    // every body on it reads it, whatever about it changed.
+    const drawn = yield* engine.drawnFromSteps(new Set(typed.filter((id) => model.elements[id]?.kind !== "level")));
+    affected = [...new Set([...typed, ...drawn])];
     ids = affected.slice(0, limit);
     raw = yield* engine.checkSteps({ config, ids });
   } finally {
@@ -347,7 +351,7 @@ function* clashFindings(model: ModelState, present: readonly string[], limit: nu
     .filter((f) => f.elementIds.some((id) => changed.has(id)) || f.dependencyIds?.some((id) => changed.has(id)))
     .map((f) => ({ check: "clash", rule: f.rule, severity: f.severity, message: f.message, elementIds: f.elementIds, ...(f.at.level ? { level: f.at.level } : {}) }));
   if (candidates.length > limit) return { findings, note: `Clash checks covered the first ${limit} of ${candidates.length} eligible changes.` };
-  if (affected.length > limit) return { findings, note: `Clash checks covered the first ${limit} of ${affected.length} affected elements, including instances of changed types.` };
+  if (affected.length > limit) return { findings, note: `Clash checks covered the first ${limit} of ${affected.length} affected elements, including instances of changed types and what is drawn from changed elements.` };
   return { findings };
 }
 
