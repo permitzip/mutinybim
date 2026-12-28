@@ -5241,6 +5241,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       else if (dialog === 'change_orders') setHistoryDialog('change_orders')
                       else if (dialog === 'coordination') setCoordinationOpen(true)
                     }}
+                    changeOrdersOpen={historyDialog === 'change_orders'}
                     branchChannel={syncChannel}
                     connected={socketLive}
                     saving={save.pending > 0}
