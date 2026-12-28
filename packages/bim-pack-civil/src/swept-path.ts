@@ -3,6 +3,7 @@ import {
   sweptPlanRings,
   storedField,
   elementsOfKind,
+  isLiveElement,
   fineLengthText,
   unitSystemOf,
   type UnitSystem,
@@ -634,7 +635,9 @@ export function solveVehicleSweptPath(
       for (const rect of checkRects) {
         if (polygonsOverlap(rect, fp.outline)) {
           seenObstacles.add(fp.elementId);
-          reported.push(fp.outline);
+          // Sound corners still establish a conflict. A partial footprint
+          // cannot establish that an independent obstacle is inside it.
+          if (fp.areaSqFt > 0) reported.push(fp.outline);
           conflicts.push({
             obstacleId: fp.elementId,
             obstacleName: fp.name,
@@ -708,7 +711,7 @@ export function solveVehicleSweptPath(
       pathId: options.pathId,
       skip: (id) => ignore.has(id) || footprints.has(id),
       reported,
-      damaged: [...elementsOfKind(options.model.elements, "slab")].filter((s) => !isWholeOutline(s.outline) && !ignore.has(s.id) && !seenObstacles.has(s.id)),
+      damaged: [...elementsOfKind(options.model.elements, "slab")].filter((s) => isLiveElement(s) && !isWholeOutline(s.outline) && !ignore.has(s.id) && !seenObstacles.has(s.id)),
       solidsNear: options.solidsNear,
     });
     for (const hit of solids.hits) {

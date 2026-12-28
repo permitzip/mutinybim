@@ -5,6 +5,7 @@ import {
   elementLevel,
   elementsOfKind,
   isFloorAreaSlab,
+  isLiveElement,
   outlineAreaMm2,
   pointInOutline,
   previewRoomFromWalls,
@@ -177,7 +178,7 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   if (held) return held;
   const slabs: Floor[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
-    if (!isBuildingSlab(elements, slab)) continue;
+    if (!isLiveElement(slab) || !isBuildingSlab(elements, slab)) continue;
     const shape = shapeOf(slab.outline);
     const top = slabTopRange({ ...slab, outline: shape.outline });
     const raisedMm = (top.lowMm + top.highMm) / 2;

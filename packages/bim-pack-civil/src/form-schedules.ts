@@ -76,7 +76,8 @@ export function evaluateCivilSiteStatisticsForm(
   // A limit nobody set is the calculation's own stand-in: say so, and never print PASS or FAIL against it.
   const isSet = (key: ZoningLimitKey) => s.limits.some((l) => l.key === key && l.source !== "built_in");
   const limit = (key: ZoningLimitKey, text: string) => (isSet(key) ? text : `${text} (built-in)`);
-  const against = (key: ZoningLimitKey, pass: boolean) => (!isSet(key) ? "LIMIT NOT SET" : pass ? "PASS" : "FAIL");
+  const areaPass = floorAreaIsPartial(s) ? "INCOMPLETE" : "PASS";
+  const against = (key: ZoningLimitKey, pass: boolean) => (!isSet(key) ? "LIMIT NOT SET" : pass ? areaPass : "FAIL");
   // These three are shares of the parcel, so without its area there is nothing to compare.
   const { controlBasis: basis, scope } = s;
   const ofParcel = (key: ZoningLimitKey, pass: boolean, measured: boolean) =>
@@ -141,7 +142,7 @@ export function evaluateCivilSiteStatisticsForm(
       parameter: "Setbacks & Easement Encroachments",
       provided: `${s.setbacks.encroachments.length} setback, ${s.easements.filter((e) => e.buildingConflictIds.length > 0).length} easement`,
       required: "0 encroachments",
-      status: !s.setbacks.passSetbacks || !s.passEasements ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? "PASS" : "CHECK SCOPE",
+      status: !s.setbacks.passSetbacks || !s.passEasements ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? areaPass : "CHECK SCOPE",
       ids: s.easements.map((e) => e.id),
     },
     {

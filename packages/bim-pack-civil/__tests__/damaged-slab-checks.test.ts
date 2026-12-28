@@ -105,9 +105,9 @@ const placedAs = (outline: Vec2[]) => store(outlineLost(build(FLOOR), "floor"), 
 const NOTCHED = [[0, 0], [3_000, 0], [3_000, 3_000], [7_000, 3_000], [7_000, 0], [10_000, 0], [10_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
 const NO_AREA = [[0, 0], [10_000, 0], [10_000, 5_000], [10_000, 0]].map(([x = 0, y = 0]) => ({ x, y }));
 /** The floor's outline with a hole where a corner was, which only a model in memory can have. */
-const holed = (): Vec2[] => {
+const holed = (index = 2): Vec2[] => {
   const outline = box([0, 0], [10_000, 5_000]);
-  delete outline[2];
+  delete outline[index];
   return outline;
 };
 
@@ -261,13 +261,28 @@ it.each(BEFORE)("gives exactly main's conflicts near a damaged %s, and never pas
   }
 });
 
-it("doesn't let a floor with a hole in its outline hide a curb, and keeps the floor's own conflict where a corner is null", () => {
-  const over = (corner: Vec2[] | readonly (Vec2 | null)[]) => truck(store(build(FLOOR, CURB), "floor", () => ({ outline: corner })), [0, 1_000], [9_144, 1_000], "phase-existing").hits;
-  expect(over(holed())).toEqual(["site-slab-curb"]);
-  const alone = store(build(FLOOR), "floor", () => ({ outline: holed() }));
-  expect(truck(alone, [0, 1_000], [9_144, 1_000])).toMatchObject({ status: "NOT_EVALUATED", pass: false, unread: ["floor"] });
-  expect(areas(alone)).toMatchObject({ pass: false, unread: ["floor"] });
-  expect(over(box([0, 0], [10_000, 5_000]).map((p, i) => (i === 2 ? null : p)))).toEqual(["floor"]);
+it.each([0, 1, 2, 3])("retains conflicts but measures no area when corner %i is absent", (index) => {
+  const alone = bothStoredAs(build(FLOOR), "floor", holed(index));
+  expect(areas(alone)).toEqual({ floor: 0, footprint: 0, pass: false, unread: ["floor"] });
+  expect(truck(alone, [0, -3_000], [9_144, -3_000])).toMatchObject({ status: "NOT_EVALUATED", pass: false, unread: ["floor"] });
+  expect(truck(alone, [5_000, -12_000], [5_000, 12_000])).toMatchObject({ status: "CONFLICT", pass: false, hits: ["floor"] });
+  const second = bothStoredAs(build(FLOOR, slab("sound", [12_000, 0], [22_000, 5_000])), "floor", holed(index));
+  expect(floorLabel(second)).toContain("GFA (INCOMPLETE)");
+  expect(siteDataForm(second)).toContain("INCOMPLETE");
+  for (const outline of [holed(index), box([0, 0], [10_000, 5_000]).map((p, i) => (i === index ? null : p))]) {
+    const withCurb = store(build(FLOOR, CURB), "floor", () => ({ outline }));
+    expect(truck(withCurb, [0, 1_000], [9_144, 1_000], "phase-existing").hits).toEqual(["floor", "site-slab-curb"]);
+  }
+});
+
+it.each([[], holed(0), box([0, 0], [10_000, 5_000])].map(outline => ({ outline })))("ignores a deleted slab in classification, totals, drawing and route checks ($#)", ({ outline }) => {
+  const wing = slab("wing", [12_000, 0], [22_000, 5_000]);
+  const intact = build(wing);
+  const deleted = store(build(wing, FLOOR), "floor", () => ({ outline, deleted: true }));
+  expect(statistics(deleted)).toEqual(statistics(intact));
+  expect(siteDataForm(deleted)).toEqual(siteDataForm(intact));
+  expect(floorLabel(deleted)).toEqual(floorLabel(intact));
+  expect(truck(deleted, [5_000, -12_000], [5_000, 12_000])).toMatchObject({ status: "PASS", pass: true, unread: [], hits: [] });
 });
 
 describe("the site's areas with a damaged slab", () => {
@@ -350,17 +365,16 @@ const damagedAs = (model: ModelState, id: string, how: keyof typeof DAMAGE) => s
 const EVERY = "FAR, impervious, open space, parking, loading, ADA, setback, easement, check: total, check: ADA, check: loading, check: setback, check: easement";
 const FAILS = "INFO, INFO, FAIL, FAIL, FAIL, FAIL, FAIL, FAIL, INFO";
 const PASSES = "INFO, INFO, PASS, PASS, PASS, PASS, PASS, PASS, INFO";
-const NO_FLOOR = "ADA, setback, easement, totals, unread, check: ADA, check: setback, check: easement";
-/** The slab, how its outline was stored, then main's findings and form rows (11e105d2c) on the lot that breaks every limit and on the lot that meets them. */
+/** Failures provable on the measured buildings alone, and the original status rows on a lot within the limits. */
 const MAIN: readonly (readonly [string, readonly (keyof typeof DAMAGE)[], string, string, string, string])[] = [
   ["roof", ["one corner lost", "two corners", "an empty list"], EVERY, FAILS, "", PASSES],
   ["landing", ["one corner lost", "two corners", "an empty list"], EVERY, FAILS, "", PASSES],
   ["stoop", ["two corners", "an empty list"], EVERY, FAILS, "", PASSES],
-  ["stoop", ["one corner lost"], `FAR, parking, ${NO_FLOOR}, check: total`, "INFO, INFO, FAIL, CHECK SCOPE, CHECK SCOPE, FAIL, FAIL, FAIL, INFO", "totals, unread", "INFO, INFO, PASS, CHECK SCOPE, CHECK SCOPE, PASS, PASS, CHECK SCOPE, INFO"],
+  ["stoop", ["one corner lost"], EVERY, FAILS, "totals, unread", "INFO, INFO, PASS, CHECK SCOPE, CHECK SCOPE, PASS, PASS, CHECK SCOPE, INFO"],
   ["floor", ["two corners", "an empty list"], EVERY.replace(" setback,", "").replace(" check: setback,", ""), FAILS, "", PASSES],
-  ["floor", ["one corner lost"], NO_FLOOR, "INFO, INFO, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, FAIL, FAIL, INFO", "totals, unread", "INFO, INFO, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, PASS, CHECK SCOPE, INFO"],
+  ["floor", ["one corner lost"], EVERY, FAILS, "totals, unread", "INFO, INFO, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, PASS, CHECK SCOPE, INFO"],
   ["upper", ["two corners", "an empty list"], EVERY, FAILS, "", PASSES],
-  ["upper", ["one corner lost"], NO_FLOOR, "INFO, INFO, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, FAIL, FAIL, INFO", "totals, unread", "INFO, INFO, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, PASS, PASS, INFO"],
+  ["upper", ["one corner lost"], EVERY, FAILS, "totals, unread", "INFO, INFO, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, CHECK SCOPE, PASS, PASS, INFO"],
 ];
 
 describe("the site calculation on a lot with a damaged slab", () => {
@@ -371,11 +385,15 @@ describe("the site calculation on a lot with a damaged slab", () => {
     expect(lots.map((lot) => outcome(lot))).toEqual([{ found: EVERY, form: FAILS }, { found: "", form: PASSES }]);
   });
 
-  it.each(MAIN)("says what main said for a damaged %s stored with %j, and names it", (id, hows, ...main) => {
+  it.each(MAIN)("retains measured failures with a damaged %s stored with %j, and names it", (id, hows, ...main) => {
     for (const how of hows) for (const [i, lot] of lots.entries()) {
       const damaged = damagedAs(lot, id, how), now = outcome(damaged);
       expect(names(now.found)).toEqual([...new Set([...names(main[2 * i] ?? ""), "unread"])].sort());
-      expect(now.form).toBe((main[2 * i + 1] ?? "").replace("INFO, INFO", "INFO, INCOMPLETE"));
+      // Preserve known failures and the independent accessible-stall check.
+      const expected = (main[2 * i + 1] ?? "").split(", ").map((status, index) =>
+        index === 1 || (status === "PASS" && index !== 6) ? "INCOMPLETE" : status);
+      expect(now.form).toBe(expected.join(", "));
+      expect(statistics(damaged).controlBasis.incompleteFloorArea).toBe(true);
       expect(areas(damaged)).toMatchObject({ pass: false, unread: [id] });
     }
   });
@@ -392,4 +410,10 @@ it.each([
   ["a space has an empty outline beside a sound room", () => withBounds(smallLot(room("rm", [0, 0], [10_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command), "sp", [])],
 ])("keeps the five errors when %s", (name, make) => {
   expect(outcome(make(), false).found).toBe(`FAR, impervious, open space, parking, loading${name.includes("hole") ? ", unread" : ""}`);
+});
+
+
+it("does not infer site failures from a sound building outside the parcel", () => {
+  const model = smallLot(slab("other", [35_000, 0], [45_000, 5_000]), FLOOR);
+  expect(outcome(bothStoredAs(model, "floor", holed(0)), false).found).toBe("totals, unread");
 });
