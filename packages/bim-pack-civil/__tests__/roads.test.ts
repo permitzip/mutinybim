@@ -167,6 +167,18 @@ describe("roads along a centreline", () => {
     expect(refusal(overlap, lanes)).toContain("runs over itself");
     expect(refusal(model("road-coincident", LEVEL, route(1, 0)), lanes)).toContain("runs over itself");
     expect(() => model("road-touching", LEVEL, route(0, 1), lanes)).not.toThrow();
+    // A rotated shared edge may clip to a microscopic sliver after station interpolation.
+    // The 6 m of shared width still makes a 1 mm longitudinal overlap a real 6,000 mm².
+    const rotate = (distanceMm: number) => {
+      const line = route(distanceMm / M, 1);
+      const angle = Math.PI / 9;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      return { ...line, points: line.points.map(({ x, y, ...rest }) => ({
+        ...rest, x: x * c - y * s, y: x * s + y * c,
+      })) };
+    };
+    expect(() => model("road-rotated-touch", LEVEL, rotate(0), lanes)).not.toThrow();
+    expect(refusal(model("road-rotated-overlap", LEVEL, rotate(1)), lanes)).toContain("runs over itself");
     const clear = model("road-clear", LEVEL, route(-1, 1), lanes);
     expect(kinds(report(clear))).not.toContain("runs_over_itself");
     // A saved road can become invalid when its alignment changes.
