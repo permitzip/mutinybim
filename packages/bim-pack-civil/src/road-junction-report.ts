@@ -5,7 +5,7 @@ import type { PackReadDef, PackReadScope } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { offsetPoint, roadStationAt, roadStations, type RoadPath } from "./road-geometry";
-import { junctionReads, junctionsSolved, liveJunction, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction, type JunctionCorner } from "./road-junction-solve";
+import { junctionReads, junctionsSolved, liveJunction, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, type JunctionCorner } from "./road-junction-solve";
 import { cornersMatch, junctionPartAreaOf } from "./road-junctions";
 import { pathOfStrip, readRoadStrip, roadStrips, ROAD_STRIP_KIND, type RoadStrip, type RoadStripUse } from "./road-strips";
 import { civilStationText } from "./stationing";
@@ -50,7 +50,9 @@ export function roadJunctionReport(model: ModelState, junctionId: string): RoadJ
   const j = liveJunction(elements, junctionId);
   if (!j) return { refused: `There's no junction ${junctionId} in this model.` };
   const units = unitSystemOf(model);
-  const solved = solveJunction(elements, j, units), ok = "refused" in solved ? null : solved;
+  const solved = junctionsSolved(elements, units).get(j.id);
+  if (!solved) return { refused: `There's no junction ${junctionId} in this model.` };
+  const ok = "refused" in solved ? null : solved;
   const problems: string[] = [];
   if ("refused" in solved) problems.push(`It isn't drawn because ${solved.refused}.`);
   else if (!cornersMatch(elements, j.id, solved)) problems.push("Its corners aren't the curb and sidewalk its roads have now. Lay it out again with replace.");
@@ -105,7 +107,7 @@ export function roadNetwork(model: ModelState): RoadNetwork {
   const notRead: RoadNetwork["notRead"][number][] = [], nodes: RoadNetwork["nodes"][number][] = [], edges: RoadNetwork["edges"][number][] = [];
   const byRoad = new Map<string, RoadStrip[]>();
   for (const s of roadStrips(elements)) byRoad.set(s.roadId, [...(byRoad.get(s.roadId) ?? []), s]);
-  const solved = junctionsSolved(elements);
+  const solved = junctionsSolved(elements, units);
   /** Where a side road's lanes stop, so two side roads facing each other across a third don't read as touching. */
   const mouths = roadJunctions(elements).flatMap((j) => { const s = solved.get(j.id); return s && !("refused" in s) ? [{ roadId: j.sideRoadId, end: j.sideEnd, stationMm: s.mouthStationMm }] : []; });
   const roads: { readonly id: string; readonly name: string; readonly path: RoadPath; readonly outline: Line; readonly box: readonly [number, number, number, number]; readonly levelMm: number }[] = [];
@@ -132,8 +134,7 @@ export function roadNetwork(model: ModelState): RoadNetwork {
   for (const j of roadJunctions(elements)) {
     const s = solved.get(j.id), side = roads.find((r) => r.id === j.sideRoadId);
     if (!s || "refused" in s || !side) {
-      const why = solveJunction(elements, j, units);
-      notRead.push({ id: j.id, message: `${j.name} isn't drawn${"refused" in why ? ` because ${why.refused}` : ""}.` });
+      notRead.push({ id: j.id, message: `${j.name} isn't drawn${s && "refused" in s ? ` because ${s.refused}` : ""}.` });
       continue;
     }
     nodes.push({ nodeId: j.id, kind: "junction", name: j.name, x: s.at.x, y: s.at.y, roadIds: [j.throughRoadId, j.sideRoadId] });

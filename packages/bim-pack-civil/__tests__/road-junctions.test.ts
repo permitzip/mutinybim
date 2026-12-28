@@ -6,7 +6,7 @@
 import { asElementId, buildViewScene, closedTriangleMeshVolumeM3, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, playCopy, renderCalcBlock, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
-import { CIVIL_ROAD_REPORT_READ, CIVIL_ROAD_GROUND_READ, gradeRoad, ROAD_GROUND_SHEET, roadGroundSheetSpec, CIVIL_JUNCTION_REPORT_READ, CIVIL_ROAD_NETWORK_READ, JUNCTION_BROKEN_RULE, junctionPartAreaOf, roadGroundReport, roadJunctionReport, roadNetwork, roadReport, roadStrips, ROAD_JUNCTION_SHEET, ROAD_JUNCTION_SHEET_ID, solveJunction, type RoadJunctionReport } from "../src";
+import { CIVIL_ROAD_REPORT_READ, CIVIL_ROAD_GROUND_READ, gradeRoad, ROAD_GROUND_SHEET, roadGroundSheetSpec, roadJunctionSheetSpec, CIVIL_JUNCTION_REPORT_READ, CIVIL_ROAD_NETWORK_READ, JUNCTION_BROKEN_RULE, junctionPartAreaOf, roadGroundReport, roadJunctionReport, roadNetwork, roadReport, roadStrips, ROAD_JUNCTION_SHEET, ROAD_JUNCTION_SHEET_ID, solveJunction, type RoadJunctionReport } from "../src";
 import { CIVIL_SET, commit } from "./fixtures/synthetic-site";
 
 const M = 1000;
@@ -274,6 +274,47 @@ describe("a side road ending on a through road", () => {
       both("other", "Next", "other", [SIDE_LANE]));
     // The two lane centres are 10 m apart, but each mouth opens 9 m either way.
     expect(refusal(bare, { ...TEE, junctionId: "next", sideRoadId: "other" })).toContain("already takes");
+  });
+
+  it.each([false, true])("withdraws both overlapping mouths after an alignment edit and restores them after repair (curbs: %s)", (curbs) => {
+    const edge = curbs ? [CURB, WALK] : [];
+    const next = { ...TEE, junctionId: "next", name: "Next opening", sideRoadId: "other" };
+    const legal = model("tee-shift-" + String(curbs), LEVEL, MAIN, SIDE,
+      both("m", "Main", "main", [LANE, ...edge]), both("s", "Side", "side", [SIDE_LANE, ...edge]), TEE,
+      { ...SIDE, id: "other", name: "Next", points: [{ x: 70 * M, y: -40 * M }, { x: 70 * M, y: 0 }] },
+      both("other", "Next", "other", [SIDE_LANE, ...edge]), next);
+    const shift = (m: ModelState, metres: number) => commit(m, { type: "move_elements", ids: ["other"], delta: { x: metres * M, y: 0 } });
+    const lint = (m: ModelState) => runPackLint(m, CIVIL_SET).filter(f => f.rule === JUNCTION_BROKEN_RULE);
+    expect(lint(legal)).toEqual([]);
+    const sheet = withModelStatePacks(legal, () => roadJunctionSheetSpec(legal, { subjectId: asElementId("j") }));
+    if ("refused" in sheet) throw Error(sheet.refused);
+    expect(sheet.reads).toEqual(expect.arrayContaining(["next", "other", "other-l1"]));
+    // The two 18 m openings [41,59] and [61,79] become [41,59] and [51,69].
+    const clash = shift(legal, -10);
+    expect(lint(clash).flatMap(f => f.elementIds).sort()).toEqual(["j", "next"]);
+    expect(network(clash).notRead.map(row => row.id).sort()).toEqual(["j", "next"]);
+    expect(network(clash).nodes.filter(row => row.kind === "junction")).toEqual([]);
+    for (const id of ["j", "next"]) {
+      const r = withModelStatePacks(clash, () => roadJunctionReport(clash, id));
+      if ("refused" in r) throw Error(r.refused);
+      expect(r.problems[0]).toContain("overlap");
+      expect(r.mouthStationMm).toBeNull();
+      expect(r.parts).toHaveLength(curbs ? 5 : 1);
+      for (const part of r.parts) {
+        expect(part).toMatchObject({ areaM2: null, volumeM3: null });
+        expect(bodyOf(clash, part.elementId)).toBeNull();
+      }
+    }
+    // No trim remains for a junction which is not drawn.
+    expect(strips(clash, "s").get("s-l1")?.areaM2).toBeCloseTo(120, 6);
+    if (curbs) expect(strips(clash, "m").get("m-r2")?.lengthM).toBeCloseTo(100, 6);
+    expect(refusal(clash, { ...next, replace: true })).toContain("already takes");
+    // Openings may meet at station 59 m without overlapping.
+    const repaired = shift(clash, 8);
+    expect(lint(repaired)).toEqual([]);
+    expect(report(repaired).parts[0]?.areaM2).toBeCloseTo(36 + 2 * (36 - 9 * Math.PI), 6);
+    expect(strips(repaired, "s").get("s-l1")?.areaM2).toBeCloseTo(91.5, 6);
+    expect(report(legal).problems).toEqual([]);
   });
 
   it("stays quick with many junctions", () => {

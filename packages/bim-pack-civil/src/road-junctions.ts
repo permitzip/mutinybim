@@ -9,7 +9,7 @@ import { qty, to } from "@permitzip/bim-units";
 import { CIVIL_PACK_ID } from "./ids";
 import { roadStationAt, roadStations, stripAreaMm2, stripBody, stripOutline } from "./road-geometry";
 import {
-  cornerOf, cornerSection, junctionReads, junctionsSolved, liveJunction, readRoadCorner, readRoadJunction, roadCorners, roadJunctions, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction,
+  cornerOf, cornerSection, junctionConflict, junctionReads, junctionsSolved, liveJunction, readRoadCorner, readRoadJunction, roadCorners, ROAD_CORNER_KIND, ROAD_JUNCTION_KIND, solveJunction,
   type JunctionCorner, type RoadCornerStrip, type RoadJunction, type SolvedJunction,
 } from "./road-junction-solve";
 import { alignmentPath, guestRoadId, pathOfStrip, roadStrips } from "./road-strips";
@@ -197,17 +197,9 @@ function layoutJunction(model: ModelState, command: PackCommand): ExecuteResult 
   const input = { throughRoadId: data.throughRoadId, sideRoadId: data.sideRoadId, sideEnd, leftRadiusMm: data.leftRadiusMm, rightRadiusMm: data.rightRadiusMm };
   const solved = solveJunction(model.elements, input, units);
   if ("refused" in solved) refuse("invalid_value", `${data.name} can't be laid out because ${solved.refused}.`);
-  for (const r of junctionReads(model.elements, input)) reader.get(r);
-  for (const other of roadJunctions(model.elements)) {
-    if (other.id === data.junctionId) continue;
-    const theirs = solvedOf(model.elements, other.id);
-    const clash = theirs && [...solved.cuts].find(([strip, c]) => { const t = theirs.cuts.get(strip); return t && c.fromMm < t.toMm - 1 && t.fromMm < c.toMm - 1; });
-    // With no through-side curb or sidewalk there are no shared strip
-    // cuts to compare. Reserve the mouth interval on that lane edge too.
-    const sharesOpening = theirs && other.throughRoadId === data.throughRoadId && theirs.throughSide === solved.throughSide &&
-      solved.opening.fromMm < theirs.opening.toMm - 1 && theirs.opening.fromMm < solved.opening.toMm - 1;
-    if (clash || sharesOpening) refuse("invalid_value", `${data.name} would take part of ${data.throughRoadId} or ${data.sideRoadId} that ${other.name} already takes. Move them apart or use smaller radii.`, [asElementId(other.id)]);
-  }
+  for (const r of junctionReads(model.elements, data)) reader.get(r);
+  const other = junctionConflict(model.elements, { id: data.junctionId, name: data.name, throughRoadId: data.throughRoadId, solved });
+  if (other) refuse("invalid_value", `${data.name} would take part of ${data.throughRoadId} or ${data.sideRoadId} that ${other.name} already takes. Move them apart or use smaller radii.`, [asElementId(other.id)]);
 
   const side = roadStrips(model.elements, data.sideRoadId);
   const level = side[0] && alignmentPath(model.elements, side[0].alignmentId);
@@ -283,7 +275,8 @@ export const ROAD_JUNCTION_LINT_RULES: readonly RuleDef[] = [{
     const j = readRoadJunction(el), c = readRoadCorner(el);
     let why: string | null = null;
     if (j) {
-      const solved = solveJunction(elements, j, unitSystemOf(ctx.model));
+      const solved = junctionsSolved(elements, unitSystemOf(ctx.model)).get(j.id);
+      if (!solved) return;
       if ("refused" in solved) why = `${j.name} isn't drawn because ${solved.refused}.`;
       else if (!cornersMatch(elements, j.id, solved)) why = `The corners of ${j.name} aren't the curb and sidewalk its roads have now. Lay it out again with replace.`;
     } else if (c && !liveJunction(elements, c.junctionId)) why = `${c.name} is left over from a junction that was deleted. Delete it too.`;

@@ -263,14 +263,63 @@ export function roadCorners(elements: Elements, junctionId?: string): RoadCorner
 }
 
 type Solved = ReadonlyMap<string, SolvedJunction | { readonly refused: string }>;
-const solvedJunctions = new WeakMap<Elements, Solved>();
+type Owner = Pick<RoadJunction, "id" | "name" | "throughRoadId">;
+type Claim = SolvedJunction["opening"] & { readonly owner: Owner };
+
+/** Check every live cut and lane-edge opening together. A proposed replacement
+ * takes its old record's place, even when that record already has a conflict. */
+function checkJunctions(elements: Elements, units: UnitSystem, proposal?: Owner & { solved: SolvedJunction }) {
+  const results = new Map<string, SolvedJunction | { readonly refused: string }>();
+  const claims = new Map<string, Claim[]>();
+  const claim = (key: string, owner: Owner, range: SolvedJunction["opening"]) => {
+    const rows = claims.get(key) ?? [];
+    rows.push({ owner, ...range });
+    claims.set(key, rows);
+  };
+  const reserve = (owner: Owner, solved: SolvedJunction) => {
+    // No curb or sidewalk means no through-road strip to cut. The lane
+    // edge still belongs to one mouth, independently on each side.
+    claim(`edge:${solved.throughSide}:${owner.throughRoadId}`, owner, solved.opening);
+    for (const [strip, cut] of solved.cuts) claim(`strip:${strip}`, owner, cut);
+  };
+  for (const j of roadJunctions(elements)) {
+    if (j.id === proposal?.id) continue;
+    const solution = solveJunction(elements, j, units);
+    results.set(j.id, solution);
+    if (!("refused" in solution)) reserve(j, solution);
+  }
+  if (proposal) reserve(proposal, proposal.solved);
+  // Keep every claim until the end, including one that already conflicts.
+  // The furthest end also catches mouths nested inside a longer opening.
+  const overlaps = new Map<string, Owner>();
+  for (const rows of claims.values()) {
+    let furthest: Claim | undefined;
+    for (const row of rows.sort((a, b) => a.fromMm - b.fromMm)) {
+      if (furthest && row.fromMm < furthest.toMm - 1 && furthest.fromMm < row.toMm - 1) {
+        overlaps.set(row.owner.id, furthest.owner);
+        overlaps.set(furthest.owner.id, row.owner);
+      }
+      if (!furthest || row.toMm > furthest.toMm) furthest = row;
+    }
+  }
+  for (const [id, other] of overlaps) results.set(id, { refused: `its paving or strips overlap ${other.name}. Move them apart or use smaller radii` });
+  return { results, overlaps };
+}
+
+/** The other junction that would share a cut or a mouth with this proposal. */
+export function junctionConflict(elements: Elements, proposal: Owner & { solved: SolvedJunction }): Owner | undefined {
+  return checkJunctions(elements, "metric", proposal).overlaps.get(proposal.id);
+}
+
+const solvedJunctions = new WeakMap<Elements, Map<UnitSystem, Solved>>();
 /** Every junction worked out once for one state of the model. A draft still being written is never remembered. */
-export function junctionsSolved(elements: Elements): Solved {
-  const kept = solvedJunctions.get(elements);
+export function junctionsSolved(elements: Elements, units: UnitSystem = "metric"): Solved {
+  const cache = solvedJunctions.get(elements);
+  const kept = cache?.get(units);
   if (kept) return kept;
-  const all: Solved = new Map(roadJunctions(elements).map((j) => [j.id, solveJunction(elements, j, "metric")]));
-  if (recordSlots(elements)) solvedJunctions.set(elements, all);
-  return all;
+  const { results } = checkJunctions(elements, units);
+  if (recordSlots(elements)) solvedJunctions.set(elements, (cache ?? new Map<UnitSystem, Solved>()).set(units, results));
+  return results;
 }
 
 /** Station ranges junctions take from a strip, in order. */
@@ -306,11 +355,15 @@ export function cornerOf(elements: Elements, corner: RoadCornerStrip): SolvedCor
   return j && !("refused" in j) ? j.corners[corner.corner] : null;
 }
 
-/** Elements a junction is worked out from: both roads' strips, their centrelines and those centrelines' levels. */
-export function junctionReads(elements: Elements, j: Pick<RoadJunction, "throughRoadId" | "sideRoadId">): ElementId[] {
-  const strips = [...roadStrips(elements, j.throughRoadId), ...roadStrips(elements, j.sideRoadId)];
+/** Either arm of another junction on these roads can move its opening
+ * into ours. Include those alignments in sheet, quantity and grading reads. */
+export function junctionReads(elements: Elements, j: Pick<RoadJunction, "throughRoadId" | "sideRoadId"> & { readonly id?: string; readonly junctionId?: string }): ElementId[] {
+  const shares = (id: string) => id === j.throughRoadId || id === j.sideRoadId;
+  const neighbours = roadJunctions(elements).filter(other => other.id !== (j.junctionId ?? j.id) && (shares(other.throughRoadId) || shares(other.sideRoadId)));
+  const roads = new Set([j.throughRoadId, j.sideRoadId, ...neighbours.flatMap(other => [other.throughRoadId, other.sideRoadId])]);
+  const strips = [...roads].flatMap(id => roadStrips(elements, id));
   const lines = [...new Set(strips.map((s) => s.alignmentId))];
-  return [...strips.map((s) => s.id), ...lines, ...lines.flatMap((l) => { const at = alignmentPath(elements, l)?.path.levelId; return at ? [at] : []; })].map(asElementId);
+  return [...neighbours.map(other => other.id), ...strips.map((s) => s.id), ...lines, ...lines.flatMap((l) => { const at = alignmentPath(elements, l)?.path.levelId; return at ? [at] : []; })].map(asElementId);
 }
 
 /** Either alignment and either set of strips can change a side road's grading limit. */
