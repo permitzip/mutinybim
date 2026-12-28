@@ -4,7 +4,7 @@ import { installedFirstPartyPacks } from "@permitzip/bim-pack";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { PackSet } from "@permitzip/bim-kernel/packs";
 import { planStructuralSheetSet, structureOnlyCategoryOverrides } from "@permitzip/bim-pack-structural";
-import { runScript, sliceModel } from "../src";
+import { defineScript, runScript, sliceModel, structural, type StructuralSheetSetSpec } from "../src";
 import example from "../examples/structural-sheet-set";
 
 const levels = [
@@ -79,5 +79,49 @@ describe("structural sheet order", () => {
     const column = all.find((e) => e.kind === "column");
     if (!view || !column) throw new Error("no 3D view or column");
     expect(viewElementDisplay(model, null, view)(column).visible).toBe(true);
+  });
+
+  describe("refuses before changing the model", () => {
+    const level = (id: string, name: string, elevationMm: number) => ({ id, version: 1, authoredRev: {}, kind: "level", name, elevationMm }) as unknown as BimElement;
+    const model: ModelState = {
+      modelId: "m-sheet-set-refusals", revision: asRevision(1), connections: [], settings: DEFAULT_SETTINGS,
+      // The grid is here so that a read without it is a partial one.
+      elements: { f: level("f", "Foundation", 0), r: level("r", "Roof", 4000), g: { id: "g", version: 1, authoredRev: {}, kind: "grid", label: "A", start: { x: 0, y: 0 }, end: { x: 1000, y: 0 } } as unknown as BimElement },
+    };
+    /** What the script caught, and how many edits it left behind. */
+    const attempt = async (spec: StructuralSheetSetSpec, reads: Parameters<typeof defineScript>[0]["reads"] = { levels: true, kinds: ["sheet", "view", "viewport", "slab"] }) => {
+      const script = defineScript({
+        kind: "layout",
+        reads,
+        parameters: {},
+        run(ctx) {
+          try {
+            structural.sheetSet(ctx, spec);
+          } catch (error) {
+            ctx.report("refused", error instanceof Error ? error.message : String(error));
+          }
+        },
+      });
+      const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [...SERVER_FEATURES, CATEGORY_OVERRIDES_FEATURE]), values: {}, scriptHash: "sha256:sheet-set-refusal", packs: PackSet.create([...installedFirstPartyPacks()]) });
+      return { report: JSON.stringify(output.report), edits: "batches" in output ? output.batches.flatMap((b) => b.commands).length : 0 };
+    };
+
+    it("an unknown level", async () => {
+      const result = await attempt({ levels: ["Foundtion", "Roof"] });
+      expect(result.report).toContain('no level has the id or name \\"Foundtion\\"');
+      expect(result.edits).toBe(0);
+    });
+
+    it("a title refused after the first sheets were staged", async () => {
+      const result = await attempt({ areas: ["A".repeat(201)] });
+      expect(result.report).toContain("Sheet name");
+      expect(result.edits).toBe(0);
+    });
+
+    it("a read that can't show which sheet numbers are taken", async () => {
+      const result = await attempt({}, { levels: true });
+      expect(result.report).toContain("needs every sheet");
+      expect(result.edits).toBe(0);
+    });
   });
 });
