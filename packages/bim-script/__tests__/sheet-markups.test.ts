@@ -29,6 +29,38 @@ function makeModel(): ModelState {
 }
 
 describe("bim-script markups kit & ctx.render", () => {
+  it.each([{ statuses: ["open"] }, { stats: "open" }, { status: "" }, { status: false }, { status: null }, ["open"]])(
+    "refuses a malformed clear filter %j before staging a sheet-wide deletion",
+    async (options) => {
+      const script = defineScript({
+        kind: "layout", reads: { all: true }, parameters: {},
+        run(ctx) {
+          // The runner can receive unchecked options from a script.
+          // @ts-expect-error Deliberately exercise malformed inputs.
+          markups.clear(ctx, "M-101", options);
+        },
+      });
+      await expect(runScript(script, { slice: sliceModel(makeModel(), script.manifest.reads, [], FEATURES), values: {}, scriptHash: "invalid" }))
+        .rejects.toThrow(/markups\.clear/);
+    },
+  );
+
+  it("keeps a valid clear filter scoped and still allows an explicit sheet-wide clear", async () => {
+    const model = runCmd(makeModel(), { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101",
+      points: [{ x: 40, y: 30 }], markup: { status: "resolved" } });
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        markups.clear(ctx, "M-101", { status: "resolved" });
+        ctx.report("left", markups.list(ctx, "M-101").map(m => m.id));
+        markups.clear(ctx, "M-101");
+        ctx.report("empty", markups.list(ctx, "M-101").length);
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "valid" });
+    expect(output).toMatchObject({ steps: 2, report: [{ value: ["mk-1"] }, { value: 0 }] });
+  });
+
   it.each(["resolved", "all"] as const)("prints and frames resolved notes when rendering %s markups", async (status) => {
     const model = runCmd(makeModel(), { type: "update_sheet_markup", itemId: "mk-1", status: "resolved" });
     const script = defineScript({

@@ -5100,10 +5100,11 @@ export default defineScript({
   },
   {
     name: "markups.clear",
-    summary: "Deletes sheet review markups on a sheet (optionally only those matching status).",
+    summary: "Deletes review marks from one sheet. Use status to clear only open, addressed or resolved marks. Omitting the filter clears all three. Unknown options and invalid status values are refused.",
     signature: "clear(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus }): void",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 260, y: 140 }] });\n    markups.clear(ctx, sh, { status: "open" });`),
     topics: ["markups", "clear markups", "delete markups"],
+    searchPhrases: ["clear all markups", "clear addressed markups", "remove resolved markups", "delete redlines"],
   },
   {
     name: "ctx.editSteps",

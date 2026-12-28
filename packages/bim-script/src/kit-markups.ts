@@ -3,6 +3,7 @@ import {
   DEFAULT_HIGHLIGHTER_WIDTH_MM,
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
+  MARKUP_STATUSES,
   buildSheetBaseScene,
   documentIndex,
   layoutMarkupLabels,
@@ -28,9 +29,13 @@ import {
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { MAX_MARKUP_CROP_IDS, MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { resolveSheetElement } from "./sheet-reference";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { comparingResults, onCompleteWorking, onWorking, queuedRenderCount, queueWorkingRender, reportKeys, sliceOf } from "./working";
+
+type ClearOptions = { readonly status?: MarkupStatus };
+const CLEAR_OPTIONS = knownOptionKeys<ClearOptions>({ status: true });
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -895,12 +900,21 @@ export const markups = {
   },
 
   /** Deletes review markups on `sheetRef`, optionally only those matching `status` ("open" | "addressed" | "resolved"). */
-  clear(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus } = {}): void {
+  clear(ctx: ScriptContext, sheetRef: string, opts: ClearOptions = {}): void {
+    // The kernel treats an omitted statuses list as permission to clear every mark.
+    if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+      throw new ScriptRunError("markups.clear expects an options object. Omit it to clear every markup on the sheet.");
+    }
+    assertKnownOptions(opts, CLEAR_OPTIONS, "markups.clear");
+    const status = opts.status;
+    if (status !== undefined && !MARKUP_STATUSES.includes(status)) {
+      throw new ScriptRunError(`markups.clear expects status to be one of ${MARKUP_STATUSES.join(", ")}. Omit it to clear every markup on the sheet.`);
+    }
     const sheetId = onWorking(ctx, "markups.clear", (model) => resolveSheet(ctx, model, sheetRef).id);
     ctx.edit({
       type: "clear_sheet_markups",
       sheetId,
-      ...(opts.status ? { statuses: [opts.status] } : {}),
+      ...(status === undefined ? {} : { statuses: [status] }),
     });
   },
 };
