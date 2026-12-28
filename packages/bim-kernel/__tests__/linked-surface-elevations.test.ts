@@ -49,3 +49,18 @@ test("reusing the grid for a revision never substitutes another read's face budg
   expect(at(1000, 6000, bounds).floor?.elevationMm).toBe(5200);
   expect(at(1000, 6000, { ...deck, trianglesMm: [1, 2] }).floor?.elevationMm).toBe(5200);
 });
+
+test("a re-ordered read at the same revision still sees the opening", () => {
+  const other: LinkedSurfaceElement = { ...deck, globalId: "other", box: [20000, 0, 4000, 30000, 4000, 5200], trianglesMm: undefined };
+  const ask = (elements: LinkedSurfaceElement[]) => surfacesAt(model, { point: { x: 5000, y: 2000 }, elevationMm: 6000 },
+    [{ ...link(deck), revision: "reordered", elements }]);
+  expect(ask([deck, other])).toMatchObject({ floor: null });
+  expect(ask([other, deck])).toMatchObject({ floor: null });
+});
+
+test("a bounds-only read uses its own hull even on a warm revision grid", () => {
+  const bounds = { ...deck, trianglesMm: undefined };
+  expect(at(8000, 6000, bounds).floor?.elevationMm).toBe(5200);
+  expect(at(8000, 6000, { ...bounds, hull: [0, 0, 7000, 0, 7000, 4000, 0, 4000] }).floor).toBeNull();
+  expect(at(8000, 6000, bounds).floor?.elevationMm).toBe(5200);
+});

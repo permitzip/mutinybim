@@ -195,7 +195,6 @@ interface LinkedFace {
   readonly kind: "slab" | "roof" | "covering";
   readonly index: number;
   readonly outline: readonly Vec2[];
-  readonly hull?: readonly Vec2[];
   readonly bottom: number;
   readonly top: number;
   readonly origin: Extract<SurfaceOrigin, { kind: "linked" }>;
@@ -214,7 +213,7 @@ function linkedFaceGrid(source: LinkedSurfaceSource): OutlineGrid<LinkedFace> {
   const hit = facesBySource.get(source);
   if (hit) return hit;
   // The label is in every answer's source, so a renamed reference is a different grid.
-  const revisionKey = source.revision === undefined ? null : `${source.modelId}\u0000${source.revision}\u0000${source.label}`;
+  const revisionKey = source.revision === undefined ? null : `${source.modelId}\u0000${source.revision}\u0000${source.label}\u0000${source.elements.length}`;
   if (revisionKey !== null) {
     const known = facesByRevision.get(revisionKey);
     if (known) {
@@ -243,28 +242,46 @@ function linkedFaces(source: LinkedSurfaceSource): LinkedFace[] {
     if (e.kind !== "slab" && e.kind !== "roof" && e.kind !== "covering") continue;
     const [x0, y0, z0, x1, y1, z1] = e.box;
     const outline = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-    let hull: Vec2[] | undefined;
-    if (e.hull && e.hull.length >= 6) {
-      hull = [];
-      for (let i = 0; i + 1 < e.hull.length; i += 2) hull.push({ x: e.hull[i] as number, y: e.hull[i + 1] as number });
-    }
-    out.push({ kind: e.kind, index, outline, hull, bottom: z0, top: z1, origin: { kind: "linked", modelId: source.modelId, modelLabel: source.label, globalId: e.globalId, name: e.name || e.ifcClass, ifcClass: e.ifcClass } });
+    out.push({ kind: e.kind, index, outline, bottom: z0, top: z1, origin: { kind: "linked", modelId: source.modelId, modelLabel: source.label, globalId: e.globalId, name: e.name || e.ifcClass, ifcClass: e.ifcClass } });
   }
   return out;
 }
 
+// A reduced geometry read can supply a different hull at the same revision.
+const hulls = new WeakMap<readonly number[], readonly Vec2[]>();
+function insideLinkedHull(flat: readonly number[] | undefined, point: Vec2): boolean {
+  if (!flat || flat.length < 6) return true;
+  let hull = hulls.get(flat);
+  if (!hull) {
+    const points: Vec2[] = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) points.push({ x: flat[i] as number, y: flat[i + 1] as number });
+    hull = points;
+    hulls.set(flat, hull);
+  }
+  return containsPoint(hull, point);
+}
+
 function linkedFacesAt(source: LinkedSurfaceSource, point: Vec2): LinkedFace[] {
   const result: LinkedFace[] = [];
-  for (const face of linkedFaceGrid(source).at(point)) {
+  let hits = linkedFaceGrid(source).at(point);
+  // A re-ordered read has different array offsets. Rebuild its spatial index
+  // once instead of silently substituting a box for another occurrence.
+  if (hits.some(face => source.elements[face.index]?.globalId !== face.origin.globalId)) {
+    const local = new OutlineGrid(GRID_MM, containsPoint, linkedFaces(source));
+    facesBySource.set(source, local);
+    hits = local.at(point);
+  }
+  for (const face of hits) {
     // The same revision can arrive with a different face budget. Keep only
     // the bounds in the shared grid and measure this read's triangles.
     const element = source.elements[face.index];
-    const xyz = element?.globalId === face.origin.globalId ? element.trianglesMm : undefined;
+    if (!element) continue;
+    const xyz = element.trianglesMm;
     if (xyz && linkedFacesUsable(xyz)) {
       const span = linkedSpanAt(xyz, point.x, point.y);
       if (span) result.push({ ...face, ...span });
       // A measured gap is empty, even if the plan hull covers it.
-    } else if (!face.hull || containsPoint(face.hull, point)) result.push(face);
+    } else if (insideLinkedHull(element.hull, point)) result.push(face);
   }
   return result;
 }
