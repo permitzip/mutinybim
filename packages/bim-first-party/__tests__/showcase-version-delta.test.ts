@@ -8,7 +8,8 @@
  * between saved versions, each time the sheet draws or prints. An edit to a
  * storm element changes the printed lines and its undo prints the page again
  * exactly. Quantities only: the sheet prints no amount. The pipe lines read
- * "reinforced concrete pipe", not "pipe pipe" (#2656).
+ * "reinforced concrete pipe", not "pipe pipe" (#2656). Beside the lines it
+ * counts the same elements per kind from the model diff.
  */
 import { buildSheetSceneFor, planCommit, renderCalcBlock, sceneToSvg, sheetDependsOn, sheetProof, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
@@ -73,6 +74,8 @@ describe("Showcase G-935: quantity change between issues", () => {
     expect(read([" ci-1 ", "ci-1", "ci-1"])).toEqual(expected);
     expect(read([" ci-1 "])).toEqual(expected);
     expect(read(["gone", " gone ", "constructor"]).missing).toEqual(["gone", "constructor"]);
+    expect(expected.elementCounts).toEqual([{ kind: "part", added: 1, modified: 0, removed: 0 }]);
+    expect(read(["gone"]).elementCounts).toEqual([]);
   });
 
   it("stores only what it compares and prints the lines live, with no amounts", () => {
@@ -87,6 +90,8 @@ describe("Showcase G-935: quantity change between issues", () => {
     expect(text).toContain('+106 ft of 15" reinforced concrete pipe | Length | ');
     expect(text).toContain("+2 storm inlet | Count | CI-1, CI-2");
     expect(text).toContain("Issue 1 (site, before storm) is this model without them, not a saved copy");
+    // Beside the lines, the same elements counted per kind from the model diff (#2274 step 1).
+    expect(text).toContain("Section: Elements changed by kind\nElement kind | Added | Modified | Removed\npart | 4 | 0 | 0\nrun segment | 3 | 0 | 0\nTotal | 7 | 0 | 0");
     const svg = page(model);
     expect(svg).toContain("QUANTITY CHANGE SUMMARY (LIVE FROM THE MODEL)");
     expect(svg).toContain("+2 storm inlet");
@@ -113,6 +118,7 @@ describe("Showcase G-935: quantity change between issues", () => {
     expect(after).not.toBe(before);
     expect(after).not.toContain('+18 ft of 18" reinforced concrete pipe');
     expect(block(edited)).toContain("no longer in the model: st-103-s1");
+    expect(block(edited)).toContain("run segment | 2 | 0 | 0\nTotal | 6 | 0 | 0");
 
     const { model: undone } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
     expect(page(undone)).toBe(before);

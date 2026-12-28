@@ -279,6 +279,22 @@ export interface ScriptSavedVersion {
   readonly revision: number;
 }
 
+/** Elements of one kind added, modified and removed between two saved versions. */
+export interface ScriptVersionKindCounts {
+  readonly kind: string;
+  readonly added: number;
+  readonly modified: number;
+  readonly removed: number;
+}
+
+/** The changed elements between two saved versions, counted as added, modified or removed, in all and per kind. */
+export interface ScriptVersionElementCounts {
+  readonly added: number;
+  readonly modified: number;
+  readonly removed: number;
+  readonly byKind: readonly ScriptVersionKindCounts[];
+}
+
 /**
  * What `reads.versionDelta` gives a run: the saved versions it resolved, how
  * many elements changed between them, one quantity line per measure and group
@@ -291,6 +307,7 @@ export type ScriptVersionDelta =
       readonly from: ScriptSavedVersion;
       readonly to: ScriptSavedVersion;
       readonly changedCount: number;
+      readonly elements: ScriptVersionElementCounts;
       readonly lines: readonly QuantityDeltaEvidence[];
       readonly digest: string;
     }
@@ -484,6 +501,9 @@ const linkedSurfaceSourceSchema = z.object({
   storeys: z.array(z.object({ name: z.string().max(200), elevationMm: z.number().finite() })).max(500).optional(),
 });
 
+/** Most kinds a slice counts for `reads.versionDelta`: more kinds than a model has. */
+export const MAX_SLICE_VERSION_DELTA_KINDS = 2000;
+
 /** Most quantity lines a slice carries for `reads.versionDelta`; the host refuses more in words before it builds the slice. */
 export const MAX_SLICE_VERSION_DELTA_LINES = 5000;
 const stageAtStageSchema = z.object({
@@ -577,6 +597,17 @@ export const modelSliceSchema = z.object({
       from: savedVersionSchema,
       to: savedVersionSchema,
       changedCount: z.number().int().min(0),
+      elements: z.object({
+        added: z.number().int().min(0),
+        modified: z.number().int().min(0),
+        removed: z.number().int().min(0),
+        byKind: z.array(z.object({
+          kind: z.string().min(1).max(200),
+          added: z.number().int().min(0),
+          modified: z.number().int().min(0),
+          removed: z.number().int().min(0),
+        })).max(MAX_SLICE_VERSION_DELTA_KINDS),
+      }),
       lines: z.array(z.custom<QuantityDeltaEvidence>((v) => typeof v === "object" && v !== null && typeof (v as { measure?: unknown }).measure === "string" && typeof (v as { delta?: unknown }).delta === "number")).max(MAX_SLICE_VERSION_DELTA_LINES),
       digest: z.string().min(1).max(200),
     }),

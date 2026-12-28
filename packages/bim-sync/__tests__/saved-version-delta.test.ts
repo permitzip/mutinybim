@@ -78,6 +78,8 @@ it("measures the change between two saved versions by id or exact name, as the f
       from: { versionId: first.versionId, name: "Issue 1", revision: first.revision },
       to: { versionId: second.versionId, name: "Issue 2", revision: second.revision },
       changedCount: 2,
+      // The model diff of the same records: Issue 2 added w-new and removed w-gone.
+      elements: { added: 1, modified: 0, removed: 1, byKind: [{ kind: "wall", added: 1, modified: 0, removed: 1 }] },
       lines: expected,
       digest: deltaDigest(expected),
     });
@@ -91,7 +93,7 @@ it("measures the change between two saved versions by id or exact name, as the f
 });
 
 it("returns no lines for the same version and refuses a backwards or unknown pair", async () => {
-  expect(await readSavedVersionDelta(readerOf(client), { from: "Issue 1", to: first.versionId })).toMatchObject({ changedCount: 0, lines: [], digest: deltaDigest([]) });
+  expect(await readSavedVersionDelta(readerOf(client), { from: "Issue 1", to: first.versionId })).toMatchObject({ changedCount: 0, elements: { added: 0, modified: 0, removed: 0, byKind: [] }, lines: [], digest: deltaDigest([]) });
   expect(await readSavedVersionDelta(readerOf(client), { from: "Issue 2", to: "Issue 1" })).toEqual({ refused: SAVED_VERSION_DELTA_WORDS.backwards("Issue 2", "Issue 1") });
   expect(await readSavedVersionDelta(readerOf(client), { from: "Issue 1", to: "v44" })).toEqual({ refused: SAVED_VERSION_DELTA_WORDS.unnamed("v44") });
 });
@@ -241,5 +243,7 @@ it("includes unchanged walls under both codes after a type edit, even when a wal
   const expected = quantityDeltasBetween(before, after, ["t"], { explain: true });
   expect(read.lines.map((line) => line.delta)).toEqual([-6.096, 6.096]);
   expect(read.lines).toEqual(expected);
+  // One type record changed: its instances are measured again but counted as changed elements only if they changed.
+  expect(read.elements).toEqual({ added: 0, modified: 1, removed: 0, byKind: [{ kind: before.t!.kind, added: 0, modified: 1, removed: 0 }] });
   expect(read.digest).toBe(deltaDigest(expected));
 });

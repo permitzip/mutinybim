@@ -28,7 +28,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.tileLayout`](#costtilelayout): Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order.
 - [`cost.versionDelta`](#costversiondelta): The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set).
 - [`cost.quantityChange`](#costquantitychange): The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds).
-- [`cost.quantityChangeBlock`](#costquantitychangeblock): A live quantity change table for a sheet (Showcase G-935).
+- [`cost.quantityChangeBlock`](#costquantitychangeblock): A live quantity change table for a sheet (Showcase G-935), with the elements counted per kind beside it.
 - [`cost.bidPackages`](#costbidpackages): Split the model's work into bid packages by trade and check that every takeoff line lands in exactly one.
 - [`cost.bidPackagesBlock`](#costbidpackagesblock): A live bid package coverage table for a sheet (Showcase G-990).
 - [`cost.roofEdges`](#costroofedges): Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings.
@@ -1114,13 +1114,13 @@ export default defineScript({
 
 ## cost.versionDelta
 
-The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.
+The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, elements (how many were added, modified and removed, in all and per kind in byKind, from the model diff), one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.
 
 ```ts
 versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
 ```
 
-Topics: cost, change summary, what changed, saved version, versions, issue, revision, quantity delta, quantity change, delta, compare versions, change order, reissue, 5d
+Topics: cost, change summary, what changed, saved version, versions, issue, revision, quantity delta, quantity change, delta, compare versions, change order, reissue, element counts, added removed modified, 5d
 
 <details><summary>Example script</summary>
 
@@ -1132,7 +1132,8 @@ Topics: cost, change summary, what changed, saved version, versions, issue, revi
  * then save "Issue 2". This script reads the quantity change between them:
  * the host resolves both names through the model's saved versions and reads
  * only the elements that changed, before the script runs. Each line names
- * the elements behind it. Nothing is priced: pass `change.lines` to
+ * the elements behind it, and the changed elements are counted per kind as
+ * added, modified or removed. Nothing is priced: pass `change.lines` to
  * `cost.priceDelta` with your own book when you want money. Saves nothing.
  *
  * On a model server without saved versions (or before both are saved) the
@@ -1160,6 +1161,8 @@ export default defineScript({
       from: `${change.fromName} (version ${change.fromRevision})`,
       to: `${change.toName} (version ${change.toRevision})`,
       changedElements: change.changedCount,
+      elements: { added: change.elements.added, modified: change.elements.modified, removed: change.elements.removed },
+      byKind: change.elements.byKind.map((row) => `${row.kind}: ${row.added} added, ${row.modified} modified, ${row.removed} removed`),
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
       digest: change.digest,
     });
@@ -1171,7 +1174,7 @@ export default defineScript({
 
 ## cost.quantityChange
 
-The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds). Pass added: the element ids. Returns present and missing ids, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Worked from the elements' current records, so it follows every edit; the same lines a live quantity change block prints (cost.quantityChangeBlock). Not saved versions: that is cost.versionDelta. Quantities only. Needs reads: { all: true }.
+The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds). Pass added: the element ids. Returns present and missing ids, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, elements (the present ones counted per kind), and the lines' digest. Worked from the elements' current records, so it follows every edit; the same lines a live quantity change block prints (cost.quantityChangeBlock). Not saved versions: that is cost.versionDelta. Quantities only. Needs reads: { all: true }.
 
 ```ts
 quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead
@@ -1186,7 +1189,8 @@ Topics: cost, change summary, what changed, issue, quantity delta, quantity chan
  * A live quantity change table on a sheet (#2274, Showcase G-935).
  *
  * Reads the quantity change the named elements make to the model as it stands
- * (cost.quantityChange): the model without them against the model with them.
+ * (cost.quantityChange): the model without them against the model with them,
+ * and counts those elements per kind.
  * Then it puts the same table on a new sheet as a live block
  * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
  * only the two issue names and the element ids; each time the sheet draws or
@@ -1219,6 +1223,7 @@ export default defineScript({
       elements: change.present,
       notInModel: change.missing,
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      addedByKind: change.elements.byKind.map((row) => `${row.added} ${row.kind}`),
       digest: change.digest,
     });
     if (change.present.length === 0) {
@@ -1237,7 +1242,7 @@ export default defineScript({
 
 ## cost.quantityChangeBlock
 
-A live quantity change table for a sheet (Showcase G-935). Pass from and to (the two issue names it prints) and added (the elements the later issue added); hand the returned template and options to documents.placeCalcBlock. The block stores only those, and measures the elements again each time the sheet draws or prints, so an edit to one of them, or its undo, changes the printed lines. It says on the sheet that the earlier issue is the model without those elements, not a saved copy. Quantities only.
+A live quantity change table for a sheet (Showcase G-935), with the elements counted per kind beside it. Pass from and to (the two issue names it prints) and added (the elements the later issue added); hand the returned template and options to documents.placeCalcBlock. The block stores only those, and measures the elements again each time the sheet draws or prints, so an edit to one of them, or its undo, changes the printed lines. It says on the sheet that the earlier issue is the model without those elements, not a saved copy. Quantities only.
 
 ```ts
 quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock
@@ -1252,7 +1257,8 @@ Topics: cost, change summary, quantity change, issue, live block, calc block, sh
  * A live quantity change table on a sheet (#2274, Showcase G-935).
  *
  * Reads the quantity change the named elements make to the model as it stands
- * (cost.quantityChange): the model without them against the model with them.
+ * (cost.quantityChange): the model without them against the model with them,
+ * and counts those elements per kind.
  * Then it puts the same table on a new sheet as a live block
  * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
  * only the two issue names and the element ids; each time the sheet draws or
@@ -1285,6 +1291,7 @@ export default defineScript({
       elements: change.present,
       notInModel: change.missing,
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      addedByKind: change.elements.byKind.map((row) => `${row.added} ${row.kind}`),
       digest: change.digest,
     });
     if (change.present.length === 0) {

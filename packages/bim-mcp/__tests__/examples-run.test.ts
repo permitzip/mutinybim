@@ -2475,9 +2475,10 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
-    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[]; addedByKind: string[] } }];
     expect(read.label).toBe("Quantity change");
     expect(read.value.notInModel).toEqual([]);
+    expect(read.value.addedByKind).toEqual(["4 part", "3 run_segment"]);
     expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
     const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
     expect(sheet).toBeDefined();

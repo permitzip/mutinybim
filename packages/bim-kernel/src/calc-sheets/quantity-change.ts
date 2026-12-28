@@ -6,6 +6,7 @@ import { carryHostedIndex } from "../qto/hosted";
 import { measureReadIds } from "../qto/measure";
 import { carryReaders, elementsToRemeasure, warmReaders } from "../qto/readers";
 import { quantityDeltasBetween, type QuantityDeltaEvidence } from "../qto/delta";
+import { compareModelSnapshots, modelDiffCountsByKind, type ModelDiffKindCounts } from "../graph/model-diff";
 import type { BimElement, ElementId, ModelState } from "../types";
 import type { CalcSheetBuildRequest, CalcSheetTemplateRow } from "./point";
 import type { CalcSheetSpec } from "./types";
@@ -75,6 +76,8 @@ export interface QuantityChange {
   readonly missing: readonly string[];
   /** One line per measure and group, with the elements behind it. */
   readonly lines: readonly QuantityDeltaEvidence[];
+  /** Elements added, modified and removed per kind, from the model diff of the same two sides. */
+  readonly elementCounts: readonly ModelDiffKindCounts[];
 }
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -105,7 +108,8 @@ export function quantityChangeOf(model: Pick<ModelState, "elements" | "settings"
   warmReaders(elements);
   carryReaders(elements, before, present);
   const lines = quantityDeltasBetween(before, elements, present, { explain: true, display });
-  const answer: QuantityChange = { present, missing, lines };
+  const elementCounts = modelDiffCountsByKind(compareModelSnapshots(before, elements, { ids: present, maxFieldsPerElement: 1 }));
+  const answer: QuantityChange = { present, missing, lines, elementCounts };
   let byKey = answers.get(elements);
   if (!byKey) {
     byKey = new Map();
@@ -123,6 +127,28 @@ export function quantityMeasureWord(measure: string): string {
   if (known) return known;
   const bare = measure.replace(/^qto\./, "").replace(/_/g, " ");
   return bare.charAt(0).toUpperCase() + bare.slice(1);
+}
+
+/** A kind id in words for a sheet row: "storm structure" for storm_structure. */
+export function elementKindWords(kind: string): string {
+  return kind.replace(/_/g, " ");
+}
+
+/**
+ * The element count rows a change summary prints beside its quantity lines:
+ * one per kind, then the total. Counts, not measures: a wall that moved is one
+ * modified wall whatever its length did.
+ */
+export function elementCountRows(counts: readonly ModelDiffKindCounts[]): string[][] {
+  if (counts.length === 0) return [["No element changed", "0", "0", "0"]];
+  const total = { added: 0, modified: 0, removed: 0 };
+  const rows = counts.map((c) => {
+    total.added += c.added;
+    total.modified += c.modified;
+    total.removed += c.removed;
+    return [elementKindWords(c.kind), String(c.added), String(c.modified), String(c.removed)];
+  });
+  return [...rows, ["Total", String(total.added), String(total.modified), String(total.removed)]];
 }
 
 function markOf(elements: Elements, id: string): string {
@@ -159,7 +185,10 @@ export function quantityChangeSheetSpec(model: Pick<ModelState, "elements" | "se
     steps: [],
     checks: [],
     citations: [],
-    sections: [{ title: "Quantity change summary", headers: ["Change", "Kind", "Elements"], rows: rows.length > 0 ? rows : [["No quantity change", "—", "—"]] }],
+    sections: [
+      { title: "Quantity change summary", headers: ["Change", "Kind", "Elements"], rows: rows.length > 0 ? rows : [["No quantity change", "—", "—"]] },
+      { title: "Elements changed by kind", headers: ["Element kind", "Added", "Modified", "Removed"], rows: elementCountRows(change.elementCounts) },
+    ],
     result: { key: "elements", label: "Elements changed" },
     // Every named element, here or not: an edit, a delete or its undo redraws the sheet.
     reads: quantityChangeReads(model.elements, [...change.present, ...change.missing]),

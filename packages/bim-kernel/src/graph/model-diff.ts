@@ -252,3 +252,30 @@ export function compareModels(before: ModelState, after: ModelState, options?: C
     ...(connectionsChanged ? { connectionsChanged: true, connectionEndpointIds: [...endpointSet].sort() } : {}),
   };
 }
+
+/** How many elements of one kind a comparison added, modified and removed. */
+export interface ModelDiffKindCounts {
+  readonly kind: string;
+  readonly added: number;
+  readonly modified: number;
+  readonly removed: number;
+}
+
+/**
+ * A comparison's element counts per kind (#2274): one row per kind with any
+ * change, in kind order, so the same comparison always gives the same rows.
+ */
+export function modelDiffCountsByKind(summary: Pick<ModelDiffSummary, "added" | "modified" | "removed">): ModelDiffKindCounts[] {
+  const byKind = new Map<string, { added: number; modified: number; removed: number }>();
+  const tally = (records: readonly ElementRecordDiff[], status: ElementDiffStatus) => {
+    for (const r of records) {
+      const row = byKind.get(r.kind) ?? { added: 0, modified: 0, removed: 0 };
+      row[status] += 1;
+      byKind.set(r.kind, row);
+    }
+  };
+  tally(summary.added, "added");
+  tally(summary.modified, "modified");
+  tally(summary.removed, "removed");
+  return [...byKind.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([kind, row]) => ({ kind, ...row }));
+}

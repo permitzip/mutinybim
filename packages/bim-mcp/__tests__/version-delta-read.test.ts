@@ -102,6 +102,8 @@ it("reads the change between two saved versions by name and prices the lines unc
   expect(run.ok).toBe(true);
   const change = report["Change"] as { fromVersion: string; toVersion: string; changedCount: number; lines: { label: string; measure: string; delta: number; contributors: { elementId: string }[] }[]; digest: string };
   expect(change).toMatchObject({ fromVersion: versions.first, toVersion: versions.second, fromName: "Issue 1", toName: "Issue 2", changedCount: 2 });
+  // The same two changed walls, counted from the model diff through the slice.
+  expect(change).toMatchObject({ elements: { added: 1, modified: 0, removed: 1, byKind: [{ kind: "wall", added: 1, modified: 0, removed: 1 }] } });
   expect(change.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
   expect(change.lines.length).toBeGreaterThan(0);
   expect(change.lines.flatMap((l) => l.contributors.map((c) => c.elementId)).sort()).toEqual(["w-gone", "w-new"]);

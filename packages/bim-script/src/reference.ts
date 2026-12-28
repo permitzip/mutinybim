@@ -15562,7 +15562,11 @@ export interface QuantityContributor {
 }
 export interface QuantityDeltaEvidence extends QuantityDelta { readonly contributors?: readonly QuantityContributor[] }
 export interface QuantityChangeSpec { readonly added: readonly string[] }
-export interface QuantityChangeRead { readonly present: readonly string[]; readonly missing: readonly string[]; readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string }
+/** Elements of one kind added, modified and removed. */
+export interface ScriptVersionKindCounts { readonly kind: string; readonly added: number; readonly modified: number; readonly removed: number }
+/** Changed elements counted as added, modified and removed, in all and per kind. */
+export interface ScriptVersionElementCounts { readonly added: number; readonly modified: number; readonly removed: number; readonly byKind: readonly ScriptVersionKindCounts[] }
+export interface QuantityChangeRead { readonly present: readonly string[]; readonly missing: readonly string[]; readonly lines: readonly QuantityDeltaEvidence[]; readonly elements: ScriptVersionElementCounts; readonly digest: string }
 export interface QuantityChangeBlockSpec extends QuantityChangeSpec { readonly from: string; readonly to: string }
 export interface QuantityChangeBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 export interface BidPackageDef {
@@ -15593,6 +15597,8 @@ export interface VersionDeltaSpec { readonly from?: string; readonly to?: string
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;
   readonly fromRevision: number; readonly toRevision: number; readonly changedCount: number;
+  /** changedCount counted as added, modified and removed, in all and per kind. */
+  readonly elements: ScriptVersionElementCounts;
   readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string;
 }
 export interface PricedDeltaLine {

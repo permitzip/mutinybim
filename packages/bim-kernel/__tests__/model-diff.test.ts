@@ -1,4 +1,4 @@
-import { compareModels, compareModelSnapshots, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { compareModels, compareModelSnapshots, modelDiffCountsByKind, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 
 function emptyModel(modelId: string): ModelState {
   return { modelId, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -102,5 +102,24 @@ describe("compareModels (discipline-agnostic kernel diff bedrock)", () => {
     const diff = compareModelSnapshots(base.elements, target.elements);
     expect(diff.counts.total).toBe(0);
     expect(JSON.stringify(diff)).not.toContain("SECRET");
+  });
+});
+
+describe("modelDiffCountsByKind (#2274 change summary counts)", () => {
+  const rec = (id: string, kind: string, extra: Record<string, unknown> = {}) => ({ id, kind, ...extra }) as unknown as BimElement;
+
+  it("counts added, modified and removed per kind, in kind order, and leaves out unchanged records", () => {
+    const before = { w1: rec("w1", "wall", { name: "A" }), w2: rec("w2", "wall"), d1: rec("d1", "door"), s1: rec("s1", "space") };
+    const after = { w1: rec("w1", "wall", { name: "B" }), w3: rec("w3", "wall"), d1: rec("d1", "door"), d2: rec("d2", "door"), s1: rec("s1", "space") };
+    const summary = compareModelSnapshots(before, after);
+    expect(modelDiffCountsByKind(summary)).toEqual([
+      { kind: "door", added: 1, modified: 0, removed: 0 },
+      { kind: "wall", added: 1, modified: 1, removed: 1 },
+    ]);
+  });
+
+  it("gives no rows when nothing changed", () => {
+    const same = { w1: rec("w1", "wall") };
+    expect(modelDiffCountsByKind(compareModelSnapshots(same, same))).toEqual([]);
   });
 });
