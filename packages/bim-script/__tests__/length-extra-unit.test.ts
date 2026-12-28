@@ -72,6 +72,27 @@ it("still names the wrong kind for a measure that isn't a length", async () => {
   await expect(run((ctx, _, guardHeight) => checks.fallHazards(ctx, { guardHeight, minDrop: inch(30) }), { kind: "area", value: 10, unit: "ft2" })).rejects.toThrow("guardHeight must be a length");
 });
 
+it("rejects a labelled function where a plain length belongs", async () => {
+  const drop = Object.assign(() => 0, { kind: "length", value: 0.25, unit: "in" });
+  await expect(run((ctx, _, value) => partial(plumbing.drainFall, ctx, { segment: "s", upstream: "start", downstream: "end", design: { drop: value, per: ft(1), source: "Design" } }), drop)).rejects.toThrow("extra unit field");
+});
+
+it("converts and passes on the lengths of a route review", async () => {
+  const read: unknown[] = [];
+  await run((ctx, level) => {
+    const route = routes.along(ctx, {
+      id: "main", level, domain: "pipe", size: routes.pipe(inch(2), "steel"), system: { id: "hws", kind: "heating_water_supply", name: "Supply" },
+      height: ft(9), points: [{ x: zero, y: zero }, { x: ft(20), y: zero }],
+    });
+    const [piece] = routes.reviewSelection(ctx, { system: "hws", members: [route.segment(1)] }).members;
+    if (!piece?.axisLength) throw new Error("Missing length");
+    building.level(ctx, { name: "Upper", elevation: piece.axisLength });
+    const { nominal } = piece.size as { nominal: ReturnType<typeof ft> };
+    read.push(Math.round(units.in_(piece.axisLength, "mm")), Math.round(units.in_(nominal, "mm")));
+  }, null);
+  expect(read).toEqual([6096, 51]);
+});
+
 it("rejects an inherited or hidden units label and a changing kind even where the input is rebuilt", async () => {
   const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Roof", elevation });
   const hidden = Object.defineProperty({ kind: "length", value: 10 }, "units", { value: "ft" });
