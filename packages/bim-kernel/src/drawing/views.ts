@@ -53,6 +53,7 @@ import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, GLOBAL_LEVEL, partitionOf } from "../partition";
+import { withDrawingCapitals } from "../annotation/drawing-caps";
 import { organizationOf, displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
@@ -5235,7 +5236,8 @@ export function buildSheetBaseScene(
   opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups"> & ProofDrawOptions,
 ): SheetScene {
   // Resolve model-specific fields before choosing the sheet cache key.
-  const scene = withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
+  const capitals = organizationOf(model).printCapitals;
+  const scene = withDrawingCapitals(capitals, () => withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts, capitals)));
   // Only when something on the sheet names a style, so every other scene (and its hash) is untouched.
   const graphicStyleUse = sheetGraphicStyleUse(model, sheetId, (view) => sectionStyleGaps(model, view));
   const annotationRefProblems = sheetAnnotationReferenceProblems(model, sheetId);
@@ -5247,12 +5249,13 @@ function buildSheetBaseSceneInScope(
   model: ModelState,
   sheetId: string,
   opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups"> & ProofDrawOptions,
+  capitals: boolean,
 ): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
   if (opts.traceSources) {
     const traced = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
-    return { ...traced, primitives: inkGreyTextOnFills(traced.primitives) };
+    return { ...traced, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(traced.primitives) };
   }
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
@@ -5265,6 +5268,7 @@ function buildSheetBaseSceneInScope(
       if (
         (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
+        !!e.scene.printCapitals === capitals &&
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
         e.firmName === opts.firmName &&
@@ -5289,7 +5293,7 @@ function buildSheetBaseSceneInScope(
   }
   sheetBaseBuildCount += 1;
   const printable = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
-  const scene = { ...printable, primitives: inkGreyTextOnFills(printable.primitives) };
+  const scene = { ...printable, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(printable.primitives) };
   const entry: SheetBaseCacheEntry = {
     noHiddenLines: opts[withoutHiddenLines] === true,
     linked3dKey: sourceKey,
@@ -5334,7 +5338,7 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
   if (!opts.includeMarkups) {
     return base.revision === model.revision ? base : { ...base, revision: model.revision };
   }
-  const markupPrims = sheetMarkupPrimitives(model, sheetId, { includeResolved: opts.includeResolvedMarkups, base });
+  const markupPrims = withDrawingCapitals(!!base.printCapitals, () => sheetMarkupPrimitives(model, sheetId, { includeResolved: opts.includeResolvedMarkups, base }));
   if (markupPrims.length === 0) {
     return base.revision === model.revision ? base : { ...base, revision: model.revision };
   }
@@ -5441,7 +5445,9 @@ export function planPrintedText(model: ModelState, rawView: ViewElement, assumeT
 export function buildViewScene(model: ModelState, viewId: string, backgrounds: readonly SheetReference[] = [], opts: { readonly linked3d?: readonly LinkedSurfaceSource[]; readonly traceSources?: boolean } = {}): { scene: SheetScene; frame: ViewFrame } {
   if (model.modelId && model.modelId !== modelInForce()) return withModelInForce(model.modelId, () => buildViewScene(model, viewId, backgrounds, opts));
   // The model's own add-ons draw it, as they do on a sheet: an add-on's live diagram would come out blank without them.
-  return withDefaultModelStatePacks(model, () => buildViewSceneInScope(model, viewId, backgrounds, opts));
+  const capitals = organizationOf(model).printCapitals;
+  const result = withDrawingCapitals(capitals, () => withDefaultModelStatePacks(model, () => buildViewSceneInScope(model, viewId, backgrounds, opts)));
+  return capitals ? { ...result, scene: { ...result.scene, printCapitals: true } } : result;
 }
 
 function buildViewSceneInScope(model: ModelState, viewId: string, backgrounds: readonly SheetReference[], opts: { readonly linked3d?: readonly LinkedSurfaceSource[]; readonly traceSources?: boolean }): { scene: SheetScene; frame: ViewFrame } {

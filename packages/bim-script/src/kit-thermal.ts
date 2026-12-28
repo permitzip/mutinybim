@@ -45,7 +45,7 @@ import {
   savedStagedRun,
   savedVentilation,
   synthesizeClimateZoneEpw,
-  validateEpJsonDocument,
+  preflightEpJson,
   verifyEquipmentCutSheet,
   type AnnualRunPeriodOptions,
   type BuildingTerrain,
@@ -736,7 +736,7 @@ export const thermal = {
         ...(opts.roomCapacitance !== undefined ? { roomCapacitance: opts.roomCapacitance } : {}),
       };
       const compiled = compileOrRefuse("thermal.compileEpJson", model, compileOpts);
-      const validation = validateEpJsonDocument(compiled.epJson);
+      const validation = preflightEpJson(compiled);
 
       const maxAssemblies = Math.max(
         1,
@@ -784,11 +784,7 @@ export const thermal = {
         ...(coverage ? [coverage] : []),
         ...(annualResolved ? [annualResolved.warning] : []),
       ];
-      const warnings = [
-        ...priority,
-        ...compiled.warnings,
-        ...validation.warnings.map((w) => `${w.path}: ${w.message}`),
-      ];
+      const warnings = [...priority, ...validation.warnings];
       if (warnings.length > maxWarnings) {
         const last = priority.slice(maxWarnings - 1);
         const omitted = warnings.length - (maxWarnings - 1) - last.length;
