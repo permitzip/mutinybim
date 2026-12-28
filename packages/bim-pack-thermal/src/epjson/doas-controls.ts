@@ -39,7 +39,7 @@ export function checkDoasControls(c: DoasControls, unit: string): string[] {
     || c.dewPointC < 5.5 || c.dewPointC > c.supplyC || c.compressorLockoutC >= c.heatingBelowC) {
     throw new Error(`Invalid DOAS ratings, fractions, or temperature limits for ${unit}.`);
   }
-  const warnings = [`${unit}: two-speed DX approximation. Recovered heat is recorded on OtherFuel1. Raw site totals and automatic fuel costs include this heat. Use individual purchased-energy meters instead.`];
+  const warnings = [`${unit}: two-speed DX approximation. Recovered condenser heat is reported separately from purchased energy.`];
   if (Math.abs(c.airflowM3s / c.selectionAirflowM3s - 1) > 0.001) {
     warnings.push(`${unit}: design airflow ${c.airflowM3s} m³/s differs from selection ${c.selectionAirflowM3s} m³/s. Verify fan, cooling and moisture removal at design flow.`);
   }
@@ -53,7 +53,8 @@ interface DoasPath {
   readonly cold: string;
   readonly outlet: string;
   readonly schedule: string;
-  readonly heatingSchedule?: string;
+  readonly heatingSchedule: string;
+  readonly trimSchedule: string;
   readonly coolingSchedule: string;
   readonly coolingCoil: Record<string, unknown>;
   readonly heatingCurves: { capacity: string; eir: string; defrost: string };
@@ -66,7 +67,6 @@ export function writeDoasControls(
   put: (kind: string, name: string, fields: Record<string, unknown>) => void,
 ) {
   const { name, inlet, cold, outlet, schedule, coolingSchedule, coolingCoil, heatingCurves } = path;
-  const separateHeating = path.heatingSchedule !== schedule ? path.heatingSchedule : undefined;
   const dx = name + "_CoolingCoil_DX";
   const hp = name + "_HeatPump";
   const reclaimed = name + "_ReheatOut";
@@ -75,7 +75,7 @@ export function writeDoasControls(
   const limit = name + "_HumidityLimit";
   const cool = name + "_CoolEnable";
   const heat = name + "_HeatEnable";
-  const recover = name + "_ReheatEnable";
+  const p = "Doas" + path.index + "_";
   const recovered = name + "_Reclaim";
   const low = c.lowSpeedFraction;
   put("Coil:Cooling:DX:TwoSpeed", dx, {
@@ -91,11 +91,12 @@ export function writeDoasControls(
     use_outdoor_air_dx_cooling_coil: "Yes", dehumidification_control_type: "CoolReheat",
     run_on_latent_load: "Yes", run_on_sensible_load: "Yes", outdoor_air_dx_cooling_coil_leaving_minimum_air_temperature: 5.5,
   });
-  // EnergyPlus 26.1 refuses a Desuperheater in a dedicated OA equipment list.
-  // The separate thermal counter never contributes to the electric trim meter.
-  put("Coil:Heating:Fuel", recovered, {
-    air_inlet_node_name: cold, air_outlet_node_name: reclaimed, temperature_setpoint_node_name: reclaimed,
-    availability_schedule_name: recover, nominal_capacity: c.reheatLimitW, fuel_type: "OtherFuel1", burner_efficiency: 1,
+  // The DX desuperheater only supports recovery through 30%. A single-stream sensible coil
+  // transfers the available condenser heat without booking a fuel purchase, at any selected fraction.
+  put("Coil:UserDefined", recovered, {
+    number_of_air_connections: 1, air_connection_1_inlet_node_name: cold, air_connection_1_outlet_node_name: reclaimed,
+    model_setup_and_sizing_program_calling_manager_name: p + "ReheatManager",
+    overall_model_simulation_program_calling_manager_name: p + "ReheatManager",
   });
   put("Coil:Heating:DX:SingleSpeed", hp, {
     air_inlet_node_name: reclaimed, air_outlet_node_name: pumped, availability_schedule_name: heat,
@@ -113,26 +114,25 @@ export function writeDoasControls(
     availability_schedule_name: heat, heating_coil_object_type: "Coil:Heating:DX:SingleSpeed", heating_coil_name: hp,
   });
   put("Coil:Heating:Electric", warm, {
-    availability_schedule_name: path.heatingSchedule ?? schedule, efficiency: 1, nominal_capacity: c.trimW,
+    availability_schedule_name: path.trimSchedule, efficiency: 1, nominal_capacity: c.trimW,
     air_inlet_node_name: pumped, air_outlet_node_name: outlet, temperature_setpoint_node_name: outlet,
   });
   put("Schedule:Constant", limit, { schedule_type_limits_name: "Fraction", hourly_value: 0.008 });
-  for (const key of [cool, heat, recover]) put("Schedule:Constant", key, { schedule_type_limits_name: "Fraction", hourly_value: 0 });
+  for (const key of [cool, heat]) put("Schedule:Constant", key, { schedule_type_limits_name: "Fraction", hourly_value: 0 });
   put("SetpointManager:Scheduled", name + "_Dry", {
     control_variable: "MaximumHumidityRatio", schedule_name: limit, setpoint_node_or_nodelist_name: cold,
   });
 
   // EMS identifiers must not contain marks, spaces or user-supplied expressions.
-  const p = "Doas" + path.index + "_";
   function sensor(id: string, key: string, variable: string) {
     put("EnergyManagementSystem:Sensor", p + id, {
       output_variable_or_output_meter_index_key_name: key, output_variable_or_output_meter_name: variable,
     });
   }
-  function actuator(id: string, key: string, node = false) {
+  function actuator(id: string, key: string, outletControl?: string) {
     put("EnergyManagementSystem:Actuator", p + id, {
-      actuated_component_unique_name: key, actuated_component_type: node ? "System Node Setpoint" : "Schedule:Constant",
-      actuated_component_control_type: node ? "Temperature Setpoint" : "Schedule Value",
+      actuated_component_unique_name: key, actuated_component_type: outletControl ? "Air Connection 1" : "Schedule:Constant",
+      actuated_component_control_type: outletControl ?? "Schedule Value",
     });
   }
   function program(id: string, point: string, lines: string[]) {
@@ -141,43 +141,54 @@ export function writeDoasControls(
       energyplus_model_calling_point: point, programs: [{ program_name: p + id }],
     });
   }
-  if (separateHeating) sensor("heatingAvailable", separateHeating, "Schedule Value");
+  sensor("heatingAvailable", path.heatingSchedule, "Schedule Value");
+  sensor("unitAvailable", schedule, "Schedule Value");
   sensor("available", coolingSchedule, "Schedule Value");
   sensor("pressure", "Environment", "Site Outdoor Air Barometric Pressure");
   sensor("db", "Environment", "Site Outdoor Air Drybulb Temperature");
   sensor("dp", "Environment", "Site Outdoor Air Dewpoint Temperature");
-  sensor("cold", cold, "System Node Temperature");
-  sensor("flow", cold, "System Node Mass Flow Rate");
-  sensor("w", cold, "System Node Humidity Ratio");
+  for (const [id, property] of [["cold", "Temperature"], ["flow", "Mass Flow Rate"], ["w", "Humidity Ratio"], ["cp", "Specific Heat"]]) {
+    put("EnergyManagementSystem:InternalVariable", p + id, {
+      internal_data_index_key_name: recovered, internal_data_type: "Inlet " + property + " for Air Connection 1",
+    });
+  }
   sensor("target", outlet, "System Node Setpoint Temperature");
   sensor("cooling", dx, "Cooling Coil Total Cooling Rate");
   sensor("power", dx, "Cooling Coil Electricity Rate");
   actuator("humidity", limit);
   actuator("cool", cool);
   actuator("heat", heat);
-  actuator("recover", recover);
-  actuator("set", reclaimed, true);
+  actuator("set", recovered, "Outlet Temperature");
+  actuator("outW", recovered, "Outlet Humidity Ratio");
+  actuator("outFlow", recovered, "Mass Flow Rate");
+  put("EnergyManagementSystem:OutputVariable", recovered + " Recovered Heat Rate", {
+    ems_variable_name: "qRecovered", ems_program_or_subroutine_name: p + "Reheat",
+    type_of_data_in_variable: "Averaged", update_frequency: "SystemTimestep", units: "W",
+  });
   program("Mode", "BeginTimestepBeforePredictor", [
     `SET ${p}humidity = @WFnTdpPb ${c.dewPointC} ${p}pressure`,
+    `SET ${p}heat = 0`, `SET ${p}cool = 0`,
+    `IF ${p}unitAvailable > 0`,
     `SET ${p}cool = ${p}available`,
-    `SET ${p}heat = 0`, `SET ${p}recover = 0`,
     `IF ${p}dp <= ${c.dewPointC}`, `IF ${p}db < ${c.heatingBelowC}`,
-    `SET ${p}cool = 0`, `SET ${p}heat = ${separateHeating ? p + "heatingAvailable" : "1"}`, "ENDIF", "ENDIF",
+    `SET ${p}cool = 0`, `SET ${p}heat = ${p}heatingAvailable`, "ENDIF", "ENDIF", "ENDIF",
   ]);
-  program("Reheat", "InsideHVACSystemIterationLoop", [
-    `SET ${p}recover = 0`, `SET ${p}set = ${p}cold`,
+  program("Reheat", "UserDefinedComponentModel", [
+    `SET ${p}outW = ${p}w`, `SET ${p}outFlow = ${p}flow`,
+    `SET ${p}set = ${p}cold`, "SET qRecovered = 0",
     `IF ${p}dp > ${c.dewPointC}`, `IF ${p}flow > 0.0001`, `IF ${p}cooling > 0`,
-    `SET ${p}recover = 1`,
+    `IF ${p}target > ${p}cold`,
     `SET qRejected = (${p}cooling + ${p}power) * ${c.recoveryFraction}`,
     `SET qAvailable = @Min ${c.reheatLimitW} qRejected`,
-    `SET airCp = @CpAirFnW ${p}w`,
-    `SET tAvailable = ${p}cold + (qAvailable / (${p}flow * airCp))`,
-    `SET ${p}set = @Min ${p}target tAvailable`,
-    "ENDIF", "ENDIF", "ENDIF",
+    `SET capacityRate = ${p}flow * ${p}cp`,
+    `SET qDemand = capacityRate * (${p}target - ${p}cold)`,
+    "SET qRecovered = @Min qDemand qAvailable",
+    `SET ${p}set = ${p}cold + (qRecovered / capacityRate)`,
+    "ENDIF", "ENDIF", "ENDIF", "ENDIF",
   ]);
   const chain = [
     ["CoilSystem:Cooling:DX", dx + "_System", inlet, cold],
-    ["Coil:Heating:Fuel", recovered, cold, reclaimed],
+    ["Coil:UserDefined", recovered, cold, reclaimed],
     ["CoilSystem:Heating:DX", hp + "_System", reclaimed, pumped],
     ["Coil:Heating:Electric", warm, pumped, outlet],
   ] as const;

@@ -1290,7 +1290,13 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     expect(rows("Controller:OutdoorAir")[0]).toMatchObject({ minimum_outdoor_air_flow_rate: 0.6, maximum_outdoor_air_flow_rate: 0.6 });
     expect(rows("CoilSystem:Cooling:DX")[0]).toMatchObject({ dehumidification_control_type: "CoolReheat", run_on_latent_load: "Yes" });
     expect(rows("Coil:Cooling:DX:TwoSpeed")[0]).toMatchObject({ high_speed_gross_rated_total_cooling_capacity: 18000, low_speed_gross_rated_total_cooling_capacity: 11700 });
-    expect(rows("Coil:Heating:Fuel")[0]).toMatchObject({ nominal_capacity: 8100, fuel_type: "OtherFuel1" });
+    expect(rows("Coil:Heating:Fuel")).toHaveLength(0);
+    expect(rows("Coil:UserDefined")).toHaveLength(2);
+    expect(rows("EnergyManagementSystem:OutputVariable")).toHaveLength(2);
+    expect(rows("EnergyManagementSystem:OutputVariable")[0]).toMatchObject({
+      units: "W", ems_variable_name: "qRecovered", update_frequency: "SystemTimestep",
+    });
+    expect(rows("EnergyManagementSystem:MeteredOutputVariable")).toHaveLength(0);
     expect(rows("Coil:Heating:Electric")[0]?.nominal_capacity).toBe(18000);
     expect(rows("Coil:Heating:DX:SingleSpeed")[0]?.minimum_outdoor_dry_bulb_temperature_for_compressor_operation).toBe(-7);
     expect(rows("EnergyManagementSystem:Program")).toHaveLength(4);
@@ -1299,15 +1305,38 @@ describe("@permitzip/bim-pack-thermal HVAC systems from product data", () => {
     expect(logic).toContain("@WFnTdpPb 10 ");
     expect(logic).toContain("@Min 8100 qRejected");
     expect(logic).toContain("SET Doas1_cool = 0");
-    expect(logic).toContain("SET Doas1_heat = 1");
+    expect(logic).toContain("SET Doas1_heat = Doas1_heatingAvailable");
+    expect(logic).toContain("SET Doas1_outFlow = Doas1_flow");
+    expect(logic).toContain("SET Doas1_outW = Doas1_w");
+    expect(logic).toContain("@Min qDemand qAvailable");
     expect(rows("CoilSystem:Cooling:DX")[0]?.availability_schedule_name).toMatch(/_CoolEnable$/);
     expect(() => compileHvacTopologyToEpJson(model, zones, { ...options, mode: "ideal_loads" })).toThrow(/require auto/);
     expect(warnings.some(w => w.includes("differs from selection"))).toBe(true);
     expect(compileHvacTopologyToEpJson(model, zones).objects["EnergyManagementSystem:Program"]).toBeUndefined();
-    const gas = withAddedElements(model, [
-      makePartType("outside-type", { familyName: "Dedicated outdoor air system", typeName: "DOAS", category: "mechanical_equipment", connectors: supplyAir, typeValues: { heating_type: "gas" } }),
+    for (const heating_type of ["gas", "electric_resistance"]) {
+      const conflict = withAddedElements(model, [
+        makePartType("outside-type", { familyName: "Dedicated outdoor air system", typeName: "DOAS", category: "mechanical_equipment", connectors: supplyAir, typeValues: { heating_type } }),
+      ]);
+      expect(() => compileHvacTopologyToEpJson(conflict, zones, options)).toThrow(/conflict with the modeled heating type/);
+    }
+    const staged = withAddedElements(model, [
+      makePartType("outside-type", {
+        familyName: "Dedicated outdoor air system", typeName: "DOAS", category: "mechanical_equipment", connectors: supplyAir,
+        sections: [
+          { id: "trim", name: "B", role: "heating_coil", order: 2, params: { medium: "electric" }, scheduleKey: "TrimOff" },
+          { id: "primary", name: "A", role: "heating_coil", order: 1, params: { medium: "dx" } },
+        ],
+      }),
     ]);
-    expect(() => compileHvacTopologyToEpJson(gas, zones, options)).toThrow(/conflict with the modeled heating type/);
+    expect(() => compileHvacTopologyToEpJson(staged, zones, options)).toThrow(/missing DOAS stage schedule/);
+    const trimOff: OperatingSchedule = {
+      id: "TrimOff", name: "TrimOff", valueType: "on_off",
+      rules: [{ dayTypes: ["all_other_days"], periods: [{ untilHour: 24, value: 0 }] }],
+    };
+    const stages = compileHvacTopologyToEpJson(staged, zones, { ...options, scheduleLibrary: { TrimOff: trimOff } }).objects;
+    const heater = Object.values(stages["Coil:Heating:Electric"] ?? {})[0];
+    expect(heater?.availability_schedule_name).toMatch(/TrimOff/i);
+    expect(stages["EnergyManagementSystem:Sensor"]?.Doas1_heatingAvailable?.output_variable_or_output_meter_index_key_name).toBe("AlwaysOn");
     expect(() => compileHvacTopologyToEpJson(model, zones, { doasControls: JSON.parse("true") })).toThrow(/keyed by part ID/);
     expect(() => compileHvacTopologyToEpJson(model, zones, { doasControls: { missing: selection } })).toThrow(/No exported/);
     for (const bad of [{ dewPointC: 25 }, { recoveryFraction: 1.1 }, { airflowM3s: 0 }, { coolingW: NaN }]) {

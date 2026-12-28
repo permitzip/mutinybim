@@ -53,6 +53,7 @@ import {
   fanPowerW,
   heatingCopFromRatings,
   readHvacProductData,
+  heatingSectionType,
   type HvacHeatingType,
   type HvacProductData,
   type HvacRatingConfiguration,
@@ -2746,7 +2747,7 @@ export function compileHvacTopologyToEpJson(
         throw new Error(`${loopName}: DOAS feeds another air handler. Provide a dedicated outdoor-air equipment list to avoid duplicating outdoor air.`);
       }
       const source = heatingOf(rp)?.value;
-      if (source === "gas" || source === "hot_water" || source === "none") {
+      if (source !== undefined && source !== "heat_pump") {
         throw new Error(`${loopName}: DOAS heat pump controls conflict with the modeled heating type ${source}.`);
       }
       warnings.push(...checkDoasControls(control, loopName));
@@ -2960,12 +2961,32 @@ export function compileHvacTopologyToEpJson(
         low_speed_energy_input_ratio_function_of_temperature_curve_name: eirFt,
       };
       if (control) {
-        const heating = findSectionByRole(rp.sections, /heating_coil|heat_pump|electric_heat/);
-        const heatingSchedule = resolveScheduleFromModel(ctx, heating?.scheduleKey ?? rp.def.scheduleKey, schedName);
-        const trim = findSectionByRole(rp.sections, /electric_heat/);
-        if (trim?.scheduleKey && trim.scheduleKey !== (heating?.scheduleKey ?? rp.def.scheduleKey)) {
-          throw new Error(`${loopName}: separate electric trim schedules are not supported by DOAS controls.`);
+        // The ordered section roles identify both the primary and the supplemental stage. Both
+        // can be called heating_coil. Their media and schedules are independent.
+        let heating: PartSection | undefined;
+        let trim: PartSection | undefined;
+        for (const section of rp.sections) {
+          if (!["heating_coil", "heat_pump", "electric_heat"].includes(section.role)) continue;
+          const medium = heatingSectionType(section)?.value;
+          if (medium === "electric_resistance" || (section.role === "electric_heat" && !medium)) {
+            if (trim || section.role === "heat_pump") throw new Error(loopName + ": ambiguous DOAS electric trim.");
+            trim = section;
+          } else if (!heating && !trim && section.role !== "electric_heat" && (!medium || medium === "heat_pump")) {
+            heating = section;
+          } else {
+            throw new Error(loopName + ": DOAS requires one DX heating stage before electric trim.");
+          }
         }
+        const stageSchedule = (section: PartSection | undefined, fallback: string) => {
+          if (!section?.scheduleKey) return fallback;
+          const key = section.scheduleKey;
+          if (!ctx.org.operatingScheduleByKey.has(key) && !lookupInLibrary(ctx.options.scheduleLibrary, key)) {
+            throw new Error(loopName + ": missing DOAS stage schedule " + key + ".");
+          }
+          return resolveScheduleFromModel(ctx, key, fallback);
+        };
+        const heatingSchedule = stageSchedule(heating, schedName);
+        const trimSchedule = stageSchedule(trim, heatingSchedule);
         const heatingCurves = {
           capacity: resolveAndCompileCurve(ctx, loopName + "_HeatCapFT", ["heating_cap_ft", "heat_cap_ft"], rp, heating, DEFAULT_HP_HEAT_CAPFT),
           eir: resolveAndCompileCurve(ctx, loopName + "_HeatEIRFT", ["heating_eir_ft", "heat_eir_ft"], rp, heating, DEFAULT_HP_HEAT_EIRFT),
@@ -2976,7 +2997,7 @@ export function compileHvacTopologyToEpJson(
         loopCurves.push(...Object.values(heatingCurves));
         const path = writeDoasControls(control, {
           name: loopName, index: controlledDoas.size, inlet: prevAirNode, cold: afterCoolNode, outlet: afterHeatNode,
-          schedule: schedName, coolingSchedule: coolSchedName, heatingSchedule, coolingCoil, heatingCurves,
+          schedule: schedName, coolingSchedule: coolSchedName, heatingSchedule, trimSchedule, coolingCoil, heatingCurves,
         }, (kind, name, fields) => putObj(objects, kind, name, fields));
         controlledNodes = path.setpointNodes;
         branchComponents.push(...path.components);
