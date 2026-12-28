@@ -17,7 +17,7 @@ describe("Showcase C-114 streets around the site", () => {
 
   it("prints the street names, the credit and the table with nothing overlapping", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-c114", { projectName: "Showcase" }));
-    for (const text of ["SHOWCASE AVENUE", "way/9003", "Sample streets, made up for the Showcase, 2026-12-01. Reference only, not surveyed."]) expect(svg).toContain(`>${text}<`);
+    for (const text of ["SHOWCASE AVENUE", "way/9003", "Sample streets, made up for the Showcase, Apache-2.0, 2026-12-01. Reference only, not surveyed."]) expect(svg).toContain(`>${text}<`);
     expect(sheetProof(model, "sheet-c114").findings).toEqual([]);
   });
 });

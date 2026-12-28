@@ -60,6 +60,19 @@ describe("reading an extract", () => {
     expect(out.leftOut).toEqual({ outside: 1, notBuilt: 1, otherClass: 1, noId: 1, unreadable: 1 });
   });
 
+  it("keeps good ways alongside malformed classes and distant date-line crossings", () => {
+    const inside = [[0, 0], [0.001, 0]];
+    const out = read(file(way("way/1", inside, { highway: "   " }), way("way/2", inside, { highway: " primary " }),
+      way("way/3", [[179.999, 0], [-179.999, 0]])));
+    expect(out.leftOut.unreadable).toBe(2);
+    expect(out.streets.map(s => s.roadClass)).toEqual(["primary"]);
+  });
+
+  it("draws nearby streets across the date line at the true local distance", () => {
+    const out = readStreetExtract(file(way("way/1", [[-179.999, 0], [-179.998, 0]])), { ...EQUATOR, longitudeDeg: 179.999 }, 1_000_000);
+    expect(out).toMatchObject({ streets: [{ paths: [[{ x: 222639, y: 0 }, { x: 333958.5, y: 0 }]] }] });
+  });
+
   it("never makes up a width or an elevation", () => {
     const [street] = read(file(way("way/2", [[-0.001, 0, 55], [0.001, 0, 55]], { width: "12", lanes: "4" }))).streets;
     expect(Object.keys(street ?? {}).sort()).toEqual(["paths", "roadClass", "sourceId"]);
@@ -101,6 +114,16 @@ describe("a street reference in the model", () => {
     expect(evaluateStreetReferences(m)[0]?.status).toBe("current");
   });
 
+  it("refreshes geometry without resetting the project organization or phase history", () => {
+    const original = place(site());
+    const metadata = { group: "roads", phaseCreated: "existing", phaseDemolished: "remove",
+      partition: { level: "Site", zone: "East", discipline: "civil" } };
+    const organized = { ...original, elements: { ...original.elements, streets: { ...original.elements.streets!, ...metadata } } } as ModelState;
+    const moved = commit(organized, { type: "set_site_location", location: { latitudeDeg: 0.001, longitudeDeg: 0, elevationMm: 0, timeZoneOffsetHours: 0 } });
+    const refreshed = place(moved, { replace: true, levelId: undefined });
+    expect(refreshed.elements.streets).toMatchObject({ ...metadata, levelId: "L1", placedWith: { latitudeDeg: 0.001 } });
+  });
+
   it("isn't a feature line, so grading can't take it for ground", () => {
     expect(readFeatureLines(place(site()).elements).featureLines).toEqual([]);
   });
@@ -110,7 +133,7 @@ describe("a street reference in the model", () => {
     const el = m.elements.streets;
     const draw = (discipline?: string) => STREET_REFERENCE_KIND_ROW.planGraphics?.(el!, { elements: m.elements, scale: 1000, levelId: "L1", detail: "medium", drawing: "plan", ...(discipline ? { discipline } : {}) } as never);
     const texts = draw("civil")?.flatMap((g) => (g.form === "text" ? [g.text] : []));
-    expect(texts).toEqual(["LONG ROAD", "© Made-up map, 2026-12-01. Reference only, not surveyed."]);
+    expect(texts).toEqual(["LONG ROAD", "© Made-up map, Apache-2.0, 2026-12-01. Reference only, not surveyed."]);
     expect(draw("electrical")).toEqual([]);
   });
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import {
-  asElementId, draftElements, finish, guard, isLiveElement, lengthText, recordsOfKinds, refuse, SITE_ID, siteOf, siteOriginFromElement,
+  asElementId, crossesSiteProjectionSeam, draftElements, finish, guard, isLiveElement, lengthText, recordsOfKinds, refuse, SITE_ID, siteOf, siteOriginFromElement,
   TrackedReader, unitSystemOf, wgs84ToLocalSiteMm,
   type BimElement, type ElementId, type ElementKindItem, type ModelState, type PlanGraphic, type SiteGeoOrigin, type Vec2,
 } from "@permitzip/bim-kernel";
@@ -179,15 +179,22 @@ export function readStreetExtract(
     const row = feature.safeParse(item);
     if (!row.success) { left.unreadable++; continue; }
     const { properties, geometry } = row.data;
-    const roadClass = properties?.highway;
+    const highway = properties?.highway;
     // Crossings, signals and stops are points tagged `highway`; plazas are areas. Neither has a centerline.
-    if (typeof roadClass !== "string" || geometry?.type !== "LineString" || properties?.area === "yes") continue;
+    if (typeof highway !== "string" || geometry?.type !== "LineString" || properties?.area === "yes") continue;
+    const roadClass = highway.trim();
+    if (!roadClass) { left.unreadable++; continue; }
     if (NOT_BUILT.has(roadClass)) { left.notBuilt++; continue; }
     if (wanted && !wanted.has(roadClass)) { left.otherClass++; continue; }
     const sourceId = wayId(row.data);
     if (!sourceId) { left.noId++; continue; }
     const line = z.array(lonLat).min(2).safeParse(geometry.coordinates);
     if (!line.success || line.data.some(([lon = 0, lat = 0]) => Math.abs(lon) > 180 || Math.abs(lat) > 90)) { left.unreadable++; continue; }
+    // Never clip a false chord through the site from a way on the far side of the globe.
+    if (line.data.some(([lon = 0], i, coords) => i > 0 && crossesSiteProjectionSeam(coords[i - 1]?.[0] ?? lon, lon, origin))) {
+      left.unreadable++;
+      continue;
+    }
     const shape = JSON.stringify(line.data);
     const before = seen.get(sourceId);
     if (before === shape) continue;
@@ -222,7 +229,7 @@ const lengthOf = (path: readonly Vec2[]): number => path.reduce((sum, p, i) => {
   return q ? sum + Math.hypot(p.x - q.x, p.y - q.y) : 0;
 }, 0);
 
-const creditOf = (ref: StreetReference): string => `${ref.source.attribution}, ${ref.source.extractedOn}. Reference only, not surveyed.`;
+const creditOf = (ref: StreetReference): string => `${ref.source.attribution}, ${ref.source.license}, ${ref.source.extractedOn}. Reference only, not surveyed.`;
 
 /** Each street name once, just above the longest straight of the streets that carry it. */
 function nameGraphics(ref: StreetReference, scale: number): PlanGraphic[] {
@@ -306,8 +313,8 @@ export const IMPORT_STREET_REFERENCE_COMMAND: PackCommandDef = {
       };
       const working = draftElements(model.elements);
       const record = {
-        ...ref, kind: STREET_REFERENCE_KIND, id: refId, version: before?.version ?? 0, authoredRev: before?.authoredRev ?? {},
-        ...(level ? { levelId: level.id, partition: { level: level.name, zone: "Z1", discipline: "civil" } } : {}),
+        ...before, ...ref, kind: STREET_REFERENCE_KIND, id: refId, version: before?.version ?? 0, authoredRev: before?.authoredRev ?? {},
+        ...(level ? { levelId: level.id, partition: { zone: "Z1", discipline: "civil", ...before?.partition, level: level.name } } : {}),
       };
       working[refId] = record as BimElement;
       return finish(reader, working, [refId], [], () => [], {
