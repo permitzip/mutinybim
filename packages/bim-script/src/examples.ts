@@ -1257,6 +1257,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
   },
   {
+    name: "option-review-sheet",
+    title: "Draw one saved design option on a draft review sheet",
+    builds: "Draws one design option on a draft review sheet: a Level 1 plan, the south elevation, a 3D view and an areas schedule of the reviewed rooms, with existing kit calls. A draft note ties the sheet to the option's saved version (resolved on this branch with schedule.stageAt) only when the branch is still at that saved revision; on Main, after a later edit, or on a host without saved versions the sheet is still drawn and the note says why it is not tied. Issues, approves and merges nothing.",
+    topics: ["design options", "option review sheet", "option branches", "saved version", "draft note", "review sheet", "branches.current", "schedule.stageAt", "G-979"],
+  },
+  {
     name: "branch-messages",
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",

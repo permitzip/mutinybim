@@ -510,6 +510,7 @@ import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
 import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
+import { showcaseOptionReviewSheet } from "./showcase-option-review-sheet";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
 import { showcasePlantSpreadNote } from "./showcase-plant-spread";
@@ -9754,6 +9755,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.
   m = runCmds(m, showcaseOptionVsBaseSheet());
+  // G-979: one design option on a draft review sheet; the note says whether it is tied to a saved option version.
+  m = runCmds(m, showcaseOptionReviewSheet());
   m = runCmds(m, showcaseCaseworkRun());
   m = runCmds(m, [showcaseCaseworkNote(m)]);
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.

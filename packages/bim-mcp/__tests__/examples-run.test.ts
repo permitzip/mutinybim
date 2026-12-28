@@ -2467,6 +2467,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Options not compared", value: expect.objectContaining({ reason: "unavailable" }) }]);
   }, 120_000);
 
+  it("option-review-sheet draws the four views on G-983 and says the Showcase's Main is not a saved option (#2353)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["option-review-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report?.[0]).toEqual({ label: "Option sheet", value: expect.objectContaining({ sheet: "G-983", branch: "Main", notTied: "This run reads Main, not an option branch." }) });
+    expect((result.report?.[1]?.value as { number: string }[]).map((r) => r.number)).toEqual(["101", "102", "103", "104"]);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-983");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).filter((e) => e.kind === "viewport" && (e as { sheetId?: string }).sheetId === sheet?.id);
+    expect(placed.map((v) => result.model.elements[(v as { viewId: string }).viewId]?.kind === "view" ? (result.model.elements[(v as { viewId: string }).viewId] as { viewType: string }).viewType : "").sort()).toEqual(["elevation", "floor_plan", "schedule", "three_d"]);
+    const note = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { ownerId?: string }).ownerId === sheet?.id);
+    expect(JSON.stringify(note)).toContain("DRAFT, NOT TIED TO A SAVED OPTION");
+  }, 300_000);
+
   it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
