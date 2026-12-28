@@ -71,7 +71,7 @@ import { serviceLinkName, translateThroughNetworks } from "./connections/model";
 import { catalogEntryName } from "./catalog/model";
 import { adoptPartStarterConnectionType } from "./load-points/adopt-starter";
 import { isKernelElementKind } from "./registry/element-kinds";
-import { isPartMount, mountCarrier, MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partOnPartFrame, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
+import { isPartMount, mountCarrier, MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partOnPartFrame, partsFollowingBeams, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
 import { elementCoreWritable, peerReads } from "./elements/feature";
 import { sheetsWithoutViews } from "./commands/sheet-placements";
 import { standingHost } from "./commands/standing-host";
@@ -591,13 +591,28 @@ function refuseOverlappingHoles(working: Readonly<Record<string, BimElement>>, m
 
 function moveElements(model: ModelState, command: Extract<PartCommand, { type: "move_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
-  const ids = uniqueIds(command.ids, "move");
+  const selected = uniqueIds(command.ids, "move");
   const d = roundVec(command.delta);
   const dz = round(command.dzMm ?? 0);
   const authored: AuthoredWrite[] = [];
   const movedOpenings: ElementId[] = [];
   const p = new TranslateWorkingCopy(reader, authored);
-  const runs = new RunPropagator(reader, p.working, p.touched, new Set(ids));
+  // Include mounts before run propagation and lock checks. A selected guest moves only once.
+  const moving = new Set(selected);
+  if (dz === 0 && (d.x !== 0 || d.y !== 0)) {
+    const followers = partsFollowingBeams(model.elements, selected);
+    for (const guest of followers) moving.add(guest.id);
+    // A segment joining two moving parts must translate whole, even along its axis.
+    for (const guest of followers) {
+      for (const link of Object.values(guest.links ?? {})) {
+        const seg = reader.get(link.elementId);
+        if (seg.kind === "run_segment" && seg.links.start && seg.links.end &&
+            moving.has(seg.links.start.elementId) && moving.has(seg.links.end.elementId)) moving.add(seg.id);
+      }
+    }
+  }
+  const ids = [...moving];
+  const runs = new RunPropagator(reader, p.working, p.touched, moving);
   // Selected run pieces move whole first, so the parts and runs pushed afterwards find them already moved.
   const runIds = ids.filter((id) => {
     const kind = p.current(id).kind;

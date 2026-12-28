@@ -827,6 +827,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
   },
   {
+    name: "beam-sensor",
+    title: "Move a beam with a mounted sensor",
+    builds: "A sensor follows a straight beam in plan. Moving the sensor alone leaves the beam fixed.",
+    topics: ["onBeam", "followXY", "beam host", "beam mounted sensor", "follow beam", "beam station", "equipment.place"],
+  },
+  {
     name: "point-component-reader",
     title: "Mount a reader on a native point component",
     builds: "Move a point component with its card reader using equipment.place and onPointComponent.",
