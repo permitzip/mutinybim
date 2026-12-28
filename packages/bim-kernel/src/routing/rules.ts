@@ -200,7 +200,7 @@ export function riserBranchFitTarget(
   riserWidthAxis: { readonly x: number; readonly y: number },
 ): { readonly trunk: RunSize; readonly face: "top" } | null {
   if (hostSize.shape !== "rect" && hostSize.shape !== "oval") return null;
-  if (Math.abs(hostSize.width - hostSize.height) <= 0.5) return null;
+  // Even on a square riser the branch height runs along the riser. Its width spans the face.
   const leavesNarrowFace = Math.abs(branchDir.x * riserWidthAxis.x + branchDir.y * riserWidthAxis.y) > 0.5;
   const faceSpan = leavesNarrowFace ? hostSize.height : hostSize.width;
   return {
