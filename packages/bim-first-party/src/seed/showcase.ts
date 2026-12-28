@@ -531,6 +531,7 @@ import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d
 import { zoningLimitNote } from "./showcase-zoning-limits";
 
 import { showcaseGroupedRowLocksSheet } from "./showcase-grouped-row-locks";
+import { showcaseCsvFillApply, showcaseCsvFillSetup } from "./showcase-csv-fill";
 /**
  * MutinyBIM flagship default showcase model:
  * **Two-Story Creative Office & Architecture Studio** (56'-0" × 28'-0", ~2,600 sq ft)
@@ -10670,6 +10671,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDesignMetricsSheet());
   // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
   m = runCmds(m, showcaseGroupedRowLocksSheet());
+  // G-467 (#2320): a supplier's CSV pasted into a schedule, matched by mark, with what each line did.
+  m = runCmds(m, showcaseCsvFillSetup());
+  m = runCmds(m, showcaseCsvFillApply(m));
   // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.
   m = runCmds(m, showcaseDaylightStudySheet());
   m = runCmds(m, showcaseFpMinimum());

@@ -1,0 +1,180 @@
+/**
+ * @jest-environment node
+ *
+ * #2320: pasted CSV text staged against a schedule's own editable columns.
+ * Every line gets a status; only the chosen lines that match exactly one row
+ * and read cleanly write, through the same column writers as a typed cell
+ * edit. A blank cell is not zero, a key on two lines writes on neither, units
+ * come from the map or a CSV column, a bare length is refused, a type column
+ * is refused, and nothing in the text is run as a formula.
+ */
+import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { SERVER_FEATURES } from "@permitzip/bim-sync";
+import { building, checkScriptOutput, defineScript, documents, equipment, parts, runScript, sliceModel, units, type ScheduleCellEditResult, type ScheduleCsvFillSpec, type ScheduleCsvLine, type ScriptDefinition } from "../src";
+
+const TYPE = "demo.supplied_box";
+const EMPTY: ModelState = { modelId: "csv-cells", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+const actorScope = { features: SERVER_FEATURES, pictures: false };
+const execute = (model: ModelState, script: ScriptDefinition) =>
+  runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sample" });
+
+async function setup(): Promise<ModelState> {
+  const script = defineScript({
+    kind: "layout", reads: { levels: true }, parameters: {},
+    run(ctx) {
+      const level = building.level(ctx, { id: "level", name: "Ground", elevation: units.mm(0) });
+      const box = parts.part("Supplied box", { type: "Standard", category: "generic" });
+      box.instanceParam("run_length", { label: "Run length", kind: "length" });
+      box.instanceParam("count_each", { label: "Count", kind: "number" });
+      box.instanceParam("note", { label: "Note", kind: "text" });
+      box.param("rating", { label: "Rating", value: 5, unit: "kw" });
+      box.box({ length: units.mm(400), width: units.mm(400), height: units.mm(400) });
+      ctx.edit({ type: "save_part_types", types: [{ typeId: TYPE, definition: box.build() }] });
+      for (const [n, mark] of ["B-1", "B-2", "B-3", "B-4", "B-5"].entries()) equipment.place(ctx, { id: `p${n + 1}`, level, type: TYPE, at: { x: units.mm(1000 * n), y: units.mm(0) }, mark, values: { note: "original" } });
+      // Two parts share a mark: a CSV line for it matches two rows.
+      equipment.place(ctx, { id: "p6", level, type: TYPE, at: { x: units.mm(6000), y: units.mm(0) }, mark: "B-5", values: {} });
+      documents.schedule(ctx, { id: "sched", name: "Box schedule", category: "generic", columns: ["mark", "run_length", "count_each", "note", "rating"] });
+    },
+  });
+  let model: ModelState | undefined;
+  const checked = checkScriptOutput(EMPTY, await execute(EMPTY, script), { ...actorScope, onAfterEdits(after) { model = after; } });
+  if (!checked.ok || !model) throw new Error(`Cannot seed: ${JSON.stringify(checked).slice(0, 600)}`);
+  return model;
+}
+
+async function stage(model: ModelState, spec: ScheduleCsvFillSpec) {
+  const script = defineScript({
+    kind: "layout", reads: { kinds: ["part", "part_type", "view"] }, parameters: {},
+    run(ctx) { ctx.report("CSV", documents.editScheduleCells(ctx, "sched", spec)); },
+  });
+  let result: Awaited<ReturnType<typeof execute>>;
+  try {
+    result = await execute(model, script);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  if (result.kind !== "edits") return { error: JSON.stringify(result) };
+  const done = result.report?.[0]?.value as ScheduleCellEditResult;
+  if (result.batches.length === 0) return { done, after: model };
+  let after: ModelState | undefined;
+  const checked = checkScriptOutput(model, result, { ...actorScope, onAfterEdits(m) { after = m; } });
+  if (!checked.ok) return { error: JSON.stringify(checked) };
+  return { done, after };
+}
+
+const CSV = [
+  "Mark,Length,Unit,Note",
+  "B-1,2.5,m,checked on site",
+  "B-2,,m,",
+  "B-3,96,in,second visit",
+  "B-4,3,m,not chosen",
+  "B-9,1,m,no such mark",
+  "B-5,1,m,two parts",
+  "B-2,4,m,again",
+  ",1,m,no mark",
+].join("\r\n");
+
+const SPEC: ScheduleCsvFillSpec = {
+  csv: CSV,
+  match: { csv: "Mark", column: "mark" },
+  columns: [{ csv: "Length", column: "run_length", unitFrom: "Unit" }, { csv: "Note", column: "note" }],
+  apply: [2, 3, 4, 6, 7, 8],
+};
+
+const values = (m: ModelState | undefined, id: string) => (m?.elements[id] as unknown as { values: Record<string, unknown> }).values;
+const line = (lines: readonly ScheduleCsvLine[] | undefined, n: number) => lines?.find((l) => l.line === n);
+
+let model: ModelState;
+beforeAll(async () => { model = await setup(); });
+
+it("stages every line and writes only the chosen lines that match one row and read cleanly", async () => {
+  const { done, after, error } = await stage(model, SPEC);
+  expect(error).toBeUndefined();
+  const lines = done?.csv?.lines;
+  expect(done?.csv?.basis).toBe("supplied");
+  expect(lines?.map((l) => [l.line, l.key, l.status])).toEqual([
+    [2, "B-1", "applied"],
+    [3, "B-2", "duplicate_key"],
+    [4, "B-3", "applied"],
+    [5, "B-4", "not_selected"],
+    [6, "B-9", "no_row"],
+    [7, "B-5", "several_rows"],
+    [8, "B-2", "duplicate_key"],
+    [9, "", "blank_key"],
+  ]);
+  expect(done?.edited).toBe(2);
+  expect(done?.csv?.counts).toEqual({ applied: 2, not_selected: 1, blank_key: 1, duplicate_key: 2, no_row: 1, several_rows: 1, invalid: 0, nothing_to_apply: 0 });
+  expect(done?.csv?.mapping).toEqual({ match: SPEC.match, columns: SPEC.columns, selectedLines: SPEC.apply });
+  // The text and unit as supplied, the prior value and the SI value written.
+  expect(line(lines, 4)?.cells[0]).toMatchObject({ column: "run_length", supplied: "96", unit: "in", priorValue: null, status: "applies" });
+  expect(line(lines, 4)?.cells[0]?.value).toBeCloseTo(2.4384, 9);
+  expect(values(after, "p1")).toMatchObject({ run_length: 2500, note: "checked on site" });
+  expect(values(after, "p3").run_length).toBeCloseTo(2438.4, 6);
+  // Not chosen, duplicate, unmatched and two-row lines changed nothing.
+  for (const id of ["p2", "p4", "p5", "p6"]) expect(values(after, id)).toEqual(values(model, id));
+});
+
+it("takes the unit from the map, and refuses a bare length or a unit given twice", async () => {
+  const csv = "Mark,Length\nB-1,1.5\nB-3,4 ft\n";
+  const fixed = await stage(model, { csv, match: SPEC.match, columns: [{ csv: "Length", column: "run_length", unit: "m" }], apply: [2, 3] });
+  expect(line(fixed.done?.csv?.lines, 2)).toMatchObject({ status: "applied" });
+  expect(line(fixed.done?.csv?.lines, 3)).toMatchObject({ status: "invalid", cells: [{ status: "invalid", reason: expect.stringMatching(/Give the unit once/) }] });
+  expect(values(fixed.after, "p1").run_length).toBe(1500);
+  const bare = await stage(model, { csv, match: SPEC.match, columns: [{ csv: "Length", column: "run_length" }], apply: [2, 3] });
+  expect(line(bare.done?.csv?.lines, 2)).toMatchObject({ status: "invalid", cells: [{ status: "invalid", reason: expect.stringMatching(/Say which unit/) }] });
+  // A value that names its own unit needs no map unit.
+  expect(line(bare.done?.csv?.lines, 3)).toMatchObject({ status: "applied" });
+  expect(values(bare.after, "p3").run_length).toBeCloseTo(1219.2, 6);
+  expect(values(bare.after, "p1")).toEqual(values(model, "p1"));
+});
+
+it("a blank cell is left alone, never zero; a line with only blanks writes nothing", async () => {
+  const csv = "Mark,Length,Unit,Note\nB-1,,m,kept length\nB-4,,,\n";
+  const { done, after } = await stage(model, { ...SPEC, csv, apply: [2, 3] });
+  expect(line(done?.csv?.lines, 2)).toMatchObject({ status: "applied", cells: [{ supplied: "", status: "blank" }, { supplied: "kept length", status: "applies", priorValue: "original" }] });
+  expect(line(done?.csv?.lines, 3)).toMatchObject({ status: "nothing_to_apply" });
+  expect(values(after, "p1")).toEqual({ ...values(model, "p1"), note: "kept length" });
+  expect(values(after, "p1")).not.toHaveProperty("run_length");
+  expect(values(after, "p4")).toEqual(values(model, "p4"));
+});
+
+it("a wrong unit, a bad number or a short line makes the line invalid and nothing on it writes", async () => {
+  const csv = "Mark,Length,Unit,Note\nB-1,2.5,kg,wrong kind\nB-3,\"10'-6\"\"\",,feet and inches\nB-4,3,m\n";
+  const { done, after, error } = await stage(model, { ...SPEC, csv, apply: [2, 3, 4] });
+  expect(error).toBeUndefined();
+  expect(line(done?.csv?.lines, 2)).toMatchObject({ status: "invalid" });
+  expect(line(done?.csv?.lines, 3)).toMatchObject({ status: "applied" });
+  expect(line(done?.csv?.lines, 4)).toMatchObject({ status: "invalid", reason: expect.stringMatching(/3 values and the headings have 4/) });
+  expect(values(after, "p1")).toEqual(values(model, "p1"));
+  expect(values(after, "p4")).toEqual(values(model, "p4"));
+  expect(values(after, "p3").run_length).toBeCloseTo(3200.4, 6);
+  const count = await stage(model, { csv: "Mark,Count\nB-1,0x10\nB-3,12\n", match: SPEC.match, columns: [{ csv: "Count", column: "count_each" }], apply: [2, 3] });
+  expect(line(count.done?.csv?.lines, 2)).toMatchObject({ status: "invalid" });
+  expect(line(count.done?.csv?.lines, 3)).toMatchObject({ status: "applied" });
+});
+
+it("never runs or stores a formula: a text value a spreadsheet would run is refused", async () => {
+  const csv = 'Mark,Note\nB-1,"=HYPERLINK(""x"")"\nB-3,+1+2\nB-4,@SUM(A1)\nB-2,-cmd\n';
+  const { done, after, error } = await stage(model, { csv, match: SPEC.match, columns: [{ csv: "Note", column: "note" }], apply: [2, 3, 4, 5] });
+  expect(error).toBeUndefined();
+  expect(done?.csv?.lines.map((l) => l.status)).toEqual(["invalid", "invalid", "invalid", "invalid"]);
+  expect(line(done?.csv?.lines, 2)?.cells[0]?.reason).toMatch(/formula/);
+  expect(after).toBe(model);
+});
+
+it("refuses a type column before staging any line", async () => {
+  const csv = "Mark,Rating\nB-1,9 kW\n";
+  expect((await stage(model, { csv, match: SPEC.match, columns: [{ csv: "Rating", column: "rating" }], apply: [2] })).error).toMatch(/type value/);
+});
+
+it("stops, in words, on a mapping or a CSV it cannot read", async () => {
+  expect((await stage(model, { ...SPEC, columns: [{ csv: "Width", column: "run_length", unit: "m" }] })).error).toMatch(/no heading "Width"/);
+  expect((await stage(model, { ...SPEC, columns: [{ csv: "Length", column: "nope", unit: "m" }] })).error).toMatch(/no column "nope"/);
+  expect((await stage(model, { ...SPEC, apply: [1] })).error).toMatch(/Line 1 is not a data line/);
+  expect((await stage(model, { ...SPEC, columns: [{ csv: "Note", column: "note", unit: "m" }] })).error).toMatch(/not a quantity column/);
+  expect((await stage(model, { ...SPEC, csv: CSV.replace("Mark,Length,Unit,Note", "Mark,Length,Unit,Length") })).error).toMatch(/More than one CSV column/);
+  expect((await stage(model, { ...SPEC, columns: [SPEC.columns[0]!, { csv: "Length", column: "Run length", unitFrom: "Unit" }] })).error).toMatch(/mapped twice/);
+  expect((await stage(model, { ...SPEC, columns: [{ csv: "Length", column: "run_length", unit: "m", unitFrom: "Unit" }] })).error).toMatch(/not both/);
+  expect((await stage(model, { ...SPEC, csv: 'Mark,Note\nB-1,"open\n' })).error).toMatch(/never closes/);
+  expect((await stage(model, { ...SPEC, csv: "x".repeat(256 * 1024 + 1) })).error).toMatch(/larger than 256 KB/);
+});

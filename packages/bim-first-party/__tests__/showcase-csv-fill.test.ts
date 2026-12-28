@@ -1,0 +1,45 @@
+/**
+ * @jest-environment node
+ *
+ * Showcase G-467 (#2320): a supplier's CSV pasted into a schedule, matched by
+ * mark. The three applied lines are in the model, the blank length stayed
+ * blank, the inches were stored in the field's unit, the unknown mark and the
+ * mark on two lines wrote nothing, and the sheet prints what each line did.
+ */
+import { buildSheetSceneFor, commandSchema, executeCommand, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel } from "../src/seed";
+import { CSV_FILL_SHEET } from "../src/seed/showcase-csv-fill";
+
+const values = (model: ModelState, id: string) => {
+  const el = model.elements[id];
+  return el?.kind === "part" ? el.values : undefined;
+};
+
+describe("Showcase G-467 schedule cells from a pasted CSV", () => {
+  const model = createShowcaseDemoModel("showcase-g467");
+
+  it("writes the applied lines only, leaving the blank length and the duplicate mark alone", () => {
+    expect(values(model, "csv-1")).toMatchObject({ run_length: 2500, supplier_note: "Checked on site" });
+    expect(values(model, "csv-2")).toMatchObject({ supplier_note: "Length to follow" });
+    expect(values(model, "csv-2")).not.toHaveProperty("run_length");
+    expect(values(model, "csv-3")?.run_length).toBeCloseTo(2438.4, 6);
+    expect(values(model, "csv-4")).not.toHaveProperty("run_length");
+    expect(values(model, "csv-4")).not.toHaveProperty("supplier_note");
+  });
+
+  it("prints the CSV and every line's status on G-467", () => {
+    const svg = sceneToSvg(buildSheetSceneFor(model, CSV_FILL_SHEET, { projectName: "MutinyBIM Showcase" })).replace(/\u00a0/g, " ").replace(/&#39;|&apos;/g, "'");
+    for (const text of ["SCHEDULE CELLS FROM A PASTED CSV", "EQUIPMENT FROM THE SUPPLIER'S CSV", "CSV-9,1,m,No such mark", "Line 5, CSV-9: NO ROW WITH THIS MARK.", "Line 7, CSV-4: MARK ON TWO LINES, NOT WRITTEN.", "Line 3, CSV-2: APPLIED (blank length left as it was)."]) {
+      expect(svg).toContain(text);
+    }
+  });
+
+  it("fits the note and the schedule inside the drawing area in each unit system", () => {
+    const metric = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
+    if (!metric.ok) throw new Error(metric.error.message);
+    for (const drawing of [model, metric.model]) {
+      const proof = sheetProof(drawing, CSV_FILL_SHEET, { projectName: "MutinyBIM Showcase" });
+      expect(proof.findings.filter((item) => item.kind !== "tight")).toEqual([]);
+    }
+  });
+});

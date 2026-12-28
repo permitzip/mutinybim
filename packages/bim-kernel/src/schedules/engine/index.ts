@@ -70,6 +70,24 @@ export function beginScheduleEdits(session: ScheduleSession): (cell: ScheduleCel
   return (cell) => session.planEdit(cell, draft);
 }
 
+export {
+  parseScheduleCsv,
+  stageScheduleCsvFill,
+  ScheduleCsvError,
+  SCHEDULE_CSV_LINE_STATUSES,
+  SCHEDULE_CSV_MAX_BYTES,
+  SCHEDULE_CSV_MAX_COLUMNS,
+  SCHEDULE_CSV_MAX_LINES,
+  SCHEDULE_CSV_MAX_VALUE_CHARS,
+  type ScheduleCsvCell,
+  type ScheduleCsvColumnMap,
+  type ScheduleCsvFill,
+  type ScheduleCsvFillSpec,
+  type ScheduleCsvLine,
+  type ScheduleCsvLineStatus,
+  type ScheduleCsvReceipt,
+  type ScheduleCsvRow,
+} from "./csv-fill";
 export { partsAffectedByTypeEdit, planFieldEdit, type CellEditPlan, type ScheduleCellEdit } from "./edit";
 export { applyRowPatch, scheduleChangeFromChangeset } from "./patch";
 export { formScheduleToV2, scheduleV1ToV2, V1_SCHEDULE_PROFILE_ID } from "./v1";

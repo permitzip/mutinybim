@@ -312,6 +312,10 @@ import {
   ScheduleDefinitionError,
   scheduleAggregation,
   storedScheduleFields,
+  stageScheduleCsvFill,
+  ScheduleCsvError,
+  type ScheduleCsvFillSpec,
+  type ScheduleCsvReceipt,
   type ActivityStageMap,
   type ColumnValues,
   type NativeStageDateRebaseReview,
@@ -321,6 +325,7 @@ import {
   type ScheduleRebasePreview,
   type StyledGanttReview,
 } from "@permitzip/bim-kernel/schedules";
+export type { ScheduleCsvCell, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
 export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffReceipt, PhaseParty, PhaseReadinessEvidence, PhaseReadinessPlan,
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -504,6 +509,8 @@ export interface ScheduleCellEditResult {
   readonly scopes: readonly ("instance" | "type")[];
   /** What the editor would ask before a grouped or type edit, e.g. "Changes 2 of 3 items on this row. 1 is locked and stays as it is." */
   readonly confirm: readonly string[];
+  /** With pasted CSV text: every data line's status (applied, not_selected, blank_key, duplicate_key, no_row, several_rows, invalid, nothing_to_apply), its cells as supplied with the prior value, and the mapping used. */
+  readonly csv?: ScheduleCsvReceipt;
 }
 
 export interface ScheduleRowsOptions {
@@ -2561,6 +2568,29 @@ function rowsOut(
   };
 }
 
+/**
+ * Pasted CSV text into a schedule's own editable columns (documents.editScheduleCells with
+ * `{ csv, match, columns, apply }`): every line gets a status, and only the chosen lines that
+ * match one row and read cleanly write, through the same column writers as a typed cell edit.
+ * The text is read strictly and never evaluated.
+ */
+function scheduleCellsFromCsv(ctx: ScriptContext, schedule: string, spec: ScheduleCsvFillSpec): ScheduleCellEditResult {
+  const staged = onWorking(ctx, "documents.editScheduleCells", (model) => {
+    const view = viewIn(model, schedule, "schedule view");
+    if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+    const def = storedDefinition(view);
+    if (def.source.kind === "static") throw new ScriptRunError(`${view.name} is a static table: its cells are typed in, not read from elements. A CSV fills a schedule of elements.`);
+    try {
+      return stageScheduleCsvFill(openRows(model, def, view.id, sliceOf(ctx)), spec);
+    } catch (error) {
+      if (error instanceof ScheduleCsvError) throw new ScriptRunError(error.message);
+      throw error;
+    }
+  });
+  for (const cmd of staged.commands) ctx.edit(cmd);
+  return { edited: staged.receipt.counts.applied, affectedElementIds: staged.affectedElementIds, scopes: staged.commands.length ? ["instance"] : [], confirm: [], csv: staged.receipt };
+}
+
 function storedDefinition(view: ViewElement): ScheduleDefinitionV2 {
   const props = view.props;
   if (props?.scheduleV2) {
@@ -4532,8 +4562,12 @@ export const documents = {
    * supporting type-scoped `part_type` `typeParams` columns and grouped
    * (`itemize: false`) rows. Type edits affect all instances, including locked ones. An instance
    * write updates only unlocked items on the selected row in one script edit.
+   * Or pass pasted CSV text, `{ csv, match, columns, apply }`: lines match rows by
+   * a key column, quantities need a unit (`unit` or `unitFrom`), a blank cell is
+   * left alone, and only the listed lines write. `result.csv` has every line's status.
    */
-  editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult {
+  editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[] | ScheduleCsvFillSpec): ScheduleCellEditResult {
+    if (!Array.isArray(edits)) return scheduleCellsFromCsv(ctx, schedule, edits as ScheduleCsvFillSpec);
     if (edits.length === 0) throw new ScriptRunError("editScheduleCells requires at least one cell edit.");
     const planned = onWorking(ctx, "documents.editScheduleCells", (model) => {
       const view = viewIn(model, schedule, "schedule view");
