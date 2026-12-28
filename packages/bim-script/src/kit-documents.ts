@@ -339,6 +339,7 @@ import {
 } from "./standard-notes";
 import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
+import { sheetCitationUpdates } from "./sheet-citations";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
@@ -1496,6 +1497,8 @@ function normalizeSheetTitleBlockRow(input: TitleBlockRow | TitleBlockDefinition
 
 /** A change to a sheet. Omit a field to leave it. `null` clears titleBlockRow, discipline, browser group, or sort order. */
 export interface SetSheetSpec {
+  /** Renumber explicit sheet citations in editable part text (default true, requires reads.all). */
+  readonly coordinateCitations?: boolean;
   readonly showAlignmentGuides?: boolean;
   readonly number?: string;
   readonly name?: string;
@@ -3524,6 +3527,11 @@ export const documents = {
         : changes.titleBlockRow === null
           ? null
           : normalizeSheetTitleBlockRow(changes.titleBlockRow);
+    const number = changes.number;
+    const citations = number !== undefined && changes.coordinateCitations !== false
+      ? onCompleteWorking(ctx, "documents.setSheet", model => sheetCitationUpdates(model, sheetId, number),
+          "Renumbering with citation updates requires reads: { all: true }. To leave part text unchanged, pass coordinateCitations: false.")
+      : [];
     ctx.edit({
       type: "set_sheet_properties",
       sheetId,
@@ -3540,6 +3548,7 @@ export const documents = {
       ...(changes.group !== undefined ? { group: changes.group } : {}),
       ...(changes.sortOrder !== undefined ? { sortOrder: changes.sortOrder } : {}),
     });
+    for (const { id, values } of citations) ctx.edit({ type: "set_parameters", id, scope: "instance", values });
   },
   /** Normalized metadata for one sheet (by id, number, or title), reading `sheet.props` cleanly. */
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
