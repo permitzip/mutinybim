@@ -188,6 +188,22 @@ describe("sizes", () => {
     expect(resolveGeometry(def).length).toBeGreaterThan(0);
   });
 
+  it("never draws a jack stud shorter than its body: a jack taller than the king keeps the plain body", () => {
+    const def = typeOf("king-and-jack-studs");
+    // Each of the two lengths is allowed alone, in the library's defaults and in a placed override.
+    expect(uriOf("king-and-jack-studs", { height: 1000, jack_height: 2000 })).toBeUndefined();
+    expect(uriOf("king-and-jack-studs", { height: 2000, jack_height: 1000 })).toBeTruthy();
+    expect(uriOf("king-and-jack-studs", { height: 2000, jack_height: 2000 })).toBeTruthy();
+    const tall = { ...def, typeValues: { ...def.typeValues, jack_height: 2000, height: 1000 } };
+    expect(partVisual(tall, { values: {} })).toBeUndefined();
+    expect(partVisual(tall, { values: { height: 2400 } })?.uri).toBeTruthy();
+    // The plain body is what reaches 2000 mm, so the mesh must not stop short of it.
+    const body = resolveGeometry({ ...def, typeValues: { ...def.typeValues, height: 1000, jack_height: 2000 } });
+    expect(body.length).toBeGreaterThan(0);
+    const mesh = mustOpen(uriOf("king-and-jack-studs", { height: 2400, jack_height: 2000 }));
+    expect(mesh.max[2]).toBeCloseTo(2400, 0);
+  });
+
   it("falls back on a name nobody drew, and leaves other fixed models alone", () => {
     const def = typeOf("joist-hanger");
     expect(uriOf("joist-hanger", {}, { ...def, typeValues: { ...def.typeValues, [PART_VISUAL_PARAM.name]: "structural.nothing" } })).toBeUndefined();

@@ -73,7 +73,9 @@ export const LUMBER_PIECES: readonly Piece[] = [
     params: [each("height", "King stud height", 92.625 * IN, 600, 7400), each("jack_height", "Jack stud height", 80.5 * IN, 300, 7000), size("width", "Stud thickness", T, 19, 90), size("depth", "Depth", W4, 38, 300)],
     body: [box(M.framingLumber, 0, "width", "-depth/2", "depth/2", 0, "height"), box(M.framingLumber, "width", "2*width", "-depth/2", "depth/2", 0, "jack_height")], plan: [0, "2*width", "-depth/2", "depth/2"],
     draw: (s, n) => {
-      const [w, d, h] = [n("width"), n("depth"), Math.min(n("jack_height"), n("height"))];
+      const [w, d, h] = [n("width"), n("depth"), n("jack_height")];
+      // A jack stud taller than its king: the plain body shows that, and a mesh cut short would disagree with it.
+      if (h > n("height")) throw new Error("The jack stud is taller than the king stud.");
       upright(s, sawn, 0, w, -d / 2, d / 2, 0, n("height"), 12);
       upright(s, sawn, w, 2 * w, -d / 2, d / 2, 0, h, 13);
       every(120, h - 90, 400).forEach((z, i) => nail(s, [2 * w, i % 2 ? d / 4 : -d / 4, z], "+x"));

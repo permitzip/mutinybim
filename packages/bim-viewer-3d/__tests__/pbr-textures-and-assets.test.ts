@@ -285,6 +285,31 @@ describe("buildProceduralGlb, glbToDataUri, and VisualAssetManager", () => {
     manager.dispose();
   });
 
+  it("forgets a holder when it is taken off, so redrawing the same file doesn't pile up, and remembers it when put back", async () => {
+    const manager = new VisualAssetManager(8);
+    const root = new THREE.Group();
+    const uri = glbToDataUri(buildProceduralGlb(makeSampleMeshes()));
+    const mount = () => new Promise<THREE.Group>((resolve) => { const holder: THREE.Group = manager.mount(root, "same", { format: "glb", uri }, { position: [0, 0, 0], yawRad: 0 }, () => queueMicrotask(() => resolve(holder))); });
+    const standing = () => (manager as unknown as { holders: Map<string, Set<THREE.Group>> }).holders.get(uri)?.size ?? 0;
+    await mount();
+    // Cached now: each redraw mounts synchronously, well under capacity, and the old group is cleared away.
+    for (let i = 0; i < 50; i++) {
+      root.clear();
+      manager.mount(root, "same", { format: "glb", uri }, { position: [0, 0, 0], yawRad: 0 });
+    }
+    expect(standing()).toBe(1);
+    root.clear();
+    expect(standing()).toBe(0);
+
+    // A group put back is drawn again, so its file is kept again.
+    const holder = manager.mount(root, "same", { format: "glb", uri }, { position: [0, 0, 0], yawRad: 0 });
+    root.remove(holder);
+    expect(standing()).toBe(0);
+    root.add(holder);
+    expect(standing()).toBe(1);
+    manager.dispose();
+  });
+
   it("mounts a procedural GLB via VisualAssetManager, stamps picking metadata and shadows, and disposes cleanly", async () => {
     const bytes = buildProceduralGlb(makeSampleMeshes());
     const uri = glbToDataUri(bytes);

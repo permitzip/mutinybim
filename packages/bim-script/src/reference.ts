@@ -15088,6 +15088,7 @@ export interface RenderingGlbExportSummary {
 export interface VisualAssetFilter {
   readonly domain?: string; readonly category?: string;
   readonly catalogKind?: "item" | "vegetation" | "context" | "assembly" | "general";
+  readonly componentType?: string; readonly materialId?: string;
   readonly tag?: string; readonly featured?: boolean; readonly query?: string;
 }
 export interface RenderingVisualAssetSummary {
@@ -15098,6 +15099,8 @@ export interface RenderingVisualAssetSummary {
   readonly boundsMm?: { readonly widthMm: number; readonly depthMm: number; readonly heightMm: number };
   readonly previewColor?: string; readonly materialIds?: readonly string[];
   readonly featured?: boolean; readonly license?: string; readonly author?: string;
+  readonly componentType?: string; readonly origin?: string; readonly dimensionBasis?: "illustrative" | "verified_product";
+  readonly partTypeId?: string; readonly partVisualId?: string;
 }
 export interface RenderingVisualAssetDetail extends RenderingVisualAssetSummary {
   readonly uri: string; readonly digest?: string;

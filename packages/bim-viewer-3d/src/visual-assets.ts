@@ -700,8 +700,7 @@ export class VisualAssetManager {
       return holder;
     }
 
-    const standing = this.holders.get(asset.uri) ?? new Set();
-    this.holders.set(asset.uri, standing.add(holder));
+    this.register(asset.uri, holder);
 
     const cached = this.getCached(asset.uri);
     if (cached) {
@@ -769,6 +768,27 @@ export class VisualAssetManager {
       this.cache.delete(oldest);
       disposeSceneResources(evicted);
     }
+  }
+
+  /**
+   * Remembers that `holder` draws `uri`, so the file isn't evicted from under it. A holder taken off its parent is
+   * forgotten at once, so a redrawn model doesn't pile up old groups and their clones, and one put back is remembered again.
+   */
+  private register(uri: string, holder: THREE.Group): void {
+    const add = (): void => {
+      if (this.disposed) return;
+      const standing = this.holders.get(uri) ?? new Set<THREE.Group>();
+      standing.add(holder);
+      this.holders.set(uri, standing);
+    };
+    const drop = (): void => {
+      const standing = this.holders.get(uri);
+      standing?.delete(holder);
+      if (standing?.size === 0) this.holders.delete(uri);
+    };
+    add();
+    holder.addEventListener("removed", drop);
+    holder.addEventListener("added", add);
   }
 
   private inUse(uri: string): boolean {
