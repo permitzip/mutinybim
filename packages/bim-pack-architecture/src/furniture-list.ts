@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asElementId, componentBaseMm, componentHeightMm, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, elementTypeValue, isLiveElement, levelOf, spaceAt,
+  asElementId, componentBaseMm, componentHeightMm, nearbyPlacements, reconcilePlacements, elementMarkText, elementsOfKind, elementTypeValue, isLiveElement, isPlaced, levelOf, spaceAt,
   type BimElement, type Component, type ElementId, type ModelState, type PartInstance,
 } from "@permitzip/bim-kernel";
 
@@ -91,7 +91,7 @@ export function furnitureList(model: ModelState, options: FurnitureListOptions =
     return room?.kind !== "space" || !isLiveElement(room);
   });
   if (strangers.length > 0) return { refused: `${strangers.join(", ")} isn't a room in this model.` };
-  const wrong = (options.ids ?? []).filter((id) => { const el = model.elements[id]; return !isPiece(el) && !(el?.kind === "part" && isLiveElement(el)); });
+  const wrong = (options.ids ?? []).filter((id) => { const el = model.elements[id]; return !isPiece(el) && !(el?.kind === "part" && isLiveElement(el) && isPlaced(el)); });
   if (wrong.length > 0) return { refused: `${wrong.join(", ")} isn't furniture, casework or a placed part in this model.` };
   const marks = (options.expected ?? []).map((l) => l.mark.trim());
   if (marks.some((m) => m === "")) return { refused: "Give each line of the list a mark." };

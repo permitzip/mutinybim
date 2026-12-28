@@ -45,6 +45,31 @@ describe("furnitureList", () => {
     expect(said(l)).toEqual([["no_mark", ["t1"]], ["no_product", ["t1"]], ["in_no_room", ["c3"]]]);
   });
 
+  it("only accepts an explicit part ID while the chair is placed, including after undo", () => {
+    const t = twoLevels("planned-chair");
+    const options = { ids: ["chair"], expected: [{ mark: "C-1", quantity: 1 }] };
+    const request = { options: { ids: "chair", expected: "C-1 = 1" } };
+    const block = () => FURNITURE_LIST_SHEET.build(t.head, request);
+    t.ok({ type: "plan_part", partId: "chair", typeId: "chair-type", levelHint: "L1", mark: "C-1",
+      partType: { familyName: "Chair", typeName: "Office", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+        geometry: [{ kind: "box", center: [0, 0, 400], size: [500, 500, 800] }], symbol: [{ kind: "rect", center: [0, 0], size: [500, 500] }],
+        tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test" } } });
+    const planned = t.head.elements.chair;
+    if (planned?.kind !== "part") throw new Error("Missing planned chair");
+    expect(FURNITURE_LIST_SHEET.additionalReads?.(t.head, request)(planned)).toBe(true);
+    expect(FURNITURE_LIST_SHEET.additionalReads?.(t.head, { options: { ids: "other" } })(planned)).toBe(false);
+    const refused = { refused: expect.stringMatching(/chair.*placed part/) };
+    expect(furnitureList(t.head, options)).toEqual(refused);
+    expect(block()).toEqual(refused);
+
+    t.ok({ type: "place_planned_part", partId: "chair", levelId: "L1", position: { x: 2000, y: 3000 } });
+    expect(list(t.head, options)).toMatchObject({ quantity: 1, rows: [{ mark: "C-1", ids: ["chair"] }] });
+    expect(block()).not.toHaveProperty("refused");
+    t.ok({ type: "undo", revision: t.head.revision });
+    expect(furnitureList(t.head, options)).toEqual(refused);
+    expect(block()).toEqual(refused);
+  });
+
   it("keeps to the rooms or pieces named", () => {
     expect(list(model(), { spaceIds: ["R"] }).quantity).toBe(3);
     expect(list(model(), { ids: ["c3"] }).rows[0]).toMatchObject({ quantity: 1, rooms: [{ spaceId: null }] });

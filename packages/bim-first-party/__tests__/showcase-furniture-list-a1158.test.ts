@@ -39,7 +39,9 @@ describe("Showcase A-1158 furniture list", () => {
 
   it.each(["imperial", "metric"] as const)("prints in %s with nothing overlapping", (units) => {
     const switched = showcaseInUnits(model, units);
-    expect(sceneToSvg(buildSheetSceneFor(switched, SHEET, { projectName: "Showcase" }))).toContain("The list has 4 of C-1");
+    const scene = buildSheetSceneFor(switched, SHEET, { projectName: "MutinyBIM Showcase" });
+    expect(scene.titleBlockFits?.some(fit => fit.field === "sheet_title")).not.toBe(true);
+    expect(sceneToSvg(scene)).toContain("The list has 4 of C-1");
     expect(sheetProof(switched, SHEET).findings).toEqual([]);
   });
 });

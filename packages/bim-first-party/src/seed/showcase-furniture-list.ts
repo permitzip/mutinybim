@@ -34,7 +34,7 @@ export function showcaseFurnitureList(): readonly Command[] {
       type: "create_view", viewId: PLAN, name: "Meeting furniture sample", viewType: "floor_plan", crop: { min: at(-300, 300), max: at(5000, 4300) },
       props: { level: "Level 1", scale: 48, discipline: "architecture", groupDisplay: { [FURNITURE_PLANS_GROUP]: "show" }, showReferenceDisciplines: [], hiddenCategories: ["grids"] },
     },
-    { type: "create_sheet", sheetId: FURNITURE_LIST_SHOWCASE_SHEET, number: "A-1158", name: "FURNITURE CHECKED AGAINST A LIST", discipline: "architecture", group: "Architectural", sortOrder: 1158, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: FURNITURE_LIST_SHOWCASE_SHEET, number: "A-1158", name: "FURNITURE LIST CHECK", discipline: "architecture", group: "Architectural", sortOrder: 1158, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-a1158-plan", sheetId: FURNITURE_LIST_SHOWCASE_SHEET, viewId: PLAN, center: { x: 90, y: 75 }, scale: 48 },
     {
       type: "create_text_note", itemId: "note-a1158", ownerId: FURNITURE_LIST_SHOWCASE_SHEET, at: { x: 25, y: 150 }, width: 145, textSize: 2.2,

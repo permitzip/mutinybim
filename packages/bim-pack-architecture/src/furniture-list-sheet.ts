@@ -7,6 +7,7 @@ import { furnitureList, isFurniturePiece, type FurnitureListLine } from "./furni
 export const FURNITURE_LIST_SHEET_ID = "architecture.furniture_list";
 const HOW = 'Give expected as "mark = how many = product", with semicolons between lines. The product can be left out: "T-1 = 1; C-1 = 4 = Sample Co. C100".';
 const KEYS = ["ids", "spaceIds", "expected"];
+const listOf = (v: unknown): string[] => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter((x) => x !== "") : []);
 
 /** A block's option holds one value, so the list is a line of text. */
 export function parseFurnitureLines(text: string): readonly FurnitureListLine[] | null {
@@ -27,7 +28,6 @@ export const FURNITURE_LIST_SHEET: CalcSheetTemplateRow = {
     const o = request.options ?? {}, unknown = Object.keys(o).filter((k) => !KEYS.includes(k));
     if (unknown.length > 0) return { refused: `The furniture list takes ${KEYS.join(", ")}. ${unknown.join(", ")} is not an option.` };
     if ([o.ids, o.spaceIds].some((v) => v !== undefined && typeof v !== "string")) return { refused: "Furniture list: give ids and spaceIds as ids with commas between." };
-    const listOf = (v: unknown): string[] => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter((x) => x !== "") : []);
     const expected = o.expected === undefined ? undefined : typeof o.expected === "string" ? parseFurnitureLines(o.expected) : null;
     if (expected === null) return { refused: HOW };
     const ids = listOf(o.ids), spaceIds = listOf(o.spaceIds);
@@ -57,6 +57,9 @@ export const FURNITURE_LIST_SHEET: CalcSheetTemplateRow = {
       reads: [...new Set([...ids, ...spaceIds, ...list.rows.flatMap((r) => [...r.ids, ...r.rooms.flatMap((x) => (x.spaceId === null ? [] : [x.spaceId]))])])].map(asElementId),
     };
   },
-  // A piece, type or room added or changed later has no id to watch yet.
-  additionalReads: () => (el: BimElement) => isLiveElement(el) && (isFurniturePiece(el) || el.kind === "element_type" || el.kind === "part_type" || el.kind === "space"),
+  additionalReads: (_model, request) => {
+    // A refused block has no result rows to watch. Placing a named part can make it valid.
+    const ids = new Set(listOf(request.options?.ids));
+    return (el: BimElement) => isLiveElement(el) && (isFurniturePiece(el) || el.kind === "element_type" || el.kind === "part_type" || el.kind === "space" || (el.kind === "part" && ids.has(el.id)));
+  },
 };
