@@ -78,6 +78,47 @@ export const PRECAST_SCHEDULE = list(
   "mark",
 );
 
+/** Detailed instance schedules keep existing sheets and scripts linked to their individual supports and loads.
+ * New foundation drawings use the family type schedules below. */
+export const FOOTING_SCHEDULE = list(
+  "FOOTING AND PILE CAP SCHEDULE",
+  ["struct.footing"],
+  [
+    field("mark", "MARK"),
+    field("footing_kind", "KIND"),
+    field("footing_shape", "SHAPE"),
+    field("width", "WIDTH"),
+    field("depth", "LENGTH"),
+    field("footprint_area", "FOOTPRINT"),
+    field("thickness", "THICKNESS"),
+    field("gravity_dead", "DEAD"),
+    field("gravity_live", "LIVE"),
+    field("gravity_equipment", "EQUIP."),
+    field("gravity_total", "TOTAL LOAD"),
+  ],
+  "mark",
+);
+
+/** Foundation pedestals and piers, apart from the footings and the superstructure columns they carry. */
+export const PEDESTAL_SCHEDULE = list(
+  "FOUNDATION PEDESTAL SCHEDULE",
+  ["struct.pedestal"],
+  [
+    field("mark", "MARK"),
+    field("pedestal_shape", "SHAPE"),
+    field("width", "WIDTH"),
+    field("depth", "DEPTH"),
+    field("pedestal_height", "HEIGHT"),
+    field("bottom_elevation", "BOTTOM EL."),
+    field("top_elevation", "TOP EL."),
+    field("footing_below", "FOOTING"),
+    field("supported_columns", "SUPPORTS"),
+    field("qto.volume", "CONCRETE"),
+    field("gravity_total", "TOTAL LOAD"),
+  ],
+  "mark",
+);
+
 /** What the check that laid each footing found (structural.layFoundation with a design). A footing without one is blank. */
 export const FOOTING_CHECK_SCHEDULE = list(
   "FOOTING CHECK SCHEDULE",
@@ -153,4 +194,7 @@ export const STRUCTURAL_SCHEDULE_TEMPLATES: readonly LibraryRow[] = [
   template("steel_truss_schedule", STEEL_TRUSS_SCHEDULE, "One row per prefabricated cold-formed steel truss mark, with the same columns as the wood truss schedule. Reactions and uplift are the supplier's."),
   template("concrete_quantity_summary", CONCRETE_QUANTITY_SUMMARY, "Concrete volume by type: footprint area and gross volume summed over every placed pad footing, continuous footing, pile cap, pedestal, pier, pile and flagged slab on grade. A separate table from the type schedules, which carry dimensions, reinforcement and notes. No deductions."),
   MASONRY_LINTEL_SCHEDULE,
+  // Preserve the published IDs and definitions for explicit requests and saved library references.
+  template("footing_schedule", FOOTING_SCHEDULE, "Legacy: use the Pad and Continuous Footing Schedules. Every footing, including pile caps, with its mark, kind, plan dimensions, thickness, and service-level dead, live, equipment, and total gravity loads. A polygonal footing shows its shape, with width and length as its bounding box and its exact footprint area.", 4, true),
+  template("pedestal_schedule", PEDESTAL_SCHEDULE, "Legacy: use the Pedestal and Pier Schedules. Every foundation pedestal or pier with its mark, shape, plan size, height, bottom and top elevation, the footing under it, the columns it carries, concrete volume and total gravity load. Pedestals are kept out of the footing and column schedules.", 2, true),
 ];

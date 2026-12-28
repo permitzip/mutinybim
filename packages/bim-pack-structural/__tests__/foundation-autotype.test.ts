@@ -10,11 +10,11 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { buildRowSet } from "@permitzip/bim-kernel/schedules";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
-import { evaluateScheduleV2, fieldProviderRegistry, tagLines, tagStyleCategoryOf, type BimElement, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
+import { evaluateScheduleV2, fieldProviderRegistry, scheduleTemplatesOf, tagLines, tagStyleCategoryOf, type BimElement, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { STRUCTURAL_PACK } from "../src/pack";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { CONCRETE_QUANTITY_SUMMARY, CONTINUOUS_FOOTING_SCHEDULE, FND_KEYS as K, PAD_FOOTING_SCHEDULE, PILE_CAP_SCHEDULE, PIER_SCHEDULE, foundationDisplayMark, foundationFamilyOf, foundationMarkOf, foundationTypeOf, foundationTypes, proposeFoundationTypes } from "../src/foundation-types";
-import { STRUCTURAL_SCHEDULE_TEMPLATES } from "../src/schedules";
+import { FOOTING_SCHEDULE, PEDESTAL_SCHEDULE, STRUCTURAL_SCHEDULE_TEMPLATES } from "../src";
 
 installFirstPartyAddOns();
 
@@ -188,12 +188,38 @@ describe("pile caps, pedestals, piers and piles", () => {
   });
 });
 
-describe("the schedules are the new ones only", () => {
-  test("offers the type schedules and the concrete summary, and neither legacy all-footings nor all-pedestals", () => {
-    const keys = STRUCTURAL_SCHEDULE_TEMPLATES.map((t) => t.item.key);
+describe("foundation schedules", () => {
+  test("defaults to type schedules and the concrete summary", () => {
+    const keys = STRUCTURAL_SCHEDULE_TEMPLATES.filter((row) => !row.item.deprecated).map((t) => t.item.key);
     for (const k of ["pad_footing_schedule", "continuous_footing_schedule", "pile_cap_schedule", "foundation_pedestal_schedule", "pier_schedule", "concrete_quantity_summary"]) expect(keys).toContain(k);
     expect(keys).not.toContain("footing_schedule");
     expect(keys).not.toContain("pedestal_schedule");
+  });
+
+  test("the published detail templates still resolve by ID and list each instance once", () => {
+    const m = twoLevels("foundation-details");
+    pad(m, "a", 5 * FT, { mark: "A" });
+    pad(m, "b", 5 * FT, { mark: "B" });
+    draw(m, "strip", "struct.footing_pad", "footing", { widthMm: 2 * FT, depthMm: 10 * FT });
+    draw(m, "cap", "struct.pile_cap", "footing", { widthMm: 7 * FT, depthMm: 7 * FT }, { "struct.footing_thickness_mm": 36 * IN });
+    draw(m, "pedestal", "struct.pedestal", "pedestal", { widthMm: 24 * IN, depthMm: 24 * IN }, { "struct.pedestal_height_mm": 36 * IN });
+    draw(m, "pier", "struct.pedestal", "pedestal", { widthMm: 24 * IN, depthMm: 24 * IN }, { "struct.pedestal_height_mm": 36 * IN, "struct.pedestal_shape": "round" });
+    draw(m, "pile", "struct.pile", "pile", { widthMm: 16 * IN, depthMm: 16 * IN }, { "struct.pile_length_mm": 40 * FT });
+
+    expect(rows(m, PAD_FOOTING_SCHEDULE).result.elementIds).toEqual([[typeOf(m, "a")?.id]]);
+    const templates = scheduleTemplatesOf();
+    for (const [key, revision, definition, ids] of [
+      ["footing_schedule", 4, FOOTING_SCHEDULE, ["a", "b", "cap", "strip"]],
+      ["pedestal_schedule", 2, PEDESTAL_SCHEDULE, ["pedestal", "pier"]],
+    ] as const) {
+      const id = `struct:schedule_template:${key}`;
+      expect(STRUCTURAL_SCHEDULE_TEMPLATES.find((row) => row.item.id === id)?.item).toMatchObject({ revision, deprecated: true, definition });
+      const matches = templates.filter((template) => template.id === id);
+      expect(matches).toHaveLength(1);
+      const rowIds = rows(m, matches[0]!.definition).result.elementIds;
+      expect(rowIds).toHaveLength(ids.length);
+      for (const instance of ids) expect(rowIds).toContainEqual([instance]);
+    }
   });
 
   test("keeps dimensions and reinforcement apart from concrete volume", () => {

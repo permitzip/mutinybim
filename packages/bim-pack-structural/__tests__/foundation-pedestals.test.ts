@@ -11,12 +11,13 @@
  * load path did not exist.
  */
 import { foundationPlanKey } from "../src/plan-keys";
-import { DEFAULT_SETTINGS, renderCalcBlock, asElementId, classSolidsOf, executeCommand, measureElement, planGraphicsContext, planGraphicsOf, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { buildRowSet } from "@permitzip/bim-kernel/schedules";
+import { DEFAULT_SETTINGS, fieldProviderRegistry, renderCalcBlock, asElementId, classSolidsOf, executeCommand, measureElement, planGraphicsContext, planGraphicsOf, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/registry";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { to } from "@permitzip/bim-units";
 import { footingFor } from "../src/foundation-annotation";
-import { FOUNDATION_PEDESTAL_TYPE_SCHEDULE, SPREAD_FOOTING_SHEET_ID, STRUCTURAL_BODIES, STRUCTURAL_CLASSES, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_SCHEDULE_TEMPLATES, STRUCT_PARAMETER_SET, structuralLoadPath } from "../src";
+import { FOOTING_SCHEDULE, FOUNDATION_PEDESTAL_TYPE_SCHEDULE, PEDESTAL_SCHEDULE, SPREAD_FOOTING_SHEET_ID, STRUCTURAL_BODIES, STRUCTURAL_CLASSES, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_SCHEDULE_TEMPLATES, STRUCT_PARAMETER_SET, structuralLoadPath } from "../src";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -179,15 +180,28 @@ describe("foundation pedestals: quantities and schedules", () => {
     expect(volume("struct.footing_pad")).toBeCloseTo(1.8288 ** 2 * 0.4572, 6);
   });
 
-  it("is in its own type schedule, and the legacy all-pedestals and all-footings templates are gone", () => {
+  it("uses its family type schedule by default", () => {
     expect(FOUNDATION_PEDESTAL_TYPE_SCHEDULE.source).toEqual({ kind: "classes", classes: ["struct.foundation_type"], includeSubclasses: false });
     expect(FOUNDATION_PEDESTAL_TYPE_SCHEDULE.filters).toEqual([{ path: "fnd.family", op: "equals", value: "pedestal" }]);
     expect(activeClassRegistry().ancestors("struct.pedestal")).not.toContain("struct.footing");
-    const keys = STRUCTURAL_SCHEDULE_TEMPLATES.map((t) => t.item.key);
+    const keys = STRUCTURAL_SCHEDULE_TEMPLATES.filter((row) => !row.item.deprecated).map((t) => t.item.key);
     expect(keys).toContain("foundation_pedestal_schedule");
     expect(keys).not.toContain("pedestal_schedule");
     expect(keys).not.toContain("footing_schedule");
   });
+
+  it("keeps the detailed rows linked to their footing, column and transferred load", () => inPack(() => {
+    const options = { viewId: "v", revision: model.revision, registry: fieldProviderRegistry() };
+    const pads = buildRowSet(model, FOOTING_SCHEDULE, options);
+    const pedestals = buildRowSet(model, PEDESTAL_SCHEDULE, options);
+    expect(pads.elementIds).toEqual(["f1"]);
+    const supported = pedestals.elementIds.indexOf("pd1");
+    expect(pedestals.values.get("footing_below")?.values[supported]).toBe("F1");
+    expect(pedestals.values.get("supported_columns")?.values[supported]).toContain("c1");
+    expect(pedestals.values.get("footing_below")?.values[pedestals.elementIds.indexOf("pd2")]).toBeNull();
+    expect(pads.values.get("gravity_total")?.values[0]).toBeGreaterThan(0);
+    expect(pedestals.values.get("gravity_total")?.values[supported]).toBeGreaterThan(0);
+  }));
 
   it("tells a pedestal from a footing in the foundation role field", () => {
     const role = (id: string) => STRUCTURAL_FIELD_PROVIDER.fields?.find((f) => f.path === "foundation_role")?.read?.(el(id), { elements: model.elements });
