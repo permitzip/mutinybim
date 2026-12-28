@@ -421,24 +421,25 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
       newSize = { x: r1(widthMm), y: r1(depthMm) };
       written.push(`footing ${ftg.id} resized in place to ${dimensions(widthMm, depthMm)} (id, values, anchor, supports and links unchanged${typed})`);
     }
-    if (autoType && (resize || Math.abs((statedFootingThicknessMm(scope, ftg) ?? 0) - thicknessMm) > 0.001)) {
+    if (autoType && (resize || Math.abs((statedFootingThicknessMm(scope, ftg) ?? 0) - thicknessMm) > 0.001 || foundationDifferences(scope, ftg).length)) {
       const redrawn = { ...ftg, typeId: undefined, size: { x: widthMm, y: depthMm }, values: { ...(ftg.kind === "component" ? ftg.values : {}), "struct.footing_thickness_mm": thicknessMm } } as BimElement;
       const next = foundationCompletion({ elements: { ...scope, ...Object.fromEntries([...(spec.types ?? [])].filter((t) => t.kind === "element_type").map((t) => [t.id, t])) }, added: [] }, redrawn);
       const named = next?.type;
-      // Only a type that states a drawn size resizes a footing that takes it, and a foundation type made earlier may not.
-      const size_ = { widthMm, depthMm };
-      if (typeof named === "string") {
-        if (resize) {
-          const typeId = spec.newId("pad-size");
-          commands.push({ type: "create_element_type", typeId, name: `${PAD_SIZE_TYPE_PREFIX} ${dimensions(widthMm, depthMm)}`.slice(0, 120), forKinds: ["component"], size: size_ }, { type: "set_element_type", elementIds: [ftg.id], typeId });
-        }
-        commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId: named });
-      } else if (named) {
-        const typeId = spec.newId("fnd-type");
-        commands.push({ type: "create_element_type", typeId, name: named.name, forKinds: [...named.forKinds], ...(named.classId ? { classId: named.classId } : {}), values: { ...named.values }, size: size_ });
-        commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId });
+      if (!named) throw new PadModelError("Could not determine the type for the redesigned pad.");
+      // Only a type with a drawn size can resize the instance. Apply that size separately: a
+      // permanent size on the foundation type would lock it like an engineer's explicit design.
+      const sizing = resize ? spec.newId("pad-size") : null;
+      if (sizing) {
+        commands.push({ type: "create_element_type", typeId: sizing, name: `${PAD_SIZE_TYPE_PREFIX} ${dimensions(widthMm, depthMm)}`.slice(0, 120), forKinds: ["component"], size: { widthMm, depthMm } });
+        commands.push({ type: "set_element_type", elementIds: [ftg.id], typeId: sizing });
       }
-      written.push(`footing ${ftg.id} retyped to ${typeof named === "string" ? "the matching type" : (named?.name ?? "its new type")}`);
+      const typeId = typeof named === "string" ? named : spec.newId("fnd-type");
+      if (typeof named !== "string") {
+        commands.push({ type: "create_element_type", typeId, name: named.name, forKinds: [...named.forKinds], ...(named.classId ? { classId: named.classId } : {}), values: { ...named.values } });
+      }
+      commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId });
+      if (sizing) commands.push({ type: "delete_elements", ids: [sizing], policy: "refuse" });
+      written.push(`footing ${ftg.id} retyped to ${typeof named === "string" ? "the matching type" : named.name}`);
     }
     footingAt = { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: newSize.x, d: newSize.y, off: at.offsetMm ?? 0 };
   } else {
