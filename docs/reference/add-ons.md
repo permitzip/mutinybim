@@ -233,13 +233,13 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Add-on library rows | 20 |
 | Block dependencies | 23 |
 | Bodies by class | 24 |
-| Built-in part types | 63 |
+| Built-in part types | 83 |
 | Calculation sheets | 25 |
 | Calculations | 48 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Detailed part models | 63 |
+| Detailed part models | 83 |
 | Element classes | 47 |
 | Element kinds | 3 |
 | Field providers | 4 |
@@ -248,7 +248,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 56 |
-| Materials | 8 |
+| Materials | 12 |
 | Measure rules | 8 |
 | Network adapters | 1 |
 | Pack reads | 2 |

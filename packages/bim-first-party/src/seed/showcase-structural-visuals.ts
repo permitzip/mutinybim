@@ -21,7 +21,8 @@ const Y0 = 900_000;
 export const STRUCTURAL_VISUALS_SHEET = "sheet-s660-structural-visuals";
 export const STRUCTURAL_VISUALS_GROUP = "group-s660-structural-visuals";
 export const STRUCTURAL_VISUALS_PIECES_GROUP = "group-s660-every-piece";
-export const STRUCTURAL_VISUALS_VIEWS = { plan: "view-s660-plan", detailed: "view-s660-detailed", plain: "view-s660-plain", connectors: "view-s660-connectors", pieces: "view-s660-pieces" } as const;
+export const STRUCTURAL_VISUALS_MASONRY_GROUP = "group-s660-masonry-steel";
+export const STRUCTURAL_VISUALS_VIEWS = { plan: "view-s660-plan", detailed: "view-s660-detailed", plain: "view-s660-plain", connectors: "view-s660-connectors", pieces: "view-s660-pieces", masonry: "view-s660-masonry" } as const;
 /** Types this sheet sizes for itself: the same pieces with other section sizes, still drawn in detail. */
 export const STRUCTURAL_VISUALS_TYPES = { hanger: "s660-i-joist-hanger", rim: "s660-rim-board" } as const;
 /** Where the row of single pieces starts, in feet from the slice's corner. */
@@ -113,7 +114,7 @@ function pieces(): readonly Put[] {
   const GAP = 2 * FT, WIDE = 58 * FT;
   let x = 0, y = ROWS_Y * FT, deep = 0;
   // Small pieces in front, trusses at the back, so nothing hides anything.
-  const order = ["Connection hardware", "Dimensional lumber", "Engineered wood", "Steel", "Foundations", "Trusses"];
+  const order = ["Connection hardware", "Reinforcement", "Masonry", "Cold-formed steel", "Dimensional lumber", "Engineered wood", "Steel", "Foundations", "Trusses"];
   for (const piece of [...STRUCTURAL_VISUAL_PIECES].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category))) {
     const definition = typeOf(piece.slug);
     const values = Object.fromEntries(Object.entries(piece.preview ?? {}).filter(([name]) => definition.instanceParams.some((p) => p.name === name)));
@@ -132,9 +133,51 @@ function pieces(): readonly Put[] {
   return out;
 }
 
+/** Masonry, bar and cold-formed steel standing together: a block wall in running bond, loose bar and a cage, and framing. */
+const MX = 120 * FT;
+function masonrySteel(): readonly Put[] {
+  const out: Put[] = [];
+  const put = (id: string, slug: string, x: number, y: number, z: number, turn = 0, values: Record<string, number> = {}) => out.push({ id: `s660-ms-${id}`, slug, x: MX + x, y, z, turn, values });
+  const [course, joint] = [8 * IN, 4.75];
+  // A wall six units long, four courses of block in running bond under a bond beam course. Each course starts a half unit in.
+  for (let c = 0; c < 5; c++) {
+    const z = c * course + joint;
+    if (c === 4) { for (let k = 0; k < 6; k++) put(`beam-${k + 1}`, "cmu-bond-beam-unit", k * 406.4 + joint, 0, z); continue; }
+    if (c % 2 === 1) {
+      put(`c${c}-half-1`, "cmu-half-unit", joint, 0, z);
+      for (let k = 0; k < 5; k++) put(`c${c}-unit-${k + 1}`, "cmu-unit", 203.2 + k * 406.4 + joint, 0, z);
+      put(`c${c}-half-2`, "cmu-half-unit", 203.2 + 5 * 406.4 + joint, 0, z);
+    } else {
+      for (let k = 0; k < 5; k++) put(`c${c}-unit-${k + 1}`, "cmu-unit", k * 406.4 + joint, 0, z);
+      put(`c${c}-corner`, "cmu-corner-unit", 5 * 406.4 + joint, 0, z);
+    }
+  }
+  put("section", "reinforced-cmu-wall", 3000, 0, 0);
+  put("lintel", "precast-lintel", 5000, -300, 0, 0, { length: 1500 });
+  put("lintel-unit", "cmu-lintel-unit", 5000, 300, 0, 0, { length: 900 });
+  [0, 1, 2, 3].forEach((i) => put(`brick-${i + 1}`, "clay-brick", 5000 + (i % 2) * 210, 800, Math.floor(i / 2) * 57));
+  // Bar: a mat and a cage, ties, hooked and straight bars.
+  put("mat", "rebar-mat", 700, -2400, 0);
+  put("cage", "rebar-column-cage", 2300, -2400, 0);
+  [0, 1, 2].forEach((i) => put(`tie-${i + 1}`, "rebar-tie", 3300 + i * 330, -2400, i * 9.5));
+  [0, 1].forEach((i) => put(`hook-${i + 1}`, "rebar-hooked", 4600, -2700 + i * 400, 0));
+  [0, 1, 2].forEach((i) => put(`bar-${i + 1}`, "rebar-straight", 4600, -2000 + i * 120, 0, 0, { length: 1500 }));
+  // Framing: two wall bays, then a stud, track, joist and channel lying side by side, and clips.
+  put("bay-1", "cfs-wall-bay", 0, 2600, 0);
+  put("bay-2", "cfs-wall-bay", 1000, 2600, 0);
+  put("stud", "cfs-stud", 2300, 2300, 0, 0, { length: 1800 });
+  put("track", "cfs-track", 2300, 2650, 0, 0, { length: 1800 });
+  put("joist", "cfs-joist", 2300, 3000, 0, 0, { length: 1800 });
+  put("hat", "cfs-hat-channel", 2300, 3350, 0, 0, { length: 1800 });
+  put("strap", "cfs-strap", 2300, 3650, 0, 0, { length: 1800 });
+  [0, 1, 2].forEach((i) => put(`clip-${i + 1}`, "cfs-clip-angle", 4400 + i * 250, 2500, 0));
+  return out;
+}
+
 const SLICE = slice();
+const MASONRY = masonrySteel();
 /** Placed ids: the framed slice, and one of every piece. */
-export const STRUCTURAL_VISUALS_PARTS = { slice: SLICE.map((p) => p.id), pieces: STRUCTURAL_VISUAL_PIECES.map((p) => `s660-piece-${p.slug}`) } as const;
+export const STRUCTURAL_VISUALS_PARTS = { slice: SLICE.map((p) => p.id), pieces: STRUCTURAL_VISUAL_PIECES.map((p) => `s660-piece-${p.slug}`), masonry: MASONRY.map((p) => p.id) } as const;
 
 export function showcaseStructuralVisuals(): readonly Command[] {
   const views = STRUCTURAL_VISUALS_VIEWS;
@@ -145,7 +188,8 @@ export function showcaseStructuralVisuals(): readonly Command[] {
     const definition = typeOf(slug);
     return { typeId, definition: { ...definition, typeName, typeValues: { ...definition.typeValues, ...values } } };
   };
-  const placed = [...SLICE, ...pieces()];
+  const placed = [...SLICE, ...pieces(), ...MASONRY];
+  const showMasonry = { groupDisplay: { [STRUCTURAL_VISUALS_MASONRY_GROUP]: "show" as const }, discipline: "structure" as const };
   const three = (viewId: string, name: string, eye: readonly [number, number, number], target: readonly [number, number, number], fovDeg: number, box: readonly [number, number, number, number, number, number] | null, props: { readonly visualStyle: "realistic" | "hidden_line" }, display: { readonly groupDisplay: Readonly<Record<string, "show">>; readonly discipline: "structure" } = show): Command[] => [
     {
       type: "create_3d_view", viewId, name, projection: "perspective", showCropBox: false,
@@ -172,11 +216,14 @@ export function showcaseStructuralVisuals(): readonly Command[] {
     { type: "assign_elements_to_group", groupId: STRUCTURAL_VISUALS_GROUP, ids: SLICE.map((p) => p.id) },
     { type: "create_group", groupId: STRUCTURAL_VISUALS_PIECES_GROUP, name: "S-660 One of Every Piece", description: "One of each piece of the structural visual library; shown only in its own 3D view.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: STRUCTURAL_VISUALS_PIECES_GROUP, ids: pieces().map((p) => p.id) },
+    { type: "create_group", groupId: STRUCTURAL_VISUALS_MASONRY_GROUP, name: "S-660 Masonry, Bar and Cold-formed Steel", description: "A block wall laid in running bond, loose bar, a column cage and cold-formed framing, built from the library's pieces; shown only in its own 3D view.", defaultVisibility: "hide" },
+    { type: "assign_elements_to_group", groupId: STRUCTURAL_VISUALS_MASONRY_GROUP, ids: MASONRY.map((p) => p.id) },
     { type: "create_view", viewId: views.plan, name: "Framed Slice, Plan", viewType: "floor_plan", crop: { min: at(-2 * FT, -3 * FT), max: at(LENGTH + 2 * FT, DEPTH + 3 * FT) }, props: { ...show, level: "Level 1", scale: 64, detailLevel: "medium" } },
     ...three(views.detailed, "Framed Slice, Detailed", [-19 * FT, -24 * FT, 18 * FT], [7.5 * FT, 11 * FT, 8.5 * FT], 38, null, { visualStyle: "realistic" }),
     ...three(views.plain, "Framed Slice, Plain Bodies", [-19 * FT, -24 * FT, 18 * FT], [7.5 * FT, 11 * FT, 8.5 * FT], 38, whole, { visualStyle: "hidden_line" }),
     ...three(views.connectors, "Beam, Hangers and Post Cap", [4.2 * FT, 7.2 * FT, 3.6 * FT], [1.5 * FT, 11.8 * FT, 4.6 * FT], 46, null, { visualStyle: "realistic" }),
     ...three(views.pieces, "One of Every Piece", [30 * FT, 22 * FT, 13 * FT], [30 * FT, 52 * FT, 1 * FT], 72, null, { visualStyle: "realistic" }, showPieces),
+    ...three(views.masonry, "Masonry, Bar and Cold-formed Steel", [-2.5 * FT, -14 * FT, 9 * FT], [8 * FT, 2.5 * FT, 1.5 * FT], 70, null, { visualStyle: "realistic" }, showMasonry),
     { type: "create_sheet", sheetId: STRUCTURAL_VISUALS_SHEET, number: "S-660", name: "STRUCTURAL VISUAL LIBRARY", discipline: "structure", group: "Structural", sortOrder: 367.99999895 },
     { type: "place_viewport", viewportId: "vp-s660-plain", sheetId: STRUCTURAL_VISUALS_SHEET, viewId: views.plain, center: { x: 200, y: 150 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-s660-plan", sheetId: STRUCTURAL_VISUALS_SHEET, viewId: views.plan, center: { x: 470, y: 150 } },
@@ -184,7 +231,7 @@ export function showcaseStructuralVisuals(): readonly Command[] {
       type: "create_text_note", itemId: "note-s660-basis", ownerId: STRUCTURAL_VISUALS_SHEET, at: { x: 30, y: 350 }, width: 340, textSize: 2.6,
       paragraphs: [
         { runs: [{ text: "THE STRUCTURAL VISUAL LIBRARY", bold: true }] },
-        { runs: [{ text: `1. ${STRUCTURAL_VISUAL_PIECES.length} PIECES TO PLACE FROM THE PART LIBRARY: LUMBER, ENGINEERED WOOD, TRUSSES, CONNECTORS, STEEL AND FOOTINGS. A SCRIPT LISTS THEM WITH rendering.visualAssets.` }] },
+        { runs: [{ text: `1. ${STRUCTURAL_VISUAL_PIECES.length} PIECES TO PLACE FROM THE PART LIBRARY: LUMBER, ENGINEERED WOOD, TRUSSES, CONNECTORS, STEEL, FOOTINGS, MASONRY UNITS, REINFORCING BAR AND COLD-FORMED STEEL SECTIONS. A SCRIPT LISTS THEM WITH rendering.visualAssets.` }] },
         { runs: [{ text: "2. OPEN \"FRAMED SLICE, DETAILED\" AND \"FRAMED SLICE, PLAIN BODIES\" IN 3D: THE SAME PARTS, DRAWN IN DETAIL AND AS THE PLAIN BODIES THAT CHECKS, QUANTITIES AND DRAWINGS READ. THIS SHEET PRINTS THE PLAIN BODIES." }] },
         { runs: [{ text: "3. THE DETAIL IS DRAWN FROM EACH PART'S OWN SIZES. A LONGER JOIST GETS MORE LENGTH, NOT STRETCHED HOLES. THE HANGERS AND RIM BOARDS HERE ARE LIBRARY PIECES GIVEN OTHER SIZES." }] },
         { runs: [{ text: "4. EVERY PIECE IS A GENERIC ILLUSTRATION. NONE IS A MAKER'S PRODUCT, AND NONE STATES A CAPACITY OR PASSES A CHECK." }] },

@@ -108,7 +108,7 @@ describe("every structural piece", () => {
 describe("the catalog", () => {
   it("lists every piece once, with its type, sizes basis, origin and license", () => {
     const rows = STRUCTURAL_VISUAL_ASSETS;
-    expect(rows).toHaveLength(63);
+    expect(rows).toHaveLength(83);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
     expect(new Set(allVisualAssets().map((r) => r.id)).size).toBe(allVisualAssets().length);
     expect(visualAssetRowProblems(rows)).toEqual([]);
@@ -137,7 +137,7 @@ describe("the catalog", () => {
       const made = jest.spyOn(Sculpture.prototype, "toGlb");
       const fresh = jest.requireActual<typeof import("../src/visual-assets")>("../src/visual-assets");
       const read = fresh.STRUCTURAL_VISUAL_ASSETS.map(({ name, category, componentType, materialIds, origin, boundsMm }) => ({ name, category, componentType, materialIds, origin, boundsMm }));
-      expect(read).toHaveLength(63);
+      expect(read).toHaveLength(83);
       expect(made).not.toHaveBeenCalled();
       expect(fresh.STRUCTURAL_VISUAL_ASSETS[0]?.uri).toContain("data:");
       expect(made).toHaveBeenCalledTimes(1);
@@ -156,6 +156,26 @@ describe("sizes", () => {
     expect(m.max[0]).toBeCloseTo(6000, 0);
     const short = mustOpen(uriOf("i-joist"));
     expect([m.max[1], m.max[2]]).toEqual([short.max[1], short.max[2]]);
+  });
+
+  it("keeps a block's section when it is made longer, and a long bar inside the triangle budget", () => {
+    const [a, b] = [mustOpen(uriOf("cmu-unit")), mustOpen(uriOf("cmu-unit", { length: 600 }))];
+    expect(b.max[0]).toBeCloseTo(600, 1);
+    expect([b.max[1], b.max[2]]).toEqual([a.max[1], a.max[2]]);
+    // The same section at both lengths: more length is more cell, so the solid share of the unit goes down.
+    expect(b.volume / (600 * a.max[1]! * a.max[2]!)).toBeLessThan(a.volume / (a.max[0]! * a.max[1]! * a.max[2]!));
+    // Ribs are capped so a long bar stays inside the triangle budget; it is still valid and reaches its length.
+    const long = mustOpen(uriOf("rebar-straight", { length: 12000 }));
+    expect(long.max[0]).toBeCloseTo(12000, 0);
+    expect(long.broken + long.inward).toBe(0);
+    expect(long.triangles).toBeLessThan(9000);
+  });
+
+  it("lays a block wall in running bond, and a tie too small for its bar keeps the plain body", () => {
+    const wall = mustOpen(uriOf("reinforced-cmu-wall"));
+    expect(wall.broken + wall.inward).toBe(0);
+    expect(wall.triangles).toBeGreaterThan(400);
+    expect(uriOf("rebar-tie", { width: 60 })).toBeUndefined();
   });
 
   it("adds nails to a longer strap and never stretches a hole", () => {
