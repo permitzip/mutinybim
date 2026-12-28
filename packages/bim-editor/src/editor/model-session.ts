@@ -15,7 +15,7 @@ import type { Shown } from './meet/proposed'
 import { WalkLine } from './walk/walk-line'
 import { WalkPeople } from './walk/walk-people'
 import type { CommitOutcome, ConnectionStatus, Presence, SaveState, ScheduleClientPort, ServerMessage, SyncClient } from '@permitzip/bim-sync'
-import type { CategoryView, LoadedReference, ModelViewer3D, Pick, ReferenceItemProperties, ViewerColors, ViewerStats, VisualAssetDecoderConfig } from '@permitzip/bim-viewer-3d'
+import type { CategoryView, LoadedReference, ModelViewer3D, Pick as ViewerPick, ReferenceItemProperties, ViewerColors, ViewerStats, VisualAssetDecoderConfig } from '@permitzip/bim-viewer-3d'
 import type { EditorHostCapabilities, EditorReferencesPort } from '@permitzip/bim-editor-host'
 import { unavailableWords } from '@permitzip/bim-editor/host/unavailable'
 import type { RevitElementParameters, RevitParametersResponse, UnplacedElementsResponse, UnplacedElementView } from '../contracts/building-model/revit-parameters-contract'
@@ -501,6 +501,26 @@ type AirPackModule = Awaited<ReturnType<typeof loadAirPack>>
 const loadRatedRoutes = () => import('@permitzip/bim-kernel/rated-routes')
 type RatedRoutesModule = Awaited<ReturnType<typeof loadRatedRoutes>>
 
+/** The same viewer can still show the previous branch while its replacement is connecting. */
+export function modelForEdit(id: string | null, session: Pick<ModelSession, 'liveModelId' | 'confirmedModel'> | null, shown: ModelState | null): ModelState | null {
+  return id !== null && shown?.modelId === id && session?.liveModelId() === id && session.confirmedModel()?.modelId === id ? shown : null
+}
+
+/** A wall pull's plan is bound to the confirmed authority revision, never to a speculative local view. */
+export function modelForWallPull(id: string | null, session: Pick<ModelSession, 'liveModelId' | 'confirmedModel' | 'syncChannel'> | null, shown: ModelState | null): ModelState | null {
+  if (!modelForEdit(id, session, shown) || !session) return null
+  const confirmed = session.confirmedModel()
+  // With no predictions SyncClient.view() is the confirmed snapshot itself. A replacement
+  // can retain both modelId and revision while the viewer still shows the previous snapshot.
+  if (!confirmed || shown !== confirmed || (session.syncChannel()?.pendingCount() ?? 1) !== 0) return null
+  return confirmed
+}
+
+/** How one edit ended: null once the server has it, or why it wasn't saved. */
+export type Settled = (refused: string | null) => void
+/** An edit joins the undo list when the server has it. Before that, undo would take back the one before it. */
+const STILL_SAVING = 'Your last change is still saving. Try again in a moment.'
+
 /** View/sheet edits and live blocks undo on the document stack, not the model stack. */
 function isDocumentCommand(kernel: KernelModule, command: Command): boolean {
   return kernel.isViewCommand(command) || kernel.isBlockCommand(command)
@@ -584,6 +604,12 @@ function touchedIds(written: readonly ElementId[], change: TouchedRecord): Eleme
 /** A walker standing on a floor can be this much under its level: a slab set down for a finish. */
 const ON_FLOOR_MM = 100
 
+/** Who waits to hear how an edit went: null when it is saved, else why not. `tells`: they show that themselves. */
+interface Hearer {
+  readonly hear: (refused: string | null) => void
+  readonly tells: boolean
+}
+
 export class ModelSession {
   viewer: ModelViewer3D | null = null
   private canvasCovered = false
@@ -658,9 +684,11 @@ export class ModelSession {
   /** Idempotency keys submitted by this session so own edits settle onto the undo stack even across socket reconnects. */
   private readonly sentKeys = new Set<string>()
   /** Who waits to hear how an edit went, by its request key (`submitAndHear`). */
-  private readonly hearing = new Map<string, (refused: string | null) => void>()
+  private readonly hearing = new Map<string, Hearer>()
+  private readonly queuedEdits = new Set<symbol>()
   /** Who is sending one now, and the answers that come before its key is known. */
-  private hearNext: { readonly hear: (refused: string | null) => void; readonly early: Map<string, string | null> } | null = null
+  private hearNext: { readonly hearer: Hearer; readonly early: Map<string, string | null> } | null = null
+  private opened = Symbol('copy')
   private placement: PlacementSpec | null = null
   private moving: { readonly ids: readonly string[]; readonly levelId: string; readonly from: Vec2; readonly elevationMm: number; host?: PartHost; delta: Vec2 | null } | null = null
   private targets: { readonly view: ModelState; readonly levelId: string; readonly exclude: string; readonly list: SnapTarget[] } | null = null
@@ -783,6 +811,8 @@ export class ModelSession {
     private readonly visualAssetDecoderConfig?: VisualAssetDecoderConfig,
     /** Reads a picture file of the project, for what is painted on its parts. */
     private readonly projectPicture?: (fileId: string, signal: AbortSignal) => Promise<Uint8Array>,
+    /** Random source for spreading automatic reconnects (injectable in tests). */
+    private readonly reconnectRandom?: () => number,
   ) {
     this.walkPeople = references?.walkPeople && new WalkPeople(references.walkPeople)
   }
@@ -931,6 +961,7 @@ export class ModelSession {
         this.events.onActivity(`A picture painted in this model can't be shown (${why}), so the color under it shows instead.`)
       },
       walkPeople: this.walkPeople,
+      visualFiles: { has: (digest) => this.keepsLook(digest), read: (digest) => this.keptLook(digest) },
     })
     if (this.waitingForContent || this.canvasCovered) viewer.setPaused(true)
     return viewer
@@ -1301,6 +1332,15 @@ export class ModelSession {
   }
 
   /**
+   * The copy that is open, as it was opened: another one after every switch, also after a switch back, and after the
+   * server put the model back to an earlier state.
+   * Take it before waiting for something, and compare before editing.
+   */
+  openedCopy(): symbol {
+    return this.opened
+  }
+
+  /**
    * Switch to another branch of this model, or back to Main, keeping the 3D view: the viewer,
    * the linked models, the camera and the level shown stay; only the line to the model server
    * and the model it sends are replaced. The view keeps showing what it showed until the new
@@ -1312,6 +1352,7 @@ export class ModelSession {
     if (this.authority && this.authority.modelId === authority.modelId && this.authority.url === authority.url) return null
     const sync = this.syncModule
     if (!sync) {
+      this.opened = Symbol('copy')
       // Still opening: the line isn't up yet, so the new one is simply the one it opens.
       this.authority = authority
       return null
@@ -1322,6 +1363,7 @@ export class ModelSession {
     this.cancelNudge()
     if (this.runDrag) this.endRunDrag(false)
     this.closeLine()
+    this.opened = Symbol('copy')
     this.switchedFrom = this.preview ?? this.view
     this.accepted = null
     this.view = null
@@ -1350,6 +1392,7 @@ export class ModelSession {
   /** Close the line to the model server (socket, client, timers) and nothing else. */
   private closeLine() {
     this.showPendingSheet = null
+    this.answerAll('The model was closed before it answered.')
     this.clearConnectTimer()
     if (this.livenessTimer) clearInterval(this.livenessTimer)
     this.livenessTimer = null
@@ -1473,6 +1516,8 @@ export class ModelSession {
         onModelReset: (info) => {
           // The client dropped every unsaved edit without answering them one by one.
           this.predictedIds.clear()
+          this.opened = Symbol('copy')
+          this.answerAll('The model was reloaded before this was saved. Try again.')
           this.emitted = null
           this.events.onActivity(
             info.droppedEdits > 0
@@ -1488,6 +1533,8 @@ export class ModelSession {
         onDenied: (reason) => {
           this.halted = true
           this.clearConnectTimer()
+          if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+          this.reconnectTimer = null
           const problem = problemForDenied(reason)
           if (problem.kind !== 'no_model') console.error('[building-model] model server refused live editing', { modelId: authority.modelId, reason })
           this.events.onProblem(problem)
@@ -1550,6 +1597,11 @@ export class ModelSession {
       label: approvals === 'none' ? 'Allow unattended agent work on development branches' : 'Require approval at each agent step',
       commands: [{ type: 'set_branch_approvals', expected, approvals }],
     })
+  }
+
+  /** The model server said this person may only look at this copy. A host needn't be one that asks before it lets anyone edit. */
+  viewOnly(): boolean {
+    return this.copyCanWrite === false
   }
 
   /** Why Move, Place, Route, Split, drags and nudges are off right now; null while the line is up (or before the model first arrives, which `canEdit` covers). */
@@ -1702,10 +1754,17 @@ export class ModelSession {
   private scheduleReconnect() {
     if (this.disposed || this.halted) return
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    // Draw across the bounded window, not a wider window clipped after drawing:
+    // clipping after the draw would make many clients retry at the same bound.
+    const min = Math.max(RECONNECT_MIN_MS, this.reconnectMs * 0.75)
+    const max = Math.min(RECONNECT_MAX_MS, this.reconnectMs * 1.25)
+    const draw = this.reconnectRandom?.() ?? Math.random()
+    const unit = Number.isFinite(draw) ? Math.max(0, Math.min(1, draw)) : 0.5
+    const delay = Math.round(min + (max - min) * unit)
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
       void this.openSocket()
-    }, this.reconnectMs)
+    }, delay)
     this.reconnectMs = Math.min(this.reconnectMs * 2, RECONNECT_MAX_MS)
   }
 
@@ -1861,6 +1920,20 @@ export class ModelSession {
     )
   }
 
+  /** Whether the model has a record of this 3D file, a part's detailed look. */
+  private keepsLook(digest: string): boolean {
+    return this.references?.meshFile !== undefined && this.accepted !== null && this.kernel !== null && this.kernel.visualFileNamed(this.accepted.elements, digest) !== null
+  }
+
+  /** That file. The viewer asks when somebody comes near. */
+  private async keptLook(digest: string): Promise<Uint8Array | null> {
+    const port = this.references?.meshFile
+    if (!port || !this.keepsLook(digest)) return null
+    const answer = await port({ digest })
+    if (!answer.ok) throw new Error(`the server answered ${answer.status}`)
+    return new Uint8Array(await answer.arrayBuffer())
+  }
+
   private readonly meshFilesTried = new Set<string>()
   /** The model this session holds mesh files for, let go when the session ends. */
   private meshFilesOpen: { readonly modelId: string; readonly close: () => void } | null = null
@@ -1960,10 +2033,10 @@ export class ModelSession {
         this.predictedIds.set(res.request.idempotencyKey, ids)
         this.sentKeys.add(res.request.idempotencyKey)
         if (this.hearNext) {
-          const { hear, early } = this.hearNext
+          const { hearer, early } = this.hearNext
           const answer = early.get(res.request.idempotencyKey)
-          if (answer === undefined) this.hearing.set(res.request.idempotencyKey, hear)
-          else hear(answer)
+          if (answer === undefined) this.hearing.set(res.request.idempotencyKey, hearer)
+          else hearer.hear(answer)
         }
       } else if (
         res.error.code === 'forbidden' &&
@@ -2027,7 +2100,7 @@ export class ModelSession {
   // ------------------------------------------------------------ selection
 
   /** Select what is under the pointer; null when nothing is there. Reading a linked model can fail: that is said, and the answer is undefined. */
-  async selectAt(clientX: number, clientY: number): Promise<Pick | null | undefined> {
+  async selectAt(clientX: number, clientY: number): Promise<ViewerPick | null | undefined> {
     try {
       return await this.pickAndSelect(clientX, clientY)
     } catch (err) {
@@ -2038,7 +2111,7 @@ export class ModelSession {
   }
 
   /** Mark `pick` in the viewer. When a linked model can't be repainted, select nothing, so Properties and Delete don't act on what was selected before. */
-  private async markSelected(pick: Pick | null, token: number): Promise<void> {
+  private async markSelected(pick: ViewerPick | null, token: number): Promise<void> {
     try {
       await this.viewer?.select(pick)
     } catch (err) {
@@ -2052,7 +2125,7 @@ export class ModelSession {
     }
   }
 
-  private async pickAndSelect(clientX: number, clientY: number): Promise<Pick | null | undefined> {
+  private async pickAndSelect(clientX: number, clientY: number): Promise<ViewerPick | null | undefined> {
     this.flushNudge()
     if (!this.viewer) return null
     const cycled = this.planPick
@@ -2084,7 +2157,7 @@ export class ModelSession {
     const token = ++this.selectionToken
     const viewer = this.viewer
     const stale = () => this.disposed || viewer !== this.viewer || token !== this.selectionToken
-    let rawPick: Pick | null
+    let rawPick: ViewerPick | null
     try {
       rawPick = await viewer.pick(clientX, clientY)
     } catch (err) {
@@ -3197,9 +3270,29 @@ export class ModelSession {
     })
   }
 
+  /** For when no answer can come any more. */
+  /** Keep undo on the last saved edit while a change waits for the next paint.
+   * A reset or disconnect also cancels the callback's right to submit. */
+  reservePendingEdit() {
+    const token = Symbol('queued edit')
+    this.queuedEdits.add(token)
+    return {
+      active: () => this.queuedEdits.has(token),
+      release: () => { this.queuedEdits.delete(token) },
+    }
+  }
+
+  private answerAll(refused: string) {
+    this.queuedEdits.clear()
+    const waiting = [...this.hearing.values()]
+    this.hearing.clear()
+    for (const { hear } of waiting) hear(refused)
+  }
+
   private tellHearer(key: string, refused: string | null) {
-    this.hearing.get(key)?.(refused)
+    const listener = this.hearing.get(key)
     this.hearing.delete(key)
+    listener?.hear(refused)
     this.hearNext?.early.set(key, refused)
   }
 
@@ -3230,8 +3323,12 @@ export class ModelSession {
         outcome.error.code === 'locked' ||
         (outcome.error.code === 'invalid_value' && outcome.error.message.trim().length > 0)
       const message = notUnderstood || kernelWords ? outcome.error.message : operatorMessage(outcome.error.code)
-      this.events.onActivity(recovered ? `Your change wasn’t saved to ${copyName}.` : notUnderstood ? message : `Your change wasn't saved. ${message}`)
-      this.events.onRefused?.(message)
+      // One that isn't known as sent yet is the one being sent now.
+      const hearer = this.hearing.get(request.idempotencyKey) ?? (sentHere ? undefined : this.hearNext?.hearer)
+      if (!hearer?.tells) {
+        this.events.onActivity(recovered ? `Your change wasn’t saved to ${copyName}.` : notUnderstood ? message : `Your change wasn't saved. ${message}`)
+        this.events.onRefused?.(message)
+      }
       this.emitUndoState()
       this.tellHearer(request.idempotencyKey, message)
       return
@@ -3282,6 +3379,7 @@ export class ModelSession {
 
   /** Undo the person's latest saved change; the model refuses (and says why) if someone has changed it since. */
   undo(): string | null {
+    if (this.queuedEdits.size || this.hearNext || this.hearing.size) return STILL_SAVING
     if (this.newestUndo()?.kind === 'document') {
       const res = this.undoDocumentEdit()
       this.emitUndoState()
@@ -3296,6 +3394,7 @@ export class ModelSession {
   }
 
   redo(): string | null {
+    if (this.queuedEdits.size || this.hearNext || this.hearing.size) return STILL_SAVING
     if (this.newestRedo()?.kind === 'document') {
       const res = this.redoDocumentEdit()
       this.emitUndoState()
@@ -5367,7 +5466,7 @@ export class ModelSession {
     if (!prev || !pointer) return 'Draw towards the obstacle first, so the leg it is in the way of is known.'
     const ahead = this.routePoint(pointer.x, pointer.y, spec)
     if (!ahead || ahead.elevationMm !== undefined) return 'Offsets go around obstacles on a level leg; this leg is going up or down.'
-    let pick: Pick | null
+    let pick: ViewerPick | null
     let box: Awaited<ReturnType<typeof viewer.pickBoxMm>> = null
     try {
       pick = await viewer.pick(clientX, clientY)
@@ -5657,23 +5756,34 @@ export class ModelSession {
   /**
    * `submitCommand` for something that must not be lost: answers once the
    * model server has, null when it is saved, else why it was refused.
+   * `tells`: the caller shows that reason, so it isn't shown here as well.
    */
-  submitAndHear(command: Command, undoLabel?: string): Promise<string | null> {
+  submitAndHear(command: Command, undoLabel?: string, { tells = false }: { readonly tells?: boolean } = {}): Promise<string | null> {
     return new Promise((hear) => {
-      this.hearNext = { hear, early: new Map() }
-      const refused = this.submitCommand(command, undoLabel)
-      this.hearNext = null
+      const refused = this.submitListening(command, undoLabel, hear, tells)
       if (refused !== null) hear(refused)
     })
   }
 
-  submitCommand(command: Command, undoLabel?: string): string | null {
+  /** Callers with their own status display report the outcome themselves. */
+  submitCommand(command: Command, undoLabel?: string, settled?: Settled): string | null {
+    return this.submitListening(command, undoLabel, settled, true)
+  }
+
+  private submitListening(command: Command, undoLabel: string | undefined, hear: Settled | undefined, tells: boolean): string | null {
     const kernel = this.kernel
     const client = this.client
     if (!client || !kernel) return "Live editing isn't connected, so changes can't be saved."
     const before = client.view()
     const predicted = before ? this.decideLikeServer(kernel, before, command) : null
-    const res = this.sendToClient(client, command, predicted?.ok ? touchedIds(predicted.changedIds, predicted) : null)
+    const previous = this.hearNext
+    this.hearNext = hear ? { hearer: { hear, tells }, early: new Map() } : null
+    let res: ReturnType<SyncClient['submit']>
+    try {
+      res = this.sendToClient(client, command, predicted?.ok ? touchedIds(predicted.changedIds, predicted) : null)
+    } finally {
+      this.hearNext = previous
+    }
     if (!res.ok) return res.error.message
     // A change of type that left values out says which, as the agent hears.
     if (command.type === 'set_part_type' && predicted?.ok && predicted.summary && predicted.summary.length > 1) this.events.onActivity(`${predicted.summary.join('. ')}.`)
@@ -5808,8 +5918,6 @@ export class ModelSession {
   dispose() {
     if (this.disposed) return
     this.disposed = true
-    for (const hear of this.hearing.values()) hear('The model was closed before it answered.')
-    this.hearing.clear()
     this.abortInFlightReferences()
     for (const request of this.unplacedReads.values()) request.abort()
     this.unplacedReads.clear()

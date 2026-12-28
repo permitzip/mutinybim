@@ -60,6 +60,8 @@ import {
   spaceOutlines,
   viewAtmosphereSchema,
   visualAssetOf,
+  PART_VISUAL_PARAM,
+  withPartVisual,
   type Command,
   type DemElevationGrid,
   type Discipline,
@@ -301,7 +303,11 @@ export interface VisualAssetSpec {
   readonly uri: string;
   /** Asset format (`"glb"` or `"gltf"`); inferred from `uri` when omitted (default `"glb"`). */
   readonly format?: "glb" | "gltf";
-  /** Optional content digest (`sha384:<hex>`, `sha512:<hex>`, or `sha256:<hex>`). */
+  /**
+   * Optional content digest (`sha384:<hex>`, `sha512:<hex>`, or `sha256:<hex>`). With the `sha384` of a .glb you put in the
+   * library yourself, and its library address in `uri`, saving keeps a copy with the model, for everyone who can open it.
+   * Any other digest keeps nothing, and gets nobody a file this model has no record of.
+   */
   readonly digest?: string;
   /** Uniform scale multiplier applied after converting glTF metres to model millimetres (default 1). */
   readonly scale?: number;
@@ -513,6 +519,16 @@ export interface RenderingVisualAssetSummary {
   readonly featured?: boolean;
   readonly license?: string;
   readonly author?: string;
+  /** What kind of piece it is ("Hanger", "Beam"), to filter by. */
+  readonly componentType?: string;
+  /** Where the piece's own zero is. */
+  readonly origin?: string;
+  /** "illustrative": generic sizes, not a product's. */
+  readonly dimensionBasis?: VisualAssetDef["dimensionBasis"];
+  /** The built-in part type to place it with. */
+  readonly partTypeId?: string;
+  /** Set when the mesh is drawn from the part's own sizes, so it follows them. */
+  readonly partVisualId?: string;
 }
 
 /** Full registered `kernel.visual_asset` details returned by `rendering.visualAsset(ctx, id)`. */
@@ -1794,6 +1810,22 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     editElementValues(ctx, ids, values);
   }
 
+  /** The saved part type a 3D model goes on, or a plain reason it can't. */
+  function partTypeToDress(cleanId: string, call: string) {
+    return onWorking(ctx, call, (model) => {
+      const el = model.elements[cleanId];
+      if (!el) {
+        const slice = sliceOf(ctx);
+        const hint = slice && !slice.complete ? ' Add "part_type" to reads.kinds or include the id in reads.ids.' : "";
+        throw new ScriptRunError(`Part type "${cleanId}" was not found in the working model.${hint}`);
+      }
+      if (el.kind !== "part_type") {
+        throw new ScriptRunError(`Element "${cleanId}" is a ${el.kind}, not a part_type.`);
+      }
+      return el;
+    });
+  }
+
   function attachVisualAsset(partTypeId: string, asset: VisualAssetSpec): void {
     assertKnownOptions(asset, VISUAL_ASSET_OPTIONS, "rendering.attachVisualAsset");
     const cleanId = typeof partTypeId === "string" ? partTypeId.trim() : "";
@@ -1825,18 +1857,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     }
     const visualAsset: PartVisualAsset = parsed.data;
 
-    const existing = onWorking(ctx, "rendering.attachVisualAsset", (model) => {
-      const el = model.elements[cleanId];
-      if (!el) {
-        const slice = sliceOf(ctx);
-        const hint = slice && !slice.complete ? ' Add "part_type" to reads.kinds or include the id in reads.ids.' : "";
-        throw new ScriptRunError(`Part type "${cleanId}" was not found in the working model.${hint}`);
-      }
-      if (el.kind !== "part_type") {
-        throw new ScriptRunError(`Element "${cleanId}" is a ${el.kind}, not a part_type.`);
-      }
-      return el;
-    });
+    const existing = partTypeToDress(cleanId, "rendering.attachVisualAsset");
 
     const updatedDefinition: PartTypeDefinition = {
       ...existing.definition,
@@ -2120,13 +2141,19 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(def.description !== undefined ? { description: def.description } : {}),
       ...(def.tags !== undefined ? { tags: [...def.tags] } : {}),
       format: def.format ?? "glb",
-      uriKind: def.uri.startsWith("data:") ? "data" : "url",
+      // A mesh drawn on request is always a data URI. Asking for it here would draw every one just to list them.
+      uriKind: def.partVisualId !== undefined || def.uri.startsWith("data:") ? "data" : "url",
       ...(def.boundsMm !== undefined ? { boundsMm: def.boundsMm } : {}),
       ...(def.previewColor !== undefined ? { previewColor: def.previewColor } : {}),
       ...(def.materialIds !== undefined ? { materialIds: [...def.materialIds] } : {}),
       ...(def.featured !== undefined ? { featured: def.featured } : {}),
       ...(def.license !== undefined ? { license: def.license } : {}),
       ...(def.author !== undefined ? { author: def.author } : {}),
+      ...(def.componentType !== undefined ? { componentType: def.componentType } : {}),
+      ...(def.origin !== undefined ? { origin: def.origin } : {}),
+      ...(def.dimensionBasis !== undefined ? { dimensionBasis: def.dimensionBasis } : {}),
+      ...(def.partTypeId !== undefined ? { partTypeId: def.partTypeId } : {}),
+      ...(def.partVisualId !== undefined ? { partVisualId: def.partVisualId } : {}),
     };
   }
 
@@ -2158,6 +2185,19 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     const asset = visualAsset(assetId);
     if (!asset) {
       throw new ScriptRunError(`rendering.attachLibraryAsset: unknown visual asset "${assetId}". Call rendering.visualAssets(ctx) to browse available assets.`);
+    }
+    if (asset.partVisualId !== undefined) {
+      if (Object.values(opts ?? {}).some((v) => v !== undefined)) {
+        throw new ScriptRunError(`rendering.attachLibraryAsset: ${asset.name} is drawn from the part's own sizes, so it takes no scale, offset, rotation or shadow options.`);
+      }
+      const cleanId = typeof partTypeId === "string" ? partTypeId.trim() : "";
+      const existing = partTypeToDress(cleanId, "rendering.attachLibraryAsset");
+      const drawn = onWorking(ctx, "rendering.attachLibraryAsset", () => withPartVisual(existing.definition, asset.partVisualId ?? ""));
+      if (!drawn.ok) throw new ScriptRunError(`rendering.attachLibraryAsset: ${drawn.problem}`);
+      // It may wear it already, as a copy of a library piece does.
+      if (existing.definition.visualAsset === undefined && existing.definition.typeValues[PART_VISUAL_PARAM.name] === asset.partVisualId) return;
+      ctx.edit({ type: "save_part_types", types: [{ typeId: cleanId, definition: drawn.definition }] });
+      return;
     }
     attachVisualAsset(partTypeId, {
       uri: asset.uri,
@@ -2740,7 +2780,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
         yMm: p.yMm,
         elevationMm: p.elevationMm,
       })),
-    } as unknown as Command);
+    });
     return { surfaceId, pointCount: sampled.points.length };
   }
 

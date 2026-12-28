@@ -132,6 +132,7 @@ import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelAccess, ModelArgs, ScriptAnalysisResult, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { confirmedExportModel, exportSourceArgs, describeScriptExports, exportedFileFields, exportsAfterSave, partLibraryExportModel, scriptExportManifest, writeScriptExports } from "./deferred-export";
 import { exportScopeIssue } from "./export-files";
+import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { replayedResult, type ReplayAllowed } from "./apply-ledger";
 import { BRANCH_ARG, PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
@@ -144,8 +145,9 @@ import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
+import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -1298,11 +1300,16 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const orderedVariants = script.reads.orderedVariants && branchesAvailable
       ? await readOrderedVariants(helpers, extra, args.project_id, head.modelId, script.reads.orderedVariants)
       : undefined;
+    const compareToBase = script.reads.compareToBase && branchesAvailable
+      ? await readCompareToBaseForScript(helpers, extra, args.project_id, head.modelId, script.reads.compareToBase)
+      : undefined;
     const asked = script.reads.branchQuestions !== undefined && branchesAvailable
       ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
       : undefined;
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
+    const issuedAgain = script.reads.issuedAgain && helpers.issuedAgain
+      ? await helpers.issuedAgain(head.modelId) : undefined;
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
     const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
@@ -1314,11 +1321,13 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const slice = await scriptReadSlice(head, (model, arrivalLevelReaders) =>
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
+        ...(issuedAgain ? { issuedAgain } : {}),
         ...(undo ? { undo } : {}),
         ...(versionDelta ? { versionDelta } : {}),
         ...(stageAt ? { stageAt } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(orderedVariants ? { orderedVariants } : {}),
+        ...(compareToBase ? { compareToBase } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
@@ -1459,6 +1468,22 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
       const current = await readOrderedVariants(helpers, extra, args.project_id, input.head.modelId, script.reads.orderedVariants);
       if (canonicalJson(current) !== canonicalJson(input.slice.orderedVariants)) {
         throw new ScriptToolRefusal("The saved choices or your access changed. Read the options again.");
+      }
+    }
+  }
+  if (script.reads.compareToBase) {
+    if (result.ok) {
+      const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.reviewActions ||
+          output.renders?.length || output.exports?.length || output.analyses?.length) {
+        throw new ScriptToolRefusal("Comparing options with their base supports reports only. Run other work separately.");
+      }
+    }
+    // A save on an option or revoked access since the read must not leave a stale comparison in the result.
+    if (input.slice.compareToBase) {
+      const current = await readCompareToBaseForScript(helpers, extra, args.project_id, input.head.modelId, script.reads.compareToBase);
+      if (canonicalJson(current) !== canonicalJson(input.slice.compareToBase)) {
+        throw new ScriptToolRefusal("An option, its base or your access changed during the run. Compare the options again.");
       }
     }
   }
@@ -2956,14 +2981,15 @@ function analysesAfterSave(
     }
     try {
       const savedModel = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
-      const rawResults = await helpers.runAnalyses({
+      const { runAnalyses } = helpers;
+      const rawResults = await duringAnalyses(() => runAnalyses({
         extra,
         projectId: args.project_id,
         modelId: args.model_id,
         model: savedModel,
         requests,
         dryRun: false,
-      });
+      }));
       const { results } = await applyAnalysisWritebacks({
         helpers,
         server,
@@ -3951,14 +3977,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             try {
               // bim_run_script is READ_ONLY_TOOL: always run external analyses in dryRun mode
               // and never mutate the saved model here. Writeback lands only via bim_apply_output.
-              const rawResults = await helpers.runAnalyses({
+              const { runAnalyses } = helpers;
+              const rawResults = await duringAnalyses(() => runAnalyses({
                 extra,
                 projectId: args.project_id,
                 modelId: effectiveModelId,
                 model: run.head,
                 requests: analysisRequests,
                 dryRun: true,
-              });
+              }));
               analysisResults = rawResults.map((res, idx) => {
                 const req = analysisRequests[idx];
                 if (res.status === "completed" && req?.writeback === true) {
@@ -4402,7 +4429,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         "Success returns the revision and a fresh readback comparison. On revision_requested, revise and preview again. " +
         "On pending, retry identical args to read the result. After a server restart, check the model first. " +
         "Outside clients must pass output and provenance and set approval to ask_every_time.",
-      inputSchema: {
+      inputSchema: acceptingText({
         ...target,
         ...BRANCH_ARG,
         ...area,
@@ -4424,7 +4451,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         steps: z.number().int().min(0),
         changes: z.object({ creates: z.number().int().min(0), edits: z.number().int().min(0), deletes: z.number().int().min(0) }),
         approval: z.enum(["session_allowed", "ask_every_time"]),
-      },
+      }),
     },
     async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
@@ -4882,14 +4909,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }, exports, undefined, pin, args.output_hash, analyses);
           const declined = await gate(helpers, server, extra, baseProposal, unattempted, freshness(run.head, normArgs));
           if (declined) return declined;
-          const rawResults = await helpers.runAnalyses({
+          const { runAnalyses } = helpers;
+          const rawResults = await duringAnalyses(() => runAnalyses({
             extra,
             projectId: normArgs.project_id,
             modelId: normArgs.model_id,
             model: run.head,
             requests: analyses,
             dryRun: false,
-          });
+          }));
           const applied = await applyAnalysisWritebacks({
             helpers,
             server,
@@ -5151,7 +5179,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "After the person approves, pass apply_with.args from bim_run_script. For inline scripts, fill in save_as. " +
         "The server reruns the script and saves only the previewed part types and script version to the firm library. If status is partly_saved, check each part's result. On stale_preview, preview again.",
-      inputSchema: {
+      inputSchema: acceptingText({
         project_id: target.project_id,
         model_id: target.model_id.optional(),
         ...BRANCH_ARG,
@@ -5161,7 +5189,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         output_hash: hashArg,
         parts: z.array(z.object({ type_id: z.string().min(1).max(200), name: z.string().max(400), connectors: z.number().int().min(0) })).min(1).max(200),
         save_as: z.object({ key: z.string().min(1).max(120), name: z.string().min(1).max(120), version: z.string().min(1).max(40) }).optional(),
-      },
+      }),
     },
     async (args, extra) => {
       try {

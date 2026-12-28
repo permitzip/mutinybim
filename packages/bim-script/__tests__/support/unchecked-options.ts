@@ -14,7 +14,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
   building: `
     alignWall anchor annotateBeam annotateColumn buttFooting ceilingTileCenter columnHeadContact compareMaterialFlowAlternatives
     compareWallAlternatives createPhase foundationType groupAssignmentReview hollowRectangle joinFootings layoutSpaceRegion
-    levelAreaCoverage levelSyncPlan loadTemplate materialFlow moveWall moveWallEnd passageBottleneckEvidence pathOfTravel placeTemplateLoads
+    levelAreaCoverage levelSyncPlan loadTemplate materialFlow moveWall moveWallEnd passageBottleneckEvidence placeTemplateLoads
     previewSpaceRejoin readCampusDisciplineHandoff readCampusFootprints redrawSpaceRegion reviewHostedFinish roomAssemblyProvenance scaffoldCampus
     setMullions setPhases setSection setSiteCrs setSiteLocation setSprinklered setWallSupport storeyWallFacePartCopy
     surfaceElevation syncLevels unbuttFooting zoneCeilingAssembly`,
@@ -25,10 +25,10 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     inspectDecision insulationFit insulationPenetration mergeBranches move openEnds orphanRuns partInventory rebaseCommands routingZones rules
     stairArrival whichChanged`,
   civil: `
-    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine fireFlow gradingDiagnostics hec22Hgl importLandXml
-    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart pressureHydraulics sanitaryHydraulics setZoningRequirements
+    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine gradingDiagnostics hec22Hgl importLandXml
+    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart sanitaryHydraulics setZoningRequirements
     siteCompliance siteConstraints siteDiagnostics siteStatistics siteUtilities siteZone spotElevation stormHydraulics stormNetwork sweptPath
-    terrainWallContact timeOfConcentration utilityDemand`,
+    terrainWallContact timeOfConcentration`,
   controls: `
     addPoints link pointsList setPoint starterPoints`,
   cost: `
@@ -46,7 +46,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     showLinkedElements stagePublicationMetadata staticTable structuralAnnotation tag tagStyle takeoffSchedule technicalRoomFit textStyle
     unifiedStorybook updateCalcBlock updateKeynoteList updateLegend updatePlacedDetail updateTag view3d viewTemplate`,
   drafting: `
-    arc arcRadius arcTangent batt breakLine calloutStack chain circle component detailTitle dimension editNote fitCrop group line modify note polygon
+    arc arcRadius arcTangent batt breakLine chain circle component detailTitle dimension editNote fitCrop group line modify note polygon
     rect region repeat spline structuralSymbol view`,
   electrical: `
     applyLibraryDemandProfile comparePowerVariants enablePhotometricOverlay exportRadiance insertDisconnect luminaireSourceEvidence powerScenario

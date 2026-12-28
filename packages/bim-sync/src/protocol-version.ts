@@ -1,5 +1,5 @@
 import { INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE } from "@permitzip/bim-kernel";
-import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_PART_HOST_FEATURE, PARTS_POINT_COMPONENT_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_BUILTIN_USE_FEATURE, SPACES_OCCUPANTS_BASIS_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
+import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_PART_HOST_FEATURE, PARTS_POINT_COMPONENT_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_IFC_MEASURED_GEOMETRY_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_BUILTIN_USE_FEATURE, SPACES_OCCUPANTS_BASIS_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
 import { PACKS_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { QUESTION_ANSWERS_FEATURE, QUESTION_CUSTODY_FEATURE, QUESTION_DOCUMENT_REFS_FEATURE, QUESTION_FORWARD_PERSON_FEATURE, QUESTION_THREADS_FEATURE, SUBMITTAL_DIVERGENCE_FEATURE, SUBMITTAL_RECORDS_FEATURE, VALIDITY_RELIANCE_FEATURE } from "@permitzip/bim-kernel";
 import { ACTORS_PROVIDER_FEATURE, BRANCHES_IMPORT_FEATURE, CEILINGS_FEATURE, CONNECTOR_END_TYPES_FEATURE, CONNECTOR_ROLE_FEATURE, JOIN_PARTS_FEATURE, RUN_FACE_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE } from "@permitzip/bim-kernel";
@@ -8,15 +8,15 @@ import { FINDINGS_LEDGER_FEATURE } from "@permitzip/bim-kernel/findings";
 import { GATES_RECORDS_FEATURE } from "@permitzip/bim-kernel/lifecycle";
 import { LINEAGES_ACCEPT_BACK_FEATURE, LINEAGES_REVIEW_FEATURE, LINEAGES_ROLES_FEATURE } from "@permitzip/bim-kernel/lineages";
 import { VALUES_BASIS_FEATURE } from "@permitzip/bim-kernel/basis";
-import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
+import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_EMBEDDED_BEYOND_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
 import { PACKS_OUTSIDE_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_HUNG_HOSTING_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE } from "@permitzip/bim-kernel";
 import { FITTING_FINISH_FEATURE, DIAGRAM_OPEN_KINDS_FEATURE, LIBRARY_ADDON_ROWS_FEATURE, ROUTING_INSERT_PART_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "@permitzip/bim-kernel";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE, DOCUMENTS_SHEET_SETS_FEATURE, ELEMENTS_LINKED_COPY_FEATURE, GEOMETRY_PART_MECHANISM_1_FEATURE, GEOMETRY_PART_SKIN_1_FEATURE,
   GEOMETRY_PART_SKIN_2_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, MATERIALS_PAINT_2_FEATURE, MATERIALS_PAINT_FEATURE, PARTS_BEHAVIORS_FEATURE, PARTS_CLASS_SOLIDS_FEATURE, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_MATERIALS_FEATURE, PARTS_POSITION_VALUES_FEATURE, PARTS_SCHEMATIC_FEATURE, PARTS_SECTIONS_FEATURE, PROJECT_PARAMETERS_FEATURE, ROUTING_CONNECT_INTO_FEATURE, ROUTING_CONNECT_INTO_POINTS_FEATURE, ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TEE_RUN_ON_FEATURE, SCHEDULES_EDIT_STEPS_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_SURFACE_BINDING_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "@permitzip/bim-kernel";
-import { ALIGNMENT_GUIDES_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, LEVELS_BUILDING_STORY_FEATURE, LEVELS_STARTER_FEATURE } from "@permitzip/bim-kernel";
+import { ALIGNMENT_GUIDES_FEATURE, DOCUMENTS_PRINT_CAPITALS_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, LEVELS_BUILDING_STORY_FEATURE, LEVELS_STARTER_FEATURE } from "@permitzip/bim-kernel";
 import { BEAMS_DEPTH_SQUARE_FEATURE, ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, GRIDS_ARC_FEATURE, PIPES_OPEN_SPECS_FEATURE, ROUTING_PROFILE_FEATURE, ROUTING_TAP_FACES_FEATURE, SPACES_BOUNDED_FEATURE, SPACES_NESTED_FEATURE, SPACES_SEPARATORS_FEATURE } from "@permitzip/bim-kernel";
-import { VIEW_CHART_FEATURE, VIEW_PLACEMENTS_FEATURE, DETAIL_SOURCE_FEATURE, ANNOTATION_TEXT_STYLES_FEATURE, DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_COMPONENT_OPTIONS_FEATURE, SCHEDULES_COLUMN_ALIGN_FEATURE, SCHEDULES_COLUMN_WIDTHS_FEATURE, SCHEDULES_FOOTER_NOTES_FEATURE, SCHEDULE_AUTO_COUNT_FEATURE, SCHEDULES_LIST_FILTERS_FEATURE, SITE_CRS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_SLAB_STYLES_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, VIEW_PROFILE_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE } from "@permitzip/bim-kernel";
+import { TAGS_SLAB_STYLES_FEATURE, VIEW_CHART_FEATURE, VIEW_PLACEMENTS_FEATURE, DETAIL_SOURCE_FEATURE, ANNOTATION_TEXT_STYLES_FEATURE, DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_COMPONENT_OPTIONS_FEATURE, SCHEDULES_COLUMN_ALIGN_FEATURE, SCHEDULES_COLUMN_WIDTHS_FEATURE, SCHEDULES_FOOTER_NOTES_FEATURE, SCHEDULE_AUTO_COUNT_FEATURE, SCHEDULES_LIST_FILTERS_FEATURE, SITE_CRS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, VIEW_PROFILE_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE, GRAPHIC_STYLES_FEATURE } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE } from "./meetings/protocol";
@@ -28,7 +28,7 @@ import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
-import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE, LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE } from "@permitzip/bim-kernel";
 
 /**
  * Wire protocol version and features (MIGRATION-PLAN §3, "Protocol").
@@ -48,6 +48,8 @@ export const PROTOCOL_FEATURES = {
   modelWriteAccess: "model:write_access",
   /** The authority checks an edit batch's expectedRevision against the commit head. */
   exactBatchRevision: "commands:exact-batch-revision",
+  /** The authority binds an exact batch to its actual copy generation as well as revision. */
+  exactBatchCopyGeneration: "commands:exact-batch-copy-generation",
   /** Served only by an authority that lets a reader check an earlier save without executing a command. */
   saveReceipts: "model:save_receipts",
   savedSnapshotReceipts: "model:saved_snapshot_receipts",
@@ -334,6 +336,7 @@ export const PROTOCOL_FEATURES = {
   levelsBuildingStory: LEVELS_BUILDING_STORY_FEATURE,
   /** Round 16 s5b: the project's black-only printing choice (`set_print_black_only`, organization settings). Advertised by both peers. */
   documentsPrintBlackOnly: DOCUMENTS_PRINT_BLACK_ONLY_FEATURE,
+  documentsPrintCapitals: DOCUMENTS_PRINT_CAPITALS_FEATURE,
   /** Independent printed edges and title strip rule on a reusable title block. */
   documentsTitleBlockBorders: TITLE_BLOCK_BORDERS_FEATURE,
   /** Reusable title block guide definitions and per-sheet visibility. */
@@ -354,6 +357,8 @@ export const PROTOCOL_FEATURES = {
   viewSymbolScale: VIEW_SYMBOL_SCALE_FEATURE,
   /** Model-wide Text Types (`text_style` organization entries) and tag style mask/textStyleId linkage. */
   annotationTextStyles: ANNOTATION_TEXT_STYLES_FEATURE,
+  /** Graphic styles and style sets (`graphic_style` / `graphic_style_set` organization entries), `ViewProps.graphicStyleSetId` and a drawing item's `styleRef`. */
+  draftingGraphicStyles: GRAPHIC_STYLES_FEATURE,
   /** A Text Type as the default for view titles on sheets. No new records; advertised by both peers. */
   annotationViewTitleStyle: VIEW_TITLE_TEXT_STYLE_FEATURE,
   /** Multi-vertex spline waypoints, arc flip, per-span hash-mark placement, and movable terminal arrow hints on plan views. */
@@ -366,6 +371,8 @@ export const PROTOCOL_FEATURES = {
   partsExtendedConnectors: PARTS_EXTENDED_CONNECTORS_FEATURE,
   /** A part type with more than 64 simple solids. */
   partsExtendedGeometry: PARTS_EXTENDED_GEOMETRY_FEATURE,
+  /** IFC part types may distinguish measured geometry from the older bounding box representation. */
+  partsIfcMeasuredGeometry: PARTS_IFC_MEASURED_GEOMETRY_FEATURE,
   /** Pack-contributed spatial analysis overlays on plan views. */
   viewAnalysisOverlay: VIEW_ANALYSIS_OVERLAY_FEATURE,
   /** Per-viewport north-arrow sheet offsets and offset-only `set_viewport_north_arrow` edits. */
@@ -403,6 +410,8 @@ export const PROTOCOL_FEATURES = {
   viewsMarkerLevel: VIEW_MARKER_LEVEL_FEATURE,
   /** Sections fill cut walls, slabs and roofs by material (`ViewProps.cutFill`). */
   viewsCutFill: VIEW_CUT_FILL_FEATURE,
+  /** Sections outline embedded parts past the cut, inside what they cut (`ViewProps.embeddedBeyond`). */
+  viewsEmbeddedBeyond: VIEW_EMBEDDED_BEYOND_FEATURE,
   /** Floor plans draw furniture and casework footprints (`ViewProps.componentFootprints`). */
   viewsComponentFootprints: VIEW_COMPONENT_FOOTPRINTS_FEATURE,
   /** Locked saved 3D views own notes, tags and dimensions anchored to model points (`ViewProps.locked`, `DimSpec.anchors3d`, `TagSpec.anchor3d`, `NoteLeader.anchor`). */
@@ -423,6 +432,10 @@ export const PROTOCOL_FEATURES = {
   viewPlacements: VIEW_PLACEMENTS_FEATURE,
   /** Geographic site location, climate reference, and design-day conditions on `SiteElement` (`set_site_location`). */
   siteLocation: SITE_LOCATION_FEATURE,
+  /** A note leader on a plan, section, elevation or detail that follows an element or drawn item (`NoteLeader.ref`); a peer without it would drop the field on its next edit of the note, so writers refuse first. Advertised by both peers. */
+  noteLeaderRefs: NOTE_LEADER_REFS_FEATURE,
+  /** A 2D note leader whose path is chosen when drawn (`NoteLeader.route: "auto"`); a peer without it would drop the setting on its next edit of the note, so writers refuse first. Advertised by both peers. */
+  leaderRouting: LEADER_ROUTING_FEATURE,
   /** 3D plane placement (level, reference plane, section/elevation view plane, explicit 3D plane), layer toggles, and vector geometry on `DrawingUnderlay`. */
   underlaysCad3d: UNDERLAYS_CAD_3D_FEATURE,
   /** `asin`, `acos`, `atan` and `atan2` in part formulas. A peer from before them can't evaluate such a formula, so writers refuse to store one while it is connected, and a model server doesn't send one to it. Advertised by both peers. */
@@ -569,6 +582,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
   PROTOCOL_FEATURES.documentsPrintBlackOnly,
+  PROTOCOL_FEATURES.documentsPrintCapitals,
   PROTOCOL_FEATURES.documentsTitleBlockBorders,
   PROTOCOL_FEATURES.documentsAlignmentGuides,
   PROTOCOL_FEATURES.partsWallFaceHost,
@@ -578,6 +592,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsSavedSlider,
   PROTOCOL_FEATURES.partsLinkedWallFace,
   PROTOCOL_FEATURES.viewSymbolScale,
+  PROTOCOL_FEATURES.draftingGraphicStyles,
   PROTOCOL_FEATURES.viewSchematicDetail,
   PROTOCOL_FEATURES.annotationTextStyles,
   PROTOCOL_FEATURES.annotationViewTitleStyle,
@@ -586,6 +601,8 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewLinkLoadLines,
   PROTOCOL_FEATURES.partsLongTextValues,
   PROTOCOL_FEATURES.partsExtendedConnectors,
+  PROTOCOL_FEATURES.partsExtendedGeometry,
+  PROTOCOL_FEATURES.partsIfcMeasuredGeometry,
   PROTOCOL_FEATURES.viewAnalysisOverlay,
   PROTOCOL_FEATURES.viewportNorthArrowOffset,
   PROTOCOL_FEATURES.viewportTitle,
@@ -601,6 +618,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsGridHeads,
   PROTOCOL_FEATURES.viewsMarkerLevel,
   PROTOCOL_FEATURES.viewsCutFill,
+  PROTOCOL_FEATURES.viewsEmbeddedBeyond,
   PROTOCOL_FEATURES.viewsSurfaceColors,
   PROTOCOL_FEATURES.viewsComponentFootprints,
   PROTOCOL_FEATURES.viewsAnnotated3d,
@@ -737,6 +755,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
   PROTOCOL_FEATURES.documentsPrintBlackOnly,
+  PROTOCOL_FEATURES.documentsPrintCapitals,
   PROTOCOL_FEATURES.documentsTitleBlockBorders,
   PROTOCOL_FEATURES.documentsAlignmentGuides,
   PROTOCOL_FEATURES.partsWallFaceHost,
@@ -746,6 +765,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsSavedSlider,
   PROTOCOL_FEATURES.partsLinkedWallFace,
   PROTOCOL_FEATURES.viewSymbolScale,
+  PROTOCOL_FEATURES.draftingGraphicStyles,
   PROTOCOL_FEATURES.viewSchematicDetail,
   PROTOCOL_FEATURES.annotationTextStyles,
   PROTOCOL_FEATURES.annotationViewTitleStyle,
@@ -754,6 +774,8 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewLinkLoadLines,
   PROTOCOL_FEATURES.partsLongTextValues,
   PROTOCOL_FEATURES.partsExtendedConnectors,
+  PROTOCOL_FEATURES.partsExtendedGeometry,
+  PROTOCOL_FEATURES.partsIfcMeasuredGeometry,
   PROTOCOL_FEATURES.viewAnalysisOverlay,
   PROTOCOL_FEATURES.viewportNorthArrowOffset,
   PROTOCOL_FEATURES.viewportTitle,
@@ -769,6 +791,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsGridHeads,
   PROTOCOL_FEATURES.viewsMarkerLevel,
   PROTOCOL_FEATURES.viewsCutFill,
+  PROTOCOL_FEATURES.viewsEmbeddedBeyond,
   PROTOCOL_FEATURES.viewsSurfaceColors,
   PROTOCOL_FEATURES.viewsComponentFootprints,
   PROTOCOL_FEATURES.viewsAnnotated3d,
@@ -844,10 +867,10 @@ export const RETIRED_SERVER_FEATURES: readonly RetiredFeature[] = [];
 
 /** This client's protocol: the release's features plus every gated record shape its kernel registered (it reads them). */
 export function clientProtocol(extra: readonly string[] = []): Protocol {
-  return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
+  return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.exactBatchCopyGeneration, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
 }
 
 /** This server's protocol: the release's features plus every gated record shape its kernel registered (it stores and forwards them). */
 export function serverProtocol(extra: readonly string[] = []): Protocol {
-  return { version: PROTOCOL_VERSION, features: [...new Set([...SERVER_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
+  return { version: PROTOCOL_VERSION, features: [...new Set([...SERVER_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.exactBatchCopyGeneration, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
 }

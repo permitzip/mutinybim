@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
@@ -9,11 +8,12 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { z } from "zod";
 import { ifcOccurrenceKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import type { LinkedPointSample } from "@permitzip/bim-script";
+import { CHILD_SHARES, execNodeWithin } from "../child-memory";
+import { ShortOfMemoryError } from "../render/words";
 import { LINKED_READS_BUSY, ReadersBusy } from "./busy";
 import type { Column, Probe } from "./elevations";
 
@@ -98,10 +98,10 @@ export function fragmentReader(files: FragmentFiles): Read {
         if ((await stat(input)).size !== bytes) throw new Error("Incomplete reference.");
         const probes = join(folder, "probes.json");
         if (points) await writeFile(probes, JSON.stringify(points), { flag: "wx", mode: 0o600 });
-        const { stdout } = await promisify(execFile)(process.execPath,
+        const { stdout } = await execNodeWithin({ ...CHILD_SHARES.linkedSurfaces, signal },
           ["--max-old-space-size=1024", "--import", "tsx", worker, input, ...[x, y, z, rotationDeg].map(String), ...(points ? [probes] : [])], {
-            signal, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
-          });
+            maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
+          }).catch((err: unknown) => { throw err instanceof ShortOfMemoryError ? new ReadersBusy() : err; });
         // Keep the fragment worker independent of the full model runtime.
         const raw = workerAnswerSchema.parse(JSON.parse(stdout));
         return {
@@ -172,6 +172,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const missed: (UnreadLink & { readonly why: Why })[] = [];
       timer = setTimeout(() => { time.abort(); }, MAX_MS);
       let reads = 0, bytes = 0, count = 0, skipped = 0, faceCount = 0;
+      let fitted = false;
       for (const ref of refs) {
         const revision = sourceRevision(model, ref);
         const miss = (why: Why) => { missed.push({ linkId: ref.id, label: ref.label.slice(0, 400), revision, why }); };
@@ -208,6 +209,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
         });
         // Share one budget across all hosted references, retaining every obstacle.
         const elements = index.elements.map(element => {
+          if (element.straight) fitted = true;
           if (!element.trianglesMm) return element;
           const n = element.trianglesMm.length / 9;
           if (faceCount + n > 2048) {
@@ -235,9 +237,12 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       // An empty registration is evidence too. On a copy it must stay empty through approval.
       if (!refs.length) return await allowed() ? { sources, ...guard, note: null, registrationEmpty: true } : unavailable;
       if (!await verify()) return unavailable;
+      const serviceNote = "Clash checks can use fitted axes and outside sizes for straight service runs. Verify precise clearances separately.";
       if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note: say(
-        `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. Other clash checks use bounds. Verify openings and partial samples.`) };
-      if (samples) return { sources, ...guard, samples, note: say("Only linkedPointSamples reads mesh elevations. Linked clash checks and surfacesAt use bounds. Verify partial or ambiguous samples.") };
+        `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. ${fitted ? serviceNote : "Other clash checks use bounds."} Verify openings and partial samples.`) };
+      if (samples) return { sources, ...guard, samples, note: say(
+        `Only linkedPointSamples reads mesh elevations. ${fitted ? serviceNote : "Linked clash checks and surfacesAt use bounds."} Verify partial or ambiguous samples.`) };
+      if (fitted) return { sources, ...guard, note: say(`Linked IFC: ${count} indexed, ${skipped} skipped. ${serviceNote}`) };
       return { sources, ...guard, note: say(`Linked IFC review uses viewer geometry bounds only. ${count} indexed, ${skipped} skipped. Check precise clearances separately.`) };
     } catch { return unavailable; }
     finally { clearTimeout(timer); }

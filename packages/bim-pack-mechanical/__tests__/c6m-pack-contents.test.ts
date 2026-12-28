@@ -43,7 +43,8 @@ describe("the Mechanical add-on", () => {
   it("contributes the trade's network adapter, fields, tag presets, commands, tables, outdoor-air engine, pressure targets, calcs and lint rules", () => {
     expect(count(NETWORK_ADAPTER_POINT)).toBe(1);
     // The third: what a control point's row reads from its device and control link. The fourth: what a sequence step's text reads.
-    expect(count(FIELD_PROVIDER_POINT)).toBe(4);
+    // The fifth: a duct's nearest clearance reading, a range for a round section (#2316).
+    expect(count(FIELD_PROVIDER_POINT)).toBe(5);
     expect(count(TAG_STYLE_PRESET_POINT)).toBe(5);
     // Round 9 A9: `set_terminal_cfm` came with the terminal kind (its stored name unchanged). Round 11 K11: the three
     // round-1 commands' cases for its kinds (`claims`), which are never parsed under their own type.
@@ -63,7 +64,9 @@ describe("the Mechanical add-on", () => {
     // One occupancy rule: fewer people than the table with no approval recorded.
     // One clearance rule: equipment that declares no zone for its outdoor or condenser air.
     // One service rule: a unit with nowhere to stand and work on it.
-    expect(lint).toHaveLength(24);
+    // A damper frame with no duct connection cannot protect the crossing.
+    expect(lint).toHaveLength(25);
+    expect(lint).toContainEqual(expect.objectContaining({ id: "duct-damper-placeholder", version: 1, severity: "warning" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "energy-code-option-missing", version: 1, severity: "warning" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "equipment-service-space", version: 1, severity: "warning" }));

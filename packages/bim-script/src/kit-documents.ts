@@ -6,7 +6,7 @@ import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
+import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
   componentCatalogDigest,
@@ -111,6 +111,8 @@ import {
   fieldProviderRegistry,
   scheduleTemplatesOf,
   SCHEDULE_CATEGORIES,
+  SCHEDULE_CATEGORY_CLASSES,
+  scheduleFields as sheetListFields,
   layoutOneLine,
   modelAabb,
   normalizeBox,
@@ -126,6 +128,7 @@ import {
   planAutoTopDescription,
   planReachRange,
   prepareQuestionExchangePacket,
+  type BcfImportPlan,
   type BcfTopicPlan,
   prepareQuestionExchangeResponse,
   polygonBounds,
@@ -339,9 +342,13 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
+import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
-import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
+import { applyBcfImportIn, bcfQuestionsForExport, previewBcfImportIn, readBcfTopics, type BcfImportApplied, type BcfImportScriptOptions } from "./kit-bcf";
+import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
+export type { PcfLineworkRead, PcfLineworkSpec, PlacePcfLineworkOptions } from "./pcf-reads";
 import { safetyZonesForExport, type SafetyZoneSet } from "./kit-site-zones";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
@@ -351,15 +358,21 @@ import { clarificationEvidenceReview, type ClarificationEvidenceReview, type Cla
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
-import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
+import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
+import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
+import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
+import { checklistRead, checklistSchedule } from "./kit-checklists";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
+import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
+import { checkedMetricSet, metricsPackageRead } from "./kit-metrics-package";
+import type { MetricSet } from "@permitzip/bim-kernel";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -1483,6 +1496,8 @@ function normalizeSheetTitleBlockRow(input: TitleBlockRow | TitleBlockDefinition
 
 /** A change to a sheet. Omit a field to leave it. `null` clears titleBlockRow, discipline, browser group, or sort order. */
 export interface SetSheetSpec {
+  /** Renumber explicit sheet citations in editable part text (default true, requires reads.all). */
+  readonly coordinateCitations?: boolean;
   readonly showAlignmentGuides?: boolean;
   readonly number?: string;
   readonly name?: string;
@@ -1523,6 +1538,8 @@ export interface SheetSpec {
    * name and sheet title), then shrinks to no less than 1.8 mm text. The SVG and the PDF print the same lines at the
    * same size. A value that still does not fit prints cut short with "…", and `documents.proofSheet` reports it as
    * `title_block_overflow`. The sheet's `name` (its printed title) fits the same way.
+   * `page_order: "3"` binds the sheet as page 3 of the set, whatever its number: the sheet browser, the print dialogs
+   * and the printed set list those sheets first, by page, then the rest by number.
    */
   readonly fields?: CreateSheet["fields"];
   /** Discipline id for sidebar grouping (`"architecture"`, `"structure"`, `"mechanical"`, `"electrical"`, `"plumbing"`, `"civil"`, `"general"`, …): the same ids a view takes, and an id this model doesn't know is refused with the closest ones (`"structural"` → `"structure"`). */
@@ -1709,6 +1726,11 @@ export interface ViewChanges {
   readonly viewDepth?: Measure;
   /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane screened for coordination. */
   readonly showFloorUnderlay?: boolean;
+  /**
+   * Sections: also outline embedded steel that runs on past the cut, inside the concrete the cut goes through, as far as the view looks.
+   * Embedded steel the cut itself goes through draws solid either way. Both need medium or fine detail and 1:32 (3/8" = 1'-0") or larger. Default false.
+   */
+  readonly embeddedBeyond?: boolean;
   /** Sections and elevations: fill cut walls, slabs and roofs plain (`"solid"`, the default) or each layer by its own material (`"material"`: its `planCutFill` shade and hatch), at fine detail and 1:50 or larger. */
   readonly cutFill?: CutFill;
   /**
@@ -1769,7 +1791,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   level: true, markerLevelId: true,
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
@@ -2101,6 +2123,7 @@ export interface ViewTemplateSpec {
   readonly hiddenLineCategories?: ViewProps["hiddenLineCategories"];
   readonly cutPattern?: CutPattern;
   readonly cutFill?: CutFill;
+  readonly embeddedBeyond?: boolean;
   readonly lineWeights?: Readonly<Partial<Record<ViewCategory, CategoryLineWeights>>>;
   readonly showLineCodes?: boolean;
   readonly offsetStackedRuns?: boolean;
@@ -2150,6 +2173,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.hiddenLineCategories !== undefined ? { hiddenLineCategories: [...spec.hiddenLineCategories] } : {}),
     ...(spec.cutPattern !== undefined ? { cutPattern: spec.cutPattern } : {}),
     ...(spec.cutFill !== undefined ? { cutFill: spec.cutFill } : {}),
+    ...(spec.embeddedBeyond !== undefined ? { embeddedBeyond: spec.embeddedBeyond } : {}),
     ...(spec.lineWeights !== undefined ? { lineWeights: spec.lineWeights } : {}),
     ...(spec.showLineCodes !== undefined ? { showLineCodes: spec.showLineCodes } : {}),
     ...(spec.offsetStackedRuns !== undefined ? { offsetStackedRuns: spec.offsetStackedRuns } : {}),
@@ -2371,9 +2395,11 @@ interface TemplateScheduleSpec {
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true, zones: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, metrics: true, recordEvidenceIds: true, schema: true, zones: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
+const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
+const BCF_IMPORT_APPLY_OPTIONS = knownOptionKeys<BcfImportScriptOptions>({ projectId: true, topics: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
@@ -2544,6 +2570,14 @@ function storedDefinition(view: ViewElement): ScheduleDefinitionV2 {
   if (props?.formSchedule) throw new ScriptRunError(`${view.name} is a form schedule (a panel or feeder form): its numbers are the add-on's reads, e.g. ctx.read("electrical.loads", { panel }).`);
   if (props?.schedule) return scheduleV1ToV2(props.schedule);
   throw new ScriptRunError(`Schedule view "${view.name}" has no definition yet.`);
+}
+
+/** The elements behind every row of a schedule view, for a check that compares them with the model. */
+export function scheduledElementIds(model: ModelState, schedule: string): readonly string[] {
+  const view = viewIn(model, schedule, "schedule view");
+  if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+  const rows = openRows(model, storedDefinition(view), view.id).rows();
+  return rows.rowElementIds?.flat() ?? rows.elementIds;
 }
 
 /** True when the script read only part of the model, so a value elements already store can be missing from it. */
@@ -2848,6 +2882,8 @@ export interface ViewSettingsReport {
   readonly visualStyle: VisualStyle | null;
   /** How a section or elevation fills cut walls, slabs and roofs. */
   readonly cutFill: CutFill;
+  /** Whether a section outlines embedded steel past the cut. */
+  readonly embeddedBeyond: boolean;
   /** What a shaded style fills surfaces with. */
   readonly surfaceColors: SurfaceColors;
   readonly offsetStackedRuns: boolean;
@@ -2872,6 +2908,8 @@ export interface ExportModelSpec {
   readonly fileName?: string;
   /** For full or selected IFC export of a saved revision, request emission evidence for up to 32 exact native record IDs. */
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Shift horizontal center to `(0, 0)` with base at `z = 0` (defaults to `true` for a single element or part type, `false` for multi-element/model). */
@@ -2894,6 +2932,8 @@ export interface ExportModelSpec {
   readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
   /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
   readonly questions?: readonly string[];
+  /** `metrics-json` only (and required there): the metric set the file computes on the saved revision, as `documents.metricsPackage` takes it. */
+  readonly metrics?: MetricSet;
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -3108,6 +3148,13 @@ function requireConflictQuestions(ctx: ScriptContext): void {
 }
 
 export const documents = {
+  /** The Files page's next issue per sheet. Null when the host does not supply issued sets. */
+  issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null {
+    const slice = sliceOf(ctx);
+    if (!slice?.reads.issuedAgain) throw new ScriptReadError("Declare reads.issuedAgain: true to compare issued drawing sets.");
+    return slice.issuedAgain ?? null;
+  },
+
   /**
    * Named layout points on one level for a total station or layout tool: grid intersections (`A-3`), both ends of named
    * walls (`<wall>-S`, `<wall>-E`) and the centre of every wall sleeve, each with its model position and its site
@@ -3134,28 +3181,29 @@ export const documents = {
     for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
     return sheetId;
   },
-  /** Return the project elevation of a native run, fitting, part or the base of a wall, and optionally label it. */
+  /** Return the project elevation of a native run, fitting or part, the base of a wall or column, or the sill of an opening (a door's threshold), and optionally label it. */
   spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
     assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
     const { label } = spec;
     if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
     const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
       const el = model.elements[spec.elementId];
-      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part" && el?.kind !== "wall") {
-        throw new ScriptRunError("Expected a run segment, fitting, part or wall in the working model.");
+      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part" && el?.kind !== "wall" && el?.kind !== "column" && el?.kind !== "opening") {
+        throw new ScriptRunError("Expected a run segment, fitting, part, wall, column or opening in the working model.");
       }
-      if (el.kind !== "wall" && model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
+      if (el.kind === "opening" && !model.elements[el.hostId]) throw new ScriptRunError("Spot elevations need the opening's host wall. Include the wall and its level in reads.");
+      if ("levelId" in el && model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
       const hasLine = el.kind === "run_segment" || el.kind === "wall";
       const anchor = spec.anchor ?? (hasLine ? "mid" : "insertion");
-      if (!hasLine && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
+      if (!hasLine && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting, part, column or opening.");
       const ref = { elementId: el.id, anchor };
       const point = modelAnchor(model, ref);
       if (!point) throw new ScriptRunError("The spot elevation anchor is unavailable.");
-      // The height the label prints on a plan: a wall's anchor carries none of its own.
+      // The height the label prints on a plan: a wall's anchor carries none of its own, and a column's or an opening's is its middle.
       const height = spotHeightMm(model, ref, point);
       if (typeof height !== "number") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
       const view = label && viewIn(model, label.view, "Spot elevation view");
-      if (el.kind === "wall" && (view?.viewType === "section" || view?.viewType === "elevation")) throw new ScriptRunError("A wall's spot elevation can be labeled on a plan or a detail, not in a section or elevation. Label it on a plan.");
+      if ((el.kind === "wall" || el.kind === "column" || el.kind === "opening") && (view?.viewType === "section" || view?.viewType === "elevation")) throw new ScriptRunError("A wall's, column's or opening's spot elevation can be labeled on a plan or a detail, not in a section or elevation. Label it on a plan.");
       return { elevation: measure("length", height, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
     });
     if (label && viewId) {
@@ -3373,12 +3421,32 @@ export const documents = {
   },
   /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
   billOfMaterialsSchedule,
+  /** One sheet per prefab pipe spool, each printing its cut list, fittings and joints live; optionally a spool schedule sheet. */
+  spoolSheets,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
+  /** Inspection or quality checklist from a template: one row per matching element per check, with tag, level, room and the sheet that locates it. */
+  checklist: checklistRead,
+  /** Creates a live checklist schedule: one row per element the template takes, a box per check, NO ROOM / NO SHEET where the model has none. */
+  checklistSchedule,
+  /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), and every step that dropped out with the reason. */
+  commissioningChecklist: commissioningChecklistRead,
+  /** A live commissioning checklist block for `documents.placeCalcBlock`: stores one template (and optionally the parts) and reads the model each time the sheet draws. */
+  commissioningChecklistBlock,
   /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
   installSheet,
+  /**
+   * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
+   * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours
+   * and is never written to the model. The same read as the editor's metrics strip. Reads the whole model.
+   */
+  designMetrics: designMetricsRead,
+  /** What changed between two `designMetrics` reads, like for like; a figure that wasn't read the same way is withheld with the reason. */
+  designMetricsChange: designMetricsChangeOf,
+  /** Creates a live design metrics schedule (area by use and level, floors left out, counts; never cost). Returns its view id. */
+  designMetricsSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
@@ -3467,6 +3535,11 @@ export const documents = {
         : changes.titleBlockRow === null
           ? null
           : normalizeSheetTitleBlockRow(changes.titleBlockRow);
+    const number = changes.number;
+    const citations = number !== undefined && changes.coordinateCitations !== false
+      ? onCompleteWorking(ctx, "documents.setSheet", model => sheetCitationUpdates(model, sheetId, number),
+          "Renumbering with citation updates requires reads: { all: true }. To leave part text unchanged, pass coordinateCitations: false.")
+      : [];
     ctx.edit({
       type: "set_sheet_properties",
       sheetId,
@@ -3483,12 +3556,13 @@ export const documents = {
       ...(changes.group !== undefined ? { group: changes.group } : {}),
       ...(changes.sortOrder !== undefined ? { sortOrder: changes.sortOrder } : {}),
     });
+    for (const { id, values } of citations) ctx.edit({ type: "set_parameters", id, scope: "instance", values });
   },
   /** Normalized metadata for one sheet (by id, number, or title), reading `sheet.props` cleanly. */
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
     return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, resolveSheetElement(ctx, model, sheetRef)));
   },
-  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
+  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set: a `page_order` field first, then the sheet number. */
   sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
     return onWorking(ctx, "documents.sheets", (model) =>
       elementsOfKind(model.elements, "sheet")
@@ -3952,6 +4026,7 @@ export const documents = {
         ...(changes.showFloorUnderlay !== undefined ? { showFloorUnderlay: changes.showFloorUnderlay } : {}),
         ...(changes.siteImagery !== undefined ? { siteImagery: viewSiteImageryPatch(changes.siteImagery) } : {}),
         ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
+        ...(changes.embeddedBeyond !== undefined ? { embeddedBeyond: changes.embeddedBeyond } : {}),
         ...(changes.detailLevel !== undefined ? { detailLevel: changes.detailLevel } : {}),
         ...(changes.visualStyle !== undefined ? { visualStyle: changes.visualStyle } : {}),
         ...(changes.surfaceColors !== undefined ? { surfaceColors: changes.surfaceColors } : {}),
@@ -4171,6 +4246,7 @@ export const documents = {
         detailLevel: props.detailLevel ?? null,
         visualStyle: props.visualStyle ?? null,
         cutFill: props.cutFill ?? "solid",
+        embeddedBeyond: props.embeddedBeyond === true,
         surfaceColors: props.surfaceColors ?? "material",
         offsetStackedRuns: v.viewType === "ceiling_plan" ? props.offsetStackedRuns === true : props.offsetStackedRuns !== false,
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
@@ -4812,6 +4888,39 @@ export const documents = {
     assertKnownOptions(opts, BCF_TOPIC_OPTIONS, "documents.bcfTopics");
     return readBcfTopics(ctx, opts.questions, "documents.bcfTopics");
   },
+  /**
+   * A metrics package (#2298): the agreed metric set computed on the saved revision this script opened. Each metric
+   * names a read (`quantity.total`, `elements.count`, `questions.count`, `analysis.value`) and its options; each value
+   * comes back with its unit, source and state, `not_available` with the reason when the model can't give it, never
+   * filled in. The package carries the model id, revision, the set's digest and sha512 digests over the result. Write
+   * it as JSON with documents.exportModel(ctx, { format: "metrics-json", metrics: set }). Needs reads: { all: true } and
+   * no staged edits.
+   */
+  metricsPackage: metricsPackageRead,
+  /**
+   * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
+   * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
+   * GUID (the one an earlier import stored, or the one documents.exportModel's bcf file gave it) or becomes a new
+   * question; its IFC GlobalIds are matched to elements by the rules the IFC export uses, and the ones this model
+   * doesn't have are named (`unmatchedGlobalIds`). A comment already in the question's thread is named, not repeated.
+   * A status the file changed is reported in `differences`, never applied. Entries the file can't give (a damaged
+   * XML file, an unsafe path, a bad GUID or date) are listed in `problems`. Read all. `projectId`: the project id the
+   * exports used (default: the model id). Apply it with documents.applyBcfImport.
+   */
+  previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts: { readonly projectId?: string } = {}): BcfImportPlan {
+    assertKnownOptions(opts, BCF_IMPORT_PREVIEW_OPTIONS, "documents.previewBcfImport");
+    return previewBcfImportIn(ctx, file, opts, "documents.previewBcfImport");
+  },
+  /**
+   * Queues what documents.previewBcfImport shows, as ordinary edits for the person to approve: a new question per
+   * topic to create (on its matched elements, keeping the topic GUID so the next import finds it, with the GlobalIds
+   * not in this model written into its text) and a reply per new comment. A matched question's text, status and
+   * subjects are never changed. `topics` limits it to some topic GUIDs (an empty list is refused, an unknown one too).
+   */
+  applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts: { readonly projectId?: string; readonly topics?: readonly string[] } = {}): BcfImportApplied {
+    assertKnownOptions(opts, BCF_IMPORT_APPLY_OPTIONS, "documents.applyBcfImport");
+    return applyBcfImportIn(ctx, file, opts, "documents.applyBcfImport");
+  },
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {
     return prepareQuestionExchangeResponse(packet, claimedResponder, message);
@@ -5101,6 +5210,8 @@ export const documents = {
               const totals = fieldTotalRule(f);
               return { path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(totals ? { totals } : {}) };
             }),
+            // A sheet's number, title and latest revision, which every sheet list has read since the first kind of schedule.
+            ...(id === SCHEDULE_CATEGORY_CLASSES.sheet_list ? sheetListFields(model, "sheet_list").map(({ key, label }) => ({ path: key, label, valueType: "text" })) : []),
             ...stored([id]).map(({ path, label, valueType, kind, unit }) => ({ path, label, valueType, ...(kind ? { kind } : {}), ...(unit ? { unit } : {}) })),
           ],
           relationships: registry.relationshipsFor(id).map((r) => ({ id: r.id, label: r.label, to: String(r.to) })),
@@ -5746,6 +5857,10 @@ export const documents = {
   /** Deletes an unused project tag style by id. */
   deleteTagStyle(ctx: ScriptContext, styleId: string): void {
     ctx.edit({ type: "delete_tag_style", styleId });
+  },
+  /** Choose project-wide capital lettering for the editor and sheet exports. */
+  setPrintCapitals(ctx: ScriptContext, capitals: boolean): void {
+    ctx.edit({ type: "set_print_capitals", capitals });
   },
   /** Creates a model-wide Text Type (font, cap height on paper, bold/italic/uppercase, opaque or transparent background, default roles); returns its id. */
   textStyle(ctx: ScriptContext, spec: TextStyleSpec): string {
@@ -6571,6 +6686,41 @@ export const documents = {
       options: read.options,
     });
   },
+  /**
+   * A design value report: each design decision you pick (its Storybook record, and the two states it was
+   * chosen between: `"model"` or a `ScenarioOverlay`) with its first cost change (your own price book), annual
+   * energy change (`thermal.compareScenarios`), annual energy cost change (your own energy price) and simple
+   * payback, all from one model revision. A column that can't be read is `notCompared` with the reason; no
+   * saving is reported as such, never infinite. Totals name the decisions left out. Reads the whole model;
+   * writes nothing and stores no price.
+   */
+  designValue(ctx: ScriptContext, spec: DesignValueSpec): DesignValueLedger {
+    return designValue(ctx, spec);
+  },
+  /** Puts the design value report on a sheet as a live calculation block: decisions stored on the block, read from the model each time it is drawn. Amounts print only with `showAmounts: true`. Returns the block id. */
+  placeDesignValue(ctx: ScriptContext, sheetRef: string, spec: PlaceDesignValueSpec): string {
+    const read = placeDesignValueSpec("documents.placeDesignValue", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, DESIGN_VALUE_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "DESIGN VALUE REPORT",
+      options: read.options,
+    });
+  },
+  /**
+   * Places one meter's measured series on a sheet as a live calculation block against the model's analytical annual
+   * estimate (#2297): each month's predicted, measured, difference and percent, the totals of the months compared,
+   * black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
+   * The readings are stored on the block; the prediction is read from the model each time the sheet is drawn.
+   * A month with no reading is left out and printed as not compared. Compare a run's own results with `thermal.compareMeasured`.
+   */
+  placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string {
+    const read = placeMeasuredEnergySpec("documents.placeMeasuredEnergy", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, MEASURED_ENERGY_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "MEASURED AGAINST PREDICTED ENERGY",
+      options: read.options,
+    });
+  },
   /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`) and optional `graphics` (`null` resets). */
   updateCalcBlock(
     ctx: ScriptContext,
@@ -6851,6 +7001,10 @@ export const documents = {
     if (!isBcf && spec.questions !== undefined) throw new ScriptRunError('questions is for format "bcf" only.');
     if (isBcf && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A BCF file writes questions, not a part of the model: leave scope out and name the questions in questions.');
     const questions = isBcf ? bcfQuestionsForExport(ctx, spec.questions) : undefined;
+    const isMetrics = target === "metrics-json";
+    if (!isMetrics && spec.metrics !== undefined) throw new ScriptRunError('metrics is for format "metrics-json" only.');
+    if (isMetrics && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A metrics package is computed on the whole saved revision: leave scope out.');
+    const metrics = isMetrics ? onWorking(ctx, "documents.exportModel", () => checkedMetricSet("documents.exportModel (metrics-json)", spec.metrics)) : undefined;
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -6942,6 +7096,7 @@ export const documents = {
         scope,
         label: spec.label?.trim() || defaultLabel,
         ...(spec.fileName?.trim() ? { fileName: spec.fileName.trim() } : {}),
+        ...(spec.schema !== undefined ? { schema: spec.schema } : {}),
         ...(spec.recordEvidenceIds !== undefined ? { recordEvidenceIds: spec.recordEvidenceIds } : {}),
         ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
         ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
@@ -6954,6 +7109,7 @@ export const documents = {
         ...(zones ? { zones } : {}),
         ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
         ...(questions ? { questions } : {}),
+        ...(metrics ? { metrics } : {}),
       };
     });
     ctx.export(req);
@@ -7330,6 +7486,25 @@ export const documents = {
   /** Read the body of a linked vector schedule by source column boundaries. */
   readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead {
     return onWorking(ctx, "documents.readDrawingSchedule", model => readDrawingSchedule(model, drawingRef, spec));
+  },
+  /**
+   * Reads the straight pipes in a PCF (piping component file) the script
+   * supplies as text, as reference linework in model millimetres (#2388).
+   * Places nothing. Elbows, tees, valves and other records are counted in
+   * `skipped` and listed with their line in `notRead`, never guessed. The
+   * file's coordinate and bore units are reported separately. With `underlay`,
+   * the pipes are placed through that calibrated linked drawing's frame.
+   */
+  pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead {
+    return pcfLinework(ctx, spec);
+  },
+  /** Places a live sheet table of a PCF's straight pipes (`table: { kind: "pcf_linework" }`); it reads the stored text again each time the sheet draws. `at` is paper mm from the sheet's top-left corner. */
+  placePcfLinework(ctx: ScriptContext, sheetRef: string, at: { readonly x: Measure; readonly y: Measure }, opts: PlacePcfLineworkOptions): string {
+    const block = pcfLineworkBlock(ctx, opts);
+    const sheetId = onWorking(ctx, "documents.placePcfLinework", (m) => resolveSheetElement(ctx, m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id("pcf-linework");
+    ctx.edit({ type: "add_field_block", itemId, sheetId, at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") }, textSize: 2.0, block });
+    return itemId;
   },
   /**
    * Reads tags such as `WC-1` or `LAV-2` from a linked drawing's text (a vector

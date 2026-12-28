@@ -11,6 +11,7 @@ import { kindRowOf, storedField } from "../kinds";
 import { classesOnOtherLevels, classOnLevels } from "../registry/class-plan-graphics-point";
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
+import { carriesRiser } from "../routing/run-direction";
 import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
 import { activeCategoryRegistry } from "../categories/registry";
 import { lookTone } from "../categories/resolve";
@@ -502,11 +503,11 @@ export function otherLevelFloors(model: ModelState, view: Pick<ViewElement, "vie
   return floors;
 }
 
-/** The kinds and component classes `levelElements` can add to a plan from any level. Read once, in the model's own pack scope. */
+/** What a plan can show of any level: the kinds and component classes `levelElements` adds, and the pieces that say which way a riser goes. Read once, in the model's own pack scope. */
 export function drawnOffTheirLevel(): (el: BimElement) => boolean {
   const kinds = new Set(["grid", "column", ...elementKindTable().kinds.filter((k) => kindRowOf(k)?.spansLevels)]);
   const classes = classesOnOtherLevels();
-  return (el) => kinds.has(el.kind) || (el.kind === "component" && el.classId !== undefined && classes.has(el.classId));
+  return (el) => kinds.has(el.kind) || carriesRiser(el) || (el.kind === "component" && el.classId !== undefined && classes.has(el.classId));
 }
 
 /** Each element with the floor of the level it stands on (legacy walls and columns are placed from it). */

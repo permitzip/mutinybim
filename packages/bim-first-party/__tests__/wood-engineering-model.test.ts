@@ -30,6 +30,15 @@ beforeAll(async () => { model = await runOn({ modelId: "wood-eng", revision: 0 a
 const reads = (m: ModelState): Record<string, WoodEngineeringRead> => Object.fromEntries(woodEngineeringRecords(m.elements).map((el) => { const r = woodEngineeringOf(m.elements, el)!; return [r.record!.kind, r]; }));
 const without = (m: ModelState, id: string): ModelState => { const { [id]: _gone, ...elements } = m.elements; return { ...m, elements }; };
 
+it("checks the saved fabrication layout and reports missing external evidence", () => {
+  const r = reads(model).truss_fabrication!;
+  expect(r.input).not.toHaveProperty("mark");
+  expect(r.output?.detail).toMatchObject({ cuts: expect.any(Array), plates: expect.any(Array) });
+  const problems = r.output?.issues.map((i) => i.message).join(" ");
+  expect(problems).toMatch(/external joint/i);
+  expect(problems).not.toMatch(/overlap|no cut layout/i);
+});
+
 describe("a member at the holes services make", () => {
   it("reads the member, its two pipes and the NDS edition from the model", () => {
     const { input } = reads(model).cut_section!;
@@ -117,6 +126,9 @@ describe("a truss analysis", () => {
     const x = (c: "W" | "R", downLb: number) => ({ set: "s", joint: "A", case: c, downLb, rightLb: 0 });
     expect(trussBearingCases({ reactions: [x("W", -100)] }, "s")).toEqual({ A: [{ case: "wind_up", verticalN: -444.8 }] });
     expect(trussBearingCases({ reactions: [x("W", 100)] }, "s")).toEqual({ A: [{ case: "wind_down", verticalN: 444.8 }] });
+    const named = trussBearingCases({ reactions: [{ ...x("W", 100), joint: "__proto__" }] }, "s");
+    expect(Object.getPrototypeOf(named)).toBeNull();
+    expect(named).toHaveProperty(["__proto__"], [{ case: "wind_down", verticalN: 444.8 }]);
     expect(trussBearingCases({ reactions: [x("R", 100)] }, "s")).toHaveProperty("refused");
   });
 });

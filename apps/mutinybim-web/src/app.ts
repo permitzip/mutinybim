@@ -24,15 +24,15 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
-import { createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
+import { meshFileNamed, parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
+import { CHILD_SHARES, childMemory, createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   AnalyticalDesignDaySolver,
   HttpThermalSolver,
   compileModelToEpJson,
   extractThermalEnvelopeAndAssumptions,
-  validateEpJsonDocument,
+  preflightEpJson,
 } from "@permitzip/bim-pack-thermal";
 import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -55,7 +55,8 @@ import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
-import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, summarize, TEMPLATE_START } from "./models";
+import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, TEMPLATE_START } from "./models";
+import { summarize } from "./model-summary";
 import { ModelsBusy } from "./open-models";
 import { createLocalWebStorage, type WebModelHub, type WebModels, type WebStorage, type WebStorageFactory } from "./web-storage";
 import { watchReview } from "./review-watch";
@@ -74,7 +75,9 @@ import { readReviewFeedback, requestedPlanReview } from "./approval-feedback";
 import { earlyAccessPage, invitationStatus, readChoice, type EarlyAccessProvider } from "./early-access";
 import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
-import { hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import type { LargeModelFile } from "./model-file-size";
+import { hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { modelsPage, type LinkedModelsView } from "./my-models";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { bindOAuthState, CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -240,7 +243,7 @@ function scriptsFor(config: WebConfig): { readonly scripts: HostedScripts; reado
     const runner = new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") });
     return { scripts: localScripts(runner), dispose: () => runner.dispose() };
   }
-  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
+  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), holdMemory: () => childMemory.take(CHILD_SHARES.script), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
   return { scripts: scriptMachineFor(config, box) ?? sealedScripts(box()) };
 }
 
@@ -535,7 +538,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         });
 
   const scripts = new Map<string, Promise<string>>();
-  const bundleClient = (name: "settings" | "uploads"): Promise<string> => {
+  const bundleClient = (name: "my-models" | "settings" | "uploads"): Promise<string> => {
     const script = scripts.get(name) ?? build({ entryPoints: [path.join(APP_DIR, `client/${name}.ts`)], bundle: true, write: false, format: "esm", platform: "browser", target: "es2022", minify: true, logLevel: "silent" })
       .then((r) => r.outputFiles[0]?.text ?? "")
       .catch((err: unknown) => {
@@ -879,7 +882,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     );
   }
 
-  async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null): Promise<{ status: number; body: string }> {
+  async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null, start?: string | null): Promise<{ status: number; body: string }> {
     const [own, shared, linked, pending, inbox, invitations, usage, early] = await Promise.all([
       db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
       // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
@@ -892,7 +895,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (response === "later" && early?.state === "later") notice = { kind: "ok", text: "We’ll show the invitation again in two weeks. You can join sooner in Settings." };
     if (response === "decline" && early?.state === "declined") notice = { kind: "ok", text: "Invitation dismissed. You can join later in Settings." };
     if (response === "withdraw" && early?.state === "declined") notice = { kind: "ok", text: "You’re off the list. No signup details are on file." };
-    return { status, body: modelsPage(config, user, own, shared, flash ?? notice ?? undefined, linked, pending, inbox, invitations, usage, offer) };
+    const large = new Map<string, LargeModelFile>();
+    for (const { id, is_template } of own) {
+      // A size that can't be read costs the warning, never the list.
+      const file = is_template ? null : await models.largeFile?.(id).catch((err: unknown) => {
+        console.error("[mutinybim-web] a model file's size couldn't be read", { modelId: id, err });
+        return null;
+      });
+      if (file) large.set(id, file);
+    }
+    return { status, body: modelsPage(config, user, { models: own, shared, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start }) };
   }
 
   /** One of the person's own templates. Null for any other model: a form can name any id. */
@@ -924,9 +936,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   /** Opens the model a form just made, or says on My models why there is none. `sourceId` is the model or template it copies. */
-  async function madeModel(res: ServerResponse, user: UserRow, result: Awaited<ReturnType<typeof creator.create>>, sourceId?: string): Promise<void> {
+  async function madeModel(res: ServerResponse, user: UserRow, result: Awaited<ReturnType<typeof creator.create>>, sourceId?: string, start?: string): Promise<void> {
     const refuse = async (status: number, text: string) => {
-      const view = await modelsView(user, { kind: "error", text }, status);
+      const view = await modelsView(user, { kind: "error", text }, status, false, null, start);
       return html(res, view.status, view.body);
     };
     if (result === "quota") {
@@ -1372,11 +1384,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       // Every refusal reads the same, so an answer never says that a file, a branch or a model exists.
       const digest = safeDecodeUriComponent(meshFile[2] ?? "");
       if (!digest || !await liveFileGrant(req, user, admitted())) throw new Refusal(404, NO_FILE);
-      const bytes = await namedMeshFile(base, await models.headFor(base, copy), digest, meshFiles);
-      if (!bytes || !await liveFileGrant(req, user, admitted())) throw new Refusal(404, NO_FILE);
-      // The browser keeps the file and asks each time, so access is checked each time without sending it again.
+      const head = await models.headFor(base, copy);
+      // The browser keeps the file and asks each time, so access is checked each time without reading or sending it again.
+      const has = hasMeshFile(req.headers["if-none-match"], digest) && head !== null && meshFileNamed(head.elements, digest) !== null;
+      const bytes = has ? null : await namedMeshFile(base, head, digest, meshFiles);
+      if ((!has && !bytes) || !await liveFileGrant(req, user, admitted())) throw new Refusal(404, NO_FILE);
       const headers = { "cache-control": "private, no-cache", etag: `"${digest}"`, "x-content-type-options": "nosniff" };
-      if (hasMeshFile(req.headers["if-none-match"], digest)) {
+      if (!bytes) {
         res.writeHead(304, headers).end();
         return;
       }
@@ -1542,7 +1556,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (method === "GET" && pathname === "/static/app.css") return send(res, 200, "text/css; charset=utf-8", await bundleCss(), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/confirm.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/confirm.js")), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/approvals.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/approvals.js")), { "cache-control": "public, max-age=300" });
+    if (method === "GET" && pathname === "/static/menus.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/menus.js")), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/approval-feedback.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/approval-feedback.js")), { "cache-control": "public, max-age=300" });
+    if (method === "GET" && pathname === "/static/my-models.js") return send(res, 200, "text/javascript; charset=utf-8", await bundleClient("my-models"), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/uploads.js") return send(res, 200, "text/javascript; charset=utf-8", await bundleClient("uploads"));
     if (method === "GET" && pathname === "/static/settings.js") return send(res, 200, "text/javascript; charset=utf-8", await bundleClient("settings"), { "cache-control": "public, max-age=300" });
 
@@ -1904,9 +1920,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         await creator.recover(user.id);
         const deleted = url.searchParams.get("deleted");
         const joined = url.searchParams.get("joined");
-        const flash = welcome ? { kind: "ok" as const, text: `Welcome, ${user.display_name}. Make your first model below.` }
+        const flash = welcome ? { kind: "ok" as const, text: `Welcome, ${user.display_name}. Press New model to make your first one.` }
           : deleted ? { kind: "ok" as const, text: `Deleted “${deleted}”.` }
-          : joined ? { kind: "ok" as const, text: `Accepted. “${joined.slice(0, 120)}” is under Shared with you.` }
+          : joined ? { kind: "ok" as const, text: `Accepted. “${joined.slice(0, 120)}” is in the list below.` }
           : url.searchParams.get("invitation") === "declined" ? { kind: "ok" as const, text: "Invitation declined. Nothing was shared." }
           : url.searchParams.get("reset") === "1" ? { kind: "ok" as const, text: "Your new password is saved. You were signed out everywhere else." }
           : null;
@@ -1925,37 +1941,32 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           200,
           url.searchParams.get("fresh") === "1" || Boolean(linkedProvider),
           url.searchParams.get("early"),
+          url.searchParams.get("start"),
         );
         return html(res, view.status, view.body);
       }
       if (method === "POST") {
         const form = await readForm(req);
         const name = (form.get("name") ?? "").trim().slice(0, 120);
-        const start = form.get("start") ?? DEFAULT_STARTER;
-        if (!name) {
-          const view = await modelsView(user, { kind: "error", text: "Give the model a name." }, 400);
+        // A stale link showed no selected starter. Only direct requests without a choice keep the blank default.
+        const start = form.get("start") ?? (form.has("choose_start") ? "" : DEFAULT_STARTER);
+        // The next form opens on the same start, or on none when that one is gone. It never moves to another one by itself.
+        const refuse = async (text: string) => {
+          const view = await modelsView(user, { kind: "error", text }, 400, false, null, start);
           return html(res, view.status, view.body);
-        }
+        };
+        if (!name) return refuse("Give the model a name.");
         const templateId = start.startsWith(TEMPLATE_START) ? start.slice(TEMPLATE_START.length) : null;
         const template = templateId && await ownTemplate(user, templateId) ? await models.head(templateId) : null;
         // Asked again after the read: a handover can finish while the template loads.
-        if (templateId && !(template && await ownTemplate(user, templateId))) {
-          const view = await modelsView(user, { kind: "error", text: "That template is no longer yours to use. Choose another start below." }, 400);
-          return html(res, view.status, view.body);
-        }
-        if (!template && (!isStarterKind(start) || !previewOfStarter(start))) {
-          const view = await modelsView(user, { kind: "error", text: "That model starter is not available. Choose one of the starters below." }, 400);
-          return html(res, view.status, view.body);
-        }
+        if (templateId && !(template && await ownTemplate(user, templateId))) return refuse("That template is no longer yours to use. Press New model and choose another start.");
+        if (!template && (!isStarterKind(start) || !previewOfStarter(start))) return refuse("That model starter is not available. Press New model and choose another start.");
         const key = form.get("creation_key") ?? randomUUID();
-        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) {
-          const view = await modelsView(user, { kind: "error", text: "Open My models and submit a fresh creation form." }, 400);
-          return html(res, view.status, view.body);
-        }
+        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh creation form.");
         const result = template
           ? await creator.fromTemplate(user.id, key, name, template, config.modelLimit)
           : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit);
-        return madeModel(res, user, result, template?.modelId);
+        return madeModel(res, user, result, template?.modelId, start);
       }
     }
     if (user && method === "GET" && pathname === "/meet") return html(res, 200, meetPage(config, user, await meetRows(user)));
@@ -2881,9 +2892,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
       if (method === "POST" && pathname === "/api/thermal/run") {
         const compiled = compileModelToEpJson(head);
-        const validation = validateEpJsonDocument(compiled.epJson);
+        const validation = preflightEpJson(compiled);
         if (!validation.ok) {
-          return json(res, 422, { ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: compiled.warnings });
+          return json(res, 422, { ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: validation.warnings });
         }
         const remoteUrl = (process.env.MUTINYBIM_THERMAL_WORKER_URL ?? process.env.THERMAL_WORKER_URL ?? "").trim();
         if (remoteUrl) {
@@ -3404,6 +3415,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
+    describeFiles: fileStore.describe,
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),

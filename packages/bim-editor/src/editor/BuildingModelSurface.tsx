@@ -59,7 +59,8 @@ import { useCeilingTool } from './ceilings/use-ceiling-tool'
 import { LoadsLayer } from './electrical/allocated-actual-engine'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
-import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
+import { hollowMetalWallChange } from '@permitzip/bim-pack-architecture'
+import { ModelSession, modelForWallPull, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type Settled, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
 import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 import { LayoutPrefsProviderFrom } from '@permitzip/bim-editor/editor/layout/LayoutPrefsProvider'
 import { SurfaceRail, RAIL_DEFAULT_WIDTH_PX, type SurfaceRailProps } from './SurfaceRail'
@@ -89,6 +90,7 @@ import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
 const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').then(m => m.EditCatalogPart), { ssr: false })
+import { assetToWear } from '../contracts/bim/library/definitions-client'
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const PaintOnPart = dynamic(() => import('./part-editor/PaintWindow').then((m) => m.PaintOnPart), { ssr: false })
@@ -210,6 +212,7 @@ import type { PublishedModelReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
+import { readThenEdit } from './read-then-edit'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
 import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { privatePartPositionPreviewFor, type PrivatePartPositionPreview } from './views-sheets/private-part-position-preview'
@@ -218,6 +221,7 @@ import { printSheetPdf } from './views-sheets/print-sheet'
 import { pruneViewBackgroundCache, sheetBackgroundNotice, sheetPrintBackgrounds, useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
 import { ConnectionStatusChip } from './connection-status/ConnectionStatusChip'
 import { ViewerStatsFeed, ViewerStatsReadout } from './ViewerStatsReadout'
+import { DesignMetricsStrip } from './metrics/DesignMetricsStrip'
 import { CropBoxOverlay } from './views-sheets/CropBoxOverlay'
 import { placeStandardNoteSet } from './views-sheets/notes/place-standard-notes'
 import { useCrop3d } from './views-sheets/use-crop-3d'
@@ -233,7 +237,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -255,7 +259,7 @@ import { buildingModelQuickCommands, buildingModelRibbon, PROJECTION_SHORTCUT, t
 const OrientationControls = dynamic(() => import('./orientation/OrientationControls').then((m) => m.OrientationControls), { ssr: false })
 import { OrbitPointMarker } from './orientation/OrbitPointMarker'
 import { OrbitPointClicks } from './orbit-point'
-import { walkKeyAction, WALKING_HINT } from './walk-keys'
+import { arrowsBelongTo, nudgeKeyAction, walkKeyAction, WALKING_HINT } from './walk-keys'
 import { PlusHandles, plusHandlesViewFor, type FaceHandle } from './PlusHandles'
 import { useCopyChord } from './copy-chord'
 import { useTrimAlignChords } from './trim-align-chord'
@@ -287,6 +291,7 @@ import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
 import { WalkShell } from './walk/WalkShell'
+import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
 import { place3dView } from './walk/show-view-3d'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
 import { toolBlocker } from './tool-readiness'
@@ -406,7 +411,8 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
   )
 }
 
-/** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
+/** The project's printing choices, re-read only when the model changes. */
+const printCapitalsSelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printCapitals : false)
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
 // Resolve the model's disciplines below LayoutPrefsProviderFrom, and only for the mounted
@@ -583,6 +589,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
    */
   const [chromeSelector] = useState(createSurfaceChromeSelector)
   const model = useModelSelector(modelStore, chromeSelector)
+  const printCapitals = useModelSelector(modelStore, printCapitalsSelector)
   const printBlackOnly = useModelSelector(modelStore, printBlackOnlySelector)
   const unitSystem = useModelSelector(modelStore, selectUnitSystem)
   /** The newest model, for handlers and effects; reading it never re-renders the surface. */
@@ -1286,7 +1293,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // A walk shows its keys while it holds, however it started (the toolbar's Walk button or W); they leave with it.
   useEffect(() => {
     if (!viewer) return
-    const GAME_WALK_HINT = `Game Walk — ${GAME_WALK_HELP.move} move · Click viewport for mouse look · ${GAME_WALK_HELP.sprint} sprint · ${GAME_WALK_HELP.crouch} crouch · Esc exit`
+    const GAME_WALK_HINT = `Game Walk — ${GAME_WALK_HELP.move} move · ${GAME_WALK_HELP.look} look · Click viewport for mouse look · ${GAME_WALK_HELP.sprint} sprint · ${GAME_WALK_HELP.crouch} crouch · Esc exit`
     const offWalk = viewer.onWalkChange((walking) => setToolHint((hint) => (walking ? WALKING_HINT : hint === WALKING_HINT ? null : hint)))
     const offGameWalk = viewer.onGameWalkChange((active) => setToolHint((hint) => (active ? GAME_WALK_HINT : hint === GAME_WALK_HINT ? null : hint)))
     return () => {
@@ -1569,6 +1576,30 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       router.replace(`${pathname}${rest.size > 0 ? `?${rest.toString()}` : ''}`)
     }, [router, pathname, searchParams]),
   })
+  // The walk itself never edits. It gets a way to only here, and only while this person may.
+  const walkModelId = model?.modelId
+  const mayEditInWalk = canEdit && !sessionChrome.viewOnly && socketLive && switchModelId !== null && walkModelId === switchModelId
+  const walkEdit = useMemo(() => mayEditInWalk ? {
+    wall: (wallId: string, thicknessMm: number) => {
+      const model = modelForWallPull(switchModelId, sessionRef.current, currentModel())
+      // In millimeters, as they pull and as the shop drawing prints.
+      return model ? pinWalkWallPull(hollowMetalWallChange(model, wallId, thicknessMm, 'metric'), model.revision, sessionRef.current?.syncChannel()) : { ok: false as const, problems: ['Wait for the current model edits to save.'] }
+    },
+    thickness: (wallId: string) => {
+      const wall = modelForWallPull(switchModelId, sessionRef.current, currentModel())?.elements[wallId]
+      return wall?.kind === 'wall' ? wall.thickness : null
+    },
+    onChange: modelStore.subscribe,
+    reserve: () => sessionRef.current?.reservePendingEdit() ?? null,
+    submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
+      const session = sessionRef.current
+      if (!session) return "Live editing isn't connected, so changes can't be saved."
+      const confirmed = modelForWallPull(switchModelId, session, currentModel())
+      if (!confirmed) return "The model changed or edits are still saving. Try again."
+      return wallPullRefusal(command, confirmed.revision, session.syncChannel())
+        ?? session.editPausedReason() ?? session.submitCommand(command, label, settled)
+    },
+  } : null, [mayEditInWalk, switchModelId, currentModel, modelStore])
   // Read once a light that shows lamps is on, or a game, which can bring its own light.
   useModelLamps(viewer, model, viewLight.value.preset !== 'no_shadows' || walk.games.on !== null)
   const invite = useGuestLink(host.data.guestLink, pageBranch, openView?.viewType === 'three_d' ? openView.id : null)
@@ -2872,6 +2903,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (refused) toast.error(refused)
   }, [])
 
+  /** Keys whose press began as a nudge: only those go on nudging while held. */
+  const nudgeKeys = useRef(new Set<string>())
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (typingInField(e.target)) {
@@ -2926,11 +2959,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           return
         }
       }
-      if (tool === 'select' && session && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const ids = selection?.kind === 'group' ? selection.ids : selection?.kind === 'authored' ? [selection.element.id] : []
-        if (ids.length > 0 && !e.defaultPrevented && isNudgeKey(e.key)) {
+      // With Cmd down the Mac never says an arrow came up, so nothing may go on turning.
+      if (e.key === 'Meta') walker?.releaseLook?.()
+      if (session && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && isNudgeKey(e.key) && !arrowsBelongTo(e.target)) {
+        const ids = tool !== 'select' ? [] : selection?.kind === 'group' ? selection.ids : selection?.kind === 'authored' ? [selection.element.id] : []
+        const act = nudgeKeyAction(e, { walking: walker?.walking() ?? false, selected: ids.length > 0, nudging: nudgeKeys.current.has(e.code) })
+        if (act === 'nudge') {
           e.preventDefault()
+          nudgeKeys.current.add(e.code)
           setToolHint(session.nudgeSelection(ids, e.key, e.shiftKey))
+          return
+        }
+        if (act && (act === 'hold' || walker?.lookKey?.(e.code, true))) {
+          e.preventDefault()
           return
         }
       }
@@ -3070,6 +3111,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       // A walk key came up wherever the focus is by then (a field too): the camera must not keep walking.
       const walker = sessionRef.current?.viewer
       if (walker?.walking()) walker.walkKey(e.code, false)
+      walker?.lookKey?.(e.code, false)
+      nudgeKeys.current.delete(e.code)
       if (e.key === 'Shift') sessionRef.current?.setShiftHeld(false)
       if (e.key === 'Alt') {
         sessionRef.current?.setAltHeld(false)
@@ -3086,6 +3129,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       }
     }
     const onBlur = () => {
+      nudgeKeys.current.clear()
       sessionRef.current?.setShiftHeld(false)
       sessionRef.current?.setAltHeld(false)
     }
@@ -3465,6 +3509,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const sheetPlan = showDrawing && open.kind === 'sheet' && sheetPlanPointer && sheetPlanPointer.viewId === sheetModelView ? sheetPlanPointer : null
   const sheetOpenedViewType = sheetOpenedView?.kind === 'view' ? sheetOpenedView.viewType : null
   const workflowServices: WorkflowServices = {
+    modelCopy: {
+      scope: JSON.stringify([projectId, authorityModelId, pageBranch, onBranch?.branchId, userId]),
+      generation: syncChannel?.confirmedCopyGeneration(),
+    },
     planPointsOff: showDrawing && open.kind === 'sheet' ? planPointsOffOnSheet(openSheet?.number ?? 'this sheet', sheetPlan ? 'floor_plan' : sheetOpenedViewType) : null,
     projectId,
     model,
@@ -3897,6 +3945,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         }
       : null,
     hasSheets: (index?.sheets.length ?? 0) > 0,
+    printCapitals,
+    setPrintCapitals: (on) => {
+      const err = submit({ type: 'set_print_capitals', capitals: on }, on ? 'Print drawings in capitals' : 'Restore drawing lettering')
+      if (err) toast.error(err)
+      else if (on) toast.info('Check wrapping and fit before issuing drawings in capitals.')
+    },
     printBlackOnly,
     setPrintBlackOnly: (on) => {
       const err = submit({ type: 'set_print_black_only', blackOnly: on }, on ? 'Print sheets black only' : 'Print sheets in colour')
@@ -3989,7 +4043,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openVersions: () => openItem({ kind: 'hub', section: 'versions' }),
       openResponsibilities: () => openItem({ kind: 'hub', section: 'governance' }),
       ...(syncChannel ? { openCopies: () => setHistoryDialog('copies') } : {}),
-      openChangeOrders: () => openItem({ kind: 'hub', section: 'change-orders' }),
+      ...(host.data.changeOrders ? { openChangeOrders: () => openItem({ kind: 'hub', section: 'change-orders' }) } : {}),
     },
     organization: {
       openGroups: () => openItem({ kind: 'hub', section: 'versions' }),
@@ -4195,6 +4249,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const next = heightAfterChoosingPart(placeHeightFt, placeHeightTyped.current, entry.definition.category)
     placeHeightTyped.current = next.typed
     setPlaceHeightFt(next.heightFt)
+  }
+  const placeFromLibrary = (entry: CatalogEntry) => {
+    if (viewerError && placementTarget?.item?.kind === 'model') {
+      toast.error('Create a floor plan or retry the 3D view before placing a part.')
+      return
+    }
+    openPlacementTarget()
+    chooseTool('place')
+    pickPart(entry)
+    setLibraryOpen(false)
   }
   const editCatalogPart = (entry: CatalogEntry) => {
     if (!entry.definition.model) setShapeEditor({ entry })
@@ -4530,16 +4594,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onNew={() => setPartEditor({ definition: null })}
             onOpenSketch={(definition, sketchAction) => setPartEditor({ definition, freshCopy: true, sketchAction })}
             onEdit={editCatalogPart}
-            onPlace={entry => {
-              if (viewerError && placementTarget?.item?.kind === 'model') {
-                toast.error('Create a floor plan or retry the 3D view before placing a part.')
-                return
-              }
-              openPlacementTarget()
-              chooseTool('place')
-              pickPart(entry)
-              setLibraryOpen(false)
-            }}
+            onPlace={placeFromLibrary}
           >
             {librarySection !== 'parts' && model && (() => {
               const selectedSingle = selection?.kind === 'authored' ? selection.element : null
@@ -4584,27 +4639,42 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     if (err) toast.error(err)
                     else toast.success(`Applied ${layerSet.name}.`)
                   }}
-                  onAttachVisualAsset={(asset) => {
+                  onPlaceVisualAsset={(asset) => {
+                    if (!canEdit) return
+                    const entry = catalog.find((e) => e.typeId === asset.partTypeId)
+                    if (entry) placeFromLibrary(entry)
+                    else toast.error(`${asset.name} isn't in this model's parts. Turn on the add-on it comes from.`)
+                  }}
+                  onAttachVisualAsset={async (asset) => {
                     if (!canEdit || !selectedPartType) return
-                    const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
-                    const err = submitWithUndo(
-                      {
-                        type: 'save_part_types',
-                        label,
-                        types: [
-                          {
-                            typeId: selectedPartType.id,
-                            definition: {
-                              ...selectedPartType.definition,
-                              visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
-                            },
-                          },
-                        ],
+                    const { id: typeId, definition: { typeName } } = selectedPartType
+                    if (asset.partVisualId) {
+                      const drawn = withPartVisual(selectedPartType.definition, asset.partVisualId)
+                      if (!drawn.ok) {
+                        toast.error(drawn.problem)
+                        return
+                      }
+                      const label = `Attach visual asset ${asset.name} to ${typeName}`
+                      const err = submitWithUndo({ type: 'save_part_types', label, types: [{ typeId, definition: drawn.definition }] }, label)
+                      if (err) toast.error(err)
+                      else toast.success(`Attached ${asset.name} to ${typeName}.`)
+                      return
+                    }
+                    // The server keeps a copy of the file with the model before it answers, so this can take a while.
+                    const shown = toast.loading(`Attaching ${asset.name} to ${typeName}…`)
+                    const refused = await readThenEdit({
+                      session: () => sessionRef.current,
+                      read: () => assetToWear('/api/library', asset),
+                      edit: (visualAsset, element) => {
+                        // The type may have changed while the file was read.
+                        const type = element(typeId)
+                        if (type?.kind !== 'part_type') return `${typeName} is no longer in this model.`
+                        const label = `Attach visual asset ${asset.name} to ${type.definition.typeName}`
+                        return { label, command: { type: 'save_part_types', label, types: [{ typeId: type.id, definition: { ...type.definition, visualAsset } }] } }
                       },
-                      label,
-                    )
-                    if (err) toast.error(err)
-                    else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
+                    })
+                    if (refused !== null) toast.error(`${asset.name} wasn't attached to ${typeName}.`, { id: shown, description: refused })
+                    else toast.success(`Attached ${asset.name} to ${typeName}.`, { id: shown })
                   }}
                   onScatterAsset={(asset) => {
                     if (!canEdit) return
@@ -5241,6 +5311,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       else if (dialog === 'change_orders') setHistoryDialog('change_orders')
                       else if (dialog === 'coordination') setCoordinationOpen(true)
                     }}
+                    changeOrdersOpen={historyDialog === 'change_orders'}
                     branchChannel={syncChannel}
                     connected={socketLive}
                     saving={save.pending > 0}
@@ -5442,7 +5513,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
-          <WalkShell walk={walk} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} />
+          <WalkShell walk={walk} edit={walkEdit} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} />
           {!gameWalking && toolHint && !dragHint && !blocker && (
             <ToolHintBar text={toolHint} tone={toolHint === refusal ? 'warning' : 'info'} style={propertiesOpen ? { right: propertiesWidth + 24 } : undefined} />
           )}
@@ -5772,6 +5843,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             </ResizableSideRail>
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
+          {!showDrawing && (
+            <ModelFromStore store={modelStore}>{(shown) => <DesignMetricsStrip projectId={projectId} model={shown} />}</ModelFromStore>
+          )}
           {coordinationOpen && (
             <ModelFromStore store={modelStore}>
               {(shown) =>

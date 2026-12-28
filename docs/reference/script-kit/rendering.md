@@ -21,9 +21,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
-- [`rendering.visualAssets`](#renderingvisualassets): Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
+- [`rendering.visualAssets`](#renderingvisualassets): Lists registered 3D visual assets from every trade with compact details.
 - [`rendering.visualAsset`](#renderingvisualasset): Resolves one registered `kernel.visual_asset` entry by id or case-insensitive name, including its full `.glb`/`.gltf` URI and dimensions.
-- [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
+- [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered visual asset to an existing `part_type` by asset id.
 - [`rendering.solarPosition`](#renderingsolarposition): Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
 - [`rendering.setSiteContext`](#renderingsetsitecontext): Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
 - [`rendering.setViewAtmosphere`](#renderingsetviewatmosphere): Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.
@@ -597,13 +597,13 @@ export default defineScript({
 
 ## rendering.attachVisualAsset
 
-Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: "architecture.walnut_wood" }` wears that material, at its real size, in a Realistic view.
+Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: "architecture.walnut_wood" }` wears that material, at its real size, in a Realistic view. The server never fetches `uri`: each signed-in person's page loads it, and a guest's page doesn't, so guests see the parametric body. To have guests and colleagues see the file, give the library address (`/api/library/blobs/...`) of a .glb you uploaded yourself as `uri`, and its `sha384:` digest as `digest`: applying the script then keeps a copy with the model, and everyone who can open the model, guests included, can get it. With any other address or digest nothing is kept, and a digest the model has no record of gets nobody a file.
 
 ```ts
 attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: RenderingVisualAssetSpec): void
 ```
 
-Topics: rendering, gltf, glb, draco, ktx2, visual asset, furniture, mesh, part_type, realistic
+Topics: rendering, gltf, glb, draco, ktx2, visual asset, furniture, mesh, part_type, realistic, digest, guest, kept with the model
 
 <details><summary>Example script</summary>
 
@@ -735,13 +735,13 @@ export default defineScript({
 
 ## rendering.visualAssets
 
-Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
+Lists registered 3D visual assets from every trade with compact details. Filter by `domain`, `category`, `materialId`, `componentType`, `catalogKind`, `featured` or `query`. Structural framing, trusses, connectors, steel and footings (`domain: "structural"`) each name the built-in part type to place them with (`partTypeId`), where their zero is (`origin`), and that their sizes are generic (`dimensionBasis`). Example `structural-visual-assets`.
 
 ```ts
 visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[]
 ```
 
-Topics: rendering, visual asset, library, glb, mep, cable tray, conduit, trees, vegetation, catalog
+Topics: rendering, visual asset, library, glb, mep, cable tray, conduit, trees, vegetation, catalog, framing, joist hanger, hold-down, truss, i-joist, glulam, footing, structural
 
 <details><summary>Example script</summary>
 
@@ -789,7 +789,7 @@ export default defineScript({
 
 ## rendering.attachLibraryAsset
 
-Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
+Attaches a registered visual asset to an existing `part_type` by asset id. An asset with a `partVisualId` is drawn from the part's own sizes and follows them. It goes only on a part with the same parameters and the same outline, and takes no scale or offset. The part's own geometry stays what checks, quantities and drawings read.
 
 ```ts
 attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void

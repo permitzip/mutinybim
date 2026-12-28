@@ -16,12 +16,14 @@ import {
   type Revision,
   type Vec2,
 } from "@permitzip/bim-kernel";
+import { STUDY_WATER_SYSTEMS } from "./showcase-study-valves";
 import { PIPE_GRADE_SYSTEM } from "./showcase-pipe-grade";
 
 import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
 
 import { SERVICE_COORDINATION_WATER } from "./showcase-service-coordination";
+import { SERVICE_NETWORKS_WATER, SERVICE_NETWORKS_DRAINS } from "./showcase-service-networks";
 import { IFC_PITCHED_REDUCER_SYSTEM_ID } from "./showcase-ifc-pitched-reducer";
 import { VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM } from "./showcase-vent-open-ends";
 
@@ -749,8 +751,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // S-627, G-938, P-117 and P-119 are separate studies outside the building's plumbing network.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, IFC_PITCHED_REDUCER_SYSTEM_ID, PIPE_GRADE_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM] },
+            // P-001 valve study and the other isolated studies are outside the building's plumbing network.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...STUDY_WATER_SYSTEMS, ...SERVICE_COORDINATION_WATER, ...SERVICE_NETWORKS_WATER, ...SERVICE_NETWORKS_DRAINS, IFC_PITCHED_REDUCER_SYSTEM_ID, PIPE_GRADE_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM] },
           },
         },
       ]

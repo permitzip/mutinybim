@@ -16,6 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.terrainWallContact`](#civilterrainwallcontact): Declares which terrain must reach the left or right face of a straight wall, between two plan points along it.
 - [`civil.terrainWallFindings`](#civilterrainwallfindings): Checks one saved terrain-to-wall contact with a length tolerance.
 - [`civil.buildGradingSurface`](#civilbuildgradingsurface): Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing.
+- [`civil.slopeTieIn`](#civilslopetiein): Runs cut and fill slopes out from a graded edge (a road's edge, a pad, any feature line) to a grading surface, and says where each lands, how far out, whether it is cut or fill, and which never land.
 - [`civil.earthwork`](#civilearthwork): Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with topsoil strip, cut shrink / fill swell factors, subgrade strata, and phase/zone breakdowns.
 - [`civil.gradingDiagnostics`](#civilgradingdiagnostics): Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`).
 - [`civil.timeOfConcentration`](#civiltimeofconcentration): Computes catchment Time of Concentration using Kirpich or multi-segment TR-55 (sheet, shallow concentrated, open channel) with optional IDF rainfall intensity and composite C (`civil.time_of_concentration`).
@@ -36,7 +37,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` & `<Alignments>` (`civil.import_landxml_pipe_networks`).
 - [`civil.exportLandXml`](#civilexportlandxml): Exports civil pipe networks, surfaces & alignments to LandXML 1.2 (`civil.export_landxml`).
 - [`civil.plant`](#civilplant): Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight).
-- [`civil.plantingLayout`](#civilplantinglayout): Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions.
+- [`civil.plantList`](#civilplantlist): Counts the plants placed in the model by key, botanical and common name, size and container, with the ids of the plants behind each count and the beds they stand in.
+- [`civil.plantingLayout`](#civilplantinglayout): Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant, or a mix of several, at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions.
 - [`civil.groundcover`](#civilgroundcover): A groundcover planting as an area fill: a civil.site_surface of civil.groundcover, depth thick (default 6 in.) on the level.
 - [`civil.amenity`](#civilamenity): Places a built-in amenity: sling chaise lounge, 9 ft market umbrella (open: false furls it), 10 ft freestanding cabana, or round fire pit in a curved bench (its fire glows at dusk).
 - [`civil.scaleFigure`](#civilscalefigure): Places a scale figure: standing adult 1750 mm tall, or seated with hips on an 18 in. seat (on a bench or chair).
@@ -49,8 +51,20 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
+- [`civil.alignment`](#civilalignment): Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station.
+- [`civil.road`](#civilroad): Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge.
+- [`civil.roadReport`](#civilroadreport): A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave.
+- [`civil.roadGround`](#civilroadground): A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all.
+- [`civil.gradeRoad`](#civilgraderoad): Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
+- [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
+- [`civil.placeMassingFit`](#civilplacemassingfit): Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them.
+- [`civil.featureLineExchange`](#civilfeaturelineexchange): Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none.
+- [`civil.placeFeatureLineExchange`](#civilplacefeaturelineexchange): Places a live table of feature lines as an IFC file states them on a sheet (calculation block civil.feature_line_exchange): each line written as a 3D curve with its points, low and high heights and 3D length, and each line without one with the reason, as civil.featureLineExchange reads them.
+- [`civil.importStreetReference`](#civilimportstreetreference): Places the street centerlines of an OpenStreetMap GeoJSON export on the plan as reference linework (civil.street_reference), laid out from the site's latitude, longitude and true north and cut to a circle of up to 2 km about its base point.
+- [`civil.streetReferences`](#civilstreetreferences): Reads every street reference in the model: each street's plan points, way number, name and class, the credit, license and extract date, what was left out and why, the most the flat map can shift a point, and status site_changed when the site's location, true north or base point is no longer what the streets were placed with. surveyed is always false.
+- [`civil.placeStreetReference`](#civilplacestreetreference): Places a live table of one street reference on a sheet (calculation block civil.street_reference): its credit, license, extract date and placement, whether the site has moved since, what was left out, and each street with its source number, class and length.
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
 - [`civil.clearVision`](#civilclearvision): What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear.
 - [`civil.plantSpread`](#civilplantspread): Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed.
@@ -336,6 +350,66 @@ export default defineScript({
     // A walk with its top at grade shows over the surface.
     building.floor(ctx, { level: "L1", points: [{ x: units.ft(5), y: units.ft(5) }, { x: units.ft(9), y: units.ft(5) }, { x: units.ft(9), y: units.ft(25) }, { x: units.ft(5), y: units.ft(25) }], thickness: units.in(4), baseOffset: units.ft(100) });
     ctx.report("Proposed TIN", { fg });
+  },
+});
+```
+
+</details>
+
+## civil.slopeTieIn
+
+Runs cut and fill slopes out from a graded edge (a road's edge, a pad, any feature line) to a grading surface, and says where each lands, how far out, whether it is cut or fill, and which never land. Give both slopes as run for each 1 of rise; none is assumed. Slopes fan round outside corners and meet in a valley inside corners. Give spacing where the ground isn't one flat plane. draw: true also draws the daylight line (role daylight), one for each unbroken run, and refuses when slopes run into each other. A drawn line that no longer fits is listed. It changes no surface: build the slopes with civil.buildGradingSurface from the edge and the daylight line, then civil.earthwork for the volumes. Whether the soil stands at a slope isn't checked. For a live table: documents.placeCalcBlock(ctx, sheet, "civil.slope_tie_in", at, { subjectId: line, options: { surfaceId, side: "right", cutRun: 3, fillRun: 3, maxDistanceMm: 30000 } }).
+
+```ts
+slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn
+```
+
+Topics: civil, grading, daylight, daylight line, tie-in, tie into existing ground, side slope, cut slope, fill slope, embankment, catch point, road edge, pad, earthwork, C-126
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Slope a pad's edge out to existing ground, see where it lands, then draw the daylight line, build the slopes and
+ * count the fill.
+ *
+ * The pad is 10 x 10 m and stands 1 m above level ground, with 2:1 slopes. By hand: 100 m3 under the pad, 40 under four
+ * straight slopes, and 3.8 at the corners (four, each two triangles of 2 x 2 x sin 45 / 2 m2, a third of 1 m high).
+ * That is 143.8 m3.
+ *
+ * Run it: `npm run example -- slope-tie-in`.
+ */
+import { building, civil, defineScript, documents, units, type CivilSlopeTieIn } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+const at = (x: number, y: number, z: number) => ({ x: m(1000 + x), y: m(460 + y), elevation: m(z) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "C-127", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Slope a sample pad out to level ground, draw where it lands and count the fill." });
+    const level = building.level(ctx, { name: "Tie-in ground", elevation: m(0) });
+    const ground = civil.buildGradingSurface(ctx, { id: "tie-in-ground", name: "Tie-in ground", role: "existing", linearUnit: "m", level, featureLineIds: [], spotPoints: [at(-10, -10, 0), at(20, -10, 0), at(20, 20, 0), at(-10, 20, 0)] });
+    const pad = civil.featureLine(ctx, { id: "tie-in-pad", name: "Pad edge", role: "building_pad", closed: true, level, vertices: [at(0, 0, 1), at(10, 0, 1), at(10, 10, 1), at(0, 10, 1)] });
+
+    // Drawn counterclockwise, so the ground is on the right.
+    const spec = { line: pad, surface: ground, side: "right", cutSlope: 3, fillSlope: 2 } as const;
+    const tell = (title: string, t: CivilSlopeTieIn) => ctx.report(title, { lands: t.points.filter((p) => p.to).length, of: t.points.length, furthestFillMm: Math.round(t.furthestFillMm), toSortOut: t.problems.map((p) => p.message) });
+    // Too short a reach leaves every slope open, and says so.
+    tell("Looking 1.5 m out", civil.slopeTieIn(ctx, { ...spec, maxDistance: m(1.5) }));
+    const tie = civil.slopeTieIn(ctx, { ...spec, maxDistance: m(10), draw: true, level });
+    tell("Looking 10 m out", tie);
+
+    const lands = (tie.runs[0]?.points ?? []).map((p) => ({ x: mm(p.x), y: mm(p.y) }));
+    const graded = civil.buildGradingSurface(ctx, { id: "tie-in-graded", name: "Pad and slopes", role: "proposed", linearUnit: "m", level, featureLineIds: [pad, ...tie.createdIds], outerBoundary: lands });
+    const volume = civil.earthwork(ctx, { existingId: ground, proposedId: graded, cutShrinkFactor: 1, fillSwellFactor: 1 });
+    ctx.report("Earthwork", volume.ok ? volume.run.values.filter((v) => ["compacted_fill_m3", "bank_cut_m3"].includes(v.key)).map((v) => `${v.label}: ${typeof v.value === "number" ? v.value.toFixed(2) : v.value} ${v.unit}`) : volume.reason);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SLOPE TIE-IN", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, "civil.slope_tie_in", { x: mm(20), y: mm(20) }, { subjectId: pad, title: "PAD EDGE: SLOPES", options: { surfaceId: ground, side: "right", cutRun: 3, fillRun: 2, maxDistanceMm: 10_000 } });
   },
 });
 ```
@@ -715,7 +789,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, fitting: "bend_90", testPressurePsi: 150 });
+    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, elevationChange: units.ft(12), fitting: "bend_90", testPressurePsi: 150 });
     ctx.report("Fire main hydraulics", ph);
   },
 });
@@ -896,15 +970,77 @@ export default defineScript({
 
 </details>
 
+## civil.plantList
+
+Counts the plants placed in the model by key, botanical and common name, size and container, with the ids of the plants behind each count and the beds they stand in. Reports what the list lacks: a missing key, name, size or container, one key on two plants or sizes, one plant under two keys, and two plants on the same spot. Give expected ({ QR: 4, MC: 36 }) to compare a plant list with what is placed. A blank stays null; it is never filled in from the symbol. Narrow it with beds. To print it on a sheet and have it follow the plants, place the live block: documents.placeCalcBlock(ctx, sheet, "civil.plant_list", at, { options: { beds: "bed-1, bed-2", expected: "QR=4, MC=36" } }). It knows no planting rule. Set reads: { all: true }. Edits nothing.
+
+```ts
+plantList(ctx: ScriptContext, spec?: CivilPlantListSpec): CivilPlantList
+```
+
+Topics: civil, landscape, plant list, plant count, plant schedule check, planting reconciliation, count plants, missing plant data, duplicate plants, botanical name, container size, caliper, plants per bed, C-124
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Count a small bed's plants, find what its plant list is missing, fix it, and print the list as a live block.
+ *
+ * `civil.plantList` reads what each placed plant states. A blank stays blank: it never takes a species or size from the
+ * drawn symbol. `expected` is the script's own list to compare with.
+ *
+ * Run it: `npm run example -- plant-list`.
+ */
+import { building, civil, defineScript, documents, units, type CivilPlantList } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "C-125", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Count a sample bed's plants and print the plant list on a new sheet." });
+    const level = building.level(ctx, { name: "Planting level", elevation: ft(400) });
+    const bed = civil.groundcover(ctx, { level, id: "list-bed", species: "Mulch", points: [at(0, 0), at(24, 0), at(24, 9), at(0, 9)] });
+    const grass = civil.plantingLayout(ctx, {
+      bed, plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" }, spacing: ft(3), edgeSetback: ft(1.5), pattern: "square",
+      exclusions: [[at(9, 0), at(15, 0), at(15, 9), at(9, 9)]], schedule: { container: "#3 Cont." }, create: true,
+    }).created;
+    const palm = civil.plant(ctx, { species: "foxtail_palm", level, at: at(12, 4.5), onSlab: bed, mark: "FP" }).id;
+
+    const tell = (title: string, list: CivilPlantList) => ctx.report(title, {
+      plants: list.rows.map((r) => `${r.key ?? "no key"}: ${r.quantity} ${r.botanicalName ?? "(no botanical name)"}`),
+      toSortOut: list.problems.map((p) => p.message),
+    });
+    const ask = { beds: [bed], expected: { MC: 18, FP: 1 } };
+    tell("As placed", civil.plantList(ctx, ask));
+
+    // How tall a plant is drawn isn't the size it's bought at, so the list asks for that too.
+    ctx.edit({ type: "set_element_values", elementIds: [...grass], values: { "civil.plant_height_ft": 2 } });
+    // A plant placed on its own has no class yet, and only a plant's class has these values.
+    ctx.edit({ type: "set_element_class", elementIds: [palm], classId: "civil.plant" });
+    ctx.edit({ type: "set_element_values", elementIds: [palm], values: { "civil.botanical_name": "Wodyetia bifurcata", "civil.common_name": "Foxtail Palm", "civil.plant_height_ft": 14, "civil.plant_container": "B&B" } });
+    tell("With the blanks filled in", civil.plantList(ctx, ask));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "PLANT LIST", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, "civil.plant_list", { x: mm(20), y: mm(20) }, { title: "SAMPLE BED: PLANTS", options: { beds: bed, expected: "MC=18, FP=1" } });
+  },
+});
+```
+
+</details>
+
 ## civil.plantingLayout
 
-Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.
+Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant, or a mix of several, at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. For a mix, give each plant a weight in place of plant: each gets the whole number of places nearest its share, and groupSize keeps that many of a kind together. A mix with too few places for every plant, or for its atLeast, is refused (example planting-mix). Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.
 
 ```ts
 plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout
 ```
 
-Topics: civil, landscape, planting layout, planting, plant spacing, on center, fill bed, planting bed, shrub, triangular spacing, square spacing, plant grid, mass planting, plant schedule
+Topics: civil, landscape, planting layout, planting, plant spacing, on center, fill bed, planting bed, shrub, triangular spacing, square spacing, plant grid, mass planting, plant schedule, planting mix, mixed planting, species mix, plant palette, drifts, percent of each plant
 
 <details><summary>Example script</summary>
 
@@ -1364,6 +1500,356 @@ export default defineScript({
 
 </details>
 
+## civil.alignment
+
+Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station. Grades are straight between profile points, so there are no vertical curves. Plans draw it dashed with a tick and station at each 100 ft (20 m in metric). A road needs a radius at any corner over 5 degrees. A LandXML import with includeAlignments makes the same kind of centreline. Returns its id.
+
+```ts
+alignment(ctx: ScriptContext, spec: AlignmentSpec): string
+```
+
+Topics: road, centreline, alignment, stationing, corridor, cross-section, lane, curb, sidewalk, cycle lane, parking lane, C-123, profile, centerline
+
+Search phrases: draw a road centerline, road alignment, vertical profile
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.road
+
+Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked, and junctions aren't made. Returns the road's id.
+
+```ts
+road(ctx: ScriptContext, spec: RoadSpec): string
+```
+
+Topics: road, centreline, alignment, stationing, corridor, cross-section, lane, curb, sidewalk, cycle lane, parking lane, C-123, road section, street, pavement
+
+Search phrases: lay out a street, road cross section, sweep a road along an alignment, lanes and curbs
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.roadReport
+
+A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave. Edits nothing. The live sheet block civil.road_quantities prints it on a centreline, with options road and station (mm).
+
+```ts
+roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
+```
+
+Topics: road, centreline, alignment, stationing, corridor, cross-section, lane, curb, sidewalk, cycle lane, parking lane, C-123, road quantities, pavement area, paving takeoff
+
+Search phrases: road quantities, pavement area and volume, road levels at a station
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.roadGround
+
+A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all. It measures to the underside of the road's layers, or at: "finish" to the top. slopes gives the run for a rise of 1 in cut and in fill and the furthest to look; without them only the ground under the road counts. No total is given when some of the road has no ground under it or a slope doesn't land, and notCompared says where. surfaces lists what civil.gradeRoad made from this road and whether each still fits. Edits nothing. The live sheet block civil.road_ground prints it on a centreline, with options ground, road, at, every, cutRun, fillRun and maxDistance (mm).
+
+```ts
+roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport
+```
+
+Topics: road, corridor, grading, earthwork, cut and fill, subgrade, formation, side slopes, daylight, C-131
+
+Search phrases: road earthwork volumes, cut and fill along a road, road cross-section against existing ground
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-grading
+ * Lays a street over sloping ground, grades the ground to the underside of its layers with side slopes, and puts the
+ * contours and the live cut and fill on a sheet. The ground, widths, falls and slopes are made up.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-132", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay a street over sloping ground, grade it in, and list its cut and fill on a new sheet." });
+    const level = building.level(ctx, { name: "Grading study", elevation: m(200) });
+    // The ground climbs to the north and east.
+    const ground = civil.buildGradingSurface(ctx, {
+      name: "Grading study ground", role: "existing", level, featureLineIds: [],
+      spotPoints: ([[-20, -40, 198], [110, -40, 200.5], [110, 40, 203], [-20, 40, 200.5]] as const).map(([x, y, z]) => ({ x: m(x), y: m(y), elevation: m(z) })),
+    });
+    const alignment = civil.alignment(ctx, {
+      name: "Bank Lane", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }],
+      profile: [{ station: m(0), elevation: m(0.4) }, { station: m(90), elevation: m(0.4) }],
+    });
+    const road = civil.road(ctx, {
+      alignment, name: "Bank Lane",
+      both: [
+        { use: "lane", width: m(3), fall: 2, depth: mm(300), material: "civil.asphalt_paving" },
+        { use: "shoulder", width: m(1), fall: 4, depth: mm(300), material: "civil.asphalt_paving" },
+      ],
+    });
+
+    const slopes = { cut: 2, fill: 3, maxDistance: m(20) };
+    const graded = civil.gradeRoad(ctx, { road, ground, name: "Bank Lane subgrade", slopes });
+    const read = civil.roadGround(ctx, { road, ground, slopes });
+    // The same volumes from the triangles of the two surfaces, which shares no code with the sections.
+    const check = civil.earthwork(ctx, { existingId: ground, proposedId: graded });
+    ctx.report("Cut and fill", {
+      cutM3: read.cutM3?.toFixed(1), fillM3: read.fillM3?.toFixed(1), notCompared: read.notCompared.map((n) => n.message), surfaces: read.surfaces.map((s) => `${s.name}: ${s.fits ? "fits" : "out of date"}`),
+      byTriangles: check.ok ? ["bank_cut_m3", "compacted_fill_m3"].map((key) => `${key}: ${Number(check.run.values.find((v) => v.key === key)?.value).toFixed(1)}`) : check.reason,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Bank Lane grading plan", scale: 500, discipline: "civil", crop: { from: { x: m(0), y: m(-18) }, to: { x: m(75), y: m(18) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BANK LANE GRADING", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
+    // Live: moving the street or changing the ground redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.gradeRoad
+
+Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name. Contours, spot heights, ponding checks and civil.earthwork read it like any other surface. It covers the road and its slopes only, not the rest of the site. It keeps what it was built from, and the model check civil.road_surface_out_of_date finds it when the road or the ground has moved. replace: true grades it again. Refuses, with the station, a slope that doesn't land, missing ground and slopes that fold over each other inside a curve. Returns the surface's id.
+
+```ts
+gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string
+```
+
+Topics: road, corridor, grading, earthwork, cut and fill, subgrade, formation, side slopes, daylight, C-131, grading surface
+
+Search phrases: grade a road into the ground, subgrade surface, corridor surface with side slopes
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-grading
+ * Lays a street over sloping ground, grades the ground to the underside of its layers with side slopes, and puts the
+ * contours and the live cut and fill on a sheet. The ground, widths, falls and slopes are made up.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-132", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay a street over sloping ground, grade it in, and list its cut and fill on a new sheet." });
+    const level = building.level(ctx, { name: "Grading study", elevation: m(200) });
+    // The ground climbs to the north and east.
+    const ground = civil.buildGradingSurface(ctx, {
+      name: "Grading study ground", role: "existing", level, featureLineIds: [],
+      spotPoints: ([[-20, -40, 198], [110, -40, 200.5], [110, 40, 203], [-20, 40, 200.5]] as const).map(([x, y, z]) => ({ x: m(x), y: m(y), elevation: m(z) })),
+    });
+    const alignment = civil.alignment(ctx, {
+      name: "Bank Lane", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }],
+      profile: [{ station: m(0), elevation: m(0.4) }, { station: m(90), elevation: m(0.4) }],
+    });
+    const road = civil.road(ctx, {
+      alignment, name: "Bank Lane",
+      both: [
+        { use: "lane", width: m(3), fall: 2, depth: mm(300), material: "civil.asphalt_paving" },
+        { use: "shoulder", width: m(1), fall: 4, depth: mm(300), material: "civil.asphalt_paving" },
+      ],
+    });
+
+    const slopes = { cut: 2, fill: 3, maxDistance: m(20) };
+    const graded = civil.gradeRoad(ctx, { road, ground, name: "Bank Lane subgrade", slopes });
+    const read = civil.roadGround(ctx, { road, ground, slopes });
+    // The same volumes from the triangles of the two surfaces, which shares no code with the sections.
+    const check = civil.earthwork(ctx, { existingId: ground, proposedId: graded });
+    ctx.report("Cut and fill", {
+      cutM3: read.cutM3?.toFixed(1), fillM3: read.fillM3?.toFixed(1), notCompared: read.notCompared.map((n) => n.message), surfaces: read.surfaces.map((s) => `${s.name}: ${s.fits ? "fits" : "out of date"}`),
+      byTriangles: check.ok ? ["bank_cut_m3", "compacted_fill_m3"].map((key) => `${key}: ${Number(check.run.values.find((v) => v.key === key)?.value).toFixed(1)}`) : check.reason,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Bank Lane grading plan", scale: 500, discipline: "civil", crop: { from: { x: m(0), y: m(-18) }, to: { x: m(75), y: m(18) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BANK LANE GRADING", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
+    // Live: moving the street or changing the ground redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
+  },
+});
+```
+
+</details>
+
 ## civil.yieldStudy
 
 Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.
@@ -1501,6 +1987,561 @@ export default defineScript({
       before: { units: before.units, binding: before.binding },
       after: { units: after.units, binding: after.binding, bindingMessage: after.bindingMessage },
     });
+  },
+});
+```
+
+</details>
+
+## civil.massingFit
+
+Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap. Each breach says by how much and where (floor outside the setbacks as plan pieces, by storey). A slab with use struct.roof* is the roof: it sets the top and is not floor area. A control not stated leaves its check open (envelope unknown, unless another check fails); a slab that can't be measured is named, not dropped. Needs every slab and zone in the script's reads. Writes nothing.
+
+```ts
+massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
+```
+
+Topics: civil, massing fit, massing option, zoning envelope, setbacks, height cap, lot coverage, far, breach, target area, C-121
+
+Search phrases: massing fit zoning envelope, does my massing fit the zoning, check massing against setbacks height far
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeMassingFit
+
+Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them. The block stores the group, the parcel and the stated controls, never the figures, so moving, adding or deleting a floor, editing the parcel or setback zone, or an undo, shows the next time the sheet draws or prints. Returns the block's id.
+
+```ts
+placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+```
+
+Topics: civil, massing fit, live sheet, calculation block, massing options sheet, C-121
+
+Search phrases: put the massing fit on a sheet, live massing table
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+</details>
+
+## civil.featureLineExchange
+
+Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none. It reads the same face the export writes from, so the answer and the file agree point for point. A point counts only when its height is stated: an elevation, a grade from the point before, a height between two stated ones, or a surface that reaches it. A line with a point the plan only fills in to draw it, a point set on a missing surface, or fewer than two distinct points has no curve, and the reason names the point. Omit featureLineIds for every feature line (read civil.feature_line in reads.kinds, no level or zone filter), or pass [] for none; a named id not in the model comes back without a curve, saying so. Writes nothing.
+
+```ts
+featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange
+```
+
+Topics: civil, feature line, grading, ifc, ifc export, 3d curve, polyline, IfcPolyline, Curve3D, axis representation, breakline, exchange, round trip, C-112
+
+Search phrases: export feature lines to ifc, feature line as 3d curve, why does a feature line have no curve in ifc, grading lines in ifc, check feature lines before ifc export
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Grading feature lines as IFC 3D curves: reads which Showcase feature lines
+ * an IFC file writes as true 3D curves (an IfcPolyline in an Axis / Curve3D
+ * representation, placed in its storey), with each curve's points and 3D
+ * length, the way Showcase C-112 prints them. The answer comes from the same
+ * face the export writes from, so it and the file agree point for point.
+ *
+ * It then adds a trial swale whose last point has no height. Its plan can
+ * still be drawn, but that height is not a surveyed one, so the file would
+ * keep the swale's name with no curve: the read says which point and why.
+ * Last, it places the live table on a new sheet and queues the IFC export.
+ *
+ * Run: npm run example -- feature-line-ifc-curves --showcase
+ */
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Read which grading feature lines an IFC file writes as 3D curves, show a line with an unstated height left without one, and place the live table on a sheet." },
+  run(ctx) {
+    ctx.label("Check grading feature lines as IFC 3D curves");
+    const before = civil.featureLineExchange(ctx);
+    if (before.lines.length === 0) {
+      ctx.report("Feature lines in an IFC file", "Draw a feature line with civil.featureLine to try this example.");
+      return;
+    }
+    // A trial swale: the first point has an elevation, the second a grade from it, the last nothing.
+    const swale = civil.featureLine(ctx, {
+      id: "fl-trial-swale", name: "Trial Swale", role: "swale", level: "Level 1",
+      vertices: [
+        { x: units.ft(80), y: units.ft(-20), elevation: units.ft(-0.6) },
+        { x: units.ft(60), y: units.ft(-20), gradePctFromPrev: -1.5 },
+        { x: units.ft(40), y: units.ft(-20) },
+      ],
+    });
+    const trial = civil.featureLineExchange(ctx, { featureLineIds: [swale, "fl-south-swale"] });
+    const sheet = documents.sheet(ctx, { number: "C-113", name: "FEATURE LINE CURVES (LIVE)", discipline: "civil" });
+    const block = civil.placeFeatureLineExchange(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, {
+      featureLineIds: [swale, "fl-south-swale"], title: "TRIAL SWALE BESIDE THE SOUTH SWALE",
+    });
+    documents.exportModel(ctx, { format: "ifc", fileName: "site.ifc" });
+    ctx.report("Feature lines in an IFC file", {
+      before: { curves: before.curves, withoutCurve: before.withoutCurve },
+      trial: trial.lines.map((l) => (l.curve
+        ? { id: l.id, curve: true, points: l.points.length, lengthFt: Math.round(units.in_(l.length, "ft") * 100) / 100 }
+        : { id: l.id, curve: false, reason: l.reason })),
+      block,
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeFeatureLineExchange
+
+Places a live table of feature lines as an IFC file states them on a sheet (calculation block civil.feature_line_exchange): each line written as a 3D curve with its points, low and high heights and 3D length, and each line without one with the reason, as civil.featureLineExchange reads them. The block stores only which lines to list, never the figures, so each time the sheet draws or prints it reads them again: an edit to a line or a surface it sits on, a deletion, or an undo shows on the sheet. Omit featureLineIds for every feature line, or pass [] for none. Returns the block's id.
+
+```ts
+placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
+```
+
+Topics: civil, feature line, ifc, 3d curve, live sheet, calculation block, sheet table, C-112
+
+Search phrases: put feature line curves on a sheet, live feature line ifc table
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Grading feature lines as IFC 3D curves: reads which Showcase feature lines
+ * an IFC file writes as true 3D curves (an IfcPolyline in an Axis / Curve3D
+ * representation, placed in its storey), with each curve's points and 3D
+ * length, the way Showcase C-112 prints them. The answer comes from the same
+ * face the export writes from, so it and the file agree point for point.
+ *
+ * It then adds a trial swale whose last point has no height. Its plan can
+ * still be drawn, but that height is not a surveyed one, so the file would
+ * keep the swale's name with no curve: the read says which point and why.
+ * Last, it places the live table on a new sheet and queues the IFC export.
+ *
+ * Run: npm run example -- feature-line-ifc-curves --showcase
+ */
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Read which grading feature lines an IFC file writes as 3D curves, show a line with an unstated height left without one, and place the live table on a sheet." },
+  run(ctx) {
+    ctx.label("Check grading feature lines as IFC 3D curves");
+    const before = civil.featureLineExchange(ctx);
+    if (before.lines.length === 0) {
+      ctx.report("Feature lines in an IFC file", "Draw a feature line with civil.featureLine to try this example.");
+      return;
+    }
+    // A trial swale: the first point has an elevation, the second a grade from it, the last nothing.
+    const swale = civil.featureLine(ctx, {
+      id: "fl-trial-swale", name: "Trial Swale", role: "swale", level: "Level 1",
+      vertices: [
+        { x: units.ft(80), y: units.ft(-20), elevation: units.ft(-0.6) },
+        { x: units.ft(60), y: units.ft(-20), gradePctFromPrev: -1.5 },
+        { x: units.ft(40), y: units.ft(-20) },
+      ],
+    });
+    const trial = civil.featureLineExchange(ctx, { featureLineIds: [swale, "fl-south-swale"] });
+    const sheet = documents.sheet(ctx, { number: "C-113", name: "FEATURE LINE CURVES (LIVE)", discipline: "civil" });
+    const block = civil.placeFeatureLineExchange(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, {
+      featureLineIds: [swale, "fl-south-swale"], title: "TRIAL SWALE BESIDE THE SOUTH SWALE",
+    });
+    documents.exportModel(ctx, { format: "ifc", fileName: "site.ifc" });
+    ctx.report("Feature lines in an IFC file", {
+      before: { curves: before.curves, withoutCurve: before.withoutCurve },
+      trial: trial.lines.map((l) => (l.curve
+        ? { id: l.id, curve: true, points: l.points.length, lengthFt: Math.round(units.in_(l.length, "ft") * 100) / 100 }
+        : { id: l.id, curve: false, reason: l.reason })),
+      block,
+    });
+  },
+});
+```
+
+</details>
+
+## civil.importStreetReference
+
+Places the street centerlines of an OpenStreetMap GeoJSON export on the plan as reference linework (civil.street_reference), laid out from the site's latitude, longitude and true north and cut to a circle of up to 2 km about its base point. Each street keeps its way number, name and highway class, and the credit, license and extract date you give are stored and printed on civil plans. It is not a survey: it has no widths or elevations, a grading surface can't use it, and an IFC file leaves it out. Streets that are proposed, under construction or gone, or that have no way number, are left out and counted. Reads the file you pass and downloads nothing. For OpenStreetMap data the credit is "© OpenStreetMap contributors" and the license "ODbL 1.0".
+
+```ts
+importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string
+```
+
+Topics: civil, street, road, centerline, openstreetmap, osm, geojson, highway, site context, vicinity, reference linework, attribution, ODbL, C-114
+
+Search phrases: import streets from openstreetmap, road centerlines from osm, vicinity map streets, import street geojson
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Streets around a site from an OpenStreetMap export, as reference linework.
+ *
+ * The extract here is made up, in the form OpenStreetMap exports GeoJSON. It
+ * stands in for a file you export yourself, so the example runs offline and
+ * gives the same answer each time. For real data, credit "© OpenStreetMap
+ * contributors", give the license "ODbL 1.0" and the day you exported it.
+ *
+ * It places the streets within 1,000 ft of the site, reads them back, then
+ * corrects the site's longitude to show that the streets go out of date, and
+ * places them again. The street list prints on sheet C-115.
+ *
+ * It sets the site's location, so run it on a blank model or a copy.
+ *
+ * Run: npm run example -- street-reference
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+/** Made-up streets near 40° N, 75° W. One is only proposed. */
+const EXTRACT = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "way/1001", properties: { highway: "primary", name: "Sample Avenue" }, geometry: { type: "LineString", coordinates: [[-75.006, 40.0015], [-74.9995, 40.0015], [-74.994, 40.0018]] } },
+    { type: "Feature", id: "way/1002", properties: { highway: "residential", name: "Example Street" }, geometry: { type: "LineString", coordinates: [[-74.9985, 40.0015], [-74.9985, 39.996]] } },
+    { type: "Feature", id: "way/1003", properties: { highway: "service" }, geometry: { type: "LineString", coordinates: [[-74.9985, 39.9992], [-74.9995, 39.9992]] } },
+    { type: "Feature", id: "way/1004", properties: { highway: "proposed", name: "Future Way" }, geometry: { type: "LineString", coordinates: [[-75.001, 40.001], [-75.001, 39.999]] } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "sheet", "civil.street_reference"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place streets from an OpenStreetMap export as reference linework and list where they came from." });
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const site = { latitudeDeg: 40, longitudeDeg: -75, elevation: ft(100), timeZoneOffsetHours: -5, label: "Sample site" };
+    building.setSiteLocation(ctx, { location: site });
+
+    const streets = {
+      id: "sample-streets", name: "Streets around the site", geoJson: EXTRACT, level, radius: ft(1000),
+      source: { attribution: "Sample streets, made up for this example", license: "Apache-2.0", extractedOn: "2026-12-01" },
+    };
+    const id = civil.importStreetReference(ctx, streets);
+    const read = () => civil.streetReferences(ctx).find((s) => s.id === id);
+    const placed = read();
+    ctx.report("Placed", {
+      streets: placed?.streets.map((s) => ({ id: s.sourceId, name: s.name, class: s.roadClass, feet: Math.round(units.in_(s.length, "ft")) })),
+      leftOut: placed?.leftOut, surveyed: placed?.surveyed,
+    });
+
+    building.setSiteLocation(ctx, { location: { ...site, longitudeDeg: -75.0002 } });
+    const moved = read();
+    civil.importStreetReference(ctx, { ...streets, replace: true });
+    const again = read();
+    ctx.report("After correcting the longitude", { before: moved?.status, afterImportingAgain: again?.status });
+
+    const plan = documents.planView(ctx, { level, name: "Streets around the site", scale: 4800, discipline: "civil",
+      crop: { from: { x: ft(-1050), y: ft(-1050) }, to: { x: ft(1050), y: ft(1050) } } });
+    const sheet = documents.sheet(ctx, { number: "C-115", name: "STREETS AROUND THE SITE", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: units.mm(95), y: units.mm(110) });
+    civil.placeStreetReference(ctx, sheet, { x: units.mm(182), y: units.mm(20) }, id, { textSize: units.mm(1.8) });
+  },
+});
+```
+
+</details>
+
+## civil.streetReferences
+
+Reads every street reference in the model: each street's plan points, way number, name and class, the credit, license and extract date, what was left out and why, the most the flat map can shift a point, and status site_changed when the site's location, true north or base point is no longer what the streets were placed with. surveyed is always false. Read civil.street_reference and site in reads.kinds. Writes nothing.
+
+```ts
+streetReferences(ctx: ScriptContext): readonly CivilStreetReference[]
+```
+
+Topics: civil, street, road, centerline, openstreetmap, osm, stale, source, license, C-114
+
+Search phrases: list imported streets, did the site move since the streets were imported
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Streets around a site from an OpenStreetMap export, as reference linework.
+ *
+ * The extract here is made up, in the form OpenStreetMap exports GeoJSON. It
+ * stands in for a file you export yourself, so the example runs offline and
+ * gives the same answer each time. For real data, credit "© OpenStreetMap
+ * contributors", give the license "ODbL 1.0" and the day you exported it.
+ *
+ * It places the streets within 1,000 ft of the site, reads them back, then
+ * corrects the site's longitude to show that the streets go out of date, and
+ * places them again. The street list prints on sheet C-115.
+ *
+ * It sets the site's location, so run it on a blank model or a copy.
+ *
+ * Run: npm run example -- street-reference
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+/** Made-up streets near 40° N, 75° W. One is only proposed. */
+const EXTRACT = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "way/1001", properties: { highway: "primary", name: "Sample Avenue" }, geometry: { type: "LineString", coordinates: [[-75.006, 40.0015], [-74.9995, 40.0015], [-74.994, 40.0018]] } },
+    { type: "Feature", id: "way/1002", properties: { highway: "residential", name: "Example Street" }, geometry: { type: "LineString", coordinates: [[-74.9985, 40.0015], [-74.9985, 39.996]] } },
+    { type: "Feature", id: "way/1003", properties: { highway: "service" }, geometry: { type: "LineString", coordinates: [[-74.9985, 39.9992], [-74.9995, 39.9992]] } },
+    { type: "Feature", id: "way/1004", properties: { highway: "proposed", name: "Future Way" }, geometry: { type: "LineString", coordinates: [[-75.001, 40.001], [-75.001, 39.999]] } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "sheet", "civil.street_reference"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place streets from an OpenStreetMap export as reference linework and list where they came from." });
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const site = { latitudeDeg: 40, longitudeDeg: -75, elevation: ft(100), timeZoneOffsetHours: -5, label: "Sample site" };
+    building.setSiteLocation(ctx, { location: site });
+
+    const streets = {
+      id: "sample-streets", name: "Streets around the site", geoJson: EXTRACT, level, radius: ft(1000),
+      source: { attribution: "Sample streets, made up for this example", license: "Apache-2.0", extractedOn: "2026-12-01" },
+    };
+    const id = civil.importStreetReference(ctx, streets);
+    const read = () => civil.streetReferences(ctx).find((s) => s.id === id);
+    const placed = read();
+    ctx.report("Placed", {
+      streets: placed?.streets.map((s) => ({ id: s.sourceId, name: s.name, class: s.roadClass, feet: Math.round(units.in_(s.length, "ft")) })),
+      leftOut: placed?.leftOut, surveyed: placed?.surveyed,
+    });
+
+    building.setSiteLocation(ctx, { location: { ...site, longitudeDeg: -75.0002 } });
+    const moved = read();
+    civil.importStreetReference(ctx, { ...streets, replace: true });
+    const again = read();
+    ctx.report("After correcting the longitude", { before: moved?.status, afterImportingAgain: again?.status });
+
+    const plan = documents.planView(ctx, { level, name: "Streets around the site", scale: 4800, discipline: "civil",
+      crop: { from: { x: ft(-1050), y: ft(-1050) }, to: { x: ft(1050), y: ft(1050) } } });
+    const sheet = documents.sheet(ctx, { number: "C-115", name: "STREETS AROUND THE SITE", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: units.mm(95), y: units.mm(110) });
+    civil.placeStreetReference(ctx, sheet, { x: units.mm(182), y: units.mm(20) }, id, { textSize: units.mm(1.8) });
+  },
+});
+```
+
+</details>
+
+## civil.placeStreetReference
+
+Places a live table of one street reference on a sheet (calculation block civil.street_reference): its credit, license, extract date and placement, whether the site has moved since, what was left out, and each street with its source number, class and length. Returns the block's id.
+
+```ts
+placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
+```
+
+Topics: civil, street, openstreetmap, source, attribution, live sheet, calculation block, C-114
+
+Search phrases: put the street source on a sheet, openstreetmap credit on a drawing
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Streets around a site from an OpenStreetMap export, as reference linework.
+ *
+ * The extract here is made up, in the form OpenStreetMap exports GeoJSON. It
+ * stands in for a file you export yourself, so the example runs offline and
+ * gives the same answer each time. For real data, credit "© OpenStreetMap
+ * contributors", give the license "ODbL 1.0" and the day you exported it.
+ *
+ * It places the streets within 1,000 ft of the site, reads them back, then
+ * corrects the site's longitude to show that the streets go out of date, and
+ * places them again. The street list prints on sheet C-115.
+ *
+ * It sets the site's location, so run it on a blank model or a copy.
+ *
+ * Run: npm run example -- street-reference
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+/** Made-up streets near 40° N, 75° W. One is only proposed. */
+const EXTRACT = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "way/1001", properties: { highway: "primary", name: "Sample Avenue" }, geometry: { type: "LineString", coordinates: [[-75.006, 40.0015], [-74.9995, 40.0015], [-74.994, 40.0018]] } },
+    { type: "Feature", id: "way/1002", properties: { highway: "residential", name: "Example Street" }, geometry: { type: "LineString", coordinates: [[-74.9985, 40.0015], [-74.9985, 39.996]] } },
+    { type: "Feature", id: "way/1003", properties: { highway: "service" }, geometry: { type: "LineString", coordinates: [[-74.9985, 39.9992], [-74.9995, 39.9992]] } },
+    { type: "Feature", id: "way/1004", properties: { highway: "proposed", name: "Future Way" }, geometry: { type: "LineString", coordinates: [[-75.001, 40.001], [-75.001, 39.999]] } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "sheet", "civil.street_reference"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place streets from an OpenStreetMap export as reference linework and list where they came from." });
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const site = { latitudeDeg: 40, longitudeDeg: -75, elevation: ft(100), timeZoneOffsetHours: -5, label: "Sample site" };
+    building.setSiteLocation(ctx, { location: site });
+
+    const streets = {
+      id: "sample-streets", name: "Streets around the site", geoJson: EXTRACT, level, radius: ft(1000),
+      source: { attribution: "Sample streets, made up for this example", license: "Apache-2.0", extractedOn: "2026-12-01" },
+    };
+    const id = civil.importStreetReference(ctx, streets);
+    const read = () => civil.streetReferences(ctx).find((s) => s.id === id);
+    const placed = read();
+    ctx.report("Placed", {
+      streets: placed?.streets.map((s) => ({ id: s.sourceId, name: s.name, class: s.roadClass, feet: Math.round(units.in_(s.length, "ft")) })),
+      leftOut: placed?.leftOut, surveyed: placed?.surveyed,
+    });
+
+    building.setSiteLocation(ctx, { location: { ...site, longitudeDeg: -75.0002 } });
+    const moved = read();
+    civil.importStreetReference(ctx, { ...streets, replace: true });
+    const again = read();
+    ctx.report("After correcting the longitude", { before: moved?.status, afterImportingAgain: again?.status });
+
+    const plan = documents.planView(ctx, { level, name: "Streets around the site", scale: 4800, discipline: "civil",
+      crop: { from: { x: ft(-1050), y: ft(-1050) }, to: { x: ft(1050), y: ft(1050) } } });
+    const sheet = documents.sheet(ctx, { number: "C-115", name: "STREETS AROUND THE SITE", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: units.mm(95), y: units.mm(110) });
+    civil.placeStreetReference(ctx, sheet, { x: units.mm(182), y: units.mm(20) }, id, { textSize: units.mm(1.8) });
   },
 });
 ```

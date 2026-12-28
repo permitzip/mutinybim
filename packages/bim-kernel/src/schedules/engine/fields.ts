@@ -29,6 +29,8 @@ export type Elements = ModelState["elements"];
 
 export interface FieldType {
   readonly valueType: ValueType;
+  /** Element references display as text but compare as exact, case-sensitive IDs. */
+  readonly elementReference?: boolean;
   readonly kind?: Kind;
   /** The unit the model stores (and the default display unit). */
   readonly unit?: UnitCode;
@@ -62,6 +64,10 @@ export interface PathReader {
   readonly aggregation?: FieldDef["aggregation"];
   /** The record an element's value belongs to (`FieldDef.sharedBy`): totals fold it once per key. Own fields only. */
   sharedBy?(el: BimElement, elements: Elements): string | null;
+  /** What the element sorts by, when that isn't its value (`FieldDef.sortBy`). Own fields only. */
+  sortBy?(el: BimElement, elements: Elements): number | null;
+  /** How a group on this field is headed (`FieldDef.groupHeading`). Own fields only. */
+  readonly groupHeading?: FieldDef["groupHeading"];
   read(el: BimElement, elements: Elements, reads: string[]): CellValue;
   /** The final field read straight off an element already reached through the steps. */
   readAt(el: BimElement, elements: Elements, reads: string[]): CellValue;
@@ -80,6 +86,7 @@ function registryType(field: FieldDef): FieldType {
   const valueType: ValueType = field.valueType === "quantity" ? "quantity" : field.valueType === "boolean" ? "boolean" : field.valueType === "choice" ? "choice" : "text";
   return {
     valueType,
+    ...(field.valueType === "element" ? { elementReference: true } : {}),
     ...(field.kind === undefined ? {} : { kind: field.kind as Kind }),
     ...(field.unit === undefined ? {} : { unit: field.unit as UnitCode }),
     ...(field.choices === undefined ? {} : { choices: field.choices }),
@@ -144,6 +151,8 @@ function registryReader(registry: Registry, classId: string, path: string, conte
     ...(field.deps ? { deps: field.deps } : {}),
     ...(field.aggregation ? { aggregation: field.aggregation } : {}),
     ...(field.sharedBy && d.steps.length === 0 ? { sharedBy: (el: BimElement, elements: Elements) => field.sharedBy?.(el, readContext(elements)) ?? null } : {}),
+    ...(field.sortBy && d.steps.length === 0 ? { sortBy: (el: BimElement, elements: Elements) => field.sortBy?.(el, readContext(elements)) ?? null } : {}),
+    ...(field.groupHeading && d.steps.length === 0 ? { groupHeading: field.groupHeading } : {}),
     many: d.many,
     coarse: false,
     read(el, elements, reads) {

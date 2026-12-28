@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   RevisionGapError,
   applyChangeset,
@@ -284,10 +285,13 @@ function withReadableSettings(model: ModelState): ModelState {
   }
 }
 
+const welcomeIdentity = z.object({ copyGeneration: z.string().uuid().optional() });
+
 function isServerMessage(value: unknown): value is ServerMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const type = value.type;
-  return typeof type === "string" && SERVER_TYPES.has(type);
+  return typeof type === "string" && SERVER_TYPES.has(type)
+    && (type !== "welcome" || welcomeIdentity.safeParse(value).success);
 }
 
 function samePending(a: readonly CommandRequest[], b: readonly CommandRequest[]): boolean {
@@ -323,6 +327,7 @@ function newKey(actorId: string): string {
 export class SyncClient implements SyncAdapter {
   readonly backend: string = "dev-sequencer";
   private confirmed: ModelState | null = null;
+  private copyGeneration: string | undefined;
   private pending: CommandRequest[] = [];
   /** Requests awaiting an outcome, independent of whether their changeset already arrived. */
   private readonly submitted = new Map<string, CommandRequest>();
@@ -441,6 +446,7 @@ export class SyncClient implements SyncAdapter {
 
   /** Call when the transport opens (first connect or reconnect). */
   opened(): void {
+    this.copyGeneration = undefined;
     this.welcomeParts = null;
     this.headChecks = [];
     // Status first: some transports answer hello synchronously (from a local cache).
@@ -462,6 +468,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   closed(): void {
+    this.copyGeneration = undefined;
     this.welcomeParts = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
@@ -630,7 +637,7 @@ export class SyncClient implements SyncAdapter {
       return null;
     }
     if (!isServerMessage(parsed)) {
-      console.error("[bim-sync] server sent an unknown message", parsed);
+      console.error("[bim-sync] server sent an unknown or invalid message");
       return null;
     }
     if (parsed.type !== "welcome_part") return parsed;
@@ -698,11 +705,16 @@ export class SyncClient implements SyncAdapter {
           // Edits we were shown never became durable (or the branch rebased onto a newer Main). The fresh copy
           // replaces them; our own unsaved edits are re-run on it, so send them from its revision.
           this.rebasePending(welcomeRevision);
+        } else if (heldRevision !== undefined && welcomeRevision < heldRevision) {
+          // Below a saved revision, the welcome itself is the fresh copy after a reset.
+          // Drop the old requests before any can be resent on this connection.
+          this.dropForReset(0);
         }
         this.durableRevision = msg.durableRevision ?? welcomeRevision;
         this.serverProtocol = msg.protocol;
         this.markReceiptOnly(msg.canWrite);
         this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
+        this.copyGeneration = peerHas(msg.protocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) ? msg.copyGeneration : undefined;
         // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
         this.history = rebasedBranch ? [] : this.history.filter((cs) => cs.revision <= msg.model.revision);
         this.pendingArea = null;
@@ -1049,7 +1061,17 @@ export class SyncClient implements SyncAdapter {
    */
   private predict(model: ModelState, command: Command) {
     const server = this.serverProtocol;
+    if (command.type === "batch_edits" && command.exactCopy !== undefined &&
+        (!peerHas(server, PROTOCOL_FEATURES.exactBatchCopyGeneration) || !this.copyGeneration ||
+         command.exactCopy.generation !== this.copyGeneration || command.expectedRevision === undefined)) {
+      return { ok: false as const, error: { code: "conflict" as const, message: "This edit was previewed on another copy or its copy identity is missing. Preview it again before applying.", elementIds: [] } };
+    }
     return decideWithUpgrades(command, (feature) => peerHas(server, feature), () => executeCommand(model, command, this.commandContext()));
+  }
+
+  /** From the same welcome as the confirmed model. Ordinary changesets retain this copy identity. */
+  confirmedCopyGeneration(): string | undefined {
+    return this.confirmed ? this.copyGeneration : undefined;
   }
 
   /** Committed state only (no local predictions). Sheets and exports render from this. */
@@ -1064,11 +1086,15 @@ export class SyncClient implements SyncAdapter {
   saveState(): SaveState {
     const waiting = this.retrying.size > 0 || this.status === "degraded";
     const explicitReceipts = peerHas(this.serverProtocol, PROTOCOL_FEATURES.saveReceipts) || peerHas(this.serverProtocol, PROTOCOL_FEATURES.savedSnapshotReceipts);
-    const pending = explicitReceipts ? Math.max(this.pendingCount(), this.submitted.size) : this.pendingCount();
+    // A downgrade cannot safely resend a strong exact-copy request: the old peer might drop its new field.
+    const blockedCopy = (!peerHas(this.serverProtocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) || !this.copyGeneration)
+      && [...this.submitted.values()].some(req => req.command.type === "batch_edits" && req.command.exactCopy !== undefined);
+    const pending = explicitReceipts || blockedCopy ? Math.max(this.pendingCount(), this.submitted.size) : this.pendingCount();
     const offline = this.status === "offline" && pending > 0 && explicitReceipts;
     const message = offline ? "Connection lost. Your save is unconfirmed. Keep this tab open."
+      : blockedCopy ? "An exact-copy save is unconfirmed. Reconnect to a model server that supports it."
       : this.receiptOnly.size > 0 ? "Checking your earlier save. Keep this tab open." : waiting ? this.storageMessage : null;
-    return { pending, retrying: this.retrying.size, message, ...(offline || this.receiptOnly.size ? { unconfirmed: true } : {}) };
+    return { pending, retrying: this.retrying.size, message, ...(offline || blockedCopy || this.receiptOnly.size ? { unconfirmed: true } : {}) };
   }
 
   submit(command: Command, opts: SubmitOptions = {}): { ok: true; request: CommandRequest } | { ok: false; error: CommandError } {
@@ -1235,12 +1261,20 @@ export class SyncClient implements SyncAdapter {
    */
   private reloadAfterReset(refusedEdits = 0): void {
     if (this.resetFrom || !this.confirmed) return;
+    this.dropForReset(refusedEdits);
+    this.setStatus("catching_up");
+    this.send({ type: "hello", actor: this.actor, lastRevision: -1, token: this.token, modelId: this.auth.modelId, interest: this.interest, protocol: clientProtocol() });
+  }
+
+  private dropForReset(refusedEdits: number): void {
+    if (!this.confirmed) return;
     // Each refusal already left pending. Count reviewed refusals still awaiting a head check
     // even if an ordinary stale edit confirms the reset before the heartbeat answers.
     for (const check of this.headChecks) refusedEdits += check.refused;
     this.headChecks = [];
     this.resetFrom = { revision: this.confirmed.revision, droppedEdits: this.pending.length + refusedEdits };
     this.confirmed = null;
+    this.copyGeneration = undefined;
     this.history = [];
     this.pending = [];
     this.clearRetryTimers();
@@ -1249,8 +1283,6 @@ export class SyncClient implements SyncAdapter {
     this.submitted.clear();
     this.receiptOnly.clear();
     this.sentAt.clear();
-    this.setStatus("catching_up");
-    this.send({ type: "hello", actor: this.actor, lastRevision: -1, token: this.token, modelId: this.auth.modelId, interest: this.interest, protocol: clientProtocol() });
   }
 
   /**
@@ -1273,6 +1305,9 @@ export class SyncClient implements SyncAdapter {
   }
 
   private send(msg: ClientMessage): void {
+    // In particular, don't let an old authority silently strip an unknown exactCopy field on resend.
+    if (msg.type === "command" && msg.request.command.type === "batch_edits" && msg.request.command.exactCopy !== undefined &&
+        (!peerHas(this.serverProtocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) || !this.copyGeneration)) return;
     this.transport.send(JSON.stringify(msg));
   }
 

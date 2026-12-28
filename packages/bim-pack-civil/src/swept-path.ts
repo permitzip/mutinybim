@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   sweptPlanRings,
+  storedField,
   elementsOfKind,
   fineLengthText,
   unitSystemOf,
@@ -1091,8 +1092,8 @@ export const SWEPT_PATH_CALC = defineCalc({
 // ── Registered LINT_RULE_POINT: civil.swept_path_conflict ────────────────────
 
 function vehicleIdOfFeatureLine(el: BimElement, fl: FeatureLine): DesignVehicleId {
-  const vals = (el as unknown as { readonly values?: Readonly<Record<string, unknown>> }).values;
-  const raw = vals?.[SITE_LAYOUT_PARAM.designVehicle];
+  const vals = storedField(el, "values");
+  const raw = typeof vals === "object" && vals !== null ? storedField(vals, SITE_LAYOUT_PARAM.designVehicle) : undefined;
   if (typeof raw === "string" && (DESIGN_VEHICLE_IDS as readonly string[]).includes(raw)) {
     return raw as DesignVehicleId;
   }

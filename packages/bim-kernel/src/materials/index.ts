@@ -67,6 +67,8 @@ export {
   VISUAL_ASSET_POINT,
   visualAssetRowProblems,
   type VisualAssetCatalogKind,
+  VISUAL_ASSET_DIMENSION_BASES,
+  type VisualAssetDimensionBasis,
   type VisualAssetBoundsMm,
   type VisualAssetDef,
 } from "./visual-asset-contract";

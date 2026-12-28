@@ -78,7 +78,9 @@ export interface SpanNode {
   /** Where that load's centroid is, mm from `a` along the span (it can be past an end: an overhang). */
   readonly ownAt: number;
   /** The same load as uniform stretches, stations in mm from `a`: where it is along the member. They can run past an end. */
-  readonly ownPieces?: readonly { readonly from: number; readonly to: number; readonly load: CaseForces }[];
+  readonly ownPieces?: readonly { readonly area?: number; readonly from: number; readonly to: number; readonly load: CaseForces }[];
+  /** The stretch that load lies on, mm from `a`: from less than 0 where it overhangs. */
+  readonly loaded?: readonly [number, number];
   readonly loadIds: readonly string[];
   /** A rafter on a ridge board: its tributary load goes to its low bearing (the ties take the thrust). */
   readonly allToA?: boolean;
@@ -153,6 +155,16 @@ export interface AddedLoad { readonly id: string; readonly label: string; readon
 
 /** What carries a load leaving a wall or post at a point: one target, or a few sharing it (shares add to 1). */
 export type BelowResolver = (node: WallNode | PostNode, at: Vec2) => readonly { readonly target: Target; readonly share: number; readonly via: TransferVia }[];
+
+/** A load put straight onto a wall, post or member where it stands, not worked out from a member's area: a truss supplier's reaction, or a wall's own weight. */
+export interface AppliedLoad {
+  /** What it is from, for the schedule: a truss, or a wall's weight. */
+  readonly from: string;
+  readonly to: Target;
+  readonly at: Vec2;
+  readonly z: number;
+  readonly load: CaseForces;
+}
 
 export interface TransferGraph {
   readonly nodes: readonly TransferNode[];
@@ -453,6 +465,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
     send(n, 1, toB, 0, []);
   }
 
+
   function send(n: SpanNode, end: 0 | 1, load: CaseForces, hops: number, through: readonly WallPass[]) {
     const to = n.allToA && end === 1 ? n.supports[0] : n.supports[end];
     const at = end === 0 ? n.a : n.b;
@@ -652,7 +665,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
       const target = sh.target;
       const below = target.kind === "node" ? byId.get(target.id) : undefined;
       if (n.kind === "wall" && below?.kind === "span") {
-        find(`onspan:${n.id}:${below.setId}`, { code: "wall-on-span", severity: "warning", ids: [n.id, below.id], at, z: n.baseZ, message: `Bearing wall ${n.label} stands on the floor framing between its supports (${below.label} and others carry it as point loads): check those members for the wall's load, or put the wall over a wall or beam.` });
+        find(`onspan:${n.id}:${below.setId}`, { code: "wall-on-span", severity: "warning", ids: [n.id, below.id], at, z: n.baseZ, message: `Bearing wall ${n.label} stands on framing between that framing's supports (${below.label} and others carry it as point loads): check those members for the wall's load, or put the wall over a wall or beam.` });
       }
       if (n.kind === "post" && below?.kind === "span" && Math.min(Math.hypot(at.x - below.a.x, at.y - below.a.y), Math.hypot(at.x - below.b.x, at.y - below.b.y)) > SUPPORT_SLACK_MM) {
         find(`postonspan:${n.id}`, { code: "post-on-span", severity: "warning", ids: [n.id, below.id], at, z: n.baseZ, message: `Post ${n.label} stands on ${below.label} between its supports: a concentrated load on a floor member. Carry the post down to a wall, beam or footing (blocking under it), or design ${below.label} for it.` });
