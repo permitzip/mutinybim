@@ -112,6 +112,8 @@ building.compareMaterialFlowAlternatives :: compareMaterialFlowAlternatives(ctx:
 building.compareWallAlternatives :: compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult
 building.copyMembers :: copyMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): string[]
 building.copyToLevels :: copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
+building.countertop :: countertop(ctx: ScriptContext, spec: CountertopSpec): string
+building.countertopReport :: countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]
 building.createPhase :: createPhase(ctx: ScriptContext, spec: { name: string; after?: string | null; id?: string }): string
 building.curtainWall :: curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string
 building.curtainWallPanels :: curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels
@@ -1110,6 +1112,9 @@ structural.proposeStudPacks :: proposeStudPacks(ctx: ScriptContext, transfer: st
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
+structural.roofUplift :: roofUplift(ctx: ScriptContext, spec: RoofUpliftSpec): string
+structural.roofUpliftOf :: roofUpliftOf(ctx: ScriptContext, id: string): RoofUpliftInfo
+structural.roofUplifts :: roofUplifts(ctx: ScriptContext): RoofUpliftInfo[]
 structural.saveFireBlocking :: saveFireBlocking(ctx: ScriptContext, id: string): readonly string[]
 structural.saveFloorFraming :: saveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveRoofFraming :: saveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly parts: readonly string[]; readonly replaced: number }

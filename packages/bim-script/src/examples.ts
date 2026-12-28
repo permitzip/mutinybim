@@ -1017,6 +1017,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
+  { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -2078,6 +2079,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Footings that take their loads from the framing above",
     builds: "A small framed floor on two walls, a wing wall leaving a corner at an angle, and two porch posts on one pad. The footings take a line load under the joists and a point load under each door jamb from the gravity transfer, each with the members it came from; the walls' own weight and the wind are stated. Checks soil pressure, uplift, plain concrete, bending along the strip on soil springs and the shared pad to ACI 318-19 on SAMPLE values, shows what a load left out does, and lays the plan again wider on the same footings.",
     topics: ["structural", "foundation", "footing", "strip footing", "combined footing", "plain concrete", "gravity load", "load path", "uplift", "soil bearing", "subgrade reaction", "ASCE 7", "ACI 318", "replace", "residential"],
+  },
+  {
+    name: "roof-uplift-to-connectors",
+    title: "Roof uplift from the rafters to the footings, and the connectors for it",
+    builds: "A small wood house with rafters, a ridge beam on posts and a window: the gravity path, then two SAMPLE wind uplift cases (one with an edge zone) carried down that path less the dead load allowed against them, with the net force at each rafter end, stud line, window jamb, post and footing. Checks rafter ties, wall straps and sole ties for it, finds the rafter tie short in the edge zone and chooses a stronger one. SAMPLE values throughout.",
+    topics: ["structural", "wood", "roof", "uplift", "wind", "load path", "hurricane tie", "rafter tie", "strap", "hold-down", "connector", "truss", "footing", "residential"],
   },
   {
     name: "residential-wood-design",

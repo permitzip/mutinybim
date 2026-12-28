@@ -2876,6 +2876,20 @@ export default defineScript({
     topics: ["daylight", "daylight factor", "daylighting", "daylight study", "overcast sky", "CIE sky", "sun position", "solar", "illuminance", "lux", "footcandles", "workplane", "glazing", "window", "skylight", "roof light", "architecture"],
   },
   {
+    name: "building.countertop",
+    summary: "Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.",
+    signature: "countertop(ctx: ScriptContext, spec: CountertopSpec): string",
+    topics: ["countertop", "counter top", "worktop", "vanity top", "island", "kitchen", "sink cutout", "cooktop cutout", "cutout", "overhang", "casework", "quartz", "A-1143"],
+    example: kitExampleSource("countertop"),
+  },
+  {
+    name: "building.countertopReport",
+    summary: "Reads each countertop (building.countertop) as it stands now: net and gross area in m2, volume, outer and cutout edge lengths, the casework whose top meets its underside, how much of it has no casework under it and how far its furthest spot reaches, each cutout's size, its narrowest strip and the elements standing in it, and what stands on top. problems names a top with nothing under it, an empty cutout, something running into the top where there is no cutout, a missing material, and, if you give maxReach or minStrip, a longer reach or a thinner strip. It knows no fabricator's limits. To print it and have it follow the model, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.countertops\", at, { options: { ids: \"ct-1, ct-2\", maxReachMm: 150, minStripMm: 75 } }). Set reads: { all: true }. Edits nothing.",
+    signature: "countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]",
+    topics: ["countertop", "counter area", "countertop takeoff", "countertop square feet", "sink cutout", "empty cutout", "overhang", "unsupported counter", "casework", "A-1143"],
+    example: kitExampleSource("countertop"),
+  },
+  {
     name: "building.roomConstraints",
     summary: "One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now. A keepOut zone is shaped like a building.pathOfTravel keepOut. Read it before placing anything, and again after, to show the person nothing new stands in a keep-clear zone. `unread` lists elements on the level whose body could not be read; `complete` is false while any is, or while a body is read as a hull larger than it is. Knows no code and judges nothing. Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult",
