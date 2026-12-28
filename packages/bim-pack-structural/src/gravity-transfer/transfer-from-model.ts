@@ -307,13 +307,18 @@ function floorPlies(m: readonly PlacedFloorMember[], levelZ: number): Ply[] {
     };
     // The outline is [at(u0,v0), at(u1,v0), at(u1,v1), at(u0,v1)]: the long way is the member's axis, low end first.
     const [o0, o1, o2, o3] = x.outline as [Vec2, Vec2, Vec2, Vec2];
-    const alongU = x.u1 - x.u0 >= x.v1 - x.v0;
+    // Which way is long comes from the outline itself: where a member is cut off square to an angled edge, its u and v run
+    // across the plan and their extents are the box round the member, not its length and width.
+    const alongU = Math.hypot(o1.x - o0.x, o1.y - o0.y) >= Math.hypot(o3.x - o0.x, o3.y - o0.y);
     const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     const p0 = alongU ? mid(o0, o3) : mid(o0, o1);
     const p1 = alongU ? mid(o1, o2) : mid(o3, o2);
+    const axis = unit(sub(p1, p0));
+    const across = x.outline.map((o) => -axis.y * o.x + axis.x * o.y);
+    const width = Math.max(...across) - Math.min(...across);
     out.push({
       id: x.id, key: x.key, role: x.role, bearsOn: x.bearsOn, ...(x.openingId ? { openingId: x.openingId } : {}), ...(x.girderId ? { girderId: x.girderId } : {}),
-      p0, p1, width: alongU ? x.v1 - x.v0 : x.u1 - x.u0, outline: x.outline, baseZ: levelZ + x.zBottom, topZ: levelZ + x.zTop,
+      p0, p1, width, outline: x.outline, baseZ: levelZ + x.zBottom, topZ: levelZ + x.zTop,
       ends: [support(0), support(1)], ...(x.assembly ? { assembly: x.assembly } : {}), ...(x.between ? { between: x.between } : {}), ...(x.overhangMm ? { overhang: x.overhangMm } : {}),
       ...(x.corners ? { pack: x.key.replace(/^(J\d+)b:/, "$1:").replace(/(-trimmer-[ab])\d+:/, "$1:") } : {}),
     });
