@@ -1747,6 +1747,7 @@ describe("createShowcaseDemoModel", () => {
       "G-982",
       "G-985",
       "G-988",
+      "G-990",
       "G-995",
       "M-101",
       "M-152",
@@ -2699,6 +2700,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the design metrics, area by use and level (showcase-design-metrics.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g012-design-metrics")).toBe(true);
+      } else if (sh.number === "G-990") {
+        // One live block: Building B split into bid packages, with the coverage check (showcase-bid-packages.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("LINES IN NO PACKAGE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-977") {
         // One live block: the design value report, with what it can't compare or won't show named (showcase-design-value.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
