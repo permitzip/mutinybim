@@ -160,9 +160,10 @@ Then ask for something, for example:
 > Put a 10 ton rooftop unit on the roof, duct it down into the two classrooms,
 > and add a mechanical plan with the ducts tagged.
 
-The assistant writes a short script and shows you a preview. The model changes
-after you approve it. The assistant can only open models you can open, and you
-use your own AI account.
+The assistant writes a short script and shows you a preview. By default,
+you approve each change. The model owner can allow unattended work on
+development branches. The assistant can only open models you can open,
+and you use your own AI account.
 
 Start from one of the [example scripts](packages/bim-script/examples). This one
 builds that rooftop unit:
@@ -236,8 +237,8 @@ and the [add-on reference](docs/reference/add-ons.md) shows what each add-on her
 
 **Is it free?** Yes. The code is free under the Apache 2.0 license, and so is
 the [hosted app](https://app.mutinybim.com). If you connect an AI assistant,
-you pay your own AI provider; Mutiny pays for no AI and sees nothing of your AI
-account.
+you pay your own AI provider. The hosted MCP connection uses your Mutiny
+account permissions.
 
 **Can I run it on my own computer?** Yes. `npm run demo` needs no account,
 database, Docker or keys. See [Run it on your computer](#run-it-on-your-computer).
@@ -246,10 +247,14 @@ database, Docker or keys. See [Run it on your computer](#run-it-on-your-computer
 IFC 4.3 files. It writes IFC 4.3 (IFC4X3_ADD2), and a smaller IFC4 profile for
 simple walls, doors, windows, ducts and pipes. See [IFC interchange](docs/IFC-INTERCHANGE.md).
 
-**What can an assistant change without my approval?** Nothing. It previews a
-change, and the model changes only after a person approves it, as one undo
-step. In the hosted app every change waits for you. Only a tool server you run
-yourself can be started with `--approve auto`, for a local demo.
+**What can an assistant change without my approval?** In the hosted app,
+Main always requires a person to approve an assistant’s changes. Development
+branches start with the same rule. The model owner can allow unattended edits,
+deletions, merges and rebases on eligible branches. Access checks still apply.
+Changing the approval rule itself requires explicit approval.
+
+For a disposable local demo, you can start the [local tool server](docs/CONNECT-AN-AGENT.md#approvals)
+with `--approve auto` to apply ordinary changes without asking.
 
 **Where does my model live?** In the hosted app, on its server, in your
 account. If you run your own copy with Docker Compose, it lives in your own

@@ -326,6 +326,8 @@ function addOnSection(p: Pack): string[] {
   ];
 }
 
+const OTHER_DOCUMENTED_ADDONS = [SITE_PACK, DEVELOPMENT_PACK];
+
 function addOnsPage(): string {
   return page(
     "Add-ons",
@@ -338,7 +340,7 @@ function addOnsPage(): string {
       ...FIRST_PARTY_ADDONS.flatMap((p) => addOnSection(p).map((l) => l.replace(/^## /, "### "))),
       "## Other add-ons",
       "",
-      ...[SITE_PACK, DEVELOPMENT_PACK].flatMap((p) => addOnSection(p).map((l) => l.replace(/^## /, "### "))),
+      ...OTHER_DOCUMENTED_ADDONS.flatMap((p) => addOnSection(p).map((l) => l.replace(/^## /, "### "))),
     ],
   );
 }
@@ -489,7 +491,7 @@ export function readmeCounts(): readonly ReadmeCount[] {
   return [
     { what: "Example scripts", count: KIT_EXAMPLES.length, link: `${REFERENCE_DIR}/examples.md` },
     { what: "Script kit functions", count: KIT_ENTRIES.length, link: `${REFERENCE_DIR}/README.md` },
-    { what: "Add-ons", count: FIRST_PARTY_ADDONS.length + [SITE_PACK, DEVELOPMENT_PACK].length, link: `${REFERENCE_DIR}/add-ons.md` },
+    { what: "Add-ons", count: FIRST_PARTY_ADDONS.length + OTHER_DOCUMENTED_ADDONS.length, link: `${REFERENCE_DIR}/add-ons.md` },
     { what: "Showcase sheets", count: SHOWCASE_OUTLINE.sheets.length, link: "#run-it-on-your-computer" },
     { what: "Packages", count: packageCount(), link: "docs/REPOSITORY-MAP.md" },
   ];
