@@ -162,6 +162,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setPhases`](#buildingsetphases): Sets the phase elements are created in and, optionally, demolished in (phase ids or names; `demolished: null` clears it) as one set_element_phases edit.
 - [`building.phaseStatus`](#buildingphasestatus): Where each element stands as of one phase (id or name), as a view set to that phase sees it: new, existing, demolished, temporary, future (created later: not drawn) or gone (demolished earlier: not drawn).
 - [`building.groupAssignmentReview`](#buildinggroupassignmentreview): Preview assigning eligible selected elements to an existing group.
+- [`building.creationPhaseReview`](#buildingcreationphasereview): Preview setting Built in (the phase an element is created in) on a mixed selection.
+- [`building.demolitionPhaseReview`](#buildingdemolitionphasereview): Preview setting Demolished in on a mixed selection, or clearing it with phase: null.
 - [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
 - [`building.reviewHostedFinish`](#buildingreviewhostedfinish): Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story.
@@ -6738,6 +6740,122 @@ export default defineScript({
 
 </details>
 
+## building.creationPhaseReview
+
+Preview setting Built in (the phase an element is created in) on a mixed selection. Each selected id gets a row: eligible, already_set, locked, unavailable or phase_order (it would be demolished before it is created), with the reason. Returns a set_element_phases command that changes only Built in on the eligible ones, keeping their group and Demolished in. Requires a complete model read and never writes: apply the command only after the person reviews it.
+
+```ts
+creationPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string }): PhaseFieldReview
+```
+
+Topics: built in, phase created, phase, bulk edit, lock, selection, phase order, mixed selection
+
+<details><summary>Example script</summary>
+
+```ts
+/** Preview Built in and Demolished in for a mixed selection, one field at a time, with a reason for every record left out. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review Built in and Demolished in for selected walls");
+    ctx.note({ publicNote: "Preview phase changes on a mixed selection: eligible, locked, already set, out of phase order, and a level that has no phase." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(220_000, y), to: at(224_000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("sample-phase-eligible", 0);
+    const locked = wall("sample-phase-locked", 1800);
+    const already = wall("sample-phase-already", 3600);
+    ctx.edit({ type: "create_phase", phaseId: "sample-phase-clearing", name: "Sample clearing", after: "phase-existing" });
+    ctx.edit({ type: "create_group", groupId: "sample-phase-held", name: "Sample phase held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "sample-phase-held", ids: [locked] });
+    ctx.edit({ type: "set_element_phases", ids: [eligible, locked], phaseCreated: "phase-existing" });
+    ctx.edit({ type: "set_element_phases", ids: [already], phaseCreated: "sample-phase-clearing" });
+    ctx.edit({ type: "lock_group", groupId: "sample-phase-held", locked: true });
+    const ids = [eligible, locked, already, level];
+
+    // Built in: the wall already in the phase and the level are left out, each with its reason.
+    const built = building.creationPhaseReview(ctx, { ids, phase: "sample-phase-clearing" });
+    if (!built.ok || built.command?.ids.join() !== eligible || built.locked !== 1 || built.unchanged !== 1 || built.unavailable !== 1) {
+      throw new Error("The Built in review should allow only the eligible wall.");
+    }
+    ctx.report("Built in, not applied", built);
+
+    // Demolished in "Existing": the wall built later can't be demolished before it exists.
+    const demolished = building.demolitionPhaseReview(ctx, { ids, phase: "phase-existing" });
+    if (!demolished.ok || demolished.command?.ids.join() !== eligible || demolished.phaseOrder !== 1 || demolished.locked !== 1) {
+      throw new Error("The Demolished in review should leave out the locked wall and the wall built in a later phase.");
+    }
+    ctx.report("Demolished in, not applied", demolished);
+    // After the person reviews it: if (built.command) ctx.edit(built.command);
+  },
+});
+```
+
+</details>
+
+## building.demolitionPhaseReview
+
+Preview setting Demolished in on a mixed selection, or clearing it with phase: null. Each selected id gets a row: eligible, already_set, locked, unavailable or phase_order (it is built in a later phase), with the reason. Returns a set_element_phases command that changes only Demolished in on the eligible ones, keeping their group and Built in. Requires a complete model read and never writes: apply the command only after the person reviews it.
+
+```ts
+demolitionPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string | null }): PhaseFieldReview
+```
+
+Topics: demolished in, demolition phase, phase demolished, phase, bulk edit, lock, selection, phase order, mixed selection
+
+<details><summary>Example script</summary>
+
+```ts
+/** Preview Built in and Demolished in for a mixed selection, one field at a time, with a reason for every record left out. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review Built in and Demolished in for selected walls");
+    ctx.note({ publicNote: "Preview phase changes on a mixed selection: eligible, locked, already set, out of phase order, and a level that has no phase." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(220_000, y), to: at(224_000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("sample-phase-eligible", 0);
+    const locked = wall("sample-phase-locked", 1800);
+    const already = wall("sample-phase-already", 3600);
+    ctx.edit({ type: "create_phase", phaseId: "sample-phase-clearing", name: "Sample clearing", after: "phase-existing" });
+    ctx.edit({ type: "create_group", groupId: "sample-phase-held", name: "Sample phase held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "sample-phase-held", ids: [locked] });
+    ctx.edit({ type: "set_element_phases", ids: [eligible, locked], phaseCreated: "phase-existing" });
+    ctx.edit({ type: "set_element_phases", ids: [already], phaseCreated: "sample-phase-clearing" });
+    ctx.edit({ type: "lock_group", groupId: "sample-phase-held", locked: true });
+    const ids = [eligible, locked, already, level];
+
+    // Built in: the wall already in the phase and the level are left out, each with its reason.
+    const built = building.creationPhaseReview(ctx, { ids, phase: "sample-phase-clearing" });
+    if (!built.ok || built.command?.ids.join() !== eligible || built.locked !== 1 || built.unchanged !== 1 || built.unavailable !== 1) {
+      throw new Error("The Built in review should allow only the eligible wall.");
+    }
+    ctx.report("Built in, not applied", built);
+
+    // Demolished in "Existing": the wall built later can't be demolished before it exists.
+    const demolished = building.demolitionPhaseReview(ctx, { ids, phase: "phase-existing" });
+    if (!demolished.ok || demolished.command?.ids.join() !== eligible || demolished.phaseOrder !== 1 || demolished.locked !== 1) {
+      throw new Error("The Demolished in review should leave out the locked wall and the wall built in a later phase.");
+    }
+    ctx.report("Demolished in, not applied", demolished);
+    // After the person reviews it: if (built.command) ctx.edit(built.command);
+  },
+});
+```
+
+</details>
+
 ## building.spaceInWalls
 
 A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id. Supports optional `use` (catalog id or `PinnedSpaceUse`) and `occupants` with its `occupantsBasis`. Walls ending at or below their level do not bound the room above. See room-rejoin-review. It traces the walls in the script's model, so read them (reads.kinds: ["wall"]) unless the script draws them first; the kit stops with "you didn't read walls" otherwise.
@@ -7100,13 +7218,13 @@ export default defineScript({
 
 ## building.copyToLevels
 
-Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels). Name them by `ids`, or by id `prefixes` (`["sa-1b-", "sd-1b-"]`: every part, run, fitting and ceiling read or made this run whose id starts so). Heights stay level-relative (a part's offset, a run's z and a ceiling's height are measured from the new level). Links among the copied elements are rewired to the copies; a link to anything left out becomes an open end in `openEnds`, unless it is rejoined to equipment already on the target level: a target's `linkTo` maps the source-level element to the one on that level (`{ level: l2, token: "2b", linkTo: { [ah1b.id]: ah2b.id } }`; the copy's port joins its same-named connector, refused in words when not at the same place, facing another way or incompatible in domain, system or size), or `rejoin: "coincident"` joins each open port to the one compatible, unjoined part connector at the same place on its level (none or several leaves it open with a `note`). Include `part` in `reads.kinds` for coincident matching so the search sees every candidate. Named targets take priority. Rejoined links are listed in `rejoined`. New ids replace the level token (`fromToken: "1b"` turns `sa-1b-main` into `sa-2b-main` on Level 2; a level's token defaults to `fromToken` with the source level's number swapped for the target's) or come from a target's `idMap`. Marks are cleared, or renumbered by the token with `marks: "renumber"` (`1B-SD-1` → `2B-SD-1`). Refused in words: an id that already exists, the source level as a target, a tap without its host, and a run piece that leaves its storey (a riser) on the source or a target level. See the copy-to-typical-floors example. A target's `dzMm` (mm or a length) sets that floor's copy higher or lower than the source (#1377): the copied runs, fittings, taps and parts move together as `routes.changeHeight` moves them, and a copied plumb piece joined to something that stays (a riser rejoined to that floor's air handler) stretches; the result lists it in `stretched`. Ceilings keep their height.
+Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels). Name them by `ids`, or by id `prefixes` (`["sa-1b-", "sd-1b-"]`: every part, run, fitting and ceiling read or made this run whose id starts so). Heights stay level-relative (a part's offset, a run's z and a ceiling's height are measured from the new level). Links among the copied elements are rewired to the copies; a link to anything left out becomes an open end in `openEnds`, unless it is rejoined to equipment already on the target level: a target's `linkTo` maps the source-level element to the one on that level (`{ level: l2, token: "2b", linkTo: { [ah1b.id]: ah2b.id } }`; the copy's port joins its same-named connector, refused in words when not at the same place, facing another way or incompatible in domain, system or size), or `rejoin: "coincident"` joins each open port to the one compatible, unjoined part connector at the same place on its level (none or several leaves it open with a `note`). Include `part` in `reads.kinds` for coincident matching so the search sees every candidate. Named targets take priority. Rejoined links are listed in `rejoined`. New ids replace the level token (`fromToken: "1b"` turns `sa-1b-main` into `sa-2b-main` on Level 2; a level's token defaults to `fromToken` with the source level's number swapped for the target's) or come from a target's `idMap`. Marks are cleared, or renumbered by the token with `marks: "renumber"` (`1B-SD-1` → `2B-SD-1`). Refused in words: an id that already exists, the source level as a target, a tap without its host, and a run piece that leaves its storey (a riser) on the source or a target level. See the copy-to-typical-floors example. A target's `dzMm` (mm or a length) sets that floor's copy higher or lower than the source (#1377): the copied runs, fittings, taps and parts move together as `routes.changeHeight` moves them, and a copied plumb piece joined to something that stays (a riser rejoined to that floor's air handler) stretches; the result lists it in `stretched`. Ceilings keep their height. Walls (#2325): a straight wall of one height copies with the doors and windows named beside it in `ids`; the copy keeps its plan line, type and height above its own level, each opening keeps its station along the wall and its sill (listed per level in `openings`), and `leftBehind` lists what stays with the source and why: openings not chosen, parts mounted on the wall, drawing tags and groups. Refused in words: a wall that isn't straight or has a sloped or attached top or base, a wall or opening with a phase or construction stage, a linked copy, a door or window without its wall, and a wall already on the same line on a target level. Read `wall`, `opening`, `part` and `drawing_item` so the report sees everything. See the copy-wall-to-typical-floor example.
 
 ```ts
 copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
 ```
 
-Topics: copy to levels, typical floor, typical floors, paste aligned, paste aligned to selected levels, copy to level, repeat floor, copy ductwork, copy runs, copy parts, copy soffits, copy ceilings, duplicate level, multi-story, open ends, level token, rejoin, link to, linkTo, reconnect copy, connect copy to equipment, per-floor equipment, air handler per floor, coincident connector, rejoin coincident, height offset, dzMm, lower floor, copy lower, copy higher, riser stretches
+Topics: copy to levels, typical floor, typical floors, paste aligned, paste aligned to selected levels, copy to level, repeat floor, copy ductwork, copy runs, copy parts, copy soffits, copy ceilings, duplicate level, multi-story, open ends, level token, rejoin, link to, linkTo, reconnect copy, connect copy to equipment, per-floor equipment, air handler per floor, coincident connector, rejoin coincident, height offset, dzMm, lower floor, copy lower, copy higher, riser stretches, copy wall to level, copy walls, copy wall with doors, copy wall with windows, copy doors and windows, wall to another level, left behind
 
 <details><summary>Example script</summary>
 
