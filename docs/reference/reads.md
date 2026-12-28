@@ -62,6 +62,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.duct_blanks` | Rectangular duct laid flat, with its cut list |
 | `mechanical.duct_size` | The duct size a system's criteria call for |
 | `mechanical.energy_code` | Energy code |
+| `mechanical.library_use_loads` | Heat per person, lights and equipment for room uses matched by name, linked or unresolved |
 | `mechanical.outdoor_air_delivery` | Hourly room and return outdoor air delivery |
 | `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
 | `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |

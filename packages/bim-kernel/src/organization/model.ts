@@ -132,7 +132,7 @@ export const ORGANIZATION_ELEMENT_LOCKS_FEATURE = "organization:element_locks";
 export const DEFAULT_TYPICAL_CAP = 10;
 
 /** What a tag style can be the default for: new tags on that kind of element take it. */
-export const TAG_STYLE_CATEGORIES = ["duct", "pipe", "air_terminal", "equipment", "fixture", "part", "room", "space", "beam", "column", "footing"] as const;
+export const TAG_STYLE_CATEGORIES = ["duct", "pipe", "air_terminal", "equipment", "fixture", "part", "room", "space", "beam", "column", "footing", "slab"] as const;
 /**
  * Peers that store a tag's opaque background (`mask`), its own leader choice
  * over its style's (`leaderOverride`), the `name_number` template and room and
@@ -151,6 +151,9 @@ export type TagStyleCategory = (typeof TAG_STYLE_CATEGORIES)[number];
 export const TAGS_STRUCTURAL_STYLES_FEATURE = "annotation:tag_structural_styles";
 /** Kinds only peers advertising `TAGS_STRUCTURAL_STYLES_FEATURE` store on a tag style. */
 export const TAG_STYLE_CATEGORIES_STRUCTURAL: readonly TagStyleCategory[] = ["beam", "column", "footing"];
+/** Peers that store a tag style for slabs (`defaultFor` / `appliesTo` of `slab`). An older peer's strict schema refuses the kind, so a writer asks first. */
+export const TAGS_SLAB_STYLES_FEATURE = "annotation:tag_slab_styles";
+export const TAG_STYLE_CATEGORIES_SLAB: readonly TagStyleCategory[] = ["slab"];
 
 /** The outline drawn round a tag's words. `box` is the square-cornered box every older style has. */
 export const TAG_STYLE_BOXES = ["box", "none", "rounded", "circle", "hexagon", "diamond", "pill"] as const;
@@ -556,7 +559,23 @@ export interface OrganizationElementRecord {
   readonly deleted?: boolean;
 }
 
-const cache = new WeakMap<object, Organization>();
+/**
+ * Tag styles the add-ons in force make the default for a kind of element (`TagStylePreset.defaultFor`). They are
+ * built in: nothing is stored for them until someone edits one, and a style the model itself names the default for a
+ * kind keeps it. `key` changes with the set in force, so a cached organization never serves another set's styles.
+ */
+export interface PackTagStyleDefaults {
+  readonly key: object;
+  readonly styles: ReadonlyArray<{ readonly id: string; readonly entry: TagStyleEntry }>;
+}
+const NO_PACK_TAG_STYLES: PackTagStyleDefaults = { key: {}, styles: [] };
+let packTagStyles: () => PackTagStyleDefaults = () => NO_PACK_TAG_STYLES;
+/** Set once by the tag style module, which reads the presets; kept here so this file never imports it. */
+export function setPackTagStyleDefaults(read: () => PackTagStyleDefaults): void {
+  packTagStyles = read;
+}
+
+const cache = new WeakMap<object, { readonly key: object; readonly org: Organization }>();
 
 function merge<E extends OrganizationEntry>(defaults: ReadonlyArray<{ id: string; entry: E }>, stored: ReadonlyMap<string, OrganizationElementRecord>, type: E["type"]): Resolved<E>[] {
   const out: Resolved<E>[] = [];
@@ -584,12 +603,13 @@ function order(entry: OrganizationEntry): number {
  * element record.
  */
 export function organizationOf(model: Pick<ModelState, "elements" | "connections">): Organization {
+  const packStyles = packTagStyles();
   const known = cache.get(model.elements);
-  if (known) return known;
+  if (known && known.key === packStyles.key) return known.org;
   // Asked of a view that notes what is read: it notes the kind, and the model's own answer serves.
   const elements = readingKinds(model.elements, ["organization"]);
   const cached = cache.get(elements);
-  if (cached) return cached;
+  if (cached && cached.key === packStyles.key) return cached.org;
   const stored = new Map<string, OrganizationElementRecord>();
   for (const el of partitionMembers({ elements, connections: model.connections }, (p) => p.zone === ORGANIZATION_ZONE)) {
     if (el.kind === "organization") stored.set(el.id, el);
@@ -597,7 +617,7 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
   const groups = merge(DEFAULT_GROUPS, stored, "group");
   const phases = merge(DEFAULT_PHASES, stored, "phase");
   const filters = merge(DEFAULT_PHASE_FILTERS, stored, "phase_filter");
-  const tagStyles = merge(DEFAULT_TAG_STYLES, stored, "tag_style");
+  const tagStyles = merge([...DEFAULT_TAG_STYLES, ...withoutClaimedDefaults(packStyles.styles, DEFAULT_TAG_STYLES, stored)], stored, "tag_style");
   const textStyles = merge(DEFAULT_TEXT_STYLES, stored, "text_style");
   const settingsRecord = stored.get(ORGANIZATION_SETTINGS_ID);
   const settings = settingsRecord?.entry.type === "settings" ? settingsRecord.entry : DEFAULT_SETTINGS;
@@ -642,8 +662,34 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
     })(),
     stored,
   };
-  cache.set(model.elements, org);
+  cache.set(model.elements, { key: packStyles.key, org });
   return org;
+}
+
+/** A pack's default styles, each less the kinds a style the model itself holds is already the default for. */
+function withoutClaimedDefaults(
+  styles: PackTagStyleDefaults["styles"],
+  starters: typeof DEFAULT_TAG_STYLES,
+  stored: ReadonlyMap<string, OrganizationElementRecord>,
+): { id: string; entry: TagStyleEntry }[] {
+  if (styles.length === 0) return [];
+  const claimed = new Set<TagStyleCategory>();
+  for (const s of stored.values()) if (!s.deleted && s.entry.type === "tag_style") for (const kind of s.entry.defaultFor) claimed.add(kind);
+  for (const s of starters) if (!stored.has(s.id)) for (const kind of s.entry.defaultFor) claimed.add(kind);
+  // A stored copy of a pack style (edited, or deleted to opt out) is the model's own word on it.
+  const out: { id: string; entry: TagStyleEntry }[] = [];
+  for (const s of styles) {
+    const own = stored.get(s.id);
+    if (own) {
+      if (!own.deleted && own.entry.type === "tag_style") for (const kind of own.entry.defaultFor) claimed.add(kind);
+      out.push(s);
+      continue;
+    }
+    const kinds = s.entry.defaultFor.filter((k) => !claimed.has(k));
+    for (const kind of kinds) claimed.add(kind);
+    out.push({ id: s.id, entry: kinds.length === s.entry.defaultFor.length ? s.entry : { ...s.entry, defaultFor: kinds } });
+  }
+  return out;
 }
 
 /**
