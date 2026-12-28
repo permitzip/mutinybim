@@ -378,6 +378,7 @@ cost.convertCurrency :: convertCurrency(approvedNative: Money, fx: PinnedCurrenc
 cost.fromPricedTakeoff :: fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport
 cost.fundingBasis :: fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }
 cost.fundingMapDigest :: fundingMapDigest(map: FundingMap): string
+cost.layerPackages :: layerPackages(ctx: ScriptContext, spec: LayerPackagesSpec): LayerPackageTakeoff
 cost.layerTakeoff :: layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff
 cost.prepareCurrencyEvidence :: prepareCurrencyEvidence(input: unknown): CurrencyEvidenceReceipt
 cost.price :: price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff
@@ -1167,6 +1168,7 @@ use.ride :: ride(ctx: ScriptContext, part: UseTarget, change: RideChange): void
 use.riders :: riders(ctx: ScriptContext, element: UseTarget): readonly { readonly element: string; readonly mark: string }[]
 use.set :: set(ctx: ScriptContext, target: UseTarget, change: UseChange): void
 workcells.checkSavedSlide :: checkSavedSlide(ctx: ScriptContext, childId: string): Promise<SavedSliderRead>
+workcells.checkSectionalDuct :: checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure, search?: "quick" | "detailed"): Promise<SectionalDuctCheck>
 workcells.inspectSavedSlide :: inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus
 
 ## Edit commands (type (from))

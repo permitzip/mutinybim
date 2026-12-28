@@ -14,6 +14,7 @@ import { STARTER_TRACE_FORM } from "./building-starters";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { CONSTRUCTABILITY_SHEET } from "./constructability-sheet";
 import { GROUPED_FINDINGS_SHEET } from "./grouped-findings-sheet";
+import { LAYER_PACKAGES_SHEET } from "./layer-packages-sheet";
 import { RATING_SWAP_SHEET } from "./rating-swap-sheet";
 import { SIMILAR_SPACES_FORM } from "./similar-spaces-form";
 import { ROOM_CONSTRAINTS_FORM } from "./room-constraints-form";
@@ -90,7 +91,7 @@ export const ARCHITECTURE_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(MATERIAL_LAYER_SET_POINT, ARCHITECTURE_LAYER_SETS),
   contribute(USABLE_SOURCE_POINT, [ARCHITECTURE_USABLES]),
   contribute(PLAY_VALUES_POINT, [ARCHITECTURE_PLAY_VALUES]),
-  contribute(CALC_SHEET_POINT, [CONSTRUCTABILITY_SHEET, GROUPED_FINDINGS_SHEET, RATING_SWAP_SHEET]),
+  contribute(CALC_SHEET_POINT, [CONSTRUCTABILITY_SHEET, GROUPED_FINDINGS_SHEET, LAYER_PACKAGES_SHEET, RATING_SWAP_SHEET]),
 ];
 
 export const ARCHITECTURE_PACK: Pack = definePack(ARCHITECTURE_MANIFEST, ARCHITECTURE_CONTRIBUTIONS);
