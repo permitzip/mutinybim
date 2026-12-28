@@ -1,4 +1,4 @@
-import { type BimElement } from "@permitzip/bim-kernel";
+import { elementValueSource, isLiveElement, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { readDurationText } from "@permitzip/bim-units";
 import { ACOUSTIC_RATING_KEY, SMOKE_BARRIER_KEY } from "./parameters";
@@ -25,6 +25,22 @@ export function ratingHours(text: string): number | null {
   return r.s === "no_unit" ? r.number : null;
 }
 
+/** Keep provenance tied to the parameter whose value actually supplied the rating.
+ * A numeric type rating wins over a different, text-only instance parameter. */
+export function fireResistanceOf(el: BimElement, elements: ModelState["elements"]): { hours: number; from: "instance" | "type" } | null {
+  if (!isLiveElement(el)) return null;
+  const liveType = "typeId" in el && typeof el.typeId === "string" && isLiveElement(elements[el.typeId]);
+  const numeric = elementValueSource(elements, el, FIRE_RESISTANCE_KEY);
+  if (numeric.from && (numeric.from === "instance" || liveType)
+    && typeof numeric.value === "number" && Number.isFinite(numeric.value) && numeric.value > 0) {
+    return { hours: numeric.value, from: numeric.from };
+  }
+  const text = elementValueSource(elements, el, DOOR_FIRE_RATING_KEY);
+  if (!text.from || (text.from === "type" && !liveType) || typeof text.value !== "string") return null;
+  const hours = ratingHours(text.value);
+  return hours !== null && hours > 0 ? { hours, from: text.from } : null;
+}
+
 export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   id: "fire_resistance",
   label: "Fire resistance",
@@ -32,11 +48,7 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   levels: [0.5, 0.75, 1, 1.5, 2, 3, 4],
   parameterKeys: [FIRE_RESISTANCE_KEY, DOOR_FIRE_RATING_KEY],
   read(el, elements) {
-    const hours = valueOf(el, elements, FIRE_RESISTANCE_KEY);
-    if (typeof hours === "number" && Number.isFinite(hours) && hours > 0) return hours;
-    const text = valueOf(el, elements, DOOR_FIRE_RATING_KEY);
-    const parsed = typeof text === "string" ? ratingHours(text) : null;
-    return parsed !== null && parsed > 0 ? parsed : null;
+    return fireResistanceOf(el, elements)?.hours ?? null;
   },
   format: (h) => (h < 1 ? `${Math.round(h * 60)}-minute` : `${h}-hour`),
 };
