@@ -68,7 +68,7 @@ export type CurtainWallPanelsProblem =
   /** The given bite would put two panes in the same space. */
   | "overlapping_glass";
 
-/** Panes this close in both directions are one size, mm. */
+/** Clear-only schedules group panes this close in both directions, mm. */
 const SAME_SIZE_MM = 1;
 
 /** The clear rectangles are in order along the wall. Edges may touch, but two panes cannot overlap. */
@@ -102,6 +102,8 @@ export function curtainWallPanels(elements: Elements, wall: BimElement, options:
   const isUpright = (a: number, b: number): boolean => layout.uprights.some((u) => u.a < (a + b) / 2 && u.b > (a + b) / 2);
   const panes = [...layout.glass].sort((p, q) => p.a - q.a || p.lo - q.lo);
   if (bite !== undefined && bite > 0 && glassOverlaps(panes, bite)) return { problem: "overlapping_glass" };
+  // Each mark issues one cut size. With a specified bite, allow only the layout's numerical tolerance.
+  const markToleranceMm = bite === undefined ? SAME_SIZE_MM : 1e-6;
   const sizes: {
     widthMm: number; heightMm: number; count: number;
     minWidth: number; maxWidth: number; minHeight: number; maxHeight: number;
@@ -115,8 +117,8 @@ export function curtainWallPanels(elements: Elements, wall: BimElement, options:
     const [widthMm, heightMm] = [p.b - p.a, p.hi - p.lo];
     // Every pair sharing a mark must agree, including panes on opposite sides of the first size.
     let at = sizes.findIndex((s) =>
-      Math.max(s.maxWidth, widthMm) - Math.min(s.minWidth, widthMm) < SAME_SIZE_MM &&
-      Math.max(s.maxHeight, heightMm) - Math.min(s.minHeight, heightMm) < SAME_SIZE_MM);
+      Math.max(s.maxWidth, widthMm) - Math.min(s.minWidth, widthMm) < markToleranceMm &&
+      Math.max(s.maxHeight, heightMm) - Math.min(s.minHeight, heightMm) < markToleranceMm);
     const size = sizes[at];
     if (size) {
       size.count += 1;

@@ -44,14 +44,31 @@ describe("curtainWallPanels", () => {
   it("keeps the full spread of each mark below 1 mm in both directions", () => {
     // Clear widths 2333.33, 2332.43, 2334.24 and heights 1033.33, 1032.43, 1034.24.
     // Each is within 1 mm of the first, but the second and third differ by 1.81 mm.
-    const t = panes(framed([2408.33, 4790.76], [1108.33, 2190.76]), { glassBiteMm: 12 });
+    const model = framed([2408.33, 4790.76], [1108.33, 2190.76]);
+    const t = panes(model);
     expect(t.panels.map((p) => p.mark)).toEqual(["G1", "G1", "G2", "G1", "G1", "G2", "G3", "G3", "G4"]);
     expect(t.sizes.map((s) => s.count)).toEqual([4, 2, 2, 1]);
+    expect(panes(model, { glassBiteMm: 12 }).sizes).toHaveLength(9);
+  });
+
+  it.each([
+    [3600.45, 3590.45, 3589.55],
+    [3599.55, 3589.55, 3590.45],
+  ])("keeps the two touching cuts distinct with a mullion at %s mm", (at, left, right) => {
+    const model = framed([at], [], 20);
+    expect(panes(model).sizes.map((s) => s.count)).toEqual([2]);
+    const t = panes(model, { glassBiteMm: 10 });
+    expect(t.panels.map((p) => p.mark)).toEqual(["G1", "G2"]);
+    expect(t.sizes.map((s) => s.count)).toEqual([1, 1]);
+    expect(t.sizes[0]?.glassWidthMm).toBeCloseTo(left, 6);
+    expect(t.sizes[1]?.glassWidthMm).toBeCloseTo(right, 6);
   });
 
   it("checks the gap between panes in both directions and allows edges to meet", () => {
     const across = framed([3600], [], 20);
-    expect(panes(across, { glassBiteMm: 10 }).panels).toHaveLength(2);
+    const touching = panes(across, { glassBiteMm: 10 });
+    expect(touching.panels).toHaveLength(2);
+    expect(touching.sizes).toMatchObject([{ count: 2, glassWidthMm: 3590 }]);
     expect(curtainWallPanels(across.elements, across.elements.w!, { glassBiteMm: 12 })).toEqual({ problem: "overlapping_glass" });
     expect(panes(across).sizes[0]).not.toHaveProperty("glassWidthMm");
 
@@ -98,6 +115,16 @@ describe("curtainWallPanels", () => {
 
 describe("the live block", () => {
   const spec = (model: ModelState, options: Record<string, unknown> = {}, subjectId = "w") => curtainWallPanelSheetSpec(model, { subjectId: asElementId(subjectId), options });
+
+  it.each(["metric", "imperial"] as const)("prints the two touching cuts at stock precision in %s", (unitSystem) => {
+    const model = framed([3600.45], [], 20);
+    const s = spec({ ...model, settings: { ...model.settings, unitSystem } }, { glassBiteMm: 10 });
+    if ("refused" in s) throw new Error(s.refused);
+    const rows = s.sections?.[0]?.rows;
+    expect(rows?.map((row) => row.at(-1))).toEqual(["1.1", "2.1"]);
+    expect(rows?.map((row) => row[4])).toEqual(unitSystem === "metric" ? ["3 590.45 mm", "3 589.55 mm"] : ['141.3563"', '141.3209"']);
+    expect(s.citations[1]?.note).toContain(unitSystem === "metric" ? "10 mm" : '0.3937"');
+  });
 
   it("prints the sizes, where they go and the bars", () => {
     const s = spec(front(), { glassBiteMm: 12 });

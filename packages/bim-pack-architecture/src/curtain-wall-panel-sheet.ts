@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, lengthText, materialIn, unitSystemOf, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, lengthText, materialIn, stockSizeText, unitSystemOf, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { measure, measureIn } from "@permitzip/bim-units";
 import { curtainWallPanels, type CurtainWallPanelsProblem } from "./curtain-wall-panels";
@@ -33,6 +33,8 @@ export function curtainWallPanelSheetSpec(model: ModelState, request: CalcSheetB
 
   const units = unitSystemOf(model);
   const len = (mm: number): string => lengthText(mm, units);
+  // A whole millimetre or a sixteenth of an inch can hide the difference between cuts.
+  const paneSize = (mm: number): string => bite === undefined ? len(mm) : stockSizeText(mm, units);
   const area = (m2: number): string => (units === "imperial" ? `${measureIn(measure("area", m2, "m2"), "ft2").toFixed(1)} sq ft` : `${m2.toFixed(2)} m²`);
   const where = (mark: string): string => t.panels.filter((p) => p.mark === mark).map((p) => p.at).join(", ");
   const barMaterial = materialIn(model.elements, t.mullionMaterialId)?.name ?? t.mullionMaterialId;
@@ -45,7 +47,7 @@ export function curtainWallPanelSheetSpec(model: ModelState, request: CalcSheetB
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "Where", note: "Bay from the wall's start, then pane from the bottom up." },
-      { section: "Size", note: `Clear between bars. ${bite === undefined ? "Glass is cut larger, by the frame maker's bite." : `Glass adds ${len(bite)} at each edge, as entered.`}` },
+      { section: "Size", note: `Clear between bars. ${bite === undefined ? "Glass is cut larger, by the frame maker's bite." : `Glass adds ${paneSize(bite)} at each edge, as entered.`}` },
       ...(t.openingIds.length > 0 ? [{ section: "Not listed", note: `The frame and glass of ${t.openingIds.length === 1 ? "the door or window" : `the ${t.openingIds.length} doors and windows`} in it.` }] : []),
     ],
     sections: [
@@ -53,8 +55,8 @@ export function curtainWallPanelSheetSpec(model: ModelState, request: CalcSheetB
         title: "Panes by size",
         headers: ["Mark", "No.", "Clear width", "Clear height", ...(bite === undefined ? [] : ["Glass width", "Glass height"]), "Clear area each", "Where"],
         rows: t.sizes.map((s) => [
-          s.mark, String(s.count), len(s.widthMm), len(s.heightMm),
-          ...(s.glassWidthMm === undefined || s.glassHeightMm === undefined ? [] : [len(s.glassWidthMm), len(s.glassHeightMm)]), area(s.areaM2), where(s.mark),
+          s.mark, String(s.count), paneSize(s.widthMm), paneSize(s.heightMm),
+          ...(s.glassWidthMm === undefined || s.glassHeightMm === undefined ? [] : [paneSize(s.glassWidthMm), paneSize(s.glassHeightMm)]), area(s.areaM2), where(s.mark),
         ]),
       },
       {
