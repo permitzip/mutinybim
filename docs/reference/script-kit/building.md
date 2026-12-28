@@ -15,6 +15,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
 - [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
+- [`building.stackFloors`](#buildingstackfloors): A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top.
 - [`building.readCampusFootprints`](#buildingreadcampusfootprints): Read two to six explicitly selected, flat rectangular native slabs at a common datum.
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
@@ -43,6 +44,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.woodTrussData`](#buildingwoodtrussdata): What is stored for a wood or steel truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.
 - [`building.setWoodTrussData`](#buildingsetwoodtrussdata): Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
 - [`building.hollowMetalFrame`](#buildinghollowmetalframe): A pressed-steel (hollow metal) door frame and its leaf from one set of inputs: `wall` thickness and `hand` (from the pull side, hinges are left for `LHR` and `RH`, right for `RHR` and `LH`; the key is on the pull side for `LHR` and `RHR`, else the push side).
+- [`building.hollowMetalFrameInputs`](#buildinghollowmetalframeinputs): Read the saved inputs of a hollow metal opening by its part type id, including the id.
+- [`building.hollowMetalFrameWalls`](#buildinghollowmetalframewalls): Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner.
 - [`building.hollowMetalWallChange`](#buildinghollowmetalwallchange): Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing.
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
@@ -84,6 +87,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.materialFlow`](#buildingmaterialflow): Review named production stages, routes, equipment footprints and native service connections on a saved model, without routing or process design.
 - [`building.turningSpace`](#buildingturningspace): The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance).
 - [`building.pathOfTravel`](#buildingpathoftravel): Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point).
+- [`building.pathOfTravelInPhases`](#buildingpathoftravelinphases): Check fixed plan endpoints and the same width at selected construction checkpoints in saved phase order.
 - [`building.daylight`](#buildingdaylight): A daylight study of rooms, typed: per room the mean and minimum daylight factor (meanDf, minDf as fractions, 0.02 = 2 %) under a CIE overcast sky, the illuminance on a workplane grid (mean, minimum, maximum and every point as measures), and shareAboveThreshold: the share of grid points at or above a threshold you supply (threshold: { daylightFactor } or { illuminance }; no rating-scheme threshold is built in). sky: "overcast" (default) or { kind: "sunny", at: "2027-03-21T12:00" }, the sun placed from the site's location at that local standard time (sky.sun gives altitude and azimuth).
 - [`building.roomConstraints`](#buildingroomconstraints): One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now.
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
@@ -563,6 +567,82 @@ export default defineScript({
     building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(6), classId: "struct.floor_deck", spanDirectionDeg: 90, occupancy: "office_space", material: "architecture.concrete_slab" });
     // A 5% parking ramp rising toward east from Level 1, 20 ft long: its top is 1 ft higher at the far end.
     building.floor(ctx, { level: "L1", points: [{ x: units.ft(40), y: units.ft(0) }, { x: units.ft(60), y: units.ft(0) }, { x: units.ft(60), y: units.ft(20) }, { x: units.ft(40), y: units.ft(20) }], thickness: units.in(8), slope: { directionDeg: 0, pitch: 0.05 } });
+  },
+});
+```
+
+</details>
+
+## building.stackFloors
+
+A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top. Reports storeys, height and gross area against an optional target and, given envelope { parcel, controls }, the fit in the parcel's zoning envelope (civil.massingFit: setbacks, height, coverage, FAR). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses an outline that crosses itself, an inset too deep for the outline and a group that already holds anything. Run each option on its own branch to compare them.
+
+```ts
+stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption
+```
+
+Topics: massing, massing option, stack floors, storeys, floor-to-floor, podium, tower, setback inset, bar, L shape, target area, zoning envelope, design options, test fit
+
+Search phrases: massing option, stack floors from an outline, podium and tower massing, generate massing in the zoning envelope, test fit massing
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing podium and tower: two retail storeys over the whole buildable
+ * outline and a five-storey residential tower inset 25 ft from it, on
+ * Showcase Lot M-1. The tower tops out at 87 ft, 12 ft over the 75 ft cap:
+ * the option is drawn as asked, not trimmed, and the breach says by how much
+ * and which slab. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-podium-tower --showcase
+ */
+import { building, defineScript, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack a podium and tower massing option on Lot M-1 and report where it breaks the zoning envelope." },
+  run(ctx) {
+    ctx.label("Massing option: a podium and tower on Lot M-1");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 18), lot(185, 18), lot(185, 98), lot(15, 98)],
+      level: "Level 1",
+      group: "massing-example-tower",
+      groupName: "Example: podium and tower",
+      visibility: "hide",
+      bands: [
+        { storeys: 2, use: "retail", floorToFloor: ft(16) },
+        // Measured in from the outline, not from the podium's edge.
+        { storeys: 5, use: "residential", floorToFloor: ft(11), inset: ft(25) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    ctx.report("Podium and tower option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
   },
 });
 ```
@@ -1864,9 +1944,63 @@ export default defineScript({
 
 </details>
 
+## building.hollowMetalFrameInputs
+
+Read the saved inputs of a hollow metal opening by its part type id, including the id. Keep part_type in reads.kinds. Returns null for a missing, unreadable or custom frame that building.hollowMetalFrame cannot reproduce. A frame with depth or throat set does not size itself from the wall.
+
+```ts
+hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null
+```
+
+Topics: hollow metal, frame inputs, handing, jamb depth, change a frame
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part_type", "part"] },
+  parameters: {},
+  run(ctx) {
+    const frame = building.hollowMetalFrame(ctx, { mark: "HM-1" });
+    const saved = building.hollowMetalFrameInputs(ctx, frame.opening);
+    if (saved) ctx.report("Hand", saved.hand);
+  },
+});
+```
+
+</details>
+
+## building.hollowMetalFrameWalls
+
+Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner. A unique host also returns same-thickness walls connected at vertically overlapping endpoints. An ambiguous host returns all candidates and no joined ids. Read only; requires reads: { all: true }.
+
+```ts
+hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }
+```
+
+Topics: hollow metal, frame host, wall thickness, joined walls
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Frame hosts", building.hollowMetalFrameWalls(ctx, "door-id"));
+  },
+});
+```
+
+</details>
+
 ## building.hollowMetalWallChange
 
-Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.
+Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Each frame includes before and after dimensions, pieces and prep positions. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.
 
 ```ts
 hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
@@ -3441,6 +3575,32 @@ export default defineScript({
       seat: r.from, exit: r.to, length: text(r.length), within75ft: r.withinLimit,
       narrowest: text(r.narrowest?.width), between: r.narrowest?.between.join(" | "), through: r.through?.join(", "),
     })));
+  },
+});
+```
+
+</details>
+
+## building.pathOfTravelInPhases
+
+Check fixed plan endpoints and the same width at selected construction checkpoints in saved phase order. Each is after demolition with temporary work still standing, independent of view filters. Reports clear, exact blocked origin, or not_proven with the first non-clear phase, unread bodies and the native path result. A grid search that finds no route is not proof of blockage; moved endpoints never count clear. One level only. No continuous intra-phase, terrain, grade or accessibility determination. Requires reads: { all: true }. Read-only.
+
+```ts
+pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
+```
+
+Topics: construction phases, temporary crossing, route, path of travel, clear width
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Checkpoints", building.pathOfTravelInPhases(ctx, { level: "L1", phaseIds: ["phase-existing", "phase-new"], from: { at: { x: units.mm(0), y: units.mm(0) } }, to: { at: { x: units.mm(2000), y: units.mm(0) } }, width: units.mm(800), area: { min: { x: units.mm(-600), y: units.mm(-1000) }, max: { x: units.mm(2600), y: units.mm(1000) } } }));
   },
 });
 ```

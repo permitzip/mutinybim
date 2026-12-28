@@ -1072,7 +1072,7 @@ describe("createShowcaseDemoModel", () => {
     }
 
     // Real `connect_into` flex connectors for SD-1..SD-4. The four return runs are rigid.
-    const flexSegments = ducts.filter((d) => d.id.includes("-flex"));
+    const flexSegments = ducts.filter((d) => onCampus(d) && d.id.includes("-flex"));
     expect(flexSegments).toHaveLength(8);
     expect(flexSegments.every(d => d.systemId === "sys-sa")).toBe(true);
 
@@ -1575,6 +1575,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1109",
       "A-1110",
       "A-1115",
+      "A-1116",
       "A-1135",
       "A-1260",
       "A-151",
@@ -1615,6 +1616,7 @@ describe("createShowcaseDemoModel", () => {
       "C-112",
       "C-118",
       "C-120",
+      "C-121",
       "C-301",
       "C-302",
       "E-001",
@@ -1636,6 +1638,7 @@ describe("createShowcaseDemoModel", () => {
       "E-208",
       "E-209",
       "G-011",
+      "G-012",
       "G-023",
       "G-024",
       "G-025",
@@ -1738,9 +1741,12 @@ describe("createShowcaseDemoModel", () => {
       "G-970",
       "G-975",
       "G-977",
+      "G-978",
       "G-980",
+      "G-982",
       "G-985",
       "G-988",
+      "G-990",
       "G-995",
       "M-101",
       "M-152",
@@ -1798,8 +1804,12 @@ describe("createShowcaseDemoModel", () => {
       "M-408",
       "M-409",
       "M-501",
+      "M-620",
+      "M-621",
+      "M-622",
       "M-701",
       "M-710",
+      "M-720",
       "M-730",
       "P-001",
       "P-101",
@@ -1860,8 +1870,13 @@ describe("createShowcaseDemoModel", () => {
       "S-533",
       "S-534",
       "S-535",
+      "S-536",
+      "S-537",
+      "S-538",
       "S-539",
+      "S-540",
       "S-541",
+      "S-542",
       "S-601",
       "S-602",
       "S-603",
@@ -2395,6 +2410,10 @@ describe("createShowcaseDemoModel", () => {
         expect(text).toContain("AREA OF ITS OUTLINE (M2)");
         expect(text).toContain("Classroom");
         expect(text).toContain("WALL FROM");
+      } else if (sh.number === "M-720") {
+        // A plan and an elevation of the imported duct and its flex, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A FLEX DUCT BACK FROM IFC AS AN EDITABLE FLEX RUN (mm)");
       } else if (sh.number === "G-914") {
         // One small wall elevation and a plan of the wall and a slab, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2595,6 +2614,16 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "S-538") {
+        // Four small details kept sparse so the composed notes read; the notes are what matter.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s538-arch-manual")).toBe(true);
+      } else if (sh.number === "S-537") {
+        // Three small details kept sparse so each leader's route reads: the notes, routed and placed, are what matter.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        for (const id of ["note-s537-straight", "note-s537-around", "note-s537-manual", "note-s537-duct", "note-s537-pipe", "note-s537-unresolved"]) {
+          expect(scene.textBlocks?.some((block) => block.itemId === id)).toBe(true);
+        }
       } else if (sh.number === "E-105") {
         // A small cropped ceiling plan: RS-1's two holes ringed live and listed in a live block (no hand-drawn rings).
         expect(scene.primitives.filter((p) => p.kind === "text" && /^A[12]$/.test(p.text))).toHaveLength(2);
@@ -2654,6 +2683,14 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-620" || sh.number === "M-621" || sh.number === "M-622") {
+        // One live block each: the return header's spool schedule, or one spool's cut list (showcase-spool-sheets.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(scene.textBlocks?.some((block) => block.itemId?.startsWith("block-m6"))).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-978") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DESIGN OPTIONS AGAINST THEIR BASE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-995") {
         // One live block: the construction stage of four E&SC elements, read from the model as it stands (showcase-stage-membership.test.ts).
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CONSTRUCTION STAGE (LIVE FROM THE MODEL)");
@@ -2671,11 +2708,24 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the questions as BCF 3.0 topics (showcase-bcf-topics.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g980-bcf-topics")).toBe(true);
+      } else if (sh.number === "G-012") {
+        // One live schedule: the design metrics, area by use and level (showcase-design-metrics.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g012-design-metrics")).toBe(true);
+      } else if (sh.number === "G-990") {
+        // One live block: Building B split into bid packages, with the coverage check (showcase-bid-packages.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("LINES IN NO PACKAGE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-977") {
         // One live block: the design value report, with what it can't compare or won't show named (showcase-design-value.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED OR NOT SHOWN, AND WHY");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-982") {
+        // One live schedule: the questions that came in from BCF files (showcase-bcf-import.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g982-bcf-import")).toBe(true);
       } else if (sh.number === "G-985") {
         // One live block: the as-built record set check of A-101 and A-106 (showcase-record-set.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -2703,7 +2753,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-063") {
-        // One live table: the G-0 sheets, its own row among them (showcase-drawing-index-g063.test.ts).
+        // Two live tables: the G-0 sheets, its own row among them, and the plans by discipline (showcase-drawing-index-g063.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.primitives.some((p) => p.kind === "text" && p.text === "LIVE DRAWING INDEX" && p.anchor === "start")).toBe(true);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g063-drawing-index")).toBe(true);

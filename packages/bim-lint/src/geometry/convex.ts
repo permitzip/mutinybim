@@ -73,6 +73,9 @@ export function facetDepthMm(pieces: readonly Convex[]): number {
 export type ClearanceGap = { readonly kind: "overlap" } | { readonly kind: "gap"; readonly gapMm: number; readonly leastMm: number };
 
 export function clearanceGap(a: readonly Convex[], b: readonly Convex[], clearanceMm: number): ClearanceGap {
+  // The sampled flats can be apart even when the actual barrels meet.
+  const hit = straightRunOverlap(a, b);
+  if (hit?.kind === "overlap") return hit.depthMm > 0 ? { kind: "overlap" } : { kind: "gap", gapMm: 0, leastMm: 0 };
   const slack = facetDepthMm(a) + facetDepthMm(b);
   const m = measurePair(a, b, clearanceMm + slack + 1, "intersection", 0);
   if (m.kind === "overlap") return { kind: "overlap" };
@@ -668,7 +671,14 @@ function closestOnTetra(a: P3, b: P3, c: P3, d: P3): Closest | null {
   const outside = (p: P3, q: P3, r: P3, s: P3): boolean => {
     const n = cross(sub(q, p), sub(r, p));
     const sp = dot(scale(p, -1), n);
-    const ss = dot(sub(s, p), n);
+    const edge = sub(s, p);
+    const ss = dot(edge, n);
+    // Four coplanar supports enclose no volume. Compare their nondegenerate
+    // triangles instead of treating the origin as inside a solid.
+    // A rotated face can leave roundoff in the triple product. Compare
+    // height to the edge scale, independent of model units or position.
+    const normal2 = dot(n, n);
+    if (ss * ss <= (32 * Number.EPSILON) ** 2 * normal2 * dot(edge, edge)) return normal2 > 0;
     return sp * ss < 0;
   };
   let best: Closest | null = null;
@@ -740,6 +750,14 @@ export function piecesTouch(a: readonly Convex[], b: readonly Convex[], toleranc
 
 /** `atLeast`: the bodies are proved to be this deep, and may be deeper. */
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number; readonly atLeast?: true } | { readonly kind: "gap"; readonly gapMm: number };
+
+/** Shared by clash inspection and clearance readings. A single cylinder must describe each whole body. */
+export function straightRunOverlap(a: readonly Convex[], b: readonly Convex[]): PairMeasure | undefined {
+  if (a.length === 1 && b.length === 1 && a[0]?.cylinder && b[0]?.cylinder) {
+    return cylinderOverlap(a[0].cylinder, b[0].cylinder);
+  }
+  return undefined;
+}
 
 /** Two finite straight cylinders, after any end cuts. Keep using the sampled
  * pieces for positive clearances, skew axes and crossings near both ends. */

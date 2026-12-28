@@ -77,6 +77,7 @@ import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
 import { RING_GRID_GROUP } from "./showcase-ring-grid";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
+import { MASSING_OPTIONS } from "./showcase-massing-options";
 import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
@@ -131,6 +132,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     BARRIER_GROUP,
     INDOOR_DECKS_GROUP,
     EXCLUDE_STRUCTURAL_ANNOTATION.value,
+    ...MASSING_OPTIONS,
     OWN_SECTION_GROUP,
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
