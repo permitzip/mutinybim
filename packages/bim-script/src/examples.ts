@@ -769,7 +769,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
-    builds: "Places a two-column note using nonprinting alignment guides.",
+    builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",
     topics: ["documents.alignmentGuides", "sheet guides", "column span"],
   },
   {
@@ -1385,6 +1385,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "pipe grade", "slope", "invert", "fixed end", "preview"],
   },
   {
+    name: "run-end-measure",
+    title: "Measure between run ends, and an angular plan dimension",
+    builds: "Two cold water runs at different heights that don't meet, one with a 45 degree offset: routes.measureEnds gives the 3D distance, plan length, height difference and angle between the two run ends from the saved model (and says not measured for runs the script only just drew), and drafting.dimension with kind \"angular\" dimensions the offset in plan. With showcase on, it measures the runs on Showcase P-120.",
+    topics: ["routing", "measure", "run ends", "pipe ends", "gap", "offset", "height difference", "angle", "angular dimension", "plan dimension", "plumbing"],
+  },
+  {
     name: "signed-drain-fall",
     title: "Signed drain fall",
     builds: "One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.",
@@ -1801,6 +1807,19 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Checks two fire apparatus paths against everything modelled there. One crosses a curb drawn as a sweep and conflicts, the other crosses the same band set flush and passes. Reports what each was compared with, by kind and count.",
     topics: ["civil.sweptPath", "vehicle swept path", "curb", "building.sweep", "site wall", "raised walk", "C-111"],
+  },
+  {
+    name: "showcase-cadastral-parcel",
+    title: "Parcel B-1 from a survey file (C-133)",
+    fixture: "showcase",
+    builds: "Reads a made-up surveyor's WKT file for Parcel B-1 in the saved EPSG:2283 grid, places it through the site frame with its 0.99995 grid scale, and finds its north-east corner 6 mm from the drawn parcel, inside the 10 mm tolerance. Reads only.",
+    topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-133"],
+  },
+  {
+    name: "cadastral-parcel",
+    title: "Bring a parcel boundary from a survey file",
+    builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
+    topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "geojson", "wkt", "crs", "shared coordinates", "property line", "survey", "zone"],
   },
   {
     name: "site-yield-study",
@@ -3308,6 +3327,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Exact drawing and worksheet evidence",
     builds: "Two distinct readings pinned to a synthetic PDF page region and worksheet cell. A separate OCR draft remains in the Storybook review queue.",
     topics: ["page evidence", "worksheet cell", "pdf region", "ocr review", "decision provenance", "storybook"],
+  },
+  {
+    name: "record-evidence",
+    title: "Every page and cell a decision cites",
+    builds: "Records a synthetic clearance decision once, citing a drawing page region and two schedule cells that disagree, then lists every citation in record order beside the value it supports, with its digest and place. Opens no file.",
+    topics: ["document evidence", "citation", "source trace", "worksheet cell", "pdf page", "decision provenance", "disagreement"],
   },
   {
     name: "schedule-footer-notes",
