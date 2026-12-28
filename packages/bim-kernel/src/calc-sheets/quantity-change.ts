@@ -1,12 +1,12 @@
 import { unitSystemOf } from "../display-units";
 import { activePackSet } from "../packs/scope";
-import { draftElements } from "../store";
+import { draftElements, isLiveElement } from "../store";
 import type { PackRefusal } from "../packs/points";
 import { carryHostedIndex } from "../qto/hosted";
 import { measureReadIds } from "../qto/measure";
 import { carryReaders, elementsToRemeasure, warmReaders } from "../qto/readers";
 import { quantityDeltasBetween, type QuantityDeltaEvidence } from "../qto/delta";
-import { compareModelSnapshots, modelDiffCountsByKind, type ModelDiffKindCounts } from "../graph/model-diff";
+import { compareModelSnapshots, modelDiffCountsByKind, modelDiffElementCounts, type ModelDiffKindCounts } from "../graph/model-diff";
 import type { BimElement, ElementId, ModelState } from "../types";
 import type { CalcSheetBuildRequest, CalcSheetTemplateRow } from "./point";
 import type { CalcSheetSpec } from "./types";
@@ -99,8 +99,8 @@ export function quantityChangeOf(model: Pick<ModelState, "elements" | "settings"
   const answers = activePackSet().memo("kernel.quantity_change#answers", answersForPackSet);
   const cached = answers.get(elements)?.get(key);
   if (cached) return cached;
-  const present = ids.filter((id) => Object.hasOwn(elements, id) && elements[id] !== undefined);
-  const missing = ids.filter((id) => !Object.hasOwn(elements, id) || elements[id] === undefined);
+  const present: string[] = [], missing: string[] = [];
+  for (const id of ids) (Object.hasOwn(elements, id) && isLiveElement(elements[id]) ? present : missing).push(id);
   const before = draftElements(elements);
   for (const id of present) delete before[id];
   // Derive both indexes so a redraw on a changed model needn't rescan every record.
@@ -141,13 +141,8 @@ export function elementKindWords(kind: string): string {
  */
 export function elementCountRows(counts: readonly ModelDiffKindCounts[]): string[][] {
   if (counts.length === 0) return [["No element changed", "0", "0", "0"]];
-  const total = { added: 0, modified: 0, removed: 0 };
-  const rows = counts.map((c) => {
-    total.added += c.added;
-    total.modified += c.modified;
-    total.removed += c.removed;
-    return [elementKindWords(c.kind), String(c.added), String(c.modified), String(c.removed)];
-  });
+  const total = modelDiffElementCounts(counts);
+  const rows = counts.map((c) => [elementKindWords(c.kind), String(c.added), String(c.modified), String(c.removed)]);
   return [...rows, ["Total", String(total.added), String(total.modified), String(total.removed)]];
 }
 

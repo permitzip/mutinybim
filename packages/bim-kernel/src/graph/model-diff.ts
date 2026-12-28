@@ -254,12 +254,30 @@ export function compareModels(before: ModelState, after: ModelState, options?: C
 }
 
 /** How many elements of one kind a comparison added, modified and removed. */
-export interface ModelDiffKindCounts {
+export interface ModelDiffKindCounts extends Omit<ModelDiffCounts, "total"> {
   readonly kind: string;
-  readonly added: number;
-  readonly modified: number;
-  readonly removed: number;
 }
+
+export interface ModelDiffElementCounts extends Omit<ModelDiffCounts, "total"> {
+  readonly byKind: readonly ModelDiffKindCounts[];
+}
+
+/** Totals for the same per-kind rows as a live sheet, saved comparison or script. */
+export function modelDiffElementCounts(byKind: readonly ModelDiffKindCounts[]): ModelDiffElementCounts {
+  let added = 0;
+  let modified = 0;
+  let removed = 0;
+  for (const row of byKind) {
+    added += row.added;
+    modified += row.modified;
+    removed += row.removed;
+  }
+  return { added, modified, removed, byKind };
+}
+
+/** Shared bounds for the element counts a saved-version comparison sends to a script. */
+export const VERSION_DELTA_MAX_KINDS = 2000;
+export const VERSION_DELTA_MAX_KIND_LENGTH = 200;
 
 /**
  * A comparison's element counts per kind (#2274): one row per kind with any

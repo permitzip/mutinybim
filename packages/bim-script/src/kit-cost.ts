@@ -63,6 +63,7 @@ import {
   type QuantityDelta,
   type QuantityDeltaEvidence,
   deltaDigest,
+  modelDiffElementCounts,
   roomWallFinishes,
   wallFinishBands,
   type WallBandFace,
@@ -356,18 +357,6 @@ export interface TileLayoutSpec {
 const TILE_LAYOUT_OPTIONS = knownOptionKeys<TileLayoutSpec>({ target: true, tile: true, start: true, angle: true, rowOffset: true, waste: true, perBox: true, minCut: true });
 const TILE_OPTIONS = knownOptionKeys<TileLayoutSpec["tile"]>({ length: true, width: true, joint: true });
 const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
-/** Per-kind counts with their totals, as `cost.versionDelta` gives them. */
-function countsOf(byKind: ScriptVersionElementCounts["byKind"]): ScriptVersionElementCounts {
-  let added = 0;
-  let modified = 0;
-  let removed = 0;
-  for (const row of byKind) {
-    added += row.added;
-    modified += row.modified;
-    removed += row.removed;
-  }
-  return { added, modified, removed, byKind };
-}
 const VERSION_DELTA_OPTIONS = knownOptionKeys<VersionDeltaSpec>({ from: true, to: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
 const TRIM_STOCK_OPTIONS = knownOptionKeys<TrimStockSpec>({ spaceIds: true, baseboardHeight: true, crown: true, stockLengths: true, kerf: true, allowance: true, shortestJoined: true });
@@ -796,7 +785,7 @@ export const cost = {
     return onCompleteWorking(ctx, helper, (model) =>
       withPackSet(modelPackSet(model.modelId), () => {
         const change = quantityChangeOf(model, added);
-        return { present: change.present, missing: change.missing, lines: change.lines, elements: countsOf(change.elementCounts), digest: deltaDigest(change.lines) };
+        return { present: change.present, missing: change.missing, lines: change.lines, elements: modelDiffElementCounts(change.elementCounts), digest: deltaDigest(change.lines) };
       }),
     );
   },

@@ -12,7 +12,7 @@
  * counts the same elements per kind from the model diff.
  */
 import { buildSheetSceneFor, planCommit, renderCalcBlock, sceneToSvg, sheetDependsOn, sheetProof, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
+import { quantityChangeOf, quantityChangeSheetSpec, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { VERSION_DELTA_BLOCK, VERSION_DELTA_INPUT, VERSION_DELTA_SHEET, VERSION_DELTA_STORM, showcaseVersionDelta } from "../src/seed/showcase-version-delta";
@@ -106,6 +106,27 @@ describe("Showcase G-935: quantity change between issues", () => {
     for (const id of VERSION_DELTA_STORM) expect(reads(id, model.elements[id])).toBe(true);
     // Gone from the model, it still counts, so the undo that brings it back redraws too.
     expect(reads("st-103-s1", undefined)).toBe(true);
+  });
+
+  it("keeps the header, input and counts in step when an unplaced view is deleted and restored", () => {
+    const viewId = "g935-unplaced-detail";
+    const input = { from: "Issue 1", to: "Issue 2", added: [viewId] };
+    const { model: added } = commit(model, {
+      type: "create_view", viewId, name: "Unplaced detail", viewType: "detail",
+      crop: { min: { x: 0, y: 0 }, max: { x: 1000, y: 1000 } },
+    } as Command);
+    const { model: deleted, changeset } = commit(added, { type: "delete_view", viewId } as Command);
+    const { model: restored } = commit(deleted, { type: "undo", revision: changeset.revision }, [changeset]);
+    expect(deleted.elements[viewId]).toMatchObject({ deleted: true });
+    for (const [state, count] of [[added, 1], [deleted, 0], [restored, 1]] as const) {
+      const sheet = quantityChangeSheetSpec(state, input);
+      expect(sheet.inputs[0]).toMatchObject({
+        basis: expect.stringContaining(`${count} of the 1 element`), bind: { value: count },
+      });
+      expect(quantityChangeOf(state, input.added).elementCounts).toEqual(
+        count ? [{ kind: "view", added: 1, modified: 0, removed: 0 }] : [],
+      );
+    }
   });
 
   it("prints new lines after a storm pipe is deleted, and the same page again after the undo", () => {

@@ -1,6 +1,7 @@
 import {
-  compareModelSnapshots, deltaDigest, modelDiffCountsByKind, quantityDeltaFromReads, readForQuantityDelta,
-  type BimElement, type ModelDiffKindCounts, type QuantityDeltaEvidence, type SavedVersion,
+  compareModelSnapshots, deltaDigest, modelDiffCountsByKind, modelDiffElementCounts, quantityDeltaFromReads, readForQuantityDelta,
+  VERSION_DELTA_MAX_KINDS, VERSION_DELTA_MAX_KIND_LENGTH,
+  type BimElement, type ModelDiffElementCounts, type QuantityDeltaEvidence, type SavedVersion,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks, type ModelPackState } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
@@ -52,13 +53,7 @@ export interface SavedVersionDelta {
  * kernel's model diff of the same records the quantity lines read. An element
  * edited and then put back as it was is in `changedCount` but in no count here.
  */
-export interface SavedVersionElementCounts {
-  readonly added: number;
-  readonly modified: number;
-  readonly removed: number;
-  /** One row per kind with any change, in kind order. */
-  readonly byKind: readonly ModelDiffKindCounts[];
-}
+export type SavedVersionElementCounts = ModelDiffElementCounts;
 
 export type SavedVersionDeltaRead = SavedVersionDelta | { readonly refused: string };
 
@@ -104,7 +99,7 @@ export const SAVED_VERSION_DELTA_WORDS = {
 const stateAtReplySchema = z.object({
   type: z.literal("state_at_result"),
   revision: z.number().int().min(0),
-  elements: z.record(z.string(), z.union([z.null(), z.looseObject({ id: z.string().min(1), kind: z.string().min(1) })])),
+  elements: z.record(z.string(), z.union([z.null(), z.looseObject({ id: z.string().min(1), kind: z.string().min(1).max(VERSION_DELTA_MAX_KIND_LENGTH) })])),
 });
 
 export function stateAtRecords(answer: BranchServerMessage, revision: number, ids: readonly string[]): Readonly<Record<string, BimElement | null>> {
@@ -148,18 +143,6 @@ function pick(versions: readonly ListedVersion[], ref: string, modelId: string, 
   return version;
 }
 
-function elementCounts(byKind: readonly ModelDiffKindCounts[]): SavedVersionElementCounts {
-  let added = 0;
-  let modified = 0;
-  let removed = 0;
-  for (const row of byKind) {
-    added += row.added;
-    modified += row.modified;
-    removed += row.removed;
-  }
-  return { added, modified, removed, byKind };
-}
-
 const refusedWords = (answer: BranchServerMessage, what: string): string =>
   answer.type === "request_refused" ? answer.reason : `The model server didn't return ${what}.`;
 
@@ -180,7 +163,7 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
   if (typeof b === "string") return { refused: b };
   if (a.revision > b.revision) return { refused: SAVED_VERSION_DELTA_WORDS.backwards(spec.from, spec.to) };
   const end = (v: ListedVersion): SavedVersionEnd => ({ versionId: v.versionId, name: v.name, revision: v.revision });
-  if (a.revision === b.revision) return { modelId, from: end(a), to: end(b), changedCount: 0, elements: elementCounts([]), lines: [], digest: deltaDigest([]) };
+  if (a.revision === b.revision) return { modelId, from: end(a), to: end(b), changedCount: 0, elements: modelDiffElementCounts([]), lines: [], digest: deltaDigest([]) };
 
   const changedIn = async (from: number, to: number | "head"): Promise<readonly string[] | string> => {
     const answer = await reader.request({ type: "changed_between", from, to });
@@ -213,7 +196,10 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
     // Measured with the model's add-ons in force (their measure rules and classifications); the scope is gone after each await.
     const lines = withModelStatePacks(model, () => quantityDeltaFromReads(reads, changed, { ...measure, explain: true }));
     if (lines.length > maxLines) return { refused: SAVED_VERSION_DELTA_WORDS.tooManyLines(lines.length, maxLines) };
-    const counts = elementCounts(modelDiffCountsByKind(compareModelSnapshots(reads.from, reads.to, { ids: changed, maxFieldsPerElement: 1 })));
+    const counts = modelDiffElementCounts(modelDiffCountsByKind(compareModelSnapshots(reads.from, reads.to, { ids: changed, maxFieldsPerElement: 1 })));
+    if (counts.byKind.length > VERSION_DELTA_MAX_KINDS) {
+      return { refused: `More than ${VERSION_DELTA_MAX_KINDS} element kinds changed. Pick two versions closer together.` };
+    }
     return { modelId, from: end(a), to: end(b), changedCount: changed.length, elements: counts, lines, digest: deltaDigest(lines) };
   } catch (err) {
     return { refused: err instanceof Error ? err.message : String(err) };

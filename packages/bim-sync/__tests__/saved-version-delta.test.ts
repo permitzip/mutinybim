@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, asElementId, asRevision, deltaDigest, quantityDeltasBetween, type BimElement, type Command, type MeasureRuleDef, type ModelState, type SavedVersion } from "@permitzip/bim-kernel";
+import { VERSION_DELTA_MAX_KINDS, DEFAULT_SETTINGS, MEASURE_RULE_POINT, asElementId, asRevision, deltaDigest, quantityDeltasBetween, type BimElement, type Command, type MeasureRuleDef, type ModelState, type SavedVersion } from "@permitzip/bim-kernel";
 import { PackSet, bindModelPacks, contribute, definePack, unbindModelPacks } from "@permitzip/bim-kernel/packs";
 import { CLASS_POINT } from "@permitzip/bim-kernel/registry";
 import {
@@ -208,6 +208,15 @@ describe("review cases", () => {
   it("refuses a session that holds only part of the model, whose hosts it can't see whole", async () => {
     const read = await readSavedVersionDelta(stateStub(added, ["g1"], { wholeModel: false }), { from: "v1", to: "v2" });
     expect(read).toEqual({ refused: SAVED_VERSION_DELTA_WORDS.partModel });
+  });
+
+  it("refuses oversize open kind names and counts before passing them to the runner", async () => {
+    const read = (kinds: string[]) => readSavedVersionDelta(stateStub((revision, ids) => ({
+      elements: Object.fromEntries(ids.map(id => [id, revision === 2 ? { ...widget(id), kind: kinds[Number(id)] } : null])),
+    }), kinds.map((_, i) => String(i))), { from: "v1", to: "v2" });
+    expect(await read(["x".repeat(201)])).toEqual({ refused: SAVED_VERSION_DELTA_WORDS.badRecords(2) });
+    const kinds = Array.from({ length: VERSION_DELTA_MAX_KINDS + 1 }, (_, i) => "extension_" + i);
+    expect(await read(kinds)).toEqual({ refused: expect.stringContaining("element kinds") });
   });
 
   it("refuses more quantity lines than a script can be handed", async () => {
