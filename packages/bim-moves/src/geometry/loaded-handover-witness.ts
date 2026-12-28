@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Independent reader for a declared ordered sequence of load holders. */
-import { isPlainData, canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
+import { isPlainData, canonicalJson, sameCanonicalJson, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 export const handoverDigest = (value: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(value)));
@@ -53,7 +53,7 @@ function pair(v: unknown, cap = 1e8): v is Band {
   const [lo, hi] = entries;
   return finite(lo, cap) && finite(hi, cap) && lo <= hi;
 }
-const eq = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+const eq = sameCanonicalJson;
 const bits = new DataView(new ArrayBuffer(8));
 function up(x: number) {
   if (x === 0) return Number.MIN_VALUE;
