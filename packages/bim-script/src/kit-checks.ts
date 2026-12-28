@@ -15,6 +15,7 @@ import {
 import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
+import { clashDelta, type ClashDelta } from "./merge-clash-comparison";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
 import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
@@ -24,6 +25,8 @@ import {
   ROUTING_ZONE_KINDS,
   buildHistoryGraph,
   changesBetween,
+  draftElements,
+  freezeElements,
   collapseHistoryRows,
   compareRegisters,
   type CompareRegistersSpec,
@@ -1073,24 +1076,8 @@ function* reportSteps(
   const hiddenBefore = trackSeverity ? new Set<string>() : undefined;
   const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable, hiddenBefore);
   yield;
-  // Losing coverage can make a finding disappear without fixing it. Ignore unrelated idle rules.
-  const coverageGap = (state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[], side: string, hidden?: ReadonlySet<string>) => {
-    if (hidden?.size) {
-      const filtered = other.find(f => hidden.has(clashComparisonKey(f)));
-      if (filtered) return `${filtered.rule} still found the clash, but the severity filter hid it on the ${side} model. Include lower severities to compare.`;
-    }
-    // The availability list only covers enabled rules. Stored settings can differ across the edit.
-    const disabled = clashRulesTurnedOff(state, options);
-    if (!skipped.length && !disabled.length) return;
-    const needed = new Set(options.onlyRules);
-    for (const finding of other) needed.add(finding.rule);
-    const off = disabled.find(({ rule }) => needed.has(rule));
-    if (off) return `${off.rule} did not run on the ${side} model. The ${off.setBy} settings turned it off.`;
-    const missing = skipped.find(({ rule }) => needed.has(rule));
-    return missing ? `${missing.rule} did not run on the ${side} model. ${missing.reason}` : undefined;
-  };
   const failed = notCheckedWords(original) ?? notCheckedWords(all)
-    ?? coverageGap(model, unavailable, original, "edited", hiddenAfter) ?? coverageGap(before, beforeUnavailable, all, "input", hiddenBefore);
+    ?? coverageGap(options, model, unavailable, original, "edited", hiddenAfter) ?? coverageGap(options, before, beforeUnavailable, all, "input", hiddenBefore);
   if (failed) {
     const report = summarize();
     return { ...report, warning: [report.warning, "Could not compare clashes.", failed].filter(Boolean).join(" ") };
@@ -1099,19 +1086,34 @@ function* reportSteps(
   return summarize(compareClashes(original, all, limit, options.offset ?? 0));
 }
 
+// Losing coverage can make a finding disappear without fixing it. Ignore unrelated idle rules.
+function coverageGap(
+  options: RawClashReportOptions, state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[],
+  side: string, hidden?: ReadonlySet<string>, required: readonly string[] = [],
+) {
+  if (hidden?.size) {
+    const filtered = other.find(f => hidden.has(clashComparisonKey(f)));
+    if (filtered) return `${filtered.rule} still found the clash, but the severity filter hid it on the ${side} model. Include lower severities to compare.`;
+  }
+  // The availability list only covers enabled rules. Stored settings can differ across the edit.
+  const disabled = clashRulesTurnedOff(state, options);
+  if (!skipped.length && !disabled.length) return;
+  const needed = new Set(options.onlyRules);
+  for (const finding of other) needed.add(finding.rule);
+  const off = disabled.find(({ rule }) => needed.has(rule) || required.includes(rule));
+  if (off) return `${off.rule} did not run on the ${side} model. The ${off.setBy} settings turned it off.`;
+  const missing = skipped.find(({ rule }) => needed.has(rule));
+  return missing ? `${missing.rule} did not run on the ${side} model. ${missing.reason}` : undefined;
+}
+
 /** Match the same subject across a move. Two files can contain the same IFC GlobalId. */
 function compareClashes(before: readonly Finding[], after: readonly Finding[], limit: number, offset: number): NonNullable<ClashReport["changes"]> {
-  const remaining = new Map(before.map(f => [clashComparisonKey(f), f]));
-  const introduced: Finding[] = [];
-  const retained: Finding[] = [];
-  for (const f of after) {
-    (remaining.delete(clashComparisonKey(f)) ? retained : introduced).push(f);
-  }
-  const counts = { introduced: introduced.length, retained: retained.length, resolved: remaining.size };
+  const { introduced, inherited: retained, resolved } = clashDelta(before, after);
+  const counts = { introduced: introduced.length, retained: retained.length, resolved: resolved.length };
   if (!limit) return counts;
   const findings = [];
   let index = 0;
-  for (const [change, rows] of [["introduced", introduced], ["resolved", remaining.values()], ["retained", retained]] as const) {
+  for (const [change, rows] of [["introduced", introduced], ["resolved", resolved], ["retained", retained]] as const) {
     for (const row of rows) {
       if (findings.length >= limit) break;
       if (index++ < offset) continue;
@@ -1119,7 +1121,7 @@ function compareClashes(before: readonly Finding[], after: readonly Finding[], l
     }
   }
   const next = offset + findings.length;
-  return { ...counts, findings, ...(next < after.length + remaining.size ? { next_offset: next } : {}) };
+  return { ...counts, findings, ...(next < after.length + resolved.length ? { next_offset: next } : {}) };
 }
 
 /** The automatic review uses a warm index and the same report shape as a requested check. */
@@ -1263,6 +1265,8 @@ function toRawOptions(spec: ClashReportSpec): RawClashReportOptions {
 export type ElementSnapshotMap = Readonly<Record<string, BimElement | null | undefined>>;
 
 export interface MergeBranchesSpec {
+  /** Compare hard clashes on the current complete working target with the conflict-free element merge. */
+  readonly compareClashes?: boolean | "writes";
   /** Common ancestor element map (or ModelState). */
   readonly base: ModelState | ElementSnapshotMap;
   /** Target side ("ours") element map; defaults to the live working model. */
@@ -1284,9 +1288,75 @@ export interface MergeBranchesSpec {
 }
 
 export interface MergeBranchesReport extends ThreeWayMerge {
+  /** Why a requested comparison or its linked portion could not be completed. */
+  readonly clashComparisonWarning?: string;
+  /** Absent on conflicts or inadequate rule coverage. Incomplete linked geometry withholds only the linked comparison. */
+  readonly clashComparison?: {
+    readonly native: ClashDelta;
+    readonly linked: ClashDelta | null;
+    readonly linkedModelIds: readonly string[];
+    readonly unloadedModelIds: readonly string[];
+    /** Names supplied by the host, distinct from model IDs. */
+    readonly linkedUnread: readonly string[];
+  };
   readonly clean: boolean;
   /** Present when `baseSettings`, `oursSettings`, or `theirsSettings` is supplied. */
   readonly settings?: SettingsMergeResult;
+}
+
+function compareMergeClashes(
+  target: ModelState, merged: ThreeWayMerge, slice: ModelSlice | undefined, scope: true | "writes", settings?: ModelSettings,
+): Pick<MergeBranchesReport, "clashComparison" | "clashComparisonWarning"> {
+  const elements = draftElements(target.elements);
+  for (const { elementId, record } of merged.writes) {
+    if (record) elements[elementId] = record;
+    else delete elements[elementId];
+  }
+  const proposed = { ...target, elements: freezeElements(elements), settings: settings ?? target.settings };
+  const links = slice?.reads.linked ? slice : undefined;
+  const sources = links?.linkedSources ?? [];
+  const loaded = sources.filter(source => source.elements.length);
+  const linkedUnread = links?.linkedUnread ?? [];
+  const unloadedModelIds = sources.filter(s => !s.elements.length).map(s => s.modelId).sort();
+  const incomplete = links?.linkedIncomplete || linkedUnread.length > 0 || unloadedModelIds.length > 0;
+  const ids = merged.writes.map(write => write.elementId);
+  const reuse: ClashIndexReuse = { changedIds: new Set(ids) };
+  // A type write reshapes its instances. Compare the same affected subjects on both sides.
+  const options: RawClashReportOptions = { types: ["hard"], scope: "all" };
+  const involved = new Set<string>();
+  if (scope === "writes") {
+    for (const model of [target, proposed]) {
+      const reach = touchedScopeOf(model, { scope: "touched" }, ids);
+      const warning = touchedScopeWarning(reach);
+      if (warning) return { clashComparisonWarning: warning };
+      for (const id of reach?.ids ?? ids) involved.add(id);
+    }
+  }
+  const hard = (model: ModelState, unavailable: RuleNotRun[]) => {
+    // An empty ids array normally means the whole model. Here it means no changed objects.
+    const present = [...involved].filter(id => model.elements[id]);
+    if (scope === "writes" && !present.length) return [];
+    return finish(scopedClashSteps(model, {
+      ...options, ...(scope === "writes" ? { ids: present, involving: true } : {}),
+    }, [], undefined, incomplete ? [] : loaded, unavailable, undefined, undefined, settings ? undefined : reuse));
+  };
+  const beforeSkipped: RuleNotRun[] = [], afterSkipped: RuleNotRun[] = [];
+  const before = hard(target, beforeSkipped);
+  const after = hard(proposed, afterSkipped);
+  const failed = notCheckedWords(before) ?? notCheckedWords(after)
+    ?? coverageGap(options, target, beforeSkipped, after, "target", undefined, RULES_FOR_TYPE.hard)
+    ?? coverageGap(options, proposed, afterSkipped, before, "proposed", undefined, RULES_FOR_TYPE.hard);
+  if (failed) return { clashComparisonWarning: failed };
+  const linked = (f: Finding) => !!f.linked?.length;
+  return {
+    ...(incomplete ? { clashComparisonWarning: "Linked geometry is incomplete. Only native clashes were compared." } : {}),
+    clashComparison: {
+      native: clashDelta(before.filter(f => !linked(f)), after.filter(f => !linked(f))),
+      linked: !incomplete && loaded.length ? clashDelta(before.filter(linked), after.filter(linked)) : null,
+      linkedModelIds: loaded.map(s => s.modelId).sort(),
+      unloadedModelIds, linkedUnread,
+    },
+  };
 }
 
 export interface RebaseCommandsSpec {
@@ -1306,7 +1376,7 @@ function assertNotPartialSlice(src: unknown, label: string, helper: string): voi
     typeof src === "object" &&
     "reads" in src &&
     "elements" in src &&
-    (src as { complete?: unknown }).complete !== true
+    ((src as { complete?: unknown }).complete !== true || (src as { areaOnly?: unknown }).areaOnly === true)
   ) {
     throw new ScriptReadError(`${helper} cannot use an incomplete model slice for ${label}. Set reads: { all: true } or pass a complete snapshot.`);
   }
@@ -1850,9 +1920,13 @@ export const checks = {
   },
   /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits (and optional `ModelSettings` via `threeWayMergeSettings`) and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
   mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
+    const { ours, compareClashes } = spec;
     const runMerge = (model: ModelState): MergeBranchesReport => {
+      if (compareClashes && ours !== undefined) {
+        throw new ScriptReadError("To compare clashes against this working target, omit ours and set reads: { all: true, linked: true }.");
+      }
       const baseMap = asElementMap(spec.base, "base", "checks.mergeBranches");
-      const oursMap = spec.ours !== undefined ? asElementMap(spec.ours, "ours", "checks.mergeBranches") : model.elements;
+      const oursMap = ours !== undefined ? asElementMap(ours, "ours", "checks.mergeBranches") : model.elements;
       const theirsMap = asElementMap(spec.theirs, "theirs", "checks.mergeBranches");
       const at = (m: ElementSnapshotMap) => (id: ElementId): BimElement | null => m[id] ?? null;
       const onTheirs = (spec.changedOnTheirs ?? inferChangedIds(baseMap, theirsMap)) as ElementId[];
@@ -1860,7 +1934,7 @@ export const checks = {
       const docs = onTheirs.some((id) => {
         const el = theirsMap[id];
         return el?.kind === "view" || el?.kind === "viewport" || el?.kind === "drawing_item";
-      }) ? mergeDocuments(spec.ours ?? model) : undefined;
+      }) ? mergeDocuments(ours ?? model) : undefined;
       const merged =
         spec.resolutions && spec.resolutions.length > 0
           ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions, undefined, docs)
@@ -1870,7 +1944,7 @@ export const checks = {
       const settings: SettingsMergeResult | undefined = mergeSettings
         ? threeWayMergeSettings(
             spec.baseSettings ?? settingsOfSnapshot(spec.base) ?? DEFAULT_SETTINGS,
-            spec.oursSettings ?? (spec.ours !== undefined ? settingsOfSnapshot(spec.ours) : model.settings) ?? DEFAULT_SETTINGS,
+            spec.oursSettings ?? (ours !== undefined ? settingsOfSnapshot(ours) : model.settings) ?? DEFAULT_SETTINGS,
             spec.theirsSettings ?? settingsOfSnapshot(spec.theirs) ?? DEFAULT_SETTINGS,
             spec.resolutions ?? [],
           )
@@ -1881,10 +1955,13 @@ export const checks = {
         conflicts,
         ...(settings ? { settings } : {}),
         clean: conflicts.length === 0,
+        ...(compareClashes && !conflicts.length
+          ? compareMergeClashes(model, merged, sliceOf(ctx), compareClashes, settings?.nextSettings ?? undefined)
+          : {}),
       };
     };
     // A partial read can omit an existing record; that is not a deletion.
-    return spec.ours === undefined
+    return ours === undefined
       ? onCompleteWorking(
           ctx,
           "checks.mergeBranches",

@@ -10118,6 +10118,7 @@ export interface ModelSettings {
   readonly strictProvenance?: boolean;
   readonly unitSystem?: "imperial" | "metric";
 }
+export interface MergeClashDelta { readonly introduced: readonly Finding[]; readonly inherited: readonly Finding[]; readonly resolved: readonly Finding[] }
 export interface SettingsMergeResult {
   readonly nextSettings: ModelSettings | null;
   readonly changedKeys: readonly string[];
@@ -11764,7 +11765,7 @@ export interface CombustionAirReview {
   /** Enough when either way is enough. */
   readonly status: "enough" | "short" | "not_known" | "nothing_to_check";
   readonly problems: readonly {
-    readonly problem: "input_missing" | "height_missing" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
+    readonly problem: "input_missing" | "height_missing" | "floor_area_unknown" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
@@ -13770,6 +13771,59 @@ export interface CivilBuildGradingSurfaceSpec {
   readonly hideBoundaries?: readonly (readonly { readonly x: Measure | number; readonly y: Measure | number }[])[];
   readonly compositeBaseSurfaceId?: string; readonly level?: string;
 }
+export interface CivilSlopeTieInSpec {
+  /** The graded edge: a feature line with a height at every point, such as a road's edge or a pad. */
+  readonly line: string;
+  /** The grading surface the slopes run out to, usually existing ground. */
+  readonly surface: string;
+  /** Which side of the line, looking the way it runs. The outside of a pad drawn counterclockwise is on the right. */
+  readonly side: "left" | "right";
+  /** Cut slope as run for each 1 up: 3 is 3:1. Never assumed. */
+  readonly cutSlope: number;
+  /** Fill slope as run for each 1 down: 3 is 3:1. Never assumed. */
+  readonly fillSlope: number;
+  /** How far out to look. A slope that hasn't landed by then is listed as not reached. */
+  readonly maxDistance: Measure;
+  /** Also land slopes this far apart along each leg. Give it where the ground isn't one flat plane. Default: the line's own points only. */
+  readonly spacing?: Measure;
+  /** Draws a daylight feature line through the landing points. Default false. */
+  readonly draw?: boolean;
+  /** Names the drawn line. Default: the edge's name, then "daylight". */
+  readonly name?: string;
+  readonly level?: string;
+}
+/** Where slopes from an edge meet a surface. Lengths and heights are mm. */
+export interface CivilSlopeTieIn {
+  readonly lineId: string;
+  readonly surfaceId: string;
+  readonly closed: boolean;
+  readonly lengthMm: number;
+  readonly points: readonly {
+    readonly stationMm: number;
+    readonly from: { readonly x: number; readonly y: number; readonly z: number };
+    readonly kind: "cut" | "fill" | "level";
+    /** Null when it doesn't land, and why says which way. */
+    readonly to: { readonly x: number; readonly y: number; readonly z: number } | null;
+    readonly distanceMm: number | null;
+    readonly why: "no_ground_here" | "not_reached" | null;
+  }[];
+  readonly furthestCutMm: number;
+  readonly furthestFillMm: number;
+  /** Every slope lands and none run into each other. */
+  readonly complete: boolean;
+  /** Runs of neighbouring slopes that all land, as a line through where they do. */
+  readonly runs: readonly { readonly closed: boolean; readonly points: readonly { readonly x: number; readonly y: number; readonly z: number }[] }[];
+  /** Daylight lines already drawn from this edge to this surface. */
+  readonly drawnIds: readonly string[];
+  /** Lines this call drew. More than one where slopes in between don't land. */
+  readonly createdIds: readonly string[];
+  readonly problems: readonly {
+    readonly problem: "no_ground_here" | "not_reached" | "slopes_cross" | "line_out_of_date";
+    readonly message: string;
+    readonly stationsMm: readonly number[];
+    readonly ids: readonly string[];
+  }[];
+}
 export interface CivilEarthworkSpec {
   readonly existingId: string; readonly proposedId: string;
   readonly topsoilDepth?: Measure | number; readonly cutShrinkFactor?: number; readonly fillSwellFactor?: number;
@@ -13998,6 +14052,56 @@ export interface StackedOption {
   readonly bands: readonly { readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure; readonly floorArea: Measure; readonly slabIds: readonly string[] }[];
   readonly target: { readonly area: Measure; readonly difference: Measure; readonly met: boolean } | null;
   readonly envelope: "inside" | "outside" | "unknown"; readonly breaches: readonly MassingFitBreachRead[]; readonly fit: MassingFit | null;
+}
+/** Where a street extract came from. All three are printed with the streets. */
+export interface CivilStreetSource {
+  /** The credit the source asks for. OpenStreetMap: "© OpenStreetMap contributors". */
+  readonly attribution: string;
+  /** Its license. OpenStreetMap: "ODbL 1.0". */
+  readonly license: string;
+  /** The day the data was exported, YYYY-MM-DD. */
+  readonly extractedOn: string;
+}
+export interface CivilStreetReferenceSpec {
+  readonly id: string;
+  readonly name: string;
+  /** An OpenStreetMap export as GeoJSON: its text, or the parsed object. Nothing is downloaded. */
+  readonly geoJson: string | object;
+  readonly source: CivilStreetSource;
+  /** Streets are cut to a circle this far around the site's base point. At most 2 km. */
+  readonly radius: Measure;
+  /** Only these highway values, such as "primary" or "residential". Leave out for every built one. */
+  readonly roadClasses?: readonly string[];
+  readonly level?: string;
+  /** Put this extract in place of the one with the same id. */
+  readonly replace?: boolean;
+}
+export interface CivilReferenceStreet {
+  /** The way in the source, such as "way/123". */
+  readonly sourceId: string;
+  /** Null when the source gives no name. */
+  readonly name: string | null;
+  /** The highway value in the source. */
+  readonly roadClass: string;
+  readonly length: Measure;
+  /** The parts inside the circle, as plan points. No elevations: the source has none for this site. */
+  readonly paths: readonly (readonly PlanPoint[])[];
+}
+export interface CivilStreetReference {
+  readonly id: string;
+  readonly name: string;
+  readonly source: CivilStreetSource;
+  readonly radius: Measure;
+  /** "site_changed": the site's location, true north or base point has changed since. Import the streets again. */
+  readonly status: "current" | "site_changed";
+  /** Always false. A street reference is someone else's map. */
+  readonly surveyed: false;
+  readonly placedWith: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly trueNorthDeg: number; readonly basePoint: PlanPoint };
+  /** The most the flat map can shift a point inside the circle. The source's own error is not known. */
+  readonly flatMapError: Measure;
+  readonly streets: readonly CivilReferenceStreet[];
+  /** What in the file was not placed, by reason. */
+  readonly leftOut: { readonly outside: number; readonly notBuilt: number; readonly otherClass: number; readonly noId: number; readonly unreadable: number };
 }
 /** Omit featureLineIds for every feature line, or pass [] for none. */
 export interface CivilFeatureLineExchangeSpec { readonly featureLineIds?: readonly string[] }
