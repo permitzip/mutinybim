@@ -159,6 +159,16 @@ describe("checkRoomLayout", () => {
     expect(kinds(check(m, { spaceId: "R", pieces: [desk], touchMm: 20 }))).toEqual([["desk", "clash", ["piece:table"]]]);
   });
 
+  it("flags a thin divider deep inside a desk even when thinner than the touch allowance", () => {
+    const read = (x: number) => {
+      const m = office({ ...wall("divider", x, 2000, x, 3200), size: { thicknessMm: 10, heightMm: 2700 } });
+      return check(m, { spaceId: "R", pieces: [piece("desk", 2500, 2600)], touchMm: 20 }).pieces[0];
+    };
+    // Both cuts are 10 × 800 mm. Clearing the desk takes 10 mm at the edge and 805 mm at the centre.
+    expect(read(3295)?.status).toBe("clear");
+    expect(read(2500)?.clashes).toEqual([expect.objectContaining({ kind: "body", with: "divider", overlapMm2: 8_000 })]);
+  });
+
   it("measures the penetration of a rotated tip on the original outlines", () => {
     const desk = piece("desk", 1800, 2600);
     const trial = (x: number) => check(office(), {
@@ -221,4 +231,22 @@ describe("checkRoomLayout", () => {
     expect(out.sections?.[0]?.rows).toEqual([["Table", "table", "In the way", "D1 swing; D1 clear path"]]);
     expect(ROOM_LAYOUT_SHEET.build(m, { options: { spaceId: "R", depth: 1 } })).toHaveProperty("refused");
   });
+  it.each([0, 37])("measures a corner against an edge with the pair turned %d degrees", (turn) => {
+    const m = office(), radians = turn * Math.PI / 180;
+    const desk = piece("desk", 1800, 2600, { rotationDeg: turn });
+    const table = (distance: number) => piece("table", 1800 + distance * Math.cos(radians), 2600 + distance * Math.sin(radians), {
+      widthMm: 800, rotationDeg: turn + 45,
+    });
+    const read = (pieces: LayoutPiece[], touchMm = 20) => check(m, { spaceId: "R", pieces, touchMm });
+    // The table reaches 400√2 mm towards the desk. At 1346 mm the overlap is 19.685 mm.
+    expect(read([desk, table(1346)]).pieces.map((p) => p.status)).toEqual(["clear", "clear"]);
+    // At 1343 mm the overlap is a triangle 22.685 mm deep. Report the physical area.
+    const depth = 800 + 400 * Math.SQRT2 - 1343;
+    const area = Math.round(depth ** 2);
+    for (const pieces of [[desk, table(1343)], [table(1343), desk]]) {
+      expect(read(pieces).pieces.map((p) => p.clashes.map((c) => [c.kind, c.overlapMm2]))).toEqual([[["piece", area]], [["piece", area]]]);
+      expect(read(pieces, 0).pieces.map((p) => p.clashes.map((c) => c.overlapMm2))).toEqual([[Math.round(depth ** 2)], [Math.round(depth ** 2)]]);
+    }
+  });
+
 });

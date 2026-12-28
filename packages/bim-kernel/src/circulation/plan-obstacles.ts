@@ -159,7 +159,7 @@ export function planObstaclesInBand(model: ModelState, levelId: string, band: He
   return { levelId, bandMm: { bottom, top }, obstacles, unread: unread.sort(), openings: openings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) };
 }
 
-/** Whether two convex outlines overlap by more than `tolMm` (separating axes). */
+/** Whether separating two convex outlines requires moving one by more than `tolMm`. */
 export function convexPlanOverlapExceeds(a: readonly Vec2[], b: readonly Vec2[], tolMm: number): boolean {
   if (a.length < 3 || b.length < 3) return false;
   for (const poly of [a, b]) {
@@ -174,7 +174,8 @@ export function convexPlanOverlapExceeds(a: readonly Vec2[], b: readonly Vec2[],
       let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
       for (const v of a) { const d = v.x * nx + v.y * ny; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
       for (const v of b) { const d = v.x * nx + v.y * ny; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
-      if (Math.min(a1, b1) - Math.max(a0, b0) <= tolMm) return false;
+      // For nested projections their common length understates the distance to either exit.
+      if (Math.min(a1 - b0, b1 - a0) <= tolMm) return false;
     }
   }
   return true;
