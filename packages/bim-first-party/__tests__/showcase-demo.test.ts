@@ -1432,6 +1432,7 @@ describe("createShowcaseDemoModel", () => {
       "E-106",
       "E-152",
       "E-153",
+      "E-170",
       "E-201",
       "E-202",
       "E-203",
@@ -1717,6 +1718,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1117",
       "A-1118",
       "A-1120",
+      "A-1125",
       "A-1130",
       "A-1140",
       wallOpeningSheet,
@@ -2043,7 +2045,7 @@ describe("createShowcaseDemoModel", () => {
         for (const mark of ["D-RENO-A", "D-RENO-B", "D-RENO-C"]) expect(text).toContain(mark);
         expect(text).toContain("WALLS JOIN BY WHAT STANDS");
         // New walls and the wall coming out at their own rates; the door coming out has none, and what stays is only counted.
-        for (const words of ["PRICED BY PHASE", "$8,268", "$574", "No rate", "Not work", "$11,242"]) expect(text).toContain(words);
+        for (const words of ["PRICED BY PHASE", "$8,268", "$574", "No rate", "Not work", "$11,242", "TAKE OUT THE PARTITION AND DOOR", "+16 ft of walls to demolish", "+1 door to demolish"]) expect(text).toContain(words);
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2411,6 +2413,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "E-170") {
+        // One live block: LP-1's declared load scenarios, totals worked out as it draws (showcase-load-scenarios.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Receptacles with EF-1 starting");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e170-load-scenarios")).toBe(true);
       } else if (sh.number === "A-1130") {
         // The design studio's plan and its live room-constraints table (showcase-room-constraints.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

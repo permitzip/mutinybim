@@ -21,7 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
-| Calculation sheets | 1 |
+| Calculation sheets | 2 |
 | Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -36,7 +36,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |
-| Form schedules | 10 |
+| Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
 | Lint rules | 20 |
@@ -44,7 +44,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 24 |
+| Pack reads | 25 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -199,7 +199,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 3 |
+| Calculation sheets | 4 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 19 |

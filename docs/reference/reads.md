@@ -32,6 +32,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.circuit_template_plan` | A room template's circuits for the units given |
 | `electrical.conduit_fill` | Check conductor fill of a modeled conduit by segmentId (NEC Chapter 9) |
 | `electrical.conduit_products` | Conduit types, trade sizes, outside diameters, internal areas and bend radii |
+| `electrical.daylight_study` | Daylight factor and illuminance per room under an overcast or sunny sky, with the rooms not checked and why |
 | `electrical.device_load` | Apparent power on the first device connector |
 | `electrical.disconnect_plan` | Plan inserting or removing an inline disconnect |
 | `electrical.disconnect_starter` | Local disconnect type for the supply voltage and switch rating |
@@ -39,7 +40,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.export_radiance` | Export LBNL Radiance .rad, .ies, and .pts scene files from the model |
 | `electrical.feeder_proposal` | The feeder a panel's demand load needs |
 | `electrical.load_inventory` | Recorded panel VA and missing circuit data, without sizing |
-| `electrical.loads` | A panel's connected and demand loads, per phase |
+| `electrical.loads` | A panel's connected and demand loads, per phase, and declared simultaneous-load scenarios |
 | `electrical.luminaire_source_evidence` | The distribution and aiming used by selected native luminaires |
 | `electrical.outage` | What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why |
 | `electrical.planned_row_facts` | A planned part's circuit |

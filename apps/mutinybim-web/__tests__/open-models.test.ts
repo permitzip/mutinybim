@@ -263,6 +263,31 @@ test("large files are read one at a time, and small models don't wait for them",
   expect(opened).toEqual(["m-large-001", "m-large-002"]);
 });
 
+/** A saved model with 40 changes in its history. */
+async function withHistory(modelId: string): Promise<number> {
+  const store = storeWith();
+  await store.create(modelId, "blank");
+  const { sequencer } = (await store.host(modelId)).main;
+  for (let i = 1; i <= 40; i++) await sequencer.submit({ idempotencyKey: `h-${i}`, baseRevision: i - 1, actor: { id: "sam", name: "Sam", kind: "human" }, command: level(`level-h${i}`, i * 3000) });
+  await store.flush();
+  return (await stat(path.join(dir, `${modelId}.json`))).size;
+}
+
+test("a file whose guess is more than the whole heap is still read when it fits", async () => {
+  const bytes = await withHistory("m-large-007");
+  const store = storeWith({ largeFileBytes: 0, waitMs: 50, collect: () => {}, heap: () => ({ used: 0, limit: bytes }) });
+  expect((await store.head("m-large-007")).revision).toBe(40);
+});
+
+test("a large file that fills the heap while it is read is refused, and opens once there is room", async () => {
+  await withHistory("m-large-008");
+  let looks = 0, room = false;
+  const store = storeWith({ largeFileBytes: 0, waitMs: 50, collectEveryMs: 10, collect: () => {}, heap: () => (room || (looks += 1) < 10 ? empty : { ...empty, used: empty.limit }) });
+  await expect(store.head("m-large-008")).rejects.toThrow("as many large models open");
+  room = true;
+  expect((await store.head("m-large-008")).revision).toBe(40);
+});
+
 test("full memory alone leaves a model used moments ago, and a large one waiting for room doesn't", async () => {
   await bigFile("m-large-004", 2 * MiB);
   // 70 % full. The large model takes 12 MB to read, which is over 90 %.
