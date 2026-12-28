@@ -3,7 +3,8 @@ import type { PackSet } from "../packs/set";
 import { activePackSet } from "../packs/scope";
 import type { BimElement } from "../types";
 import { compareGates, gateDigest, gatesOf, type GateComparison, type GatePricing } from "./freeze";
-import { readGateBody, type GateElement } from "./records";
+import { isLiveElement } from "../store";
+import { GATE_KIND, isGateRecord, readGateBody, type GateElement } from "./records";
 
 /**
  * Two stored gates compared by id (#2261): the design record frozen at one
@@ -57,7 +58,7 @@ export function gateSummary(el: GateElement): GateSummary {
     purpose: body.purpose,
     lineageId: body.lineageId,
     revision: body.revision,
-    frozenBy: by.displayName !== undefined && by.displayName.trim() !== "" ? by.displayName : by.subject,
+    frozenBy: typeof by.displayName === "string" && by.displayName.trim() !== "" ? by.displayName : by.subject,
     frozenAt: body.frozenAt,
     digest: el.digest,
     intact: gateIntact(el),
@@ -77,20 +78,15 @@ export function gateIntact(el: GateElement): boolean {
 
 /** The model's gates, oldest first: by revision, then when each was frozen (gates frozen in one script share a revision), then id. */
 export function gateSummaries(elements: Elements): GateSummary[] {
-  return gatesOf(elements)
-    .map(gateSummary)
-    .sort((a, b) => a.revision - b.revision || (a.frozenAt < b.frozenAt ? -1 : a.frozenAt > b.frozenAt ? 1 : 0) || a.id.localeCompare(b.id));
+  return gatesOf(elements).map(gateSummary);
 }
 
-function gateById(elements: Elements, id: string): GateElement | null {
-  return gatesOf(elements).find((g) => g.id === id) ?? null;
-}
-
-function missing(elements: Elements, id: string): string {
+/** A block already knows its two dependencies. Missing records also need only a keyed read. */
+function gateById(elements: Elements, id: string): GateElement | PackRefusal {
   const el = Object.hasOwn(elements, id) ? elements[id] : undefined;
-  if (el !== undefined) return `${id} is a ${el.kind} record, not a gate`;
-  const ids = gateSummaries(elements).map((g) => g.id);
-  return ids.length === 0 ? `there is no gate ${id}: this model has no frozen stages yet` : `there is no gate ${id} in this model (its gates: ${ids.join(", ")})`;
+  if (!isLiveElement(el)) return { refused: `Not compared: there is no gate ${id} in this model` };
+  if (el.id === id && isGateRecord(el)) return el;
+  return { refused: el.kind === GATE_KIND ? `Not compared: gate ${id} is damaged` : `Not compared: ${id} is a ${el.kind} record, not a gate` };
 }
 
 /**
@@ -101,12 +97,13 @@ function missing(elements: Elements, id: string): string {
 export function compareGateRecords(elements: Elements, from: string, to: string, pricing?: GatePricing, set: PackSet = activePackSet()): GateRecordComparison | PackRefusal {
   if (from === to) return { refused: `Name two different gates; both are ${from}` };
   const a = gateById(elements, from);
-  if (!a) return { refused: `Not compared: ${missing(elements, from)}` };
+  if ("refused" in a) return a;
   const b = gateById(elements, to);
-  if (!b) return { refused: `Not compared: ${missing(elements, to)}` };
-  for (const g of [a, b]) {
-    if (!gateIntact(g)) return { refused: `Not compared: gate ${g.id} no longer matches the digest it was frozen with, so its totals can't be trusted` };
+  if ("refused" in b) return b;
+  const first = gateSummary(a), second = gateSummary(b);
+  for (const g of [first, second]) {
+    if (!g.intact) return { refused: `Not compared: gate ${g.id} no longer matches the digest it was frozen with, so its totals can't be trusted` };
   }
   const cmp = compareGates(a.gate, b.gate, pricing, set);
-  return { ...cmp, from: gateSummary(a), to: gateSummary(b) };
+  return { ...cmp, from: first, to: second };
 }

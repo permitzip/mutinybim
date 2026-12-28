@@ -855,8 +855,8 @@ export const cost = {
    */
   compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison {
     const helper = "cost.compareGates";
+    if (spec && typeof spec === "object") assertKnownOptions(spec, COMPARE_GATES_OPTIONS, helper);
     const { from, to } = gateIdsOf(helper, spec, "ctx, { from, to, price? }");
-    assertKnownOptions(spec, COMPARE_GATES_OPTIONS, helper);
     const price = spec.price;
     if (price !== undefined) {
       if (price === null || typeof price !== "object" || Array.isArray(price)) throw new ScriptRunError(`${helper}: price is { sourceId, reader, sources? }, your own price list and who reads it.`);
@@ -887,8 +887,8 @@ export const cost = {
    */
   gateComparisonBlock(spec: GateComparisonBlockSpec): GateComparisonBlock {
     const helper = "cost.gateComparisonBlock";
+    if (spec && typeof spec === "object") assertKnownOptions(spec, GATE_BLOCK_OPTIONS, helper);
     const ids = gateIdsOf(helper, spec, "{ from, to }");
-    assertKnownOptions(spec, GATE_BLOCK_OPTIONS, helper);
     const options = gateComparisonSheetOptions(ids);
     const checked = gateComparisonInputFromOptions(options);
     if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);

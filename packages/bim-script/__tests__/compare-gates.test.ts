@@ -86,8 +86,9 @@ describe("#2261 cost.gates and cost.compareGates", () => {
 
   it("refuses a partial read, unknown options, a missing gate, the same gate twice and a bad price", async () => {
     expect(await refusal((ctx) => cost.gates(ctx), { levels: true, kinds: ["wall", "gate"] })).toMatch(/cost.gates needs (a complete working model|the whole model)/);
-    expect(await refusal((ctx) => cost.compareGates(ctx, { from: "gate-cd", to: "gate-zz" }))).toBe("cost.compareGates: Not compared: there is no gate gate-zz in this model (its gates: gate-cd, gate-ab).");
+    expect(await refusal((ctx) => cost.compareGates(ctx, { from: "gate-cd", to: "gate-zz" }))).toBe("cost.compareGates: Not compared: there is no gate gate-zz in this model.");
     expect(await refusal((ctx) => cost.compareGates(ctx, { from: "gate-cd", to: "gate-cd" }))).toBe("cost.compareGates: Name two different gates; both are gate-cd.");
+    expect(await refusal((ctx) => cost.compareGates(ctx, { form: "gate-cd" } as never))).toMatch(/form/);
     expect(await refusal((ctx) => cost.compareGates(ctx, { from: "gate-cd", to: "gate-ab", form: 1 } as never))).toMatch(/form/);
     expect(await refusal((ctx) => cost.compareGates(ctx, { from: "gate-cd" } as never))).toBe("cost.compareGates: to must be a gate's record id, as cost.gates lists it.");
     expect(await refusal((ctx) => cost.compareGates(ctx, { from: "gate-cd", to: "gate-ab", price: { sourceId: "book" } as never }))).toBe("cost.compareGates: price needs sourceId (your price list) and reader (the party reading it).");

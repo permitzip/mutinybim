@@ -1,6 +1,5 @@
 import { unitSystemOf } from "../display-units";
-import { compareGateRecords, gateSummaries, type GateSummary } from "../lifecycle/gate-compare";
-import { GATE_KIND } from "../lifecycle/records";
+import { compareGateRecords, type GateSummary } from "../lifecycle/gate-compare";
 import type { GateLineChange } from "../lifecycle/freeze";
 import type { PackRefusal } from "../packs/points";
 import { quantityAmountWords } from "../qto/delta";
@@ -72,22 +71,12 @@ function gateWords(g: GateSummary): string {
 }
 
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
-export function gateComparisonSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: GateComparisonInput): CalcSheetSpec {
+export function gateComparisonSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: GateComparisonInput): CalcSheetSpec | PackRefusal {
   const display = unitSystemOf(model) === "metric" ? "metric" : "us";
   const cmp = compareGateRecords(model.elements, input.from, input.to);
+  if ("refused" in cmp) return cmp;
   const reads = [input.from, input.to] as ElementId[];
-  const title = `Quantities from gate ${input.from} to gate ${input.to}`;
   const headers = ["Group", "Measure", "Before", "After", "Change", "Bases that moved"];
-  if ("refused" in cmp) {
-    return {
-      template: GATE_COMPARISON_SHEET_ID, title,
-      inputs: [{ key: "lines", label: "Lines that differ", unit: "1", bind: { from: "typed", value: 0 }, basis: `${cmp.refused}; gates in this model: ${gateSummaries(model.elements).map((g) => g.id).join(", ") || "none"}` }],
-      lookups: [], steps: [], checks: [], citations: [],
-      sections: [{ title: "Gate quantities compared", headers, rows: [[cmp.refused, "—", "—", "—", "—", "—"]] }],
-      result: { key: "lines", label: "Lines that differ" },
-      reads,
-    };
-  }
   const rows = cmp.lines.map((l) => {
     const def = measureOf(l);
     const moved = l.byBasis.filter((b) => b.before !== b.after).map((b) => `${b.basis.replace(/_/g, " ")} ${changeWords(def, b.after - b.before, display)}`);
@@ -114,8 +103,11 @@ export const GATE_COMPARISON_SHEET: CalcSheetTemplateRow = {
   id: GATE_COMPARISON_SHEET_ID,
   label: "Gate quantities compared",
   discipline: "general",
-  // The two gate records, and any gate: a refusal names the model's gates, and a gate frozen later may be one it names.
-  additionalReads: () => (el) => el.kind === GATE_KIND,
+  // Even a refused comparison must refresh when either gate is restored.
+  additionalReads: (_model, { options }) => {
+    const input = gateComparisonInputFromOptions(options);
+    return (el) => !("refused" in input) && (el.id === input.from || el.id === input.to);
+  },
   build(model: ModelState, request: CalcSheetBuildRequest) {
     const input = gateComparisonInputFromOptions(request.options);
     if ("refused" in input) return input;

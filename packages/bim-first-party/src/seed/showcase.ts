@@ -9771,7 +9771,7 @@ function buildShowcase(modelId: string): ModelState {
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
   m = runCmds(m, showcaseFindingTrace());
   m = runCmds(m, showcaseFindingTraceSheet());
-  // G-963 (#2261): a site office drawn and frozen as the design record, a partition added on site, the as-built frozen on its own copy,
+  // G-963 (#2261): a site office drawn and frozen as the design record, a partition added on site, the as-built frozen with a distinct lineage label,
   // and a live block comparing the two gates. The model is put back at the first stage afterwards.
   m = runCmds(m, showcaseGateCompareDesign());
   m = runCmds(m, showcaseGateCompareFreezeDesign());

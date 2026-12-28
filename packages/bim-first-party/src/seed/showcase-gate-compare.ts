@@ -8,8 +8,8 @@ import { DEFAULT_STAGE_SET_ID, DEFAULT_STAGE_SET_VERSION } from "@permitzip/bim-
  * step 2). A small site office far outside the campus is drawn and the
  * construction documents stage is frozen: the gate keeps the whole model's
  * quantities by basis at that revision. On site a partition was added that
- * the drawings did not show. The as-built is then frozen
- * on its own copy ("as-built"). Freezing is a person's sign-off; both gates
+ * the drawings did not show. The second gate carries the
+ * "as-built" lineage label on this same sample model. Freezing is a person's sign-off; both gates
  * are never rewritten.
  *
  * The sheet prints a live gate comparison block (`kernel.gate_comparison`):
@@ -73,7 +73,7 @@ export function showcaseGateCompareAsBuilt(): readonly Command[] {
   ];
 }
 
-/** Freezes the as-built on its own copy, then puts the model back at the first stage, as before. */
+/** Freezes the gate with the as-built lineage label, then puts the model back at the first stage, as before. */
 export function showcaseGateCompareFreezeAsBuilt(): readonly Command[] {
   return [
     { type: "freeze_stage", gateId: GATE_COMPARE_GATES.asBuilt, stageId: "occupancy", lineageId: "as-built", purpose: "occupancy", label: "As built at handover", frozenBy: FROZEN_BY, frozenAt: "2026-12-01T15:00:00.000Z" },
@@ -89,7 +89,7 @@ export function showcaseGateCompareSheet(): readonly Command[] {
       crop: { min: at(-4, -4), max: at(34, 24) },
       props: { level: "Level 1", discipline: "architecture", scale: 96, showLineCodes: false, groupDisplay: { [GATE_COMPARE_GROUP]: "show" } },
     },
-    { type: "create_sheet", sheetId: GATE_COMPARE_SHEET, number: "G-963", name: "DESIGN RECORD AGAINST AS-BUILT", discipline: "general", group: "General", sortOrder: 963, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: GATE_COMPARE_SHEET, number: "G-963", name: "DESIGN VS AS-BUILT", discipline: "general", group: "General", sortOrder: 963, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g963-plan", sheetId: GATE_COMPARE_SHEET, viewId: GATE_COMPARE_PLAN, center: { x: 85, y: 180 } },
     {
       // Live: the block stores the two gate ids, nothing it compared.
@@ -103,7 +103,7 @@ export function showcaseGateCompareSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g963-gate-compare", ownerId: GATE_COMPARE_SHEET, at: { x: 170, y: 170 }, width: 170, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: WHAT WAS BUILT AGAINST WHAT WAS DRAWN", bold: true }] },
-        { runs: [{ text: "The site office was drawn with four walls and the construction documents stage was frozen: that gate keeps the model's quantities by basis. A partition was added on site, then the as-built was frozen on its own copy." }] },
+        { runs: [{ text: "The site office was drawn with four walls and the construction documents stage was frozen: that gate keeps the model's quantities by basis. A partition was added on site, then the second gate was frozen with the as-built lineage label." }] },
         { runs: [{ text: "The table compares the two gates each time the sheet is drawn. The site office's walls carry their own cost code, so their lines show one more wall, its length and its face area, with the basis each value rests on. Quantities only: a gate stores no money." }] },
         { runs: [{ text: "Run it: cost.gates(ctx) lists the gates. cost.compareGates(ctx, { from: \"gate-g963-design-record\", to: \"gate-g963-as-built\" }) returns the same lines, and price: { sourceId, reader } prices both gates with your own list. The gate-compare example runs both." }] },
       ],

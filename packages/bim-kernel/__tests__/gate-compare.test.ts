@@ -61,20 +61,52 @@ describe("#2261 gates compared by record id", () => {
       const out = withPackSet(SET, () => compareGateRecords(elements, from, to, undefined, SET));
       return "refused" in out ? out.refused : null;
     };
-    expect(refused("gate-cd", "gate-x")).toBe("Not compared: there is no gate gate-x in this model (its gates: gate-cd, gate-ab)");
+    expect(refused("gate-cd", "gate-x")).toBe("Not compared: there is no gate gate-x in this model");
     expect(refused("gate-cd", "L1")).toBe("Not compared: L1 is a level record, not a gate");
     expect(refused("gate-cd", "gate-cd")).toBe("Name two different gates; both are gate-cd");
-    expect(refused("a", "b", floor("no-gates").elements)).toBe("Not compared: there is no gate a: this model has no frozen stages yet");
+    expect(refused("a", "b", floor("no-gates").elements)).toBe("Not compared: there is no gate a in this model");
     const g = m.elements["gate-ab"] as unknown as GateElement;
     const tampered = { ...m.elements, "gate-ab": { ...g, gate: { ...g.gate, label: "Edited after" } } } as unknown as typeof m.elements;
     expect(gateSummaries(tampered).find((s) => s.id === "gate-ab")?.intact).toBe(false);
     expect(refused("gate-cd", "gate-ab", tampered)).toBe("Not compared: gate gate-ab no longer matches the digest it was frozen with, so its totals can't be trusted");
   });
 
+  it("only looks up the two named records, even when one is missing or deleted", () => {
+    const m = designAndAsBuilt();
+    const indexed = new Proxy(m.elements, {
+      ownKeys() { throw new Error("Unexpected model scan"); },
+    });
+    expect(compareGateRecords(indexed, "gate-cd", "gate-ab", undefined, SET)).toHaveProperty("lines");
+    for (const id of ["missing", "__proto__", "toString"]) {
+      expect(compareGateRecords(indexed, "gate-cd", id)).toHaveProperty("refused");
+    }
+    const el = m.elements["gate-ab"]!;
+    const deleted = { ...m.elements, [el.id]: { ...el, deleted: true } };
+    expect(compareGateRecords(deleted, "gate-cd", "gate-ab")).toHaveProperty("refused");
+    expect(gateSummaries(deleted).map(g => g.id)).toEqual(["gate-cd"]);
+  });
+
+  it("orders equal revisions by instant and id and falls back to the subject for damaged display names", () => {
+    const m = designAndAsBuilt();
+    const g = m.elements["gate-cd"] as unknown as GateElement;
+    const record = (id: string, frozenAt: string, displayName: unknown) => ({
+      ...g, id, gate: { ...g.gate, frozenAt, frozenBy: { ...g.gate.frozenBy, displayName } },
+    });
+    const records = {
+      a: record("a", "2026-11-02T09:00:00-04:00", null),
+      c: record("c", "2026-11-02T10:00:00Z", 42),
+      b: record("b", "2026-11-02T12:00:00+02:00", " "),
+    } as unknown as typeof m.elements;
+    const list = gateSummaries(records);
+    expect(list.map(gate => gate.id)).toEqual(["b", "c", "a"]);
+    expect(list.every(gate => !gate.intact && gate.frozenBy === g.gate.frozenBy.subject)).toBe(true);
+  });
+
   it("draws a live block of the lines, quantities only, and says why when it can't compare", () => {
     const m = designAndAsBuilt();
     expect(calcSheetTemplate("kernel.gate_comparison")).toBe(GATE_COMPARISON_SHEET);
     const spec = withPackSet(SET, () => gateComparisonSheetSpec(m, { from: "gate-cd", to: "gate-ab" }));
+    if ("refused" in spec) throw new Error(spec.refused);
     expect(spec.title).toBe("Quantities from Design record to As built");
     expect(spec.reads).toEqual(["gate-cd", "gate-ab"]);
     const rows = spec.sections?.[0]?.rows ?? [];
@@ -82,7 +114,7 @@ describe("#2261 gates compared by record id", () => {
     expect(lengthRow).toEqual(["TEST-0100", "Length", "92 ft", "105 ft", "+13 ft", "measured +13 ft"]);
     expect(JSON.stringify(spec)).not.toMatch(/USD|\$/);
     const gone = withPackSet(SET, () => gateComparisonSheetSpec(m, { from: "gate-cd", to: "gate-zz" }));
-    expect(gone.sections?.[0]?.rows).toEqual([["Not compared: there is no gate gate-zz in this model (its gates: gate-cd, gate-ab)", "—", "—", "—", "—", "—"]]);
+    expect(gone).toEqual({ refused: "Not compared: there is no gate gate-zz in this model" });
     expect(gateComparisonInputFromOptions({ from: "a" })).toEqual({ refused: expect.stringContaining("names the two gates") });
     expect(gateComparisonInputFromOptions({ from: "a", to: "a" })).toEqual({ refused: expect.stringContaining("two different gates") });
   });

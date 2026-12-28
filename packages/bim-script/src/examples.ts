@@ -668,7 +668,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "gate-compare",
     title: "Compare the design record with the as-built, gate to gate",
-    builds: "A small room whose construction documents stage is frozen, a partition added on site, and the as-built frozen on its own copy. Lists both gates with cost.gates, compares their quantities with cost.compareGates (one more wall, its length and face area), and places the same lines on a new sheet G-964 as a live block with cost.gateComparisonBlock.",
+    builds: "Reads two existing gates without freezing a stage or changing the project. Compares the design record and as-built on Showcase G-963, or the first and last gates in another model. Reports the quantity changes and the live block definition.",
     topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
   },
   {

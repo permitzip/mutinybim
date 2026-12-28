@@ -3201,20 +3201,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "finding_disposition")).toEqual([]);
   }, 120_000);
 
-  it("gate-compare lists the design record and as-built gates and compares them: one more wall, its length and face area, live on G-964 (#2261)", async () => {
-    const { report, model } = await run("gate-compare");
-    const gates = report?.find((r) => r.label === "Gates")?.value as { id: string; copy: string; intact: boolean }[];
-    expect(gates.map((g) => [g.id, g.copy, g.intact])).toEqual([["gate-sample-cd", "main", true], ["gate-sample-ab", "as-built", true]]);
-    const cmp = report?.find((r) => r.label === "Design record against as-built")?.value as { sameCopy: boolean; lines: { measure: string; before: number; after: number; change: number }[] };
+  it("gate-compare leaves an empty project alone and reads the existing G-963 gates on Showcase (#2261)", async () => {
+    const empty = await run("gate-compare");
+    expect(empty.report?.find((r) => r.label === "Gate comparison")?.value).toMatch(/two frozen gates/);
+    expect(ofKind(empty.model, "gate")).toEqual([]);
+    const start = freshShowcase();
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["gate-compare"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+    expect(result.preview?.status).toBe("reported");
+    expect(result.model.revision).toBe(start.revision);
+    const report = result.preview?.report as { label: string; value: unknown }[];
+    const gates = report.find((r) => r.label === "Gates")?.value as { id: string; copy: string; intact: boolean }[];
+    expect(gates.filter((g) => g.id.startsWith("gate-g963-")).map((g) => [g.id, g.copy, g.intact])).toEqual([
+      ["gate-g963-design-record", "main", true], ["gate-g963-as-built", "as-built", true],
+    ]);
+    const cmp = report.find((r) => r.label === "Gate comparison")?.value as { sameCopy: boolean; lines: { group: string; measure: string; before: number; after: number; change: number }[] };
     expect(cmp.sameCopy).toBe(false);
-    const line = (measure: string) => cmp.lines.find((l) => l.measure === measure);
+    const line = (measure: string) => cmp.lines.find((l) => l.group === "G963-OFFICE" && l.measure === measure);
     expect(line("qto.count")).toMatchObject({ before: 4, after: 5, change: 1 });
     expect(line("qto.length")?.change).toBeCloseTo(6.096, 6);
-    expect(ofKind(model, "gate").map((g) => g.id).sort()).toEqual(["gate-sample-ab", "gate-sample-cd"]);
-    const sheet = ofKind(model, "sheet").find((s) => field<string>(s, "number") === "G-964");
-    expect(sheet).toBeDefined();
-    const block = ofKind(model, "drawing_item").find((d) => field<{ calc?: { template: string } }>(d, "block")?.calc?.template === "kernel.gate_comparison");
-    expect(field<{ calc?: { options: unknown } }>(block, "block")?.calc?.options).toEqual({ from: "gate-sample-cd", to: "gate-sample-ab" });
+    expect(report.find((r) => r.label === "Live block")?.value).toEqual({
+      template: "kernel.gate_comparison", options: { from: "gate-g963-design-record", to: "gate-g963-as-built" },
+    });
   }, 120_000);
 
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {

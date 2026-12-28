@@ -3,7 +3,7 @@
  *
  * Sheet G-963 (#2261, later step 2): the design record against the as-built,
  * gate to gate. A site office drawn and frozen at construction documents, a
- * partition added on site, the as-built frozen on its own copy. A live
+ * partition added on site, the as-built frozen with its own lineage label. A live
  * calculation block stores only the two gate ids and compares the gates each
  * time the sheet draws: the site office's cost code shows one more wall, its
  * length and face area. Quantities only. A gate that is gone, or whose
@@ -21,13 +21,13 @@ const model = createShowcaseDemoModel();
 
 const page = (m: ModelState) => sceneToSvg(buildSheetSceneFor(m, GATE_COMPARE_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ").replace(/&quot;/g, "\"");
 
-function block(m: ModelState): string {
+function block(m: ModelState, refused = false): string {
   return withModelStatePacks(m, () => {
     const item = m.elements[GATE_COMPARE_BLOCK];
     const spec = item?.kind === "drawing_item" ? item.block : undefined;
     if (!spec?.calc) throw new Error("G-963 has no gate comparison block");
     const { text, unresolved } = renderCalcBlock(m, spec.calc, spec.subjectId);
-    expect(unresolved).toEqual([]);
+    expect(unresolved).toEqual(refused ? [spec.calc.template] : []);
     return text;
   });
 }
@@ -71,11 +71,22 @@ describe("Showcase G-963: design record against as-built", () => {
     expect(reads(GATE_COMPARE_GATES.asBuilt, undefined)).toBe(true);
     const before = page(model);
     const gone = without(model, GATE_COMPARE_GATES.asBuilt);
-    expect(block(gone)).toContain(`Not compared: there is no gate ${GATE_COMPARE_GATES.asBuilt} in this model`);
+    expect(block(gone, true)).toContain(`Not compared: there is no gate ${GATE_COMPARE_GATES.asBuilt} in this model`);
     expect(page(gone)).not.toBe(before);
     const g = model.elements[GATE_COMPARE_GATES.asBuilt] as unknown as GateElement;
     const changed = { ...model, elements: { ...model.elements, [g.id]: { ...g, gate: { ...g.gate, label: "Edited after" } } } } as unknown as ModelState;
-    expect(block(changed)).toContain(`Not compared: gate ${GATE_COMPARE_GATES.asBuilt} no longer matches the digest it was frozen with`);
+    expect(block(changed, true)).toContain(`Not compared: gate ${GATE_COMPARE_GATES.asBuilt} no longer matches the digest it was frozen with`);
+    for (const invalid of [gone, changed]) {
+      expect(page(invalid)).not.toContain("Lines that differ = 0");
+      expect(sheetDependsOn(invalid, GATE_COMPARE_SHEET, { includeMarkups: false })(g.id, model.elements[g.id])).toBe(true);
+    }
+    const restored = { ...gone, elements: { ...gone.elements, [g.id]: model.elements[g.id]! } };
+    expect(page(restored)).toBe(before);
+    expect(block(restored)).toContain("G963-OFFICE");
+    const design = model.elements[GATE_COMPARE_GATES.design] as unknown as GateElement;
+    const same = { ...model, elements: { ...model.elements, [g.id]: { ...g, gate: design.gate, digest: design.digest } } } as unknown as ModelState;
+    expect(block(same)).toContain("Lines that differ = 0");
+    expect(block(same)).toContain("No quantity differs");
   });
 
   it("prints without findings", () => {

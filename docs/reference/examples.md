@@ -18737,65 +18737,48 @@ export default defineScript({
 
 ## Compare the design record with the as-built, gate to gate
 
-A small room whose construction documents stage is frozen, a partition added on site, and the as-built frozen on its own copy. Lists both gates with cost.gates, compares their quantities with cost.compareGates (one more wall, its length and face area), and places the same lines on a new sheet G-964 as a live block with cost.gateComparisonBlock.
+Reads two existing gates without freezing a stage or changing the project. Compares the design record and as-built on Showcase G-963, or the first and last gates in another model. Reports the quantity changes and the live block definition.
 
 Run it: `npm run example -- gate-compare`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/gate-compare.ts`](../../packages/bim-script/examples/gate-compare.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Design record against as-built, quantity by quantity (#2261, Showcase G-963).
+ * Compare two existing frozen gates without editing the project (#2261).
  *
- * A small room is drawn and its construction documents stage is frozen: the
- * gate keeps the model's quantities by basis at that revision. On site a
- * partition is added that the drawings did not show. The as-built is then
- * frozen on its own copy ("as-built"). `cost.gates` lists both gates and
- * `cost.compareGates` says what differs between them: one more wall, its
- * length and its face area. The same lines go on a new sheet as a live block
- * (`cost.gateComparisonBlock` with `documents.placeCalcBlock`): it keeps only
- * the two gate ids and reads both gates again each time the sheet draws.
+ * On Showcase, G-963 compares the site office as drawn and as built.
+ * Elsewhere this report compares the first and last frozen gates. It needs
+ * at least two. No stage is frozen or advanced, no sheet is added and the
+ * lineage on each gate is a recorded label. It does not create a project copy.
  *
- * Freezing a stage is a sign-off: the person who approves this script's apply
- * freezes both. Reading and comparing gates writes nothing. Quantities only;
- * price both gates with your own list by passing `price: { sourceId, reader }`.
- *
- * Run it: npm run example -- gate-compare
+ * Run it with npm run example -- gate-compare or on Showcase.
  */
-import { building, cost, defineScript, documents, units } from "@permitzip/bim-script";
-
-const { ft } = units;
-const X0 = 1400;
-const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
-const FROZEN_BY = { provider: "unsigned", subject: "example-reviewer", kind: "person", displayName: "R. Example" } as const;
+import { cost, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  // Gates are records of the whole model: the comparison needs every record.
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.label("Compare the design record with the as-built, gate to gate");
-    ctx.note({ publicNote: "Freeze the design record, add a partition built on site, freeze the as-built and compare their quantities." });
-    const level = building.level(ctx, { id: "gate-sample-level", name: "Gate sample level", elevation: ft(700) });
-    const outline = [at(0, 0), at(30, 0), at(30, 20), at(0, 20)];
-    outline.forEach((from, i) => building.wall(ctx, { level, from, to: outline[(i + 1) % outline.length]!, thickness: units.in(6), height: ft(10) }));
-
-    ctx.edit({ type: "freeze_stage", gateId: "gate-sample-cd", stageId: "construction_documents", label: "Design record (CD issue)", frozenBy: FROZEN_BY, frozenAt: "2026-11-02T15:00:00.000Z" });
-    // Built on site, not on the drawings.
-    building.wall(ctx, { level, from: at(12, 0), to: at(12, 20), thickness: units.in(4), height: ft(10) });
-    ctx.edit({ type: "freeze_stage", gateId: "gate-sample-ab", stageId: "occupancy", lineageId: "as-built", label: "As built at handover", frozenBy: FROZEN_BY, frozenAt: "2026-12-01T15:00:00.000Z" });
-
+    ctx.label("Compare two frozen gates");
     const gates = cost.gates(ctx);
     ctx.report("Gates", gates.map((g) => ({ id: g.id, label: g.label, stage: g.stageId, copy: g.lineageId, frozenAt: g.frozenAt, frozenBy: g.frozenBy, intact: g.intact })));
-    const cmp = cost.compareGates(ctx, { from: "gate-sample-cd", to: "gate-sample-ab" });
-    ctx.report("Design record against as-built", {
+    const design = gates.find((g) => g.id === "gate-g963-design-record");
+    const built = gates.find((g) => g.id === "gate-g963-as-built");
+    const from = design && built ? design : gates[0];
+    const to = design && built ? built : gates[gates.length - 1];
+    if (!from || !to || from.id === to.id) {
+      ctx.report("Gate comparison", "Open a project with two frozen gates or use Showcase sheet G-963.");
+      return;
+    }
+    const ids = { from: from.id, to: to.id };
+    const cmp = cost.compareGates(ctx, ids);
+    ctx.report("Gate comparison", {
       from: cmp.from.label, to: cmp.to.label, sameCopy: cmp.sameLineage,
       lines: cmp.lines.map((l) => ({ group: l.label, measure: l.measure, before: l.before, after: l.after, change: l.delta, unit: l.unit })),
     });
-
-    const block = cost.gateComparisonBlock({ from: "gate-sample-cd", to: "gate-sample-ab" });
-    const sheet = documents.sheet(ctx, { number: "G-964", name: "DESIGN RECORD AGAINST AS-BUILT (LIVE)" });
-    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "DESIGN RECORD AGAINST AS-BUILT", options: block.options, textSize: units.mm(2.6) });
+    // A live block stores just the IDs. Report its definition without placing it.
+    ctx.report("Live block", cost.gateComparisonBlock(ids));
   },
 });
 ```
