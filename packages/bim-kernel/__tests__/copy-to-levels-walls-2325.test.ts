@@ -180,6 +180,24 @@ describe("copy_to_levels walls and openings (#2325)", () => {
     expect(run(arc, command).elements["w-2a-north"]).toBeDefined();
   });
 
+  it("keeps copies in General even when the source group is active at commit", () => {
+    let m = run(floor(), { type: "create_group", groupId: "grp-core", name: "Core" });
+    const ids = ["w-1a-north", "d-1a-1"];
+    m = run(m, { type: "assign_elements_to_group", ids, groupId: "grp-core" });
+    m = run(m, { type: "set_active_group", groupId: "grp-core" });
+    const cmd = copyCmd(ids);
+    const plan = allowAll(() => planCopyToLevels(m, cmd));
+    expect(plan.leftBehind.filter((row) => row.kind === "group").map(row => row.sourceId).sort()).toEqual([...ids].sort());
+    const copied = run(m, cmd);
+    for (const id of ids) {
+      expect(copied.elements[id]).toMatchObject({ groupId: "grp-core" });
+      const copyId = id.replace("1a", "2a");
+      expect(plan.records.find(record => record.id === copyId)).toMatchObject({ groupId: "grp-general" });
+      expect(copied.elements[copyId]).toMatchObject({ groupId: "grp-general" });
+    }
+    expect(validateModel(copied)).toEqual(validateModel(m));
+  });
+
   it("leaves the wall mount, door tag and group on the source and starts the copy in General", () => {
     let m = floor();
     const setup: Command[] = [

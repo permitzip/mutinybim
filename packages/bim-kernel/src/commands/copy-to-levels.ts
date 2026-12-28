@@ -17,6 +17,7 @@ import { leavesStorey, levelsByHeight, portInfoIn } from "../routing/levels-acro
 import type { PortRef, RunFitting, RunSegment } from "../routing/types";
 import { linkProblem } from "../routing/validate";
 import { unlinkedCopyValues } from "../part-commands";
+import { DEFAULT_GROUP_ID, organizationOf } from "../organization/model";
 import { draftElements, elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type ElementId, type Level, type ModelState, type PartInstance } from "../types";
 import type { LinePlacement } from "../placement/geometric";
@@ -304,7 +305,7 @@ function leftBehindOf(model: ModelState, sources: readonly Copyable[], inSet: Re
   for (const el of sources) {
     if (el.kind !== "wall" && el.kind !== "opening") continue;
     for (const tag of docs.tagsByElement.get(el.id) ?? []) out.push({ id: tag.id, kind: "drawing_tag", sourceId: el.id, reason: `Tag ${tag.id} labels ${el.id} in a drawing; tag the copy in that level's views` });
-    if (el.groupId) out.push({ id: el.groupId, kind: "group", sourceId: el.id, reason: `${el.id} is in group ${el.groupId}; the copy starts in General` });
+    if (el.groupId && el.groupId !== DEFAULT_GROUP_ID) out.push({ id: el.groupId, kind: "group", sourceId: el.id, reason: `${el.id} is in group ${el.groupId}; the copy starts in General` });
   }
   return out;
 }
@@ -396,6 +397,10 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
     }
   }
   const leftBehind = leftBehindOf(model, sources, inSet);
+  // An absent group is stamped with the active group at commit. Keep the
+  // promised General destination explicit when stamping would change it.
+  const wallGroup = walls.length && organizationOf(model).activeGroupId !== DEFAULT_GROUP_ID
+    ? { groupId: DEFAULT_GROUP_ID } : {};
 
   const allNew = new Set<string>();
   const records: BimElement[] = [];
@@ -501,6 +506,7 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
             version: 0,
             authoredRev: {},
             ...partition(src),
+            ...wallGroup,
             placement: { ...(placement as LinePlacement), levelId: level.id },
             ...(Object.keys(nextValues).length > 0 ? { values: nextValues } : {}),
             ...(Object.keys(ends).length > 0 ? { endAttachments: ends } : {}),
@@ -511,7 +517,7 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
           // The same station along the copied wall and the same sill (instance or type value, both kept).
           const { provenance: _p, locked: _l, groupId: _g, ...rest } = src;
           const hostId = asElementId(map.get(src.hostId) as string);
-          records.push({ ...rest, id: newId, version: 0, authoredRev: {}, ...partition(src), hostId, mark: mark(src.mark) } as Opening);
+          records.push({ ...rest, id: newId, version: 0, authoredRev: {}, ...partition(src), ...wallGroup, hostId, mark: mark(src.mark) } as Opening);
           openings.push({ sourceId: src.id, copyId: newId, hostId, openingType: src.openingType, stationMm: src.offset, sillMm: openingSillMm(src, model.elements) });
           break;
         }
