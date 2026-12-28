@@ -203,3 +203,75 @@ test('browser storage holds only review markers; other preferences stay in the t
   expect(state?.values.seen).toBe(true)
   expect(storage.length).toBe(0)
 })
+
+test('a later save at the same revision is a new checkpoint, even when name order disagrees', async () => {
+  const { scene, update } = fixture()
+  const first = saved(10)
+  const second = { ...first, name: 'Zenith', versionId: 'other-save', savedAt: '2026-01-01T01:00:00Z' }
+  const third = { ...first, name: 'Middle', versionId: 'last-save', savedAt: '2026-01-01T02:00:00Z' }
+  const { rerender } = render(scene())
+  const panel = () => within(screen.getByRole('region', { name: 'Your version catch-up' }))
+  const mark = () => fireEvent.click(panel().getByRole('button', { name: /Mark revision 10/ }))
+  update(first, second)
+  mark()
+  await panel().findByText(/saved versions changed/)
+  expect(panel().queryByText(/Reviewed up to/)).toBeNull()
+  update(first)
+  mark()
+  await panel().findByText('Reviewed up to revision 10 · Checkpoint 10')
+  update(first, third, second)
+  rerender(scene())
+  expect(panel().getByRole('status')).toHaveTextContent('2 newer versions')
+  fireEvent.click(panel().getByRole('button', { name: 'Jump to earliest newer version' }))
+  expect(document.activeElement).toHaveTextContent('Zenith')
+  expect(panel().getByRole('button', { name: /Mark revision 10 · Middle/ })).toBeVisible()
+  mark()
+  await panel().findByText('Reviewed up to revision 10 · Middle')
+  expect(panel().queryByRole('button', { name: /Mark revision/ })).toBeNull()
+  update(second)
+  rerender(scene())
+  expect(panel().getByRole('status')).toHaveTextContent("Your marked saved version isn't available.")
+})
+
+test('local names with one demo user ID do not share a marker, and another tab can update it', async () => {
+  const storage = window.localStorage
+  storage.clear()
+  const editor = (name: string) => fixture(createLocalEditorHost({
+    authorityUrl: 'ws://localhost:9000', userId: 'local-a-b', displayName: name, browserReviewProgress: () => storage,
+  }).preferences, 'browser')
+  const alice = editor('A B')
+  const { unmount } = render(alice.scene())
+  fireEvent.click(screen.getByRole('button', { name: /Mark revision 10/ }))
+  await screen.findByText(/Reviewed up to revision 10/)
+  unmount()
+  const other = render(editor('A-B').scene())
+  expect(screen.queryByText(/Reviewed up to revision/)).toBeNull()
+  other.unmount()
+  render(alice.scene())
+  expect(screen.getByText(/Reviewed up to revision 10/)).toBeVisible()
+  act(() => {
+    storage.clear()
+    window.dispatchEvent(new StorageEvent('storage'))
+  })
+  expect(screen.queryByText(/Reviewed up to revision/)).toBeNull()
+})
+
+test('a browser that refuses storage does not present an unset marker or a save button', () => {
+  const local = fixture(browserReviewPreferences(memoryPreferences(), () => { throw new Error('Disabled') }), 'browser')
+  render(local.scene())
+  expect(screen.getByText(/review marker could not be read/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Mark revision/ })).toBeNull()
+})
+
+test('the browser adapter keeps the private marker for a named copy in the tab only', async () => {
+  const storage = window.localStorage
+  storage.clear()
+  const branch = modelId + '~review'
+  const local = fixture(browserReviewPreferences(memoryPreferences(), () => storage), 'browser')
+  local.update(saved(10, branch))
+  render(local.scene({ currentModel: branch }))
+  expect(screen.getByText(/lost on reload/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: /Mark revision 10/ }))
+  await screen.findByText(/Reviewed up to revision 10/)
+  expect(storage.length).toBe(0)
+})

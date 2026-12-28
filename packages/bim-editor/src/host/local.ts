@@ -17,7 +17,7 @@ import type {
   EditorReferenceInfo,
   EditorReferencesPort,
 } from '@permitzip/bim-editor-host'
-import { REVIEW_PROGRESS_PREFIX } from '@permitzip/bim-editor-host'
+import { REVIEW_PROGRESS_PREFIX, ReviewMarker } from './review-progress'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { createLocalDataHost, type LocalFirmPartsPort } from './local-data'
@@ -146,7 +146,7 @@ export function memoryPreferences(): EditorPreferences {
   }
 }
 
-const StoredPreferences = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null(), z.object({ versionId: z.string(), revision: z.number() })]))
+const StoredPreferences = z.object({ marker: ReviewMarker.nullable() })
 
 function readStored(text: string | null): Stored {
   if (!text) return {}
@@ -162,38 +162,42 @@ function readStored(text: string | null): Stored {
  * Keeps only the private review markers in the browser's storage; everything
  * else stays in tab memory. Nothing here reaches the model or the server.
  */
-export function browserReviewPreferences(fallback: EditorPreferences, storage: () => Storage | null): EditorPreferences {
+export function browserReviewPreferences(fallback: EditorPreferences, storage: () => Storage | null, localName?: string): EditorPreferences {
   const listeners = new Set<() => void>()
   const subscribe = (listener: () => void) => {
     listeners.add(listener)
+    window.addEventListener('storage', listener)
     return () => {
       listeners.delete(listener)
+      window.removeEventListener('storage', listener)
     }
   }
-  const read = (namespace: string): string | null => {
+  const read = (key: string) => {
     try {
-      return storage()?.getItem(namespace) ?? null
+      return storage()?.getItem(key)
     } catch {
-      return null
+      return undefined
     }
   }
   return {
     usePreferences<T extends Record<string, EditorPreferenceValue | undefined>>(namespace: string, defaults: T): EditorPreferenceState<T> {
       const local = fallback.usePreferences(namespace, defaults)
       const browser = namespace.startsWith(REVIEW_PROGRESS_PREFIX)
-      const text = useSyncExternalStore(subscribe, () => (browser ? read(namespace) : null), () => null)
+      // The demo's slugged user ID can collapse two distinct local names.
+      const storageKey = localName === undefined ? namespace : JSON.stringify([namespace, localName])
+      const text = useSyncExternalStore(subscribe, () => (browser ? read(storageKey) : null), () => null)
       const set = useCallback(
         async <K extends keyof T & string>(key: K, value: T[K]) => {
           const target = storage()
           if (!target) throw new Error("This browser can't keep your review marker.")
-          target.setItem(namespace, JSON.stringify({ ...readStored(target.getItem(namespace)), [key]: value }))
+          target.setItem(storageKey, JSON.stringify({ ...readStored(target.getItem(storageKey)), [key]: value }))
           for (const listener of listeners) listener()
         },
-        [namespace],
+        [storageKey],
       )
       return useMemo(() => {
         if (!browser) return local
-        return { values: { ...defaults, ...readStored(text) } as T, loaded: true, set }
+        return { values: { ...defaults, ...readStored(text ?? null) } as T, loaded: true, readUnavailable: text === undefined, set }
       }, [browser, local, defaults, text, set])
     },
   }
@@ -271,7 +275,7 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
     router: historyRouter,
     links: { hrefFor: () => null },
     notify: sonnerNotifier,
-    preferences: options.browserReviewProgress ? browserReviewPreferences(memoryPreferences(), options.browserReviewProgress) : memoryPreferences(),
+    preferences: options.browserReviewProgress ? browserReviewPreferences(memoryPreferences(), options.browserReviewProgress, options.displayName) : memoryPreferences(),
     capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant, ...(options.devProposalQueue ? { devProposalQueue: true } : {}), ...(options.browserReviewProgress ? { reviewerProgress: 'browser' as const } : {}), agentProjectId: 'local' },
   }
 }

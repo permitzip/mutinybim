@@ -855,6 +855,7 @@ test("Main review markers survive restart as private account preferences and can
   if (!app) throw new Error("Missing test app");
   const ownerRow = (await app.db.userByEmail("review-owner@example.com"))!;
   const viewerRow = (await app.db.userByEmail("review-viewer@example.com"))!;
+  const outsiderRow = (await app.db.userByEmail("review-outsider@example.com"))!;
   const modelId = "m-review-marker";
   await app.db.createModel({ id: modelId, ownerId: ownerRow.id, name: "Review model" });
   await app.models.create(modelId, "blank");
@@ -868,9 +869,10 @@ test("Main review markers survive restart as private account preferences and can
   if (edit.status !== "committed") throw new Error("The new test level was not committed");
   const second = await host.registry.saveVersion({ modelId, revision: edit.revision, name: "Second checkpoint", savedBy: ownerRow.id });
   const marker = `/api/hosted/models/${modelId}/main-review-marker`;
-  const read = (cookie = "") => fetch(base + marker, { headers: { cookie } });
-  const write = (cookie: string, versionId: string, revision: number, asUserId?: string) =>
-    fetch(base + marker, { method: "POST", headers: { cookie, origin: base, "content-type": "application/json" },
+  const account = (cookie: string) => cookie === owner ? ownerRow.id : cookie === viewer ? viewerRow.id : outsiderRow.id;
+  const read = (cookie = "", expected = account(cookie)) => fetch(base + marker, { headers: { cookie, "x-expected-user-id": expected } });
+  const write = (cookie: string, versionId: string, revision: number, asUserId?: string, expected = account(cookie)) =>
+    fetch(base + marker, { method: "POST", headers: { cookie, "x-expected-user-id": expected, origin: base, "content-type": "application/json" },
       body: JSON.stringify({ versionId, revision, user_id: asUserId }) });
   expect((await read()).status).toBe(401);
   expect((await read(outsider)).status).toBe(404);
@@ -879,6 +881,12 @@ test("Main review markers survive restart as private account preferences and can
   expect(await (await read(owner)).json()).toEqual({ marker: null });
   expect((await write(owner, first.versionId, second.revision)).status).toBe(409);
   expect(await (await write(owner, first.versionId, first.revision)).json()).toEqual({ marker: { versionId: first.versionId, revision: first.revision } });
+  expect(await (await read(viewer)).json()).toEqual({ marker: null });
+  // An old editor must not follow a change of account in the cookie jar.
+  expect((await fetch(base + marker, { headers: { cookie: owner } })).status).toBe(409);
+  expect((await read(owner, viewerRow.id)).status).toBe(409);
+  expect((await write(owner, second.versionId, second.revision, undefined, viewerRow.id)).status).toBe(409);
+  expect((await write(viewer, second.versionId, second.revision, undefined, ownerRow.id)).status).toBe(409);
   expect(await (await read(viewer)).json()).toEqual({ marker: null });
   // Extra identity in the request cannot address another account's marker.
   expect((await write(viewer, second.versionId, second.revision, ownerRow.id)).status).toBe(200);
@@ -895,7 +903,7 @@ test("Main review markers survive restart as private account preferences and can
   expect((await read(viewer)).status).toBe(404);
   expect((await write(viewer, second.versionId, second.revision)).status).toBe(404);
   await (await restarted.models.host(modelId)).registry.deleteVersion(modelId, first.versionId);
-  expect(await (await read(owner)).json()).toEqual({ marker: null });
+  expect(await (await read(owner)).json()).toEqual({ marker: null, missing: true });
   expect((await write(owner, first.versionId, first.revision)).status).toBe(409);
 });
 

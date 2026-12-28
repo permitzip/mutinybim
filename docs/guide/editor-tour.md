@@ -371,7 +371,8 @@ Versions again: it says "2 newer versions since you last reviewed", and
 **Jump to earliest newer version** takes you to the first one you haven't
 seen. The marker is yours alone. It is not a model record, it is never
 shared, exported or shown to anyone else, and it does not change the model.
-The local editor keeps it in this browser. The signed-in web app keeps it in
+Two named saves at one revision count separately, in save order. The local
+editor keeps the marker in this browser. The signed-in web app keeps it in
 your account for the main model, and checks you can open the model and that
 the version is one of its saved versions before it keeps it; on a branch or
 named copy it stays in the tab for now. If the marked version is gone,

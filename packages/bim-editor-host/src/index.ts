@@ -145,14 +145,6 @@ export interface EditorPreferences {
   usePreferences<T extends Record<string, EditorPreferenceValue | undefined>>(namespace: string, defaults: T): EditorPreferenceState<T>;
 }
 
-/** Every private review marker's preference namespace starts with this. */
-export const REVIEW_PROGRESS_PREFIX = "building_model.review_progress/v1:";
-
-/** One private "reviewed up to here" marker: one person, one exact model scope. */
-export function reviewProgressNamespace(providerId: string, userId: string, projectId: string, modelId: string): string {
-  return `${REVIEW_PROGRESS_PREFIX}${JSON.stringify([providerId, userId, projectId, modelId])}`;
-}
-
 /** Files the editor uploads or opens (underlays, backgrounds, linked models, PDFs). */
 export interface EditorStorage {
   upload(file: Blob, options: { readonly modelRef: string; readonly purpose: string; readonly name: string }): Promise<{ readonly id: string; readonly url: string }>;

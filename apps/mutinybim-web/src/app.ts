@@ -2874,6 +2874,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const reviewMarkerRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/main-review-marker$/);
     if (reviewMarkerRoute?.[1] && (method === "GET" || method === "POST")) {
       if (!user) return json(res, 401, { error: "Sign in to see your personal review marker." });
+      // Another tab can change the session cookie while the editor is open.
+      // The page identity is a precondition only, never an authorization source.
+      if (req.headers["x-expected-user-id"] !== user.id) return json(res, 409, { error: "Your sign-in changed. Reload the editor." });
       const { model } = await reachableModel(user, reviewMarkerRoute[1]);
       const marker: unknown = method === "GET" ? await db.mainReviewMarker(user.id, model.id) : await readJsonBody(req);
       if (!isMainReviewMarker(marker)) {
@@ -2886,9 +2889,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return json(res, 200, { marker: null });
       }
       const versions = await models.savedVersions(model.id);
-      if (!versions.some((version) => version.versionId === checkpoint.versionId && version.revision === checkpoint.revision)) {
+      // Opening a cold model may take long enough for sign-out or share revocation.
+      if ((await sessionUser(req))?.id !== user.id) return json(res, 401, { error: "Sign in again and reload the editor." });
+      await reachableModel(user, model.id);
+      if (!versions.some((version) => version.modelId === model.id && version.versionId === checkpoint.versionId && version.revision === checkpoint.revision)) {
         if (method === "POST") return json(res, 409, { error: "The exact saved version is no longer available." });
-        return json(res, 200, { marker: null });
+        return json(res, 200, { marker: null, missing: true });
       }
       if (method === "POST") await db.setMainReviewMarker(user.id, model.id, checkpoint);
       return json(res, 200, { marker: { versionId: checkpoint.versionId, revision: checkpoint.revision } });

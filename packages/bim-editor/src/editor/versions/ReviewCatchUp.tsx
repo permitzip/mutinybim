@@ -1,28 +1,21 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { reviewProgressNamespace, type EditorPreferenceValue } from '@permitzip/bim-editor-host'
-import type { SavedVersion } from '@permitzip/bim-kernel'
+import type { EditorPreferenceValue } from '@permitzip/bim-editor-host'
+import { parseBranchModelId, type SavedVersion } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle, Button, Card, Spinner } from '@permitzip/bim-ui'
-import { useEditorHost } from '../../host'
+import { ReviewMarker, reviewProgressNamespace, useEditorHost } from '../../host'
 import type { VersionEntry } from '../../contracts/building-model/branch-versions'
 import { ask, type BranchChannel } from '../branches/useBranches'
 
-interface Marker {
-  readonly versionId: string
-  readonly revision: number
-}
-
 const DEFAULTS: { readonly marker: EditorPreferenceValue } = { marker: null }
 
-function isMarker(value: unknown): value is Marker {
-  if (!value || typeof value !== 'object') return false
-  const { versionId, revision } = value as Partial<Marker>
-  return typeof versionId === 'string' && versionId.length > 0 && typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
-}
-
 function orderedCheckpoints<T extends SavedVersion>(versions: readonly T[], modelId: string): T[] {
-  return versions.filter((version) => version.modelId === modelId && isMarker(version)).sort((a, b) => b.revision - a.revision)
+  // Several named saves can pin the same revision. List rows are sorted by
+  // label there, so use save time and a stable ID tie-break on both reads.
+  return versions.filter((version) => version.modelId === modelId && ReviewMarker.safeParse(version).success).sort((a, b) =>
+    b.revision - a.revision || Date.parse(b.savedAt) - Date.parse(a.savedAt) ||
+    (b.versionId > a.versionId ? 1 : b.versionId < a.versionId ? -1 : 0))
 }
 
 export interface ReviewCatchUpProps {
@@ -40,9 +33,10 @@ export interface ReviewCatchUpProps {
 export function ReviewCatchUp(props: ReviewCatchUpProps) {
   const host = useEditorHost()
   const { reviewerProgress: capability, accountReviewModelId } = host.capabilities
-  const scope = capability === 'account' && accountReviewModelId && accountReviewModelId !== props.modelId ? 'tab' : capability
+  const tabOnly = capability === 'browser' ? !!parseBranchModelId(props.modelId) : capability === 'account' && accountReviewModelId && accountReviewModelId !== props.modelId
+  const scope = tabOnly ? 'tab' : capability
   if (!scope || !host.identity.userId.trim()) return null
-  const namespace = reviewProgressNamespace(host.identity.provider?.id ?? 'host', host.identity.userId, props.projectId, props.modelId)
+  const namespace = reviewProgressNamespace(host.identity.provider?.id ?? 'host', host.identity.userId, props.projectId, props.modelId, scope === 'tab')
   return <PersonalReviewCatchUp key={namespace} {...props} namespace={namespace} scope={scope} />
 }
 
@@ -60,10 +54,12 @@ function PersonalReviewCatchUp({ namespace, scope, modelId, entries, channel, sa
   const versions = useMemo(() => orderedCheckpoints(entries.flatMap((entry) => entry.kind === 'saved' && entry.revision === entry.version.revision ? [entry.version] : []), modelId), [entries, modelId])
   const latest = versions[0]
   const marker = preferences.values.marker
-  const marked = isMarker(marker) ? versions.find((version) => version.versionId === marker.versionId && version.revision === marker.revision) : null
-  const later = marked ? versions.filter((version) => version.revision > marked.revision) : []
-  const firstLater = later[later.length - 1]
-  const changes = new Set(later.map((version) => version.revision)).size
+  const saved = ReviewMarker.safeParse(marker).data
+  const index = saved ? versions.findIndex((version) => version.versionId === saved.versionId && version.revision === saved.revision) : -1
+  const marked = versions[index]
+  const firstLater = index > 0 ? versions[index - 1] : null
+  const changes = Math.max(0, index)
+  const tied = latest && latest.revision === versions[1]?.revision
 
   async function markLatest() {
     if (!latest || !channel || !current || savedListStale || !preferences.loaded || preferences.readUnavailable || busy) return
@@ -76,8 +72,9 @@ function PersonalReviewCatchUp({ namespace, scope, modelId, entries, channel, sa
       const read = await ask(channel, { type: 'version_list' }, 'versions')
       if (request.current !== attempt || !isCurrent(channel, modelId)) return
       const checkpoints = orderedCheckpoints(read.versions, modelId)
-      const matching = checkpoints.some((version) => version.versionId === latest.versionId && version.revision === latest.revision)
-      if (!matching || checkpoints[0]?.revision !== latest.revision || latest.revision > read.head) {
+      const changed = checkpoints.length !== versions.length || checkpoints.some((version, i) =>
+        version.versionId !== versions[i]?.versionId || version.revision !== versions[i]?.revision)
+      if (changed || latest.revision > read.head) {
         setProblem({ scope: readScope, message: 'The saved versions changed. Refresh the list before marking one reviewed.' })
         return
       }
@@ -101,7 +98,7 @@ function PersonalReviewCatchUp({ namespace, scope, modelId, entries, channel, sa
       </p>
       {!current || savedListStale ? <p role="status" className="text-sm">Saved versions are not current. Refresh to check what changed.</p> :
         !preferences.loaded ? <p role="status" className="text-sm"><Spinner aria-hidden /> Loading your marker…</p> :
-          preferences.readUnavailable ? <p role="status" className="text-sm">Your account marker could not be read. Reload the page to try again.</p> :
+          preferences.readUnavailable ? <p role="status" className="text-sm">Your review marker could not be read. Reload the page to try again.</p> :
           <div role="status" className="text-sm">
             {marked ? <><p>Reviewed up to revision {marked.revision} · {marked.name}</p><p>{changes === 0 ? 'No newer versions since you last reviewed.' : `${changes} newer version${changes === 1 ? '' : 's'} since you last reviewed.`}</p></> :
               marker !== null ? <p>Your marked saved version isn't available. It cannot be used to count changes.</p> :
@@ -113,9 +110,9 @@ function PersonalReviewCatchUp({ namespace, scope, modelId, entries, channel, sa
         {!current || savedListStale || error ? <Button type="button" size="sm" variant="outline" onClick={refresh}>Refresh versions</Button> : null}
         {current && !savedListStale && marked ? <Button type="button" size="sm" variant="outline" onClick={() => jumpTo(`saved:${marked.versionId}`)}>Go to your reviewed version</Button> : null}
         {current && !savedListStale && firstLater ? <Button type="button" size="sm" variant="outline" onClick={() => jumpTo(`saved:${firstLater.versionId}`)}>Jump to earliest newer version</Button> : null}
-        {current && !savedListStale && preferences.loaded && !preferences.readUnavailable && latest && latest.revision !== marked?.revision ? (
+        {current && !savedListStale && preferences.loaded && !preferences.readUnavailable && latest && latest !== marked ? (
           <Button type="button" size="sm" disabled={busy} onClick={() => void markLatest()}>
-            {busy ? <Spinner aria-hidden /> : null} Mark revision {latest.revision} reviewed up to here
+            {busy ? <Spinner aria-hidden /> : null} Mark revision {latest.revision}{tied ? ` · ${latest.name}` : ''} reviewed up to here
           </Button>
         ) : null}
       </div>
