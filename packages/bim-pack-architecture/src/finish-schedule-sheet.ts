@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaText, asElementId, elementLevel, hostedIds, lengthText, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { areaText, asElementId, elementLevel, hostedIds, layerSetOf, lengthText, projectLayerSetRecordId, projectMaterialRecordId, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { roomFinishSchedule, roomsOn, type RoomFinish } from "./finish-schedule";
 
@@ -8,7 +8,7 @@ export const ROOM_FINISHES_SHEET_ID = "architecture.room_finishes";
 
 const OPTIONS = ["rooms", "areas"];
 /** Kinds whose arrival or edit can change a room's finishes. */
-const FINISHED: ReadonlySet<string> = new Set(["space", "wall", "slab", "ceiling", "component"]);
+const FINISHED: ReadonlySet<string> = new Set(["space", "wall", "opening", "slab", "ceiling", "component"]);
 
 export function roomFinishesSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const o = request.options ?? {};
@@ -33,7 +33,13 @@ export function roomFinishesSheetSpec(model: ModelState, request: CalcSheetBuild
     [...all.map((f) => `${f.name ?? "Not stated"}${o.areas === false ? "" : ` ${area(f.areaM2)}`}`), ...(rest ? [rest] : [])].join("; ");
   const problems = r.rooms.flatMap((room) => room.problems);
   const level = elements[r.levelId];
-  const read = r.rooms.flatMap((room) => [room.spaceId, ...[...room.floor, ...room.walls, ...room.ceiling].flatMap((f) => [...f.elementIds, ...(f.materialId && elements[f.materialId] ? [asElementId(f.materialId)] : [])]), ...room.problems.flatMap((p) => p.elementIds)]);
+  const read = r.rooms.flatMap((room) => [room.spaceId, ...[...room.floor, ...room.walls, ...room.ceiling].flatMap((f) => [...f.elementIds, ...(f.materialId && elements[projectMaterialRecordId(f.materialId)] ? [projectMaterialRecordId(f.materialId)] : [])]), ...room.problems.flatMap((p) => p.elementIds)]);
+  const layers = read.flatMap((id) => {
+    const el = elements[id];
+    const set = el && layerSetOf(elements, el);
+    const record = set && projectLayerSetRecordId(set.id);
+    return record && elements[record] ? [record] : [];
+  });
   const hosted = read.filter((id) => elements[id]?.kind === "wall").flatMap((id) => [...hostedIds(elements, id)].map(asElementId));
   return {
     template: ROOM_FINISHES_SHEET_ID,
@@ -61,7 +67,7 @@ export function roomFinishesSheetSpec(model: ModelState, request: CalcSheetBuild
       ...(problems.length > 0 ? [{ title: "To sort out", headers: ["No.", "What"], rows: problems.map((p, i) => [String(i + 1), p.message]) }] : []),
     ],
     result: { key: "problems", label: "To sort out" },
-    reads: [...new Set<ElementId>([r.levelId, ...roomsOn(elements, r.levelId).map((s) => s.id), ...read, ...hosted, ...read.flatMap(typeOf)])],
+    reads: [...new Set<ElementId>([r.levelId, ...roomsOn(elements, r.levelId).map((s) => s.id), ...read, ...layers, ...hosted, ...read.flatMap(typeOf)])],
   };
 }
 

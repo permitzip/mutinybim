@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { asElementId, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, planCommit, projectMaterialRecordId, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { ROOM_FINISHES_SHEET, roomFinishesSheetSpec, roomFinishSchedule, type RoomFinishRow } from "../src";
 
@@ -89,6 +89,17 @@ describe("roomFinishSchedule", () => {
     const row = new Room().slab("canopy", rect(0, 0, 5, 4), { "material.id": "architecture.ceramic_tile" }, 301).slab("pit", rect(0, 0, 5, 4), { "material.id": "architecture.ceramic_tile" }, -301).read();
     expect(said(row.floor)).toEqual([["Cast-in-Place Concrete", 20]]);
     expect(said(new Room().slab("curb", rect(0, 0, 1, 4), { "material.id": "architecture.ceramic_tile" }, 300).read().floor)).toEqual([["Cast-in-Place Concrete", 16], ["Ceramic Floor Tile", 4]]);
+  });
+
+  it("shows the raised surface above a finish and watches its project material", () => {
+    const material = { type: "material", id: "project.stone", name: "Local stone", category: "stone", color: "#b9d7ef" };
+    const room = new Room().ok({ type: "save_catalog_entry", entry: material })
+      .finish("f", rect(0, 0, 5, 4))
+      .slab("step", rect(0, 0, 1, 4), { "material.id": material.id }, 150);
+    expect(said(room.read().floor)).toEqual([["Sheet flooring", 16], ["Local stone", 4]]);
+    const block = roomFinishesSheetSpec(room.head, { subjectId: asElementId("L1") });
+    if ("refused" in block) throw new Error(block.refused);
+    expect(block.reads).toContain(projectMaterialRecordId(material.id));
   });
 
   it("prints as a block, watches what is drawn later, and refuses what it can't read", () => {

@@ -126,7 +126,7 @@ function floorLayers(model: Model, levelId: ElementId): Layer[] {
   }
   // A finish often shares its slab's height. It still lies on the slab.
   const finish = new Set<string>(elementsOfKind(elements, "component").filter((c) => c.category === "floor_finish").map((c) => c.id));
-  return layers.sort((a, b) => Number(finish.has(b.elementId)) - Number(finish.has(a.elementId)) || b.topMm - a.topMm || a.elementId.localeCompare(b.elementId));
+  return layers.sort((a, b) => b.topMm - a.topMm || Number(finish.has(b.elementId)) - Number(finish.has(a.elementId)) || a.elementId.localeCompare(b.elementId));
 }
 
 type Shape = Pick<Layer, "outline" | "holes">;
