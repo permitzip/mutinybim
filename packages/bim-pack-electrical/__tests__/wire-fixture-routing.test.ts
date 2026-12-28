@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { builtinPartType, clipSegment, partPlanOutline, type Vec2 } from "@permitzip/bim-kernel";
+import { builtinPartType, clipSegment, partPlanOutline, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { circuitJoinsOnPaper, deriveCircuitGraphics, layoutCircuitGraphics, type CircuitGraphicsProps } from "../src/annotation/circuit-graphics";
 
@@ -29,7 +29,7 @@ function render(settings: CircuitGraphicsProps, hidden = false) {
   const m = plan(), v = m.elements.v;
   if (v?.kind !== "view") throw Error("missing view");
   const view = { ...v, props: { ...v.props, circuitGraphics: { homeRuns: false, ...settings } } };
-  const shown = new Map(Object.values(m.elements).flatMap(p => p.kind === "part" ? [[p.id, p] as const] : []));
+  const shown = new Map<string, PartInstance>(Object.values(m.elements).flatMap(p => p.kind === "part" ? [[p.id, p] as const] : []));
   const boxes = ["other", "f1", "f2"].map(id => {
     const fixture = shown.get(id);
     if (!fixture) throw Error("missing fixture");
@@ -79,7 +79,7 @@ it.each(["orthogonal", "chamfered"] as const)("chooses the clear %s elbow before
   b.ok({ type: "create_view", viewId: "v", name: "Test", viewType: "floor_plan", props: { level: "Level 1", discipline: "electrical", circuitGraphics: { style, homeRuns: false } } });
   const m = b.head, view = m.elements.v;
   if (view?.kind !== "view") throw Error("missing view");
-  const shown = new Map(Object.values(m.elements).flatMap(p => p.kind === "part" ? [[p.id, p] as const] : []));
+  const shown = new Map<string, PartInstance>(Object.values(m.elements).flatMap(p => p.kind === "part" ? [[p.id, p] as const] : []));
   const path = deriveCircuitGraphics(m, view, shown, 48).find(g => g.key === "second")?.paths[0];
   if (!path) throw Error("missing second circuit");
   expect(path.some((p, i) => {
