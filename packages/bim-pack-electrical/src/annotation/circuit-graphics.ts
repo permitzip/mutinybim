@@ -892,12 +892,19 @@ function squareCandidates(a: Node, b: Node, step: number, chamfer = false): Vec2
   return out;
 }
 
+interface FixtureBox extends PartLabelBox {
+  readonly partId: string;
+}
+
 /**
  * Lines already drawn on a plan, bucketed on a model grid so a new line only
  * compares against its neighbours: what keeps square runs from stacking.
  */
 export class DrawnRuns {
   private readonly cells = new Map<string, Array<readonly [Vec2, Vec2]>>();
+  private readonly fixtures = new Map<string, FixtureBox[]>();
+  private readonly wideFixtures: FixtureBox[] = [];
+
   /** `tolerance`: runs closer than this (model mm) side by side count as on top of each other. */
   constructor(
     private readonly cell: number,
@@ -914,6 +921,34 @@ export class DrawnRuns {
     return out;
   }
 
+  /** Use the printed symbol, including its rotation and view scale. Only
+   * visible fixtures are obstacles, regardless of their branch membership. */
+  addFixture(partId: string, bounds: PartLabelBox): void {
+    const { min, max } = bounds;
+    const pad = this.tolerance;
+    const box = { partId, min: { x: min.x - pad, y: min.y - pad }, max: { x: max.x + pad, y: max.y + pad } };
+    if (box.max.x - box.min.x > 8 * this.cell || box.max.y - box.min.y > 8 * this.cell) {
+      this.wideFixtures.push(box);
+      return;
+    }
+    for (const k of this.keys(box.min, box.max, 0)) pushTo(this.fixtures, k, box);
+  }
+
+  /** One hit per unrelated fixture, even around a rounded corner. */
+  blocked(path: readonly Vec2[], from: string, to: string): readonly FixtureBox[] {
+    if (!this.fixtures.size && !this.wideFixtures.length) return [];
+    const hits = new Set<FixtureBox>();
+    for (let i = 1; i < path.length; i++) {
+      const a = pointAt(path, i - 1), b = pointAt(path, i);
+      const visit = (box: FixtureBox) => {
+        if (box.partId !== from && box.partId !== to && !hits.has(box) && clipSegment(a, b, box.min, box.max)) hits.add(box);
+      };
+      for (const box of this.wideFixtures) visit(box);
+      for (const k of this.keys(a, b, 0)) this.fixtures.get(k)?.forEach(visit);
+    }
+    return [...hits];
+  }
+
   add(path: readonly Vec2[]): void {
     for (let i = 0; i + 1 < path.length; i++) {
       const s = [pointAt(path, i), pointAt(path, i + 1)] as const;
@@ -923,7 +958,13 @@ export class DrawnRuns {
 
   /** Length of `path` (model mm) lying along a drawn run, within the tolerance. */
   overlap(path: readonly Vec2[]): number {
-    let total = 0;
+    return this.interference(path).overlap;
+  }
+
+  /** Prefer the other elbow when the first crosses a run. Shared
+   * terminals and lines that only touch at a bend are not crossings. */
+  interference(path: readonly Vec2[]): { overlap: number; crossings: number } {
+    let total = 0, crossings = 0;
     for (let i = 0; i + 1 < path.length; i++) {
       const a = pointAt(path, i);
       const b = pointAt(path, i + 1);
@@ -932,11 +973,13 @@ export class DrawnRuns {
         for (const s of this.cells.get(k) ?? []) {
           if (seen.has(s)) continue;
           seen.add(s);
+          const cut = cross({ a, b }, { a: s[0], b: s[1] });
+          if (cut && cut.t > 0 && cut.t < 1 && cut.u > 0 && cut.u < 1) crossings++;
           total += collinearOverlap(a, b, s[0], s[1], this.tolerance);
         }
       }
     }
-    return total;
+    return { overlap: total, crossings };
   }
 }
 
@@ -1013,7 +1056,32 @@ function chamferOrthogonalPath(pts: readonly Vec2[], radiusMm: number, minRadius
   return out;
 }
 
-/** The orthogonal (or filleted) line a..b that stacks on the fewest drawn runs (then the shortest, then the first L). */
+/** A wide fixture can occupy every normal parallel lane. Try the near
+ * edges of those fixtures too, staying on the room side of aligned walls.
+ * A bounded local bend is preferable to a detour across the building. */
+function fixtureBypasses(a: Node, b: Node, blocked: readonly FixtureBox[], step: number): Vec2[][] {
+  const paths: Vec2[][] = [];
+  const na = wallRoomNormal(a), nb = wallRoomNormal(b);
+  for (const axis of ["x", "y"] as const) {
+    const along = axis === "x" ? "y" : "x";
+    if (Math.abs(a.point[along] - b.point[along]) < 1) continue;
+    let min = Infinity, max = -Infinity;
+    for (const box of blocked) {
+      min = Math.min(min, box.min[axis]);
+      max = Math.max(max, box.max[axis]);
+    }
+    for (const at of [min - step, max + step]) {
+      const da = at - a.point[axis], db = at - b.point[axis];
+      if (Math.min(Math.abs(da), Math.abs(db)) > Math.max(1000, step * 8)) continue;
+      if ((na && Math.abs(na[axis]) > 0.7 && da * na[axis] < 0) ||
+          (nb && Math.abs(nb[axis]) > 0.7 && db * nb[axis] < 0)) continue;
+      paths.push([{ ...a.point, [axis]: at }, { ...b.point, [axis]: at }]);
+    }
+  }
+  return paths;
+}
+
+/** Pinned paths win. For automatic runs prefer clear fixtures, unstacked wires and simple bends. */
 function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, drawn: DrawnRuns, step: number, chamfer: boolean, radiusMm?: number): Vec2[] {
   const finish = (pts: Vec2[]) => {
     if (!chamfer) return pts;
@@ -1045,7 +1113,12 @@ function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, dr
   let best: Vec2[] | null = null;
   let bestOverlap = Infinity;
   let bestLength = Infinity;
-  for (const corners of squareCandidates(a, b, step, chamfer)) {
+  let bestHits = Infinity;
+  let bestCrossings = Infinity;
+  let bestCorners = Infinity;
+  const candidates = squareCandidates(a, b, step, chamfer);
+  let triedBypass = false;
+  for (const corners of candidates) {
     const path = squarePath(a, b, corners);
     // An L between wall stubs can double back over either stub. Try the other
     // turn before scoring against other wires, even when the plan is empty.
@@ -1054,17 +1127,31 @@ function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, dr
       const next = path[i + 1];
       return prev && next && collinearOverlap(prev, p, p, next, 1e-6) > 0;
     })) continue;
-    const over = drawn.overlap(path);
+    const finished = finish(path);
+    const hits = drawn.blocked(finished, a.id, b.id);
+    if (hits.length && !triedBypass) {
+      candidates.push(...fixtureBypasses(a, b, hits, step));
+      triedBypass = true;
+    }
+    if (hits.length > bestHits) continue;
+    const { overlap: over, crossings } = drawn.interference(path);
     const length = pathLength(path);
-    if (over < bestOverlap - 1e-6 || (Math.abs(over - bestOverlap) <= 1e-6 && length < bestLength - 1e-6)) {
-      best = path;
+    // Prefer a clear alternate elbow. Do not introduce extra jogs just
+    // to dodge a crossing when a simple elbow can use the paper gap.
+    const fewerCrossings = crossings < bestCrossings || (crossings === bestCrossings && length < bestLength - 1e-6);
+    const simpler = corners.length < bestCorners || (corners.length === bestCorners && fewerCrossings);
+    if (hits.length < bestHits || over < bestOverlap - 1e-6 || (Math.abs(over - bestOverlap) <= 1e-6 && simpler)) {
+      best = finished;
+      bestHits = hits.length;
+      bestCrossings = crossings;
+      bestCorners = corners.length;
       bestOverlap = over;
       bestLength = length;
     }
     // Candidates come shortest first, so the first clear one is the answer.
-    if (over === 0) break;
+    if (!hits.length && over === 0 && !crossings) break;
   }
-  return finish(best ?? squarePath(a, b, []));
+  return best ?? finish(squarePath(a, b, []));
 }
 
 /** The joining line between two members in the view's style, trimmed cleanly at each symbol's rendered boundary. */
@@ -1647,6 +1734,14 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
   const symbolScale = view.props?.symbolScale ?? 1;
   // Every circuit on the plan shares one index, so a second circuit's square run steps beside the first's.
   const drawn = new DrawnRuns(RUN_CELL_MM * scale, (SQUARE_RUN_OFFSET_MM / 2) * scale);
+  if ((settings.style === "orthogonal" || settings.style === "chamfered") && (settings.showCircuits || settings.switchLegs)) {
+    for (const part of shown.values()) {
+      const type = model.elements[part.typeId];
+      if (type?.kind !== "part_type" || type.definition.category !== "lighting_fixture") continue;
+      const { bounds } = symbolOutline(model, part, scale, detail, symbolScale);
+      if (bounds) drawn.addFixture(part.id, bounds);
+    }
+  }
   if (settings.showCircuits || settings.homeRuns) {
     for (const link of [...links.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
       // A circuit wholly inside one typical repeats with it.
@@ -1718,7 +1813,7 @@ interface Seg {
   readonly s0: number;
 }
 
-function cross(p: Seg, q: Seg): { t: number; u: number } | null {
+function cross(p: Pick<Seg, "a" | "b">, q: Pick<Seg, "a" | "b">): { t: number; u: number } | null {
   const d = { x: p.b.x - p.a.x, y: p.b.y - p.a.y };
   const e = { x: q.b.x - q.a.x, y: q.b.y - q.a.y };
   const den = d.x * e.y - d.y * e.x;
