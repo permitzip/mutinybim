@@ -21,11 +21,15 @@ const stateReply = z.object({
 type Reader = Pick<SyncClient, "confirmedModel" | "request" | "lineageRequest">;
 
 // Check the stored fields without substituting a parsed copy that drops fields a newer peer wrote.
-function readableState(reader: Reader, reply: BranchServerMessage): boolean {
+function readableState(reader: Reader, reply: BranchServerMessage, ids: readonly string[]): boolean {
   const model = reader.confirmedModel();
   if (!model || reply.type !== "state_at_result" || !stateReply.safeParse(reply).success) return false;
   const kinds = elementKindTable(modelStatePackSet(model) ?? modelPackSet(model.modelId) ?? undefined);
-  return Object.entries(reply.elements).every(([id, record]) => {
+  return ids.every((id) => {
+    // An omitted id stays unread; the comparison reports it as unresolved.
+    if (!Object.hasOwn(reply.elements, id)) return true;
+    const record = reply.elements[id];
+    if (record === undefined) return false;
     if (record === null) return true;
     if (record.id !== id) return false;
     if (!isLiveElement(record)) return true;
@@ -115,7 +119,7 @@ export async function readCompareToBase(readers: ReadonlyMap<string, Reader> | W
   const reference = await use(baseModel, async (reader) => {
     if (await savedOn(reader, baseModel, base, false) !== "ok") return null;
     const at = await reader.request({ type: "state_at", revision: base.revision, ids });
-    if (!readableState(reader, at) || await savedOn(reader, baseModel, base, false) !== "ok") return null;
+    if (!readableState(reader, at, ids) || await savedOn(reader, baseModel, base, false) !== "ok") return null;
     return at.type === "state_at_result" && at.revision === base.revision && reader.confirmedModel()?.modelId === baseModel ? at.elements : null;
   });
   if (!reference) return { state: "not_reviewed", reason: "base" };
@@ -135,7 +139,7 @@ export async function readCompareToBase(readers: ReadonlyMap<string, Reader> | W
       if (found === "missing") return refuse("unavailable");
       if (found === "not_head") return refuse("saved_head");
       const at = await reader.request({ type: "state_at", revision: saved.revision, ids });
-      if (!readableState(reader, at) || at.type !== "state_at_result" || at.revision !== saved.revision) return refuse("unavailable");
+      if (!readableState(reader, at, ids) || at.type !== "state_at_result" || at.revision !== saved.revision) return refuse("unavailable");
       // A save landing during the read moves the head: the base proof above no longer holds.
       if (await savedOn(reader, modelId, saved, true) !== "ok" || reader.confirmedModel()?.modelId !== modelId) return refuse("saved_head");
       return { id, state: "compared", saved, ...compareElementsToBase(reference, at.elements, ids, interfaces) };
