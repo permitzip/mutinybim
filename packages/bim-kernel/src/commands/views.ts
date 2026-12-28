@@ -21,7 +21,7 @@ import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHOR
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
-import { SCHEDULE_AUTO_COUNT_FEATURE } from "../schedules/definition";
+import { SCHEDULE_AUTO_COUNT_FEATURE, SCHEDULE_COLUMN_ALIGNMENTS, SCHEDULES_COLUMN_ALIGN_FEATURE, type ScheduleDefinitionV2 } from "../schedules/definition";
 import { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter, listFilterValues, singleFilterValue } from "../schedules/filter-list";
 import { SCHEDULE_FOOTER_NOTE_MAX_LENGTH, SCHEDULE_FOOTER_NOTES_MAX_ITEMS } from "../schedules/engine/steps";
 import {
@@ -55,6 +55,7 @@ import {
   SURFACE_COLORS,
   VIEW_3D_ANNOTATIONS_FEATURE,
   VIEW_CUT_FILL_FEATURE,
+  VIEW_EMBEDDED_BEYOND_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
   VIEW_MARKER_LEVEL_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
@@ -290,6 +291,7 @@ const scheduleColumnBase = {
   hideWhenEmpty: z.boolean().optional(),
   width: z.number().finite().min(20).max(2000).optional(),
   widthMm: z.number().min(8).max(200).optional(),
+  align: z.enum(SCHEDULE_COLUMN_ALIGNMENTS).optional(),
   highlights: z.array(z.object({ when: scheduleFormula, tone: z.enum(["warning", "danger"]), reason: z.string().trim().min(1).max(200) }).strict()).max(8).readonly().optional(),
 };
 /** One condition: a single value, or a list of them for `in` and `not_in`. */
@@ -477,6 +479,7 @@ const viewPropsPatchObject = z
     categoryOverrides: z.record(categoryIdSchema, categoryOverrideSchema).refine((o) => Object.keys(o).length <= MAX_CATEGORY_OVERRIDES, `A view can set at most ${MAX_CATEGORY_OVERRIDES} categories.`),
     cutPattern: z.enum(CUT_PATTERNS),
     cutFill: z.enum(CUT_FILLS),
+    embeddedBeyond: z.boolean(),
     section: sectionSchema,
     profile: profileViewSpecSchema,
     chart: chartDefinitionSchema,
@@ -560,6 +563,8 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
 
 const CUT_FILL_UNREAD = "Cut fills by material can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
+const EMBEDDED_BEYOND_UNREAD = "Embedded parts past the cut can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+
 const SURFACE_COLORS_UNREAD = "Color or gray surfaces can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 const LIST_FILTERS_UNREAD = "Schedule filters with several values can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
@@ -620,6 +625,7 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
     if (!existing?.gridHeads || canonicalJson(existing.gridHeads) !== canonicalJson(restored.props.gridHeads)) return GRID_HEADS_UNREAD;
   }
   if (restored.props?.cutFill !== undefined && restored.props.cutFill !== existing?.cutFill && !peersReadStoredFeature(VIEW_CUT_FILL_FEATURE)) return CUT_FILL_UNREAD;
+  if (restored.props?.embeddedBeyond !== undefined && restored.props.embeddedBeyond !== existing?.embeddedBeyond && !peersReadStoredFeature(VIEW_EMBEDDED_BEYOND_FEATURE)) return EMBEDDED_BEYOND_UNREAD;
   if (restored.props?.surfaceColors !== undefined && restored.props.surfaceColors !== existing?.surfaceColors && !peersReadStoredFeature(VIEW_SURFACE_COLORS_FEATURE)) return SURFACE_COLORS_UNREAD;
   if (restored.kind === "view" && restored.viewType === "chart" && !peersReadStoredFeature(VIEW_CHART_FEATURE)) {
     const previous = current?.kind === "view" && !current.deleted ? current.props?.chart : undefined;
@@ -636,10 +642,23 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   return null;
 }
 
+/**
+ * A column alignment is written only where the server can store it. Copies and
+ * undo aren't held back: an older page still draws the schedule, centered.
+ */
+function checkColumnAlign(next: ScheduleDefinitionV2 | null | undefined, stored: ScheduleDefinitionV2 | undefined, viewId: string): void {
+  if (!next || peerReads(SCHEDULES_COLUMN_ALIGN_FEATURE)) return;
+  const kept = new Map(stored?.columns.map((c) => [c.id, c.align]));
+  if (next.columns.some((c) => c.align !== undefined && kept.get(c.id) !== c.align)) {
+    fail("A column's alignment can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.", [viewId]);
+  }
+}
+
 /** Every key the kernel doesn't name must be a view graphics row's record in force, saved as that row allows on this view. */
 function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string): void {
   checkGridHeadsPatch(patch?.gridHeads, viewId);
   if (patch?.cutFill !== undefined && !peerReads(VIEW_CUT_FILL_FEATURE)) fail(CUT_FILL_UNREAD, [viewId]);
+  if (patch?.embeddedBeyond !== undefined && !peerReads(VIEW_EMBEDDED_BEYOND_FEATURE)) fail(EMBEDDED_BEYOND_UNREAD, [viewId]);
   if (patch?.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) fail(SURFACE_COLORS_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (KERNEL_VIEW_PROP_KEYS.has(key) || value === undefined) continue;
@@ -2250,6 +2269,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkFlythroughPatch(command.viewType, command.props?.flythrough, command.viewId);
         checkCategoryOverridesPatch(command.props, command.viewId);
         checkViewGraphicsPatch(command.viewType, command.props, command.viewId);
+        checkColumnAlign(command.props?.scheduleV2, undefined, command.viewId);
         checkDiagramKindPatch(command.props, command.viewId);
         if (command.props?.viewTemplateId) {
           const tpl = live(reader, command.props.viewTemplateId, "view_template", "The view template");
@@ -2329,6 +2349,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkFlythroughPatch(view.viewType, command.props.flythrough, view.id);
         checkCategoryOverridesPatch(command.props, view.id);
         checkViewGraphicsPatch(view.viewType, command.props, view.id);
+        checkColumnAlign(command.props.scheduleV2, view.props?.scheduleV2, view.id);
         checkDiagramKindPatch(command.props, view.id, view.props);
         if (command.props.diagramHints !== undefined && !view.props?.diagram && !command.props.diagram) {
           fail("Only live diagram views have diagram hints.", [view.id]);

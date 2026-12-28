@@ -126,7 +126,7 @@ test('a branch with nothing to merge still says what it deleted that Main has', 
       <ProposeMergeDialog open onOpenChange={jest.fn()} projectId="site" branchId="b" blockedReason={null} requestPreview={async () => left} requestApply={jest.fn()} />
     </EditorHostProvider>,
   )
-  expect(await screen.findByTestId('propose-merge-not-deleted')).toHaveTextContent('“Option” deleted 1 record that Main still has: Office (s-101). “Option” didn\'t merge it into Main itself, so this merge leaves it.')
+  expect(await screen.findByTestId('propose-merge-not-deleted')).toHaveTextContent('“Option” deleted 1 record that Main still has: Office (s-101). The history doesn\'t show that Main got it from “Option”, so this merge leaves it. Delete it on Main if it should go.')
   expect(screen.getByTestId('propose-merge-empty')).toHaveTextContent('This branch has nothing that would change Main.')
   expect(screen.queryByText(/doesn’t already have/)).toBeNull()
 })
