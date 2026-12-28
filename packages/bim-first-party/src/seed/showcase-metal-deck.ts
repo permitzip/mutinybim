@@ -53,8 +53,9 @@ export function showcaseMetalDeck(): readonly Command[] {
   beam("s658-b3", "B-1", "W10X33", [20, 0], [20, 20]);
   deck(METAL_DECKS.roof, 0, 0, 20, 20);
   ([[32, 2], [42, 2], [32, 18], [42, 18]] as const).forEach(([x, y], i) => column(`s658-c${i + 5}`, x, y));
-  beam("s658-b4", "B-3", "W8X18", [32, 2], [32, 18]);
-  beam("s658-b5", "B-3", "W8X18", [42, 2], [42, 18]);
+  // Use the same catalogue section as the columns so the canopy includes the beams' own weight.
+  beam("s658-b4", "B-3", "W8X31", [32, 2], [32, 18]);
+  beam("s658-b5", "B-3", "W8X31", [42, 2], [42, 18]);
   deck(METAL_DECKS.canopy, 32, 2, 42, 18);
   const show = { [METAL_DECK_GROUP]: "show" as const };
   return [
