@@ -14,6 +14,7 @@ import {
   paramValue,
   partNode,
   performanceCurveIssues,
+  placementOf,
   pointInPolygon,
   runNeighbours,
   spaceLabel,
@@ -1004,20 +1005,27 @@ function findSpaceContainingPart(
   // Explicit space_id parameter wins. A room split into sub-rooms is in the energy model as its
   // sub-rooms: a unit naming it goes to the sub-room it sits in.
   const explicitSpace = part.values["space_id"] ?? part.values["thermal.space_id"] ?? part.values["mechanical.space_id"];
+  const placement = placementOf(part);
+  const hint = placement.state === "planned" ? placement.spaceHint : undefined;
+  const spaceId = typeof explicitSpace === "string" && model.elements[explicitSpace]?.kind === "space"
+    ? asElementId(explicitSpace)
+    : hint;
   let within: ReadonlySet<ElementId> | undefined;
-  if (typeof explicitSpace === "string" && model.elements[explicitSpace]?.kind === "space") {
-    const leaves = leavesOf(explicitSpace as ElementId);
+  if (spaceId !== undefined) {
+    const leaves = leavesOf(spaceId);
     const [only] = leaves;
     if (only !== undefined && leaves.length === 1) return only;
     within = new Set(leaves);
   }
+  // A planned part has no point to resolve a split room or guess a missing one.
+  if (placement.state === "planned") return undefined;
 
   for (const sp of spaces) {
     if (within && !within.has(sp.id)) continue;
-    if (sp.levelId && part.levelId && sp.levelId !== part.levelId) continue;
+    if (sp.levelId && placement.levelId && sp.levelId !== placement.levelId) continue;
     const outlines = spaceOutlinesBySpaceId.get(sp.id) ?? [];
     for (const poly of outlines) {
-      if (poly.length >= 3 && pointInPolygon(part.position, poly)) {
+      if (poly.length >= 3 && pointInPolygon(placement.position, poly)) {
         return sp.id;
       }
     }
