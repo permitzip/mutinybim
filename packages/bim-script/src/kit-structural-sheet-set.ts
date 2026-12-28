@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Lay out a structural drawing set in its reading order. */
-import { aabbOf, availableViewName, compareSheetNumbers, displayContextOf, documentIndex, elementsAabb, elementsOfKind, fitScale, gridArcOf, isLiveElement, isReadonlyArray, partitionOf, resolveLevelRef, sheetDrawingArea, sheetLayoutCommand, sheetReferenceKey, viewElementDisplay } from "@permitzip/bim-kernel";
+import { aabbOf, availableViewName, compareSheetNumbers, displayContextOf, documentIndex, elementsAabb, elementsOfKind, fitScale, gridArcOf, isLiveElement, isReadonlyArray, partitionOf, resolveLevelRef, resolveViewProps, sheetDrawingArea, sheetLayoutCommand, sheetReferenceKey, VIEW_TITLE_BAND_MM, viewElementDisplay } from "@permitzip/bim-kernel";
 import { planStructuralSheetSet, structuralElementIds, structureOnlyCategoryOverrides, structurePlanCategoryOverrides, type StructurePlanBackground, type StructuralSheetMaterial, type StructuralSheetPlanEntry } from "@permitzip/bim-pack-structural";
 import { measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -67,7 +67,7 @@ function region(box: Box) {
 }
 
 /** The structural plan on a sheet, at one crop for every level so the plans line up and share a scale. */
-function placePlan(ctx: ScriptContext, sheetId: string, name: string, levels: readonly PlanLevel[], level: PlanLevel, crop: Span, background: StructurePlanBackground, notes: string[]): string {
+function preparePlan(ctx: ScriptContext, sheetId: string, name: string, levels: readonly PlanLevel[], level: PlanLevel, crop: Span, background: StructurePlanBackground, notes: string[]) {
   const at = (p: { readonly x: number; readonly y: number }) => ({ x: measure("length", p.x, "mm"), y: measure("length", p.y, "mm") });
   const viewId = documents.planView(ctx, {
     level: level.id,
@@ -93,11 +93,11 @@ function placePlan(ctx: ScriptContext, sheetId: string, name: string, levels: re
     if (fitted === null) notes.push(`${name} doesn't fit its sheet even at 1/32" = 1'-0". Crop the plan or split the building.`);
     return {
       scale: fitted ?? PLAN_SCALES.coarsest,
-      center: { x: (area.min.x + area.max.x) / 2, y: (area.min.y + area.max.y) / 2 },
+      // Center the frame and the title band that fitScale reserved below it.
+      center: { x: (area.min.x + area.max.x) / 2, y: (area.min.y + area.max.y - VIEW_TITLE_BAND_MM) / 2 },
     };
   });
-  documents.place(ctx, sheetId, viewId, at(center), scale);
-  return viewId;
+  return { sheetId, viewId, center: at(center), scale, level: level.name };
 }
 
 /** Grids that end together along the dimensioned side, so one building's string isn't stretched to another's. */
@@ -245,7 +245,9 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
       /** Only the intended structural plan can satisfy a repeat request. */
       plans: new Map(docs.sheets.map(sheet => [sheet.id, (docs.viewportsBySheet.get(sheet.id) ?? []).flatMap(v => {
         const view = viewsById.get(v.viewId);
-        return view?.viewType === "floor_plan" && view.props?.discipline === "structure" ? [view] : [];
+        if (view?.viewType !== "floor_plan") return [];
+        const { props } = resolveViewProps(model.elements, view);
+        return props.discipline === "structure" ? [{ id: view.id, level: props.level }] : [];
       })])),
     };
   });
@@ -273,13 +275,14 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
       views.add(sheetReferenceKey(name));
       return name;
     };
+    const pending: ReturnType<typeof preparePlan>[] = [];
     const sheets = [...plan].sort(compareSheetNumbers).map((entry) => {
       const level = levels.find((l) => l.id === entry.levelId);
       const taken = found.existing.get(sheetReferenceKey(entry.number));
       // An empty plan sheet with this title, from an earlier run, still gets its plan.
       const blankPlan = taken && entry.kind === "plan" && !segmented && taken.title === entry.name && !taken.viewIds.length && !found.used.has(taken.id) && (!taken.props?.discipline || taken.props.discipline === "structure");
       if (taken && !blankPlan) {
-        const viewId = entry.kind === "plan" && level ? found.plans.get(taken.id)?.find(v => v.props?.level === level.name || v.props?.level === level.id)?.id : undefined;
+        const viewId = entry.kind === "plan" && level ? found.plans.get(taken.id)?.find(v => v.level === level.name || v.level === level.id)?.id : undefined;
         return { ...entry, number: taken.number, name: taken.title, sheetId: taken.id, created: false, ...(viewId ? { viewId } : {}) };
       }
       const sheetId = taken?.id ?? documents.sheet(ctx, { number: entry.number, name: entry.name, discipline: "structure" });
@@ -295,10 +298,17 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
         if (command) ctx.editSteps(command);
       }
       if (entry.kind !== "plan" || segmented || !level || !found.crop) return row;
-      const viewId = placePlan(ctx, sheetId, viewName(entry.name, entry.number), levels, level, found.crop, { architecture, mep }, notes);
-      annotatePlan(ctx, viewId, level.name, found.grids, notes);
-      return { ...row, viewId };
+      const prepared = preparePlan(ctx, sheetId, viewName(entry.name, entry.number), levels, level, found.crop, { architecture, mep }, notes);
+      pending.push(prepared);
+      return { ...row, viewId: prepared.viewId };
     });
+    // An empty sheet from an earlier run can have a smaller drawing area.
+    // Use the coarsest required scale for the whole set of new plans.
+    const scale = pending.reduce<number>((largest, p) => Math.max(largest, p.scale), PLAN_SCALES.finest);
+    for (const p of pending) {
+      documents.place(ctx, p.sheetId, p.viewId, p.center, scale);
+      annotatePlan(ctx, p.viewId, p.level, found.grids, notes);
+    }
     return { sheets, view3dId, skippedLevels, notes };
   });
 }

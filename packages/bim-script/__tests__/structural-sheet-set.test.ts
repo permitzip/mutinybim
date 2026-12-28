@@ -174,6 +174,48 @@ describe("structural sheet order", () => {
   };
   const blank: ModelState = { modelId: "m-sheet-set", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 
+  it("fits the shared crop to an ANSI B foundation and ARCH D roof and retains both on repeat", async () => {
+    const start = apply(blank, [{ type: "create_sheet", sheetId: "small", number: "S-100", name: "FOUNDATION PLAN", discipline: "structure", titleBlock: "ansi_b_mutinybim" }]);
+    const { model } = await run(example, start);
+    const plans = Object.values(model.elements).filter((e): e is Extract<BimElement, { kind: "viewport" }> => {
+      if (e.kind !== "viewport") return false;
+      const v = model.elements[e.viewId];
+      return v?.kind === "view" && v.viewType === "floor_plan";
+    });
+    expect(plans).toHaveLength(2);
+    expect(plans.some(v => v.sheetId === "small")).toBe(true);
+    expect(plans[0]?.scale).toBeGreaterThan(48);
+    expect(plans[0]?.scale).toBe(plans[1]?.scale);
+    for (const v of plans) expect(sheetViewportOverhangs(model, v.sheetId)).toEqual([]);
+
+    const again = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      ctx.report("repeat", structural.sheetSet(ctx));
+    } });
+    const result = await runScript(again, { slice: sliceModel(model, again.manifest.reads, [], FEATURES), values: {}, scriptHash: "sha256:repeat", packs: PackSet.create([...installedFirstPartyPacks()]) });
+    expect(result.report?.[0]?.value).toMatchObject({ sheets: expect.arrayContaining(plans.map(v =>
+      expect.objectContaining({ sheetId: v.sheetId, viewId: v.viewId, created: false }))) });
+    if (result.kind === "edits") expect(result.batches).toEqual([]);
+  });
+
+  it.each([["structure", "architecture"], ["architecture", "structure"]] as const)("uses the template discipline %s over %s when identifying a placed plan", async (effective, local) => {
+    const model = apply(source(), [
+      { type: "create_view_template", viewTemplateId: "t1", name: "Drawing standard", locks: ["discipline"], props: { discipline: effective } },
+      { type: "create_view", viewId: "existing", viewType: "floor_plan", name: "Plan", props: { discipline: local, level: "Level 1", viewTemplateId: "t1" } },
+      { type: "create_sheet", sheetId: "occupied", number: "S-100", name: "FOUNDATION PLAN" },
+      { type: "place_viewport", viewportId: "existing-vp", sheetId: "occupied", viewId: "existing", center: { x: 320, y: 270 } },
+    ]);
+    const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      ctx.report("set", structural.sheetSet(ctx, { levels: ["f"] }));
+    } });
+    const { output } = await run(script, model);
+    const report = output.report?.[0]?.value;
+    if (!report || typeof report !== "object" || !("sheets" in report) || !Array.isArray(report.sheets)) throw new Error("Missing set");
+    const plan = report.sheets.find((s: { number: string }) => s.number === "S-100");
+    expect(plan).toMatchObject({ sheetId: "occupied", created: false });
+    if (effective === "structure") expect(plan).toHaveProperty("viewId", "existing");
+    else expect(plan).not.toHaveProperty("viewId");
+  });
+
   it("puts a structure plan on each level that has structure, and the 3D view on its sheet", async () => {
     const start: ModelState = { ...blank, elements: { top: level("top", "Top of parapet", 20000) } };
     const { output, model } = await run(example, start);
