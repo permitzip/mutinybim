@@ -89,6 +89,7 @@ import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
 const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').then(m => m.EditCatalogPart), { ssr: false })
+import { assetToWear } from '../contracts/bim/library/definitions-client'
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const PaintOnPart = dynamic(() => import('./part-editor/PaintWindow').then((m) => m.PaintOnPart), { ssr: false })
@@ -210,6 +211,7 @@ import type { PublishedModelReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
+import { readThenEdit } from './read-then-edit'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
 import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { privatePartPositionPreviewFor, type PrivatePartPositionPreview } from './views-sheets/private-part-position-preview'
@@ -4598,27 +4600,24 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     if (err) toast.error(err)
                     else toast.success(`Applied ${layerSet.name}.`)
                   }}
-                  onAttachVisualAsset={(asset) => {
+                  onAttachVisualAsset={async (asset) => {
                     if (!canEdit || !selectedPartType) return
-                    const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
-                    const err = submitWithUndo(
-                      {
-                        type: 'save_part_types',
-                        label,
-                        types: [
-                          {
-                            typeId: selectedPartType.id,
-                            definition: {
-                              ...selectedPartType.definition,
-                              visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
-                            },
-                          },
-                        ],
+                    const { id: typeId, definition: { typeName } } = selectedPartType
+                    // The server keeps a copy of the file with the model before it answers, so this can take a while.
+                    const shown = toast.loading(`Attaching ${asset.name} to ${typeName}…`)
+                    const refused = await readThenEdit({
+                      session: () => sessionRef.current,
+                      read: () => assetToWear('/api/library', asset),
+                      edit: (visualAsset, element) => {
+                        // The type may have changed while the file was read.
+                        const type = element(typeId)
+                        if (type?.kind !== 'part_type') return `${typeName} is no longer in this model.`
+                        const label = `Attach visual asset ${asset.name} to ${type.definition.typeName}`
+                        return { label, command: { type: 'save_part_types', label, types: [{ typeId: type.id, definition: { ...type.definition, visualAsset } }] } }
                       },
-                      label,
-                    )
-                    if (err) toast.error(err)
-                    else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
+                    })
+                    if (refused !== null) toast.error(`${asset.name} wasn't attached to ${typeName}.`, { id: shown, description: refused })
+                    else toast.success(`Attached ${asset.name} to ${typeName}.`, { id: shown })
                   }}
                   onScatterAsset={(asset) => {
                     if (!canEdit) return

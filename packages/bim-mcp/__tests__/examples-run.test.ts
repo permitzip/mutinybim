@@ -2016,6 +2016,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
+  it("ifc-flex reads the flex the imported duct on Showcase M-720 came back with, on the file's axis and joined to its duct, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-flex"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Flex"]).toMatchObject({
+      globalId: "2fLeXdUcTaXiS0dQX3x8vUa", diameterMm: 203.2,
+      start: { x: 773_000, y: 470_000, z: 3000 }, end: { x: 774_200, y: 470_600, z: 2500 },
+      joined: { start: { elementId: "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU", port: "end" }, end: null },
+    });
+    expect((report["Flex"] as { points: number }).points).toBeGreaterThan(3);
+    expect((report["Flex"] as { lengthMm: number }).lengthMm).toBeGreaterThan(Math.hypot(1200, 600, 500));
+    expect(report["Rigid duct"]).toBe("A rigid run: no curve to read.");
+  }, 120_000);
+
   it("ifc-profiles reads both sections and checks continuity on G-941 without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-profiles"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -2383,6 +2399,12 @@ describe("examples: every showcase script runs through the core tools", () => {
       skipped: { ELBOW: 1, PIPE: 1 },
     });
     expect(result.report?.[1]?.value).toMatchObject({ pipes: [expect.objectContaining({ start: [-319000, 722000, 3000] }), expect.anything(), expect.anything()] });
+  }, 120_000);
+
+  it("compare-to-base withholds comparison when saved branches are unavailable (#2353)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["compare-to-base"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Options not compared", value: expect.objectContaining({ reason: "unavailable" }) }]);
   }, 120_000);
 
   it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
@@ -3705,11 +3727,12 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.report?.find((x) => x.label === "Asks first")?.value).toEqual(["Changes 2 of 3 items on this row. 1 is locked and stays as it is."]);
   }, 120_000);
 
-  it("drawing-index: a live list of the sheets, its numbers and titles on the left", async () => {
+  it("drawing-index: a live list of the sheets in set order, under discipline headings, its numbers and titles on the left", async () => {
     const r = await run("drawing-index");
-    expect(r.report?.find((x) => x.label === "Drawing index")?.value).toEqual([["A-901", "First floor plan"], ["A-902", "North and south exterior elevations"], ["G-001", "Cover and drawing index"]]);
+    expect(r.report?.find((x) => x.label === "Drawing index")?.value).toEqual([["G-001", "Cover and drawing index"], ["S-901", "Foundation plan"], ["A-901", "First floor plan"], ["A-902", "North and south exterior elevations"]]);
     const saved = r.model.elements["sched-drawing-index"];
     expect(saved?.kind === "view" ? saved.props?.scheduleV2?.columns.map((c) => c.align) : null).toEqual(["left", "left", undefined]);
+    expect(saved?.kind === "view" ? saved.props?.scheduleV2?.groups.map((g) => [g.path, g.header]) : null).toEqual([["discipline", true]]);
   }, 120_000);
 
   it("schedule-pick-values on Showcase: in keeps the picked stacks, not_in the others (#1296)", async () => {
@@ -3798,14 +3821,17 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     type Out = { findings?: { severity: string; elements: string[]; message: string }[]; irc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
     const r = await run("door-clearance-mep");
     const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
-    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam\. Overhead pipe, sink, the door's own hardware and the footing clear$/);
+    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* drain stack finding\(s\), 1 low beam finding, 1 channel note\. Overhead pipe, sink, door hardware and footing clear$/);
     const beam = ofKind(r.model, "beam").find((b) => b.kind === "beam" && b.values?.mark === "DC-B1");
     expect(beam).toBeDefined();
     expect(out.findings?.some(f => f.elements.includes(beam!.id))).toBe(true);
     const door = ofKind(r.model, "opening").find((o) => field<string>(o, "mark") === "DC-1");
     expect(door).toBeDefined();
     expect(out.findings?.length).toBeGreaterThan(0);
+    const notes = out.findings?.filter(f => f.severity === "info");
+    expect(notes).toEqual([expect.objectContaining({ message: expect.stringContaining("beside its landing"), elements: expect.arrayContaining([door?.id]) })]);
     for (const f of out.findings ?? []) {
+      if (f === notes?.[0]) continue;
       expect(f).toMatchObject({ severity: "error" });
       expect(f.elements).toContain(door?.id);
       expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*assumed 2021 IBC 1010\.1\.5\/VCC 44 in\.; set code_basis/);
@@ -4316,6 +4342,37 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(exported).toBeUndefined();
     expect(String(report?.find((r) => r.label === "BCF file")?.value)).toMatch(/no questions yet/);
   }, 120_000);
+
+  it("bcf-import reads the coordination tool's second file into Showcase: a reply on G-982's question and RFI-104, a new question on D105 naming the GlobalId it lacks, and what it leaves out, with why", async () => {
+    const start = freshShowcase();
+    const { model, report } = await runExample(KIT_EXAMPLE_SOURCES["bcf-import"] ?? "", { repoRoot: REPO_ROOT, start });
+    const file = report?.find((r) => r.label === "BCF file")?.value as { version: string; project: string; topics: number; problems: string[] };
+    expect(file).toMatchObject({ version: "3.0", project: "same", topics: 4 });
+    expect(file.problems.join(" ")).toContain('Entry "../readme.txt" was not read');
+    const topics = report?.find((r) => r.label === "BCF topics")?.value as { topic: string; question: string; action: string; why: string; newComments: number; subjects: string[]; unmatchedGlobalIds: string[]; differences: string[] }[];
+    const byTitle = (t: string) => topics.find((x) => x.topic.startsWith(t))!;
+    expect(byTitle("Closer bracket").question).toMatch(/^Q-\d+ \(by stored topic GUID\)$/);
+    expect(byTitle("Closer bracket")).toMatchObject({ action: "reply", newComments: 1, subjects: [], unmatchedGlobalIds: [] });
+    expect(byTitle("Closer bracket").differences.join(" ")).toContain("The file says Closed");
+    expect(byTitle("RFI-104")).toMatchObject({ question: "RFI-104 (by export topic GUID)", action: "reply", newComments: 1 });
+    expect(byTitle("Sprinkler main")).toMatchObject({ question: "new", action: "create", subjects: ["d-105"], unmatchedGlobalIds: ["0ConsultantDuct0000002"] });
+    expect(byTitle("Duct only")).toMatchObject({ action: "refused", unmatchedGlobalIds: ["0ConsultantDuct0000003"] });
+    const applied = report?.find((r) => r.label === "BCF import")?.value as { created: string[]; replies: number; left: { why: string }[] };
+    expect(applied).toMatchObject({ replies: 3 });
+    expect(applied.created).toHaveLength(1);
+    // Applied: one new question on D105, keeping the topic GUID and naming the duct; the old questions keep their text and status.
+    const fresh = Object.values(model.elements).filter((e) => e.kind === "question" && !start.elements[e.id]);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({ anchor: { elementIds: ["d-105"] }, externalRefs: [{ provider: "bcf-topic", ref: "c4e2a8b6-1d3f-4e5a-8b7c-9d0e1f2a3b4c" }] });
+    expect(String((fresh[0] as { text: string }).text)).toContain("0ConsultantDuct0000002");
+    for (const id of ["q-g982-bcf-closer", "q-a103-d104-width"]) {
+      expect((model.elements[id] as { status: string; text: string }).status).toBe((start.elements[id] as { status: string }).status);
+      expect((model.elements[id] as { text: string }).text).toBe((start.elements[id] as { text: string }).text);
+    }
+    // Run again on the result: nothing new.
+    const again = await runExample(KIT_EXAMPLE_SOURCES["bcf-import"] ?? "", { repoRoot: REPO_ROOT, start: model });
+    expect(String(again.report?.find((r) => r.label === "BCF import")?.value)).toContain("Nothing in this file is new");
+  }, 300_000);
 
   it("layout-points writes Showcase's Level 1 grid intersections and sleeves as a CSV point file in site coordinates", async () => {
     const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["layout-points"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
