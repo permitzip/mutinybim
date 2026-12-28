@@ -78,7 +78,7 @@ export * from "./commands/batch";
 export * from "./schedules/schedule";
 export { phaseMembership } from "./schedules/phase";
 export * from "./schedules/definition";
-export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter } from "./schedules/filter-list";
+export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter, scheduleExclusions } from "./schedules/filter-list";
 // The schedule engine is on `@permitzip/bim-kernel/schedules` (round 13): schedules open on demand, so the first download leaves it out.
 export * from "./schedules/paper";
 export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidth, scheduleViewColumns, type ScheduleViewColumn } from "./schedules/view";
@@ -92,6 +92,7 @@ export { hasPartPlanSymbol, planSymbolResize, type SymbolSizeAxis } from "./draw
 export { planBoxOf, reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
+export * from "./drawing/tag-audit";
 export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
 export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";

@@ -212,6 +212,7 @@ building.room :: room(ctx: ScriptContext, spec: { level: string; number: string;
 building.roomAssemblyProvenance :: roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport
 building.roomConstraints :: roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult
 building.roomFinishSchedule :: roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule
+building.roomProgramComparison :: roomProgramComparison(ctx: ScriptContext, spec: RoomProgramSpec): RoomProgramComparison
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
@@ -248,6 +249,7 @@ building.siteLocation :: siteLocation(ctx: ScriptContext): SiteLocationReport
 building.slabEdge :: slabEdge(ctx: ScriptContext, slabId: string, spec: SlabEdgeSpec): string
 building.slabEdges :: slabEdges(ctx: ScriptContext, slabId: string): SlabEdgesRead
 building.space :: space(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline?: PlanPoint[]; ceilingHeight?: Measure; occupants?: number; occupantsBasis?: OccupantsBasis; use?: SpaceUseInput; id?: string }): string
+building.spaceAdjacency :: spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacencyPair[]): SpaceAdjacencyReport
 building.spaceBoundaries :: spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport
 building.spaceInWalls :: spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string
 building.spaceUses :: spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]
@@ -301,6 +303,7 @@ checks.compareRegisters :: compareRegisters(ctx: ScriptContext, spec: CompareReg
 checks.configureRules :: configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult
 checks.constructability :: constructability(ctx: ScriptContext, spec?: ConstructabilitySpec): ConstructabilityReview
 checks.disciplinesInUse :: disciplinesInUse(ctx: ScriptContext): DisciplinesInUseReport
+checks.dockLeveller :: dockLeveller(fixture: DockLevellerFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "met" | "short" | "not proven" | "rejected"; reason: string | null }>
 checks.doorClearance :: doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
 checks.drivenMotion :: drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
 checks.exitWidth :: exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
@@ -337,6 +340,7 @@ checks.steerSlew :: steerSlew(input: SteerSlewInput, replay?: { witness: unknown
 checks.surfaceContacts :: surfaceContacts(spec: SurfaceContactsSpec): SurfaceContactsResult
 checks.trailerHitch :: trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
 checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<readonly UseMoveAnswer[]>
+checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
 civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
@@ -697,6 +701,7 @@ documents.staticTable :: staticTable(ctx: ScriptContext, spec: StaticTableSpec):
 documents.structuralAnnotation :: structuralAnnotation(ctx: ScriptContext, viewId: string, spec: StructuralAnnotationSpec): void
 documents.submittalCoverage :: submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage
 documents.tag :: tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: "auto" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string
+documents.tagAudit :: tagAudit(ctx: ScriptContext, spec: { schedule: string | readonly string[]; sheets?: readonly string[]; maxRows?: number }): TagAuditReport
 documents.tagFields :: tagFields(ctx: ScriptContext): TagFieldCatalog
 documents.tagStyle :: tagStyle(ctx: ScriptContext, spec: TagStyleSpec): string
 documents.tagStylePresets :: tagStylePresets(ctx: ScriptContext): readonly TagStylePresetSummary[]
@@ -783,6 +788,7 @@ electrical.runExteriorPhotometrics :: runExteriorPhotometrics(ctx: ScriptContext
 electrical.runPhotometrics :: runPhotometrics<T = unknown>(ctx: ScriptContext, spec?: PhotometricsRunSpec): T
 electrical.saveDemandProfile :: saveDemandProfile(ctx: ScriptContext, spec: DemandProfileSaveSpec): string
 electrical.schoolLightingMinimum2020 :: schoolLightingMinimum2020(area: Measure): SchoolLightingMinimum
+electrical.setBranchWire :: setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult
 electrical.setDemandProfile :: setDemandProfile(ctx: ScriptContext, node: string | PlacedPart, spec: NodeDemandProfileSpec): void
 electrical.setDisconnectRequirement :: setDisconnectRequirement(ctx: ScriptContext, equipmentRef: PlacedPart | string, required: boolean, reason?: string): { equipmentId: string; disconnectRequired: boolean }
 electrical.setLuminaireIes :: setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void
@@ -812,10 +818,12 @@ games.save :: save(ctx: ScriptContext, spec: GameSpec): string
 games.serviceCall :: serviceCall(ctx: ScriptContext, spec: ServiceCallSpec): Promise<ServiceCall>
 games.simulate :: simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly gentle?: boolean; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation
 games.trips :: trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer
+ifc.exportReport :: exportReport(ctx: ScriptContext): IfcExportReportRead
 ifc.fittingInsulation :: fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
 ifc.flex :: flex(ctx: ScriptContext, runId: string): IfcFlexRead | null
 ifc.holes :: holes(ctx: ScriptContext, hostId: string): IfcHolesRead
+ifc.importChecks :: importChecks(ctx: ScriptContext, elementId: string, file: IfcImportFileReads): IfcImportChecksRead
 ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]
 ifc.keptSets :: keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead
 ifc.keptValue :: keptValue(ctx: ScriptContext, elementId: string, set: string, name: string): IfcKeptValue | null

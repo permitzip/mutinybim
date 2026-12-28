@@ -3031,6 +3031,22 @@ export interface ProofSheetReport {
   /** sha384: of the native drawing as it prints. Not the model revision, linked backgrounds or host picture bytes. */
   readonly printHash: string;
 }
+/** Where a mark prints: the sheet, the plan placed on it, and the tag (null: the plan prints the door's or window's own mark). */
+export interface TagAuditPlacement { readonly sheetId: string; readonly sheetNumber: string; readonly viewId: string; readonly tagId: string | null }
+export interface TagAuditReport {
+  readonly schedules: readonly { readonly scheduleId: string; readonly name: string; readonly placedOn: readonly string[]; readonly rows: number; readonly instanceRows: boolean }[];
+  /** Each row's mark (null: none) and every placed plan that prints its mark. */
+  readonly rows: readonly { readonly elementId: string; readonly mark: string | null; readonly scheduleId: string; readonly placements: readonly TagAuditPlacement[] }[];
+  readonly rowsTruncated: boolean;
+  /** Rows whose mark prints on no placed plan. */
+  readonly scheduledNotTagged: readonly string[];
+  /** Rows whose mark prints only as a plan's own door or window mark, with no placed tag. */
+  readonly markedByPlanOnly: readonly string[];
+  readonly taggedNotScheduled: readonly { readonly elementId: string; readonly mark: string | null; readonly placements: readonly TagAuditPlacement[] }[];
+  readonly duplicateMarks: readonly { readonly scheduleId: string; readonly mark: string; readonly elementIds: readonly string[] }[];
+  readonly noMark: readonly string[];
+  readonly counts: { readonly rows: number; readonly tagged: number; readonly scheduledNotTagged: number; readonly markedByPlanOnly: number; readonly taggedNotScheduled: number; readonly duplicateMarks: number; readonly noMark: number };
+}
 /** The zoning controls a site summary lists, in print order. */
 export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
 /** Where a control's limit comes from. Only verified: true prints as checked. */
@@ -6235,7 +6251,7 @@ export interface PathOfTravelSpec { readonly level: string; readonly from: reado
 export interface PathOfTravelNarrowest { readonly width: Measure; readonly at: PlanPoint; readonly between: readonly [string | null, string | null] }
 /** reached: fits, checked exactly. no_route: starts inside something (exact). not_found: none found at the grid step (not a proof). not_checked: outside the area searched, or inside the outline of something in approximate. */
 export interface PathOfTravelRoute { readonly from: string; readonly status: "reached" | "no_route" | "not_found" | "not_checked"; readonly clear: boolean; readonly message: string;
-  readonly to?: string; readonly length?: Measure; readonly withinLimit?: boolean; readonly points?: readonly PlanPoint[]; readonly startMoved?: Measure;
+  readonly to?: string; readonly length?: Measure; readonly withinLimit?: boolean; readonly points?: readonly PlanPoint[]; readonly startMoved?: Measure; readonly targetMoved?: Measure;
   /** A lower bound of half the route width plus 300 mm when no outline is in range. */
   readonly minClearance?: Measure; readonly minClearanceIsLowerBound?: boolean;
   readonly through?: readonly string[]; readonly narrowest?: PathOfTravelNarrowest | null; readonly inside?: string }
@@ -6810,8 +6826,10 @@ export interface CalcIssue {
   readonly cite: readonly { readonly source: "code" | "design_criteria" | "method"; readonly code: string; readonly edition: string | null; readonly clause: string; readonly detail?: string; readonly text: string }[];
   readonly elementIds?: readonly string[];
 }
-/** A calculation's answer: its values, and what it flagged. */
-export interface CalcRun { readonly calc: { readonly id: string; readonly title: string }; readonly values: readonly CalcValue[]; readonly issues: readonly CalcIssue[] }
+/** An intermediate calculation with the same source citations as findings. */
+export interface CalcStep { readonly label: string; readonly detail: string; readonly cite: CalcIssue["cite"] }
+/** A calculation's values, supporting steps and findings. */
+export interface CalcRun { readonly calc: { readonly id: string; readonly title: string }; readonly values: readonly CalcValue[]; readonly steps: readonly CalcStep[]; readonly issues: readonly CalcIssue[] }
 export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_accessory" | "pipe_accessory" | "plumbing_fixture" | "electrical_equipment" | "electrical_device" | "lighting_fixture" | "generic" | "sheet_list" | "duct" | "pipe";
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
 export type PinnedSpaceUse = NonNullable<Extract<EditCommand, { type: "create_space" }>["spaces"][number]["use"]>;
@@ -8196,6 +8214,8 @@ export interface CircuitGraphicsSettingsSpec {
   readonly style?: "arcs" | "chamfered" | "orthogonal" | "numbers" | "off";
   /** Use showCircuits: false, homeRuns: true to keep arrows without branch lines or numbers. */
   readonly showCircuits?: boolean; readonly homeRuns?: boolean; readonly switchLegs?: boolean;
+  /** Curve automatic home runs and center the circuit label above the arrow. Explicitly positioned arrows keep their geometry. */
+  readonly curvedHomeRuns?: boolean;
   /** Set true to draw solid branch lines to switched lights as well as switch legs. Defaults to false. */
   readonly showSwitchedFixturePower?: boolean;
   readonly switchLegLabels?: boolean; readonly allCopies?: boolean;
@@ -8990,7 +9010,7 @@ export interface ClashCheckSpec {
   readonly structureClearance?: Measure;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
-  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for air terminals and devices made for a ceiling. */
+  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["water-straight-drop"] to review open water drops that turn below the main. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for air terminals and devices made for a ceiling. */
   readonly onlyRules?: readonly string[];
   /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
@@ -9788,6 +9808,28 @@ export interface SteerSlewInput {
 export type SteerSlewCheck =
   | { readonly ok: true; readonly verdict: "clear" | "blocked" | "not proven"; readonly checkedRange: { readonly leg: number; readonly toRad: number } | null }
   | { readonly ok: false; readonly reason: "shape" | "seal" | "physics" | "receiving" };
+/** Caller-declared steering; Measure lengths and velocities, radians and seconds. No model inventory. */
+type VehicleSteerRect = readonly [xmin: Measure, xmax: Measure, ymin: Measure, ymax: Measure];
+type VehicleSteerWheelRates = readonly [fl: number, fr: number, rl: number, rr: number];
+interface VehicleSteerBase {
+  readonly start: { readonly x: Measure; readonly y: Measure; readonly yaw: number };
+  readonly obstacles: readonly { readonly id: string; readonly rect: VehicleSteerRect }[];
+  readonly maxTurningDiameter: Measure;
+}
+export type VehicleSteerInput = VehicleSteerBase & (
+  | { readonly kind: "all-wheel"; readonly body: VehicleSteerRect; readonly frontAxle: Measure; readonly rearAxle: Measure;
+      readonly halfTrack: Measure; readonly steerLimit: number; readonly program: readonly { readonly duration: number; readonly mode: "crab" | "all-wheel"; readonly speed: Measure; readonly front: number; readonly rear: number }[] }
+  | { readonly kind: "articulated"; readonly frontBody: VehicleSteerRect; readonly rearBody: VehicleSteerRect; readonly frontAxle: Measure; readonly rearAxle: Measure;
+      readonly hingeLimit: number; readonly program: readonly { readonly duration: number; readonly speed: Measure; readonly hinge: number }[] }
+  | { readonly kind: "differential"; readonly body: VehicleSteerRect; readonly wheelRadius: Measure; readonly track: Measure;
+      readonly program: readonly { readonly duration: number; readonly left: number; readonly right: number }[] }
+  | { readonly kind: "mecanum"; readonly body: VehicleSteerRect; readonly wheelRadius: Measure; readonly halfLength: Measure; readonly halfWidth: Measure;
+      readonly wheelLimit: VehicleSteerWheelRates; readonly program: readonly ({ readonly duration: number } & ({ readonly wheels: VehicleSteerWheelRates } | { readonly command: { readonly vx: Measure; readonly vy: Measure; readonly w: number } }))[] }
+);
+export type VehicleSteerWitnessCheck =
+  | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
+      readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
+  | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
@@ -10010,6 +10052,12 @@ export interface RoutedTensionMember {
   readonly capN: number;
   readonly mode: "taut" | "declared-slack";
   readonly slackLimitM?: number;
+}
+/** Synthetic fixed-profile deck/lip and anchor discharge; angles in degrees, forces N. */
+export interface DockLevellerFixture {
+  liftDeg: number; springNmRad: readonly [number, number]; pivotMu: readonly [number, number];
+  lipWeightN: readonly [number, number]; camThroughDeg: number; anchorChartEnd: number;
+  footLimitN: number; deckSeatLimitN: number; lipSeatLimitN: number; camLimitN: number; depth: number;
 }
 export interface RoutedTensionFixture { graph: CordJointGraph; members: readonly RoutedTensionMember[] }
 export interface UseCheckSpec {
@@ -11566,6 +11614,14 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+/** Breaker minimum, table ground and the complete manual conductors for electrical.setBranchWire. */
+export interface BranchWireResult {
+  readonly edition: string;
+  readonly minimum: string;
+  readonly tableGround: string;
+  readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
+}
+
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;
@@ -15615,6 +15671,74 @@ export interface FurnitureListResult {
   }[];
 }
 
+export type SpaceAdjacencyRelation = "required" | "preferred" | "prohibited";
+/** One named pair of spaces and how they should relate. */
+export interface SpaceAdjacencyPair { readonly a: string; readonly b: string; readonly relation: SpaceAdjacencyRelation }
+/** A door, or an empty opening from the floor up, in the wall the two spaces share. */
+export interface SpaceAdjacencyAccess { readonly elementId: string; readonly openingType: string; readonly width: Measure }
+export interface SpaceAdjacencyResult {
+  readonly a: string;
+  readonly b: string;
+  readonly relation: SpaceAdjacencyRelation;
+  /** What lies between them on plan: nothing, a wall, or a room separator line (open, no wall). */
+  readonly boundary: "none" | "wall" | "separator";
+  readonly wallIds: readonly string[];
+  /** The area of the shared wall, measured on a's side. */
+  readonly sharedWallArea: Measure;
+  /** Doors and empty openings from the floor up in a shared wall. Windows and small or high openings do not count. */
+  readonly access: readonly SpaceAdjacencyAccess[];
+  /** Windows and other openings in the shared wall that are no way through: too high, too small or glazed. */
+  readonly otherOpenings: readonly string[];
+  /** A direct modeled connection: a door or open opening in a shared wall, or a room separator. Not a passability or egress finding. */
+  readonly connected: boolean;
+  readonly outcome: "met" | "not_met" | "violated";
+  /** What to change, in words. Absent when the pair is as the brief asks. */
+  readonly blocker?: string;
+}
+export type SpaceAdjacencyReport =
+  | { readonly status: "not_checked"; readonly reason: string; readonly missing: readonly string[] }
+  | { readonly status: "checked"; readonly pairs: readonly SpaceAdjacencyResult[]; readonly requiredNotMet: number; readonly preferredNotMet: number; readonly prohibitedViolated: number };
+
+/** A space use, by library and id, as a space stores it. */
+export interface RoomProgramUse { readonly libraryId: string; readonly useId: string }
+export interface RoomProgramTarget { readonly use: RoomProgramUse; readonly requiredCount?: number; readonly targetAreaPerSpace?: Measure }
+export interface RoomProgramSpec {
+  /** The brief's name, such as "Clinic brief rev C". */
+  readonly name: string;
+  readonly targets: readonly RoomProgramTarget[];
+  /** The spaces to compare. Only these are counted, not the rest of the model. */
+  readonly actualSpaceIds: readonly string[];
+}
+export type RoomProgramNotCheckedReason = "unread" | "not_a_space" | "no_use" | "unplaced" | "unreviewed_detection" | "open_boundary" | "unsupported_bounds" | "invalid_outline";
+export type RoomProgramSpaceEvidence =
+  | { readonly spaceId: string; readonly status: "measured"; readonly use: RoomProgramUse; readonly planArea: Measure; readonly differenceFromTarget: Measure | null }
+  | { readonly spaceId: string; readonly status: "outside_program"; readonly use: RoomProgramUse }
+  | { readonly spaceId: string; readonly status: "not_checked"; readonly use?: RoomProgramUse; readonly reason: RoomProgramNotCheckedReason };
+export interface RoomProgramRow {
+  readonly use: RoomProgramUse;
+  readonly requiredCount: number | null;
+  readonly targetAreaPerSpace: Measure | null;
+  /** Supplied spaces of this use with a measured plan area. */
+  readonly measuredCount: number;
+  readonly measuredPlanArea: Measure | null;
+  /** Null when a space not checked could change this row's count. */
+  readonly actualCount: number | null;
+  readonly countDifference: number | null;
+  readonly uncheckedForUse: number;
+}
+export interface RoomProgramComparison {
+  readonly name: string;
+  readonly scope: "supplied_spaces_only";
+  readonly status: "compared" | "partial";
+  readonly suppliedCount: number;
+  readonly unclassifiedCount: number;
+  readonly outsideProgramCount: number;
+  readonly rows: readonly RoomProgramRow[];
+  /** Per-space evidence, spaces not checked first, as many as fit in one report. */
+  readonly spaces: readonly RoomProgramSpaceEvidence[];
+  readonly omittedSpaceDetails: number;
+}
+
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
@@ -17611,6 +17735,26 @@ export type ImportDecision =
   | { readonly kind: "pipe_size"; readonly product: string; readonly nominalMm: number; readonly outsideMm: number; readonly drawnMm: number };
 /** What a person chose for an imported element, as ifc.importChoices reads it. Empty choices: it came in as the file says. */
 export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
+/** One IFC class in ifc.exportReport's coverage: products written as that class, and how many carry a property set or a quantity set of their own (not their type's). */
+export interface ExportClassCoverage { readonly elements: number; readonly withPropertySet: number; readonly withQuantitySet: number }
+/** What an IFC export of the whole model would write, as ifc.exportReport reads it from the writer: no file is written. */
+export interface IfcExportReportRead {
+  readonly revision: number; readonly schema: string; readonly summary: string;
+  /** The export answer's counts: elements, openings, storeys, spaces, zones, systems, types, propertySets, quantitySets… */
+  readonly counts: Readonly<Record<string, number>>;
+  /** What the file holds by IFC entity name ("IfcWall": 12). */
+  readonly byEntity: Readonly<Record<string, number>>;
+  /** What stays out of the file, by kind, and why. */
+  readonly skipped: readonly { readonly kind: string; readonly label: string; readonly count: number; readonly reason: string }[];
+  readonly coverage: Readonly<Record<string, ExportClassCoverage>>;
+  /** The writer's own words, unchanged. */
+  readonly warnings: readonly string[]; readonly notes: readonly string[];
+}
+/** What an IFC file says of one object, for ifc.importChecks: its entity, the storey GlobalId of one explicit containment, the one system GlobalId it is assigned to directly, and a flat slab's bottom and thickness (mm). Leave out what it doesn't say unambiguously. */
+export interface IfcImportFileReads { readonly entity?: string | null; readonly storeyId?: string | null; readonly systemId?: string | null; readonly slabBottomMm?: number | null; readonly slabThicknessMm?: number | null }
+/** One check: preserved (kept), changed (another value), unread (the file didn't say it), not_carried (the record carries none). file and landed: an IFC entity, a GlobalId or mm. */
+export interface IfcImportCheck { readonly field: "class" | "storey" | "system" | "slab_bottom" | "slab_thickness"; readonly label: string; readonly status: "preserved" | "changed" | "unread" | "not_carried"; readonly file: string | number | null; readonly landed: string | number | null; readonly sourceField: string }
+export interface IfcImportChecksRead { readonly elementId: string; readonly ifcGlobalId: string; readonly checks: readonly IfcImportCheck[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
 /** One classification code as building.classification reads it: as saved, whose it is, and what an IFC export writes (list name and edition, code title only when a loaded list holds it). */
