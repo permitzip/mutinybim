@@ -720,6 +720,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["door", "pocket door", "cased opening", "trim", "passage", "no leaf", "sliding", "schedule"],
   },
   {
+    name: "sheet-citations",
+    title: "Coordinate citations on sheet renumber",
+    fixture: "showcase",
+    builds: "Previews a sheet renumber and the corresponding note citation in a sample part.",
+    topics: ["documents.setSheet", "renumber", "citations"],
+  },
+  {
     name: "sheet-values",
     title: "Check sheet values in a generator",
     builds: "Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.",
@@ -1683,6 +1690,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
   },
   {
+    name: "street-reference",
+    title: "Bring OpenStreetMap streets in as reference linework",
+    builds: "Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.",
+    topics: ["openstreetmap", "osm", "street", "centerline", "geojson", "site context", "vicinity", "attribution"],
+  },
+  {
     name: "site-aerial-drape",
     title: "Drape a georeferenced aerial on the site and print it",
     builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",
@@ -1707,6 +1720,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
   { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
+  { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
   {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",
