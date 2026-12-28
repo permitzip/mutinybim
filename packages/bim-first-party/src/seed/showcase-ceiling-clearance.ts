@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command } from "@permitzip/bim-kernel";
+import { measuredRuns, type Command } from "@permitzip/bim-kernel";
 
 /**
  * M-316: ducts under ceilings that slope and step. Four bays side by side, an
@@ -105,12 +105,12 @@ export function showcaseCeilingClearance(): readonly Command[] {
       type: "create_text_note", itemId: "note-m316-ceilings", ownerId: sheetId, at: { x: 50, y: 270 }, width: 340, textSize: 3,
       paragraphs: [
         { runs: [{ text: "DUCTS UNDER SLOPED AND STEPPED CEILINGS", bold: true, size: 4.5 }] },
-        line("SA-1   WARNING   LEVEL, UNDER A CEILING THAT FALLS 2 FT. IT STARTS WELL UNDER IT AND GOES OUT THROUGH THE LOW END. THE FINDING NAMES THE WORST PLACE AND HOW FAR."),
-        line("SA-2   CLEAR   FALLS WITH ITS CEILING, 4 IN. UNDER IT."),
+        { runs: measuredRuns`SA-1   WARNING   LEVEL, UNDER A CEILING THAT FALLS ${2 * FT}. IT STARTS WELL UNDER IT AND GOES OUT THROUGH THE LOW END. THE FINDING NAMES THE WORST PLACE AND HOW FAR.` },
+        { runs: measuredRuns`SA-2   CLEAR   FALLS WITH ITS CEILING, ${{ sizeMm: 4 * IN }} UNDER IT.` },
         line("SA-3   CLEAR   LEVEL LIKE SA-1, THROUGH AN OPENING MARKED OPEN TO STRUCTURE."),
-        line("SA-4   WARNING   1 IN. UNDER THE STEP IN A FLAT CEILING."),
+        { runs: measuredRuns`SA-4   WARNING   ${{ sizeMm: IN }} UNDER THE STEP IN A FLAT CEILING.` },
         line("COORDINATION CHECK", true),
-        line("A duct's top keeps 2 in. under a ceiling unless a design limit says otherwise. It is measured over the duct's whole length and width, wherever the ceiling is over it. Each ceiling is reported once, at the worst place."),
+        { runs: measuredRuns`A duct's top keeps ${{ sizeMm: 2 * IN }} under a ceiling unless a design limit says otherwise. It is measured over the duct's whole length and width, wherever the ceiling is over it. Each ceiling is reported once, at the worst place.` },
         line("SLOPED CEILINGS", true),
         line("A sloped ceiling prints its lowest and highest height above the level, on the ceiling plan and in a tag, so the words are true wherever they sit."),
         line("The BIMScript example duct-under-sloped-ceiling finds a duct like SA-1 and clears it two ways."),
