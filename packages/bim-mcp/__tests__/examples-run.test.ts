@@ -2924,6 +2924,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(evaluateClashReport(changed.model, { scope: "all" }).total).toBe(0);
   }, 240_000);
 
+  it("change-the-wall leaves a nearby frame outside the original wall alone", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    // The throat center is 80 mm from the wall axis, between the old and new half widths (62 and 95 mm).
+    const source = `import { building, equipment, defineScript, units } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+        const level = ctx.model.levels().find(l => l.name === "Level 1").id;
+        const frame = building.hollowMetalFrame(ctx, { id: "next-frame", mark: "HM-27", wall: units.mm(124) });
+        equipment.place(ctx, { id: "next-door", level, type: frame.opening, mark: "HM-27", rotationDeg: 0, at: { x: units.ft(16), y: units.mm(3) } });
+      }});`;
+    const added = await runScriptThroughCoreTools(built.model, source, { repoRoot: REPO_ROOT, apply: true });
+    expect(added.ok).toBe(true);
+    const changed = await runScriptThroughCoreTools(added.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    expect(changed.ok).toBe(true);
+    expect(changed.model.elements["shop-wall-1"]).toMatchObject({ thickness: 190 });
+    expect(changed.model.elements["next-door"]).toEqual(added.model.elements["next-door"]);
+    expect(changed.model.elements["next-frame"]).toEqual(added.model.elements["next-frame"]);
+  }, 240_000);
+
   it("change-the-wall refuses a manually chained shop dimension without saving anything", async () => {
     const built = await run("from-scratch-to-shop-drawings");
     const depth = built.model.elements["shop-jamb-depth"];

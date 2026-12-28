@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, joinLinesNear, noteContentFingerprint, organizationOf, partToWorld, phasesCoexist, unitSystemOf, wallSpan, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, joinLinesNear, noteContentFingerprint, organizationOf, partToWorld, phasesCoexist, sharedPhases, unitSystemOf, wallSpan, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { MATERIAL_LAYER_SET_KEY } from "@permitzip/bim-kernel/elements";
 
 import { hollowMetalDetail, type HollowMetalDetail } from "./hollow-metal";
@@ -321,12 +321,18 @@ export function frameWallChain(model: Pick<ModelState, "elements" | "connections
   // Reuse the kernel join index for candidates. The fabrication rule is stricter
   // than a drawn corner, so still check both endpoints and the vertical spans.
   const levelId = level(host), seen = new Set<string>(hostIds);
+  let common = host;
   if (levelId) for (const wall of joined) for (const p of [wall.start, wall.end]) {
     for (const id of joinLinesNear(elements, levelId, p)) {
       if (seen.has(id)) continue;
       const other = elements[id];
       if (other?.kind !== "wall" || other.thickness !== host.thickness || level(other) !== levelId || !phasesCoexist(organization, wall, other)) continue;
       if (!meets(wall, other, p, other.start) && !meets(wall, other, p, other.end)) continue;
+      if (!phasesCoexist(organization, host, other) || !phasesCoexist(organization, part, other)) continue;
+      // A retained wall can link separate generations. Require one phase shared by the entire chain.
+      const overlap = sharedPhases(organization, common, other);
+      if (!overlap) throw new Error("The joined walls span different construction phases. Check which walls should change together.");
+      common = { ...other, phaseCreated: overlap.phaseCreated, ...(overlap.phaseDemolished === null ? {} : { phaseDemolished: overlap.phaseDemolished }) };
       seen.add(id);
       joined.push(other);
     }

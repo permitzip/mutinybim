@@ -1,3 +1,4 @@
+import { SPOOL_VALUE_KEY, spoolOfSegment } from "../../qto/spools";
 import { ALLOCATION_POLICY_LABELS, allocationPolicyOf } from "../../requirements/policy";
 import { groupIdOf, isOrganized, organizationOf } from "../../organization/model";
 import { BUILTIN_CLASSES } from "../../registry/builtin";
@@ -411,6 +412,15 @@ const runBaseFields: ProviderField[] = [
     writer: command("resize_run", "profile"),
     group: "Dimensions",
     read: (el) => (el.kind === "run_segment" ? textOrNull(sizeLabel(el.size)) : null),
+  },
+  {
+    path: SPOOL_VALUE_KEY,
+    label: "Spool number",
+    classes: PIPE_CLASS,
+    valueType: "text",
+    writer: locked("Assign segments together with routes.makeSpools."),
+    group: "Identity",
+    read: (el) => (el.kind === "run_segment" && el.domain === "pipe" ? spoolOfSegment(el) : null),
   },
   {
     path: "material",
