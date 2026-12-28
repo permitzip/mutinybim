@@ -244,6 +244,7 @@ import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
 import { roomTrimNote } from "./showcase-room-trim";
+import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -278,6 +279,7 @@ import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
 import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEngineeringSheets } from "./showcase-wood-engineering";
+import { showcaseComplexFraming, showcaseComplexFramingSheets } from "./showcase-complex-framing";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
@@ -464,6 +466,7 @@ import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } 
 import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
+import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
 import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
@@ -8995,6 +8998,8 @@ function buildShowcase(modelId: string): ModelState {
   }]);
 
   m = runCmds(m, [roomTrimNote(m)]);
+  // P-131: the east roof's own drain and scupper, checked against the roof.
+  m = runCmds(m, showcaseRoofDrainage());
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
@@ -9142,6 +9147,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWoodEngineering());
   m = runCmds(m, showcaseWoodEngineeringChecks(m));
   m = runCmds(m, showcaseWoodEngineeringSheets(m));
+  // S-646 to S-648: roofs of two pitches, a curved and a sloped floor, and a raked wall with a dormer on the rafters.
+  m = runCmds(m, showcaseComplexFraming());
+  m = runCmds(m, showcaseComplexFramingSheets(m));
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
@@ -9561,6 +9569,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDesignOptionsSheet());
   // G-977: a design value report, a live block reading what two recorded decisions changed each time it is drawn.
   m = runCmds(m, showcaseDesignValueSheet());
+  // M-330: two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
+  m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.
   m = runCmds(m, showcaseOptionVsBaseSheet());
   m = runCmds(m, showcaseCaseworkRun());

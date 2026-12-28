@@ -2358,8 +2358,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.steps).toBe(0);
     expect(result.model.revision).toBe(0);
     expect(result.report).toEqual([
-      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)"] }) },
-      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_440_000, currency: "USD" }, noPrice: [] }) },
+      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)", "+1 ea of 26 24 00 to demolish (old switchboard)"] }) },
+      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_890_000, currency: "USD" }, noPrice: [] }) },
     ]);
   }, 120_000);
 
@@ -2877,6 +2877,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     // The sheet's block holds the decisions and the opted-in prices, so it is drawn from the model each time.
     const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.design_value_ledger");
     expect(Object.keys(Reflect.get(block ?? {}, "block")?.calc?.options ?? {})).toEqual(["decision1", "decision2", "decision3", "currency", "electricityPerKwh", "fuelPerKwh", "showAmounts"]);
+  });
+
+  it("measured-energy compares a year of bills with a run month by month, skips the missing month and flags the weather (#2297)", async () => {
+    const { report, model, label } = await run("measured-energy");
+    const value = report?.find((r) => r.label === "Measured against predicted")?.value as { measuredYear: number; weatherMismatch: string | null; annual: { fuel: string; monthsCompared: number; percent: number | null }[]; skipped: string[]; january: { fuel: string; source: string }[] };
+    expect(value.measuredYear).toBe(2026);
+    expect(value.weatherMismatch).toMatch(/typical-year weather .*readings are from 2026/);
+    expect(value.annual.map((a) => [a.fuel, a.monthsCompared])).toEqual([["electricity", 11], ["natural_gas", 12]]);
+    expect(value.skipped).toEqual(["2026-04 electricity EM-1 (synthetic): no reading (null)"]);
+    expect(value.january.map((j) => j.source)).toEqual(["utility-export-2026.csv (synthetic)", "gas-bills-2026.pdf (synthetic)"]);
+    expect(label).toMatch(/^Electricity [\d.]+% over 11 months; 1 month skipped; weather differs$/);
+    // The block holds the readings; April has none, so it is left out.
+    const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.measured_energy_comparison");
+    const options = Reflect.get(block ?? {}, "block")?.calc?.options ?? {};
+    expect(options).toMatchObject({ meter: "EM-1 (synthetic)", fuel: "electricity", unit: "kWh", "2026-01": 1250, "2026-02 source": "bill-2026-02.pdf#p2 (synthetic)" });
+    expect(Object.keys(options)).not.toContain("2026-04");
   });
 
   it("equipment-air-clearance: a unit with one service zone is reported for its air, and its declared zones find the screen", async () => {

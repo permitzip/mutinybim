@@ -481,6 +481,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
   { name: "eave-drain", title: "Gutter and downpipe on one roof eave",
     builds: "Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.",
     topics: ["roof drainage", "eave", "gutter", "downpipe", "downspout", "storm inlet", "rain gutter", "plumbing.drainEave"] },
@@ -1036,8 +1037,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "change-order-pricing",
     title: "Change order priced with each party's own book",
-    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
-    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
+    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. A line marked work: \"demolition\" takes only demolition rates. Report-only; nothing is stored in the model.",
+    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "demolition", "5d"],
   },
   {
     name: "renovation-pricing",
@@ -1254,6 +1255,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Design value report",
     builds: "One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, \"not compared\" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.",
     topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
+  },
+  {
+    name: "measured-energy",
+    title: "Measured energy against predicted",
+    builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",
+    topics: ["measured energy", "utility bills", "predicted vs measured", "monthly energy", "meter", "therms", "weather mismatch", "live sheet"],
   },
   {
     name: "design-option-brief",
@@ -1769,6 +1776,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A cantilevered wood floor with a stair opening and an angled edge, and detailed walls",
     builds: "Frames a 19 ft x 12 ft floor in 2x10s round an 8 ft x 3 ft stair opening, cantilevered over an exterior wall with a stated 6 ft backspan to an angled edge the rim follows. Frames the 2x6 walls under it with a california corner, a flat stud at a tee, lapped plate splices, grab bar backing and a beam pocket. Carries sample loads with a wall near the free end and reports which joists lift at the back. Then asks for a longer backspan than the joists behind the stair have and a plate joint over the window, and reads why each is refused. Sample loads; nothing is sized.",
     topics: ["structural", "wood", "floor framing", "cantilever", "backspan", "overhang", "uplift", "stair opening", "angled edge", "bridging", "blocking", "wall framing", "corner", "tee", "california corner", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "gravity", "residential"],
+  },
+  {
+    name: "residential-complex-framing",
+    title: "A gambrel roof, a curved floor, a sloped floor, a raked wall and a dormer's loads",
+    builds: "Frames a 40 ft x 24 ft gambrel in 2x8s on purlin beams at its breaks and a ridge beam on posts. Frames a floor whose edge is a 10 ft radius arc, refused until its rim is stated as straight pieces, with a header along an angled stair edge. Frames a floor rising 1 in 12 as rafters that carry the floor's live load. Frames a side wall raked to a shed roof, its plates sloped and its studs bevelled round a window, then carries a dormer's face wall and cheek and a chimney's point load down the rafters to the footings. Sample loads; nothing is sized.",
+    topics: ["structural", "wood", "roof framing", "gambrel", "mansard", "purlin", "roof break", "curved floor", "curved edge", "curved rim", "angled opening", "stair opening", "sloped floor", "ramp", "raked wall", "gable end wall", "sloped top plate", "dormer", "cheek wall", "chimney", "point load", "gravity", "residential"],
+  },
+  {
+    name: "residential-sloped-members",
+    title: "A rafter pair with its tie, and a hip, checked with their axial force",
+    builds: "Frames a 24 ft wide gable at 6 in 12 on a ridge board with a rafter tie at every pair and a collar tie at every third, and a 16 ft wide hip roof on a ridge beam. Checks one pair with struct.wood_sloped_member: the pull in the tie, axial force with bending in the rafters, and the collar tie when wind lifts the roof; and one hip under the triangular load its jacks bring. The framing gives the geometry; loads, design values and connection capacities are stated. Saves both designs and reads back whether they are current.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafter tie", "collar tie", "ridge board", "thrust", "hip", "jack rafter", "axial", "bending", "uplift", "design", "stale", "NDS", "residential", "struct.wood_sloped_member"],
   },
   {
     name: "wood-roof-framing",
