@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import { convert, isUnitCode, kindsOfUnit, unitAllowed } from "@permitzip/bim-units";
 import { z } from "zod";
 import {
   TABLE_CHART_SOURCE, analysisInputDigest, analysisResultId, analysisResultOf, analysisResultStatus,
   canonicalJson, chartDefinitionSchema, defineChartSource, elementsOfKind, isLiveElement, payloadDigest, utf8Bytes,
   type ChartDefinition, type Command, type ElementId, type ModelState,
 } from "@permitzip/bim-kernel";
-import { thermalResultWatch } from "./unit-air-record";
+import { annualSimulation, thermalResultWatch } from "./unit-air-record";
 
 const SOURCE = "thermal.annual_series";
 const input = z.tuple([z.string().max(256), z.string().min(1).max(256)]);
@@ -13,8 +14,9 @@ const inputs = z.array(input).min(1).max(512).refine(xs => new Set(xs.map(x => c
 const energy = z.strictObject({ op: z.literal("energy"), inputs });
 const profile = z.union([
   energy,
-  z.strictObject({ op: z.enum(["duration", "hourlyPeak", "coolingPeak", "netDrying"]), inputs }),
-  z.strictObject({ op: z.literal("hoursAbove"), inputs, limit: z.number().min(0).max(100) }),
+  z.strictObject({ op: z.enum(["duration", "hourlyPeak", "coolingPeak"]), inputs }),
+  z.strictObject({ op: z.literal("netDrying"), inputs: inputs.refine(xs => xs.length >= 3 && xs.length % 2 === 1) }),
+  z.strictObject({ op: z.literal("hoursAbove"), inputs: inputs.length(1), limit: z.number().min(0).max(100) }),
 ]);
 const bill = z.strictObject({
   op: z.enum(["billEnergy", "billDemand"]), inputs: z.tuple([z.tuple([z.literal(""), z.literal("Electricity:Facility")])]),
@@ -55,6 +57,11 @@ function binding(chart: ChartDefinition): Binding | undefined {
   if (chart.sources.length !== 1 || !source?.params?.annualStudy || !["table", SOURCE].includes(source.source)) return;
   const b = params.safeParse(source.params).data;
   if (!b) return;
+  return checked(b);
+}
+
+// Apply the same row, period and unit contract while displaying a saved result.
+function checked(b: Binding): Binding | undefined {
   const s = b.annualStudy;
   const duration = "profiles" in s && s.profiles[0].op === "duration";
   const unit = "cost" in s ? "USD" : units[s.profiles[0].op];
@@ -166,8 +173,17 @@ export const ANNUAL_SERIES_SOURCE = defineChartSource({
     const tag = analysis(b.annualStudy);
     const record = analysisResultOf(model.elements, id, tag);
     const reads = { ids: [id, analysisResultId(id, tag), ...(record?.watchedIds ?? [])], kinds: record?.watchedKinds ?? [] };
-    const rows = b.rows.map(([x], i) => [x, ...[0, 1].map(j => record?.values[2*i+j]?.value)]);
-    if (!record || rows.some(row => row.some(v => v == null))) return { refused: "Save a full annual run to update this chart.", reads };
+    const unit = b.columns[1].unit;
+    if (!checked(b) || !unit) return { refused: "Check the annual series, periods and units.", reads };
+    if (!annualSimulation(record, id, tag, b.rows.length * 2)) {
+      return { refused: "Save a full annual EnergyPlus run to update this chart.", reads };
+    }
+    // A record may store values in a different order. Require exactly one
+    // matching cell in the study's units for each row and each series.
+    const cell = (i: number, j: number) => record.values.find(v =>
+      v.key === String(i) && v.quantity === "series" + j && v.unit === unit)?.value;
+    const rows = b.rows.map(([x], i) => [x, cell(i, 1), cell(i, 2)]);
+    if (rows.some(row => row.some(v => v == null))) return { refused: "Check the saved annual series and units.", reads };
     const table = TABLE_CHART_SOURCE.read(model, { columns: b.columns, rows });
     if ("refused" in table) return table;
     const from = "observed" in b.annualStudy ? "Billing records and EnergyPlus" : "EnergyPlus";
@@ -202,13 +218,26 @@ export function annualChartCommands(model: ModelState, result: {
     const migrate = s.source === "table";
     const source = migrate ? { ...s, source: SOURCE, params: { ...b, viewId, rows } } : s;
     // Release a fixed range only when the refreshed points would be clipped.
-    const y = chart.axes?.y;
-    const outside = y && rows.some(([, a, b]) =>
-      Math.min(a, b) < (y.min ?? -Infinity) || Math.max(a, b) > (y.max ?? Infinity));
-    if (migrate || outside) {
-      const axes = outside ? { ...chart.axes, y: { ...y, min: undefined, max: undefined, step: undefined } } : chart.axes;
+    const axes = { ...chart.axes };
+    let changed = false;
+    for (const key of ["x", "y"] as const) {
+      const axis = axes[key];
+      if (!axis || (axis.min === undefined && axis.max === undefined)) continue;
+      const target = axis.unit ?? unit;
+      if (!isUnitCode(target) || !isUnitCode(unit) || !kindsOfUnit(unit).some(k => unitAllowed(k, target))) continue;
+      const shown = chart.layers.flatMap(l => key === "x" ? [l.fields.x] : [l.fields.y, l.fields.yTo]);
+      const outside = ([1, 2] as const).some(j => shown.includes(b.columns[j].id) && rows.some(row => {
+        const n = convert(row[j], unit, target);
+        return n < (axis.min ?? -Infinity) || n > (axis.max ?? Infinity);
+      }));
+      if (outside) {
+        axes[key] = { ...axis, min: undefined, max: undefined, step: undefined };
+        changed = true;
+      }
+    }
+    if (migrate || changed) {
       links.push({ type: "set_view_properties", viewId, props: {
-        chart: chartDefinitionSchema.parse({ ...chart, axes, sources: [source] }),
+        chart: chartDefinitionSchema.parse({ ...chart, axes: changed ? axes : chart.axes, sources: [source] }),
       } });
     }
   }

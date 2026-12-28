@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import {
   ANNUAL_SERIES_SOURCE, annualChartCommands, annualChartOutputs, annualChartPlan, readAnnualCharts,
 } from "../src";
@@ -76,5 +76,68 @@ it("keeps the metered series, refuses mismatched scopes, wrong periods and parti
   expect(readAnnualCharts(plan, [twelve(290)], [])[0]?.rows[0]).toEqual(["Jan", 300, 290]);
   for (const bad of [undefined, [null], [[12]], [twelve(NaN)], [twelve(12), twelve(13)]]) {
     expect(readAnnualCharts(plan, bad, [])).toEqual([]);
+  }
+});
+
+function savedEnergy() {
+  let model = fixture({ profiles: [input("a"), input("b")] });
+  const plan = annualChartPlan(model, ["a"], []);
+  const annualCharts = readAnnualCharts(plan, [twelve(2), twelve(1)], []);
+  const result = { annualCharts, status: "succeeded", watchedElementIds: [], engineVersion: "26.1" };
+  const run = { ranAt: "2026-01-01T00:00:00.000Z" };
+  const commands = annualChartCommands(model, result, run);
+  for (const cmd of commands) {
+    const applied = withUpgradePolicy(() => true, () => executeCommand(model, cmd));
+    if (!applied.ok) throw Error(applied.error.message);
+    model = applied.model;
+  }
+  const record = commands[0], view = model.elements.v;
+  if (record?.type !== "save_analysis_result" || view?.kind !== "view" || !view.props?.chart) throw Error("No result");
+  const params = plan.charts[0]?.binding;
+  if (!params) throw Error("Missing binding");
+  return { model, view, chart: view.props.chart, record, result, run, params };
+}
+
+it("validates the annual chart, units and each saved cell before drawing", () => {
+  const { model, params, record } = savedEnergy();
+  const linked = { ...params, viewId: "v" };
+  expect(ANNUAL_SERIES_SOURCE.read(model, linked)).toMatchObject({ status: { kind: "saved" } });
+  const columns = params.columns.map((c, i) => i ? { ...c, unit: "J" } : c);
+  const rows = [...params.rows].reverse();
+  for (const bad of [{ ...linked, columns }, { ...linked, rows }]) {
+    expect(ANNUAL_SERIES_SOURCE.read(model, bad)).toHaveProperty("refused");
+  }
+  for (const change of [{ key: "99" }, { quantity: "other" }, { unit: "J" }, { mode: "designDay" }]) {
+    const values = record.values.map((v, i) => i ? v : { ...v, ...change });
+    const applied = withUpgradePolicy(() => true, () => executeCommand(model, { ...record, values }));
+    if (!applied.ok) throw Error(applied.error.message);
+    expect(ANNUAL_SERIES_SOURCE.read(applied.model, linked)).toHaveProperty("refused");
+  }
+});
+
+it("checks fixed annual chart ranges in the axis unit and retains those that still fit", () => {
+  const { model, view, chart, result, run } = savedEnergy();
+  for (const max of [5000, 7200]) {
+    const updated = { ...chart, axes: { y: { min: 0, max, unit: "kJ" } } };
+    const state = { ...model, elements: { ...model.elements, v: { ...view, props: { ...view.props, chart: updated } } } };
+    const link = annualChartCommands(state, result, run).find(c => c.type === "set_view_properties");
+    if (max === 7200) expect(link).toBeUndefined();
+    else {
+      expect(link?.props.chart?.axes?.y?.unit).toBe("kJ");
+      expect(link?.props.chart?.axes?.y?.max).toBeUndefined();
+    }
+  }
+});
+
+it("isolates malformed humidity profiles so a valid energy request still runs", () => {
+  const good = fixture({ profiles: [input("a"), input("b")] });
+  for (const [op, unit] of [["hoursAbove", "h"], ["netDrying", "kg"]] as const) {
+    const profile = { op, inputs: [["a", "Humidity"], ["b", "Humidity"]], ...(op === "hoursAbove" ? { limit: 50 } : {}) };
+    const bad = fixture({ profiles: [profile, profile] }, unit).elements.v;
+    if (bad?.kind !== "view") throw Error("Missing fixture");
+    const warnings: string[] = [];
+    const plan = annualChartPlan({ ...good, elements: { ...good.elements, bad: { ...bad, id: asElementId("bad") } } }, ["a"], warnings);
+    expect(plan.profiles).toEqual([input("a"), input("b")]);
+    expect(warnings).toHaveLength(1);
   }
 });
