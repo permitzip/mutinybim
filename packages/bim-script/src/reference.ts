@@ -6576,6 +6576,34 @@ export type WallGapRepairPreview =
     }
   | { readonly ok: false; readonly message: string };
 /** One assembly rating an element carries (fire, smoke, sound or an add-on's), read from the element, then its type. */
+/** One level's rooms, for building.roomFinishSchedule. */
+export interface RoomFinishScheduleSpec {
+  readonly level: string;
+  /** Only these room numbers. Default: every room on the level. */
+  readonly numbers?: readonly string[];
+}
+/** One finish of a floor, the walls or a ceiling. name is null when nothing states one. */
+export interface RoomFinish {
+  readonly name: string | null; readonly materialId: string | null;
+  /** Plan area for a floor or ceiling. For walls, less openings, and null when an opening can't be placed. */
+  readonly areaM2: number | null;
+  readonly elementIds: readonly string[];
+}
+export interface RoomFinishRow {
+  readonly spaceId: string; readonly number: string; readonly name: string; readonly areaM2: number;
+  /** Largest first, as seen from above: a finish hides the slab under it. */
+  readonly floor: readonly RoomFinish[];
+  readonly walls: readonly RoomFinish[];
+  /** Largest first, as seen from below. Heights are above the room's level, mm. */
+  readonly ceiling: readonly (RoomFinish & { readonly lowMm: number; readonly highMm: number })[];
+  /** Plan area with no ceiling drawn over it. */
+  readonly noCeilingM2: number;
+  readonly problems: readonly {
+    readonly problem: "floor_not_drawn" | "floor_not_stated" | "walls_not_stated" | "walls_not_read" | "ceiling_not_drawn" | "ceiling_not_stated" | "unknown_material" | "room_not_read";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+}
+export interface RoomFinishSchedule { readonly levelId: string; readonly rooms: readonly RoomFinishRow[]; readonly notChecked: readonly string[] }
 export interface ElementRating { readonly kind: string; readonly label: string; readonly value: number | null; readonly text: string | null; readonly after?: number | null; readonly afterText?: string | null; readonly lost?: boolean; readonly lowered?: boolean }
 /** building.ratings: every rating now and, with typeId, after a retype and what it loses or lowers. Never writes. */
 export interface ElementRatingsReport { readonly elementId: string; readonly typeId?: string | null; readonly ratings: readonly ElementRating[]; readonly losses: readonly string[] }
