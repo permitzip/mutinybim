@@ -4080,6 +4080,9 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-enlarged-rr", name: "Enlarged Restroom 202", viewType: "floor_plan", crop: { min: pt(-1 * FT, 19.5 * FT), max: pt(19 * FT, 29 * FT) }, props: { level: "Level 2", scale: 24, viewTemplateId: "vt-arch-plan" } },
     // The base of the east parapet, tied to the wall: Level 2's height, not project zero.
     { type: "add_drawing_item", itemId: "spot-a102-parapet", ownerId: "view-plan-l2", shape: "dimension", points: [pt(17069, 4267), pt(18200, 5400)], dim: { kind: "spot_elevation", offsetMm: 0, refs: [{ elementId: "w-l2-para-e", anchor: "mid" }] } },
+    // Tied to nothing: each reads what the plan shows under its arrow, the conference room's floor and the tapered roof up its slope.
+    { type: "add_drawing_item", itemId: "spot-a102-floor", ownerId: "view-plan-l2", shape: "dimension", points: [pt(2400, 1000), pt(3400, 1500)], dim: { kind: "spot_elevation", offsetMm: 0 } },
+    { type: "add_drawing_item", itemId: "spot-a102-low-roof", ownerId: "view-plan-l2", shape: "dimension", points: [pt(14500, 1500), pt(14700, 650)], dim: { kind: "spot_elevation", offsetMm: 0 } },
     // Live parametric enlarged-plan callout box on Level 2 Floor Plan referencing Enlarged Restroom 202 (2 / A-102)
     { type: "add_drawing_item", itemId: "co-rr-l2", ownerId: "view-plan-l2", shape: "callout", points: [pt(-0.5 * FT, 19.5 * FT), pt(18.5 * FT, 28.5 * FT), pt(-3.0 * FT, 29.8 * FT)], callout: { viewId: "view-enlarged-rr", showLabel: false } },
     { type: "create_view", viewId: "view-rcp-l1", name: "Level 1 — Reflected Ceiling Plan", viewType: "ceiling_plan", crop: { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }, props: { level: "Level 1", scale: 48, discipline: "architecture", categoryOverrides: RCP_HIDE_NON_CEILING } },
