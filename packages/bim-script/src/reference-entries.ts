@@ -321,6 +321,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("bill-of-materials"),
   },
   {
+    name: "schedule.longLeadTimeline",
+    summary: "Long-lead timeline: each long-lead type (its lead time stored with parts.setLeadTime, with its source, over longLeadOver) against the 4D construction stage that first needs it. needBy is the planned start of the earliest dated stage holding one of its parts; orderBy is needBy less the lead time in calendar weeks. A type in no stage, or only in stages with no planned start, gets no dates and undated says why. With on (YYYY-MM-DD) each dated row says daysToOrder and late; the clock is never read. Reads part, part_type, submittal and construction_stage.",
+    signature: "longLeadTimeline(ctx: ScriptContext, options: LongLeadTimelineReadOptions): LongLeadTimeline",
+    topics: ["long lead", "lead time", "order by", "need by", "procurement", "4D", "construction stage", "timeline", "bill of materials", "schedule"],
+    example: kitExampleSource("long-lead-timeline"),
+  },
+  {
+    name: "documents.longLeadTimelineSchedule",
+    summary: "Create a live long-lead timeline schedule view: one row per long-lead type and 4D stage with the lead time and its source, the stage, NEED BY (the stage's planned start) and ORDER BY (that date less the lead time), earliest order-by first. Parts with no stage date print first with those cells empty. Prints the same dates as schedule.longLeadTimeline. Returns the view id.",
+    signature: "longLeadTimelineSchedule(ctx: ScriptContext, input: { longLeadOver: { weeks: number }; families?: string[]; name?: string; id?: string }): string",
+    topics: ["long lead", "order by", "need by", "schedule", "4D", "construction stage", "procurement"],
+    example: kitExampleSource("long-lead-timeline"),
+  },
+  {
     name: "documents.spoolSheets",
     summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.",
     signature: "spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets",
@@ -3826,10 +3840,10 @@ export default defineScript({
   },
   {
     name: "documents.alignmentGuides",
-    summary: "Get visible title block alignment guides for snapping on a sheet in paper mm. Returns null when hidden. Set alignmentGuides on documents.titleBlockDefinition (columns, rows, centerlines and optional headerOffsetMm), then showAlignmentGuides on documents.sheet or documents.setSheet. Built-in default is four columns and two rows. Use any pair of boundaries for a multi-column span. Guides never print.",
-    signature: "alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null",
+    summary: "Get visible title block alignment guides for snapping on a sheet in paper mm. Returns null when hidden. Set alignmentGuides on documents.titleBlockDefinition (columns, rows, centerlines and optional headerOffsetMm), then showAlignmentGuides on documents.sheet or documents.setSheet. Built-in default is four columns and two rows. On four-column ARCH D sheets, clearColumns gives the left and right margins of each 7-inch clear span. It is empty on other layouts or if the spans do not fit with margins. Use columns for full grid boundaries. Guides never print.",
+    signature: "alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; clearColumns: readonly { readonly left: number; readonly right: number }[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null",
     example: kitExampleSource("sheet-guides"),
-    topics: ["alignment guides", "sheet guides", "column boundaries", "column centerlines", "four columns", "snap to guides", "hide guides", "title block guides"],
+    topics: ["alignment guides", "sheet guides", "column boundaries", "column centerlines", "four columns", "snap to guides", "hide guides", "title block guides", "column margins", "7 inch columns", "clear column width", "align details and schedules"],
   },
   {
     name: "documents.titleBlocksInUse",
@@ -4467,6 +4481,13 @@ export default defineScript({
     signature: "loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>",
     example: kitExampleSource("check-loaded-handover"),
     topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"],
+  },
+  {
+    name: "checks.scissorLift",
+    summary: "Check a declared symmetric scissor lift over the entire angle interval. Give 1 to 8 identical stages, angles in radians above horizontal (strictly increasing from above 0 to at most 89 degrees), and lengths in metres. Deck rectangles are local to the platform, obstacle rectangles are in the fixed x-z section. Supply both lists empty for a ram-only check. Pass { witness } to replay against the declaration. An accepted check can still be blocked or not_proven. This does not check the model, arm sweep, forces, or equipment capacity.",
+    signature: "scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-scissor-lift"),
+    topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
   },
   {
     name: "checks.drivenMotion",
@@ -5900,10 +5921,10 @@ export default defineScript({
   },
   {
     name: "documents.editScheduleCells",
-    summary: "Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows. A type edit affects every instance, including locked ones. A grouped instance edit leaves out items an element, group or category lock holds: `affectedElementIds` lists only the items it changes, and `confirm` says how many stay as they are (\"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\"); if every item is locked it refuses with \"Unlock them first.\" (example `grouped-row-locked-item`). A static table's typed-in cells change with `documents.editStaticTable`.",
-    signature: "editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult",
+    summary: "Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows. A type edit affects every instance, including locked ones. A grouped instance edit leaves out items an element, group or category lock holds: `affectedElementIds` lists only the items it changes, and `confirm` says how many stay as they are (\"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\"); if every item is locked it refuses with \"Unlock them first.\" (example `grouped-row-locked-item`). A static table's typed-in cells change with `documents.editStaticTable`. Pasted CSV text instead: `{ csv, match: { csv: \"Mark\", column: \"mark\" }, columns: [{ csv, column, unit | unitFrom }], apply: [line numbers] }` writes only the listed lines and returns every line's status in `result.csv` (example `schedule-csv-handoff`).",
+    signature: "editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[] | ScheduleCsvFillSpec): ScheduleCellEditResult",
     example: layout(`    equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(8), y: units.ft(8) }, height: units.ft(9), mark: "SD-1" });\n    equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(18), y: units.ft(8) }, height: units.ft(9), mark: "SD-2" });\n    const sched = documents.schedule(ctx, { name: "Diffuser schedule", category: "air_terminal", columns: ["type_name", "count", "neck_diameter"], itemize: false });\n    const row = documents.scheduleRows(ctx, sched).rows[0];\n    if (row) documents.editScheduleCells(ctx, sched, [{ row: row.key, column: "neck_diameter", value: units.in(10) }]);\n    ctx.label("Updated diffuser neck diameter from grouped schedule");`),
-    topics: ["schedule edit", "edit schedule cell", "type parameters", "grouped schedule", "itemize false", "bulk edit", "locked", "lock", "locked item", "skip locked"],
+    topics: ["schedule edit", "edit schedule cell", "type parameters", "grouped schedule", "itemize false", "bulk edit", "locked", "lock", "locked item", "skip locked", "csv", "paste csv", "import values", "fill schedule from spreadsheet"],
   },
   {
     name: "documents.mapConstructionActivities",
@@ -6116,6 +6137,13 @@ export default defineScript({
     signature: "reviewClarificationEvidence(ctx: ScriptContext, spec: ClarificationEvidenceReviewSpec): ClarificationEvidenceReview",
     example: layout(`    const q = ctx.model.ofKind("question").find((item) => item.number === "RFI-1");\n    if (!q) { ctx.report("Clarification review", "Load a saved RFI-1 and its recorded decisions."); return; }\n    const filing = { assetRef: "g19-synthetic-drawing.pdf", digest: "sha256:3aa0540e0bc814c2abc5cba1f3f72d05ce1331b209602f7cffd44862d17d3b35", reading: "direct", locator: { kind: "pdf_page", page: 2 } } as const;\n    const stages = [{ stage: "filing" as const, recordId: "opening-width-original", anchor: filing }];\n    ctx.report("Clarification review", documents.reviewClarificationEvidence(ctx, { round: "First clarification", questionId: q.id, decisionIds: ["opening-width-original", "opening-width-response"], stages }));`, '{ kinds: ["question", "determination"] }'),
     topics: ["clarification", "RFI", "document evidence", "disagreement", "source trace"],
+  },
+  {
+    name: "documents.recordEvidence",
+    summary: "List every document anchor one record cites (a decision's inputs in order, then its own evidence; or a question, submittal or other record's evidence), each beside the value it supports (`key = value unit`), with its digest and the place in words (`Page 2`, `Clearances!B3`). Sources that disagree stay on separate rows. Reads the script's model as it is now. Opens no file and checks no bytes. Refuses an unknown or deleted id and an element that is not a record.",
+    signature: "recordEvidence(ctx: ScriptContext, recordId: string): RecordEvidenceList",
+    example: layout(`    if (!ctx.model.find("det-g019-clearance")) { ctx.report("Sources", "Open the Showcase: sheet G-019 lists this decision."); return; }\n    const cited = documents.recordEvidence(ctx, "det-g019-clearance");\n    ctx.report("Every source the decision cites", cited.rows.map((r) => ({ supports: r.supports, where: r.where, assetRef: r.assetRef, digest: r.digest })));`, '{ kinds: ["determination"] }'),
+    topics: ["document evidence", "citation", "source trace", "provenance", "decision", "disagreement", "pdf page", "worksheet cells"],
   },
   {
     name: "documents.recordValidity",
@@ -7570,6 +7598,14 @@ export default defineScript({
     topics: ["road", "corridor", "grading", "earthwork", "cut and fill", "subgrade", "formation", "side slopes", "daylight", "C-131", "grading surface"],
     searchPhrases: ["grade a road into the ground", "subgrade surface", "corridor surface with side slopes"],
     example: kitExampleSource("road-grading"),
+  },
+  {
+    name: "civil.reviewCadastralParcel",
+    summary: "Reads one parcel boundary from a GeoJSON or WKT file (one polygon, one ring, no holes) in the saved site's projected CRS and places it in the model through the site frame: base point, true north, linear unit and grid scale. Grid distances are measured from the project base point, as in site zone GeoJSON exports. Reports corners, ground area, perimeter, grid and model coordinates, and with compareZoneId the farthest corner gap to a parcel already drawn against a tolerance (default 10 mm). Refuses another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member, more than one feature, holes, an open, repeated or self-crossing ring, and files over 1 MiB or 1000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone, saved only when the person applies the run; without it nothing is written. A reference, not a survey. Async: await it.",
+    signature: "reviewCadastralParcel(ctx: ScriptContext, spec: CivilCadastralParcelSpec): Promise<CivilCadastralParcel>",
+    example: kitExampleSource("cadastral-parcel"),
+    topics: ["civil", "cadastral", "parcel", "parcel boundary", "property line", "survey file", "geojson", "wkt", "crs", "epsg", "state plane", "grid scale", "shared coordinates", "site frame", "civil.parcel", "C-133"],
+    searchPhrases: ["import a parcel from geojson", "bring a parcel boundary from a wkt file", "read a survey parcel file", "compare the survey parcel with the drawn parcel", "cadastral parcel"],
   },
   {
     name: "civil.yieldStudy",
