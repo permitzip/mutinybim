@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./store";
 export * from "./geometry";
+export * from "./placement-counts";
 export * from "./display-units";
 export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
