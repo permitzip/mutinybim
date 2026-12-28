@@ -1696,6 +1696,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.",
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
+  { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
   {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",

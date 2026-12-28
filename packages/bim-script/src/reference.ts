@@ -13675,11 +13675,26 @@ export interface RoadReportSpec {
   readonly stations?: readonly Measure[];
 }
 
+/** One plant of a mix. */
+export interface CivilPlantingMixItem {
+  readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** Its part of the places beside the other weights: 50, 30 and 20, or 5, 3 and 2. */
+  readonly weight: number;
+  /** Fewer than this refuses the layout. Default 1. */
+  readonly atLeast?: number;
+  /** Plant schedule values, as schedule gives them for one plant. */
+  readonly schedule?: CivilPlantingLayoutSpec["schedule"];
+}
+
 export interface CivilPlantingLayoutSpec {
   /** The bed: a zone whose purpose is civil.landscape_bed, or a slab such as a civil.groundcover area. Any other zone is refused. A slab's holes are left out. */
   readonly bed: string;
-  /** What to plant, as civil.plant takes it, less its place. */
-  readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** What to plant, as civil.plant takes it, less its place. Leave out for a mix. */
+  readonly plant?: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** Two or more plants to share the places by weight, in place of plant. Each needs its own mark or species. */
+  readonly mix?: readonly CivilPlantingMixItem[];
+  /** How many of a mix's plants of one kind to keep together. Default 1. */
+  readonly groupSize?: number;
   /** Centre to centre of neighbouring plants. */
   readonly spacing: Measure;
   /** Least distance from a plant's centre to the bed's edge, its holes and each exclusion. */
@@ -13691,7 +13706,7 @@ export interface CivilPlantingLayoutSpec {
   readonly exclusions?: readonly (readonly PlanPoint[])[];
   /** More places than this refuses the layout. Default 250, at most 2000. */
   readonly maxPlants?: number;
-  /** Names this layout within the bed, for a second plant type in the same bed. Default: the species. */
+  /** Names this layout within the bed, for a second plant type in the same bed. Default: the species, or "mix". */
   readonly name?: string;
   /** Height of the plants' base above the level, for a zone. On a slab they stand on its top. */
   readonly height?: Measure;
@@ -13712,6 +13727,8 @@ export interface CivilPlantingPlace {
   readonly status: "open" | "taken";
   /** The plant that takes the place. */
   readonly takenBy?: string;
+  /** In a mix, the mark or species that goes here or stands here from an earlier run. */
+  readonly plant?: string;
 }
 
 export interface CivilPlantingLayout {
@@ -13727,6 +13744,8 @@ export interface CivilPlantingLayout {
   readonly places: readonly CivilPlantingPlace[];
   /** Plants this layout made before that are no longer on their places: moved in plan, or to another level than the bed's. While any remain, create is refused. */
   readonly outOfPlace: readonly string[];
+  /** How a mix shares the places: count for each plant, with the open ones among them. Absent for one plant. */
+  readonly mix?: readonly { readonly plant: string; readonly count: number; readonly open: number }[];
   /** Ids of the plants this call placed. Empty for a preview. */
   readonly created: readonly string[];
 }
