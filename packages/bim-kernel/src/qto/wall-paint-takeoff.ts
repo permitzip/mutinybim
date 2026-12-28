@@ -356,13 +356,21 @@ export function wallPaintTakeoff(model: Pick<ModelState, "elements">, options: W
 
 const faceKey = (r: WallPaintRow): string => `${r.spaceId}\n${r.wallId}\n${r.side}`;
 
+/** Both inputs can cross a script or storage boundary. Check each before comparing their digests. */
+function verifyTakeoff(takeoff: WallPaintTakeoff, which: "saved" | "new"): void {
+  if (!takeoff || ![takeoff.rows, takeoff.products, takeoff.recipes, takeoff.notMeasured, takeoff.notRead, takeoff.facesNotFound].every(isList) || typeof takeoff.digest !== "string") {
+    throw new RangeError(`Give the whole ${which} takeoff, as wallPaintTakeoff returned it.`);
+  }
+  const { digest, complete, ...body } = takeoff;
+  if (digestOf(body) !== digest) throw new RangeError(`The ${which} takeoff doesn't match its own digest, so it was changed after it was worked. Work it again.`);
+  if (complete !== isComplete(body)) throw new RangeError(`The ${which} takeoff's completion flag doesn't match its figures. Work it again.`);
+}
+
 /** What changed between a saved takeoff and one worked now with the same options. */
 export function wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview {
-  if (!isList(saved?.rows) || !isList(saved.recipes) || typeof saved.digest !== "string") throw new RangeError("Give the whole saved takeoff, as wallPaintTakeoff returned it.");
-  const { digest, complete, ...body } = saved;
-  if (digestOf(body) !== digest) throw new RangeError("The saved takeoff doesn't match its own digest, so it was changed after it was worked. Work it again.");
-  if (complete !== isComplete(body)) throw new RangeError("The saved takeoff's completion flag doesn't match its figures. Work it again.");
-  if (digest === now.digest) return { status: "current", rows: [], recipes: [] };
+  verifyTakeoff(saved, "saved");
+  verifyTakeoff(now, "new");
+  if (saved.digest === now.digest) return { status: "current", rows: [], recipes: [] };
   // One wall can show a room several faces, as where another wall meets it.
   const group = (t: WallPaintTakeoff): Map<string, WallPaintRow[]> => {
     const groups = new Map<string, WallPaintRow[]>();

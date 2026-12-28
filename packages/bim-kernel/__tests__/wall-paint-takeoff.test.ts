@@ -188,6 +188,11 @@ describe("a saved takeoff", () => {
     expect(wallPaintReview(saved, take(elsewhere, options)).status).toBe("current");
   });
 
+  it("rejects a changed comparison result even when it carries the saved digest", () => {
+    expect(() => wallPaintReview(saved, { ...saved, complete: false })).toThrow(/completion flag/);
+    expect(() => wallPaintReview(saved, { ...saved, products: [] })).toThrow(/doesn't match its own digest/);
+  });
+
   it("is stale once a wall is raised, a door widened or a finish changed, and names only that face", () => {
     const raised = wallPaintReview(saved, take(change(ONE, "w-n", { height: 3500 }), options));
     expect(raised).toMatchObject({ status: "stale", rows: [{ wallId: "w-n", change: "changed" }], recipes: [] });

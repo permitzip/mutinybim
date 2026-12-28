@@ -3636,7 +3636,7 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
     const head = item.points[0];
     if (!head) continue;
     if (!categoryLook(view, draftingCategoryId(categoryOf(item))).visible) continue;
-    if (item.shape === "tag" && explicitTagsHidden(view)) continue;
+    if (item.shape === "tag" && (explicitTagsHidden(view) || hiddenById(view.props, item.id))) continue;
     if (annotation3dState(model, view, item, (el) => drawn.has(el.id), solids).state !== "ok") continue;
     drawing(p, { item: item.shape });
     if (item.shape === "dimension" && item.dim?.anchors3d) {
@@ -5144,6 +5144,11 @@ export function planPrintedText(model: ModelState, rawView: ViewElement, assumeT
  */
 export function buildViewScene(model: ModelState, viewId: string, backgrounds: readonly SheetReference[] = [], opts: { readonly linked3d?: readonly LinkedSurfaceSource[]; readonly traceSources?: boolean } = {}): { scene: SheetScene; frame: ViewFrame } {
   if (model.modelId && model.modelId !== modelInForce()) return withModelInForce(model.modelId, () => buildViewScene(model, viewId, backgrounds, opts));
+  // The model's own add-ons draw it, as they do on a sheet: an add-on's live diagram would come out blank without them.
+  return withDefaultModelStatePacks(model, () => buildViewSceneInScope(model, viewId, backgrounds, opts));
+}
+
+function buildViewSceneInScope(model: ModelState, viewId: string, backgrounds: readonly SheetReference[], opts: { readonly linked3d?: readonly LinkedSurfaceSource[]; readonly traceSources?: boolean }): { scene: SheetScene; frame: ViewFrame } {
   const rawView = model.elements[viewId];
   if (!rawView || rawView.kind !== "view" || rawView.deleted) throw new Error(`View ${viewId} does not exist`);
   const view = resolveViewElement(model.elements, rawView);

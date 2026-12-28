@@ -5,6 +5,8 @@ import { DEFAULT_SETTINGS, withUpgradePolicy, type BimElement, type ModelState, 
 import { cost, defineScript, runScript, sliceModel, units, type FinishRecipe, type ScriptDefinition, type ScriptOutput, type WallPaintOptions } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { searchReference } from "../src/reference";
+import { searchHits } from "../src/discovery";
+import { kitExample } from "../src/examples";
 import example from "../examples/wall-paint";
 
 installFirstPartyAddOns();
@@ -23,6 +25,14 @@ const painting = (spec: unknown, reads: ScriptDefinition["manifest"]["reads"] = 
 describe("cost.wallPaint", () => {
   it.each(["count paint cans", "how many cans", "paint quantity", "wall coating area", "primer volume"])("finds the takeoff in the first three results for %s", (query) => {
     expect(searchReference(query, 3).map((hit) => hit.name)).toContain("cost.wallPaint");
+  });
+
+  it.each(["Count paint cans", "Paint quantity", "wall paint", "wall paint takeoff", "paint coverage"])("keeps the takeoff and runnable example together on the discovery cards for %s", (query) => {
+    const hits = searchHits(query, true);
+    expect(hits.slice(0, 3).map((hit) => hit.name)).toContain("cost.wallPaint");
+    expect(hits).toContainEqual(expect.objectContaining({ kind: "example", name: "wall-paint" }));
+    const handler = searchReference(query, 3).find((hit) => hit.kind === "function" && hit.name === "cost.wallPaint");
+    expect(handler).toMatchObject({ example: kitExample("wall-paint")?.source });
   });
 
   it("keeps measured coating areas and saved takeoff checks discoverable", () => {
