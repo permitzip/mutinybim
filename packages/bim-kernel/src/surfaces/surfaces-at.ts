@@ -14,7 +14,7 @@ import { hostSupport, partBaseMm, standsOnRow, standsOnWord } from "../spatial";
 import { recordsOfKinds } from "../store";
 import type { BimElement, ElementId, Level, ModelState, Vec2 } from "../types";
 import { importSourceOf } from "../import/source-of";
-import { linkedFacesUsable, linkedRoofsOver, linkedTopAt } from "./linked-roofs";
+import { linkedFacesUsable, linkedRoofsOver, linkedSpanAt, linkedTopAt } from "./linked-roofs";
 import { faceHoldsUp, isRoofSlab, surfaceFaceKinds, surfaceFaceRow, type FacePair, type SurfaceFaceRole, type SurfaceFaceRow } from "./faces";
 
 /**
@@ -193,7 +193,9 @@ const DISAGREE_MM = 25;
 
 interface LinkedFace {
   readonly kind: "slab" | "roof" | "covering";
+  readonly index: number;
   readonly outline: readonly Vec2[];
+  readonly hull?: readonly Vec2[];
   readonly bottom: number;
   readonly top: number;
   readonly origin: Extract<SurfaceOrigin, { kind: "linked" }>;
@@ -237,15 +239,34 @@ function linkedFaceGrid(source: LinkedSurfaceSource): OutlineGrid<LinkedFace> {
 
 function linkedFaces(source: LinkedSurfaceSource): LinkedFace[] {
   const out: LinkedFace[] = [];
-  for (const e of source.elements) {
+  for (const [index, e] of source.elements.entries()) {
     if (e.kind !== "slab" && e.kind !== "roof" && e.kind !== "covering") continue;
     const [x0, y0, z0, x1, y1, z1] = e.box;
-    const outline: Vec2[] = [];
-    if (e.hull && e.hull.length >= 6) for (let i = 0; i + 1 < e.hull.length; i += 2) outline.push({ x: e.hull[i] as number, y: e.hull[i + 1] as number });
-    else outline.push({ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 });
-    out.push({ kind: e.kind, outline, bottom: z0, top: z1, origin: { kind: "linked", modelId: source.modelId, modelLabel: source.label, globalId: e.globalId, name: e.name || e.ifcClass, ifcClass: e.ifcClass } });
+    const outline = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    let hull: Vec2[] | undefined;
+    if (e.hull && e.hull.length >= 6) {
+      hull = [];
+      for (let i = 0; i + 1 < e.hull.length; i += 2) hull.push({ x: e.hull[i] as number, y: e.hull[i + 1] as number });
+    }
+    out.push({ kind: e.kind, index, outline, hull, bottom: z0, top: z1, origin: { kind: "linked", modelId: source.modelId, modelLabel: source.label, globalId: e.globalId, name: e.name || e.ifcClass, ifcClass: e.ifcClass } });
   }
   return out;
+}
+
+function linkedFacesAt(source: LinkedSurfaceSource, point: Vec2): LinkedFace[] {
+  const result: LinkedFace[] = [];
+  for (const face of linkedFaceGrid(source).at(point)) {
+    // The same revision can arrive with a different face budget. Keep only
+    // the bounds in the shared grid and measure this read's triangles.
+    const element = source.elements[face.index];
+    const xyz = element?.globalId === face.origin.globalId ? element.trianglesMm : undefined;
+    if (xyz && linkedFacesUsable(xyz)) {
+      const span = linkedSpanAt(xyz, point.x, point.y);
+      if (span) result.push({ ...face, ...span });
+      // A measured gap is empty, even if the plan hull covers it.
+    } else if (!face.hull || containsPoint(face.hull, point)) result.push(face);
+  }
+  return result;
 }
 
 /** One of our own elements that offers faces (`kernel.surface_face`): a slab, an add-on's roof or deck. Ceilings have their own index. */
@@ -525,7 +546,7 @@ export function surfacesAt(model: ModelState, target: SurfacesTarget, linked: re
   if (typeof probe === "string") return { ok: false, reason: probe };
   const { point, z } = probe;
   const notes: string[] = [];
-  const faces = linked.flatMap((s) => linkedFaceGrid(s).at(point));
+  const faces = linked.flatMap((s) => linkedFacesAt(s, point));
 
   // Floor: the part's stated host, else the highest surface under the probe (our slabs and roofs, linked slabs and roofs, the level's floor).
   type Candidate = { readonly elevationMm: number; readonly source: SurfaceOrigin; readonly roof: boolean };
