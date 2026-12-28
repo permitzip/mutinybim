@@ -27,6 +27,8 @@ describe("wood truss fabrication handoff", () => {
     const csv = woodTrussFabricationCsv(s);
     expect(csv).toHaveProperty("cuts", expect.stringContaining("Stock length"));
     expect(csv).toHaveProperty("plates", expect.stringContaining("X offset"));
+    expect(csv).toHaveProperty("drawingSvg", expect.stringContaining('transform="scale(1,-1)"'));
+    expect(csv).toHaveProperty("drawingSvg", expect.stringContaining("TC1"));
     const { verification: _v, ...without } = s;
     expect(status(without)).toBe("incomplete");
     expect(woodTrussFabricationCsv(without)).toHaveProperty("refused");
@@ -69,5 +71,13 @@ describe("wood truss fabrication handoff", () => {
     const digest = String(preliminary.values.find((x) => x.key === "fabrication_basis")?.value);
     const csv = woodTrussFabricationCsv({ ...s, plates, verification: { ...v!, basis_digest: digest } });
     expect(csv).toHaveProperty("plates", expect.stringContaining("'=HYPERLINK"));
+  });
+  it("escapes truss marks in the SVG", () => {
+    const s = sample(), analysis = s.analysis as Record<string, unknown>;
+    const changed = { ...s, analysis: { ...analysis, mark: "<truss & test>" } };
+    const preliminary = runWoodTrussFabrication({ ...changed, verification: undefined });
+    const digest = String(preliminary.values.find((v) => v.key === "fabrication_basis")?.value);
+    const files = woodTrussFabricationCsv({ ...changed, verification: { ...s.verification!, basis_digest: digest } });
+    expect(files).toHaveProperty("drawingSvg", expect.stringContaining("&lt;truss &amp; test&gt;"));
   });
 });

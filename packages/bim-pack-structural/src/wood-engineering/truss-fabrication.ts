@@ -75,7 +75,7 @@ export function trussCutGeometry(
   const a = Math.tan(cut.start_angle_deg * Math.PI / 180);
   const b = Math.tan(cut.end_angle_deg * Math.PI / 180);
   const centre = span - cut.start_inset_in - cut.end_inset_in;
-  if (!(span > 0 && depth > 0 && Number.isFinite(centre) && Number.isFinite(a) && Number.isFinite(b)) || centre - depth / 2 * Math.abs(b - a) <= 0) {
+  if (!(span > 0 && depth > 0 && [span, depth, centre, a, b].every(Number.isFinite)) || centre - depth / 2 * Math.abs(b - a) <= 0) {
     return `${member}: the end cuts cross or the member has no length.`;
   }
   return {
@@ -141,7 +141,9 @@ function fabrication(i: z.output<typeof woodTrussFabricationInputSchema>): Worke
   for (const j of a.joints) for (const face of ["near", "far"]) {
     if (!faces.has(`${j.id}/${face}`)) open.push(`No ${face} plate at ${j.id}; this workflow requires a plate on both faces.`);
   }
-  const basisDigest = digestOf({ analysis: a, pieces: i.pieces, plates: i.plates });
+  let basisDigest: string;
+  try { basisDigest = digestOf({ analysis: a, pieces: i.pieces, plates: i.plates }); }
+  catch { return "The analysis or layout contains text that cannot be included in the input digest."; }
   const v = i.verification;
   if (!v) open.push("External joint, bearing, deflection, bracing and handling records are not supplied.");
   else if (v.basis_digest !== basisDigest) open.push("The external verification does not match the current analysis and fabrication layout.");
@@ -219,16 +221,64 @@ const cell = (v: string | number): string => {
 };
 const csv = (rows: readonly (readonly (string | number)[])[]): string => rows.map((r) => r.map(cell).join(",")).join("\n");
 
-/** A schedule is exported only when all checks and external records are present and within limits. */
-export function woodTrussFabricationCsv(raw: unknown, units: WordSystem = "imperial"): { readonly cuts: string; readonly plates: string } | { readonly refused: string } {
+const xml = (s: string): string => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+interface Point { readonly x: number; readonly y: number }
+/** A dimensioned planar layout in inches. The cut lines follow the same local
+ * axes as the stock calculation. Plate outlines are their stated positions. */
+function drawingOf(result: WoodTrussFabricationResult, input: z.output<typeof woodTrussAnalysisInputSchema>): string {
+  const joints = new Map(input.joints.map((j) => [j.id, { x: j.x_in, y: j.y_in }]));
+  const shapes: { readonly points: readonly Point[]; readonly label: string; readonly plate: boolean; readonly far?: boolean }[] = [];
+  for (const c of result.cuts) {
+    const from = joints.get(c.from), to = joints.get(c.to);
+    if (!from || !to) continue;
+    const l = Math.hypot(to.x - from.x, to.y - from.y);
+    const ux = (to.x - from.x) / l, uy = (to.y - from.y) / l;
+    const point = (y: number, end: boolean): Point => {
+      const s = end ? l - c.endInsetIn + y * Math.tan(c.endAngleDeg * Math.PI / 180) : c.startInsetIn + y * Math.tan(c.startAngleDeg * Math.PI / 180);
+      return { x: from.x + ux * s - uy * y, y: from.y + uy * s + ux * y };
+    };
+    const h = c.depthIn / 2;
+    shapes.push({ points: [point(-h, false), point(-h, true), point(h, true), point(h, false)], label: c.member, plate: false });
+  }
+  for (const p of result.plates) {
+    const j = joints.get(p.joint);
+    if (!j) continue;
+    const a = p.angle_deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
+    shapes.push({ points: corners.map(([x, y]) => ({
+      x: j.x + p.dx_in + x * p.width_in / 2 * c - y * p.height_in / 2 * s,
+      y: j.y + p.dy_in + x * p.width_in / 2 * s + y * p.height_in / 2 * c,
+    })), label: `${p.joint} ${p.face}`, plate: true, far: p.face === "far" });
+  }
+  const points = shapes.flatMap((s) => s.points);
+  const minX = Math.min(...points.map((p) => p.x)), maxX = Math.max(...points.map((p) => p.x));
+  const minY = Math.min(...points.map((p) => p.y)), maxY = Math.max(...points.map((p) => p.y));
+  const font = Math.max(maxX - minX, maxY - minY) / 85;
+  const pad = font * 3, width = maxX - minX + 2 * pad, height = maxY - minY + 2 * pad;
+  const polygons = shapes.map((s) => `<polygon points="${s.points.map((p) => `${p.x},${p.y}`).join(" ")}" fill="${s.plate ? "none" : "#f4dfb6"}" stroke="${s.plate ? "#28618c" : "#423b30"}" stroke-width="${font / 12}"${s.far ? ' stroke-dasharray="' + font / 2 + ' ' + font / 3 + '"' : ""}/>`).join("");
+  const labels = shapes.filter((s) => !s.plate).map((s) => {
+    const x = s.points.reduce((n, p) => n + p.x, 0) / s.points.length;
+    const y = s.points.reduce((n, p) => n + p.y, 0) / s.points.length;
+    return `<text x="${x}" y="${-y}" font-size="${font}" text-anchor="middle">${xml(s.label)}</text>`;
+  }).join("");
+  const dimY = -minY + font * 1.3;
+  const dimension = `<path d="M ${minX} ${dimY - font / 3} v ${font * 2 / 3} m 0 ${-font / 3} H ${maxX} m 0 ${-font / 3} v ${font * 2 / 3}" fill="none" stroke="#172b3a" stroke-width="${font / 12}"/><text x="${(minX + maxX) / 2}" y="${dimY + font}" font-size="${font}" text-anchor="middle">Layout width ${round(maxX - minX)} in</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${-maxY - pad} ${width} ${height}" role="img"><title>Truss ${xml(input.mark ?? "layout")} — stated cuts and plates, inches</title><g transform="scale(1,-1)">${polygons}</g><g fill="#172b3a" font-family="sans-serif">${labels}${dimension}</g></svg>`;
+}
+
+/** Export schedules and a planar layout only when the current checks pass. */
+export function woodTrussFabricationCsv(raw: unknown, units: WordSystem = "imperial"): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string } {
   const out = runWoodTrussFabrication(raw, units);
   if (!out.detail || out.values.find((v) => v.key === "status")?.value !== "passes") {
     return { refused: "Complete the truss analysis, cut layout and matching external verification before exporting." };
   }
+  const parsed = woodTrussFabricationInputSchema.parse(raw);
+  const analysis = woodTrussAnalysisInputSchema.parse({ ...(parsed.analysis as Record<string, unknown>), nds: parsed.nds });
   return {
     cuts: csv([["Member", "Size", "From", "To", "Depth (in)", "Centre length (in)", "Stock length (in)", "Start inset (in)", "End inset (in)", "Start angle (deg)", "End angle (deg)"],
       ...out.detail.cuts.map((c) => [c.member, c.size, c.from, c.to, c.depthIn, c.centreLengthIn, c.stockLengthIn, c.startInsetIn, c.endInsetIn, c.startAngleDeg, c.endAngleDeg])]),
     plates: csv([["Joint", "Face", "Product", "Source", "Width (in)", "Height (in)", "X offset (in)", "Y offset (in)", "Angle (deg)"],
       ...out.detail.plates.map((p) => [p.joint, p.face, p.product, p.source, p.width_in, p.height_in, p.dx_in, p.dy_in, p.angle_deg])]),
+    drawingSvg: drawingOf(out.detail, analysis),
   };
 }

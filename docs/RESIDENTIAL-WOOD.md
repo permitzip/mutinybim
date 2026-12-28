@@ -135,7 +135,8 @@ deflection, bracing and handling references. Changing the analysis or layout
 invalidates the record. The digest identifies the inputs, and does not
 authenticate the designer or the source documents.
 
-`structural.trussFabricationSchedule` returns cut and plate CSV schedules only
+`structural.trussFabricationSchedule` returns cut and plate CSV schedules and a
+planar SVG layout only
 when the saved handoff is current and all recorded checks are within limits.
 The tool does not size metal connector plates, verify plate teeth or source
 documents, design bracing, generate machine instructions, or authorize

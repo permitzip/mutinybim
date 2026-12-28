@@ -125,7 +125,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.checkWoodConnectedMember`](#structuralcheckwoodconnectedmember): Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners.
 - [`structural.checkWoodEngineering`](#structuralcheckwoodengineering): Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have.
 - [`structural.woodEngineering`](#structuralwoodengineering): Keep a wood engineering check in the model (the same kinds and input as checkWoodEngineering), with a revision.
-- [`structural.trussFabricationSchedule`](#structuraltrussfabricationschedule): Export the cut and plate CSV schedules of a saved truss_fabrication wood engineering handoff.
+- [`structural.trussFabricationSchedule`](#structuraltrussfabricationschedule): Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff.
 - [`structural.woodEngineeringOf`](#structuralwoodengineeringof): Read a saved wood engineering check as the model is now: status, governing check, every check in words, stale, findings, and a truss analysis's reactions by load set, joint and case in pounds.
 - [`structural.woodEngineerings`](#structuralwoodengineerings): Every saved wood engineering check in the model, read as it is now.
 - [`structural.trussReactions`](#structuraltrussreactions): Hand one load set's reactions of a saved truss analysis to a truss in the model, so the gravity load path carries them.
@@ -18454,10 +18454,10 @@ export default defineScript({
 
 ## structural.trussFabricationSchedule
 
-Export the cut and plate CSV schedules of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The schedules use stated cuts and plate placement. Metal plate design and production approval remain with the external designer.
+Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.
 
 ```ts
-trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string } | { readonly refused: string }
+trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }
 ```
 
 Topics: structural, wood, truss, fabrication, cut list, plate schedule, CSV, shop drawing, struct.wood_truss_fabrication
