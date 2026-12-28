@@ -1451,7 +1451,7 @@ function reviewSelection(selectedIds: readonly string[], field: string): Set<str
   if (!Array.isArray(selectedIds)) return invalid;
   const selection = new Set<string>();
   for (let i = 0; i < selectedIds.length; i++) {
-    const value = selectedIds[i];
+    const value: unknown = selectedIds[i];
     if (typeof value !== "string" || !value.trim() || value.length > ELEMENT_ID_MAX_LENGTH) return invalid;
     selection.add(value);
     if (selection.size > MAX_ORGANIZATION_IDS) return { message: `Select at most ${MAX_ORGANIZATION_IDS.toLocaleString("en-US")} elements to change ${field} at once.` };
