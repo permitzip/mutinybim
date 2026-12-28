@@ -110,6 +110,8 @@ export interface ScriptExportRequest {
   readonly recordEvidenceIds?: readonly string[];
   /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
+  /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as a work schedule (tasks, dates, links and assigned elements). `metadata.counts` gains `tasks`, `milestones`, `taskSequences` and `taskAssignments`. */
+  readonly include4d?: boolean;
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Center horizontal bounds at `(0, 0)` with base at `z = 0` (defaults to true for single-element/part-type exports). */
@@ -342,6 +344,11 @@ export const RECORD_EVIDENCE_SCOPE_ERROR = "Record evidence applies only to a fu
 export function acceptsRecordEvidence(target: string, scope: string): boolean {
   return target === "ifc" && (scope === "model" || scope === "elements");
 }
+export const WORK_SCHEDULE_SCOPE_ERROR = "include4d writes the construction stages into a whole-model IFC4X3_ADD2 export only.";
+/** The construction stages go out as an IFC work schedule in a whole-model IFC 4.3 export only (#2306). */
+export function acceptsWorkSchedule(target: string, scope: string, schema?: string): boolean {
+  return target === "ifc" && scope === "model" && schema !== "IFC4";
+}
 
 const exportRequestSchema = z
   .object({
@@ -350,6 +357,7 @@ const exportRequestSchema = z
     label: z.string().trim().min(1).max(160),
     fileName: z.string().trim().min(1).max(160).optional(),
     schema: z.enum(["IFC4", "IFC4X3_ADD2"]).optional(),
+    include4d: z.boolean().optional(),
     recordEvidenceIds: z.array(z.string().min(1).max(200).refine((id) => id.trim() === id)).min(1).max(MAX_EXPORT_RECORD_EVIDENCE_IDS).optional(),
     detail: z.enum(["fine", "medium", "coarse"]).optional(),
     centerAtOrigin: z.boolean().optional(),
@@ -390,6 +398,9 @@ const exportRequestSchema = z
   })
   .refine((r) => r.recordEvidenceIds === undefined || acceptsRecordEvidence(r.target, r.scope.kind), {
     message: RECORD_EVIDENCE_SCOPE_ERROR, path: ["recordEvidenceIds"],
+  })
+  .refine((r) => r.include4d !== true || acceptsWorkSchedule(r.target, r.scope.kind, r.schema), {
+    message: WORK_SCHEDULE_SCOPE_ERROR, path: ["include4d"],
   });
 const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).superRefine((requests, ctx) => {
   const issue = pdfExportIssue(requests);

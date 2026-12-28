@@ -823,6 +823,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  // #2330: a parcel file in the saved site grid, placed through the site frame.
+  it("showcase-cadastral-parcel reads Parcel B-1's survey file through the 0.99995 grid and finds it about 6 mm from the drawn parcel, without an edit", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["showcase-cadastral-parcel"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ label: "C-133 parcel review", value: {
+      vertices: 4, gridScaleFactor: 0.99995, proposedZone: null,
+      comparison: { zoneId: "civil-parcel-1", toleranceMm: 10, class: "within_tolerance", maxGapMm: expect.closeTo(5.9, 1) },
+    } }]);
+    expect(result.model.elements["sheet-c133"]).toMatchObject({ kind: "sheet", number: "C-133" });
+  }, 120_000);
+
+  it("cadastral-parcel lands the survey file as one civil.parcel zone only through the applied run", async () => {
+    const result = await run("cadastral-parcel");
+    const zones = ofKind(result.model, "zone");
+    expect(zones.map((z) => [z.id, field<string>(z, "purpose")])).toEqual([["parcel-syn-0001", "civil.parcel"]]);
+    expect(result.report?.[0]).toMatchObject({ label: "Cadastral parcel", value: { vertices: 4, perimeterM: 97.536, proposedZone: "parcel-syn-0001" } });
+  }, 120_000);
+
   it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2386,6 +2404,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("estimate-arithmetic reports each arithmetic finding by source row without applying anything", async () => {
+    const result = await run("estimate-arithmetic");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Estimate arithmetic", value: {
+      status: "findings",
+      counts: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 },
+      findings: [
+        { kind: "amount_mismatch", severity: "error", sourceLine: "BOQ!A12:F12" },
+        { kind: "negative_not_deduction", severity: "error", sourceLine: "BOQ!A15:F15" },
+        { kind: "possible_subtotal", severity: "warning", sourceLine: "BOQ!A23:F23" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F16" },
+        { kind: "subtotal_mismatch", severity: "error", sourceLine: "BOQ!F24" },
+      ],
+      subtotals: [
+        { category: "03 Concrete", sourceLine: "BOQ!F16", status: "material_difference" },
+        { category: "05 Metals", sourceLine: "BOQ!F24", status: "material_difference" },
+      ],
+    } }]);
+  }, 120_000);
+
   it("design-option-brief measures existing Showcase outlines without editing", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["design-option-brief"]!, {
       repoRoot: REPO_ROOT, start: freshShowcase("design-option-brief"),
@@ -2492,9 +2532,10 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
-    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[]; addedByKind: string[] } }];
     expect(read.label).toBe("Quantity change");
     expect(read.value.notInModel).toEqual([]);
+    expect(read.value.addedByKind).toEqual(["4 part", "3 run_segment"]);
     expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
     const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
     expect(sheet).toBeDefined();
