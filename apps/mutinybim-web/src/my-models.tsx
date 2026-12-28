@@ -53,6 +53,9 @@ const QUIET = "font-normal text-(--mutiny-muted) hover:text-(--mutiny-text)";
 const OPENS = "hidden scroll-mt-24 flex-col gap-3 target:flex";
 const RAISED = "ring-2 ring-(--mutiny-selection) ring-offset-2 ring-offset-(--mutiny-surface)";
 
+/** Spaces alone are no name. The browser says so before the form is sent, so nothing chosen in it is lost. */
+const NAMED = { pattern: ".*\\S.*", title: "Type a name" };
+
 const openHref = (id: string) => `/m/${id}?view=plan`;
 
 /** One sheet in the grid: paper, then its name with what you can do, then a line about it. */
@@ -78,7 +81,7 @@ function Picture({ id }: { id: string }) {
   return (
     <a data-slot="model-picture" href={openHref(id)} aria-hidden="true" tabIndex={-1} className="block">
       <Paper className={cn(SHEET, "transition-shadow hover:ring-2 hover:ring-(--mutiny-selection)")}>
-        <PaperDrawing src={`/models/${id}/picture`} loading="lazy" decoding="async" data-model-picture="" className="p-3" />
+        <PaperDrawing src={`/models/${id}/picture`} alt="No drawing yet" loading="lazy" decoding="async" data-model-picture="" className="p-3" />
         <span hidden data-no-picture="" className="absolute bottom-4 left-4 text-sm text-(--mutiny-muted)">No drawing yet</span>
       </Paper>
     </a>
@@ -108,24 +111,29 @@ function MenuLink({ href, children }: { href: string; children: ReactNode }) {
   return <MenuItem asChild><a href={href}>{children}</a></MenuItem>;
 }
 
-/** Rename opens inside the menu, so the name stays in view above it. */
+/** Rename opens inside the menu, so the name stays in view above it. No autocomplete: on Back, the browser would fill in what was half typed. */
 function RenameItem({ m }: { m: ModelRow }) {
   return (
     <details>
       <MenuItem asChild><summary>Rename</summary></MenuItem>
       <form method="post" action={`/models/${m.id}/rename`} className="flex gap-1.5 p-1.5">
-        <Input name="name" required maxLength={120} defaultValue={m.name} aria-label="New name" className="h-8" />
+        <Input name="name" required {...NAMED} maxLength={120} autoComplete="off" defaultValue={m.name} aria-label="New name" className="h-8" />
         <Button type="submit" variant="outline" className="bg-transparent font-normal">Save</Button>
       </form>
     </details>
   );
 }
 
+/** Asks inside the menu, not in a script's dialog: a delete can't be undone, so it must ask with scripts off too. */
 function DeleteItem({ m, question }: { m: ModelRow; question: string }) {
   return (
-    <ConfirmForm action={`/models/${m.id}/delete`} question={question}>
-      <MenuItem type="submit" destructive>Delete</MenuItem>
-    </ConfirmForm>
+    <details>
+      <MenuItem asChild destructive><summary>Delete</summary></MenuItem>
+      <form method="post" action={`/models/${m.id}/delete`} className="flex flex-col gap-2 px-2.5 py-1.5 text-sm">
+        <p className="[overflow-wrap:anywhere]">{question}</p>
+        <Button type="submit" variant="destructive">Yes, delete</Button>
+      </form>
+    </details>
   );
 }
 
@@ -213,6 +221,14 @@ function StarterContents({ starter }: { starter: StarterPreview }) {
   );
 }
 
+/** Clears the sheet's form, and the page's script then closes it. Without scripts, loading the page again does both. */
+function Cancel() {
+  return <>
+    <Button type="reset" size="lg" variant="ghost" className={cn(QUIET, "noscript:hidden")}>Cancel</Button>
+    <Button asChild size="lg" variant="ghost" className={cn(QUIET, "hidden noscript:inline-flex")}><a href="/models">Cancel</a></Button>
+  </>;
+}
+
 /** The blank sheet at the front of the grid. `first`: the person has nothing yet, so it is already open. */
 function NewModel({ templates, start, first }: { templates: readonly ModelRow[]; start: string | null; first: boolean }) {
   const starters = previewsOfStarters();
@@ -220,6 +236,7 @@ function NewModel({ templates, start, first }: { templates: readonly ModelRow[];
     ...starters.map((starter) => ({ value: starter.kind as string, label: starter.label, picture: null, about: <StarterContents starter={starter} /> })),
     ...templates.map((m) => ({ value: `${TEMPLATE_START}${m.id}`, label: m.name, picture: `/models/${m.id}/picture`, about: <p>Your title blocks, styles and levels, ready to use.</p> })),
   ];
+  // An old link can ask for a template that is gone. Then nothing is chosen, so the person never gets a different start than they asked for.
   const chosen = choices.find(({ value }) => value === (start ?? DEFAULT_STARTER));
   return (
     <li id="new-model" className={cn(OPENS, first && "flex group-has-[#new-template:target]/page:hidden")} data-testid="new-model">
@@ -228,7 +245,7 @@ function NewModel({ templates, start, first }: { templates: readonly ModelRow[];
           <input type="hidden" name="creation_key" value={randomUUID()} />
           {!chosen && <>
             <input type="hidden" name="choose_start" value="1" />
-            <p role="alert" data-start-for="">That starting point is no longer available. Choose another one below.</p>
+            <p role="alert" className="text-sm text-(--mutiny-danger)" data-start-for="">That starting point is no longer available. Choose another one below.</p>
           </>}
           <Paper className={cn(SHEET, RAISED, "flex flex-col gap-2 p-2")}>
             <div className="relative min-h-28 flex-1 noscript:invisible">
@@ -240,18 +257,23 @@ function NewModel({ templates, start, first }: { templates: readonly ModelRow[];
             </div>
             <fieldset className="flex min-w-0 flex-wrap gap-1">
               <legend className="sr-only">Start from</legend>
-              {choices.map(({ value, label }) => <ChoiceChip key={value} name="start" value={value} required defaultChecked={value === chosen?.value}>{label}</ChoiceChip>)}
+              {choices.map(({ value, label }) => <ChoiceChip key={value} name="start" value={value} required data-direct={value === DEFAULT_STARTER ? "" : undefined} defaultChecked={value === chosen?.value}>{label}</ChoiceChip>)}
             </fieldset>
           </Paper>
-          <noscript><p className="text-sm text-(--mutiny-muted)">Blank is an empty model. Sample building is a finished one to look around in. A template brings its title blocks, styles and levels.</p></noscript>
+          <noscript>
+            <div className="flex flex-col gap-2 text-sm text-(--mutiny-muted)">
+              {starters.map((starter) => <div key={starter.kind}><strong>{starter.label}</strong><StarterContents starter={starter} /></div>)}
+              {templates.length > 0 && <p>A template brings its title blocks, styles and levels.</p>}
+            </div>
+          </noscript>
           {first && <p className="text-sm text-(--mutiny-muted)">No models yet. Name your first one.</p>}
           <div className="text-sm text-(--mutiny-muted) noscript:hidden" aria-live="polite">
             {choices.map(({ value, about }) => <div key={value} hidden={value !== chosen?.value} data-start-for={value}>{about}</div>)}
           </div>
-          <Input name="name" required maxLength={120} placeholder="Name, such as Sample Warehouse" aria-label="Name of the new model" />
+          <Input name="name" required {...NAMED} maxLength={120} placeholder="Name, such as Sample Warehouse" aria-label="Name of the new model" />
           <div className="flex gap-2">
             <Button type="submit" size="lg" className="font-semibold">Create</Button>
-            {!first && <Button asChild size="lg" variant="ghost" className={QUIET}><a href="#models">Cancel</a></Button>}
+            {!first && <Cancel />}
           </div>
         </form>
       )}
@@ -279,7 +301,7 @@ function NewTemplate({ sources }: { sources: readonly ModelRow[] }) {
         </Paper>
         <Field>
           <Label htmlFor="template-name" className="font-normal">Template name</Label>
-          <Input id="template-name" name="name" required maxLength={120} placeholder="Office standard" />
+          <Input id="template-name" name="name" required {...NAMED} maxLength={120} placeholder="Office standard" />
         </Field>
         <Field>
           <Label htmlFor="template-from" className="font-normal">Make it from</Label>
@@ -303,7 +325,7 @@ function NewTemplate({ sources }: { sources: readonly ModelRow[] }) {
         )}
         <div className="flex gap-2">
           <Button type="submit" size="lg" className="font-semibold">Make the template</Button>
-          <Button type="reset" size="lg" variant="ghost" className={QUIET}>Cancel</Button>
+          <Cancel />
         </div>
       </form>
     </li>
@@ -396,16 +418,12 @@ function OwnershipSheet({ offer, atLimit }: { offer: Transfer; atLimit: boolean 
   );
 }
 
+/** Finish loads the page again: that resumes every kind of unfinished model. Sending the form again could not rebuild a template or a fork. */
 function UnfinishedSheet({ request }: { request: ModelCreation }) {
   return (
     <Tile name={request.name} testid="unfinished-model" paper={
       <AskSheet actions={<>
-        <form method="post" action="/models">
-          <input type="hidden" name="creation_key" value={request.creation_key} />
-          <input type="hidden" name="name" value={request.name} />
-          <input type="hidden" name="start" value={request.starter} />
-          <Button type="submit" size="lg" className="font-semibold" aria-label={`Finish ${request.name}`}>Finish</Button>
-        </form>
+        <Button asChild size="lg" className="font-semibold"><a href="/models" aria-label={`Finish ${request.name}`}>Finish</a></Button>
         <form method="post" action="/models/creations/cancel">
           <input type="hidden" name="creation_key" value={request.creation_key} />
           <Button type="submit" size="lg" variant="outline" className="font-normal" aria-label={`Discard ${request.name}`}>Discard</Button>
@@ -470,7 +488,8 @@ function Find() {
 function NewModelButton({ quiet }: { quiet: boolean }) {
   const outline = cn(buttonVariants({ variant: "outline", size: "lg" }), "bg-transparent font-normal");
   const steps = "group-has-[#new-model:target]/page:border-(--mutiny-control-border) group-has-[#new-model:target]/page:bg-transparent group-has-[#new-model:target]/page:font-normal group-has-[#new-model:target]/page:text-(--mutiny-text) group-has-[#new-model:target]/page:hover:bg-(--mutiny-subtle) group-has-[#new-template:target]/page:border-(--mutiny-control-border) group-has-[#new-template:target]/page:bg-transparent group-has-[#new-template:target]/page:font-normal group-has-[#new-template:target]/page:text-(--mutiny-text) group-has-[#new-template:target]/page:hover:bg-(--mutiny-subtle)";
-  return <a data-slot="button" href="#new-model" data-new-model="" className={quiet ? outline : cn(buttonVariants({ size: "lg" }), "font-semibold", steps)}>New model</a>;
+  // The whole address: on a page opened by a "Start a model" link, this button must not keep that link's template.
+  return <a data-slot="button" href="/models#new-model" data-new-model="" className={quiet ? outline : cn(buttonVariants({ size: "lg" }), "font-semibold", steps)}>New model</a>;
 }
 
 const newest = (a: ModelRow, b: ModelRow) => Date.parse(b.updated_at) - Date.parse(a.updated_at);

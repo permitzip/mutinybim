@@ -11,3 +11,10 @@ document.addEventListener("keydown", (event) => {
     if (inside) menu.querySelector("summary")?.focus();
   }
 });
+// A closed menu, or a part of one, forgets what was typed or opened in it.
+document.addEventListener("toggle", (event) => {
+  const closed = event.target;
+  if (!(closed instanceof HTMLDetailsElement) || closed.open || !closed.closest('[data-slot="menu"]')) return;
+  for (const form of closed.querySelectorAll("form")) form.reset();
+  for (const inner of closed.querySelectorAll("details[open]")) inner.open = false;
+}, { capture: true });

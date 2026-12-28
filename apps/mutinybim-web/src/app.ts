@@ -936,9 +936,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   /** Opens the model a form just made, or says on My models why there is none. `sourceId` is the model or template it copies. */
-  async function madeModel(res: ServerResponse, user: UserRow, result: Awaited<ReturnType<typeof creator.create>>, sourceId?: string): Promise<void> {
+  async function madeModel(res: ServerResponse, user: UserRow, result: Awaited<ReturnType<typeof creator.create>>, sourceId?: string, start?: string): Promise<void> {
     const refuse = async (status: number, text: string) => {
-      const view = await modelsView(user, { kind: "error", text }, status);
+      const view = await modelsView(user, { kind: "error", text }, status, false, null, start);
       return html(res, view.status, view.body);
     };
     if (result === "quota") {
@@ -1950,30 +1950,23 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const name = (form.get("name") ?? "").trim().slice(0, 120);
         // A stale link showed no selected starter. Only direct requests without a choice keep the blank default.
         const start = form.get("start") ?? (form.has("choose_start") ? "" : DEFAULT_STARTER);
-        if (!name) {
-          const view = await modelsView(user, { kind: "error", text: "Give the model a name." }, 400);
+        // The next form opens on the same start, or on none when that one is gone. It never moves to another one by itself.
+        const refuse = async (text: string) => {
+          const view = await modelsView(user, { kind: "error", text }, 400, false, null, start);
           return html(res, view.status, view.body);
-        }
+        };
+        if (!name) return refuse("Give the model a name.");
         const templateId = start.startsWith(TEMPLATE_START) ? start.slice(TEMPLATE_START.length) : null;
         const template = templateId && await ownTemplate(user, templateId) ? await models.head(templateId) : null;
         // Asked again after the read: a handover can finish while the template loads.
-        if (templateId && !(template && await ownTemplate(user, templateId))) {
-          const view = await modelsView(user, { kind: "error", text: "That template is no longer yours to use. Press New model and choose another start." }, 400, false, null, start);
-          return html(res, view.status, view.body);
-        }
-        if (!template && (!isStarterKind(start) || !previewOfStarter(start))) {
-          const view = await modelsView(user, { kind: "error", text: "That model starter is not available. Press New model and choose another start." }, 400, false, null, start);
-          return html(res, view.status, view.body);
-        }
+        if (templateId && !(template && await ownTemplate(user, templateId))) return refuse("That template is no longer yours to use. Press New model and choose another start.");
+        if (!template && (!isStarterKind(start) || !previewOfStarter(start))) return refuse("That model starter is not available. Press New model and choose another start.");
         const key = form.get("creation_key") ?? randomUUID();
-        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) {
-          const view = await modelsView(user, { kind: "error", text: "Open My models and submit a fresh creation form." }, 400);
-          return html(res, view.status, view.body);
-        }
+        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh creation form.");
         const result = template
           ? await creator.fromTemplate(user.id, key, name, template, config.modelLimit)
           : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit);
-        return madeModel(res, user, result, template?.modelId);
+        return madeModel(res, user, result, template?.modelId, start);
       }
     }
     if (user && method === "GET" && pathname === "/meet") return html(res, 200, meetPage(config, user, await meetRows(user)));

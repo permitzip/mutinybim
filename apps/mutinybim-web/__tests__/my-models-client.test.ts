@@ -3,10 +3,12 @@ import { dayWords, mountMyModels, PICTURE_RETRY_MS } from "../client/my-models";
 
 const tile = (find: string) => `<li data-find="${find}">${find}</li>`;
 const page = `
+  <style>#new-model:not(:target) { display: none }</style>
+  <a data-new-model href="/models#new-model">New model</a>
   <div hidden data-find-box><input type="search"></div>
   <section data-find-section><ul id="models">
     <li id="new-model"><form>
-      <input type="radio" name="start" value="blank" checked><input type="radio" name="start" value="template:t1">
+      <input type="radio" name="start" value="blank" data-direct checked><input type="radio" name="start" value="template:t1">
       <p data-start-for="blank">Blank</p><p data-start-for="template:t1" hidden>Yours</p>
       <input name="name">
     </form></li>
@@ -53,10 +55,14 @@ test("Start a model opens New model with that template chosen", () => {
   expect(get<HTMLInputElement>('input[value="template:t1"]').checked).toBe(true);
   expect(get('[data-start-for="template:t1"]').hidden).toBe(false);
   expect(get('[data-start-for="blank"]').hidden).toBe(true);
-  // The sheet is open already, and Find is hiding it.
+  // New model asks for no template, also while this one is open.
+  get("a[data-new-model]").click();
+  expect(get<HTMLInputElement>('input[value="blank"]').checked).toBe(true);
+  // The sheet is open already. Find leaves it in view, and starting again shows the whole list.
   const box = get<HTMLInputElement>("[data-find-box] input");
   box.value = "nowhere";
   box.dispatchEvent(new Event("input"));
+  expect(get("section").hidden).toBe(false);
   get("a[data-start]").click();
   expect(box.value).toBe("");
   expect(shown()).toHaveLength(3);
@@ -79,7 +85,7 @@ test("cancel clears the template name, source and copy choice before reopening",
 });
 
 test("a missing starting point stays visible until an explicit choice", () => {
-  document.body.innerHTML = page.replace(" checked", "").replace("<p data-start-for=", '<p data-start-for="">Choose again</p><p data-start-for=');
+  document.body.innerHTML = page.replace(" checked>", ">").replace("<p data-start-for=", '<p data-start-for="">Choose again</p><p data-start-for=');
   mountMyModels(document);
   const warning = get('[data-start-for=""]');
   expect(warning.hidden).toBe(false);
@@ -87,6 +93,21 @@ test("a missing starting point stays visible until an explicit choice", () => {
   get<HTMLInputElement>('input[value="blank"]').click();
   expect(warning.hidden).toBe(true);
   expect(get('[data-start-for="blank"]').hidden).toBe(false);
+});
+
+test("a sheet that closes forgets what was chosen in it", async () => {
+  const moved = () => new Promise((done) => window.addEventListener("hashchange", done, { once: true }));
+  let opened = moved();
+  get("a[data-start]").click();
+  await opened;
+  expect(get<HTMLInputElement>('input[value="template:t1"]').checked).toBe(true);
+  get<HTMLInputElement>('input[name="name"]').value = "Next job";
+  opened = moved();
+  location.hash = "#new-template";
+  await opened;
+  expect(get<HTMLInputElement>('input[name="name"]').value).toBe("");
+  expect(get<HTMLInputElement>('input[value="blank"]').checked).toBe(true);
+  expect([get('[data-start-for="blank"]').hidden, get('[data-start-for="template:t1"]').hidden]).toEqual([false, true]);
 });
 
 test("a picture still being drawn shows once it is ready", () => {

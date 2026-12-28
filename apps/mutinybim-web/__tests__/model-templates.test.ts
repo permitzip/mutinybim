@@ -139,6 +139,12 @@ test("a template made from a project keeps its drawing setup, and a model starte
 
   expect((await send(`/models/${template}/delete`, {})).status).toBe(303);
   expect((await app.models.head(model)).elements["txt-office"]).toBeDefined();
+  // A form that was open when the template went is refused, and then nothing is chosen. Another mistake keeps the start that was chosen.
+  const refused = await (await send("/models", { creation_key: randomUUID(), name: "Late", start: `template:${template}` })).text();
+  expect(refused).toContain("That template is no longer yours to use.");
+  expect(refused).not.toMatch(/<input[^>]*checked=""/);
+  const unnamed = await (await send("/models", { creation_key: randomUUID(), name: " ", start: "sample" })).text();
+  expect(unnamed.match(/<input[^>]*checked=""[^>]*>/g)).toEqual([expect.stringContaining('value="sample"')]);
 });
 
 test("a template can start blank, or keep everything in a model", async () => {

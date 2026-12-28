@@ -58,8 +58,9 @@ is ready, the sheet says "No drawing yet".
   **Decline**.
 - **Templates** are models you start other models from.
 
-Type in **Find** to show only the models whose name or owner matches. The line
-under the models says how many you have and how many a free account can keep.
+Type in **Find** to show only the models whose name or owner matches. Find needs
+JavaScript; the rest of the page works without it. The line under the models
+says how many you have and how many a free account can keep.
 
 ### Make a model
 
@@ -104,7 +105,7 @@ Both are in the **⋯** menu beside the model.
 
 - **Rename** opens a small box with the current name. Change it and press
   **Save**.
-- **Delete** asks first. People editing the model are disconnected and lose
+- **Delete** opens a warning in the menu, with **Yes, delete** under it. People editing the model are disconnected and lose
   access, and it can't be undone from here.
 
 ## Open a model
@@ -132,25 +133,30 @@ For what is inside the editor, see [A tour of the editor](editor-tour.md).
 
 Only the owner can share. On My models, press **Share** beside the model.
 
-<!-- screenshot: Share page with Who has it and Add someone -->
+<!-- screenshot: Share page with Owner and personal shares, Invitations and Invite someone -->
 
-The share page has two cards:
+The share page has these cards:
 
-- **Who has it.** You, marked **Owner**, and each person you shared with.
-  Change what someone can do with the drop-down (**View only** or
-  **Can edit**) and press **Change**. **Remove** stops sharing with them
-  (it asks first, and they are disconnected at once).
-- **Add someone.** Type **Their account email**, pick what they **Can** do
-  (**Edit** or **View only**), and press **Share**.
+- **Owner and personal shares.** You, marked **Owner**, and each person who
+  accepted. Change what someone can do with the drop-down (**View only** or
+  **Can edit**) and press **Change**. **Remove** ends their personal share.
+  Access they have through a team stays.
+- **Invitations.** The ones still waiting for an answer. **Cancel** stops one,
+  and its link no longer works.
+- **Invite someone.** Type **Their email**, pick what they **Can** do
+  (**Edit** or **View only**), and press **Invite**. Confirm your own email
+  address first, or this card sends you to **Settings**.
 
 What the two choices mean, in the app's words:
 
 - **Can edit** lets them change the model, make branches and save versions.
 - **View only** lets them look and nothing else.
 
-The person needs a MutinyBIM account on the same server. The app sends no
-email, so tell them yourself. They find the model on their My models page,
-with your name under it. People editing the same model see each other's
+Nothing is shared until they accept. If the server sends email, it emails them
+the invitation. If not, the page shows a link once, for you to send them. They
+accept it on their My models page, signed in to an account on the same server
+whose confirmed address is the one you invited. The model then shows there
+with your name under it. An invitation lasts 7 days. People editing the same model see each other's
 changes live.
 
 ## Settings

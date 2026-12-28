@@ -42,6 +42,9 @@ export function dayWords(iso: string, relative: boolean, now = new Date()): stri
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
+/** The page opens and closes a sheet by its address, so the style says which it is. */
+const isClosed = (sheet: HTMLElement): boolean => getComputedStyle(sheet).display === "none";
+
 function mountFind(root: ParentNode): void {
   const box = root.querySelector<HTMLElement>("[data-find-box]");
   const input = box?.querySelector("input");
@@ -57,11 +60,13 @@ function mountFind(root: ParentNode): void {
         item.hidden = !(item.dataset.find ?? "").toLocaleLowerCase().includes(wanted);
         if (!item.hidden) here += 1;
       }
-      section.hidden = wanted !== "" && here === 0;
+      // An open sheet stays in view, with what was typed in it.
+      const open = [...section.querySelectorAll<HTMLElement>("#new-model, #new-template")].some((sheet) => !isClosed(sheet));
+      section.hidden = wanted !== "" && here === 0 && !open;
       found += here;
     }
     none.hidden = wanted === "" || found > 0;
-    none.textContent = none.hidden ? "" : `No model, template or owner matches “${input.value.trim()}”.`;
+    none.textContent = none.hidden ? "" : `Nothing here matches “${input.value.trim()}”.`;
   };
   input.addEventListener("input", find);
   // A new sheet has no name to find yet, so opening one shows the whole list again.
@@ -87,13 +92,33 @@ function mountNewModel(root: ParentNode): void {
     const chosen = sheet?.querySelector<HTMLInputElement>('input[name="start"]:checked')?.value ?? "";
     for (const part of sheet?.querySelectorAll<HTMLElement>("[data-start-for]") ?? []) part.hidden = part.dataset.startFor !== chosen;
   };
+  /** Back to the usual start. When nothing is chosen because the one asked for is gone, the person still has to choose. */
+  const chooseUsual = (): void => {
+    const usual = sheet?.querySelector<HTMLInputElement>("input[data-direct]");
+    if (usual && sheet?.querySelector('input[name="start"]:checked')) usual.checked = true;
+  };
   sheet?.addEventListener("change", showStart);
   showStart();
   const focusName = (): void => {
     if (/^#new-(model|template)$/.test(location.hash)) document.querySelector<HTMLInputElement>(`${location.hash} input[name="name"]`)?.focus();
   };
-  window.addEventListener("hashchange", focusName);
+  window.addEventListener("hashchange", () => {
+    // Opening one sheet, or going back, closes the other. A closed sheet forgets what was chosen in it.
+    for (const other of root.querySelectorAll<HTMLElement>("#new-model, #new-template")) {
+      if (isClosed(other)) other.querySelector("form")?.reset();
+    }
+    // A page shown after an error opens on the start that was sent. Once closed, New model is back to its usual one.
+    if (sheet && isClosed(sheet) && !new URLSearchParams(location.search).has("start")) chooseUsual();
+    showStart();
+    focusName();
+  });
   focusName();
+  // New model asks for no template, also when a template's sheet is open already and the address stays the same.
+  root.querySelector<HTMLAnchorElement>("a[data-new-model]")?.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || location.hash !== "#new-model") return;
+    chooseUsual();
+    showStart();
+  });
   for (const link of root.querySelectorAll<HTMLAnchorElement>("a[data-start]")) {
     link.addEventListener("click", (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -119,8 +144,10 @@ export function mountMyModels(root: ParentNode): void {
   root.querySelectorAll<HTMLImageElement>("img[data-model-picture]").forEach(watchPicture);
   mountFind(root);
   mountNewModel(root);
-  // A fragment link alone leaves the old source and "Everything in it" selected.
-  root.querySelector("#new-template form")?.addEventListener("reset", () => { location.hash = "templates"; });
+  // A fragment link alone leaves the old source and "Everything in it" selected. A sheet that is closed already is only cleared.
+  for (const [sheet, list] of [["new-model", "models"], ["new-template", "templates"]] as const) {
+    root.querySelector(`#${sheet} form`)?.addEventListener("reset", () => { if (location.hash === `#${sheet}`) location.hash = list; });
+  }
 }
 
 if (typeof document !== "undefined" && document.querySelector("#models")) mountMyModels(document);
