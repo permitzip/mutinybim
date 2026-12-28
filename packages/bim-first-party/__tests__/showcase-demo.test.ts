@@ -3489,6 +3489,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("10-YR HEC-22 HGL / EGL COMPUTATIONS");
         expect(plainSvg).toContain("FHWA HEC-22 INLET CAPACITY CURVE");
         expect(plainSvg).toContain("STORMWATER DETENTION ROUTING");
+        expect(plainSvg).toContain("VOLUME RESIDUAL");
+        expect(plainSvg).toContain("TEST BASIN: REFUSED AT");
+        expect(plainSvg).toContain("CAPACITY EXCEEDED");
         // The 10-year storm holds the rainfall table's 5-minute, 1-, 2- and 24-hour depths, and the pond gets the last.
         expect(plainSvg).toContain("DESIGN STORM (ALTERNATING BLOCKS)");
         expect(plainSvg.split("0.51 / 1.90 / 2.30 / 4.44 in")).toHaveLength(3);
