@@ -126,13 +126,22 @@ it("matches split rooms on both sides by physical overlap and the door's actual 
   const wall = withUpgradePolicy(() => true, () => executeCommand(rooms, { type: "create_elements", idPrefix: "split", levelId, kind: "wall",
     points: [{ x: 3000, y: 0 }, { x: 3000, y: 12000 }], closed: false, size: { thicknessMm: 100, heightMm: 3000 } }));
   if (!wall.ok) throw new Error(wall.error.message);
-  for (const s of [1000, 4000]) {
+  // A 900 mm door at 1550 or 2450 just touches the split. At 2000 it opens into both rooms.
+  for (const s of [1000, 1550, 2000, 2450, 4000]) {
     const door = withUpgradePolicy(() => true, () => executeCommand(wall.model, { type: "create_hosted", elementId: asElementId("door"), kind: "opening",
       openingType: "door", hostId: asElementId("split-1"), s, side: 1, size: { widthMm: 900, heightMm: 2100 } }));
     if (!door.ok) throw new Error(door.error.message);
     expect(await check(pairs, ALL_KINDS, door.model)).toMatchObject({ pairs: [
-      { boundary: "wall", connected: s === 4000 }, { boundary: "wall", connected: s === 4000 },
-      { boundary: "wall", connected: s === 1000 },
+      { boundary: "wall", connected: s > 1550 }, { boundary: "wall", connected: s > 1550 },
+      { boundary: "wall", connected: s < 2450 },
     ] });
   }
+});
+
+it("does not count a missing separator still named by old boundary records", async () => {
+  const elements = { ...model.elements };
+  delete elements.cd;
+  expect(await check([{ a: "C", b: "D", relation: "required" }], ALL_KINDS, { ...model, elements })).toMatchObject({
+    pairs: [{ boundary: "none", connected: false, wallIds: [] }],
+  });
 });

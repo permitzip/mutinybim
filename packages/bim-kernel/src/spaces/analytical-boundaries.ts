@@ -1638,10 +1638,11 @@ export function sharedSpaceBoundaries(elements: Elements, a: SpaceAnalyticalBoun
     for (const other of grouped.get(id) ?? []) {
       const overlap = partitionOpposingFaces(face.verticesMm, other.verticesMm);
       if (!overlap) continue;
-      const opposite = new Map(other.subSurfaces.map((sub) => [sub.elementId, sub]));
+      // A storefront can leave several distinct rectangles of the same opening.
+      const opposite = new Map(other.subSurfaces.map((sub) => [subSurfaceKey(sub), sub]));
       const openings = face.subSurfaces.filter((sub) => {
-        const back = opposite.get(sub.elementId);
-        return back && partitionOpposingFaces(sub.verticesMm, back.verticesMm) !== null;
+        const back = opposite.get(subSurfaceKey(sub));
+        return back && back.elementId === sub.elementId && partitionOpposingFaces(sub.verticesMm, back.verticesMm) !== null;
       });
       boundaries.push({ hostId: id, kind: host.kind, areaM2: overlap.areaM2, openings });
     }
