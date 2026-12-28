@@ -38,6 +38,16 @@ describe("mixPoints", () => {
     expect(got(mixPoints(lopsided, [{ key: "a", weight: 1 }, { key: "b", weight: 1 }])).counts).toEqual([5, 1]);
   });
 
+  it("reserves minimums before distributing slots lost to kept points", () => {
+    const fixed = grid(6, 1).map((p, i) => i < 4 ? { ...p, keep: "a" } : p);
+    const kinds = ["a", "b", "c"].map((key) => ({ key, weight: Number.MAX_VALUE }));
+    expect(got(mixPoints(fixed, kinds)).counts).toEqual([4, 1, 1]);
+    expect(mixPoints(fixed, kinds.map((k) => k.key === "c" ? { ...k, atLeast: 2 } : k))).toMatchObject({ ok: false });
+    expect(mixPoints([{ at: { x: 1, y: 2 }, keep: "other" }, ...fixed], kinds)).toMatchObject({ ok: false });
+    expect(mixPoints([{ at: { x: NaN, y: 2 } }, ...fixed], kinds)).toMatchObject({ ok: false });
+    expect(got(mixPoints(grid(100, 100), ABC)).counts).toEqual([5000, 3000, 2000]);
+  });
+
   it.each([
     [grid(2, 1), ABC, 1, "2 places are too few for this mix: c gets 0 of at least 1"],
     [grid(5, 1), [{ key: "a", weight: 1 }, { key: "b", weight: 1, atLeast: 4 }], 1, "5 places are too few for this mix: b gets 2 of at least 4"],
