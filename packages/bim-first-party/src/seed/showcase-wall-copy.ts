@@ -52,10 +52,10 @@ export function showcaseWallCopy(model: ModelState): { readonly commands: readon
 export function showcaseWallCopySheet(model: ModelState, leftBehind: readonly CopyLeftBehind[]): readonly Command[] {
   const groupId = WALL_COPY_GROUP;
   const ids = Object.values(model.elements).filter((el) => (el.kind === "wall" || el.kind === "opening") && el.id.startsWith("a1170-")).map((el) => el.id);
-  const crop = { min: at(-3, -5), max: at(27, 5) };
+  const crop = { min: at(-2, -5), max: at(26, 5) };
   const view = (viewId: string, name: string, level: string): Command => ({
     type: "create_view", viewId, name, viewType: "floor_plan", crop,
-    props: { level, discipline: "architecture", scale: 48, groupDisplay: { [groupId]: "show" } },
+    props: { level, discipline: "architecture", scale: 24, groupDisplay: { [groupId]: "show" } },
   });
   const behind = leftBehind.map((l) => `${l.id}: ${l.reason}`).join("; ") || "nothing";
   return [
@@ -64,8 +64,8 @@ export function showcaseWallCopySheet(model: ModelState, leftBehind: readonly Co
     view(WALL_COPY_VIEWS.L1, "Wall 1C-N — Level 1 (source)", "Level 1"),
     view(WALL_COPY_VIEWS.L2, "Wall 2C-N — Level 2 (copied)", "Level 2"),
     { type: "create_sheet", sheetId: WALL_COPY_SHEET, number: "A-1170", name: "COPY A WALL WITH ITS DOOR AND WINDOW TO ANOTHER LEVEL", discipline: "architecture", group: "Architectural", sortOrder: 1170 },
-    { type: "place_viewport", viewportId: "vp-a1170-level-1", sheetId: WALL_COPY_SHEET, viewId: WALL_COPY_VIEWS.L1, center: { x: 250, y: 330 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-a1170-level-2", sheetId: WALL_COPY_SHEET, viewId: WALL_COPY_VIEWS.L2, center: { x: 600, y: 330 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-a1170-level-1", sheetId: WALL_COPY_SHEET, viewId: WALL_COPY_VIEWS.L1, center: { x: 212, y: 316 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-a1170-level-2", sheetId: WALL_COPY_SHEET, viewId: WALL_COPY_VIEWS.L2, center: { x: 598, y: 316 }, scale: 24 },
     {
       type: "create_text_note", itemId: "note-a1170-wall-copy", ownerId: WALL_COPY_SHEET, at: { x: 45, y: 55 }, width: 620,
       paragraphs: [
