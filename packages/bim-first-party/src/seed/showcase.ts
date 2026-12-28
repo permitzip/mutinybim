@@ -77,6 +77,7 @@ import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withMo
 import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
+import { showcaseLongLeadTimeline } from "./showcase-long-lead-timeline";
 import { showcaseAssetRegister } from "./showcase-asset-register";
 import { showcaseInspectionChecklist } from "./showcase-inspection-checklist";
 import { showcaseCommissioningSheet } from "./showcase-commissioning";
@@ -8534,6 +8535,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, assignDataHallMepStageCommands(m));
   // E-153 (#2285): lead times stored on the Building B equipment types and a live bill of materials schedule.
   m = runCmds(m, showcaseBillOfMaterials(m));
+  // E-154 (#2285): the long-lead types against the 4D stage that needs them, with order-by dates.
+  m = runCmds(m, showcaseLongLeadTimeline(m));
 
   // =========================================================================
   // WAVE 3 — Project Operating Schedule, Shared Performance Curve, Composable

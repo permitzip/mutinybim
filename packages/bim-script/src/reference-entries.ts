@@ -321,6 +321,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("bill-of-materials"),
   },
   {
+    name: "schedule.longLeadTimeline",
+    summary: "Long-lead timeline: each long-lead type (its lead time stored with parts.setLeadTime, with its source, over longLeadOver) against the 4D construction stage that first needs it. needBy is the planned start of the earliest dated stage holding one of its parts; orderBy is needBy less the lead time in calendar weeks. A type in no stage, or only in stages with no planned start, gets no dates and undated says why. With on (YYYY-MM-DD) each dated row says daysToOrder and late; the clock is never read. Reads part, part_type, submittal and construction_stage.",
+    signature: "longLeadTimeline(ctx: ScriptContext, options: LongLeadTimelineReadOptions): LongLeadTimeline",
+    topics: ["long lead", "lead time", "order by", "need by", "procurement", "4D", "construction stage", "timeline", "bill of materials", "schedule"],
+    example: kitExampleSource("long-lead-timeline"),
+  },
+  {
+    name: "documents.longLeadTimelineSchedule",
+    summary: "Create a live long-lead timeline schedule view: one row per long-lead type and 4D stage with the lead time and its source, the stage, NEED BY (the stage's planned start) and ORDER BY (that date less the lead time), earliest order-by first. Parts with no stage date print first with those cells empty. Prints the same dates as schedule.longLeadTimeline. Returns the view id.",
+    signature: "longLeadTimelineSchedule(ctx: ScriptContext, input: { longLeadOver: { weeks: number }; families?: string[]; name?: string; id?: string }): string",
+    topics: ["long lead", "order by", "need by", "schedule", "4D", "construction stage", "procurement"],
+    example: kitExampleSource("long-lead-timeline"),
+  },
+  {
     name: "documents.spoolSheets",
     summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.",
     signature: "spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets",
