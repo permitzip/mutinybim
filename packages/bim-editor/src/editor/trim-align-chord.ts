@@ -2,9 +2,8 @@
 
 import { useEffect, useRef } from 'react'
 import { gridArcOf, isReferencePlane, type BimElement, type Command, type ModelState } from '@permitzip/bim-kernel'
-import { CHORD_CONSUMED } from './input/chord-consumed'
 import { CHORD_MS } from './create-similar'
-import { typingInField } from './input/typing-in-field'
+import { finishShortcut, listenForChords } from './input/shortcut-chords'
 
 /**
  * Revit-style two-key chords and 2-click sessions for model Trim/Extend (`T R`)
@@ -74,30 +73,20 @@ export function useTrimAlignChords(opts: TrimAlignChordOptions): void {
   useEffect(() => {
     const tr = new TrimExtendChord()
     const al = new AlignChord()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typingInField(e.target) || !latest.current.active) {
-        tr.reset()
-        al.reset()
-        return
-      }
+    const reset = () => {
+      tr.reset()
+      al.reset()
+    }
+    return listenForChords(e => {
+      if (!latest.current.active) return reset()
       if (tr.press(e.key, e.timeStamp)) {
-        al.reset()
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        window.dispatchEvent(new Event(CHORD_CONSUMED))
+        finishShortcut(e)
         latest.current.onTrimExtend()
-        return
-      }
-      if (al.press(e.key, e.timeStamp)) {
-        tr.reset()
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        window.dispatchEvent(new Event(CHORD_CONSUMED))
+      } else if (al.press(e.key, e.timeStamp)) {
+        finishShortcut(e)
         latest.current.onAlign()
       }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    }, reset)
   }, [])
 }
 

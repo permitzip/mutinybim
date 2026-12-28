@@ -93,6 +93,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover'
 import { DrawingTools } from '../layout/Workspace'
 import { ToolHintBar } from '../ToolHintBar'
 import { CLOSES_AT_ONCE } from '../menu-close'
+import { onShortcutReset } from '../input/shortcut-chords'
 import { keyOwnedByPicker } from '../input/key-owned-by-picker'
 import { useDrawingShortcuts, type Aliases } from '../drawing-shortcuts'
 import { CreateSimilarChord } from '../create-similar'
@@ -1113,6 +1114,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     }
   }, [tool, plineSketch])
   const similarChord = useRef(new CreateSimilarChord())
+  useEffect(() => onShortcutReset(() => similarChord.current.reset()), [])
 
   const cancelBoundary = useCallback(() => {
     const kind = boundary?.kind
@@ -1220,7 +1222,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       setTool(action)
     }
     return true
-  })
+  }, overlayRef)
 
   const targetViewId = target.kind === 'detail' ? target.viewId : null
 

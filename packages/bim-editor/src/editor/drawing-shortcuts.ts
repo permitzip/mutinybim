@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
-import { CHORD_CONSUMED } from './input/chord-consumed'
+import { useEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
+import { z } from 'zod'
 import { CHORD_MS } from './create-similar'
-import { keyOwnedByPicker } from './input/key-owned-by-picker'
-import { typingInField } from './input/typing-in-field'
+import { finishShortcut, listenForChords, shortcutBlocked } from './input/shortcut-chords'
 
 export const labels = { line: 'Detail line', text: 'Text', tag: 'Tag', tagAll: 'Tag all',
   dimension: 'Dimension', rect: 'Rectangle', circle: 'Circle', arc: 'Arc', polyline: 'Lines (chain)',
@@ -26,33 +26,95 @@ export function available(key: string) {
   return /^[A-Z]{1,2}$/.test(key) && !reservedSingles.has(key) && !reservedPairs.has(key) && !/^[FMH]/.test(key)
 }
 
-export function overlaps(key: string, aliases: Aliases) {
-  return Object.keys(aliases).some(other => key.startsWith(other) || other.startsWith(key))
+// Both ends matter: a slow TG must never fall through to G (possibly Tag All).
+export function conflictingKey(key: string, aliases: Aliases) {
+  return Object.keys(aliases).find(other => key.includes(other) || other.includes(key))
 }
 
-function isAction(value: unknown): value is Action {
-  return typeof value === 'string' && Object.hasOwn(labels, value)
+const storedAliases: z.ZodType<Aliases> = z.record(
+  z.string().refine(available),
+  z.custom<Action>(value => typeof value === 'string' && Object.hasOwn(labels, value)),
+).refine(aliases => new Set(Object.values(aliases)).size === Object.keys(aliases).length)
+
+function unambiguous(aliases: Aliases) {
+  const seen: Aliases = {}
+  for (const [key, action] of Object.entries(aliases)) {
+    if (conflictingKey(key, seen)) return false
+    seen[key] = action
+  }
+  return true
 }
 
-export function loadAliases(userId: string): Aliases {
+const shortcutFile = z.looseObject({ format: z.literal(storageKey), shortcuts: storedAliases.refine(unambiguous) })
+
+function readStored(userId: string) {
   try {
-    const data: unknown = JSON.parse(localStorage.getItem(storageKey + ':' + userId) ?? '{}')
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
-    const aliases: Aliases = {}
-    for (const [key, value] of Object.entries(data)) {
-      if (!available(key) || !isAction(value)) continue
-      // Never activate ambiguous assignments that the preferences dialog would reject.
-      if (overlaps(key, aliases) || Object.values(aliases).includes(value)) return {}
-      aliases[key] = value
-    }
-    return aliases
+    return localStorage.getItem(storageKey + ':' + userId)
   } catch {
-    return {}
+    return null
   }
 }
 
-export function saveAliases(userId: string, aliases: Aliases) {
+function decodeStored(raw: string | null): Aliases | null {
+  if (raw === null) return {}
+  try {
+    return storedAliases.safeParse(JSON.parse(raw)).data ?? null
+  } catch {
+    return null
+  }
+}
+
+// Older settings may contain a pair and its final letter. Keep them editable but inactive.
+function activeAliases(stored: Aliases | null): Aliases {
+  return stored && unambiguous(stored) ? stored : {}
+}
+
+export function loadAliases(userId: string): Aliases {
+  return activeAliases(decodeStored(readStored(userId)))
+}
+
+const changed = 'mutinybim:drawing-shortcuts-changed'
+
+function subscribe(notify: () => void) {
+  // Storage events only reach other tabs. Notify editors in this document too.
+  window.addEventListener('storage', notify)
+  window.addEventListener(changed, notify)
+  return () => {
+    window.removeEventListener('storage', notify)
+    window.removeEventListener(changed, notify)
+  }
+}
+
+export function useShortcutSettings(userId: string) {
+  const raw = useSyncExternalStore(subscribe, () => readStored(userId), () => null)
+  return useMemo(() => {
+    const stored = decodeStored(raw)
+    return { raw, stored, aliases: activeAliases(stored) }
+  }, [raw])
+}
+
+export function saveAliases(userId: string, aliases: Aliases, baseline: string | null) {
+  if (readStored(userId) !== baseline) return false
   localStorage.setItem(storageKey + ':' + userId, JSON.stringify(aliases))
+  window.dispatchEvent(new Event(changed))
+  return true
+}
+
+// Only the binding map travels between computers. No account, model or project identifiers.
+export function serializeShortcuts(aliases: Aliases) {
+  return JSON.stringify({ format: storageKey, shortcuts: aliases }, null, 2)
+}
+
+export function parseShortcutFile(text: string): Aliases {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    throw new Error('This file is not valid JSON. Choose a MutinyBIM shortcuts export.')
+  }
+  const result = shortcutFile.safeParse(data)
+  if (result.success) return result.data.shortcuts
+  throw new Error('Choose a MutinyBIM shortcuts file with valid, non-overlapping keys.')
 }
 
 export function previewXml(xml: string) {
@@ -82,7 +144,7 @@ export function previewXml(xml: string) {
   return { matches, skipped }
 }
 
-export function useDrawingShortcuts(scope: string | null, aliases: Aliases | undefined, run: (action: Action) => boolean) {
+export function useDrawingShortcuts(scope: string | null, aliases: Aliases | undefined, run: (action: Action) => boolean, paper?: RefObject<Element | null>) {
   const latest = useRef(run)
   useEffect(() => { latest.current = run })
   useEffect(() => {
@@ -93,17 +155,19 @@ export function useDrawingShortcuts(scope: string | null, aliases: Aliases | und
     const reset = () => {
       prefix = undefined
       window.clearTimeout(timer)
+      timer = undefined
     }
-    const blocked = (target: EventTarget | null) => typingInField(target) || keyOwnedByPicker(target) ||
-      document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
-    const onKey = (e: KeyboardEvent) => {
-      // Canvas chords ignore auto-repeat. Keep the original prefix and deadline.
-      if (e.repeat) return
+    const pointerDown = (e: PointerEvent) => {
+      const pendingText = timer !== undefined
+      reset()
+      if (!pendingText || e.button !== 0 || e.isPrimary === false || !(e.target instanceof Node) ||
+          !paper?.current?.contains(e.target) || shortcutBlocked(e.target)) return
+      // The overlay's normal pointer handler must see Text on this very press.
+      flushSync(() => latest.current('text'))
+    }
+    return listenForChords(e => {
       const previous = prefix
       reset()
-      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
-          !/^[a-z]$/i.test(e.key) || blocked(e.target)) return
-
       const key = e.key.toUpperCase()
       const pair = previous && e.timeStamp - previous.time <= CHORD_MS ? previous.key + key : ''
       // Shifted letters can start canvas chords (e.g. Create Similar) but never personal ones.
@@ -114,10 +178,7 @@ export function useDrawingShortcuts(scope: string | null, aliases: Aliases | und
       }
       const action = (previous?.shifted ? undefined : aliases[pair]) ?? aliases[key]
       if (action) {
-        if (latest.current(action)) {
-          e.preventDefault()
-          e.stopImmediatePropagation()
-        }
+        if (latest.current(action)) finishShortcut(e)
         return
       }
       prefix = { key, time: e.timeStamp, shifted: false }
@@ -125,24 +186,11 @@ export function useDrawingShortcuts(scope: string | null, aliases: Aliases | und
         // Leave the first key visible to the existing TR listener.
         if (waitForText) {
           timer = window.setTimeout(() => {
-            prefix = undefined
-            if (!blocked(document.activeElement)) latest.current('text')
+            reset()
+            if (!shortcutBlocked(document.activeElement)) latest.current('text')
           }, CHORD_MS)
-        } else if (latest.current('text')) e.preventDefault()
+        } else latest.current('text')
       }
-    }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener(CHORD_CONSUMED, reset)
-    window.addEventListener('pointerdown', reset, true)
-    window.addEventListener('focusin', reset, true)
-    window.addEventListener('blur', reset)
-    return () => {
-      reset()
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener(CHORD_CONSUMED, reset)
-      window.removeEventListener('pointerdown', reset, true)
-      window.removeEventListener('focusin', reset, true)
-      window.removeEventListener('blur', reset)
-    }
-  }, [scope, aliases])
+    }, reset, pointerDown)
+  }, [scope, aliases, paper])
 }

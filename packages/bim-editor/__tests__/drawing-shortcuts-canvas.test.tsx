@@ -72,3 +72,19 @@ test('Zoom menu typeahead never tags the plan', async () => {
   fireEvent.keyDown(menu, { key: 'z' })
   expect(tagAll).not.toHaveBeenCalled()
 })
+
+test('T then a quick paper click starts a note at that click, even with TG assigned', async () => {
+  const { choose, tagAll } = canvas('TG')
+  const svg = screen.getByTestId('drawing-paper').querySelector<SVGSVGElement>(':scope > svg')!
+  svg.setPointerCapture = () => {}
+  svg.releasePointerCapture = () => {}
+  svg.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 900)
+  fireEvent.keyDown(document.body, { key: 't' })
+  expect(choose).not.toHaveBeenCalled()
+  for (const type of ['pointerdown', 'pointerup']) {
+    fireEvent(svg, new MouseEvent(type, { clientX: 400, clientY: 300, bubbles: true, cancelable: true, button: 0 }))
+  }
+  expect(choose).toHaveBeenCalledWith('text')
+  expect(await screen.findByTestId('note-editor-box', {}, { timeout: 5000 })).toBeTruthy()
+  expect(tagAll).not.toHaveBeenCalled()
+})

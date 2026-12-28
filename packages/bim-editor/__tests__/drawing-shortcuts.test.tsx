@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
-import { fireEvent, renderHook, render, screen } from '@testing-library/react'
+import { act, fireEvent, renderHook, render, screen } from '@testing-library/react'
 import { useTrimAlignChords } from '../src/editor/trim-align-chord'
-import { available, loadAliases, previewXml, useDrawingShortcuts } from '../src/editor/drawing-shortcuts'
+import { available, loadAliases, previewXml, useDrawingShortcuts, useShortcutSettings, serializeShortcuts, parseShortcutFile } from '../src/editor/drawing-shortcuts'
 import { ShortcutDialog } from '../src/editor/ShortcutDialog'
 
 const xml = `<Shortcuts>
@@ -19,16 +19,15 @@ test('only offers supported, unambiguous drawing shortcuts', () => {
 })
 
 test('imports selectively, checks conflicts and keeps users separate', async () => {
-  const apply = jest.fn()
-  const { unmount } = render(<ShortcutDialog userId="one" current={{}} apply={apply} close={jest.fn()} />)
+  const { unmount } = render(<ShortcutDialog userId="one" close={jest.fn()} />)
   const file = { size: xml.length, arrayBuffer: async () => Buffer.from(xml) }
-  fireEvent.change(screen.getByLabelText('Revit shortcuts XML'), { target: { files: [file] } })
+  fireEvent.change(screen.getByLabelText('Import shortcuts'), { target: { files: [file] } })
   fireEvent.click(await screen.findByText('Use TX'))
   expect(loadAliases('one')).toEqual({})
   fireEvent.click(screen.getByText('Save shortcuts'))
   expect(loadAliases('one')).toEqual({ TX: 'text' })
   unmount()
-  render(<ShortcutDialog userId="one" current={loadAliases('one')} apply={apply} close={jest.fn()} />)
+  render(<ShortcutDialog userId="one" close={jest.fn()} />)
   expect(loadAliases('two')).toEqual({})
   fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'tx' } })
   expect(screen.getByRole('alert').textContent).toContain('overlaps')
@@ -145,4 +144,90 @@ test('Trim consumes TR before a later shortcut listener can start delayed Text',
   } finally {
     jest.useRealTimers()
   }
+})
+
+test.each([['TG', 'G'], ['G', 'TG']])('prevents slow or partial sequences from falling through (%s and %s)', (first, second) => {
+  render(<ShortcutDialog userId="overlap" close={jest.fn()} />)
+  fireEvent.change(screen.getByLabelText('Tag'), { target: { value: first } })
+  fireEvent.change(screen.getByLabelText('Tag all'), { target: { value: second } })
+  const alert = screen.getByRole('alert').textContent
+  expect(alert).toContain('Tag (')
+  expect(alert).toContain('Tag all (')
+  expect(screen.getByText('Save shortcuts').hasAttribute('disabled')).toBe(true)
+  localStorage.setItem('mutinybim.drawingShortcuts.v1:overlap', '{"TG":"tag","G":"tagAll"}')
+  expect(loadAliases('overlap')).toEqual({})
+  localStorage.removeItem('mutinybim.drawingShortcuts.v1:overlap')
+})
+
+test('a different tab can update or clear the same user’s bindings without affecting another user', () => {
+  const { result } = renderHook(() => [useShortcutSettings('tab-a').aliases, useShortcutSettings('tab-b').aliases])
+  const key = 'mutinybim.drawingShortcuts.v1:tab-a'
+  const newValue = '{"TG":"tag"}'
+  localStorage.setItem(key, newValue)
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key, newValue })) })
+  expect(result.current).toEqual([{ TG: 'tag' }, {}])
+  localStorage.removeItem(key)
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key })) })
+  expect(result.current).toEqual([{}, {}])
+})
+
+test('stale edits cannot overwrite updated shortcuts in another tab', () => {
+  render(<ShortcutDialog userId="tabs" close={jest.fn()} />)
+  fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'TG' } })
+  const key = 'mutinybim.drawingShortcuts.v1:tabs'
+  localStorage.setItem(key, '{"TT":"tag"}')
+  fireEvent.click(screen.getByText('Save shortcuts'))
+  expect(loadAliases('tabs')).toEqual({ TT: 'tag' })
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key })) })
+  expect(screen.getByText('Save shortcuts').hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByText('Reload shortcuts'))
+  expect(screen.getByDisplayValue('TT')).toBeTruthy()
+  fireEvent.click(screen.getByText('Reset all'))
+  expect(loadAliases('tabs')).toEqual({ TT: 'tag' })
+  fireEvent.click(screen.getByText('Save shortcuts'))
+  expect(loadAliases('tabs')).toEqual({})
+})
+
+test('portable settings load as a draft, and reject reserved or conflicting keys', async () => {
+  const bindings = { TG: 'tag', TA: 'tagAll', DL: 'line' } as const
+  const text = serializeShortcuts(bindings)
+  expect(parseShortcutFile(text)).toEqual(bindings)
+  for (const key of ['G', 'CS', 'H', 'TR', 'abc']) {
+    expect(() => parseShortcutFile(serializeShortcuts({ TG: 'tag', [key]: 'text' }))).toThrow()
+  }
+  expect(() => parseShortcutFile('{"shortcuts":{"TT":"tag"}}')).toThrow()
+  render(<ShortcutDialog userId="portable" close={jest.fn()} />)
+  fireEvent.change(screen.getByLabelText('Import shortcuts'), {
+    target: { files: [{ size: text.length, arrayBuffer: async () => Buffer.from(text) }] },
+  })
+  expect(await screen.findByDisplayValue('TG')).toBeTruthy()
+  expect(loadAliases('portable')).toEqual({})
+  fireEvent.click(screen.getByText('Save shortcuts'))
+  expect(loadAliases('portable')).toEqual(bindings)
+})
+
+test('a conflicting older set remains editable and keeps unrelated shortcuts after repair', () => {
+  const key = 'mutinybim.drawingShortcuts.v1:legacy'
+  localStorage.setItem(key, '{"TG":"tag","G":"tagAll","DL":"line"}')
+  expect(loadAliases('legacy')).toEqual({})
+  render(<ShortcutDialog userId="legacy" close={jest.fn()} />)
+  expect(screen.getByRole('alert').textContent).toContain('overlaps')
+  expect(screen.getByText('Save shortcuts').hasAttribute('disabled')).toBe(true)
+  fireEvent.change(screen.getByLabelText('Tag all'), { target: { value: 'TA' } })
+  fireEvent.click(screen.getByText('Save shortcuts'))
+  expect(loadAliases('legacy')).toEqual({ TG: 'tag', TA: 'tagAll', DL: 'line' })
+  localStorage.removeItem(key)
+})
+
+test('unreadable storage cannot be replaced without an explicit reset and save', () => {
+  const key = 'mutinybim.drawingShortcuts.v1:damaged'
+  localStorage.setItem(key, 'bad json')
+  render(<ShortcutDialog userId="damaged" close={jest.fn()} />)
+  expect(screen.getByRole('alert').textContent).toContain('could not be read')
+  expect(screen.getByText('Save shortcuts').hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByText('Reset all'))
+  expect(localStorage.getItem(key)).toBe('bad json')
+  fireEvent.click(screen.getByText('Save shortcuts'))
+  expect(localStorage.getItem(key)).toBe('{}')
+  localStorage.removeItem(key)
 })
