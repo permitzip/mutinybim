@@ -24,7 +24,7 @@ export type CostReportFinding =
   | FindingRow & { readonly kind: "amount_mismatch"; readonly severity: "error"; readonly expected: MoneyAmount; readonly stated: MoneyAmount; readonly difference: MoneyAmount }
   | FindingRow & { readonly kind: "unit_missing"; readonly severity: "error"; readonly reason: "no_unit" | "unknown_unit"; readonly unit?: string }
   | FindingRow & { readonly kind: "negative_not_deduction"; readonly severity: "error"; readonly fields: readonly ("amount" | "quantity")[] }
-  | FindingRow & { readonly kind: "possible_subtotal"; readonly severity: "warning"; readonly matches: readonly string[]; readonly sumOfMatches: MoneyAmount }
+  | FindingRow & { readonly kind: "possible_subtotal"; readonly severity: "warning"; readonly matches: readonly string[] | { readonly categoryIndex: number; readonly exclude: string }; readonly sumOfMatches: MoneyAmount }
   | { readonly kind: "subtotal_mismatch"; readonly severity: "error"; readonly sourceLine: string; readonly category: string | null;
       readonly printed: MoneyAmount; readonly computed: MoneyAmount; readonly difference: MoneyAmount };
 
@@ -43,6 +43,8 @@ export interface CheckedCostSubtotal {
 }
 
 export interface CostReportCheck {
+  /** For large groups, matches references this array by zero-based index and excludes the candidate's own source line. */
+  readonly subtotalSources: readonly { readonly category: string; readonly sourceLines: readonly string[] }[];
   readonly report: { readonly id: string; readonly revision: string; readonly kind: CostReport["kind"] };
   readonly roundingTolerance: MoneyAmount;
   readonly status: "clean" | "findings";
@@ -88,6 +90,11 @@ export function checkCostReport(input: CostReport, options: CostReportCheckOptio
     else byCategory.set(row.category, [row]);
   }
 
+  // A category of zero or equal-within-tolerance amounts can flag every row.
+  // Keep small citations inline, but never copy a large group into each finding.
+  const subtotalSources: { category: string; sourceLines: string[] }[] = [];
+  const sourceIndex = new Map<string, number>();
+  const maxInlinePeers = 8;
   let withQuantity = 0;
   let withRateAndQuantity = 0;
   for (const row of report.lines) {
@@ -123,7 +130,18 @@ export function checkCostReport(input: CostReport, options: CostReportCheckOptio
       const otherMinor = (totals.get(row.category) ?? 0n) - BigInt(row.amount.minor);
       const delta = BigInt(row.amount.minor) - otherMinor;
       if (delta >= -BigInt(roundingTolerance.minor) && delta <= BigInt(roundingTolerance.minor)) {
-        const matches = peers.filter((other) => other !== row).map((other) => other.sourceLine);
+        let matches: readonly string[] | { categoryIndex: number; exclude: string };
+        if (peers.length - 1 <= maxInlinePeers) {
+          matches = peers.filter((other) => other !== row).map((other) => other.sourceLine);
+        } else {
+          let categoryIndex = sourceIndex.get(row.category);
+          if (categoryIndex === undefined) {
+            categoryIndex = subtotalSources.length;
+            sourceIndex.set(row.category, categoryIndex);
+            subtotalSources.push({ category: row.category, sourceLines: peers.map((peer) => peer.sourceLine) });
+          }
+          matches = { categoryIndex, exclude: row.sourceLine };
+        }
         findings.push({ kind: "possible_subtotal", severity: "warning", ...rowOf(row), matches, sumOfMatches: money(Number(otherMinor), currency) });
       }
     }
@@ -163,7 +181,7 @@ export function checkCostReport(input: CostReport, options: CostReportCheckOptio
   const counts = Object.fromEntries(KINDS.map((kind) => [kind, findings.filter((finding) => finding.kind === kind).length])) as Record<CostReportFindingKind, number>;
   return {
     report: { id: report.id, revision: report.revision, kind: report.kind }, roundingTolerance,
-    status: findings.length ? "findings" : "clean", findings, subtotals, counts,
+    status: findings.length ? "findings" : "clean", findings, subtotals, counts, subtotalSources,
     checked: { lines: report.lines.length, withQuantity, withRateAndQuantity },
   };
 }

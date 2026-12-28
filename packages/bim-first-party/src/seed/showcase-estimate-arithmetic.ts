@@ -52,7 +52,9 @@ function sawOf(finding: CostReportFinding): string {
     case "amount_mismatch": return "quantity x unit rate is not the amount";
     case "unit_missing": return finding.reason === "no_unit" ? "quantity with no unit" : `unit ${finding.unit ?? ""} is not known`;
     case "negative_not_deduction": return `negative ${finding.fields.join(" and ")}, not marked as a deduction`;
-    case "possible_subtotal": return `equals ${finding.matches.join(" + ")} (warning)`;
+    case "possible_subtotal": return "categoryIndex" in finding.matches
+      ? `equals all other rows in ${finding.category} (warning)`
+      : `equals ${finding.matches.join(" + ")} (warning)`;
     case "subtotal_mismatch": return "printed subtotal is not the sum of its rows";
   }
 }

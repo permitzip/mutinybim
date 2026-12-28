@@ -118,3 +118,13 @@ it("checks a large single category without repeatedly adding its rows", () => {
   const lines = Array.from({ length: 10_000 }, (_, i) => row(String(i), String(i), i + 1));
   expect(check(estimate(lines), 0).findings).toEqual([]);
 });
+
+it("keeps complete subtotal evidence linear even when all 10,000 zero rows match", () => {
+  const lines = Array.from({ length: 10_000 }, (_, i) => row(`r${i}`, `item ${i}`, 0));
+  const result = check(estimate(lines), 0);
+  expect(result.counts.possible_subtotal).toBe(10_000);
+  expect(result.subtotalSources).toEqual([{ category: "03", sourceLines: lines.map((r) => r.sourceLine) }]);
+  expect(result.findings[0]).toMatchObject({ matches: { categoryIndex: 0, exclude: "r0" } });
+  expect(result.findings.at(-1)).toMatchObject({ matches: { categoryIndex: 0, exclude: "r9999" } });
+  expect(JSON.stringify(result).length).toBeLessThan(3_000_000);
+});
