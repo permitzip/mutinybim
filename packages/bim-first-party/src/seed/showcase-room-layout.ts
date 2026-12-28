@@ -8,7 +8,7 @@ const PLAN = "view-a1154-plan";
 export const ROOM_LAYOUT_OPTIONS = {
   spaceId: "sp-104",
   also: "tbl-studio-1, tbl-studio-2, tbl-studio-3, tbl-studio-4, sofa-studio-l1, chair-studio-l1, coffee-studio-l1, tree-studio-l1",
-  setAside: "gs-existing-grade, s618-undisturbed",
+  setAside: "gs-existing-grade, gs-c126-ground, s618-undisturbed",
 };
 
 export function showcaseRoomLayout(): readonly Command[] {

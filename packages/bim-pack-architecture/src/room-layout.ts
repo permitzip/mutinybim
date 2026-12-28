@@ -144,7 +144,7 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
   const left: ModelState = gone.size === 0 ? model : { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => !gone.has(id))) };
   let room;
   try {
-    room = roomConstraints(left, { spaceId: query.spaceId, band: DOOR_BAND_MM, ...(query.approachMm === undefined ? {} : { approachMm: query.approachMm }) });
+    room = roomConstraints(left, { spaceId: query.spaceId, band: DOOR_BAND_MM, clearanceBandMm: { bottomMm: -TALL_MM, topMm: TALL_MM }, ...(query.approachMm === undefined ? {} : { approachMm: query.approachMm }) });
   } catch (error) {
     return { refused: error instanceof Error ? error.message : "The room can't be read." };
   }

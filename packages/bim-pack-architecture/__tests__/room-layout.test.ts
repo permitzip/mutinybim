@@ -37,6 +37,17 @@ function check(...args: Parameters<typeof checkRoomLayout>): RoomLayoutCheck {
 const kinds = (out: RoomLayoutCheck) => out.pieces.map((p) => [p.id, p.status, p.clashes.map((c) => `${c.kind}:${c.with}`)]);
 
 describe("checkRoomLayout", () => {
+  it("keeps a clearance above the door band, at its own height", () => {
+    const panel = partDefinition("High panel", { typeName: "A", category: "generic", geometry: [{ kind: "box", center: [0, 0, 40], size: [1200, 600, 80] }], typeParams: [], typeValues: {}, instanceParams: [],
+      tagFields: ["mark"], connectors: [], source: { kind: "builtin", libraryVersion: "1" }, symbol: [{ kind: "rect", center: [0, 0], size: [1200, 600] }],
+      clearances: [{ id: "service", name: "Service space", purpose: "service_access", face: "top", depth: 400 }] });
+    // The 80 mm panel sits 2020 mm up, so its 400 mm of top clearance runs 2100 to 2500 mm, above the 50 to 2000 mm door band.
+    const m = office({ type: "place_part", partId: "p", typeId: "t", levelId: "G", position: { x: 2500, y: 2000 }, offsetMm: 2020, rotationDeg: 0, mark: "P-1", partType: panel });
+    const cabinet = piece("cabinet", 2500, 2000, { widthMm: 1000, depthMm: 400, heightMm: 200, baseMm: 2200 });
+    expect(kinds(check(m, { spaceId: "R", pieces: [cabinet] }))).toEqual([["cabinet", "clash", ["part_clearance:p"]]]);
+    expect(kinds(check(m, { spaceId: "R", pieces: [{ ...cabinet, id: "below", baseMm: 1000 }] }))).toEqual([["below", "clear", []]]);
+  });
+
   it("counts floor where two room outlines overlap once, so an overhang past both is not cancelled", () => {
     // Two 3 m deep rooms, x 0-3000 and 2000-4000 (a 1000 mm strip shared). The 1600 x 800 desk at (3500, 1500) runs to x = 4300.
     const base = office();
