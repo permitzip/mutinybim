@@ -109,6 +109,8 @@ export type { CatalogComponentMatch, CatalogComponentReport, CatalogMatchSpec } 
 export type { CatalogCitation, CatalogMatch, CatalogMatchStatus, CatalogPick, ProductRecord, ProductCatalog } from "@permitzip/bim-kernel";
 export type { CountertopCutoutSpec, CountertopReportSpec, CountertopSpec } from "./kit-countertop";
 export type { CountertopCutout, CountertopReport } from "@permitzip/bim-pack-architecture";
+export type { CompartmentReportSpec, CompartmentSpec } from "./kit-compartments";
+export type { Compartment, CompartmentBeyond, CompartmentIssue, CompartmentOpening, CompartmentProblemKind, CompartmentRating, CompartmentReport, CompartmentSide } from "@permitzip/bim-pack-architecture";
 export type { CompareOptionsSpec, PlaceOptionComparisonSpec, DesignOptionComparison, DesignOptionCost, DesignOptionEnergy, DesignOptionMetric, DesignOptionNotCompared, DesignOptionRow } from "./kit-design-options";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal } from "./kit-design-value";
 export type { CompareMeasuredSpec, PlaceMeasuredEnergySpec, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMonth, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergyUnit, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PredictedFuelSeries, PredictedRun, ReadingSource } from "./kit-measured-energy";
@@ -169,7 +171,7 @@ export * from "./kit-thermal";
 export * from "./kit-use";
 export * from "./kit-civil";
 export type { MassingBandSpec, MassingEnvelopeSpec, MassingFit, MassingFitBreachRead, MassingFitSpec, StackFloorsSpec, StackedOption } from "./kit-massing";
-export type { AlignmentSpec, RoadReport, RoadReportSpec, RoadSectionPoint, RoadSpec, RoadStripQuantity, RoadStripSpec, RoadStripUse } from "./kit-roads";
+export type { AlignmentSpec, GradeRoadSpec, RoadGroundReport, RoadGroundSide, RoadGroundSpec, RoadReport, RoadReportSpec, RoadSectionPoint, RoadSpec, RoadStripQuantity, RoadStripSpec, RoadStripUse } from "./kit-roads";
 export type { CivilSlopeTieIn, CivilSlopeTieInSpec } from "./civil-slope-tie-in";
 export type { CivilPlantCategory, CivilPlantingLayout, CivilPlantingLayoutSpec, CivilPlantingMixItem, CivilPlantingPlace } from "./civil-planting";
 export * from "./kit-rendering";

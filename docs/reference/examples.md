@@ -2318,20 +2318,21 @@ export default defineScript({
       routes.along(ctx, { level: on, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 22)] });
     }
 
-    const grouped = checks.groupedClashReport(ctx);
+    const group = { rule, level };
+    const grouped = checks.groupedClashReport(ctx, { page: { group, limit, includeNext: true } });
     ctx.report("Groups", {
       total: grouped.total,
       groups: grouped.groups.map((g) => ({ rule: g.rule, level: g.level, count: g.count })),
       notListed: grouped.omittedGroups,
     });
 
-    const group = { rule, level };
-    const first = checks.groupedClashReport(ctx, { page: { group, limit } }).page;
+    const first = grouped.page;
     if (first?.status !== "available") return ctx.report("First page", first);
     ctx.report("First page", { total: first.total, ids: first.findings.map((f) => f.id), more: first.next !== undefined });
     if (!first.next) return;
     // The cursor holds the revision and the last finding read, so this page carries on exactly where the first stopped.
-    const second = checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
+    // Larger pages need a separate request.
+    const second = grouped.nextPage ?? checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
     if (second?.status !== "available") return ctx.report("Second page", second);
     ctx.report("Second page", { offset: second.offset, ids: second.findings.map((f) => f.id), more: second.next !== undefined });
   },
@@ -22079,6 +22080,64 @@ export default defineScript({
 });
 ```
 
+## Name fire compartments and check their walls
+
+Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.
+
+Run it: `npm run example -- fire-compartments`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-compartments.ts`](../../packages/bim-script/examples/fire-compartments.ts).
+
+```ts
+/**
+ * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
+ *
+ * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
+ * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ *
+ * Run it: `npm run example -- fire-compartments`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1146", maxLength: 20 },
+    wallHours: { type: "number", label: "Hours the walls must have, from your code analysis", default: 1 },
+    doorHours: { type: "number", label: "Hours the doors must have", default: 0.75 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Group three sample rooms into two fire compartments and list what their walls and doors still need." });
+    const level = building.level(ctx, { name: "Compartment sample level", elevation: ft(520) });
+    building.level(ctx, { name: "Compartment sample roof", elevation: mm(158_496 + 3000) });
+    ctx.edit({ type: "create_element_type", typeId: "compartment-wall-1h", name: "Sample 1-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } });
+    building.walls(ctx, { id: "fc-shell", level, points: [at(0, 0), at(12_000, 0), at(12_000, 5000), at(0, 5000)], closed: true, height: mm(3000) });
+    // The wall between the compartments is rated. The one inside the first is not, and needn't be.
+    const divider = building.wall(ctx, { id: "fc-divider", level, from: at(8000, 0), to: at(8000, 5000), height: mm(3000), typeId: "compartment-wall-1h", label: "W-1" });
+    building.wall(ctx, { id: "fc-inner", level, from: at(4000, 0), to: at(4000, 5000), height: mm(3000) });
+    const door = building.door(ctx, { id: "fc-door", wall: divider, along: mm(2500), width: mm(915), height: mm(2135), mark: "D-1" });
+    const room = (number: string, x: number) => building.spaceInWalls(ctx, { id: `fc-room-${number}`, level, inside: at(x, 2500), number, name: "SAMPLE" });
+    const [office, meeting, store] = [room("1", 2000), room("2", 6000), room("3", 10_000)];
+    const ids = [
+      building.compartment(ctx, { id: "fc-a", name: "Offices", rooms: [office, meeting] }),
+      building.compartment(ctx, { id: "fc-b", name: "Storage", rooms: [store] }),
+    ];
+    const tell = (title: string) => {
+      const read = building.compartmentReport(ctx, { ids, wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true });
+      ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
+    };
+    tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
+    tell("After");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
+  },
+});
+```
+
 ## Material quantities by layer
 
 Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.
@@ -24492,6 +24551,43 @@ export default defineScript({
     if (step === "reply") pullRequests.reply(ctx, { threadId: thread, body: text });
     if (step === "finding") pullRequests.finding(ctx, { body: text, anchor: { kind: "revision", id: String(pull.branchHead), revision: pull.branchHead } });
     if (step === "request") pullRequests.requestReview(ctx, { body: text });
+  },
+});
+```
+
+## Compare merge clashes with the target
+
+Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.
+
+Run it: `npm run example -- merge-clash-comparison --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/merge-clash-comparison.ts`](../../packages/bim-script/examples/merge-clash-comparison.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // Model the single incoming addition from G-711 without saving it.
+    const unit = ctx.model.find("dc-crah-1");
+    if (!unit) {
+      ctx.report("G-711 hard clashes", "Open the Showcase model to compare the incoming unit with CRAH-1.");
+      return;
+    }
+    const id = ctx.id("review-crah") as typeof unit.id;
+    const report = checks.mergeBranches(ctx, {
+      base: {}, theirs: { [id]: { ...unit, id } }, changedOnTheirs: [id], changedOnOurs: [], compareClashes: "writes",
+    });
+    if (report.clashComparisonWarning) ctx.report("Check coverage", report.clashComparisonWarning);
+    const delta = report.clashComparison;
+    if (delta) ctx.report("G-711 hard clashes involving the incoming unit", {
+      introduced: delta.native.introduced.map(f => f.elementIds),
+      inherited: delta.native.inherited.length, resolved: delta.native.resolved.length,
+      linked: delta.linked?.introduced.length ?? "Linked clashes were not compared",
+      unreadLinks: delta.linkedUnread, unloadedModelIds: delta.unloadedModelIds,
+    });
   },
 });
 ```
@@ -30676,6 +30772,66 @@ export default defineScript({
 });
 ```
 
+## Grade a road into sloping ground
+
+A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.
+
+Run it: `npm run example -- road-grading`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/road-grading.ts`](../../packages/bim-script/examples/road-grading.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-grading
+ * Lays a street over sloping ground, grades the ground to the underside of its layers with side slopes, and puts the
+ * contours and the live cut and fill on a sheet. The ground, widths, falls and slopes are made up.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-132", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay a street over sloping ground, grade it in, and list its cut and fill on a new sheet." });
+    const level = building.level(ctx, { name: "Grading study", elevation: m(200) });
+    // The ground climbs to the north and east.
+    const ground = civil.buildGradingSurface(ctx, {
+      name: "Grading study ground", role: "existing", level, featureLineIds: [],
+      spotPoints: ([[-20, -40, 198], [110, -40, 200.5], [110, 40, 203], [-20, 40, 200.5]] as const).map(([x, y, z]) => ({ x: m(x), y: m(y), elevation: m(z) })),
+    });
+    const alignment = civil.alignment(ctx, {
+      name: "Bank Lane", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }],
+      profile: [{ station: m(0), elevation: m(0.4) }, { station: m(90), elevation: m(0.4) }],
+    });
+    const road = civil.road(ctx, {
+      alignment, name: "Bank Lane",
+      both: [
+        { use: "lane", width: m(3), fall: 2, depth: mm(300), material: "civil.asphalt_paving" },
+        { use: "shoulder", width: m(1), fall: 4, depth: mm(300), material: "civil.asphalt_paving" },
+      ],
+    });
+
+    const slopes = { cut: 2, fill: 3, maxDistance: m(20) };
+    const graded = civil.gradeRoad(ctx, { road, ground, name: "Bank Lane subgrade", slopes });
+    const read = civil.roadGround(ctx, { road, ground, slopes });
+    // The same volumes from the triangles of the two surfaces, which shares no code with the sections.
+    const check = civil.earthwork(ctx, { existingId: ground, proposedId: graded });
+    ctx.report("Cut and fill", {
+      cutM3: read.cutM3?.toFixed(1), fillM3: read.fillM3?.toFixed(1), notCompared: read.notCompared.map((n) => n.message), surfaces: read.surfaces.map((s) => `${s.name}: ${s.fits ? "fits" : "out of date"}`),
+      byTriangles: check.ok ? ["bank_cut_m3", "compacted_fill_m3"].map((key) => `${key}: ${Number(check.run.values.find((v) => v.key === key)?.value).toFixed(1)}`) : check.reason,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Bank Lane grading plan", scale: 500, discipline: "civil", crop: { from: { x: m(0), y: m(-18) }, to: { x: m(75), y: m(18) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BANK LANE GRADING", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
+    // Live: moving the street or changing the ground redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
+  },
+});
+```
+
 ## Live site yield block on a sheet (C-118)
 
 Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.
@@ -31840,6 +31996,32 @@ export default defineScript({
     const plates = Object.entries(meets).flatMap(([joint, on]) => on.map((id) => ({ joint, member: id, capacity_lb: 2400, source: "SAMPLE plate value, not a maker's" })));
     const analysis = structural.woodEngineering(ctx, { ...spec, revision: "A", level: l2, input: truss(plates) });
     ctx.report("4. With stated plate values", { ...say(analysis), reactions: structural.woodEngineeringOf(ctx, analysis).reactions });
+    // This is a layout example only. A real handoff needs the actual end cuts,
+    // plate placement and matching external design records for this revision.
+    // For the 6:12 sample, cut horizontal seats over the bottom chord and a plumb ridge.
+    const halfChord = 5.5 / 2, heel = halfChord * Math.sqrt(5);
+    const cut = (member: string, start: number, end: number, a: number, b: number) => ({
+      member, start_inset_in: start, end_inset_in: end, start_angle_deg: Math.atan(a) * 180 / Math.PI, end_angle_deg: Math.atan(b) * 180 / Math.PI,
+    });
+    const fabrication = structural.woodEngineering(ctx, {
+      kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
+      input: {
+        analysis: truss(plates),
+        pieces: [
+          cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
+          cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
+          cut("W2", halfChord, heel / 2 + 1.75 / 2, 0, 0),
+          cut("W3", 3 * Math.sqrt(5), halfChord / 0.8, -2, -0.75),
+        ],
+        plates: Object.keys(meets).flatMap((joint) => (["near", "far"] as const).map((face) => ({
+          joint, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 16, height_in: 12, dx_in: 0, dy_in: 0, angle_deg: 0,
+        }))),
+      },
+    });
+    ctx.report("4. Fabrication without external design records", {
+      status: structural.woodEngineeringOf(ctx, fabrication).status,
+      schedule: structural.trussFabricationSchedule(ctx, fabrication),
+    });
     const type = building.woodTruss(ctx, {
       mark: "T1", configuration: "king_post", span: ft(24), pitch: 6, heel: inch(6), spacing: inch(24),
       lumber: { topChord: { size: "2x6" }, bottomChord: { size: "2x6" }, webs: { size: "2x4" } }, plates: [],
@@ -42822,6 +43004,35 @@ export default defineScript({
 });
 ```
 
+## Check damper placeholders
+
+Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.
+
+Run it: `npm run example -- damper-placeholder --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/damper-placeholder.ts`](../../packages/bim-script/examples/damper-placeholder.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Review a temporary frame with a text-only duct reference." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const partId = ctx.id("frame");
+    const frame = parts.part("FSD frame", { type: "Coordination only", category: "duct_accessory" });
+    frame.box({ length: units.in(18), width: units.in(6), height: units.in(12) });
+    frame.instanceParam("duct_ref", { kind: "text", label: "Duct reference" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("frame-type"), partType: frame.build(),
+      position: { x: 320000, y: 0 }, levelId, values: { duct_ref: "m204-branch-s1" } });
+    ctx.report("Frames for review", checks.clashes(ctx, { ids: [partId], onlyRules: ["duct-damper-placeholder"], includeLinked: false }));
+  },
+});
+```
+
 ## Duct-mounted registers
 
 Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.
@@ -43954,7 +44165,7 @@ export default defineScript({
 
 ## A duct out through the low end of a sloped ceiling
 
-An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
+An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one clears an opening marked open to structure.
 
 Run it: `npm run example -- duct-under-sloped-ceiling`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-under-sloped-ceiling.ts`](../../packages/bim-script/examples/duct-under-sloped-ceiling.ts).
 
@@ -44005,7 +44216,10 @@ export default defineScript({
     const through = duct(0);
     ctx.report("Out through the low end", check([through]));
 
-    ceiling(12, [rect(6, 10.75, 15.5, 13.25)]);
+    const opening = rect(6, 10.75, 15.5, 13.25);
+    ceiling(12, [opening]);
+    // The exposed area marks the plan. There is no ceiling board at its height.
+    building.ceiling(ctx, { level, form: "open_to_structure", height: inch(115), outline: opening });
     ctx.report("Through an opening", check([duct(12)]));
 
     // The finding says the top clears at 8'-11 1/2": down 1'-0 1/2" from 10 ft.

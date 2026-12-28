@@ -1027,6 +1027,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
+  { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -1269,6 +1270,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Review a hosted model pull request",
     builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
+  },
+  {
+    name: "merge-clash-comparison",
+    title: "Compare merge clashes with the target",
+    fixture: "showcase",
+    builds: "Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.",
+    topics: ["checks.mergeBranches", "linked", "merge", "clashes"],
   },
   {
     name: "merge-proposal-checks",
@@ -1798,6 +1806,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
+  { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
   {
     name: "site-yield-sheet",
     title: "Live site yield block on a sheet (C-118)",
@@ -2480,6 +2489,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["radial connector", "angled connector", "revolved end cap", "connector warnings", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
   },
   {
+    name: "damper-placeholder",
+    title: "Check damper placeholders",
+    fixture: "showcase",
+    builds: "Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.",
+    topics: ["duct-damper-placeholder", "checks.clashes", "damper", "duct_ref"],
+  },
+  {
     name: "duct-registers",
     title: "Duct-mounted registers",
     builds: "Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.",
@@ -2585,8 +2601,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
-    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
-    topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
+    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one clears an opening marked open to structure.",
+    topics: ["sloped ceiling", "open to structure duct", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
   },
   {
     name: "hung-panel-clearance",

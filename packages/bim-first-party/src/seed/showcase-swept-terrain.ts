@@ -28,18 +28,18 @@ export function showcaseSweptTerrain(): readonly Command[] {
     placement: { kind: "area", outline: [[0, 0], [1219, 0], [1219, 1219], [0, 1219]].map(([dx = 0, dy = 0]) => ({ x: xMm + dx, y: 399400 + dy })) },
     baseOffsetMm: topMm, size: { thicknessMm: 102 },
   });
-  const lane = (id: string, name: string, yMm: number) => ({
+  const lane = (id: string, name: string, yMm: number): Command => ({
     type: CREATE_FEATURE_LINE, id, name, levelId: "L1", role: "swept_path", sweptPathTerrain: terrain,
     // Keep the break in grade in the 3D path as well as the underlying TIN.
     vertices: [597000, 600000, 609000].map(xMm => ({ xMm, yMm, relativeToSurfaceId: terrain.surfaceId })),
-  } as unknown as Command);
+  });
   const note = (id: string, y: number, size: number, text: string, bold = false): Command => ({
     type: "create_text_note", itemId: "c107-" + id, ownerId: sheetId, at: { x: 45, y }, width: 700,
     textSize: size, paragraphs: [{ runs: [{ text, bold }] }],
   });
   return [
     { type: "create_group", groupId, name: "C-107 Truck ramp study", defaultVisibility: "hide" },
-    { type: IMPORT_LANDXML_SURFACES, landXml: ramp, levelId: "L1" } as unknown as Command,
+    { type: IMPORT_LANDXML_SURFACES, landXml: ramp, levelId: "L1" },
     lane("fl-c107-a", "A  /  SU-30", 406000),
     lane("fl-c107-b", "B  /  SU-30", 394000),
     pad("slab-c107-flush", 590000, 0),
@@ -104,18 +104,18 @@ function clearanceCases(): readonly Command[] {
     return `<Surface name="C108 ${id}"><Definition surfType="TIN"><Pnts>${points.join("")}</Pnts><Faces>${faces.join("")}</Faces></Definition></Surface>`;
   });
   const landXml = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>${surfaces.join("")}</Surfaces></LandXML>`;
-  const lines = cases.map(({ id, label, east, north, limits }) => ({
+  const lines = cases.map(({ id, label, east, north, limits }): Command => ({
     type: CREATE_FEATURE_LINE, id: "fl-c108-" + id, name: "SU-30  /  " + label, levelId: "L1", role: "swept_path",
     sweptPathTerrain: { surfaceId: "gs-c108-" + id, ...limits },
     vertices: [east, east + (id === "trench" ? 6.096 : 3)].map(x => ({ xMm: x * 1000, yMm: north * 1000, relativeToSurfaceId: "gs-c108-" + id })),
-  } as unknown as Command));
+  }));
   const note = (id: string, y: number, text: string, title = false): Command => ({
     type: "create_text_note", itemId: "c108-" + id, ownerId: sheetId, at: { x: 45, y }, width: 700,
     textSize: title ? 6 : 4, paragraphs: [{ runs: [{ text, bold: title }] }],
   });
   return [
     { type: "create_group", groupId, name: "C-108 Truck clearance cases", defaultVisibility: "hide" },
-    { type: IMPORT_LANDXML_SURFACES, landXml, levelId: "L1" } as unknown as Command,
+    { type: IMPORT_LANDXML_SURFACES, landXml, levelId: "L1" },
     ...lines,
     { type: "assign_elements_to_group", ids: cases.flatMap(({ id }) => ["gs-c108-" + id, "fl-c108-" + id]), groupId },
     { type: "create_view", viewId, name: "SU-30 terrain clearance", viewType: "floor_plan",

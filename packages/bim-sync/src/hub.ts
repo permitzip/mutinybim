@@ -814,7 +814,20 @@ export class SyncHub {
     }
     if (isLineageClientMessage(msg)) {
       const lineages = this.options.lineages;
-      this.sendTo(conn, lineages ? await lineages.handle(msg, { actorId: principal.canonicalActor?.id ?? principal.actorId, connectionId: conn.id, actor: this.boundActor(conn.id, principal), ...(principal.lineage ? { lineage: principal.lineage } : {}) }) : { type: "request_refused", requestId: msg.requestId, reason: LINEAGE_OLDER_SERVER_WORDS[LINEAGES_ROLES_FEATURE] ?? "" });
+      const reply = lineages ? await lineages.handle(msg, { actorId: principal.canonicalActor?.id ?? principal.actorId, connectionId: conn.id, actor: this.boundActor(conn.id, principal), ...(principal.lineage ? { lineage: principal.lineage } : {}) }) : { type: "request_refused" as const, requestId: msg.requestId, reason: LINEAGE_OLDER_SERVER_WORDS[LINEAGES_ROLES_FEATURE] ?? "" };
+      if (reply.type === "lineage_compare_result") {
+        for (const difference of reply.differences) {
+          for (const field of difference.fields ?? []) {
+            if (field.key !== "definition") continue;
+            const why = this.unreadableDefinitions(conn.id, [field.before, field.after], difference.kind === "part_type");
+            if (why) {
+              this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: why });
+              return;
+            }
+          }
+        }
+      }
+      this.sendTo(conn, reply);
       return;
     }
     if (msg.type === "merge_preview" || msg.type === "merge_apply") {
@@ -1099,19 +1112,27 @@ export class SyncHub {
       if (conflict.elementKind !== undefined && conflict.elementKind !== "part_type") continue;
       for (const field of conflict.fields ?? []) {
         if (field.path !== "definition") continue;
-        for (const value of [field.base, field.ours, field.theirs]) {
-          if (value == null) continue;
-          // Older merge hosts may omit the record kind. Other records also have a definition.
-          if (conflict.elementKind === undefined && !(typeof value === "object" && "geometry" in value && "connectors" in value)) continue;
-          const definition = storedPartTypeDefinitionSchema.safeParse(value);
-          if (!definition.success) return "This conflict carries an unreadable part definition. Reload the page to open the current model.";
-          // A category or mounting a newer version wrote reads as generic or blank everywhere, so it is no reason to refuse.
-          const { category, hosting, ...rest } = definition.data;
-          const mode = knownHostingMode(hosting);
-          const why = this.unreadableRecords(connectionId, [], [{ ...rest, category: readPartCategory(category)?.behavesAs ?? "generic", ...(mode ? { hosting: mode } : {}) }]);
-          if (why) return why;
-        }
+        const why = this.unreadableDefinitions(connectionId, [field.base, field.ours, field.theirs], conflict.elementKind === "part_type");
+        if (why) return why;
       }
+    }
+    return null;
+  }
+
+  /** Both comparisons and merge conflicts carry full field values, including
+   * definitions no longer present in the active model. The wire values stay intact. */
+  private unreadableDefinitions(connectionId: string, values: readonly unknown[], knownPart: boolean): string | null {
+    for (const value of values) {
+      if (value == null) continue;
+      // Older merge hosts can omit the kind. A comparison reports only the second side's kind.
+      if (!knownPart && !(typeof value === "object" && "geometry" in value && "connectors" in value)) continue;
+      const definition = storedPartTypeDefinitionSchema.safeParse(value);
+      if (!definition.success) return "This comparison carries an unreadable part definition. Reload the page to open the current model.";
+      // A category or mounting a newer version wrote reads as generic or blank everywhere, so it is no reason to refuse.
+      const { category, hosting, ...rest } = definition.data;
+      const mode = knownHostingMode(hosting);
+      const why = this.unreadableRecords(connectionId, [], [{ ...rest, category: readPartCategory(category)?.behavesAs ?? "generic", ...(mode ? { hosting: mode } : {}) }]);
+      if (why) return why;
     }
     return null;
   }
