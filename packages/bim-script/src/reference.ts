@@ -11566,6 +11566,14 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+/** Breaker minimum, table ground and the complete manual conductors for electrical.setBranchWire. */
+export interface BranchWireResult {
+  readonly edition: string;
+  readonly minimum: string;
+  readonly tableGround: string;
+  readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
+}
+
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;

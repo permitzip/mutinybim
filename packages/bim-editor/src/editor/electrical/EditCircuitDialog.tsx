@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { CircleAlert, Ruler, Save, Trash2, X } from 'lucide-react'
 import { PERMITZIP_DESIGN_CRITERIA, type NecEdition } from '@permitzip/bim-calc'
-import { electricalNodeSizingReport, sizeFeederFromDemand, describeCircuit, distributionOf, feederTypeText, slotChoiceLabel, slotChoices, type ElectricalLoadEngine, planEditCircuit, linkLoad } from '@permitzip/bim-pack-electrical'
+import { branchWireForVoltageDrop, electricalLinkDesign, electricalNodeSizingReport, sizeFeederFromDemand, describeCircuit, distributionOf, feederTypeText, slotChoiceLabel, slotChoices, type ElectricalLoadEngine, planEditCircuit, linkLoad } from '@permitzip/bim-pack-electrical'
 import { organizationOf, type ConductorSet, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
@@ -35,13 +35,14 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
   const els = model.elements
   const link = els[linkId]
   const circuit = link?.kind === 'service_link' ? describeCircuit(els, link) : null
-  const conductors = link?.kind === 'service_link' ? link.electrical?.conductors : undefined
+  const design = link?.kind === 'service_link' ? electricalLinkDesign(link) : undefined
+  const conductors = design?.conductors
   const [description, setDescription] = useState(circuit?.description ?? '')
   const [breaker, setBreaker] = useState(circuit?.ratingA ? String(circuit.ratingA) : '')
   const [slotsKey, setSlotsKey] = useState(circuit?.positions.join(',') ?? '')
   const [wire, setWire] = useState<string>(conductors?.phaseSize ?? DEFAULT_WIRE)
   const [material, setMaterial] = useState<'cu' | 'al'>(conductors?.material ?? 'cu')
-  const [lengthFt, setLengthFt] = useState(link?.kind === 'service_link' && link.electrical?.lengthFt ? String(link.electrical.lengthFt) : '')
+  const [lengthFt, setLengthFt] = useState(design?.lengthFt ? String(design.lengthFt) : '')
   const [sized, setSized] = useState<string | null>(null)
   const [sizedSet, setSizedSet] = useState<ConductorSet | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -79,6 +80,9 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
   const useSized = sizedSet !== null && sizedSet.phaseSize === wire && sizedSet.material === material
   const nextConductors: ConductorSet | null = wire === DEFAULT_WIRE ? null : useSized ? sizedSet : { sets: conductors?.sets ?? 1, phaseSize: wire, ...(conductors?.groundSize ? { groundSize: conductors.groundSize } : {}), ...(conductors?.neutralSize ? { neutralSize: conductors.neutralSize } : {}), material }
   const wireChanged = useSized ? JSON.stringify(sizedSet) !== JSON.stringify(conductors ?? null) : (conductors?.phaseSize ?? DEFAULT_WIRE) !== wire || (wire !== DEFAULT_WIRE && (conductors?.material ?? 'cu') !== material)
+  const override = wireChanged && wire !== DEFAULT_WIRE && circuit.role === 'branch'
+    ? branchWireForVoltageDrop(model, link, wire, material, breakerA, sizing?.edition)
+    : null
   const lengthNum = lengthFt.trim() === '' ? null : Number(lengthFt)
   const lengthBad = lengthNum !== null && (!Number.isFinite(lengthNum) || lengthNum <= 0)
   const fedId = circuit.role === 'feeder' ? circuit.feeds?.elementId : undefined
@@ -104,10 +108,10 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
     description,
     ...(choices.length > 0 && slotsKey ? { positions: slotsKey.split(',').map(Number) } : {}),
     ...(!breakerBad && breakerA !== (circuit.ratingA ?? null) ? { ratingA: breakerA } : {}),
-    ...(wireChanged ? { conductors: nextConductors } : {}),
+    ...(wireChanged ? { conductors: override?.conductors ?? nextConductors } : {}),
     ...(circuit.role === 'feeder' && !lengthBad ? { lengthFt: lengthNum } : {}),
   })
-  const why = breakerBad ? 'The breaker is amps, a number above 0.' : lengthBad ? 'The length is feet, a number above 0.' : !plan.ok && plan.reason !== 'Nothing changed.' ? plan.reason : null
+  const why = breakerBad ? 'The breaker is amps, a number above 0.' : lengthBad ? 'The length is feet, a number above 0.' : override?.refused ? override.refused : !plan.ok && plan.reason !== 'Nothing changed.' ? plan.reason : null
 
   const save = (e: React.FormEvent) => {
     e.preventDefault()
@@ -213,7 +217,11 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing }: { 
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                <FieldDescription>Upsize for voltage drop here; it prints as the real size.</FieldDescription>
+                <FieldDescription>
+                  {override?.conductors
+                    ? `Equipment ground #${override.conductors.groundSize} for voltage drop (NEC ${override.edition}, 250.122).`
+                    : 'Choose a larger wire for voltage drop, or use the breaker default.'}
+                </FieldDescription>
               </Field>
               {circuit.role === 'feeder' && (
                 <Field className="col-span-2">

@@ -428,7 +428,21 @@ function scenarioInput(spec: readonly LoadScenarioSpec[]): readonly Record<strin
   });
 }
 
+export interface BranchWireResult {
+  readonly edition: string;
+  readonly minimum: string;
+  readonly tableGround: string;
+  readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
+}
+
 export const electrical = {
+  /** Override a single-set branch for voltage drop, keeping its breaker and material. */
+  setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult {
+    const result = ctx.read<BranchWireResult>("electrical.branch_wire", spec);
+    ctx.edit({ type: "edit_service_link", linkId: spec.linkId, electrical: { conductors: result.conductors } });
+    return result;
+  },
+
   /** Checks one box's volume against what NEC 314.16(B) asks for its contents (`nec.box_fill`). Reads nothing from the model and edits nothing. */
   boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult {
     assertKnownOptions(spec, BOX_FILL_OPTIONS, "electrical.boxFill");

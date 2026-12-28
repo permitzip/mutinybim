@@ -4731,6 +4731,13 @@ export default defineScript({
     topics: ["photometric overlay", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
+    name: "electrical.setBranchWire",
+    summary: "Set a single-set branch wire size for voltage drop. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.",
+    signature: 'setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult',
+    example: kitExampleSource("branch-wire"),
+    topics: ["branch wire", "voltage drop", "upsize wire", "equipment ground", "grounding conductor", "EGC", "panel schedule wire", "manual wire override", "NEC 250.122(B)"],
+  },
+  {
     name: "electrical.boxFill",
     summary: "Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition). You give the box volume and its contents; nothing is read from the model or assumed. Each device strap takes two allowances for each gang by the largest conductor connected to it, all internal clamps take one by the largest conductor in the box, studs and hickeys one for each kind, grounds one for the first four and a quarter for each more, and terminal blocks one each from 2023. On ok, run.values has the volume of each part, required_in3, available_in3, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. Anything left out, a conductor over 6 AWG, or a terminal block under NEC 2020 gives `Not verified` with the reason in run.issues, so say 0 or [] for none. Compared before rounding. Doesn't cover conduit bodies, pull boxes (314.28), box depth (314.24) or the canopy exception, and doesn't choose a box.",
     signature: "boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult",
