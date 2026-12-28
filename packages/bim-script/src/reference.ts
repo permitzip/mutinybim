@@ -5258,7 +5258,8 @@ export type BranchApprovals = "each_step" | "none";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
 export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
-export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor }
+/** quantity, unit (a bim-units code), unitRate and deduction are optional; cost.checkReport reads them and reconciliation ignores them. */
+export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor; readonly quantity?: number; readonly unit?: string; readonly unitRate?: MoneyAmount; readonly deduction?: true }
 export interface CostReport {
   readonly id: string; readonly revision: string; readonly kind: "approved_budget" | "detail_estimate";
   readonly scope: CostReportScope; readonly lines: readonly CostReportLine[];
@@ -5361,6 +5362,28 @@ export interface CostReconciliation {
   readonly scope: CostReportScope; readonly budget: SourceDocumentPin;
   readonly estimate: SourceDocumentPin; readonly roundingTolerance: MoneyAmount;
   readonly lines: readonly CostLineComparison[]; readonly categories: readonly (CostRollup & { readonly category: string })[]; readonly overall: CostRollup;
+}
+/** A printed subtotal from the supplied sheet, for one category or (category omitted) the whole report. Never one of the lines. */
+export interface PrintedCostSubtotal { readonly category?: string; readonly sourceLine: string; readonly amount: MoneyAmount }
+export interface CostReportCheckOptions { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }
+export type CostReportFinding =
+  | { readonly kind: "amount_mismatch"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly expected: MoneyAmount; readonly stated: MoneyAmount; readonly difference: MoneyAmount }
+  | { readonly kind: "unit_missing"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly reason: "no_unit" | "unknown_unit"; readonly unit?: string }
+  | { readonly kind: "negative_not_deduction"; readonly severity: "error"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly fields: readonly ("amount" | "quantity")[] }
+  | { readonly kind: "possible_subtotal"; readonly severity: "warning"; readonly sourceLine: string; readonly category: string; readonly line: string; readonly matches: readonly string[] | { readonly categoryIndex: number; readonly exclude: string }; readonly sumOfMatches: MoneyAmount }
+  | { readonly kind: "subtotal_mismatch"; readonly severity: "error"; readonly sourceLine: string; readonly category: string | null; readonly printed: MoneyAmount; readonly computed: MoneyAmount; readonly difference: MoneyAmount };
+export type CostReportFindingKind = CostReportFinding["kind"];
+export interface CheckedCostSubtotal {
+  readonly category: string | null; readonly sourceLine: string; readonly printed: MoneyAmount; readonly computed: MoneyAmount;
+  readonly difference: MoneyAmount; readonly status: "match" | "within_rounding" | "material_difference"; readonly rows: number;
+}
+export interface CostReportCheck {
+  /** For large groups, matches references this array by zero-based index and excludes the candidate's own source line. */
+  readonly subtotalSources: readonly { readonly category: string; readonly sourceLines: readonly string[] }[];
+  readonly report: { readonly id: string; readonly revision: string; readonly kind: CostReport["kind"] }; readonly roundingTolerance: MoneyAmount;
+  readonly status: "clean" | "findings"; readonly findings: readonly CostReportFinding[]; readonly subtotals: readonly CheckedCostSubtotal[];
+  readonly counts: Readonly<Record<CostReportFindingKind, number>>;
+  readonly checked: { readonly lines: number; readonly withQuantity: number; readonly withRateAndQuantity: number };
 }
 export type DeliverableKind = "sheet" | "calculation" | "report" | "editable";
 export type DeliverableStatus = "missing" | "waived" | "received" | "reviewed" | "signed";
@@ -15692,7 +15715,11 @@ export interface QuantityContributor {
 }
 export interface QuantityDeltaEvidence extends QuantityDelta { readonly contributors?: readonly QuantityContributor[] }
 export interface QuantityChangeSpec { readonly added: readonly string[] }
-export interface QuantityChangeRead { readonly present: readonly string[]; readonly missing: readonly string[]; readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string }
+/** Elements of one kind added, modified and removed. */
+export interface ScriptVersionKindCounts { readonly kind: string; readonly added: number; readonly modified: number; readonly removed: number }
+/** Changed elements counted as added, modified and removed, in all and per kind. */
+export interface ScriptVersionElementCounts { readonly added: number; readonly modified: number; readonly removed: number; readonly byKind: readonly ScriptVersionKindCounts[] }
+export interface QuantityChangeRead { readonly present: readonly string[]; readonly missing: readonly string[]; readonly lines: readonly QuantityDeltaEvidence[]; readonly elements: ScriptVersionElementCounts; readonly digest: string }
 export interface QuantityChangeBlockSpec extends QuantityChangeSpec { readonly from: string; readonly to: string }
 export interface QuantityChangeBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 export interface BidPackageDef {
@@ -15741,6 +15768,8 @@ export interface VersionDeltaSpec { readonly from?: string; readonly to?: string
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;
   readonly fromRevision: number; readonly toRevision: number; readonly changedCount: number;
+  /** changedCount counted as added, modified and removed, in all and per kind. */
+  readonly elements: ScriptVersionElementCounts;
   readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string;
 }
 export interface PricedDeltaLine {

@@ -1081,6 +1081,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["budget", "estimate", "cost", "rollup", "reconciliation", "rounding", "pin"],
   },
   {
+    name: "estimate-arithmetic",
+    title: "Check an estimate's own arithmetic",
+    builds: "Checks a synthetic bill of quantities before it is pinned: a transposed quantity × rate, a negative line not marked as a deduction, a subtotal passed as a line and a printed subtotal off by a typo. Reports only.",
+    topics: ["estimate", "bill of quantities", "arithmetic", "subtotal", "deduction", "cost"],
+  },
+  {
     name: "power-variant-paths",
     title: "Power variant paths",
     builds: "Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.",

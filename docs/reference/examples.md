@@ -22713,6 +22713,58 @@ export default defineScript({
 });
 ```
 
+## Check an estimate's own arithmetic
+
+Checks a synthetic bill of quantities before it is pinned: a transposed quantity × rate, a negative line not marked as a deduction, a subtotal passed as a line and a printed subtotal off by a typo. Reports only.
+
+Run it: `npm run example -- estimate-arithmetic`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/estimate-arithmetic.ts`](../../packages/bim-script/examples/estimate-arithmetic.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check a supplied bill of quantities adds up before it is pinned. No model, no rates, no edits.
+// npm run example -- estimate-arithmetic
+import { cost, defineScript, type CostReport } from "@permitzip/bim-script";
+
+const usd = (minor: number) => ({ minor, currency: "USD" });
+const scope = { projectId: "sample-building", scopeId: "phase-1", basis: "direct-costs-before-tax", currency: "USD" };
+// A synthetic estimate as structured lines (a script never reads the spreadsheet itself).
+const estimate: CostReport = { id: "est-07", revision: "B", kind: "detail_estimate", scope, lines: [
+  // 412 m3 at $185.00 is $76,220.00; the sheet printed $72,620.00 (two digits transposed).
+  { category: "03 Concrete", line: "slab-on-grade", sourceLine: "BOQ!A12:F12", quantity: 412, unit: "m3", unitRate: usd(18_500), amount: usd(7_262_000) },
+  { category: "03 Concrete", line: "footings", sourceLine: "BOQ!A13:F13", quantity: 38, unit: "m3", unitRate: usd(21_000), amount: usd(798_000) },
+  { category: "03 Concrete", line: "credit-rebar", sourceLine: "BOQ!A14:F14", amount: usd(-150_000), deduction: true },
+  // A negative line nobody marked as a deduction.
+  { category: "03 Concrete", line: "formwork", sourceLine: "BOQ!A15:F15", quantity: 120, unit: "m2", unitRate: usd(-2_500), amount: usd(-300_000) },
+  { category: "05 Metals", line: "columns", sourceLine: "BOQ!A21:F21", quantity: 640, unit: "ft", unitRate: usd(14_500), amount: usd(9_280_000) },
+  { category: "05 Metals", line: "girders", sourceLine: "BOQ!A22:F22", quantity: 410, unit: "ft", unitRate: usd(16_000), amount: usd(6_560_000) },
+  // The metals subtotal copied in as if it were a line.
+  { category: "05 Metals", line: "metals-total", sourceLine: "BOQ!A23:F23", amount: usd(15_840_000) },
+] };
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = cost.checkReport(estimate, {
+      roundingTolerance: usd(100),
+      // The sheet's own printed totals, passed apart from the lines. The concrete one has a typo ($71,600.00 for
+      // $76,100.00); the metals one is right, but the copied-in total row makes its lines add up to twice as much.
+      subtotals: [
+        { category: "03 Concrete", sourceLine: "BOQ!F16", amount: usd(7_160_000) },
+        { category: "05 Metals", sourceLine: "BOQ!F24", amount: usd(15_840_000) },
+      ],
+    });
+    ctx.report("Estimate arithmetic", {
+      status: check.status,
+      counts: check.counts,
+      findings: check.findings.map((finding) => ({ kind: finding.kind, severity: finding.severity, sourceLine: finding.sourceLine })),
+      subtotals: check.subtotals.map(({ category, sourceLine, status }) => ({ category, sourceLine, status })),
+    });
+  },
+});
+```
+
 ## Power variant paths
 
 Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.
@@ -23285,7 +23337,8 @@ Run it: `npm run example -- quantity-change-block`, or paste it to an assistant 
  * A live quantity change table on a sheet (#2274, Showcase G-935).
  *
  * Reads the quantity change the named elements make to the model as it stands
- * (cost.quantityChange): the model without them against the model with them.
+ * (cost.quantityChange): the model without them against the model with them,
+ * and counts those elements per kind.
  * Then it puts the same table on a new sheet as a live block
  * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
  * only the two issue names and the element ids; each time the sheet draws or
@@ -23318,6 +23371,7 @@ export default defineScript({
       elements: change.present,
       notInModel: change.missing,
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      addedByKind: change.elements.byKind.map((row) => `${row.added} ${row.kind}`),
       digest: change.digest,
     });
     if (change.present.length === 0) {
@@ -23417,7 +23471,8 @@ Run it: `npm run example -- version-delta`, or paste it to an assistant connecte
  * then save "Issue 2". This script reads the quantity change between them:
  * the host resolves both names through the model's saved versions and reads
  * only the elements that changed, before the script runs. Each line names
- * the elements behind it. Nothing is priced: pass `change.lines` to
+ * the elements behind it, and the changed elements are counted per kind as
+ * added, modified or removed. Nothing is priced: pass `change.lines` to
  * `cost.priceDelta` with your own book when you want money. Saves nothing.
  *
  * On a model server without saved versions (or before both are saved) the
@@ -23445,6 +23500,8 @@ export default defineScript({
       from: `${change.fromName} (version ${change.fromRevision})`,
       to: `${change.toName} (version ${change.toRevision})`,
       changedElements: change.changedCount,
+      elements: { added: change.elements.added, modified: change.elements.modified, removed: change.elements.removed },
+      byKind: change.elements.byKind.map((row) => `${row.kind}: ${row.added} added, ${row.modified} modified, ${row.removed} removed`),
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
       digest: change.digest,
     });
