@@ -84,7 +84,7 @@ function mountFind(root: ParentNode): void {
 function mountNewModel(root: ParentNode): void {
   const sheet = root.querySelector<HTMLElement>("#new-model");
   const showStart = (): void => {
-    const chosen = sheet?.querySelector<HTMLInputElement>('input[name="start"]:checked')?.value;
+    const chosen = sheet?.querySelector<HTMLInputElement>('input[name="start"]:checked')?.value ?? "";
     for (const part of sheet?.querySelectorAll<HTMLElement>("[data-start-for]") ?? []) part.hidden = part.dataset.startFor !== chosen;
   };
   sheet?.addEventListener("change", showStart);
@@ -119,6 +119,8 @@ export function mountMyModels(root: ParentNode): void {
   root.querySelectorAll<HTMLImageElement>("img[data-model-picture]").forEach(watchPicture);
   mountFind(root);
   mountNewModel(root);
+  // A fragment link alone leaves the old source and "Everything in it" selected.
+  root.querySelector("#new-template form")?.addEventListener("reset", () => { location.hash = "templates"; });
 }
 
 if (typeof document !== "undefined" && document.querySelector("#models")) mountMyModels(document);

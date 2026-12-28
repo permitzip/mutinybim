@@ -220,29 +220,33 @@ function NewModel({ templates, start, first }: { templates: readonly ModelRow[];
     ...starters.map((starter) => ({ value: starter.kind as string, label: starter.label, picture: null, about: <StarterContents starter={starter} /> })),
     ...templates.map((m) => ({ value: `${TEMPLATE_START}${m.id}`, label: m.name, picture: `/models/${m.id}/picture`, about: <p>Your title blocks, styles and levels, ready to use.</p> })),
   ];
-  const chosen = choices.find(({ value }) => value === start) ?? choices.find(({ value }) => value === DEFAULT_STARTER) ?? choices[0];
+  const chosen = choices.find(({ value }) => value === (start ?? DEFAULT_STARTER));
   return (
     <li id="new-model" className={cn(OPENS, first && "flex group-has-[#new-template:target]/page:hidden")} data-testid="new-model">
-      {!chosen ? <AskSheet actions={null}>No starting points are available on this server right now.</AskSheet> : (
+      {choices.length === 0 ? <AskSheet actions={null}>No starting points are available on this server right now.</AskSheet> : (
         <form method="post" action="/models" className="flex flex-col gap-2">
           <input type="hidden" name="creation_key" value={randomUUID()} />
+          {!chosen && <>
+            <input type="hidden" name="choose_start" value="1" />
+            <p role="alert" data-start-for="">That starting point is no longer available. Choose another one below.</p>
+          </>}
           <Paper className={cn(SHEET, RAISED, "flex flex-col gap-2 p-2")}>
             <div className="relative min-h-28 flex-1 noscript:invisible">
               {choices.map(({ value, picture }) => picture && (
-                <div key={value} hidden={value !== chosen.value} data-start-for={value}>
+                <div key={value} hidden={value !== chosen?.value} data-start-for={value}>
                   <PaperDrawing src={picture} loading="lazy" data-model-picture="" />
                 </div>
               ))}
             </div>
             <fieldset className="flex min-w-0 flex-wrap gap-1">
               <legend className="sr-only">Start from</legend>
-              {choices.map(({ value, label }) => <ChoiceChip key={value} name="start" value={value} defaultChecked={value === chosen.value}>{label}</ChoiceChip>)}
+              {choices.map(({ value, label }) => <ChoiceChip key={value} name="start" value={value} required defaultChecked={value === chosen?.value}>{label}</ChoiceChip>)}
             </fieldset>
           </Paper>
           <noscript><p className="text-sm text-(--mutiny-muted)">Blank is an empty model. Sample building is a finished one to look around in. A template brings its title blocks, styles and levels.</p></noscript>
           {first && <p className="text-sm text-(--mutiny-muted)">No models yet. Name your first one.</p>}
           <div className="text-sm text-(--mutiny-muted) noscript:hidden" aria-live="polite">
-            {choices.map(({ value, about }) => <div key={value} hidden={value !== chosen.value} data-start-for={value}>{about}</div>)}
+            {choices.map(({ value, about }) => <div key={value} hidden={value !== chosen?.value} data-start-for={value}>{about}</div>)}
           </div>
           <Input name="name" required maxLength={120} placeholder="Name, such as Sample Warehouse" aria-label="Name of the new model" />
           <div className="flex gap-2">
@@ -299,7 +303,7 @@ function NewTemplate({ sources }: { sources: readonly ModelRow[] }) {
         )}
         <div className="flex gap-2">
           <Button type="submit" size="lg" className="font-semibold">Make the template</Button>
-          <Button asChild size="lg" variant="ghost" className={QUIET}><a href="#templates">Cancel</a></Button>
+          <Button type="reset" size="lg" variant="ghost" className={QUIET}>Cancel</Button>
         </div>
       </form>
     </li>

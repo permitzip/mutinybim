@@ -1948,7 +1948,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (method === "POST") {
         const form = await readForm(req);
         const name = (form.get("name") ?? "").trim().slice(0, 120);
-        const start = form.get("start") ?? DEFAULT_STARTER;
+        // A stale link showed no selected starter. Only direct requests without a choice keep the blank default.
+        const start = form.get("start") ?? (form.has("choose_start") ? "" : DEFAULT_STARTER);
         if (!name) {
           const view = await modelsView(user, { kind: "error", text: "Give the model a name." }, 400);
           return html(res, view.status, view.body);
@@ -1957,11 +1958,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const template = templateId && await ownTemplate(user, templateId) ? await models.head(templateId) : null;
         // Asked again after the read: a handover can finish while the template loads.
         if (templateId && !(template && await ownTemplate(user, templateId))) {
-          const view = await modelsView(user, { kind: "error", text: "That template is no longer yours to use. Press New model and choose another start." }, 400);
+          const view = await modelsView(user, { kind: "error", text: "That template is no longer yours to use. Press New model and choose another start." }, 400, false, null, start);
           return html(res, view.status, view.body);
         }
         if (!template && (!isStarterKind(start) || !previewOfStarter(start))) {
-          const view = await modelsView(user, { kind: "error", text: "That model starter is not available. Press New model and choose another start." }, 400);
+          const view = await modelsView(user, { kind: "error", text: "That model starter is not available. Press New model and choose another start." }, 400, false, null, start);
           return html(res, view.status, view.body);
         }
         const key = form.get("creation_key") ?? randomUUID();

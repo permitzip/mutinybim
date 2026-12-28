@@ -75,6 +75,39 @@ async function seedProject(id = "m-aaaaaaaaaaaaaaaaaaaa", ownerId = "ana"): Prom
   return id;
 }
 
+test("a stale template link needs a new choice and gives no information about another owner", async () => {
+  const template = await made(await send("/models/templates", { creation_key: randomUUID(), name: "Secret office", from: "", keeps: "setup" }));
+  const link = `${origin}/models?start=template%3A${template}`;
+  const unavailable = async (cookie: string) => {
+    const response = await fetch(link, { headers: { cookie } });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("That starting point is no longer available.");
+    expect(html).not.toContain("Secret office");
+    expect(html).not.toContain(template);
+    expect(html).toContain('name="choose_start"');
+    const choices = html.match(/<input[^>]*name="start"[^>]*>/g) ?? [];
+    expect(choices).toHaveLength(2);
+    for (const choice of choices) {
+      expect(choice).toContain("required");
+      expect(choice).not.toContain("checked");
+    }
+  };
+  await unavailable(ben);
+  expect((await send(`/models/${template}/delete`, {})).status).toBe(303);
+  await unavailable(ana);
+  const form = { creation_key: randomUUID(), name: "New office", choose_start: "1" };
+  expect((await send("/models", form)).status).toBe(400);
+  expect(await app.db.modelsOf("ana")).toEqual([]);
+  await made(await send("/models", { ...form, start: "blank" }));
+  const page = await modelsHtml();
+  expect(page).not.toContain('name="choose_start"');
+  expect(page).toMatch(/<input(?=[^>]*name="start")(?=[^>]*checked="")[^>]*value="blank"/);
+  expect(page).toMatch(/<button[^>]*type="reset"[^>]*>Cancel<\/button>/);
+  await made(await send("/models", { name: "Direct" }));
+  expect(await app.db.modelsOf("ana")).toHaveLength(2);
+});
+
 test("a template made from a project keeps its drawing setup, and a model started from it is separate", async () => {
   const project = await seedProject();
   const form = { creation_key: randomUUID(), name: "Office standard", from: project, keeps: "setup" };

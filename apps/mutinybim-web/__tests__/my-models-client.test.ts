@@ -14,6 +14,12 @@ const page = `
   </ul></section>
   <p hidden data-find-none></p>
   <section data-find-section id="templates">${tile("Office standard")}<a data-start="template:t1" href="/models?start=x#new-model">Start a model</a></section>
+  <section id="new-template"><form>
+    <input name="name">
+    <select name="from"><option value="">Blank</option><option value="source">Existing</option></select>
+    <select name="keeps"><option value="setup">Setup</option><option value="everything">Everything</option></select>
+    <button type="reset">Cancel</button>
+  </form></section>
   <a><img data-model-picture src="/models/m-1/picture"><span hidden data-no-picture>No drawing yet</span></a>
   <time data-day="relative" datetime="${new Date().toISOString()}">Dec 1</time>`;
 
@@ -55,6 +61,32 @@ test("Start a model opens New model with that template chosen", () => {
   expect(box.value).toBe("");
   expect(shown()).toHaveLength(3);
   expect(document.activeElement).toBe(get('input[name="name"]'));
+});
+
+test("cancel clears the template name, source and copy choice before reopening", () => {
+  location.hash = "new-template";
+  const form = get<HTMLFormElement>("#new-template form");
+  const name = get<HTMLInputElement>("#new-template input");
+  const source = get<HTMLSelectElement>("#new-template select[name=from]");
+  const keeps = get<HTMLSelectElement>("#new-template select[name=keeps]");
+  name.value = "Internal";
+  source.value = "source";
+  keeps.value = "everything";
+  get<HTMLButtonElement>("#new-template button").click();
+  expect(location.hash).toBe("#templates");
+  location.hash = "new-template";
+  expect(Object.fromEntries(new FormData(form))).toEqual({ name: "", from: "", keeps: "setup" });
+});
+
+test("a missing starting point stays visible until an explicit choice", () => {
+  document.body.innerHTML = page.replace(" checked", "").replace("<p data-start-for=", '<p data-start-for="">Choose again</p><p data-start-for=');
+  mountMyModels(document);
+  const warning = get('[data-start-for=""]');
+  expect(warning.hidden).toBe(false);
+  expect(get('[data-start-for="blank"]').hidden).toBe(true);
+  get<HTMLInputElement>('input[value="blank"]').click();
+  expect(warning.hidden).toBe(true);
+  expect(get('[data-start-for="blank"]').hidden).toBe(false);
 });
 
 test("a picture still being drawn shows once it is ready", () => {
