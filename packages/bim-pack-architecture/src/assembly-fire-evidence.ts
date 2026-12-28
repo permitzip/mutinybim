@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementValueSource, handoffSourceReceipt, handoffValue,
+  handoffSourceReceipt, handoffValue, isLiveElement, isReadonlyArray,
   type HandoffSnapshot, type HandoffSourcePin, type HandoffSourceReceipt, type HandoffValue, type ModelState,
 } from "@permitzip/bim-kernel";
 import { measure, type Measure } from "@permitzip/bim-units";
-import { FIRE_RESISTANCE_RATING } from "./ratings";
+import { fireResistanceOf } from "./ratings";
 
 /**
  * A read-only handoff list for fire-rated assemblies. For each assembly it keeps
@@ -93,23 +93,23 @@ function performanceOf(value: FirePerformance): RecordedFirePerformance | null {
 }
 
 function participantOf(model: ModelState, id: string): AssemblyFireParticipant {
-  const el = model.elements[id];
-  if (!el) return { id, kind: null, modelValue: null };
-  const hours = FIRE_RESISTANCE_RATING.read(el, model.elements);
-  const duration = hours !== null && Number.isFinite(hours) && hours > 0 ? handoffValue(measure("time", hours, "h"), "time", "min") : undefined;
-  if (!duration) return { id, kind: el.kind, modelValue: null };
-  const own = FIRE_RESISTANCE_RATING.parameterKeys.some((key) => elementValueSource(model.elements, el, key).from === "instance");
+  const el = Object.hasOwn(model.elements, id) ? model.elements[id] : undefined;
+  if (!isLiveElement(el)) return { id, kind: null, modelValue: null };
+  const rating = fireResistanceOf(el, model.elements);
+  const duration = rating && handoffValue(measure("time", rating.hours, "h"), "time", "min");
+  if (!rating || !duration) return { id, kind: el.kind, modelValue: null };
   const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
-  return { id, kind: el.kind, modelValue: { duration, source: own ? "instance" : "type", ...(typeId && !own ? { typeId } : {}) } };
+  return { id, kind: el.kind, modelValue: { duration, source: rating.from, ...(typeId && rating.from === "type" ? { typeId } : {}) } };
 }
 
 /** Check the shape of one row. Returns the problem in words, or null. */
 export function assemblyFireInputProblem(row: AssemblyFireEvidenceInput): string | null {
-  if (!row.id.trim() || !ASSEMBLY_FIRE_ROLES.includes(row.role)) return "Give each assembly an ID and one of the listed roles.";
-  if (!row.participants.length || row.participants.length > ASSEMBLY_FIRE_MAX_PARTICIPANTS || new Set(row.participants).size !== row.participants.length) {
+  if (typeof row.id !== "string" || !row.id.trim() || !ASSEMBLY_FIRE_ROLES.includes(row.role)) return "Give each assembly an ID and one of the listed roles.";
+  if (!isReadonlyArray(row.participants) || !row.participants.length || row.participants.length > ASSEMBLY_FIRE_MAX_PARTICIPANTS
+    || row.participants.some((id) => typeof id !== "string" || !id.trim()) || new Set(row.participants).size !== row.participants.length) {
     return `Assembly "${row.id}" needs one to ${ASSEMBLY_FIRE_MAX_PARTICIPANTS} unique element IDs.`;
   }
-  if ((row.evidence?.length ?? 0) > ASSEMBLY_FIRE_MAX_EVIDENCE) return `Assembly "${row.id}" takes at most ${ASSEMBLY_FIRE_MAX_EVIDENCE} evidence references.`;
+  if (row.evidence !== undefined && (!isReadonlyArray(row.evidence) || row.evidence.length > ASSEMBLY_FIRE_MAX_EVIDENCE)) return `Assembly "${row.id}" takes at most ${ASSEMBLY_FIRE_MAX_EVIDENCE} evidence references.`;
   return null;
 }
 

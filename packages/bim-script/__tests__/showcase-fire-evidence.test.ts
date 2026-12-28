@@ -5,6 +5,7 @@
  * fire-evidence example on the Showcase and fails when the sheet's table, or the example's rows, drift apart.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { asElementId } from "@permitzip/bim-kernel";
 import {
   FIRE_EVIDENCE_DIGEST, FIRE_EVIDENCE_ROWS, FIRE_EVIDENCE_SHEET, FIRE_EVIDENCE_TABLE, FIRE_EVIDENCE_UNDERLAY, fireEvidenceTableRows,
 } from "@permitzip/bim-first-party/seed";
@@ -39,4 +40,19 @@ it("G-942's table is what the fire-evidence example reads on the Showcase", asyn
   const props = (table as { props?: { scheduleV2?: { source?: { rows?: unknown } } } }).props;
   expect(props?.scheduleV2?.source?.rows).toEqual(fireEvidenceTableRows(report.rows));
   expect(JSON.stringify(model.elements)).toBe(before);
+});
+
+it("picks up revision B when the cited floor basis is linked, and refuses a detached copy", async () => {
+  const model = showcase();
+  const page = model.elements[FIRE_EVIDENCE_UNDERLAY];
+  if (page?.kind !== "drawing_underlay") throw new Error("Missing the fire basis page");
+  const id = asElementId("underlay-g942-fire-basis-rev-b");
+  for (const ref of ["showcase/Fire basis revision B.pdf", ""]) {
+    const basis = { ...page, id, source: { ...page.source, ref } };
+    const linked = { ...model, elements: { ...model.elements, [id]: basis } };
+    const slice = sliceModel(linked, fireEvidence.manifest.reads);
+    const out = await runScript(fireEvidence, { slice, values: {}, scriptHash: "sha256:g942-revision-b" });
+    const report = out.report?.find((r) => r.label === "Full fire evidence report")?.value as AssemblyFireEvidenceReport | undefined;
+    expect(report?.rows.find((row) => row.id === "F-2")?.requirement?.basis.status).toBe(ref ? "pinned" : "unverified");
+  }
 });

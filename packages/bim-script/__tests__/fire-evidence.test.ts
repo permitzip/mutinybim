@@ -12,7 +12,7 @@ const resistance = (minutes: number, criteria = "Example resistance test") => ({
 const reaction = { kind: "reaction_to_fire" as const, classification: "Class B", system: "Example classification" };
 const wholeAssembly = { source: listing, assemblyReference: "W-123", coverage: "assembly", performanceKind: "resistance" } as const;
 const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
-const READS = ["wall-1", "wall-2", "f-type", "roof-1", "slab-1", "glazing", "basis-page", "test-page"];
+const READS = ["wall-1", "wall-2", "f-type", "roof-1", "slab-1", "glazing", "basis-page", "test-page", "gone-page", "missing-beam"];
 
 async function fixture() {
   let head: ModelState = { modelId: "fire-evidence-demo", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -42,9 +42,9 @@ async function fixture() {
   return head;
 }
 
-function review(head: ModelState, spec: AssemblyFireEvidenceSpec) {
+function review(head: ModelState, spec: AssemblyFireEvidenceSpec, ids = READS) {
   const script = defineScript({
-    kind: "layout", reads: { ids: READS, levels: true }, parameters: {},
+    kind: "layout", reads: { ids, levels: true }, parameters: {},
     run(ctx) { ctx.report("Fire evidence", checks.assemblyFireEvidence(ctx, spec)); },
   });
   return runScript(script, { slice: sliceModel(head, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "fire-evidence" });
@@ -58,6 +58,45 @@ async function reportOf(head: ModelState, spec: AssemblyFireEvidenceSpec) {
 }
 
 describe("checks.assemblyFireEvidence", () => {
+  it("attributes the rating to the parameter that supplied it, even when another is set", async () => {
+    const head = await fixture();
+    const wall = head.elements["wall-1"];
+    if (wall?.kind !== "wall") throw new Error("Missing rated wall");
+    const value = async (values: Record<string, string | number>) => reportOf({
+      ...head, elements: { ...head.elements, [wall.id]: { ...wall, values } },
+    }, { rows: [{ id: "W", role: "wall", participants: [wall.id] }] });
+    expect(await value({ "arch.fire_rating": "45 min" })).toMatchObject({ rows: [{ participants: [
+      { modelValue: { duration: { value: 90 }, source: "type", typeId: "f-type" } },
+    ] }] });
+    expect(await value({ "arch.fire_resistance": 0, "arch.fire_rating": "45 min" })).toMatchObject({ rows: [{ participants: [
+      { modelValue: { duration: { value: 45 }, source: "instance" } },
+    ] }] });
+  });
+
+  it("cannot cite a removed participant or a removed drawing even when its old digest matches", async () => {
+    const head = await fixture();
+    const elements = { ...head.elements };
+    for (const id of ["wall-1", basis.underlayId, listing.underlayId]) {
+      const el = elements[id];
+      if (!el) throw new Error("Missing test record");
+      const removed = { ...el, deleted: true };
+      elements[id] = removed;
+    }
+    const report = await reportOf({ ...head, elements }, { rows: [
+      { id: "W", role: "wall", participants: ["wall-1"], requirement: { fire: resistance(60), basis },
+        declaration: { fire: resistance(60), assemblyReference: "W-123" }, evidence: [wholeAssembly] },
+    ] });
+    expect(report).toMatchObject({ rows: [
+      { state: "unverified", participants: [{ kind: null, modelValue: null }], requirement: { basis: { status: "missing" } }, evidence: [{ source: { status: "missing" } }] },
+    ] });
+  });
+
+  it("distinguishes a source outside the script reads from a missing source", async () => {
+    const head = await fixture();
+    const spec = { rows: [{ id: "W", role: "wall" as const, participants: ["wall-1"], requirement: { fire: resistance(60), basis } }] };
+    await expect(review(head, spec, READS.filter((id) => id !== basis.underlayId))).rejects.toThrow(/basis-page.*reads.ids/);
+  });
+
   it("keeps the requirement, the declared assembly, the model's ratings and matching evidence apart", async () => {
     const head = await fixture(), before = JSON.stringify(head);
     const report = await reportOf(head, { expected: { modelId: head.modelId, revision: head.revision }, rows: [
@@ -120,6 +159,15 @@ describe("checks.assemblyFireEvidence", () => {
       id: `W-${i}`, role: "wall" as const, participants: ["wall-1"], requirement: { fire: resistance(60), basis: { ...basis, digest: value } },
     })) });
     expect(report).toMatchObject({ rows: ["pinned", "stale", "unverified", "unverified"].map((status) => ({ requirement: { basis: { status } } })) });
+  });
+
+  it("refuses misspelled snapshot and source options before preparing a review", async () => {
+    const head = await fixture();
+    const row = { id: "W", role: "wall" as const, participants: ["wall-1"] };
+    const bad = { rows: [row], expecetd: { modelId: head.modelId, revision: 0 } };
+    await expect(review(head, bad)).rejects.toThrow(/expecetd.*expected/);
+    const source = { ...listing, locater: "page 10" };
+    await expect(review(head, { rows: [{ ...row, evidence: [{ ...wholeAssembly, source }] }] })).rejects.toThrow(/locater.*locator/);
   });
 
   it("refuses a changed revision, edits in the same script and malformed rows", async () => {

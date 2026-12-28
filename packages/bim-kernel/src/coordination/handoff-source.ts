@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { measureIn, type Kind, type Measure, type UnitCode } from "@permitzip/bim-units";
 import { CONTENT_DIGEST_RE } from "../authorship/canonical";
+import { isLiveElement } from "../store";
 import type { ModelState } from "../types";
 
 /**
@@ -38,10 +39,10 @@ export interface HandoffValue<K extends Kind = Kind> {
 export function handoffSourceReceipt(model: ModelState, pin: HandoffSourcePin): HandoffSourceReceipt {
   const receipt = { underlayId: pin.underlayId, digest: pin.digest, locator: pin.locator };
   if (!CONTENT_DIGEST_RE.test(pin.digest) || !pin.locator.trim()) return { ...receipt, status: "unverified" };
-  const record = model.elements[pin.underlayId];
-  if (record?.kind !== "drawing_underlay") return { ...receipt, status: "missing" };
+  const record = Object.hasOwn(model.elements, pin.underlayId) ? model.elements[pin.underlayId] : undefined;
+  if (!isLiveElement(record) || record.kind !== "drawing_underlay") return { ...receipt, status: "missing" };
   const source = record.source;
-  if (!source.sourceDigest || !CONTENT_DIGEST_RE.test(source.sourceDigest)) return { ...receipt, status: "unverified" };
+  if (!source?.ref?.trim() || !source.provider?.trim() || !source.sourceDigest || !CONTENT_DIGEST_RE.test(source.sourceDigest)) return { ...receipt, status: "unverified" };
   return { ...receipt, status: source.sourceDigest === pin.digest ? "pinned" : "stale", ...(source.page === undefined ? {} : { page: source.page }) };
 }
 

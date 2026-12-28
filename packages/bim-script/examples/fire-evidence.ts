@@ -8,7 +8,7 @@ export default defineScript({
   kind: "layout",
   reads: {
     ids: ["w-l2-para-e", "type-wall-concrete", "roof-east-flat", "type-roof-flat-concrete", "slab-l2-main", "type-slab-oak",
-      "underlay-g942-fire-basis"],
+      "underlay-g942-fire-basis", "underlay-g942-fire-basis-rev-b"],
   },
   parameters: {},
   run(ctx) {
