@@ -2875,6 +2875,15 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Room area by use");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g033-charts")).toBe(true);
+      } else if (sh.number === "C-116") {
+        // This sheet contains one schedule. Verify all the tasks and both directions of lag.
+        const cells = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        expect(cells.filter((v) => v === "Task")).toHaveLength(9);
+        expect(cells.filter((v) => v === "Milestone")).toHaveLength(2);
+        for (const label of ["IFC WORK SCHEDULE", "esc-stage-1 FS +5 d", "stage-campus-b-shell FS -14 d", "stage-g908-phase-2", "224"]) {
+          expect(cells).toContain(label);
+        }
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-114") {
         // A few street lines on their own, with their names and credit (showcase-street-reference-c114.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
