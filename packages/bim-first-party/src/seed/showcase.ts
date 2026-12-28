@@ -95,6 +95,7 @@ import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from "./showcase-bucket-cut";
 import { showcaseRoad } from "./showcase-road";
 import { showcaseRoadGrading } from "./showcase-road-grading";
+import { showcaseRoadJunction } from "./showcase-road-junction";
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
@@ -9684,6 +9685,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStreetReference());
   // C-131: a street graded into a slope.
   m = runCmds(m, showcaseRoadGrading());
+  // C-129: a side street joined to a through street.
+  m = runCmds(m, showcaseRoadJunction());
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());

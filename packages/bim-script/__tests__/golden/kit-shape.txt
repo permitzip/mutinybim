@@ -347,6 +347,8 @@ civil.importLandXml :: importLandXml(ctx: ScriptContext, spec: CivilImportLandXm
 civil.importLandXmlPipeNetworks :: importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
 civil.importStreetReference :: importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string
 civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult
+civil.junction :: junction(ctx: ScriptContext, spec: JunctionSpec): string
+civil.junctionReport :: junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
 civil.layoutStorm :: layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void
 civil.markSafetyZone :: markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: "restricted" | "hazard" | "muster" | "level_boundary"; from?: string; to?: string; replace?: boolean }): readonly string[]
@@ -364,6 +366,7 @@ civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPr
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
 civil.road :: road(ctx: ScriptContext, spec: RoadSpec): string
 civil.roadGround :: roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport
+civil.roadNetwork :: roadNetwork(ctx: ScriptContext): RoadNetwork
 civil.roadReport :: roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
 civil.safetyZones :: safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
@@ -1276,6 +1279,7 @@ civil.grade_road (add-on)
 civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
 civil.import_street_reference (add-on)
+civil.layout_junction (add-on)
 civil.layout_road (add-on)
 civil.layout_storm (add-on)
 clear_classification (kernel)

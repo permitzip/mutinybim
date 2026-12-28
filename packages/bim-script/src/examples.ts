@@ -1811,6 +1811,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
+  { name: "road-junction", title: "Join a side street to a through street", builds: "Two streets that share a curb and sidewalk, a T-junction with a different radius at each corner, and a sheet with its plan and live quantities. It reads the roads as nodes and edges, before and after.", topics: ["civil.junction", "civil.junctionReport", "civil.roadNetwork", "road", "junction", "intersection", "curb return", "street network", "live block", "C-129"] },
   {
     name: "site-yield-sheet",
     title: "Live site yield block on a sheet (C-118)",

@@ -56,6 +56,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.roadReport`](#civilroadreport): A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave.
 - [`civil.roadGround`](#civilroadground): A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all.
 - [`civil.gradeRoad`](#civilgraderoad): Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name.
+- [`civil.junction`](#civiljunction): Join a side road to a through road (a T-junction) with a radius at each corner.
+- [`civil.junctionReport`](#civiljunctionreport): One junction: where the centrelines meet, the angle, the station where the side road's lanes stop, the grade across the mouth, each corner's radius and stations, and the area and volume of the mouth and each corner strip. problems says when its roads no longer fit it.
+- [`civil.roadNetwork`](#civilroadnetwork): Every road as edges between nodes.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
 - [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
@@ -1572,7 +1575,7 @@ export default defineScript({
 
 ## civil.road
 
-Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked, and junctions aren't made. Returns the road's id.
+Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked. civil.junction joins two roads. Returns the road's id.
 
 ```ts
 road(ctx: ScriptContext, spec: RoadSpec): string
@@ -1844,6 +1847,204 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
     // Live: moving the street or changing the ground redraws the table.
     documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.junction
+
+Join a side road to a through road (a T-junction) with a radius at each corner. You give the radii: none is assumed. The through road's lanes run on. Its curb, sidewalk or verge opens and turns each corner as its own elements, the side road's strips stop at the mouth, and the mouth is paved between them, so nothing is counted twice. It is worked out from both roads each time, so it follows them. Run the side road's centreline to the through road's. Both must be straight there, and the strips outside the lanes must match in order, width and height. Two side roads facing each other make a crossroads. Refuses, in words, a curved approach, an angle under 15 degrees, corners that don't fit and edges that differ. replace: true changes a junction and keeps its ids. No road standard is checked. Returns the junction's id.
+
+```ts
+junction(ctx: ScriptContext, spec: JunctionSpec): string
+```
+
+Topics: road, junction, intersection, t-junction, tee, side road, curb return, corner radius, C-129
+
+Search phrases: join two roads, road intersection, curb returns at a side street, crossroads
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-junction
+ * Lays two streets, finds that they meet with no junction, joins them, and puts the plan and live quantities on a sheet.
+ * The widths, falls and radii are made up: use your own road standard's.
+ */
+import { building, civil, defineScript, documents, units, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-130", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay two streets, join them with a T-junction, and list the junction's paving and corners on a new sheet." });
+    const level = building.level(ctx, { name: "Junction study", elevation: m(160) });
+    const high = civil.alignment(ctx, { name: "High Street", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }], profile: [{ station: m(0), elevation: m(0) }, { station: m(90), elevation: m(0.9) }] });
+    // The side street's centreline runs to the through street's.
+    const well = civil.alignment(ctx, { name: "Well Lane", level, points: [{ x: m(45), y: m(-45) }, { x: m(45), y: m(0) }], profile: [{ station: m(0), elevation: m(0.9) }, { station: m(45), elevation: m(0.45) }] });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane = (width: number): RoadStripSpec => ({ use: "lane", width: m(width), fall: 2, depth: mm(200), material: asphalt });
+    // The strips outside the lanes are the same on both streets, so they can turn the corner.
+    const edge: RoadStripSpec[] = [
+      { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete },
+      { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete },
+    ];
+    const through = civil.road(ctx, { alignment: high, name: "High Street", both: [lane(3.5), ...edge] });
+    const side = civil.road(ctx, { alignment: well, name: "Well Lane", both: [lane(3), ...edge] });
+    ctx.report("Before", { unjoined: civil.roadNetwork(ctx).unjoined.map((u) => u.message) });
+
+    const junction = civil.junction(ctx, { name: "High Street at Well Lane", through, side, radius: { left: m(6), right: m(8) } });
+    const read = civil.junctionReport(ctx, junction), network = civil.roadNetwork(ctx);
+    ctx.report("After", {
+      stationM: (read.throughStationMm ?? NaN) / 1000, lanesStopAtM: (read.mouthStationMm ?? NaN) / 1000, gradePct: read.mouthGradePct?.toFixed(2),
+      parts: read.parts.map((p) => `${p.name}: ${p.areaM2?.toFixed(2)} m²`),
+      stretches: network.edges.map((e) => `${e.name}, ${e.lengthM.toFixed(1)} m`), unjoined: network.unjoined.length, problems: read.problems,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "High Street at Well Lane plan", scale: 300, discipline: "civil", crop: { from: { x: m(25), y: m(-24) }, to: { x: m(67), y: m(9) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HIGH STREET AT WELL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(80) });
+    // Live: moving either street, or changing a strip, redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_junction", { x: mm(182), y: mm(20) }, { subjectId: junction, title: "HIGH STREET AT WELL LANE" });
+  },
+});
+```
+
+</details>
+
+## civil.junctionReport
+
+One junction: where the centrelines meet, the angle, the station where the side road's lanes stop, the grade across the mouth, each corner's radius and stations, and the area and volume of the mouth and each corner strip. problems says when its roads no longer fit it. Edits nothing. The live sheet block civil.road_junction prints it on a junction.
+
+```ts
+junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport
+```
+
+Topics: road, junction, intersection, t-junction, tee, side road, curb return, corner radius, C-129, junction quantities
+
+Search phrases: junction paving area, curb return quantities, grade across a junction
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-junction
+ * Lays two streets, finds that they meet with no junction, joins them, and puts the plan and live quantities on a sheet.
+ * The widths, falls and radii are made up: use your own road standard's.
+ */
+import { building, civil, defineScript, documents, units, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-130", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay two streets, join them with a T-junction, and list the junction's paving and corners on a new sheet." });
+    const level = building.level(ctx, { name: "Junction study", elevation: m(160) });
+    const high = civil.alignment(ctx, { name: "High Street", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }], profile: [{ station: m(0), elevation: m(0) }, { station: m(90), elevation: m(0.9) }] });
+    // The side street's centreline runs to the through street's.
+    const well = civil.alignment(ctx, { name: "Well Lane", level, points: [{ x: m(45), y: m(-45) }, { x: m(45), y: m(0) }], profile: [{ station: m(0), elevation: m(0.9) }, { station: m(45), elevation: m(0.45) }] });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane = (width: number): RoadStripSpec => ({ use: "lane", width: m(width), fall: 2, depth: mm(200), material: asphalt });
+    // The strips outside the lanes are the same on both streets, so they can turn the corner.
+    const edge: RoadStripSpec[] = [
+      { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete },
+      { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete },
+    ];
+    const through = civil.road(ctx, { alignment: high, name: "High Street", both: [lane(3.5), ...edge] });
+    const side = civil.road(ctx, { alignment: well, name: "Well Lane", both: [lane(3), ...edge] });
+    ctx.report("Before", { unjoined: civil.roadNetwork(ctx).unjoined.map((u) => u.message) });
+
+    const junction = civil.junction(ctx, { name: "High Street at Well Lane", through, side, radius: { left: m(6), right: m(8) } });
+    const read = civil.junctionReport(ctx, junction), network = civil.roadNetwork(ctx);
+    ctx.report("After", {
+      stationM: (read.throughStationMm ?? NaN) / 1000, lanesStopAtM: (read.mouthStationMm ?? NaN) / 1000, gradePct: read.mouthGradePct?.toFixed(2),
+      parts: read.parts.map((p) => `${p.name}: ${p.areaM2?.toFixed(2)} m²`),
+      stretches: network.edges.map((e) => `${e.name}, ${e.lengthM.toFixed(1)} m`), unjoined: network.unjoined.length, problems: read.problems,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "High Street at Well Lane plan", scale: 300, discipline: "civil", crop: { from: { x: m(25), y: m(-24) }, to: { x: m(67), y: m(9) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HIGH STREET AT WELL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(80) });
+    // Live: moving either street, or changing a strip, redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_junction", { x: mm(182), y: mm(20) }, { subjectId: junction, title: "HIGH STREET AT WELL LANE" });
+  },
+});
+```
+
+</details>
+
+## civil.roadNetwork
+
+Every road as edges between nodes. A node is a junction or a road's loose end, and each edge is one road's stretch between two nodes, with stable ids and stations. unjoined lists roads that touch or cross in plan with no junction, so their areas may count the same ground twice. Edits nothing.
+
+```ts
+roadNetwork(ctx: ScriptContext): RoadNetwork
+```
+
+Topics: road, junction, intersection, t-junction, tee, side road, curb return, corner radius, C-129, road network, graph, nodes and edges
+
+Search phrases: how do the roads connect, roads that cross with no junction, street network
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-junction
+ * Lays two streets, finds that they meet with no junction, joins them, and puts the plan and live quantities on a sheet.
+ * The widths, falls and radii are made up: use your own road standard's.
+ */
+import { building, civil, defineScript, documents, units, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-130", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay two streets, join them with a T-junction, and list the junction's paving and corners on a new sheet." });
+    const level = building.level(ctx, { name: "Junction study", elevation: m(160) });
+    const high = civil.alignment(ctx, { name: "High Street", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }], profile: [{ station: m(0), elevation: m(0) }, { station: m(90), elevation: m(0.9) }] });
+    // The side street's centreline runs to the through street's.
+    const well = civil.alignment(ctx, { name: "Well Lane", level, points: [{ x: m(45), y: m(-45) }, { x: m(45), y: m(0) }], profile: [{ station: m(0), elevation: m(0.9) }, { station: m(45), elevation: m(0.45) }] });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane = (width: number): RoadStripSpec => ({ use: "lane", width: m(width), fall: 2, depth: mm(200), material: asphalt });
+    // The strips outside the lanes are the same on both streets, so they can turn the corner.
+    const edge: RoadStripSpec[] = [
+      { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete },
+      { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete },
+    ];
+    const through = civil.road(ctx, { alignment: high, name: "High Street", both: [lane(3.5), ...edge] });
+    const side = civil.road(ctx, { alignment: well, name: "Well Lane", both: [lane(3), ...edge] });
+    ctx.report("Before", { unjoined: civil.roadNetwork(ctx).unjoined.map((u) => u.message) });
+
+    const junction = civil.junction(ctx, { name: "High Street at Well Lane", through, side, radius: { left: m(6), right: m(8) } });
+    const read = civil.junctionReport(ctx, junction), network = civil.roadNetwork(ctx);
+    ctx.report("After", {
+      stationM: (read.throughStationMm ?? NaN) / 1000, lanesStopAtM: (read.mouthStationMm ?? NaN) / 1000, gradePct: read.mouthGradePct?.toFixed(2),
+      parts: read.parts.map((p) => `${p.name}: ${p.areaM2?.toFixed(2)} m²`),
+      stretches: network.edges.map((e) => `${e.name}, ${e.lengthM.toFixed(1)} m`), unjoined: network.unjoined.length, problems: read.problems,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "High Street at Well Lane plan", scale: 300, discipline: "civil", crop: { from: { x: m(25), y: m(-24) }, to: { x: m(67), y: m(9) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HIGH STREET AT WELL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(80) });
+    // Live: moving either street, or changing a strip, redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_junction", { x: mm(182), y: mm(20) }, { subjectId: junction, title: "HIGH STREET AT WELL LANE" });
   },
 });
 ```

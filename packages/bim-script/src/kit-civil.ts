@@ -12,7 +12,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
-import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
+import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec, joinRoads, type JunctionSpec, type RoadJunctionReport, type RoadNetwork } from "./kit-roads";
 import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
 /**
@@ -1628,6 +1628,24 @@ export const civil = {
    */
   gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string {
     return gradeRoadSurface(ctx, spec);
+  },
+
+  /**
+   * Joins a side road to a through road with a radius at each corner. The curb and sidewalk open and turn the corner, the
+   * side road stops at its mouth, and the mouth is paved. Follows both roads when they move. Returns the junction's id.
+   */
+  junction(ctx: ScriptContext, spec: JunctionSpec): string {
+    return joinRoads(ctx, spec);
+  },
+
+  /** Where a junction's roads meet, its corners, its areas and volumes, and what is wrong with it. Edits nothing. */
+  junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport {
+    return ctx.read<RoadJunctionReport>("civil.junction_report", { junctionId: junction });
+  },
+
+  /** Every road as stretches between junctions and ends, and the roads that meet with no junction. Edits nothing. */
+  roadNetwork(ctx: ScriptContext): RoadNetwork {
+    return ctx.read<RoadNetwork>("civil.road_network", {});
   },
 
   /**
