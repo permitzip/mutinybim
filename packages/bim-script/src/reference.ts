@@ -5687,6 +5687,27 @@ export interface TurningSpace {
   /** Elements on the level whose body couldn't be read. While any is listed, nothing is said to fit. */
   readonly unread: readonly string[];
 }
+/** "overcast" (the CIE overcast sky of the daylight factor) or a clear sky with the sun placed from the site's location at a local standard date and time ("2027-03-21T12:00"). */
+export type DaylightSky = "overcast" | { readonly kind: "sunny"; readonly at: string };
+/** What building.daylight studies. rooms: ids or numbers (omitted: every room on level, or in the model; empty: none). Defaults: overcast, 30 in. workplane, 2 ft grid, 1,000 fc sky. threshold is yours: no rating scheme is built in. */
+export interface DaylightStudySpec { readonly rooms?: readonly string[]; readonly level?: string; readonly sky?: DaylightSky; readonly workplane?: Measure; readonly grid?: Measure;
+  readonly outdoorIlluminance?: Measure; readonly threshold?: { readonly daylightFactor: number } | { readonly illuminance: Measure } }
+/** Why a room was not checked. */
+export type DaylightRoomReason = "not_found" | "ambiguous" | "not_a_room" | "other_level" | "plenum" | "no_outline" | "covered_by_space" | "no_workplane" | "no_glazing" | "open_to_sky";
+export interface DaylightGridPoint { readonly at: PlanPoint; readonly illuminance: Measure; readonly daylightFactor: number | null }
+/** One room. meanDf and minDf are fractions (0.02 = 2 %), overcast only; shareAboveThreshold is the share of grid points at or above the threshold, null without one. */
+export interface DaylightRoom { readonly ask: string; readonly roomId: string | null; readonly kind: "space" | "room" | null; readonly number: string; readonly name: string; readonly level: string | null;
+  readonly state: "checked" | "not_checked"; readonly reasons: readonly { readonly code: DaylightRoomReason; readonly message: string }[]; readonly area: Measure | null;
+  readonly glazedWallIds: readonly string[]; readonly roofLight: boolean; readonly meanIlluminance: Measure | null; readonly minIlluminance: Measure | null; readonly maxIlluminance: Measure | null;
+  readonly meanDf: number | null; readonly minDf: number | null; readonly shareAboveThreshold: number | null;
+  readonly grid: { readonly spacing: Measure; readonly height: Measure; readonly elevation: Measure | null; readonly points: readonly DaylightGridPoint[] } }
+/** sky.used is "overcast" when a sunny sky was asked for but the site has no location or the sun is down; notes say which. */
+export interface DaylightStudy {
+  readonly sky: { readonly requested: "overcast" | "sunny"; readonly used: "overcast" | "sunny"; readonly at: string | null;
+    readonly sun: { readonly altitude: Measure; readonly azimuth: Measure; readonly azimuthFromPlanNorth: Measure } | null; readonly outdoorIlluminance: Measure };
+  readonly notes: readonly { readonly code: "no_site_location" | "sun_below_horizon" | "time_zone_assumed"; readonly message: string }[];
+  readonly threshold: { readonly daylightFactor: number } | { readonly illuminance: Measure } | null;
+  readonly rooms: readonly DaylightRoom[]; readonly summary: { readonly checked: number; readonly notChecked: number } }
 /** A zone kept clear (occupied seats, a queue): its convex hull. */
 export interface PathOfTravelKeepOut { readonly outline: readonly PlanPoint[]; readonly label: string }
 /** to: a door's id or mark (reached in its doorway) or a plan point. Band: floorClearance (default 50 mm) up to height (default 2000 mm). */
@@ -10339,6 +10360,39 @@ export interface TitleBlockDefinitionSpec {
   readonly slots: readonly (TitleBlockGraphicSlotSpec | Record<string, unknown>)[];
 }
 export type TitleBlockDefinitionRef = Record<string, unknown>;
+/** One declared simultaneous-load scenario on a panel's circuits, for electrical.loadScenarios. The assumptions are yours. */
+export interface LoadScenarioSpec {
+  readonly name: string;
+  /** Circuits running together, by id or by the name the schedule prints ("LP-1-1"). */
+  readonly circuits: readonly string[];
+  /** The declared share of their connected load that runs at once, 0 to 1. */
+  readonly coincidence: number;
+  /** A declared extra starting load, in VA or as a power measure. Absent: none declared. */
+  readonly inrushVa?: number | Measure;
+  /** Where the assumptions come from. */
+  readonly basis: string;
+}
+/** One scenario's totals: null totals and the reasons when it is unresolved. */
+export interface LoadScenarioRowResult {
+  readonly name: string; readonly basis: string;
+  readonly circuits: readonly { readonly linkId: string; readonly name: string; readonly connectedVa: number }[];
+  readonly knownConnectedVa: number; readonly connectedVa: number | null; readonly coincidence: number; readonly inrushVa: number | null;
+  readonly simultaneousVa: number | null;
+  /** Equivalent line current at the panel's voltage: not a phase current or a rating. */
+  readonly simultaneousA: number | null;
+  readonly unresolved: readonly string[];
+}
+/** electrical.loadScenarios: totals of declared assumptions, not a code demand calculation. */
+export interface LoadScenariosResult {
+  readonly purpose: "declared_assumptions"; readonly panel: string; readonly panelId: string; readonly system: string;
+  readonly rows: readonly LoadScenarioRowResult[];
+  /** null when a row is unresolved or the top is tied. */
+  readonly largest: string | null;
+  readonly largestCandidates: readonly string[];
+  readonly notes: readonly string[];
+  readonly reviewedModel: { readonly id: string; readonly revision: number };
+}
+export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;
@@ -11052,7 +11106,7 @@ export interface ScriptDetailImpact {
 export interface GraphEdge { readonly from: NodeRef; readonly to: NodeRef; readonly kind: string; readonly cause: string }
 export interface RankedItem { readonly node: NodeRef; readonly label: string; readonly cause: string; readonly weight: number; readonly edges?: readonly GraphEdge[] }
 export interface RankedAnswer { readonly items: readonly RankedItem[]; readonly more: number; readonly empty?: string }
-export interface QuantityDelta { readonly measure: string; readonly group: string; readonly classification?: { readonly system: string; readonly code: string }; readonly delta: number; readonly unit: string; readonly label: string }
+export interface QuantityDelta { readonly measure: string; readonly group: string; readonly classification?: { readonly system: string; readonly code: string }; readonly work?: "demolition" | "existing"; readonly delta: number; readonly unit: string; readonly label: string }
 export interface DependsOnAnswer extends RankedAnswer { readonly quantityDeltas: readonly QuantityDelta[] }
 export interface RecordDecisionInput {
   readonly determinationId?: string;
@@ -12361,6 +12415,35 @@ interface ThermalEvidenceQuantity<K extends string, U extends string> {
   readonly unit: U;
 }
 
+export interface SavedNativeDesignDayRun {
+  readonly declaredOrigin: "retained_native_artifact" | "synthetic_fixture";
+  /** Native worker receipt, checked against the three original files. */
+  readonly receipt: unknown;
+  readonly epJsonText: string;
+  readonly nativeCsv: string;
+  readonly nativeErr: string;
+}
+interface DesignDayChange<U extends "W" | "m3/s"> { unit: U; baseline: number; candidate: number; delta: number }
+interface DesignDayMeasurements {
+  calculatedSensible: DesignDayChange<"W">; userSensible: DesignDayChange<"W">;
+  calculatedAirflow: DesignDayChange<"m3/s">; userAirflow: DesignDayChange<"m3/s">;
+  baselineDesignDay: string | null; candidateDesignDay: string | null;
+}
+type DesignDayEvidence = { state: "unresolved"; reason: string } | {
+  state: "artifact_readback"; modelId: string; modelRevision: number; epJsonDigest: string; engineBuild: string;
+  csvDigest: string; receiptDigest: string; observedErrDigest: string; declaredOrigin: "retained_native_artifact" | "synthetic_fixture";
+};
+export interface DesignDayComparison {
+  schema: "native-design-day-comparison/1"; basis: "descriptive_design_day_sensible_only";
+  baseline: DesignDayEvidence; candidate: DesignDayEvidence; status: "compared" | "blocked"; reasons: string[];
+  drift: null | {
+    exactInputBytesChanged: boolean; compilerVersionChanged: boolean; engineBuildChanged: boolean;
+    addedSpaceIds: string[]; removedSpaceIds: string[];
+    groups: { scope: "weather" | "envelope" | "loads" | "schedules" | "other"; baselineDigest: string; candidateDigest: string; changedSections: string[] }[];
+  };
+  rooms: { spaceId: string; baselineZoneName: string; candidateZoneName: string; heating: DesignDayMeasurements; cooling: DesignDayMeasurements }[];
+}
+
 export interface MechanicalDesignDayBasis {
   readonly schema: "thermal-design-day-basis/1";
   readonly method: "energyplus_design_day_zone_sensible_sizing";
@@ -12777,6 +12860,14 @@ export interface CivilYieldStudy {
   readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
 }
+/** Omit featureLineIds for every feature line, or pass [] for none. */
+export interface CivilFeatureLineExchangeSpec { readonly featureLineIds?: readonly string[] }
+/** One feature line as an IFC file states it. curve true: an IfcPolyline (Axis / Curve3D) with these points, z above project zero, a closed line ending on its first point. curve false: named in the file with no placement or curve; reason says why. */
+export type CivilFeatureLineExchangeLine =
+  | { readonly id: string; readonly name: string; readonly role: string; readonly closed: boolean; readonly curve: true;
+      readonly points: readonly { readonly x: Measure; readonly y: Measure; readonly z: Measure }[]; readonly length: Measure; readonly low: Measure; readonly high: Measure }
+  | { readonly id: string; readonly name: string | null; readonly role: string | null; readonly closed: boolean | null; readonly curve: false; readonly reason: string };
+export interface CivilFeatureLineExchange { readonly lines: readonly CivilFeatureLineExchangeLine[]; readonly curves: number; readonly withoutCurve: number }
 export interface CivilSiteZoneSpec {
   readonly id?: string; readonly name: string; readonly purpose: CivilSiteZonePurpose;
   readonly level?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
@@ -13642,14 +13733,16 @@ export interface VersionDelta {
   readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string;
 }
 export interface PricedDeltaLine {
+  readonly work?: "demolition";
   readonly group: string; readonly measure: string; readonly label: string;
   readonly quantity: number; readonly per: string; readonly unitRate: Money; readonly amount: Money;
 }
 export interface PricedDelta {
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly currency: string; readonly effectiveDate: string };
   readonly lines: readonly PricedDeltaLine[];
-  readonly noRate: readonly { readonly group: string; readonly label: string }[];
-  readonly unchanged: readonly { readonly group: string; readonly label: string; readonly ratedBy: readonly string[] }[];
+  readonly noRate: readonly { readonly work?: "demolition"; readonly group: string; readonly label: string }[];
+  readonly existing?: readonly { readonly group: string; readonly label: string }[];
+  readonly unchanged: readonly { readonly work?: "demolition"; readonly group: string; readonly label: string; readonly ratedBy: readonly string[] }[];
   readonly total: Money; readonly coverage: PricingCoverage;
 }
 export interface PricedTakeoffReportInput {
