@@ -1,4 +1,4 @@
-import { classificationTable, readCode, resolveClassification } from "@permitzip/bim-kernel";
+import { classificationSourceType, classificationTable, readCode, resolveClassification } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { ScriptReadError } from "./slice";
 import { onWorking } from "./working";
@@ -6,7 +6,7 @@ import { onWorking } from "./working";
 /**
  * An element's classification codes as `building.classification` reads them (#2145): its own codes, then its type's
  * for every system it doesn't code itself, each with where it came from and what the loaded code lists say about it.
- * An IFC export writes exactly these: a type's codes on its type object, an instance's own on the occurrence.
+ * IFC retains the type's codes on the type object even when an occurrence overrides a code.
  */
 
 /** One code, as `building.classification` reads it. */
@@ -45,20 +45,21 @@ export function classificationOf(ctx: ScriptContext, elementId: string): Classif
     if (!el || ("deleted" in el && el.deleted)) {
       throw new ScriptRunError(`building.classification: there is no element ${elementId} in what this script reads. Read it (reads: { ids: ["${elementId}"] }) or check the id.`);
     }
-    const typeId: unknown = el.kind === "element_type" ? undefined : Reflect.get(el, "typeId");
-    const type = typeof typeId === "string" ? model.elements[typeId] : undefined;
-    if (typeof typeId === "string" && !type) {
+    const isType = el.kind === "element_type" || el.kind === "part_type";
+    const typeId: unknown = isType ? undefined : Reflect.get(el, "typeId");
+    const type = classificationSourceType(model.elements, el);
+    if (typeof typeId === "string" && !model.elements[typeId]) {
       throw new ScriptReadError(`building.classification: ${elementId} takes codes from its type ${typeId}, which this script doesn't read. Add it: reads: { ids: ["${elementId}", "${typeId}"] }.`);
     }
     const table = classificationTable();
     const codes = resolveClassification(model.elements, el).map((c): ClassificationCodeRead => {
       const read = readCode(c.system, c.code);
       return {
-        system: c.system, code: c.code, from: el.kind === "element_type" ? "type" : c.from,
+        system: c.system, code: c.code, from: isType ? "type" : c.from,
         systemLabel: read.systemLabel, systemVersion: table.byId.get(c.system)?.version ?? null,
         title: read.label, status: read.status, warning: read.warning,
       };
     });
-    return { elementId, typeId: type?.kind === "element_type" ? type.id : null, codes };
+    return { elementId, typeId: type?.id ?? null, codes };
   });
 }

@@ -2067,7 +2067,7 @@ export const building = {
   /**
    * An element's classification codes: its own, then its type's for every system it doesn't code itself, each with
    * `from` (instance or type), the list's name and version, and the code's title only when a loaded list holds it.
-   * An IFC export writes exactly these (a type's on its type object, an instance's own on the occurrence). Set codes
+   * IFC keeps the type's codes on its type object even when the instance has its own override. Set codes
    * with ctx.edit({ type: "set_classification", elementIds, system, code }). Reads the model only.
    */
   classification(ctx: ScriptContext, elementId: string): ClassificationRead {

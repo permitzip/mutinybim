@@ -14,7 +14,7 @@ import {
   rectCorners,
   keepsOwnHeight,
   drawnWidth,
-  classificationTypeOf,
+  resolveClassification,
   elementsOfKind,
   storedClassification,
   elementValues,
@@ -1214,6 +1214,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   /** Sets kept from imported files that a profile with no room for them left out. */
   let keptSetsOutOfProfile = 0;
   // Properties attach after the object exists; collected here and written per object.
+  // Spaces, zones and systems outside the products map can also carry codes.
+  // Keep their native owner together with its handle until the guarded writer succeeds.
+  const classificationOwners = new Map<string, StepRef>();
   const attachSets = (objectRef: StepRef, objectGuid: string, key: string, bag: PropertyBag, entity?: string) => {
     const element = els[key];
     // An imported element's credit travels with its geometry, even when a
@@ -1280,6 +1283,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     }
     counts.propertySets += bag.propertySetCount;
     counts.quantitySets += bag.quantitySetCount;
+    if (element && guids.byRecord[key] === objectGuid && ("classification" in element || "typeId" in element)) classificationOwners.set(key, objectRef);
     return written;
   };
   const organizationSets = (bag: PropertyBag, el: BimElement) => {
@@ -1800,6 +1804,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           return tb;
         })(), {}, cls.objectType);
         t.members.push(product.ref);
+        typeObjectSources.set(t.ref.ref, type.id);
         partValues(bag, type.definition, el.values, "instance");
       } else warn(`${el.id}: its part type ${el.typeId} is not in the model`);
     } else if (el.kind === "wall") {
@@ -2536,33 +2541,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     g.add("IFCRELDEFINESBYTYPE", [str(guids.rel("IfcRelDefinesByType", [t.guid])), $, $, $, list(t.members), t.ref]);
   }
 
-  // ---------------------------------------------------------------- classification codes (#2145)
-  // Only the codes the person stored: a type's on its type object, an instance's own on the occurrence. An occurrence
-  // whose model type wasn't written as a type object for it (a hole, a type its class has no IFC type for) carries its
-  // type's codes itself, for the systems it doesn't code, so no stored code is lost.
-  {
-    const codes = new ClassificationWriter(g);
-    const typed = new Map<number, string>();
-    for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-      const typeId = typeObjectSources.get(t.ref.ref);
-      if (t.members.length === 0 || typeId === undefined) continue;
-      const type = els[typeId];
-      codes.add(t.ref, storedClassification(type));
-      for (const m of t.members) typed.set(m.ref, typeId);
-    }
-    for (const [id, product] of products) {
-      const el = els[id];
-      if (!el) continue;
-      const own = storedClassification(el);
-      codes.add(product.ref, own);
-      const type = classificationTypeOf(els, el);
-      if (!type || typed.get(product.ref.ref) === type.id) continue;
-      const coded = new Set(own.map((c) => c.system));
-      codes.add(product.ref, storedClassification(type).filter((c) => !coded.has(c.system)));
-    }
-    Object.assign(counts, codes.finish((system, code) => guids.rel("IfcRelAssociatesClassification", [system, code])));
-  }
-
   // ---------------------------------------------------------------- relationships (`kernel.ifc_relation`)
   // Openings between hosts and their doors, a roof's slab part, a stair's flight: synthetic objects and the relationships the rows ask for.
   const synthetic = new Map<string, { readonly ref: StepRef; readonly guid: string }>();
@@ -2719,6 +2697,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     for (const gl of sorted.noLength) warn(`${gl.id}: this grid line starts and ends at the same point, so it is left out of the file`);
     const lowest = levels[0]?.id ?? null;
     if (sorted.u.length > 0 && sorted.v.length > 0) {
+      // IfcGridAxis is not an IfcObjectDefinition. Never transfer an individual line's code to the whole grid.
+      for (const line of [...sorted.u, ...sorted.v]) {
+        if (storedClassification(line).length) warn(`${line.id}: an IFC grid axis cannot carry classification codes, so its codes are not in this file`);
+      }
       const u = sorted.u.map(axis);
       const v = sorted.v.map(axis);
       const guid = guids.derived("grid");
@@ -2738,6 +2720,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           tally("IfcAnnotation");
           containIn(lowest, null, ref);
           written.push(line);
+          if (storedClassification(line).length) classificationOwners.set(line.id, ref);
         });
       }
       if (written.length === 1) warn(`${written[0]?.id}: it is the only grid line, and an IFC grid needs lines in two directions, so it is written as a named reference line (IfcAnnotation). Add a grid line across it to export a grid`);
@@ -3295,6 +3278,30 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     servesSpaces(ref, guid, link.members.flatMap((m) => [...(zonesServedBy.get(m.elementId) ?? []), ...(plannedSpaceOf(m.elementId) ? [plannedSpaceOf(m.elementId) ?? ""] : [])]));
   };
   for (const link of elements) if (link.kind === "service_link") guarded(link, writeCircuit);
+
+  // ---------------------------------------------------------------- classification codes (#2145)
+  // Only the codes the person stored: a type's on its type object, an instance's own on the occurrence. An occurrence
+  // whose model type wasn't written as a type object for it (a hole, a type its class has no IFC type for) carries its
+  // type's codes itself, for the systems it doesn't code, so no stored code is lost.
+  {
+    const codes = new ClassificationWriter(g);
+    const typed = new Set<number>();
+    for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const typeId = typeObjectSources.get(t.ref.ref);
+      if (t.members.length === 0 || typeId === undefined) continue;
+      const type = els[typeId];
+      codes.add(t.ref, storedClassification(type));
+      for (const m of t.members) typed.add(m.ref);
+    }
+    for (const [id, ref] of classificationOwners) {
+      const el = els[id];
+      if (!el || leftOut.has(id)) continue;
+      codes.add(ref, typed.has(ref.ref) ? storedClassification(el) : resolveClassification(els, el));
+    }
+    // Relationship endpoints normally sort by GlobalId. Here the pair is ordered:
+    // a system named "a:b" with code "x:y" differs from "x:y" with code "a:b".
+    Object.assign(counts, codes.finish((system, code) => guids.rel("IfcRelAssociatesClassification", [JSON.stringify([system, code])])));
+  }
 
   // ---------------------------------------------------------------- groups, containment, units, project
   for (const [name, members] of [...groupMembers].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
