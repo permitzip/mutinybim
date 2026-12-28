@@ -225,6 +225,7 @@ import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
 import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
+import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
@@ -371,6 +372,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
+import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
@@ -8904,6 +8906,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = showcaseAssetBasisPlate(m, runCmds);
+  m = showcaseFireEvidencePlate(m, runCmds);
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
@@ -10709,6 +10712,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCommissioningSheet());
   // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
   m = runCmds(m, showcaseSiteSafetyZones(H1));
+  m = runCmds(m, showcaseSiteSafetySeries(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
   // M-620 to M-622 (#2293): the data hall supply header in prefab spools, one live sheet per spool with its cut list.

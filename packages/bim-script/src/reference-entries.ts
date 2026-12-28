@@ -4469,6 +4469,13 @@ export default defineScript({
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
+    name: "checks.assemblyFireEvidence",
+    summary: "Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.",
+    signature: "assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport",
+    example: kitExampleSource("fire-evidence"),
+    topics: ["fire resistance", "fire rating evidence", "assembly evidence", "engineering handoff", "reaction to fire", "fire separation", "missing evidence", "source pin"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
@@ -4488,6 +4495,13 @@ export default defineScript({
     signature: "scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
     example: kitExampleSource("check-scissor-lift"),
     topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
+  },
+  {
+    name: "checks.momentBalance",
+    summary: "Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges. Use radians for nonnegative deck and relative lip angles, with their sum at most 72 degrees. Use metres, newtons, newton metres, and newton metres per radian. Pass { witness } to replay. A clear result applies only to this static margin and does not establish stability, actuator capacity or safety.",
+    signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-moment-balance"),
+    topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
   },
   {
     name: "checks.drivenMotion",
@@ -7234,22 +7248,33 @@ export default defineScript({
   },
   {
     name: "civil.safetyZones",
-    summary: "Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: \"site-zones-geojson\", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab; a level or zone filtered run is refused. See site-safety-zones.",
+    summary: "Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: \"site-zones-geojson\", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab, and construction stages when a zone follows one; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.",
     signature: "safetyZones(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[] }): SafetyZoneSet",
     example: layout(`    const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
     ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
-    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }'),
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] }'),
     topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "crane swing", "survey basis", "C-120"],
   },
   {
+    name: "civil.safetyZoneSeries",
+    summary: "The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period. A new period starts each day a zone's window opens or the day after it closes, and each day a construction stage (not a milestone) is planned to start or the day after it is planned to finish; back-to-back periods with the same zones and stages are joined. Each period gives `from` and `until` (YYYY-MM-DD; null for the opening period before anything starts or stops, and for the last one, which runs on), the construction `stages` planned on site on every day of it, and `items`, the zones in force (as civil.safetyZones returns them). A window of date-times covers each day it touches. A zone that follows a stage (civil.markSafetyZone with `stage`) takes the stage's planned dates, read again each run. `from` / `to` limit the series to a stretch of days; `include` and `levels` filter as in civil.safetyZones. `zones` is the whole read. Pass a period to documents.exportModel(ctx, { format: \"site-zones-geojson\", zones: period }) for that period's file (at most 6 files a run). Planned dates only, never what was built. Reads every level, site, zone, space, room, slab and construction stage. See site-safety-zone-series.",
+    signature: "safetyZoneSeries(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[]; from?: string; to?: string }): SafetyZoneSeries",
+    example: layout(`    const series = civil.safetyZoneSeries(ctx);
+    const periods = series.periods.length || !series.zones.items.length ? series.periods : [{ from: null, until: null, stages: [], items: series.zones.items }];
+    ctx.report("Zones by period", periods.map((p) => ({ from: p.from ?? "start", until: p.until ?? "on", stages: p.stages.map((s) => s.name), zones: p.items.map((z) => z.name) })));
+    const now = periods.find((p) => (p.from ?? "") <= "2026-05-01" && (p.until === null || "2026-05-01" <= p.until));
+    if (now && now.items.length && !series.zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones: now, fileName: \`site-zones-\${now.from ?? "start"}.geojson\` });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] }'),
+    topics: ["site safety", "safety zones", "4d", "construction stage", "schedule", "series", "period", "time window", "crane swing", "worker tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "C-129"],
+  },
+  {
     name: "civil.markSafetyZone",
-    summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and an optional time window `from` / `to` (ISO 8601 date or date-time, from before to). A different kind or window already stored is refused unless `replace: true`; a window left out keeps the one stored. Returns the ids it marked.",
-    signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; replace?: boolean }): readonly string[]",
+    summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and either an optional time window `from` / `to` (ISO 8601 date or date-time, from before to) or a construction `stage` to follow (`site_safety.stage`: the zone is in force from the stage's planned start to its planned finish, and moves when they move; the stage needs both dates). A different kind, window or stage already stored is refused unless `replace: true`, which also clears a window when the zone switches to a stage and the reverse; a window left out keeps the one stored. Returns the ids it marked.",
+    signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; stage?: string; replace?: boolean }): readonly string[]",
     example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const p = (x: number, y: number) => ({ x: x * 304.8, y: y * 304.8 });
     ctx.edit({ type: "create_zone", zoneId: "crane-tc1", name: "Crane swing TC-1", purpose: "firm:site_logistics", outline: { levelId: level, outline: [p(0, 0), p(30, 0), p(30, 30), p(0, 30)] } });
     civil.markSafetyZone(ctx, { ids: ["crane-tc1"], kind: "restricted", from: "2027-03-01", to: "2027-09-30" });`),
-    topics: ["site safety", "mark safety zone", "restricted area", "hazard zone", "muster point", "level boundary", "time window", "site_safety.zone", "site logistics"],
+    topics: ["site safety", "mark safety zone", "restricted area", "hazard zone", "muster point", "level boundary", "time window", "site_safety.zone", "site_safety.stage", "construction stage", "site logistics"],
   },
   {
     name: "civil.featureLine",
@@ -8042,7 +8067,7 @@ export default defineScript({
   },
   {
     name: "ifc.keptSets",
-    summary: "Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. The model's own fields still win in an export. Read-only.",
+    summary: "Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. Renaming its level (`update_level`, `sync_levels`), or changing its group, its construction stage or the phases it is created and demolished in, is no edit of it; moving it to another level is. The model's own fields still win in an export. Read-only.",
     signature: "keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead",
     example: kitExampleSource("ifc-kept"),
     searchPhrases: ["what did the IFC file say about this wall", "read the imported property sets", "read IFC quantities of an imported element", "Pset values from the IFC file", "Qto quantities from the IFC file", "IfcElementQuantity of an imported object", "property list value from IFC", "type property sets from the imported file", "does an imported element keep its IFC data"],

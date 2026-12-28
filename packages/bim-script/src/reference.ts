@@ -5785,6 +5785,36 @@ export interface HandoffSnapshot { readonly modelId: string; readonly revision: 
 export interface HandoffSourcePin { readonly underlayId: string; readonly digest: string; readonly locator: string }
 export interface HandoffSourceReceipt extends HandoffSourcePin { readonly status: "pinned" | "stale" | "missing" | "unverified"; readonly page?: number }
 export interface HandoffValue<K extends string = string> { readonly kind: K; readonly value: number; readonly unit: string }
+type AssemblyRole = "wall" | "floor" | "roof" | "penetration" | "glazing" | "structural_protection" | "assembly_join";
+type FirePerformance =
+  | { readonly kind: "resistance"; readonly duration: Measure; readonly criteria: string }
+  | { readonly kind: "reaction_to_fire"; readonly classification: string; readonly system: string };
+type RecordedFirePerformance =
+  | { readonly kind: "resistance"; readonly duration: HandoffValue<"time">; readonly criteria: string }
+  | Extract<FirePerformance, { kind: "reaction_to_fire" }>;
+export interface AssemblyFireEvidenceItem {
+  readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
+  readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
+}
+export interface AssemblyFireEvidenceInput {
+  readonly id: string; readonly role: AssemblyRole; readonly participants: readonly string[];
+  readonly requirement?: { readonly fire: FirePerformance; readonly basis: HandoffSourcePin };
+  readonly declaration?: { readonly fire: FirePerformance; readonly assemblyReference: string };
+  readonly evidence?: readonly AssemblyFireEvidenceItem[];
+}
+export interface AssemblyFireEvidenceSpec { readonly expected?: HandoffSnapshot; readonly rows: readonly AssemblyFireEvidenceInput[] }
+export interface AssemblyFireEvidenceReport {
+  readonly schema: "assembly-fire-evidence/1"; readonly purpose: "evidence_review_only"; readonly snapshot: HandoffSnapshot;
+  readonly rows: readonly {
+    readonly id: string; readonly role: AssemblyRole;
+    readonly participants: readonly { readonly id: string; readonly kind: string | null;
+      readonly modelValue: { readonly duration: HandoffValue<"time">; readonly source: "instance" | "type"; readonly typeId?: string } | null }[];
+    readonly requirement: { readonly fire: RecordedFirePerformance | null; readonly basis: HandoffSourceReceipt } | null;
+    readonly declaration: { readonly fire: RecordedFirePerformance | null; readonly assemblyReference: string } | null;
+    readonly evidence: readonly (Omit<AssemblyFireEvidenceItem, "source"> & { readonly source: HandoffSourceReceipt })[];
+    readonly state: "unverified" | "ready_for_review"; readonly missing: readonly string[];
+  }[];
+}
 type PowerScenarioRole = "pv_string" | "inverter" | "storage" | "generator" | "transfer" | "grid" | "load";
 type PowerScenarioMode = "normal" | "backup" | "island";
 interface PowerScenarioPort { readonly id: string; readonly side: "ac" | "dc"; readonly direction: "input" | "output" | "both" }
@@ -9766,6 +9796,24 @@ export interface ScissorLiftInput {
   readonly deck: readonly ScissorLiftSectionRect[];
   readonly obstacles: readonly ScissorLiftSectionRect[];
 }
+export interface MomentBalanceInput {
+  readonly deckAngleRad: readonly [number, number];
+  /** Nonnegative angle magnitude relative to the deck, with direction explicit. */
+  readonly lipAngleRad: readonly [number, number];
+  readonly lipDirection: "up" | "down";
+  readonly deckLengthM: number;
+  readonly deckComM: number;
+  readonly lipComM: number;
+  readonly payloadOffsetM: number;
+  readonly deckWeightN: readonly [number, number];
+  readonly lipWeightN: readonly [number, number];
+  readonly payloadN: readonly [number, number];
+  readonly preloadNm: readonly [number, number];
+  readonly stiffnessNmPerRad: readonly [number, number];
+  readonly resistanceNm: readonly [number, number];
+  readonly limitNm: number;
+  readonly maxDepth: number;
+}
 export type DeclaredGraphCheck =
   | { readonly status: "ok"; readonly verdict: "clear" | "blocked" | "not_proven"; readonly stop: string | null; readonly failure: string | null }
   | { readonly status: "rejected"; readonly reason: string };
@@ -10528,8 +10576,10 @@ export interface ScriptSiteZone {
   readonly polygons: readonly (readonly { readonly x: number; readonly y: number }[])[];
   readonly bottomMm: number;
   readonly topMm: number | null;
-  /** ISO 8601 dates or date-times from site_safety.from / site_safety.to. */
+  /** ISO 8601 dates or date-times from site_safety.from / site_safety.to, or the planned dates of the stage it follows. */
   readonly window?: { readonly from?: string; readonly to?: string };
+  /** The construction stage whose planned dates are the window (site_safety.stage), when it follows one. */
+  readonly stage?: { readonly id: string; readonly name: string };
   /** The zone, spaces or slabs the feature was read from. */
   readonly sourceIds: readonly string[];
 }
@@ -10546,6 +10596,21 @@ export interface SafetyZoneSet {
   readonly basisProblem?: string;
   /** Marked elements that could not be read, each with the reason. */
   readonly skipped: readonly string[];
+}
+/** \`civil.safetyZoneSeries\`: one period, the zones in force on every day of it. Pass it to documents.exportModel as zones. */
+export interface SafetyZonePeriod {
+  /** First day, YYYY-MM-DD; null for the opening period. */
+  readonly from: string | null;
+  /** Last day, YYYY-MM-DD; null for the last period, which runs on. */
+  readonly until: string | null;
+  /** Construction stages planned on site on every day of the period. */
+  readonly stages: readonly { readonly id: string; readonly name: string }[];
+  readonly items: readonly SafetyZone[];
+}
+export interface SafetyZoneSeries {
+  readonly periods: readonly SafetyZonePeriod[];
+  /** Every zone read, in force or not, as civil.safetyZones returns them. */
+  readonly zones: SafetyZoneSet;
 }
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
@@ -10579,8 +10644,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";
-  /** Format "site-zones-geojson" only: the result of civil.safetyZones, or its items. */
-  readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
+  /** Format "site-zones-geojson" only: the result of civil.safetyZones, a period of civil.safetyZoneSeries, or their items. */
+  readonly zones?: SafetyZoneSet | SafetyZonePeriod | readonly ScriptSiteZone[];
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
   /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
@@ -14086,7 +14151,7 @@ export interface CivilSanitaryHydraulicsSpec {
 export interface CivilSiteDiagnosticsSpec {
   /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
   readonly surfaceId?: string;
-  /** For storm pipes with no minimum cover of their own or their system's. Default 2 ft. */
+  /** For storm pipes with no minimum cover of their own or their system's. Default 2.5 ft. */
   readonly minCoverFt?: number;
   /** Clear height where a storm pipe crosses another system's run. Default 18 in. */
   readonly minVerticalClearanceIn?: number;

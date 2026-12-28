@@ -89,6 +89,7 @@ export function scriptSiteZoneCopy(z: ScriptSiteZone): ScriptSiteZone {
     polygons: z.polygons.map((ring) => ring.map((p) => ({ x: p.x, y: p.y }))),
     bottomMm: z.bottomMm, topMm: z.topMm,
     ...(z.window ? { window: { ...(z.window.from !== undefined ? { from: z.window.from } : {}), ...(z.window.to !== undefined ? { to: z.window.to } : {}) } } : {}),
+    ...(z.stage ? { stage: { id: z.stage.id, name: z.stage.name } } : {}),
     sourceIds: [...z.sourceIds],
   };
 }
@@ -385,6 +386,7 @@ const exportRequestSchema = z
       bottomMm: z.number().finite(),
       topMm: z.number().finite().nullable(),
       window: z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).strict().optional(),
+      stage: z.object({ id: z.string().min(1).max(200), name: z.string().max(200) }).strict().optional(),
       sourceIds: z.array(z.string().min(1).max(200)).min(1).max(500),
     }).strict()).min(1).max(MAX_SCRIPT_SITE_ZONES).optional(),
     questions: z.array(z.string().trim().min(1).max(200)).min(1).max(MAX_SCRIPT_BCF_TOPICS).optional(),

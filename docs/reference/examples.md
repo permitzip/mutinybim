@@ -13708,6 +13708,40 @@ export default defineScript({
 });
 ```
 
+## Check a spring against a deck opening moment
+
+Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.
+
+Run it: `npm run example -- check-moment-balance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-moment-balance.ts`](../../packages/bim-script/examples/check-moment-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Static moment at a hinged deck. The lip is held at a declared relative angle. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare opening moment margins for a hinged deck with a spring." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const angle = units.in_(units.of("angle", 60, "deg"), "rad");
+    for (const limitNm of [5, 6]) {
+      // Isolate the spring by declaring no external load. Its stiffness is 100 N·m per radian.
+      const input = {
+        deckAngleRad: [angle, angle], lipAngleRad: [0, 0], lipDirection: "up",
+        deckLengthM: 1, deckComM: 0.5, lipComM: 0.2, payloadOffsetM: 0.75,
+        deckWeightN: [0, 0], lipWeightN: [0, 0], payloadN: [0, 0],
+        preloadNm: [110, 110], stiffnessNmPerRad: [100, 100], resistanceNm: [0, 0], limitNm, maxDepth: 5,
+      } as const;
+      const { witness } = await checks.momentBalance(input);
+      const { check } = await checks.momentBalance(input, { witness });
+      ctx.report("Margin of " + limitNm + " N.m", check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Check a crate handover between two supports
 
 On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.
@@ -22761,6 +22795,48 @@ export default defineScript({
       ],
     };
     ctx.report("Declared source paths to saved load", electrical.comparePowerVariants(ctx, spec));
+  },
+});
+```
+
+## Fire evidence for a handoff
+
+Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.
+
+Run it: `npm run example -- fire-evidence --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/fire-evidence.ts`](../../packages/bim-script/examples/fire-evidence.ts).
+
+```ts
+/**
+ * Fire evidence for a handoff to a fire engineer (Showcase sheet G-942). Read-only: nothing is edited, so there is
+ * nothing to approve. Each row keeps apart what the model says, what a pinned source says and what is still missing.
+ */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    ids: ["w-l2-para-e", "type-wall-concrete", "roof-east-flat", "type-roof-flat-concrete", "slab-l2-main", "type-slab-oak",
+      "underlay-g942-fire-basis", "underlay-g942-fire-basis-rev-b"],
+  },
+  parameters: {},
+  run(ctx) {
+    // The linked page's saved digest. A pin is checked against it; the file itself is not opened.
+    const page = "underlay-g942-fire-basis", digest = "sha256:" + "4f1c".repeat(16);
+    const hour = { kind: "resistance" as const, duration: units.of("time", 60, "min"), criteria: "Example standard fire test" };
+    const report = checks.assemblyFireEvidence(ctx, { rows: [
+      { id: "W-1", role: "wall", participants: ["w-l2-para-e"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-1" } },
+        declaration: { fire: hour, assemblyReference: "Listed design EX-W60" },
+        // This listing pin names an earlier issue of the page, so it reads as stale.
+        evidence: [{ source: { underlayId: page, digest: "sha256:" + "9b2e".repeat(16), locator: "Listing EX-W60" },
+          coverage: "assembly", assemblyReference: "Listed design EX-W60", performanceKind: "resistance" }] },
+      { id: "W-R1", role: "assembly_join", participants: ["w-l2-para-e", "roof-east-flat"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-R1" } } },
+      { id: "F-2", role: "floor", participants: ["slab-l2-main"],
+        requirement: { fire: hour, basis: { underlayId: "underlay-g942-fire-basis-rev-b", digest, locator: "Fire basis rev B, row F-2" } } },
+    ] });
+    ctx.report("Fire evidence by assembly", report.rows.map((r) => ({ id: r.id, state: r.state, missing: r.missing })));
+    ctx.report("Full fire evidence report", report);
   },
 });
 ```
@@ -42734,7 +42810,7 @@ Run it: `npm run example -- site-safety-zones --showcase`, or paste it to an ass
  *
  * A zone, space or slab is a site safety zone when its value
  * `site_safety.zone` says which kind (civil.markSafetyZone sets it, with an
- * optional time window). Each zone carries its floor range: an outline zone's
+ * optional time window or a construction stage to follow). Each zone carries its floor range: an outline zone's
  * own bottom and top, otherwise its level's floor up to the next storey.
  *
  * The coordinates are easting and northing in the saved projected coordinate
@@ -42750,7 +42826,7 @@ import { civil, defineScript, documents } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab"] },
+  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] },
   parameters: {},
   run(ctx) {
     const zones = civil.safetyZones(ctx);
@@ -42770,6 +42846,72 @@ export default defineScript({
     }
     ctx.report("Survey basis", `${zones.basis} (${zones.unit})`);
     documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-safety-zones.geojson", label: "Site safety zones (GeoJSON)" });
+  },
+});
+```
+
+## Site safety zones period by period over the 4D schedule
+
+Steps through the 4D schedule and lists, period by period, the construction stages planned on site and the site safety zones in force (a zone with its own window, or one that follows a stage's planned dates), then writes the GeoJSON zone file for the period that holds a chosen day, in the saved survey system (C-129 on Showcase). A model with no survey basis gets the periods and what to set, with no file.
+
+Run it: `npm run example -- site-safety-zone-series --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-safety-zone-series.ts`](../../packages/bim-script/examples/site-safety-zone-series.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Site safety zones period by period over the 4D schedule, for a tracking
+ * system that loads one zone file per period. On Showcase, sheet C-129 lists
+ * the same periods.
+ *
+ * A zone is in force for its own window (`site_safety.from` / `to`) or while
+ * the construction stage it follows is planned on site (`site_safety.stage`,
+ * set with civil.markSafetyZone({ ids, kind, stage })). A new period starts
+ * each day a zone's window opens or a stage is planned to start, and the day
+ * after one closes or finishes. Each period names the stages on site and the
+ * zones in force.
+ *
+ * The script reports every period, then writes the zone file for the period
+ * that holds `on`: GeoJSON in the saved projected coordinate system, as the
+ * site-safety-zones example writes it, with each zone's window and the stage
+ * it follows. A model with no saved survey basis gets the periods and a
+ * sentence saying what to set, and no file.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- site-safety-zone-series --showcase`.
+ */
+import { civil, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] },
+  parameters: {
+    on: { type: "text", label: "Day whose zone file to write (YYYY-MM-DD)", default: "2026-05-01", maxLength: 10 },
+  },
+  run(ctx, { on }) {
+    // Validate the calendar day before comparing it with period boundaries.
+    // A bounded read also finds permanent zones on a site with no dated work.
+    const selected = civil.safetyZoneSeries(ctx, { from: on, to: on }).periods[0];
+    const series = civil.safetyZoneSeries(ctx);
+    const periods = series.periods.length || !selected?.items.length
+      ? series.periods
+      : [{ ...selected, from: null, until: null }];
+    ctx.report("Site safety zones by period", periods.map((p) => ({
+      from: p.from ?? "start", until: p.until ?? "on",
+      stages: p.stages.map((s) => s.name),
+      zones: p.items.map((z) => z.name),
+    })));
+    if (series.zones.skipped.length) ctx.report("Not exported", series.zones.skipped);
+    const period = periods.find((p) => (p.from === null || p.from <= on) && (p.until === null || on <= p.until));
+    if (!period || period.items.length === 0) {
+      ctx.report("Zone file", `No zone is in force on ${on}.`);
+      return;
+    }
+    ctx.report(`In force on ${on}`, period.items.map((z) => ({ zone: z.name, kind: z.kind, window: z.window ? `${z.window.from ?? "..."} to ${z.window.to ?? "..."}` : "always", stage: z.stage?.name ?? null })));
+    if (series.zones.basisProblem) {
+      ctx.report("Zone file", series.zones.basisProblem);
+      return;
+    }
+    documents.exportModel(ctx, { format: "site-zones-geojson", zones: period, fileName: `site-safety-zones-${period.from ?? "start"}.geojson`, label: `Site safety zones from ${period.from ?? "the start"} (GeoJSON)` });
   },
 });
 ```
@@ -47044,8 +47186,9 @@ Run it: `npm run example -- ifc-kept --showcase`, or paste it to an assistant co
  * `ifc.keptSets` lists them; `ifc.keptValue` reads one by set and name.
  * `quantitiesCurrent` says whether the kept quantities still describe the
  * wall: once it is edited or gets a new door, an IFC export leaves them out,
- * and the sizes in its property sets too. On an empty model
- * the wall isn't there, so the script reports that and stops. Makes no edits.
+ * and the sizes in its property sets too. Renaming its level, or
+ * changing its group, phase or construction stage, is no edit of it.
+ * On an empty model the wall isn't there, so the script reports that and stops. Makes no edits.
  */
 import { defineScript, ifc } from "@permitzip/bim-script";
 
