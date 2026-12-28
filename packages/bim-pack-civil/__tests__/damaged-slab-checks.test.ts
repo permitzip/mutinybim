@@ -325,6 +325,10 @@ describe("the site's areas with a damaged slab", () => {
     expect(areas(roofed)).toMatchObject({ floor: 100, pass: true, unread: [] });
     expect(areas(bothLost(roofed, "cover"))).toEqual({ floor: 50, footprint: 50, pass: false, unread: ["cover"] });
     expect(floorLabel(bothLost(roofed, "cover"))).toContain("(INCOMPLETE)");
+    // A deleted roof covers nothing, whole or damaged.
+    for (const model of [roofed, outlineLost(roofed, "cover"), store(roofed, "cover", () => ({ outline: holed() }))]) {
+      expect(areas(store(model, "cover", () => ({ deleted: true })))).toEqual({ floor: 50, footprint: 50, pass: true, unread: [] });
+    }
   });
 });
 
