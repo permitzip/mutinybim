@@ -62,6 +62,8 @@ sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }):
 
 Topics: markups, redlines, sheets with markups, review, marker
 
+Search phrases: marked sheets
+
 <details><summary>Example script</summary>
 
 ```ts

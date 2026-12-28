@@ -4967,6 +4967,7 @@ export default defineScript({
     signature: "sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | \"all\" }): readonly MarkedSheetSummary[]",
     example: layout(`    ctx.report("Marked sheets", markups.sheetsWithMarkups(ctx));`, '{ kinds: ["sheet", "viewport", "view"] }'),
     topics: ["markups", "redlines", "sheets with markups", "review", "marker"],
+    searchPhrases: ["marked sheets"],
   },
   {
     name: "markups.list",

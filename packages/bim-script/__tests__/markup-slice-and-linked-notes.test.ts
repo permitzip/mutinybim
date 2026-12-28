@@ -14,12 +14,15 @@ import {
   DEFAULT_SETTINGS,
   SHEET_MARKUPS_FEATURE,
   commandSchema,
+  evaluateSchedule,
   executeCommand,
   withUpgradePolicy,
   type Command,
   type ModelState,
   type Revision,
+  type ScheduleDefinition,
 } from "@permitzip/bim-kernel";
+import { createHeavyModel } from "@permitzip/bim-pack-mechanical/seed";
 import { ScriptReadError, defineScript, documents, markups, runScript, sliceModel } from "../src/index";
 
 const FEATURES = [SHEET_MARKUPS_FEATURE] as const;
@@ -76,17 +79,42 @@ function makeModelWithSheetMarkups(): ModelState {
 }
 
 describe("script slice markup hydration and partial-slice guards", () => {
-  const review = async (model: ModelState, all = false, includeItems = true) => {
+  const review = async (model: ModelState, { all = false, includeItems = true, sheet = "E-203" } = {}) => {
     const reads = all ? { all: true } : { kinds: ["sheet", "viewport", "view", ...(includeItems ? ["drawing_item"] : [])] };
     const script = defineScript({
       kind: "layout", reads, parameters: {},
       run(ctx) {
         ctx.report("sheets", markups.sheetsWithMarkups(ctx));
-        ctx.report("items", markups.list(ctx, "E-203"));
+        ctx.report("items", markups.list(ctx, sheet));
       },
     });
     return (await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "plan-centre" })).report;
   };
+
+  it("keeps a note at the last row of M-601 when the terminal schedule cannot be measured", async () => {
+    let m = createHeavyModel({ units: 1, segmentsPerTrunk: 5 });
+    const schedule: ScheduleDefinition = { category: "air_terminal", columns: [{ field: "mark" }, { field: "type" }, { field: "cfm" }] };
+    expect(evaluateSchedule(m, schedule).rows).toHaveLength(10);
+    m = runCmd(m, { type: "create_sheet", sheetId: "s1", number: "M-601", name: "Schedules" });
+    m = runCmd(m, { type: "create_view", viewId: "sch", name: "Air device schedule", viewType: "schedule", props: { schedule } });
+    m = runCmd(m, { type: "place_viewport", viewportId: "vp", sheetId: "s1", viewId: "sch", center: { x: 200, y: 150 } });
+    const vp = m.elements.vp;
+    if (vp?.kind !== "viewport") throw new Error("Missing schedule viewport");
+    const y = vp.center.y + vp.size.y / 2 - 2;
+    const note = "Check the last terminal.";
+    m = runCmd(m, { type: "add_sheet_markup", itemId: "last", sheetId: "s1",
+      points: [{ x: 198, y }, { x: 202, y }], markup: { tool: "marker", color: "#dc2626", status: "open", widthMm: 1.6, note } });
+    const hit = { viewportId: "vp", scale: 1 };
+    expect(await review(m, { sheet: "M-601", all: true })).toMatchObject([
+      { label: "sheets", value: [{ viewports: [hit] }] },
+      { label: "items", value: [{ note, viewports: [hit] }] },
+    ]);
+    expect(await review(m, { sheet: "M-601" })).toMatchObject([
+      { label: "Markup viewport coverage", value: expect.stringContaining("all: true") },
+      { label: "sheets", value: [{ openCount: 1, viewports: [] }] },
+      { label: "items", value: [{ note, viewports: [] }] },
+    ]);
+  });
 
   it.each(["section", "detail"] as const)("withholds a fitted %s without its source data and keeps the fixed plan", async (viewType) => {
     let m = makeModelWithSheetMarkups();
@@ -107,8 +135,8 @@ describe("script slice markup hydration and partial-slice guards", () => {
       { label: "sheets", value: [{ viewports: [plan] }] },
       { label: "items", value: [{ viewports: [plan] }] },
     ];
-    expect(await review(m, false, false)).toMatchObject(partial);
-    const full = await review(m, true);
+    expect(await review(m, { includeItems: false })).toMatchObject(partial);
+    const full = await review(m, { all: true });
     expect(full).toMatchObject([
       { label: "sheets", value: [{ viewports: [plan, fitted] }] },
       { label: "items", value: [{ viewports: [plan, fitted] }] },
@@ -133,7 +161,7 @@ describe("script slice markup hydration and partial-slice guards", () => {
     ]);
     // The stroke starts 20 paper mm left and above the grid midpoint at 1:48.
     const hit = { viewportId: "vp-e203" };
-    expect(await review(fitted, true)).toMatchObject([
+    expect(await review(fitted, { all: true })).toMatchObject([
       { label: "sheets", value: [{ viewports: [hit] }] },
       { label: "items", value: [{ viewports: [{ ...hit, modelPointsFt: [{ xFt: 101.84, yFt: 22.83 }, { xFt: 108.14, yFt: 16.54 }] }] }] },
     ]);
