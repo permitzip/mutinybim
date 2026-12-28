@@ -60,6 +60,11 @@ const FOUNDATION_GRID = `    const g1 = building.grid(ctx, { level: "L1", label:
     const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
     const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });`;
 
+const KIT_STRUCT = KIT.replace("drafting,", "drafting, reinforcement,");
+const structLayout = (body: string) => layout(body).replace(KIT, KIT_STRUCT);
+const DETAIL = `    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });`;
+
 const chartLayout = (body: string, reads?: string) => layout(body, reads).replace(KIT, 'import { charts, defineScript } from "@permitzip/bim-script";');
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
@@ -177,6 +182,28 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     signature: "assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister",
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing", "fed from", "feeder chain", "electrical system"],
     example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "documents.designMetrics",
+    summary: "Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: \"ft2\" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.",
+    signature: "designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead",
+    searchPhrases: ["gross floor area"],
+    topics: ["design metrics", "gross area", "gfa", "gsf", "area by use", "area by level", "element counts", "live cost", "cost per area", "price list", "massing", "feasibility"],
+    example: kitExampleSource("design-metrics"),
+  },
+  {
+    name: "documents.designMetricsChange",
+    summary: "What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost. It checks like with like first: two models, two use keys, a different cost basis (other rates or price list) or a different set of unpriced work withholds that figure with the reason instead of subtracting. Needs no model.",
+    signature: "designMetricsChange(before: DesignMetricsRead, after: DesignMetricsRead): DesignMetricsChange",
+    topics: ["design metrics", "change", "delta", "before and after", "area change", "cost change"],
+    example: kitExampleSource("design-metrics"),
+  },
+  {
+    name: "documents.designMetricsSchedule",
+    summary: "Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds. Never cost: cost assumptions stay in the session. Place it on a sheet with documents.placeView. Returns the view id.",
+    signature: "designMetricsSchedule(ctx: ScriptContext, input?: { name?: string; id?: string }): string",
+    topics: ["design metrics", "schedule", "gross area", "area by use", "area by level", "sheet"],
+    example: kitExampleSource("design-metrics"),
   },
   {
     name: "schedule.setInstallStatus",
@@ -515,6 +542,13 @@ export default defineScript({
     signature: "layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff",
     topics: ["quantity takeoff", "material layers", "layer takeoff", "material quantities", "layer set", "insulation area", "gypsum area", "drywall area", "sheathing area", "finish area", "assembly", "build-up", "wall layers", "roof layers", "slab layers", "volume by material", "material list", "cavity"],
     example: kitExampleSource("layer-takeoff"),
+  },
+  {
+    name: "cost.layerPackages",
+    summary: "Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab. For each product give materialId, covers (an area, or width and length) and waste; add thickness when one material comes in two. The area is cost.layerTakeoff's, net of openings, and each layer counts, so board on both faces is two. Each product is rounded up once for the lot. Nothing is assumed: layers no product covers are in unordered, products nothing uses in unused, elements with no layers in notMeasured. It counts by area. It doesn't lay out sheets, so leave enough waste for narrow or tall walls. To print it on a sheet and have it follow the walls, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.layer_packages\", at, { subjectId: wallId, options: { products: \"architecture.gypsum_partition, 2.973, 10\" } }), with products as material, m2 each, waste % and an optional thickness in mm, semicolons between them, and more elements in elementIds with commas between. No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "layerPackages(ctx: ScriptContext, spec: LayerPackagesSpec): LayerPackageTakeoff",
+    topics: ["drywall sheets", "gypsum board count", "plywood sheets", "sheathing count", "insulation boards", "tile boxes", "how many sheets", "4x8", "board order", "waste", "layer quantity", "wall layers", "A-1135"],
+    example: kitExampleSource("layer-packages"),
   },
   {
     name: "cost.versionDelta",
@@ -3805,10 +3839,10 @@ export default defineScript({
   },
   {
     name: "documents.schedule",
-    summary: "Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: \"left\"` or `\"right\"` lines the column's text up on that side on paper, example `drawing-index`), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { \"demo.source\": \"A\" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: \"in\"` / `\"not_in\"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.",
+    summary: "Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: \"left\"` or `\"right\"` lines the column's text up on that side on paper), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { \"demo.source\": \"A\" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). For a drawing index, list `doc.sheet`: `sort: [\"set_order\"]` lists the sheets in the order the set prints, and `groups: [\"discipline\"]` prints a heading for each discipline (example `drawing-index`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: \"in\"` / `\"not_in\"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.",
     signature: `schedule(ctx: ScriptContext, spec: { template: string; name: string; filters?: readonly ScheduleFilter[]; id?: string } | { name: string; category: ScheduleCategory; columns: readonly (string | { field: string; heading?: string; align?: "left" | "center" | "right" })[]; title?: string; itemize?: boolean; showAutoCount?: boolean; graphics?: ${TABLE_GRAPHICS_TYPE}; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; showAutoCount?: boolean; includeSubclasses?: boolean; graphics?: ${TABLE_GRAPHICS_TYPE}; footerNotes?: readonly string[]; id?: string }): string`,
     example: layout(`${UNIT}\n    const rooms = documents.schedule(ctx, { name: "Room schedule", classes: ["arch.room"], columns: ["number", "name", "area", { id: "double_area", kind: "formula", expression: "{area} * 2", heading: "2x Area" }], sort: ["number"], totals: true, graphics: { headerFill: "light", zebraStripe: true, titleAlign: "left" } });\n    const equipmentSchedule = documents.schedule(ctx, { name: "Equipment schedule", category: "mechanical_equipment", columns: ["mark", "type_name", "level"], graphics: { border: "box", headerFill: "light" } });\n    const sheet = documents.sheet(ctx, { number: "A-601", name: "Schedules" });\n    documents.place(ctx, sheet, rooms, { x: units.mm(150), y: units.mm(400) });\n    documents.place(ctx, sheet, equipmentSchedule, { x: units.mm(450), y: units.mm(400) });`),
-    topics: ["schedule", "make a schedule", "schedule columns", "schedule formula", "formula column", "curly braces", "room schedule", "space schedule", "equipment schedule", "table", "classes", "mep.system", "table graphics", "zebra stripe", "header fill", "border", "itemize", "grouped rows", "hide count column", "showAutoCount", "piece mark", "summed column", "align", "left align", "sheet list", "drawing index", "filter", "several values", "in", "not_in"],
+    topics: ["schedule", "make a schedule", "schedule columns", "schedule formula", "formula column", "curly braces", "room schedule", "space schedule", "equipment schedule", "table", "classes", "mep.system", "table graphics", "zebra stripe", "header fill", "border", "itemize", "grouped rows", "hide count column", "showAutoCount", "piece mark", "summed column", "align", "left align", "sheet list", "drawing index", "sheet order", "set order", "set_order", "discipline headings", "filter", "several values", "in", "not_in"],
   },
   {
     name: "documents.takeoffSchedule",
@@ -4149,6 +4183,14 @@ export default defineScript({
     signature: "inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus",
     example: workcellLayout(`    ctx.report("parked slider", workcells.inspectSavedSlide(ctx, "shuttle"));`),
     topics: ["saved slider", "named pose", "workcell", "realignment", "reopen"],
+  },
+  {
+    name: "workcells.checkSectionalDuct",
+    summary: "Check high-lift door panels against one parallel bare rectangular straight duct piece on the same level, after native fitting cutbacks. Fitting bodies are not checked; unresolved fitted ends are not proven. Reads the complete working model. Reports blocked, separated or not proven. Travel is the fraction of top roller travel from closed to open. The modeled backroom must fit the bend and full horizontal return. Separation requires a strict continuous height gap, or a strict axial gap beyond the panel width on a cardinal host. Zero gaps do not prove separation. Optional raiseBy is a nonnegative length for a hypothetical duct rise. Fractional millimetres are supported. Quick search first probes phase midpoints for a contact. Detailed search checks intervals from the start and may take longer. Neither guarantees the first hit. The receipt names the evidence and any unresolved phases. No edits.",
+    signature: "checkSectionalDuct(ctx: ScriptContext, doorId: string, ductId: string, raiseBy?: Measure, search?: \"quick\" | \"detailed\"): Promise<SectionalDuctCheck>",
+    example: workcellLayout(`    const r = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("Garage panel travel", { ...r });`),
+    topics: ["The Garage", "A-109", "OH-1", "sectional door", "overhead door", "panel travel", "duct collision", "high lift", "Moves"],
   },
   {
     name: "workcells.checkSavedSlide",
@@ -5353,10 +5395,10 @@ export default defineScript({
   },
   {
     name: "checks.doorClearance",
-    summary: "Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. A component counts at the height it stands: a footing, its bars or a pile under the floor doesn't, one that rises through the floor does. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. The landing depth follows the model: the building code of record (Model settings > Codes, code_of_record.building) and an occupancy determination on the whole model (R-5: IRC; R-3 or U: the IBC exception). When neither settles it, the 2021 IBC's 44 in. is assumed, and each finding says so and how to set it. A project or script can name a preset instead (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; \"IBC 1010.1.5 Exception\" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. Default width allowance is 3 in. per jamb. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. A native door's own frame, levers or panic bar drawn as a part is not reported once its type is declared opening_accessory and it is mounted at the door (equipment.place onWall). A solid of it over 4 in. proud of the wall, or in the clear width below 34 in., still is. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those two rules alone: they run in checks.clashes too (types: [\"door_clearance\"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on both) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.",
+    summary: "Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. A component counts at the height it stands: a footing, its bars or a pile under the floor doesn't, one that rises through the floor does. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. The landing depth follows the model: the building code of record (Model settings > Codes, code_of_record.building) and an occupancy determination on the whole model (R-5: IRC; R-3 or U: the IBC exception). When neither settles it, the 2021 IBC's 44 in. is assumed, and each finding says so and how to set it. A project or script can name a preset instead (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; \"IBC 1010.1.5 Exception\" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. A landing is as wide as the door and starts at the wall's real face, wherever across the wall the door is set. An item only in the strip beside it (widthAllowance, 3 in. per jamb by default, 0 for none) is a note under its own rule id (architecture.door_landing_side), never a warning or an error. A solid in a native door's doorway itself, inside the wall's thickness, is reported too, except the door's own frame at the jambs and head and a part mounted on the wall at the door. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. A native door's own frame, levers or panic bar drawn as a part is not reported once its type is declared opening_accessory and it is mounted at the door (equipment.place onWall). A solid of it over 4 in. proud of the wall, or in the clear width below 34 in., still is. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those three rules alone: they run in checks.clashes too (types: [\"door_clearance\"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on each) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.",
     signature: "doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]",
     example: kitExampleSource("door-clearance-mep"),
-    topics: ["door clearance", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "door landing", "landing", "clear floor", "door swing", "leaf swing", "swing clearance", "blocked door", "in front of door", "in front of a door", "pipe in front of door", "egress", "exterior door", "entry door", "code basis", "code_basis", "building code", "code of record", "residential or commercial", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linked IFC", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "plumbing", "MEP", "door_clearance", "ruleParams", "clash check misses", "coordination"],
+    topics: ["door clearance", "beside a door", "steel beside a door", "door jamb", "door width", "architecture.door_landing_side", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "door landing", "landing", "clear floor", "door swing", "leaf swing", "swing clearance", "blocked door", "in front of door", "in front of a door", "pipe in front of door", "egress", "exterior door", "entry door", "code basis", "code_basis", "building code", "code of record", "residential or commercial", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linked IFC", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "plumbing", "MEP", "door_clearance", "ruleParams", "clash check misses", "coordination"],
   },
   {
     name: "checks.configureRules",
@@ -6050,6 +6092,64 @@ export default defineScript({
     topics: ["spline", "freeform curve", "flex duct", "detail curve"],
   },
   {
+    name: "drafting.path",
+    summary: "A path as native lines and arcs in one detail group (select, move and copy together). It runs through `points`, bends at a stated centreline `bendRadius` (one length, or one per bent vertex; `units.mm(0)` is a sharp corner), can turn at either end (`startTurn`, `endTurn`: angle, bend radius, tail and side all stated), be drawn at a `width` (both edges, capped), be `closed` (points counter-clockwise, optional `cornerTails` at one vertex) and be `repeat`ed at a count and spacing. Trade-neutral: a reinforcing bar, a tie, a conduit or a duct centreline is a path. No radius, width, turn or spacing is assumed, and a missing or impossible one is refused in words. How it looks comes only from `style` or the item's own `weight` and `pattern`. Rotate, mirror or array the result with `drafting.modify`. Returns `{ group, items }`.",
+    signature: "path(ctx: ScriptContext, spec: DraftPathSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.path(ctx, { view: detail, points: [p(0, 0), p(48, 0), p(48, 18)], bendRadius: units.in(3), width: units.in(0.625), endTurn: { angleDeg: 90, bendRadius: units.in(3), extension: units.in(6), side: "left" }, repeat: { count: 4, spacing: units.in(12), directionDeg: 90 } });`),
+    topics: ["path", "polyline", "bend radius", "rounded corner", "hook", "end turn", "closed path", "offset width", "rebar", "reinforcing bar", "tie", "stirrup", "conduit", "drafting", "detail"],
+  },
+  {
+    name: "drafting.distribute",
+    summary: "Round dots along a path of two or more points: a `count` spread end to end, or one every `spacing` measured along the path from the `align` end (\"start\", \"center\" or \"end\"). Give count or spacing, not both. The dot's `diameter` is stated as drawn (a symbol, not scaled from anything). Each dot is a filled polygon region that takes the `style`'s fill; with no style it is solid black.",
+    signature: "distribute(ctx: ScriptContext, spec: DraftDistributeSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.distribute(ctx, { view: detail, path: [p(0, 0), p(30, 0), p(30, 20)], spacing: units.in(8), align: "center", diameter: units.in(1.5) });`),
+    topics: ["dots", "distribute", "array along a path", "bar sections", "rebar dots", "spacing", "count", "drafting"],
+  },
+  {
+    name: "drafting.regionBelow",
+    summary: "A region from a line down `depth` below the line's lowest point (points run left to right): the earth under a grade, the fill under a slab, the insulation under a floor. `hatch` and `boundary` as `drafting.region`; with a `style` it takes the style's fill. No hatch or outline is chosen for you.",
+    signature: "regionBelow(ctx: ScriptContext, spec: DraftRegionBelowSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.regionBelow(ctx, { view: detail, path: [p(-40, 0), p(0, -6), p(40, 0)], depth: units.in(24), hatch: "earth", boundary: false });`),
+    topics: ["region below", "earth", "soil", "fill", "grade", "hatch", "drafting"],
+  },
+  {
+    name: "drafting.elevationMarker",
+    summary: "An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. The elevation is the stated `elevation` or a model `level` (id or name): one, never both, never neither; it is never read from where the marker sits. The wording (`label`) and sizes on the sheet (`size`, `textHeight`) are yours. The marker, its line and its note share one detail group.",
+    signature: "elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), glyph: "triangle", label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40), size: units.in(0.1875), textHeight: units.in(0.09375) });`),
+    topics: ["elevation marker", "level marker", "datum", "top of concrete", "top of steel", "finished floor", "level line", "elevation callout", "drafting"],
+  },
+  {
+    name: "drafting.groups",
+    summary: "Lists the detail groups in a view: each group's item count, shapes and extent. Reads only; use it to check what `drafting.path`, `drafting.distribute`, `drafting.elevationMarker` and the other drawing functions made.",
+    signature: "groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[]",
+    example: structLayout(`${DETAIL}
+    drafting.path(ctx, { view: detail, points: [p(0, 0), p(24, 0)] });
+    ctx.report("groups", drafting.groups(ctx, detail).map((g) => ({ group: g.group, items: g.items })));`),
+    topics: ["inspect groups", "detail groups", "list items"],
+  },
+  {
+    name: "reinforcement.label",
+    summary: "The text of a bar callout from what the drawing states: `(4) #5 @ 12\" O.C. TOP`. `bar` is the bar's name as written; it is not looked up or checked. Spacing prints in the project's units. Pass the result to `drafting.calloutStack` or `drafting.note`.",
+    signature: "label(ctx: ScriptContext, spec: RebarLabelSpec): string",
+    example: structLayout(`${DETAIL}
+    const text = reinforcement.label(ctx, { count: 4, bar: "#5", spacing: units.in(12), note: "TOP" });
+    drafting.note(ctx, { view: detail, at: p(0, 40), text });`),
+    topics: ["rebar callout", "bar label", "reinforcement note", "quantity", "spacing"],
+  },
+  {
+    name: "drafting.graphicStyle",
+    summary: "Stores a reusable graphic style (an organization entry) and returns its id. Pass the id as `style` on `drafting.region` (fill, hatch, grey, `cutPen` outline), or on `line`, `rect`, `circle`, `arc`, `polyline` and `spline` (`projectionPen`, `linePattern`, `tone`). An item's own weight, pattern, tone or fill wins over the style; an item with no `style` draws as before. A style can't be edited: store another for a different look. Each element keeps its own outline: nothing here treats two items of one style as one pour. A printed sheet is refused when a style sets something its item can't draw (a fill on a line, a projection pen on a region), or names a missing style.",
+    signature: "graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: \"opaque\" | \"transparent\" | \"hatch\" | \"solid\"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; id?: string }): string",
+    example: kitExampleSource("structural-detail-styles"),
+    searchPhrases: ["graphic style", "opaque white concrete", "cast-in-place concrete detail", "cut outline pen", "style a detail region"],
+    topics: ["graphic style", "style", "concrete", "poche", "cut pen", "projection pen", "hatch", "structural details", "region style"],
+  },
+  {
     name: "drafting.region",
     summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`. A solid fill (`hatch: \"solid\"`) takes `grey`, 0 black to 1 white (default 0.8, light grey): `grey: 0` is a solid black fill (a cover sheet band, a poché), `0.5` a mid grey; `boundary: false` drops the outline.",
     signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
@@ -6158,7 +6258,7 @@ export default defineScript({
   },
   {
     name: "drafting.calloutStack",
-    summary: "Places a vertically aligned left or right margin column of callout notes auto-spaced by exact wrapped line height (zero text overlaps) with horizontal-shoulder leaders to each target.",
+    summary: "Places a vertically aligned left or right margin column of callout notes auto-spaced by wrapped line height with horizontal-shoulder leaders to each target. Give text as a string, or mix words with measured sizes like [\"COVER \", units.in(3)] so the size follows the model display units.",
     signature: "calloutStack(ctx: ScriptContext, spec: DraftCalloutStackSpec): string[]",
     example: layout(`    const detail = drafting.view(ctx, { name: "RTU Detail", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(30), lineStyle: "wide" });\n    drafting.calloutStack(ctx, { view: detail, side: "right", x: units.in(58), topY: units.in(28), notes: [{ text: "ROOFTOP UNIT (RTU-1)", to: { x: units.in(48), y: units.in(24) } }, { text: "14\\" INSULATED ROOF CURB", to: { x: units.in(48), y: units.in(8) } }] });`),
     topics: ["callout stack", "aligned callouts", "leader column", "detail notes", "no overlap", "clean detail"],
@@ -6200,10 +6300,110 @@ export default defineScript({
   },
   {
     name: "drafting.check",
-    summary: "Audits a drafting view for CAD legibility & print quality: text-vs-text overlaps, unmasked text crossing linework, items clipped outside crop, and orphaned dimensions.",
-    signature: "check(ctx: ScriptContext, view: string): DetailAudit",
+    summary: "Audits a drafting view for CAD legibility & print quality: text-vs-text overlaps, unmasked text crossing linework, items clipped outside crop, and orphaned dimensions. Passing `annotations` adds `annotationConflicts`, and needs the whole drawing (`reads: { all: true }`) unless the script creates the drafting detail in this run.",
+    signature: "check(ctx: ScriptContext, view: string, options?: { annotations?: boolean | AnnotationConflictOptions }): DetailAudit",
     example: layout(`    const detail = drafting.view(ctx, { name: "QA Detail", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(18), lineStyle: "wide" });\n    drafting.calloutStack(ctx, { view: detail, side: "right", x: units.in(44), topY: units.in(16), notes: [{ text: "ROOF CURB", to: { x: units.in(36), y: units.in(10) } }] });\n    drafting.fitCrop(ctx, detail);\n    const qa = drafting.check(ctx, detail);\n    ctx.report("Detail QA", qa);`),
     topics: ["detail audit", "check detail", "overlap", "text collision", "legibility", "qa", "crop check"],
+  },
+  {
+    name: "drafting.annotationConflicts",
+    summary: "Read-only: where a view's annotations collide. Reports crossing leaders, a leader through another note's text, overlapping text, text over linework, and annotation against dimension strings, each with the items involved, where, how severe, and whether the result is exact or approximate. It moves nothing and fixes nothing. Intentional contacts (a leader meeting its own note or arrowhead, leaders ending at one point, linework under a masked note) are counted in `excluded`, not reported. Classes it cannot judge are listed in `unsupported`. Pass `{ extended: true }` to add leaders against drawn geometry, annotation against symbols and tags, text against filled regions (judged by contrast, on the topmost fill) and dimension against dimension, with measured text bounds; each finding carries a `classification` (definite, potential, uncertain) and linework that more than one item could have drawn is reported as `ambiguous`, never guessed. Add `clearance: { defaultMm, rules }` to report separations under a minimum, in paper millimetres, the same at every scale. A leader ending on its target or crossing hatch is counted in `excluded`, not reported (`includePermitted: true` lists them). Pass `{ annotations: true }` to `drafting.check` to get the same report beside the legibility audit. Needs the whole drawing (`reads: { all: true }`) unless the script creates the drafting detail in this run: a partial read is refused rather than reported as clear.",
+    signature: "annotationConflicts(ctx: ScriptContext, view: string, options?: AnnotationConflictOptions): AnnotationConflictReport",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Conflict Demo", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(18), lineStyle: "wide" });\n    drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(2) }, text: "UPPER", width: units.in(1.2), leaders: [{ to: { x: units.in(30), y: units.in(16) } }] });\n    drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(14) }, text: "LOWER", width: units.in(1.2), leaders: [{ to: { x: units.in(30), y: units.in(2) } }] });\n    drafting.fitCrop(ctx, detail);\n    const found = drafting.annotationConflicts(ctx, detail, { extended: true, clearance: { defaultMm: 1 } });\n    ctx.report("Annotation conflicts", { total: found.counts.total, conflicts: found.conflicts.map((c) => ({ type: c.type, kind: c.kind, items: c.itemIds, severity: c.severity })) });`),
+    topics: ["annotation conflict", "crossing leaders", "leader collision", "text overlap", "text over linework", "annotation qa", "collision detection", "drafting quality"],
+  },
+  {
+    name: "drafting.follow",
+    summary: "A target for a note leader to follow on a plan, section, elevation or detail view: an element or a drawn item and one of its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, or for a footing or column the middle of a box side). Pass it as a leader's `to`. The arrow then follows the target when it moves; the position it was authored at is only a fallback, drawn with a red mark if the target is later deleted. A sheet with such a leader can't be printed or issued until it is repaired, detached (`drafting.detachReferences`) or deleted. Splitting what it follows moves the leader to the piece that now holds that point; copying without the target is refused unless the copy detaches.",
+    signature: "follow(ctx: ScriptContext, target: string, anchor?: string, index?: number): DraftFollow",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });`),
+    topics: ["leader follows element", "associative leader", "anchor", "note leader", "attach leader", "geometry associated annotation", "orphaned leader", "drafting"],
+  },
+  {
+    name: "drafting.anchorState",
+    summary: "Read-only: whether a reference resolves in a view, and if it doesn't, why. Returns `{ state: \"ok\", at }` (view coordinates, mm), `{ state: \"orphaned\" }` (the target was deleted or never existed), `{ state: \"unresolved_in_view\", reason }` (it exists but this view can't place that point, for example a room a section doesn't cut, or an element the view hides) or `{ state: \"invalid\", reason }` (an unknown anchor name, or a point the item doesn't have). Changes nothing.",
+    signature: "anchorState(ctx: ScriptContext, view: string, target: string, anchor?: string, index?: number): ReferenceResolution",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });`),
+    topics: ["anchor state", "orphaned reference", "unresolved in view", "leader target", "reference check", "drafting"],
+  },
+  {
+    name: "drafting.detachReferences",
+    summary: "Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last pointed when its target is gone, so nothing moves. Every item has to be a drawing item in the view named; if one isn't, none are let go. This is how a dimension or note leader that `drafting.check` reports (and that blocks printing or issuing the sheet) is repaired without a target. To copy something that must not follow the original, use `drafting.modify` with a copy op and `detachReferences: true` instead.",
+    signature: "detachReferences(ctx: ScriptContext, spec: { view: string; items: string[] }): void",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.detachReferences(ctx, { view: detail, items: [note] });\n    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });`),
+    topics: ["detach reference", "detach leader", "fixed position", "orphaned leader repair", "copy without following", "drafting"],
+  },
+  {
+    name: "drafting.leaderRouting",
+    summary: "Turns automatic routing on or off for a note's leaders (all of them, or the positions in `leaders`). With `route: \"auto\"` each leader's path is chosen when the view draws: straight, or with one or two bends, around the view's other notes, leaders and dimensions, and chosen again when anything moves. The tip, and what the leader follows (`drafting.follow`), never change, and the note never moves. With `route: \"manual\"` the leader goes back to a placed one, straight to its tip or through `elbow`. To route from the start, give a leader `route: \"auto\"` in `drafting.note`. Plans, sections, elevations and details only.",
+    signature: 'leaderRouting(ctx: ScriptContext, spec: { view: string; note: string; route: "auto" | "manual"; leaders?: number[]; elbow?: PlanPoint }): void',
+    example: layout(`    const detail = drafting.view(ctx, { name: "Routing Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(20), y: units.in(4) }, text: "IN THE WAY", width: units.in(1.2) });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "start"), route: "auto" }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Routed", drafting.leaderRoutes(ctx, detail).map((r) => ({ note: r.itemId, status: r.status, bends: r.bends })));
+    drafting.leaderRouting(ctx, { view: detail, note, route: "manual" });`),
+    topics: ["leader routing", "auto route leader", "leader path", "avoid crossing leaders", "elbow leader", "dogleg leader", "manual leader", "drafting"],
+  },
+  {
+    name: "drafting.leaderRoutes",
+    summary: "Read-only: every automatically routed leader in a view, as it draws now. Each has its `path` (paper mm, note to tip), `bends`, `lengthMm`, `status` and the `issues` behind it, and `target` (what it follows: `ok`, `orphaned`, `unresolved_in_view`, `invalid`, or `none` for a fixed tip). `valid`: nothing in the way. `compromised`: clear of collisions but closer than 1 mm to other annotation, or crossing linework within 3 mm of its tip. `unresolved`: every path crosses text, another leader or a dimension; the least bad is drawn and `drafting.check` lists the note, but the sheet still prints and issues. Scoring, in order: collisions, clearance, crossings by the tip, length (5 mm steps), other linework crossings, bends, awkwardness, a fixed candidate order. Needs the whole drawing (`reads: { all: true }`) unless the script creates the drafting detail in this run: a partial read is refused rather than reported as clear.",
+    signature: "leaderRoutes(ctx: ScriptContext, view: string): LeaderRouteInView[]",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Routing Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, detail);
+    for (const r of drafting.leaderRoutes(ctx, detail)) ctx.report(r.itemId, { status: r.status, bends: r.bends, lengthMm: r.lengthMm, issues: r.issues });`),
+    topics: ["leader route status", "routing diagnostics", "leader collision", "unresolved leader", "annotation qa", "drafting"],
+  },
+  {
+    name: "drafting.composeNotes",
+    summary: "Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each other and of the view's other annotation. Changes nothing. Only notes whose leaders all route automatically (`route: \"auto\"`) may move; a note with a leader placed by hand, a note with no leader, one in `lock` or one left out of `only` stays where it is, and tags, dimensions and symbols never move. Tips and what each leader follows never change. Each note that may move and has a problem tries a fixed set of nearby positions (within `maxMoveMm`, default 30 paper mm, inside the view's window) and moves only if that is better on, in order: words over other text or a leader or dimension through its words; leaders that can't get past; words closer than 1 mm to other text; tight leaders; linework through its words. Ties go to the smaller move, then shorter leaders. A note that is clear in the drawing at the start is never moved and stays clear. Nothing that stays put (a fixed note, tag, dimension or symbol) and had no definite conflict gains one. A note that can't be improved without breaking that stays put, and the result says `unresolved` when something still collides. The proposal is checked by drawing the view with the moves made: `before`/`after` count routes and definite annotation conflicts as drawn, and each note's `outcome` (`kept`, `moved`, `compromise`, `unresolved` with a `reason`, `fixed`, `unsupported`) is read from that drawing. Use `reads: { all: true }` on the full model unless the script creates the drafting detail in this run. Apply it with `drafting.applyComposition`.",
+    signature: "composeNotes(ctx: ScriptContext, spec: { view: string; lock?: string[]; only?: string[]; maxMoveMm?: number }): ViewComposition",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Compose Demo", scale: 20 });
+    const wall = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(60) }, lineStyle: "wide" });
+    const head = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(48) }, to: { x: units.in(12), y: units.in(48) } });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(12) }, to: { x: units.in(12), y: units.in(12) } });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(32) }, text: "HEAD FLASHING", leaders: [{ to: drafting.follow(ctx, head, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(31) }, text: "SILL PAN", leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(40) }, text: "BY HAND", leaders: [{ to: { x: units.in(0), y: units.in(30) } }] });
+    drafting.fitCrop(ctx, detail);
+    void wall;
+    const proposal = drafting.composeNotes(ctx, { view: detail });
+    ctx.report("Proposal", { status: proposal.status, before: proposal.before, after: proposal.after, notes: proposal.notes.map((n) => ({ note: n.itemId, outcome: n.outcome, moveMm: n.movePaperMm, reason: n.reason })) });
+    if (proposal.status !== "unresolved") drafting.applyComposition(ctx, proposal);`),
+    topics: ["compose annotations", "arrange notes", "note placement", "declutter", "text overlap", "crossing leaders", "annotation layout", "whole view", "drafting quality"],
+  },
+  {
+    name: "drafting.applyComposition",
+    summary: "Makes the moves a `drafting.composeNotes` proposal lists, as ordinary note moves: each one undoes on its own, and no tip or reference changes. Use `reads: { all: true }` on the full model unless the script creates the drafting detail in this run. The view is composed again first; if that would move notes differently (the view changed since the preview), nothing moves and the call says so. Returns how many notes moved. On a model server that is an older version, moving a note with a routed leader is refused, as any edit of such a note is.",
+    signature: "applyComposition(ctx: ScriptContext, proposal: ViewComposition): number",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Compose Demo", scale: 20 });
+    const wall = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(60) }, lineStyle: "wide" });
+    const head = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(48) }, to: { x: units.in(12), y: units.in(48) } });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(12) }, to: { x: units.in(12), y: units.in(12) } });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(32) }, text: "HEAD FLASHING", leaders: [{ to: drafting.follow(ctx, head, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(31) }, text: "SILL PAN", leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(40) }, text: "BY HAND", leaders: [{ to: { x: units.in(0), y: units.in(30) } }] });
+    drafting.fitCrop(ctx, detail);
+    void wall;
+    const proposal = drafting.composeNotes(ctx, { view: detail });
+    ctx.report("Proposal", { status: proposal.status, before: proposal.before, after: proposal.after, notes: proposal.notes.map((n) => ({ note: n.itemId, outcome: n.outcome, moveMm: n.movePaperMm, reason: n.reason })) });
+    if (proposal.status !== "unresolved") drafting.applyComposition(ctx, proposal);`),
+    topics: ["apply composition", "arrange notes", "note placement", "annotation layout", "drafting"],
   },
   {
     name: "plumbing.drainEave",
@@ -7500,10 +7700,10 @@ export default defineScript({
   },
   {
     name: "rendering.attachVisualAsset",
-    summary: "Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: \"architecture.walnut_wood\" }` wears that material, at its real size, in a Realistic view.",
+    summary: "Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: \"architecture.walnut_wood\" }` wears that material, at its real size, in a Realistic view. The server never fetches `uri`: each signed-in person's page loads it, and a guest's page doesn't, so guests see the parametric body. To have guests and colleagues see the file, give the library address (`/api/library/blobs/...`) of a .glb you uploaded yourself as `uri`, and its `sha384:` digest as `digest`: applying the script then keeps a copy with the model, and everyone who can open the model, guests included, can get it. With any other address or digest nothing is kept, and a digest the model has no record of gets nobody a file.",
     signature: "attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: RenderingVisualAssetSpec): void",
     example: layout(`    const b = parts.part("Lounge Chair", { type: "Accent", category: "generic" });\n    b.box({ length: units.mm(780), width: units.mm(820), height: units.mm(760) });\n    ctx.edit({ type: "save_part_types", types: [{ typeId: "studio:lounge-chair@1", definition: b.build() }] });\n    rendering.attachVisualAsset(ctx, "studio:lounge-chair@1", {\n      uri: "https://assets.example.com/models/lounge-chair.glb",\n      format: "glb",\n      scale: 1,\n    });`, "{}"),
-    topics: ["rendering", "gltf", "glb", "draco", "ktx2", "visual asset", "furniture", "mesh", "part_type", "realistic"],
+    topics: ["rendering", "gltf", "glb", "draco", "ktx2", "visual asset", "furniture", "mesh", "part_type", "realistic", "digest", "guest", "kept with the model"],
   },
   {
     name: "rendering.realisticView",
