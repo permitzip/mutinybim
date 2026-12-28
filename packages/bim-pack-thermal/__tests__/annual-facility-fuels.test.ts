@@ -38,3 +38,13 @@ it.each(["", "-1", "0"])("checks diesel coverage independently of electricity (%
   expect(report.incompleteYear).toBe(february === "0" ? undefined : true);
   expect(report.endUses).toMatchObject({ electricityTotalKwh: 1200, fuelTotalKwh: 550 });
 });
+
+it.each(["Diesel", "NaturalGas", "Electricity"])("ignores custom meter suffixes before %s", (fuel) => {
+  const meterCsv = [
+    `Date/Time,${fuel}:Facility:Backup [kWh](Monthly),${fuel.toUpperCase()}:Facility [kWh](Monthly)`,
+    ...days.map((d, i) => `${i + 1}/${d},100,2`),
+  ].join("\n");
+  const report = parseAnnualEnergyResults({ meterCsv }, 100);
+  expect(report.totalSiteKwh).toBe(24);
+  expect(report.endUses.fuelTotalKwh).toBe(fuel === "Electricity" ? 0 : 24);
+});

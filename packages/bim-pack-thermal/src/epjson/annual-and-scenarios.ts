@@ -21,6 +21,7 @@ import {
   type QuantityDeltaEvidence,
   type ScenarioOverlay,
 } from "@permitzip/bim-kernel";
+import { NON_GAS_FUELS } from "./annual-fuel-meters";
 import { lookupInLibrary } from "./library";
 import { extractThermalEnvelopeAndAssumptions } from "../envelope-summary";
 import { evaluateAnalyticalDesignDaySpaces } from "../solver/analytical-design-day";
@@ -222,13 +223,25 @@ function parseMonthIndexFromLabel(raw: string): number | null {
   return null;
 }
 
+function meterName(header: string): string {
+  return header.replace(/\[.*|\((?:Monthly|Daily|Hourly|TimeStep)\)$/i, "").trimEnd().toLowerCase();
+}
+
 // A run may keep an existing hourly meter alongside the monthly one added by
 // the annual exporter. Use the monthly column's units and values together.
 function monthlyMeterIndex(headers: readonly string[], meter: RegExp): number {
-  const monthly = headers.findIndex((h) => meter.test(h) && /\(Monthly\)$/i.test(h));
-  // Preserve the existing aggregation for files with only daily or unlabeled readings.
-  return monthly >= 0 ? monthly : headers.findIndex((h) => meter.test(h));
+  let first = -1;
+  for (const [i, header] of headers.entries()) {
+    const name = meter.exec(header)?.[0];
+    // Reject custom names like Diesel:Facility:Backup before choosing a frequency.
+    if (!name || name.toLowerCase() !== meterName(header)) continue;
+    if (/\(Monthly\)$/i.test(header)) return i;
+    if (first === -1) first = i;
+  }
+  return first;
 }
+
+const NON_GAS_METERS = NON_GAS_FUELS.map((fuel) => new RegExp(`^${fuel}:Facility`, "i"));
 
 const MONTH_ENDS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
@@ -751,11 +764,7 @@ export function parseAnnualEnergyResults(
       const gasIdx = monthlyMeterIndex(headers, /^(?:natural)?gas:facility\b/i);
       // Each EnergyPlus fuel is an independent meter. Keep natural gas
       // separate because the worker can supply a gas-only subtotal.
-      const otherFuels = new Set([
-        /^propane:facility\b/i, /^fueloilno1:facility\b/i, /^fueloilno2:facility\b/i,
-        /^diesel:facility\b/i, /^gasoline:facility\b/i, /^coal:facility\b/i,
-        /^otherfuel1:facility\b/i, /^otherfuel2:facility\b/i,
-      ].map((meter) => monthlyMeterIndex(headers, meter)).filter((i) => i >= 0));
+      const otherFuels = new Set(NON_GAS_METERS.map((meter) => monthlyMeterIndex(headers, meter)).filter((i) => i >= 0));
       const distCoolIdx = monthlyMeterIndex(headers, /^districtcooling:facility\b/i);
       // Water and steam are independent facility meters. Use the older
       // combined meter only when neither split meter is present.
@@ -774,7 +783,7 @@ export function parseAnnualEnergyResults(
       const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
       // A monthly column can have a blank even when the same meter has a full
       // interval series. Keep those alternatives separate by facility meter.
-      const names = headers.map((header) => header.replace(/\s*\[.*/, "").toLowerCase());
+      const names = headers.map(meterName);
       const selected = new Set(meters.map((i) => names[i]));
       const candidates = headers.flatMap((header, i) => {
         // Keep calendar checks for existing daily imports without a unit label.
