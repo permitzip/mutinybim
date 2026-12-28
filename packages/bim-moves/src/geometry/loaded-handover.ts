@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { handoverData, handoverDigest } from "./loaded-handover-witness";
+import { isWitnessData } from "./witness-data";
+import { handoverDigest } from "./loaded-handover-witness";
 import { add, sub, type Interval as I } from "../interval";
 
 export type Holder = Readonly<{ id: string; engages: I; releases: I; capacityN: I }>;
@@ -39,7 +40,7 @@ function valid(q: unknown): q is LoadHandoverInput {
 /** Never turn a malformed runtime declaration into a supported request by JSON coercion. */
 function snapshot(authored: LoadHandoverInput): unknown {
   try {
-    if (!handoverData(authored)) return null;
+    if (!isWitnessData(authored)) return null;
     const q: unknown = JSON.parse(JSON.stringify(authored)) as unknown;
     return valid(q) && !valid(authored) ? null : q;
   } catch { return null; }

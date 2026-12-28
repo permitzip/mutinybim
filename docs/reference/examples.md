@@ -11200,6 +11200,64 @@ export default defineScript({
 });
 ```
 
+## Check an expansion tank against its water heater
+
+A sample water heater and expansion tank behind a backflow preventer. The first review finds the tank at its factory air charge, which makes it too small. The second gives the charge it was set to on site. The result goes on a new sheet as a live block.
+
+Run it: `npm run example -- expansion-tank-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/expansion-tank-review.ts`](../../packages/bim-script/examples/expansion-tank-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- expansion-tank-review
+ * Checks an expansion tank against its water heater, before and after its air charge is set, then prints it on a sheet.
+ * The temperatures and pressures are examples. Use your heater's setting, the pressure at the tank and your relief valve.
+ */
+import { building, defineScript, documents, equipment, plumbing, routes, units, type ExpansionTankSpec } from "@permitzip/bim-script";
+
+const { ft, inch, mm } = { ft: units.ft, inch: units.in, mm: units.mm };
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const round = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-138", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place a sample water heater, backflow preventer and expansion tank, check the tank's volume, and print it on a new sheet." });
+    const level = building.level(ctx, { name: "Expansion tank study", elevation: ft(330), buildingStory: false });
+    const system = { id: "study-cold", kind: "domestic_cold_water", name: "Study cold water" } as const;
+    const size = routes.pipe(inch(2), "copper");
+
+    const rpz = equipment.place(ctx, { level, type: "builtin:plumbing-rpz@1", at: at(5, 6), height: ft(3), mark: "RPZ-S1" });
+    const heater = equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-tank@1", at: at(32, 0), mark: "WH-S1" });
+    const tank = equipment.place(ctx, { level, type: "builtin:plumbing-expansion-tank@1", at: at(14, 10), mark: "ET-S1" });
+    const main = routes.along(ctx, { level, domain: "pipe", size, system, from: rpz.connector("out"), height: ft(3), points: [at(8, 6), at(40, 6)] });
+    // The tank and the heater both tee into the main, with no valve between them.
+    routes.connectInto(ctx, { from: [{ elementId: tank.id, port: "cw" }], into: main.segment(1) });
+    routes.connectInto(ctx, { from: [{ elementId: heater.id, port: "cw" }], into: main.segment(1) });
+    plumbing.setSystemDesign(ctx, system.id, { supplyPressurePsi: 65, waterTempF: 50 });
+
+    const spec: ExpansionTankSpec = { tank: tank.id, hotF: 140, maxPressurePsi: 125 };
+    const tell = (title: string, more: Partial<ExpansionTankSpec>) => {
+      const r = plumbing.reviewExpansionTank(ctx, { ...spec, ...more });
+      ctx.report(title, {
+        heatedGal: round(r.heatedGal), growsGal: round(r.expansionGal), tankGal: r.tankGal, chargedToPsi: r.prechargePsi,
+        needsGal: round(r.requiredAsChargedGal), status: r.status, problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("At the factory air charge", {});
+    tell("Charged to the water pressure", { prechargePsi: 65 });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "EXPANSION TANK" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.expansion_tank", { x: mm(20), y: mm(20) }, {
+      subjectId: tank.id, title: "EXPANSION TANK", options: { hotF: 140, maxPressurePsi: 125, prechargePsi: 65 },
+    });
+    ctx.label("Expansion tank checked against its water heater");
+  },
+});
+```
+
 ## Check the air a gas appliance's room gives it
 
 A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.
@@ -21755,6 +21813,56 @@ export default defineScript({
     building.resizeOpening(ctx, door, { width: mm(2400) });
     tell("With a 2400 mm door");
     ctx.label("Boards for a sample room");
+  },
+});
+```
+
+## Lay out floor tile
+
+A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.
+
+Run it: `npm run example -- tile-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/tile-layout.ts`](../../packages/bim-script/examples/tile-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- tile-layout
+ * Lays 600 x 300 mm tile on a small floor with a shaft, moves the starting point to lose the thin cuts, and puts the
+ * layout on a sheet as a live block. The tile, joint, waste and box size are examples. Use your product's.
+ */
+import { building, cost, defineScript, documents, units, type TileLayoutSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1142", maxLength: 20 } },
+  run(ctx, params) {
+    const { mm, m } = units;
+    ctx.note({ publicNote: "Build a sample floor, lay tile on it two ways and put the better one on a new sheet." });
+    const p = (x: number, y: number) => ({ x: m(x), y: m(y) });
+    const level = building.level(ctx, { name: "Tile layout level", elevation: m(110) });
+    const floor = building.floor(ctx, {
+      level, points: [p(0, 0), p(4.86, 0), p(4.86, 3.12), p(0, 3.12)], thickness: mm(150),
+      holes: [[p(3, 1.8), p(3.6, 1.8), p(3.6, 2.4), p(3, 2.4)]],
+    });
+    const tile = {
+      target: floor, tile: { length: mm(597), width: mm(297), joint: mm(3) }, rowOffset: units.of("ratio", 50, "%"),
+      waste: units.of("ratio", 10, "%"), perBox: 8, minCut: mm(75),
+    };
+    const tell = (title: string, start: TileLayoutSpec["start"]) => {
+      const t = cost.tileLayout(ctx, { ...tile, start });
+      ctx.report(title, { whole: t.full, cut: t.cut, smallestCutMm: t.smallestCutMm, narrowCuts: t.narrowCuts, order: t.order, boxes: t.boxes });
+    };
+    tell("Starting in the corner", p(0, 0));
+    // 60 mm is left at the far edges. Starting half of that plus half a tile in puts an even cut at both sides.
+    tell("Starting further in", { x: mm(130), y: mm(210) });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TILE LAYOUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.tile_layout", { x: mm(20), y: mm(20) }, {
+      title: "SAMPLE FLOOR: TILE", subjectId: floor,
+      options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 130, startYMm: 210, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 },
+    });
+    ctx.label("Tile layout for a sample floor");
   },
 });
 ```
