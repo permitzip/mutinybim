@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  handoffSourceReceipt, handoffValue, isLiveElement, isReadonlyArray,
+  handoffSourceReceipt, handoffValue, isLiveElement, isReadonlyArray, kindNatureOf, kindRowOf,
   type HandoffSnapshot, type HandoffSourcePin, type HandoffSourceReceipt, type HandoffValue, type ModelState,
 } from "@permitzip/bim-kernel";
 import { measure, type Measure } from "@permitzip/bim-units";
@@ -113,6 +113,16 @@ export function assemblyFireInputProblem(row: AssemblyFireEvidenceInput): string
   return null;
 }
 
+// Physical kind registration also covers layout references and spatial containers.
+// They can locate an assembly but cannot be its constituent parts.
+const NON_MEMBERS = new Set(["room", "grid", "level", "mounting_plane", "load_point", "space", "zone", "space_separator"]);
+
+function assemblyMember(kind: string | null): boolean {
+  if (!kind || NON_MEMBERS.has(kind)) return false;
+  const item = kindRowOf(kind);
+  return item !== undefined && kindNatureOf(item) === "physical";
+}
+
 function rowOf(model: ModelState, row: AssemblyFireEvidenceInput): AssemblyFireEvidenceRow {
   const participants = row.participants.map((id) => participantOf(model, id));
   const evidence = (row.evidence ?? []).map(({ source, ...ref }) => ({ ...ref, assemblyReference: ref.assemblyReference.trim(), source: handoffSourceReceipt(model, source) }));
@@ -121,9 +131,16 @@ function rowOf(model: ModelState, row: AssemblyFireEvidenceInput): AssemblyFireE
   const missing: string[] = [];
   const absent = participants.filter((p) => !p.kind).map((p) => p.id);
   if (absent.length) missing.push(`Not in the model: ${absent.join(", ")}.`);
-  if ((row.role === "assembly_join" || row.role === "penetration") && participants.length < 2) missing.push(`A ${row.role === "assembly_join" ? "join" : "penetration"} needs both members it connects.`);
+  const ineligible: string[] = [];
+  const members = participants.filter((p) => {
+    if (assemblyMember(p.kind)) return true;
+    if (p.kind) ineligible.push(p.id);
+    return false;
+  });
+  if (ineligible.length) missing.push(`Not physical assembly members: ${ineligible.join(", ")}.`);
+  if ((row.role === "assembly_join" || row.role === "penetration") && members.length < 2) missing.push(`A ${row.role === "assembly_join" ? "join" : "penetration"} needs both members it connects.`);
   const needs = MEMBER_KIND[row.role];
-  if (needs && !participants.some((p) => p.kind === needs)) missing.push(`The ${row.role} row does not include its modeled ${row.role}.`);
+  if (needs && !members.some((p) => p.kind === needs)) missing.push(`The ${row.role} row does not include its modeled ${row.role}.`);
   if (!requirement) missing.push("No stated requirement.");
   else if (!requirement.fire) missing.push("The stated requirement has no usable performance (duration and test method, or classification and system).");
   if (requirement && requirement.basis.status !== "pinned") missing.push(`The requirement's source pin is ${requirement.basis.status}.`);

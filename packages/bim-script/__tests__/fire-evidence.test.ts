@@ -73,6 +73,23 @@ describe("checks.assemblyFireEvidence", () => {
     ] }] });
   });
 
+  it("accepts evidence pages as sources but requires physical participants", async () => {
+    const evidence = { requirement: { fire: resistance(60), basis },
+      declaration: { fire: resistance(60), assemblyReference: "W-123" }, evidence: [wholeAssembly] };
+    const report = await reportOf(await fixture(), { rows: [
+      { ...evidence, id: "J", role: "assembly_join", participants: ["basis-page", "test-page"] },
+      { ...evidence, id: "P", role: "penetration", participants: ["wall-1", "basis-page"] },
+      { ...evidence, id: "S", role: "structural_protection", participants: ["f-type"] },
+      { ...evidence, id: "W", role: "assembly_join", participants: ["wall-1", "wall-2"] },
+    ] });
+    expect(report).toMatchObject({ rows: [
+      { state: "unverified", missing: expect.arrayContaining([expect.stringMatching(/both members/), expect.stringMatching(/basis-page, test-page/)]) },
+      { state: "unverified", missing: expect.arrayContaining([expect.stringMatching(/both members/)]) },
+      { state: "unverified", missing: [expect.stringMatching(/physical assembly members: f-type/)] },
+      { state: "ready_for_review", missing: [] },
+    ] });
+  });
+
   it("cannot cite a removed participant or a removed drawing even when its old digest matches", async () => {
     const head = await fixture();
     const elements = { ...head.elements };
