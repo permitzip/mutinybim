@@ -9,7 +9,7 @@ import type { Question } from "../questions/types";
 import { isLiveElement, recordsOfKinds } from "../store";
 import type { ModelState } from "../types";
 import { RETRACTED_ACTION, type FindingDisposition } from "./disposition";
-import { dispositionIndex, type DispositionIndex, type HeldDisposition } from "./record";
+import { dispositionIndex, type DispositionIndex } from "./record";
 import { findingSourceKindOf, type FindingRef } from "./ref";
 import "./sources/builtin";
 import { FINDING_SOURCE_POINT, type FindingSourceRow } from "./sources/point";
@@ -157,9 +157,9 @@ export function findingIdSubjects(findingId: string, model: Pick<ModelState, "el
 }
 
 /** What a decision is about: the ids its finding id names, and the elements stored with it, that are in the model or in `alsoIds`. */
-function decisionSubjects(findingId: string, held: readonly HeldDisposition[], model: Pick<ModelState, "elements">, alsoIds: ReadonlySet<string>): string[] {
+function decisionSubjects(findingId: string, decision: FindingDisposition, model: Pick<ModelState, "elements">, alsoIds: ReadonlySet<string>): string[] {
   const out = new Set(findingIdSubjects(findingId, model, alsoIds));
-  for (const h of held) for (const id of h.disposition.elementIds ?? []) if (Object.hasOwn(model.elements, id) || alsoIds.has(id)) out.add(id);
+  for (const id of decision.elementIds ?? []) if (Object.hasOwn(model.elements, id) || alsoIds.has(id)) out.add(id);
   return [...out].sort();
 }
 
@@ -350,9 +350,11 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
       ? { ...entry, words: `${group.length} linked clashes share this finding ID. See linkedOccurrences for each source.`, linkedOccurrences: group }
       : entry);
   }
-  for (const [findingId, held] of index.byFinding) {
+  for (const findingId of index.byFinding.keys()) {
     if (seen.has(findingId)) continue;
-    const subjects = decisionSubjects(findingId, held, model, askedSet ?? new Set());
+    const current = dispositionInForce(findingId, index, view);
+    if (!current) continue;
+    const subjects = decisionSubjects(findingId, current.held.disposition, model, askedSet ?? new Set());
     if (!about(subjects)) continue;
     seen.add(findingId);
     entries.push(entryFor(findingId, null, absent(spec, read, findingId, subjects), subjects, index, view, options, links));

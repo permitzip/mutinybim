@@ -74,15 +74,15 @@ export function lookupCurrentFinding(engine: LintEngine, model: ModelState, base
   const ids = findingIdElementIds(findingId).filter((id) => model.elements[id] !== undefined);
   if (ids.length > 0) {
     for (const config of configs) {
-      const hit = withPinnedPacks(model, () => engine.check({ config, accepted: none, includeAccepted: true, ids })).find((f) => f.id === findingId);
-      if (hit) return { status: "found", finding: hit };
+      const hit = withPinnedPacks(model, () => engine.check({ config, accepted: none, includeAccepted: true, ids })).find((f) => f.id === findingId || f.previousGroupId === findingId);
+      if (hit) return { status: "found", finding: hit.id === findingId ? hit : { ...hit, id: findingId } };
     }
   }
   const deadline = performance.now() + budgetMs;
   try {
     for (const config of configs) {
-      const hit = withPinnedPacks(model, () => engine.check({ config, accepted: none, includeAccepted: true, deadline })).find((f) => f.id === findingId);
-      if (hit) return { status: "found", finding: hit };
+      const hit = withPinnedPacks(model, () => engine.check({ config, accepted: none, includeAccepted: true, deadline })).find((f) => f.id === findingId || f.previousGroupId === findingId);
+      if (hit) return { status: "found", finding: hit.id === findingId ? hit : { ...hit, id: findingId } };
     }
   } catch (err) {
     if (!(err instanceof LintDeadline)) throw err;
