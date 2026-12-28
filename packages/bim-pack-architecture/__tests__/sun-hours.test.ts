@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { computeSolarPosition, findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, computeSolarPosition, findImpactedSheets, withUpgradePolicy, type Command, type ModelState, type Room } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { SUN_HOURS_SHEET, SUN_HOURS_SHEET_ID, parseSunPoints, sunHours, type SunHours, type SunHoursOptions } from "../src";
 
@@ -77,6 +77,9 @@ describe("sunHours", () => {
     [{ places: [{ over: "nothing" }] }, /isn't a slab, room or zone/],
     [{ places: [{ at: { x: 0, y: 0 }, levelId: "nowhere" }] }, /isn't a level/],
     [{ stepMinutes: 0 }, /between 1 and 60/],
+    [{ gridMm: Infinity }, /grid/],
+    [{ places: [at("invalid", NaN, 0)] }, /coordinates/],
+    [{ places: [at("invalid", 0, 0, Infinity)] }, /height/],
   ])("refuses %j in plain words", (more, words) => {
     const out = sunHours(model(SITE), { date: "2027-03-21", places: [at("p", 0, 0)], ...more });
     expect("refused" in out ? out.refused : "").toMatch(words);
@@ -112,5 +115,52 @@ describe("the sun hours block", () => {
     const hit = (more: object): string[] => findImpactedSheets(model(...sheet), model(...sheet, more)).map((s) => s.sheetId);
     expect(hit(wall("W2", [0, -2000], [5000, -2000], 6000))).toContain("A1");
     expect(hit({ type: "set_site_location", location: { latitudeDeg: 60, longitudeDeg: -75, timeZoneOffsetHours: -5 } })).toContain("A1");
+  });
+});
+
+describe("direct sun on real geometry", () => {
+  it("rejects an invalid site instead of counting sunlight at a fallback location", () => {
+    const m = model(SITE);
+    const site = Object.values(m.elements).find(el => el.kind === "site");
+    if (!site?.location) throw Error("Expected the project site");
+    const invalid = { ...site, location: { ...site.location, latitudeDeg: NaN } };
+    const out = sunHours({ ...m, elements: { ...m.elements, [site.id]: invalid } }, {
+      date: "2027-03-21", places: [at("invalid", 0, 0)],
+    });
+    expect(out).toMatchObject({ refused: expect.stringMatching(/latitude/) });
+  });
+
+  it("refuses the next area when it would cross the shared sampling budget", () => {
+    const slab = { type: "create_element", kind: "slab", elementId: "S", levelId: "G",
+      placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 5000 }, { x: 0, y: 5000 }] }, size: { thicknessMm: 200 } };
+    const out = sunHours(model(SITE, slab), { date: "2027-03-21", places: [at("bench", 0, 0), { over: "S" }], gridMm: 100 });
+    expect(out).toMatchObject({ refused: expect.stringMatching(/2500 points/) });
+  });
+
+  it("counts the shadow of a distant east wall while the sun is low", () => {
+    const dawn = { date: "2027-03-21", from: "06:10", to: "06:20", places: [at("west", 0, -25000)] };
+    expect(read(model(SITE), dawn).places[0]?.hours).toBeCloseTo(1 / 6);
+    const screen = wall("east", [550000, -100000], [550000, 100000], 30000);
+    expect(read(model(SITE, screen), dawn).places[0]?.hours).toBe(0);
+  });
+
+  it("measures a native room at its placed floor and omits the shaft", () => {
+    const m = model(SITE);
+    const rect = (x: number, w: number) => [{ x, y: 500 }, { x: x + w, y: 500 }, { x: x + w, y: 2500 }, { x, y: 2500 }];
+    const outline = rect(0, 3000);
+    const holes = [rect(1000, 1000).reverse().map(p => ({ ...p, y: p.y === 500 ? 750 : 2250 }))];
+    const room: Room = { kind: "room", id: asElementId("R"), version: 1, authoredRev: {}, name: "Deck", number: "101", areaSqM: 4.5, outline,
+      placement: { kind: "area", levelId: asElementId("G"), offsetMm: 3200, vertical: "bottom", outline, holes } };
+    const out = read({ ...m, elements: { ...m.elements, R: room } },
+      { date: "2027-03-21", from: "12:00", to: "12:10", places: [{ over: "R" }] });
+    expect(out.places[0]?.points).toHaveLength(4);
+    expect(out.places[0]?.minHours).toBeCloseTo(1 / 6);
+  });
+
+  it("counts a real window separately from direct sun and opaque wall", () => {
+    const window = { type: "create_hosted", elementId: "window", kind: "opening", openingType: "window", mark: "W1", hostId: "W", s: 100000, side: 1, size: { widthMm: 1200, heightMm: 1500 } };
+    const out = read(model(SITE, window), { date: "2027-03-21", from: "12:00", to: "12:10", places: [at("glass", 0, 1200), at("wall", 3000, 1200), at("open", 0, -1000)] });
+    expect(out.places.map(p => p.hours)).toEqual([1 / 6, 0, 1 / 6]);
+    expect(out.places.map(p => p.throughGlassHours)).toEqual([1 / 6, 0, 0]);
   });
 });

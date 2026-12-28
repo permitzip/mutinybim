@@ -449,7 +449,8 @@ function resolveElementBaseZ(
   return 0;
 }
 
-function readSuffixedValue(
+/** A value under a key, or under any add-on's key ending in it. */
+export function readSuffixedValue(
   values: Readonly<Record<string, unknown>> | undefined,
   suffix: string,
 ): unknown {
@@ -553,7 +554,7 @@ type Elements = ModelState["elements"];
 
 const SPATIAL_OCCLUSION_CACHE = new WeakMap<Elements, SpatialOcclusionIndex>();
 
-function affectsSpatialOcclusion(el: BimElement | undefined): boolean {
+export function affectsSpatialOcclusion(el: BimElement | undefined): boolean {
   if (!el) return false;
   const k = el.kind as string;
   return (

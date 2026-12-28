@@ -8,12 +8,14 @@ import { SUN_HOURS_OPTIONS, SUN_HOURS_SHOWCASE_SHEET as SHEET } from "../src/see
 describe("Showcase A-1160 sun hours", () => {
   const model = createShowcaseDemoModel();
 
-  it("finds the north side shaded all day and the south side in the sun", () => {
+  it("finds morning and evening sun north of the room and all-day sun to the south", () => {
     const read = sunHours(model, { date: SUN_HOURS_OPTIONS.date, places: parseSunPoints(SUN_HOURS_OPTIONS.points, SUN_HOURS_OPTIONS.levelId) ?? [] });
     if ("refused" in read) throw new Error(read.refused);
     const [north, inside, south] = read.places.map((p) => p.hours);
     expect(read.possibleHours).toBeGreaterThan(9);
     expect(south).toBeGreaterThan(6);
+    expect(south).toBeCloseTo(read.possibleHours, 8);
+    expect(read.places[0]?.periods).toHaveLength(2);
     expect(north).toBeLessThan(south ?? 0);
     expect(inside).toBeLessThan(south ?? 0);
   });

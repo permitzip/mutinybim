@@ -7,13 +7,17 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
+- [`checks.articulatedYard`](#checksarticulatedyard): Check a caller-declared articulated chassis with changing hinge and signed front-axle speed.
 - [`checks.assemblyFireEvidence`](#checksassemblyfireevidence): Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join).
+- [`checks.steerSlew`](#checkssteerslew): Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot.
 - [`checks.heldTrack`](#checksheldtrack): Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn.
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.scissorLift`](#checksscissorlift): Check a declared symmetric scissor lift over the entire angle interval.
 - [`checks.momentBalance`](#checksmomentbalance): Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges.
+- [`checks.trailerHitch`](#checkstrailerhitch): Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
+- [`checks.dockLeveller`](#checksdockleveller): Check declared synthetic dock leveller deck/lip motion and simultaneous distinct seat reactions using the joint graph.
 - [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
 - [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
@@ -111,6 +115,55 @@ export default defineScript({
 
 </details>
 
+## checks.articulatedYard
+
+Check a caller-declared articulated chassis with changing hinge and signed front-axle speed. Coordinates and axle spans in mm, hinge controls in milliradians, leg duration in ms, speed controls in mm/s. Quadratic Bernstein controls are not interpolated samples. Front axle starts at (0,0), +X; rectangles are relative to the hinge, each in its own frame. Both lateral midpoint guards constrain the independent steady turning-circle proof. Pass { witness } to replay the stored SHA-384 receipt against the same declaration; an invalid/stale receipt is rejected and never freshly solved. Reports the checked prefix and witnessed contact, not first contact or actual site clearance, load, traction, equipment safety or steering actuator limits. No model/terrain/link read.
+
+```ts
+articulatedYard(input: ArticulatedYardInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: ArticulatedYardCheck }>
+```
+
+Topics: articulated loader, unequal axle spans, changing hinge, yard vehicle, swept clearance, turning circle, checks.articulatedYard, G-473, replay
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** G-473: caller-declared rectangles, not inferred model clearance. */
+import { checks, defineScript, type ArticulatedYardInput } from "@permitzip/bim-script";
+
+const chassis = {
+  frontMm: 600, rearMm: 900, front: [140, 950, -150, 150], rear: [-1160, -160, -155, 155],
+  limitMrad: 600, maxDiameterMm: 6000, budget: 256,
+  legs: [
+    { ms: 1500, mrad: [0, 600, 600], mmPerSec: [350, 900, 750] },
+    { ms: 2000, mrad: [600, 600, 600], mmPerSec: [750, 800, 650] },
+    { ms: 1500, mrad: [600, 50, -350], mmPerSec: [650, 450, 0] },
+    { ms: 1000, mrad: [-350, -200, 0], mmPerSec: [0, -600, -450] },
+  ], posts: [],
+} satisfies ArticulatedYardInput;
+export const ARTICULATED_YARD_CASES = [
+  { label: "Left: remote bollard", input: { ...chassis, posts: [{ id: "remote", rect: [-820, -780, 580, 620] }] } },
+  { label: "Right: rear sweep bollard", input: { ...chassis, posts: [{ id: "strike", rect: [-700, -660, -220, -180] }] } },
+] as const satisfies readonly { label: string; input: ArticulatedYardInput }[];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Replay changing articulation in the declared yard." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    for (const { label, input } of ARTICULATED_YARD_CASES) {
+      const { witness } = await checks.articulatedYard(input);
+      const { check } = await checks.articulatedYard(input, { witness });
+      ctx.report(label, check);
+    }
+  },
+});
+```
+
+</details>
+
 ## checks.assemblyFireEvidence
 
 Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.
@@ -155,6 +208,55 @@ export default defineScript({
     ] });
     ctx.report("Fire evidence by assembly", report.rows.map((r) => ({ id: r.id, state: r.state, missing: r.missing })));
     ctx.report("Full fire evidence report", report);
+  },
+});
+```
+
+</details>
+
+## checks.steerSlew
+
+Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot. It starts straight and both axles are the same distance from the hinge. Bodies are [back, front, right, left] millimetres from the hinge, x forward and y left. Obstacles are [min x, max x, min y, max y] from the front axle, x along its first heading. Each leg turns the hinge to an angle in radians, at most 1.25. Clear covers every angle on the way, blocked names one contact, and anything it can't settle reads not proven. Pass { witness } to replay a receipt against the current declaration. No model search, rolling axles, tire slip, loads or contact between its own bodies.
+
+```ts
+steerSlew(input: SteerSlewInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: SteerSlewCheck }>
+```
+
+Topics: articulated steering, hinge slew, loader, center pivot, steer in place, checks.steerSlew, G-474
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared outlines on G-474: a loader that folds at its hinge with its front axle still. No actual vehicle or site is measured. */
+import { checks, defineScript, type SteerSlewInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check a loader that steers where it stands." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const loader: SteerSlewInput = {
+      axleSpanMm: 500, frontBody: [0, 1600, -50, 50], rearBody: [-850, 0, -50, 50],
+      hingeLimitRad: 0.61, legs: [{ toRad: Math.PI / 6, durationS: 2 }, { toRad: 0, durationS: 2 }], obstacles: [],
+    };
+    const cases: readonly (readonly [string, SteerSlewInput])[] = [
+      ["Open yard", loader],
+      ["Post in the turn", { ...loader, obstacles: [{ id: "post", rect: [954.316, 974.316, 254.754, 274.754] }] }],
+      // The block's side lies exactly on the body's side.
+      ["Block against the side", { ...loader, legs: [{ toRad: 0, durationS: 2 }], obstacles: [{ id: "block", rect: [980, 1010, 50, 70] }] }],
+      // 1.25 mm clear at the closest corner.
+      ["Plate past the bumper", {
+        axleSpanMm: 500, frontBody: [0, 1000, -50, 50], rearBody: [-500, 0, -10, 10],
+        hingeLimitRad: 0.2, legs: [{ toRad: 0.1, durationS: 1 }], obstacles: [{ id: "plate", rect: [503.12695378575745, 504, -100, 100] }],
+      }],
+    ];
+    for (const [name, input] of cases) {
+      const { witness } = await checks.steerSlew(input);
+      const { check } = await checks.steerSlew(input, { witness });
+      ctx.report(name, check.ok ? check.verdict : check.reason);
+    }
   },
 });
 ```
@@ -330,6 +432,49 @@ export default defineScript({
 
 </details>
 
+## checks.trailerHitch
+
+Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.
+
+```ts
+trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
+```
+
+Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, checks.trailerHitch, G-477
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check how far a trailer folds at its hitch." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const forward: TrailerHitchInput = {
+      trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
+      segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
+    };
+    const cases: readonly (readonly [string, TrailerHitchInput])[] = [
+      ["Pull forward", forward],
+      ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
+      ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+    ];
+    for (const [name, input] of cases) {
+      const { witness } = await checks.trailerHitch(input);
+      const { check } = await checks.trailerHitch(input, { witness });
+      ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+</details>
+
 ## checks.drivenMotion
 
 Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.
@@ -425,6 +570,48 @@ export default defineScript({
     ctx.report("door-leaf", { state: swing.state, meets: swing.contacts[0]?.obstacleId ?? null, meetsAtDeg: swing.firstContactDeg?.hiDeg ?? null,
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });
+  },
+});
+```
+
+</details>
+
+## checks.dockLeveller
+
+Check declared synthetic dock leveller deck/lip motion and simultaneous distinct seat reactions using the joint graph. Angles in degrees, spring torque N m/rad, geometry fixed in metres, loads in newtons. Only met proves the declared transfer within supplied limits; short witnesses a limit failure, and not proven leaves it unresolved. Pass a previous receipt with the same fixture to replay. No site, truck, occupant, equipment rating, real clearance or structural-capacity approval.
+
+```ts
+dockLeveller(fixture: DockLevellerFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "met" | "short" | "not proven" | "rejected"; reason: string | null }>
+```
+
+Topics: dock leveller, dock leveler, deck, lip, support transfer, joint graph, G-478
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Separate synthetic support-transfer study shown as recorded reports on G-478.
+ * It does not derive equipment ratings or capacity from the visual dock asset. */
+import { checks, defineScript, type DockLevellerFixture } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare declared dock leveller support transfers." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const fixture: DockLevellerFixture = {
+      liftDeg: 12, springNmRad: [1100, 1130], pivotMu: [.1, .2], lipWeightN: [400, 404],
+      camThroughDeg: 16, anchorChartEnd: 2, footLimitN: 700, deckSeatLimitN: 910,
+      lipSeatLimitN: 230, camLimitN: 550, depth: 6,
+    };
+    const good = await checks.dockLeveller(fixture);
+    const replay = await checks.dockLeveller(fixture, { receipt: good.receipt });
+    const short = await checks.dockLeveller({ ...fixture, lipSeatLimitN: 155 });
+    const unknown = await checks.dockLeveller({ ...fixture, camThroughDeg: 8 });
+    ctx.report("Both seats", { verdict: replay.verdict, reason: replay.reason });
+    ctx.report("Lip limit", { verdict: short.verdict, reason: short.reason });
+    ctx.report("Cam ends", { verdict: unknown.verdict, reason: unknown.reason });
   },
 });
 ```
@@ -2308,13 +2495,13 @@ export default defineScript({
 
 ## checks.riskReport
 
-Where the design is weakest, read-only: every finding from the chosen sources (`"clashes"`, `"ruleset:documents"` or another lint rule set, `"questions:open"`) put once in the room or space it is in, else its level (`bucket: "level"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Read levels, rooms or spaces, questions and what the clash check reads.
+Where the design is weakest, read-only: every finding from the chosen sources (`"clashes"`, `"ruleset:documents"` or another lint rule set, `"questions:open"`) put once in the room or space it is in, else its level (`bucket: "level"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Pass `changes` to see where recent changes landed beside the findings: what `cost.versionDelta` returns (the measured elements that changed between two saved versions), or `{ label, elementIds }`. Each bucket then has `changed` and `changedIds`, a bucket may hold changes and no findings, and `changes` counts the elements located, unlocated and removed since (`notRead` instead of removed on a partial read: use `reads.all` to tell a removed element from one the script didn't read; see the design-risk-changes example). Read levels, rooms or spaces, questions and what the clash check reads.
 
 ```ts
 riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport
 ```
 
-Topics: risk report, design risk, where clashes cluster, finding density, heat map, findings by room, findings by level, open questions by room, weakest area, hot spots, coordination, go no-go
+Topics: risk report, design risk, where clashes cluster, finding density, heat map, findings by room, findings by level, open questions by room, weakest area, hot spots, coordination, go no-go, where changes landed, changes since last issue, recent changes by room, version delta by room
 
 <details><summary>Example script</summary>
 

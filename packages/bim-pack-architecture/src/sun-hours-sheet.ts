@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, isLiveElement, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { affectsSpatialOcclusion, asElementId, isLiveElement, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { sunHours, type SunPlaceSpec } from "./sun-hours";
 
@@ -7,7 +7,6 @@ import { sunHours, type SunPlaceSpec } from "./sun-hours";
 export const SUN_HOURS_SHEET_ID = "architecture.sun_hours";
 const KEYS = ["date", "over", "points", "levelId", "from", "to", "stepMinutes", "gridMm"];
 const HOW = 'Give points as "name = x, y" in mm, with an optional height above the level and semicolons between points: "Bench = 1200, 3400, 450; Door = 0, 5000".';
-const KINDS = new Set(["wall", "opening", "column", "slab", "ceiling", "level", "element_type", "space", "zone"]);
 
 /** A clock hour as 09:10. */
 export const clockText = (hour: number): string => { const m = Math.round(hour * 60); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
@@ -72,5 +71,5 @@ export const SUN_HOURS_SHEET: CalcSheetTemplateRow = {
     };
   },
   // Whatever can shade may be added or moved later, and the site can turn.
-  additionalReads: () => (el: BimElement) => el.kind === "site" || ((KINDS.has(el.kind) || el.kind.endsWith(".roof")) && isLiveElement(el)),
+  additionalReads: () => (el: BimElement) => el.kind === "site" || ((affectsSpatialOcclusion(el) || el.kind === "room" || el.kind === "space" || el.kind === "zone") && isLiveElement(el)),
 };

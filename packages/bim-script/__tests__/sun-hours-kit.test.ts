@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { withUpgradePolicy } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import example from "../examples/sun-hours";
@@ -21,7 +21,9 @@ describe("building.sunHours", () => {
   });
 
   it("runs its example: the wall takes the winter sun off the bench", async () => {
-    const said = ((await run(example)).report ?? []).map((r) => r.value as { possible: number; places: string[] });
+    const result = await run(example);
+    if (result.kind !== "edits") throw Error("Expected the terrace and sheet");
+    const said = (result.report ?? []).map((r) => r.value as { possible: number; places: string[] });
     expect(said).toHaveLength(3);
     const hours = said.map((s) => s.places.map((p) => Number(/: ([\d.]+) h/.exec(p)?.[1])));
     // Open, both get every hour the sun is up: near 14.6 h in June and 9.4 h in December at 37.5° north.
@@ -32,6 +34,25 @@ describe("building.sunHours", () => {
     // The noon sun is 29° up, so the wall's top 2.55 m above the bench shades 4.6 m of floor behind it.
     expect(hours[2]?.[1]).toBeLessThan(1.5);
     expect(hours[2]?.[0]).toBeLessThan(hours[1]?.[0] ?? 0);
+
+    const log = twoLevels("sun-hours-kit");
+    for (const batch of result.batches) log.ok(batch);
+    const sheet = Object.values(log.head.elements).find(el => el.kind === "sheet" && el.number === "A-1161");
+    if (!sheet) throw Error("Missing terrace sheet");
+    const svg = sceneToSvg(buildSheetSceneFor(log.head, sheet.id, { projectName: "Terrace" }));
+    expect(svg).toContain("Bench");
+    expect(svg).toContain("Terrace");
+    expect(sheetProof(log.head, sheet.id).findings).toEqual([]);
+  });
+
+  it("refuses partial reads because an unseen wall could shade the terrace", async () => {
+    const spec = { date: "2027-03-21", places: [{ over: "S" }] };
+    const script = defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) { building.sunHours(ctx, spec); } });
+    const log = twoLevels("partial-day");
+    log.ok({ type: "create_element", kind: "wall", elementId: "W", levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 10000, y: 0 } }, size: { heightMm: 3000, thicknessMm: 100 } });
+    const slice = sliceModel(log.head, script.manifest.reads, [], serverProtocol().features);
+    await expect(runScript(script, { slice, values: {}, scriptHash: "sha256:sun-partial" })).rejects.toThrow(/everything that can cast shade/);
   });
 
   it("refuses in plain words", async () => {
