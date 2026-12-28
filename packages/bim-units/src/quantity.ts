@@ -163,7 +163,7 @@ export function strayLengthUnit(length: object): { readonly key: "unit" | "units
   for (const key of ["unit", "units"] as const) {
     if (!(key in length)) continue;
     let owner: object | null = length;
-    while (owner && !Object.hasOwn(owner, key)) owner = Object.getPrototypeOf(owner);
+    while (owner && !Object.hasOwn(owner, key)) owner = Reflect.getPrototypeOf(owner);
     const field = owner && Object.getOwnPropertyDescriptor(owner, key);
     if (!field || !("value" in field)) return { key };
     const says: unknown = field.value;
