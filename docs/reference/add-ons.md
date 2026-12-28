@@ -243,7 +243,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Commands | 6 |
 | Derived-zone rules | 1 |
 | Detailed part models | 83 |
-| Element classes | 51 |
+| Element classes | 52 |
 | Element completion on drawing | 1 |
 | Element kinds | 3 |
 | Field providers | 4 |
@@ -259,7 +259,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 32 |
+| Plan graphics by class | 33 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |

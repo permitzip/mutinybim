@@ -1,0 +1,85 @@
+/** @jest-environment node */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { buildViewScene, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type ViewElement } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { buildCategoryRegistry, elementCategoryChain } from "@permitzip/bim-kernel/categories";
+import { metalDeckChecks, structuralLoadPath } from "@permitzip/bim-pack-structural";
+import { to } from "@permitzip/bim-units";
+
+installFirstPartyAddOns();
+
+const FT = 304.8;
+const run = (model: ModelState, command: object): ModelState => withUpgradePolicy(() => true, () => {
+  const result = executeCommand(model, command as Command);
+  if (!result.ok) throw new Error(result.error.message);
+  return { ...result.model, revision: (model.revision + 1) as Revision };
+});
+
+/** A 20 ft square canopy of bare deck on two girder lines 10 ft apart, spanning across them. */
+function canopy(): ModelState {
+  let model: ModelState = { modelId: "deck", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  model = run(model, { type: "create_level", levelId: "L1", name: "Canopy", elevationMm: 10 * FT });
+  [0, 10, 20].forEach((x, i) => {
+    model = run(model, { type: "create_element", elementId: `b${i}`, levelId: "L1", kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: { x: x * FT, y: 0 }, end: { x: x * FT, y: 20 * FT } }, values: { "struct.section": "W10X12" } });
+  });
+  return run(model, { type: "create_element", elementId: "deck", levelId: "L1", kind: "slab", classId: "struct.metal_deck", size: { thicknessMm: 38.1 },
+    placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }, { x: 20 * FT, y: 20 * FT }, { x: 0, y: 20 * FT }], spanDirectionDeg: 0 },
+    values: { "struct.occupancy": "struct.roof_ordinary", "struct.deck_profile": "1.5B", "struct.deck_gauge": "22" } });
+}
+
+it("is a deck of its own, not a slab", () => {
+  const model = canopy();
+  withModelStatePacks(model, () => {
+    const chain = elementCategoryChain(model.elements, model.elements.deck!, buildCategoryRegistry());
+    expect(chain[0]).toBe("struct.metal_deck");
+    expect(chain).not.toContain("arch.slab");
+  });
+});
+
+it("hands its roof live load to the beams it spans between", () => {
+  const model = canopy();
+  withModelStatePacks(model, () => {
+    const beams = new Map(structuralLoadPath(model).beams.map((b) => [b.id as string, b]));
+    const live = (id: string): number => to(beams.get(id)!.startReaction.live, "lbf");
+    // 20 psf over a 10 ft strip on a 20 ft beam is 4000 lb, half to each end; an edge beam takes half as much.
+    expect(live("b1")).toBeCloseTo(2000, 0);
+    expect(live("b0")).toBeCloseTo(1000, 0);
+  });
+});
+
+it("prints the bare deck note on a structural plan", () => {
+  const model = canopy();
+  const view: ViewElement = { id: "v" as ViewElement["id"], version: 1, authoredRev: {}, kind: "view", name: "Framing", viewType: "floor_plan", cropMin: { x: -1000, y: -1000 }, cropMax: { x: 8000, y: 8000 }, props: { level: "Canopy", discipline: "structure", scale: 48 } };
+  const drawn = { ...model, elements: { ...model.elements, v: view } };
+  const text = withModelStatePacks(drawn, () => buildViewScene(drawn, "v").scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" "));
+  expect(text).toContain("1.5B");
+  expect(text).toContain("MTL DECK");
+});
+
+const state = (model: ModelState, values: Record<string, string | number>): ModelState => run(model, { type: "set_element_values", elementIds: ["deck"], values });
+const stated = { "struct.deck_self_weight": 2, "struct.deck_superimposed_dead": 8, "struct.deck_allowable_load": 40, "struct.deck_max_span": 10 * FT, "struct.deck_capacity_source": "Synthetic table for this test" };
+const check = (model: ModelState) => withModelStatePacks(model, () => metalDeckChecks(model)[0]!);
+
+it("counts its stated weight and superimposed dead load on the beams", () => {
+  const dead = (model: ModelState): number => withModelStatePacks(model, () => to(structuralLoadPath(model).beams.find((b) => (b.id as string) === "b1")!.startReaction.dead, "lbf"));
+  // 10 psf over the same 200 sq ft as the live load, half to each end, on top of what the beam weighs.
+  expect(dead(state(canopy(), stated)) - dead(canopy())).toBeCloseTo(1000, 0);
+});
+
+it("checks its total load and span against the stated values, and says what it leaves out", () => {
+  expect(check(state(canopy(), stated))).toMatchObject({ status: "ok", totalPsf: 30, spanMm: 10 * FT });
+  expect(check(state(canopy(), stated)).why).toBe("Wind uplift and diaphragm shear are not checked.");
+  expect(check(state(canopy(), { ...stated, "struct.deck_allowable_load": 25 }))).toMatchObject({ status: "over" });
+  expect(check(state(canopy(), { ...stated, "struct.deck_max_span": 8 * FT }))).toMatchObject({ status: "over" });
+});
+
+it("is not checked without a source, and never passes on values nobody gave", () => {
+  const { "struct.deck_capacity_source": _source, ...unsourced } = stated;
+  expect(check(state(canopy(), unsourced))).toMatchObject({ status: "not_checked" });
+  expect(check(canopy())).toMatchObject({ status: "not_checked", totalPsf: null });
+});
+
+it("does not let a short beam shorten the span where it doesn't reach", () => {
+  const model = run(state(canopy(), { ...stated, "struct.deck_max_span": 8 * FT }), { type: "create_element", elementId: "stub", levelId: "L1", kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: { x: 5 * FT, y: 0 }, end: { x: 5 * FT, y: 4 * FT } }, values: { "struct.section": "W8X10" } });
+  expect(check(model)).toMatchObject({ status: "over", spanMm: 10 * FT });
+});

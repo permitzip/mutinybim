@@ -5,8 +5,8 @@ import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAd
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
 import { elementsOfKind, len3, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
-import { fromCanonical, to, type Quantity } from "@permitzip/bim-units";
-import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
+import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
+import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
 import { frameOf, frameSupportsOf, linkedBeamOf, type BeamBody, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports, type LinkedBeam } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { sectionKey } from "./sections-precast";
@@ -33,8 +33,9 @@ export const LOAD_PATH_READ_KINDS = ["level", "beam", "column", "slab", "compone
  * One service-level case: dead (member self-weight), live (by use, ASCE 7-22
  * Table 4.3-1, unreduced) and equipment (operating weights; ASCE 7 counts
  * fixed equipment as dead load, kept apart here so it can be traced). No load
- * factors or combinations: those are scenarios (round 6). Footing and deck
- * self-weight are not counted.
+ * factors or combinations: those are scenarios (round 6). A deck's stated
+ * self-weight and superimposed dead load are counted as dead load; footing
+ * self-weight is not.
  */
 
 export const LOAD_CASES = ["dead", "live", "equipment"] as const;
@@ -703,7 +704,7 @@ function vectorOf(c: LoadCase, newtons: number): Vector {
 interface BeamWork {
   readonly beam: FrameBeam;
   readonly lengthM: number;
-  readonly deadNPerM: number;
+  deadNPerM: number;
   liveNPerM: number;
   liveIncomplete: boolean;
   /** Set by the first load counted, even one that comes to zero. */
@@ -735,9 +736,11 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
   const tributaryOn = derivedZoneRule(TRIBUTARY_RULE_ID) !== null;
   if (!tributaryOn && frame.decks.length > 0) problems.push("Tributary areas aren't computed for this model (the Structural pack isn't in its pack set), so no live load reaches the beams");
   const decks = new Map<string, FrameDeck>(frame.decks.map((d) => [d.id, d]));
+  const metalDecks = new Set<string>(elementsOfKind(model.elements, "slab").filter((s) => s.classId === METAL_DECK_CLASS).map((s) => s.id));
   for (const deck of frame.decks) {
     if (!deck.useId) problems.push(`${deck.label} has no use, so it carries no live load`);
     else if (!liveLoadRate(deck.useId)) problems.push(`${deck.label}'s use "${deck.useId}" has no live load in the Structural pack, so it carries none`);
+    if (deck.selfWeightPsf === null && metalDecks.has(deck.id)) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
     for (const w of work.values()) {
@@ -745,17 +748,21 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
       if (!el) continue;
       for (const region of derivedZonesOfHost(model, el, TRIBUTARY_RULE_ID)) {
         const deck = decks.get(region.clearanceId);
+        const [o0, o1, o2] = region.outline;
+        // The strip is width (across the beam) by length (along it); spread over the span.
+        const stripM2 = o0 && o1 && o2 ? (dist(o0, o1) / 1000) * (dist(o1, o2) / 1000) : 0;
+        const deadPsf = (deck?.selfWeightPsf ?? 0) + (deck?.superimposedDeadPsf ?? 0);
+        if (deadPsf > 0 && stripM2 > 0) {
+          w.deadNPerM += (qty("area_load", deadPsf, "psf") * stripM2) / w.lengthM;
+          w.loadCounted = true;
+        }
         const rate = deck?.useId ? liveLoadRate(deck.useId) : null;
         if (!rate) {
           w.liveIncomplete = true;
           continue;
         }
-        const [o0, o1, o2] = region.outline;
-        if (!o0 || !o1 || !o2) continue;
-        // The strip is width (across the beam) by length (along it); spread over the span.
-        const widthM = dist(o0, o1) / 1000;
-        const coveredM = dist(o1, o2) / 1000;
-        w.liveNPerM += (rate.value * widthM * coveredM) / w.lengthM;
+        if (stripM2 <= 0) continue;
+        w.liveNPerM += (rate.value * stripM2) / w.lengthM;
         w.loadCounted = true;
       }
     }

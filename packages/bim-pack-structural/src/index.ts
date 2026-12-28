@@ -190,6 +190,8 @@ export { PAD_DESIGN_KEYS, PAD_SIZE_TYPE_PREFIX, PLATE_SIZE_TYPE_PREFIX, PadModel
 
 export * from "./foundation-types";
 export { planFoundationRetype } from "./foundation-autotype";
+export { METAL_DECK_CLASS } from "./catalog";
+export { DECK_NOT_CHECKED, deckSpans, metalDeckChecks, type DeckSpans, type MetalDeckCheck } from "./deck-check";
 export {
   CONTINUOUS_ASPECT, STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_ALIGNMENT_KEY, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_OFFSET_KEY, WALL_REINF_NOTES_KEY, WALL_SUPPORT_KEY, WALL_SUPPORT_MODE_KEY,
   footingFacts, footingRun, isStructuralWall, isWallFooting, overFooting, planStemWall, planStemWallPerimeter, planWallAlignment, planWallSupport, wallSupportStatus,
