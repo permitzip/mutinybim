@@ -792,7 +792,12 @@ export class SyncHub {
     }
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
-      const reply = branches ? await branches.handle(msg, { ...principal, current: () => this.principalOf(conn.id) }, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      // A local demo admits everyone as "*". Attribute new branches to the
+      // hello actor there, without changing the principal used for access checks.
+      const actorId = msg.type === "branch_create" && principal.actorId === "*"
+        ? this.boundActor(conn.id, principal)?.id ?? principal.actorId
+        : principal.actorId;
+      const reply = branches ? await branches.handle(msg, { ...principal, actorId, current: () => this.principalOf(conn.id) }, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
       if (reply.type === "branch_rebase_result" && reply.status === "rebased") {
         await this.broadcastWelcome();
       }
