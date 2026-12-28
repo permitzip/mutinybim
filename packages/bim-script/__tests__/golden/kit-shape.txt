@@ -372,7 +372,7 @@ civil.setSitePlanGraphics :: setSitePlanGraphics(ctx: ScriptContext, view: strin
 civil.setZoningRequirements :: setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void
 civil.siteCompliance :: siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown
 civil.siteConstraints :: siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport
-civil.siteDiagnostics :: siteDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string }): unknown
+civil.siteDiagnostics :: siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown
 civil.siteEvidencePins :: siteEvidencePins(ctx: ScriptContext, ids: readonly string[]): readonly (CivilSiteEvidencePin | null)[]
 civil.siteLight :: siteLight(ctx: ScriptContext, spec: CivilSiteLightSpec): PlacedPart
 civil.siteStatistics :: siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult

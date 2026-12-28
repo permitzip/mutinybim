@@ -13944,7 +13944,33 @@ export interface CivilSanitaryHydraulicsSpec {
   readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
   readonly pipeRole?: "main" | "lateral" | "force_main";
 }
-export interface CivilSiteUtilitiesSpec { readonly includeStorm?: boolean; readonly minCoverFt?: number; readonly minHorizontalSepFt?: number; readonly minVerticalSepIn?: number; }
+export interface CivilSiteDiagnosticsSpec {
+  /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
+  readonly surfaceId?: string;
+  /** For storm pipes with no minimum cover of their own or their system's. Default 2 ft. */
+  readonly minCoverFt?: number;
+  /** Clear height where a storm pipe crosses another system's run. Default 18 in. */
+  readonly minVerticalClearanceIn?: number;
+  /** Clear distance to a run of another system beside it. Default 10 ft. 0 turns off this side-by-side check. */
+  readonly minHorizontalClearanceFt?: number;
+}
+/** A plain number is feet, except minVerticalSep, which is inches. The covers are for pipes with no minimum cover of their own or their system's. */
+export interface CivilSiteUtilitiesSpec {
+  /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
+  readonly surfaceId?: string;
+  /** Water and fire mains. Default 3.5 ft. */
+  readonly waterCover?: Measure | number;
+  /** Sanitary sewers. Default 3 ft. */
+  readonly sewerCover?: Measure | number;
+  /** Storm drains. Default 2 ft. */
+  readonly stormCover?: Measure | number;
+  /** Site gas, electric and telecom. Default 2 ft. */
+  readonly dryCover?: Measure | number;
+  /** Water or fire main to a sanitary or storm pipe beside it. Default 10 ft. 0 turns off this side-by-side check. */
+  readonly minHorizontalSep?: Measure | number;
+  /** Water or fire main to a sanitary or storm pipe it crosses. Default 18 in. */
+  readonly minVerticalSep?: Measure | number;
+}
 export interface CivilStormLayoutSpec {
   readonly name: string;
   readonly level?: string;

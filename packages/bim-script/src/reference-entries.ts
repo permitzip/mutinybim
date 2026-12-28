@@ -7297,8 +7297,8 @@ export default defineScript({
   {
     name: "civil.siteDiagnostics",
     summary: "Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).",
-    signature: "siteDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string }): unknown",
-    example: layout(`    const diag = civil.siteDiagnostics(ctx);\n    ctx.report("Site diagnostics", diag);`, '{ levels: true, kinds: ["part", "run_segment", "civil.grading_surface"] }'),
+    signature: "siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown",
+    example: layout(`    const diag = civil.siteDiagnostics(ctx, { minCoverFt: 3 });\n    ctx.report("Site diagnostics", diag);`, '{ levels: true, kinds: ["part", "run_segment", "civil.grading_surface"] }'),
     topics: ["civil", "cover depth", "utility crossing", "clearance", "storm", "diagnostics"],
   },
   {
@@ -7340,7 +7340,7 @@ export default defineScript({
     name: "civil.siteUtilities",
     summary: "Reads site utility pipes, appurtenances, cover, separation & handoffs (`civil.site_utilities`).",
     signature: "siteUtilities(ctx: ScriptContext, options?: CivilSiteUtilitiesSpec): unknown",
-    example: layout(`    const util = civil.siteUtilities(ctx);\n    ctx.report("Site utilities", util);`, '{ levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] }'),
+    example: layout(`    const util = civil.siteUtilities(ctx, { waterCover: units.ft(5), minVerticalSep: units.in(24) });\n    ctx.report("Site utilities", util);`, '{ levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] }'),
     topics: ["civil", "site utilities", "water", "fire main", "sanitary", "separation", "cover", "handoff", "quantities"],
   },
   {

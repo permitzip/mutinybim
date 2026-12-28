@@ -667,7 +667,7 @@ export default defineScript({
 Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 
 ```ts
-siteDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string }): unknown
+siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown
 ```
 
 Topics: civil, cover depth, utility crossing, clearance, storm, diagnostics
@@ -681,7 +681,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["part", "run_segment", "civil.grading_surface"] },
   parameters: {},
   run(ctx) {
-    const diag = civil.siteDiagnostics(ctx);
+    const diag = civil.siteDiagnostics(ctx, { minCoverFt: 3 });
     ctx.report("Site diagnostics", diag);
   },
 });
@@ -843,7 +843,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] },
   parameters: {},
   run(ctx) {
-    const util = civil.siteUtilities(ctx);
+    const util = civil.siteUtilities(ctx, { waterCover: units.ft(5), minVerticalSep: units.in(24) });
     ctx.report("Site utilities", util);
   },
 });
