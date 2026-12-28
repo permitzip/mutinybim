@@ -4,11 +4,10 @@ import { ROOM_LAYOUT_SHEET_ID } from "@permitzip/bim-pack-architecture";
 
 export const ROOM_LAYOUT_SHOWCASE_SHEET = "sheet-a1154";
 const PLAN = "view-a1154-plan";
-/** The design studio's furniture is placed from the part library, so each piece is named. The two ground surfaces lie under the floor. */
+/** The design studio's furniture is placed from the part library, so each piece is named. */
 export const ROOM_LAYOUT_OPTIONS = {
   spaceId: "sp-104",
   also: "tbl-studio-1, tbl-studio-2, tbl-studio-3, tbl-studio-4, sofa-studio-l1, chair-studio-l1, coffee-studio-l1, tree-studio-l1",
-  setAside: "gs-existing-grade, gs-c126-ground, s618-undisturbed",
 };
 
 export function showcaseRoomLayout(): readonly Command[] {

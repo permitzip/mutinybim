@@ -9,7 +9,7 @@ describe("Showcase A-1154 room layout", () => {
   const model = createShowcaseDemoModel();
 
   it("finds the worktable in the door's path, and nothing against the other three", () => {
-    const read = checkRoomLayout(model, { spaceId: ROOM_LAYOUT_OPTIONS.spaceId, also: ROOM_LAYOUT_OPTIONS.also.split(", "), setAside: ROOM_LAYOUT_OPTIONS.setAside.split(", ") });
+    const read = checkRoomLayout(model, { spaceId: ROOM_LAYOUT_OPTIONS.spaceId, also: ROOM_LAYOUT_OPTIONS.also.split(", ") });
     if ("refused" in read) throw new Error(read.refused);
     const tables = read.pieces.filter((p) => p.id.startsWith("tbl-studio-"));
     expect(tables.map((p) => [p.id, p.clashes.map((c) => c.label)])).toEqual([["tbl-studio-1", []], ["tbl-studio-2", []], ["tbl-studio-3", []], ["tbl-studio-4", ["D106 clear path"]]]);

@@ -77,6 +77,23 @@ describe("checkRoomLayout", () => {
     expect(kinds(check(m, { spaceId: "R", pieces: [{ ...uppers, id: "low", baseMm: 100, heightMm: 200 }] }))).toEqual([["low", "clash", ["part_clearance:p"]]]);
   });
 
+  it("uses a hidden body's whole bounds and keeps uncertainty when it moves into the furniture", () => {
+    // Ground G is 20 m above project zero. The proposal hides this survey's display mesh.
+    const surface = (id: string, role: "existing" | "proposed", x: number, elevationMm: number) => ({
+      type: "civil.build_grading_surface", id, name: id, role, linearUnit: "m", levelId: "G", featureLineIds: [],
+      spotPoints: [x, x + 1200].flatMap((xMm) => [1500, 2600].map((yMm) => ({ xMm, yMm, elevationMm }))),
+    });
+    const read = (x: number, elevationMm: number) => {
+      const m = office(surface("survey", "existing", x, elevationMm), surface("proposal", "proposed", x, 19_000));
+      return check(m, { spaceId: "R", pieces: [piece("desk", 2500, 2000)] });
+    };
+    expect(read(30_000, 20_500).pieces[0]?.status).toBe("clear");
+    expect(read(2000, 19_900).pieces[0]?.status).toBe("clear");
+    const moved = read(2000, 20_500);
+    expect(moved.unread).toContain("survey");
+    expect(moved.pieces[0]?.status).toBe("unknown");
+  });
+
   it("calls a desk flush in a corner clear", () => {
     // The corner is at 5100, 4100. A 1600 x 800 desk centred 800 and 400 from it touches both walls.
     expect(kinds(check(office(), { spaceId: "R", pieces: [piece("desk", 4300, 3700)] }))).toEqual([["desk", "clear", []]]);

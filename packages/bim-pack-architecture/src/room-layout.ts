@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, insetPlanOutline, isLiveElement, levelOf, outlineAreaMm2,
+  componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, insetPlanOutline, isLiveElement, kindBodyBox, levelOf, outlineAreaMm2,
   planAreaCoverage, planObstaclesInBand, pointInOutline, type ModelState, type PartInstance, type Vec2,
 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
@@ -188,7 +188,17 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
   const pieces = [...standing, ...tried];
   const pieceIds = new Set(pieces.map((p) => p.id));
   // Not `room.unread`: that also lists bodies whose floor area couldn't be worked out, and those are read here.
-  const unread = [...read.unread].sort();
+  // A proposal may hide a survey in the display. Its whole body can still
+  // prove it is below the band or away from every piece. Keep missing bounds.
+  const unread = read.unread.filter((id) => {
+    const el = left.elements[id];
+    const box = el && kindBodyBox(left.elements, el, floor);
+    if (!box) return true;
+    if (box.max.z <= read.bandMm.bottom || box.min.z >= read.bandMm.top) return false;
+    return checked.some(({ footprint }) =>
+      !footprint.every((p) => p.x < box.min.x) && !footprint.every((p) => p.x > box.max.x)
+      && !footprint.every((p) => p.y < box.min.y) && !footprint.every((p) => p.y > box.max.y));
+  }).sort();
 
   const zoneLabel = (zone: (typeof keepOut)[number]): string => {
     const owner = left.elements[zone.of];
