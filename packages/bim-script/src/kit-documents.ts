@@ -6,7 +6,7 @@ import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
+import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
   componentCatalogDigest,
@@ -339,7 +339,6 @@ import {
 } from "./standard-notes";
 import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
-import { sheetCitationUpdates } from "./sheet-citations";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";

@@ -143,7 +143,7 @@ it("renumbers only the cited sheet, including inherited notes, in one undoable p
   sample.box({ length: units.in(12), width: units.in(6), height: units.in(10) });
   sample.instanceParam("basis", { kind: "text", label: "Basis" });
   sample.instanceParam("note", { kind: "text", label: "Note", default: "See M-101 note 04." });
-  const basis = "Sheet M-101, note 02. Sheet M-101 A, note 03.";
+  const basis = "Sheet M-101, note 02. Sheet M-101 A, note 03. Sheet M-101 Appendix.";
   const setup: Command[] = [
     { type: "create_sheet", sheetId: "short", number: "M-101", name: "Plan" },
     { type: "create_sheet", sheetId: "long", number: "M-101 A", name: "Detail" },
@@ -156,9 +156,12 @@ it("renumbers only the cited sheet, including inherited notes, in one undoable p
     kind: "layout", reads: { all: true }, parameters: {},
     run(ctx) { documents.setSheet(ctx, "short", { number: "M-201" }); },
   });
+  const collision = commit(model, { type: "create_sheet", sheetId: "other", number: "M-201 Appendix", name: "Separate sheet" });
+  await expect(runScript(script, { slice: sliceModel(collision, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "collision" }))
+    .rejects.toThrow(/another live sheet/);
   const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "longer" });
   if (out.kind !== "edits" || !out.batches[0]) throw new Error("Missing renumber batch");
-  const values = { basis: "Sheet M-201, note 02. Sheet M-101 A, note 03.", note: "See M-201 note 04." };
+  const values = { basis: "Sheet M-201, note 02. Sheet M-101 A, note 03. Sheet M-201 Appendix.", note: "See M-201 note 04." };
   expect(out.batches).toHaveLength(1);
   expect(out.batches[0].commands).toMatchObject([
     { type: "set_sheet_properties", sheetId: "short", number: "M-201" },
