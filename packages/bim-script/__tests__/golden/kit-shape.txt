@@ -892,6 +892,7 @@ plumbing.previewPipeGrade :: previewPipeGrade(ctx: ScriptContext, opts: SlopeRun
 plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
+plumbing.reviewApplianceVent :: reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview
 plumbing.reviewCombustionAir :: reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
 plumbing.reviewExpansionTank :: reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview
 plumbing.reviewHotWaterLoop :: reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview
