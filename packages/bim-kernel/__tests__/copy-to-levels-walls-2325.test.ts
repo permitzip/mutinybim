@@ -1,0 +1,142 @@
+/**
+ * @jest-environment node
+ *
+ * #2325: copy a straight wall and the doors and windows chosen in it to
+ * another level with `copy_to_levels`. Before, a wall or an opening was "a
+ * kind it can't copy" and an agent drew each wall again by hand.
+ */
+import {
+  DEFAULT_SETTINGS,
+  executeCommand,
+  openingSillMm,
+  planCopyToLevels,
+  validateModel,
+  withUpgradePolicy,
+  type BimElement,
+  type Command,
+  type CopyToLevels,
+  type ModelState,
+  type Opening,
+  type Revision,
+  type Wall,
+} from "../src";
+
+const allowAll = <T>(fn: () => T): T => withUpgradePolicy(() => true, fn);
+
+function run(m: ModelState, c: Command): ModelState {
+  const r = allowAll(() => executeCommand(m, c));
+  if (!r.ok) throw new Error(`${c.type}: ${r.error.message}`);
+  return { ...r.model, revision: (m.revision + 1) as Revision };
+}
+
+function refused(m: ModelState, c: Command): string {
+  const r = allowAll(() => executeCommand(m, c));
+  if (r.ok) throw new Error(`expected ${c.type} to be refused`);
+  return r.error.message;
+}
+
+/** Level 1 (0) and Level 2 (3.6 m). On Level 1: wall w-1a-north, 6 m long, with door d-1a-1, window win-1a-1 (850 sill) and window win-1a-2. */
+function floor(): ModelState {
+  let m: ModelState = { modelId: "copy-walls", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const steps: Command[] = [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 3600 },
+    { type: "create_element", elementId: "w-1a-north", kind: "wall", levelId: "L1", label: "1A-W1", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, size: { thicknessMm: 200, heightMm: 3000 }, baseOffsetMm: 0 },
+    { type: "create_hosted", elementId: "d-1a-1", kind: "opening", openingType: "door", hostId: "w-1a-north", s: 1500, side: 1, mark: "1A-D1", size: { widthMm: 900, heightMm: 2100 } },
+    { type: "create_hosted", elementId: "win-1a-1", kind: "opening", openingType: "window", hostId: "w-1a-north", s: 3600, side: 1, mark: "1A-W1", size: { widthMm: 1200, heightMm: 1200 }, values: { "opening.sill_mm": 850 } },
+    { type: "create_hosted", elementId: "win-1a-2", kind: "opening", openingType: "window", hostId: "w-1a-north", s: 5200, side: 1, mark: "1A-W2", size: { widthMm: 800, heightMm: 1000 } },
+  ] as Command[];
+  for (const step of steps) m = run(m, step);
+  return m;
+}
+
+const copyCmd = (ids: readonly string[], extra: Partial<CopyToLevels> = {}): CopyToLevels =>
+  ({ type: "copy_to_levels", ids: [...ids], fromToken: "1a", targets: [{ levelId: "L2", token: "2a" }], ...extra });
+
+function patched(m: ModelState, id: string, patch: Partial<Wall> | Partial<Opening>): ModelState {
+  return { ...m, elements: { ...m.elements, [id]: { ...(m.elements[id] as BimElement), ...patch } as BimElement } };
+}
+
+describe("copy_to_levels walls and openings (#2325)", () => {
+  it("copies a wall with its chosen door and window: same line, type and height, same station and sill, no marks", () => {
+    const m = floor();
+    expect(validateModel(m)).toEqual([]);
+    const ids = ["w-1a-north", "d-1a-1", "win-1a-1"];
+    const next = run(m, copyCmd(ids));
+    const src = m.elements["w-1a-north"] as Wall;
+    const wall = next.elements["w-2a-north"] as Wall;
+    expect(wall.kind).toBe("wall");
+    expect(wall.placement).toMatchObject({ kind: "line", levelId: "L2", start: src.start, end: src.end, startOffsetMm: 0, endOffsetMm: 0 });
+    expect([wall.start, wall.end, wall.thickness, wall.height, wall.wallType, wall.typeId]).toEqual([src.start, src.end, src.thickness, src.height, src.wallType, src.typeId]);
+    expect(wall.values?.["mark"]).toBeUndefined();
+    const door = next.elements["d-2a-1"] as Opening;
+    const window = next.elements["win-2a-1"] as Opening;
+    expect([door.hostId, door.offset, door.width, door.height, door.mark]).toEqual(["w-2a-north", 1500, 900, 2100, ""]);
+    expect([window.hostId, window.offset, window.mark]).toEqual(["w-2a-north", 3600, ""]);
+    expect(openingSillMm(window, next.elements)).toBe(850);
+    expect(window.position).toEqual((m.elements["win-1a-1"] as Opening).position);
+    expect(next.elements["win-2a-2"]).toBeUndefined();
+    // The originals are untouched.
+    expect(next.elements["w-1a-north"]).toEqual(m.elements["w-1a-north"]);
+    expect(validateModel(next)).toEqual([]);
+  });
+
+  it("plans what the edit writes and lists what stays behind", () => {
+    const m = floor();
+    const command = copyCmd(["w-1a-north", "d-1a-1", "win-1a-1"]);
+    const plan = allowAll(() => planCopyToLevels(m, command));
+    expect(plan.copies[0]?.openings).toEqual([
+      { sourceId: "d-1a-1", copyId: "d-2a-1", hostId: "w-2a-north", openingType: "door", stationMm: 1500, sillMm: 0 },
+      { sourceId: "win-1a-1", copyId: "win-2a-1", hostId: "w-2a-north", openingType: "window", stationMm: 3600, sillMm: 850 },
+    ]);
+    expect(plan.leftBehind).toEqual([expect.objectContaining({ id: "win-1a-2", kind: "unselected_opening", sourceId: "w-1a-north" })]);
+    const next = run(m, command);
+    for (const record of plan.records) expect(next.elements[record.id]).toMatchObject({ kind: record.kind, id: record.id });
+  });
+
+  it("renumbers the wall's and openings' marks with the level token when asked", () => {
+    const next = run(floor(), copyCmd(["w-1a-north", "d-1a-1"], { marks: "renumber" }));
+    expect((next.elements["w-2a-north"] as Wall).values?.["mark"]).toBe("2A-W1");
+    expect((next.elements["d-2a-1"] as Opening).mark).toBe("2A-D1");
+  });
+
+  it("refuses an opening whose wall isn't copied", () => {
+    expect(refused(floor(), copyCmd(["d-1a-1"]))).toMatch(/sits in w-1a-north, which isn't being copied; add its wall/);
+  });
+
+  it("refuses a wall that isn't straight, or has an attached top", () => {
+    const m = floor();
+    const wall = m.elements["w-1a-north"] as Wall;
+    const line = wall.placement as Extract<Wall["placement"], { kind: "line" }>;
+    expect(refused(patched(m, wall.id, { placement: { ...line, endOffsetMm: 300 } }), copyCmd([wall.id]))).toMatch(/sloped or stepped/);
+    expect(refused(patched(m, wall.id, { bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 6000, baseMm: 0, topMm: 2500 }] }), copyCmd([wall.id]))).toMatch(/sloped or stepped/);
+    expect(refused(patched(m, wall.id, { placement: { ...line, topLevelId: "L2" as Wall["id"] } }), copyCmd([wall.id]))).toMatch(/top or base attached/);
+    expect(refused(patched(m, wall.id, { placement: { ...line, topSurface: { to: "structure" } } }), copyCmd([wall.id]))).toMatch(/top or base attached/);
+  });
+
+  it("refuses a wall or opening with a phase, a construction stage or a linked source", () => {
+    const m = floor();
+    expect(refused(patched(m, "w-1a-north", { phaseCreated: "existing" }), copyCmd(["w-1a-north"]))).toMatch(/has a phase/);
+    expect(refused(patched(m, "d-1a-1", { phaseDemolished: "demo" }), copyCmd(["w-1a-north", "d-1a-1"]))).toMatch(/door 1A-D1 \(d-1a-1\) has a phase/);
+    expect(refused(patched(m, "w-1a-north", { constructionStageId: "stage-1" }), copyCmd(["w-1a-north"]))).toMatch(/construction stage stage-1/);
+    const linked = { provenance: { linkedCopy: { linkId: "lnk", sourceKey: "x" } } } as unknown as Partial<Wall>;
+    expect(refused(patched(m, "w-1a-north", linked), copyCmd(["w-1a-north"]))).toMatch(/linked copy/);
+  });
+
+  it("refuses a new id that already exists and a wall already on the same line upstairs", () => {
+    const m = floor();
+    expect(refused(m, copyCmd(["w-1a-north"], { targets: [{ levelId: "L2", idMap: { "w-1a-north": "d-1a-1" } }] }))).toMatch(/d-1a-1 already exists/);
+    const upstairs = run(m, { type: "create_element", elementId: "w-2-other", kind: "wall", levelId: "L2", placement: { kind: "line", start: { x: 4000, y: 0 }, end: { x: 9000, y: 0 } } } as Command);
+    expect(refused(upstairs, copyCmd(["w-1a-north"]))).toMatch(/w-2-other is already on wall w-1a-north's line on Level 2/);
+    // A wall beside the line, or only touching its end, is fine.
+    const beside = run(m, { type: "create_element", elementId: "w-2-beside", kind: "wall", levelId: "L2", placement: { kind: "line", start: { x: 6000, y: 0 }, end: { x: 9000, y: 0 } } } as Command);
+    expect(run(beside, copyCmd(["w-1a-north"])).elements["w-2a-north"]).toBeDefined();
+  });
+
+  it("lists parts mounted on the wall and its group as left behind, and the copy starts in General", () => {
+    const m = patched(floor(), "w-1a-north", { groupId: "grp-core" });
+    const plan = allowAll(() => planCopyToLevels(m, copyCmd(["w-1a-north", "d-1a-1", "win-1a-1", "win-1a-2"])));
+    expect(plan.leftBehind).toEqual([expect.objectContaining({ id: "grp-core", kind: "group", sourceId: "w-1a-north" })]);
+    expect((plan.records.find((r) => r.id === "w-2a-north") as Wall).groupId).toBeUndefined();
+  });
+});
