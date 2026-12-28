@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { asElementId, computeSolarPosition, findImpactedSheets, withUpgradePolicy, type Command, type ModelState, type Room } from "@permitzip/bim-kernel";
+import { asElementId, computeSolarPosition, findImpactedSheets, withUpgradePolicy, type Command, type ModelState, type Room, type Space } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { SUN_HOURS_SHEET, SUN_HOURS_SHEET_ID, parseSunPoints, sunHours, type SunHours, type SunHoursOptions } from "../src";
 
@@ -151,10 +151,17 @@ describe("direct sun on real geometry", () => {
     const holes = [rect(1000, 1000).reverse().map(p => ({ ...p, y: p.y === 500 ? 750 : 2250 }))];
     const room: Room = { kind: "room", id: asElementId("R"), version: 1, authoredRev: {}, name: "Deck", number: "101", areaSqM: 4.5, outline,
       placement: { kind: "area", levelId: asElementId("G"), offsetMm: 3200, vertical: "bottom", outline, holes } };
-    const out = read({ ...m, elements: { ...m.elements, R: room } },
-      { date: "2027-03-21", from: "12:00", to: "12:10", places: [{ over: "R" }] });
+    const space: Space = { kind: "space", id: asElementId("A"), name: "Derived", number: "A", version: 1, authoredRev: {},
+      levelId: asElementId("G"), origin: { kind: "from_room", roomId: room.id }, bounds: { kind: "rooms", roomIds: [room.id] } };
+    const own: Space = { ...space, id: asElementId("B"), origin: { kind: "drawn" }, bounds: { kind: "outline", outline } };
+    const options = { date: "2027-03-21", from: "12:00", to: "12:10", places: ["R", "A", "B"].map(over => ({ over, heightMm: 100 })) };
+    const out = read({ ...m, elements: { ...m.elements, R: room, A: space, B: own } }, options);
     expect(out.places[0]?.points).toHaveLength(4);
     expect(out.places[0]?.minHours).toBeCloseTo(1 / 6);
+    expect(out.places[1]?.points).toEqual(out.places[0]?.points);
+    expect(out.places[2]?.points).toHaveLength(6);
+    expect(out.places[2]?.minHours).toBe(0);
+    expect(sunHours({ ...m, elements: { ...m.elements, A: space } }, { ...options, places: [{ over: "A" }] })).toHaveProperty("refused");
   });
 
   it("counts a real window separately from direct sun and opaque wall", () => {

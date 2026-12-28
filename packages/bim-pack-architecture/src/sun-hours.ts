@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asElementId, computeSolarPosition, isLiveElement, levelOfRoom, pointInPolygon2D, roomBody, siteOf, slabTopElevationMm, spaceOutlines, spatialOcclusionOf, zoneBoundsOf,
+  asElementId, computeSolarPosition, isLiveElement, pointInPolygon2D, roomFloorRegions, siteOf, slabTopElevationMm, spatialOcclusionOf, zoneBoundsOf,
   type ElementId, type ModelState, type SpatialOcclusionIndex, type Vec2,
 } from "@permitzip/bim-kernel";
 
@@ -113,14 +113,14 @@ function sample(model: ModelState, place: SunPlaceSpec, spacing: number, index: 
   const zone = el.kind === "zone" ? zoneBoundsOf(el) : null;
   if (zone && zone.kind !== "outline") return { refused: `${place.over} is a zone with no outline of its own. Name its rooms instead.` };
   const room = el.kind === "space" || el.kind === "room";
-  const outlines = el.kind === "slab" || el.kind === "room" ? [el.outline] : el.kind === "space" ? spaceOutlines(model.elements, el) : zone?.kind === "outline" ? [zone.outline] : [];
-  const holes = (el.kind === "slab" || el.kind === "room") && el.placement?.kind === "area" ? el.placement.holes ?? [] : [];
-  const level = room ? levelOfRoom(model.elements, el)?.id : zone?.kind === "outline" ? zone.levelId : undefined;
-  const z = level === undefined ? null : levelZ(level);
-  if (el.kind !== "slab" && z === null) return { refused: `${place.over} is on no level, so its height isn't known.` };
-  const floor = (z ?? 0) + (el.kind === "room" ? roomBody(el).floorOffsetMm : 0);
+  const regions = room ? roomFloorRegions(model.elements, el)
+    : el.kind === "slab" ? [{ outline: el.outline, holes: el.placement?.kind === "area" ? el.placement.holes ?? [] : [], floorMm: 0 }]
+    : zone?.kind === "outline" ? [{ outline: zone.outline, holes: [], floorMm: levelZ(zone.levelId) }] : [];
+  const unknown = { refused: `${place.over} has a missing room or level, so its height isn't known.` };
+  if (!regions) return unknown;
   const spots: Spot[] = [];
-  for (const outline of outlines) {
+  for (const { outline, holes, floorMm: floor } of regions) {
+    if (floor === null || !validMm(floor)) return unknown;
     const points = gridIn(outline, holes, spacing, remaining - spots.length);
     if (!points) return TOO_MANY;
     for (const p of points) spots.push({ ...p, z: height + (el.kind === "slab" ? slabTopElevationMm(model, el, p) : floor) });
