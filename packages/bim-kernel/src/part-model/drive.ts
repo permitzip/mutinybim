@@ -85,6 +85,8 @@ export const partDriveSchema = z.looseObject({
   /** False: it only goes forward. Absent: it reverses, at half its top speed. */
   reverses: z.boolean().optional(),
   controls: z.array(driveControlSchema).max(MAX_DRIVE_CONTROLS).optional(),
+  /** Its controls stop before one of its bodies goes into another, where the host can check. Absent: they don't, since a part may be drawn with bodies that pass through each other. */
+  clearOfItself: z.boolean().optional(),
   /** What each of the driver's hands holds, in the part's own frame as drawn: the sides of a wheel, a pair of levers. Absent: nothing. */
   grips: z.looseObject({ left: drivenGrip.optional(), right: drivenGrip.optional() }).optional(),
   /** The body that goes in under a load and lifts it, by id, and the most it lifts, kilograms (load.ts). Absent: it lifts nothing. */

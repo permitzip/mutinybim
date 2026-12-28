@@ -11,6 +11,7 @@ export { SHOWCASE_YARD } from "./showcase-yard";
 export { SHOWCASE_CARRY } from "./showcase-carry";
 export { SHOWCASE_INSIDE } from "./showcase-see-inside";
 export { SHOWCASE_DIGGER } from "./showcase-digger";
+export { SHOWCASE_BUILD_DAY } from "./showcase-build-day";
 export { SHOWCASE_SERVICE } from "./showcase-service";
 export { SHOWCASE_LADDER } from "./showcase-ladder";
 export { SHOWCASE_SERVICE_CALL } from "./showcase-service-call";

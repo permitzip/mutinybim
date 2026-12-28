@@ -6,18 +6,19 @@
  * parts wear them.
  */
 import * as THREE from "three";
-import { exampleFoldingLeaves, paintPart, partTypeDefinitionSchema, setPartMeshProvider, type MaterialDef, type MaterialTextureMaps, type Painting, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, exampleFoldingLeaves, paintPart, partTypeDefinitionSchema, setPartMeshProvider, type MaterialDef, type MaterialTextureMaps, type Painting, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { sha384Digest } from "../../bim-kernel/src/authorship/sha384";
 import { partMaterialMeshes } from "../../bim-kernel/src/part-model/engine";
 import { budgetsForTier, updateDeviceGpuProfile } from "../src/device-profile";
 import { DrawMeshes } from "../src/draw-meshes";
-import { partTypeMeshes } from "../src/native-geometry";
+import { partTypeMeshes, type Solid } from "../src/native-geometry";
 import { paintedGeometry } from "../src/paint-geometry";
 import { PaintTextures } from "../src/paint-textures";
 import { laidUVs, layingKey, paintUVs, type PaintSurface } from "../src/paint-uvs";
 import { buildPbrMaterial } from "../src/pbr-textures";
+import { ModelViewer3D } from "../src/viewer";
 import { Wardrobe } from "../src/walk-avatars";
 
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
@@ -136,6 +137,22 @@ describe("a painted part", () => {
       expect(geometry.getAttribute("uv1").count).toBe(geometry.getAttribute("position").count);
       expect(Math.max(...geometry.getAttribute("uv1").array)).toBeCloseTo(1);
     }
+  });
+});
+
+describe("a painted box among many", () => {
+  it("is drawn at its own size, whatever was drawn just before it", () => {
+    // Real draws from the viewer's own method, without a WebGL context.
+    const view = Object.create(ModelViewer3D.prototype) as ModelViewer3D, material = new THREE.MeshStandardMaterial();
+    const finishOf = ({ materialId }: Solid) => (materialId === "part.sign" ? { textures: once } : undefined);
+    Object.assign(view, { finishOf, palette: { edge: new THREE.LineBasicMaterial({ visible: false }) } });
+    const solid = (id: string, size: Solid["size"], materialId?: string): Solid => ({
+      elementId: asElementId(id), version: 1, group: "equipment", shape: "box", center: [0, 0, 0], size, yaw: 0, ...(materialId ? { materialId } : {}),
+    });
+    const boxes = [solid("post", [0.08, 2.2, 0.06]), solid("board", [2.4, 1.2, 0.06], "part.sign")];
+    const draws = view["groupedDraws"](boxes.map((s) => ({ s, material })), new DrawMeshes());
+    const sizes = draws.map((draw) => new THREE.Box3().setFromObject(draw.make().object).getSize(new THREE.Vector3()).toArray().map((v) => Math.round(v * 1000) / 1000));
+    expect(sizes).toEqual([[0.08, 2.2, 0.06], [2.4, 1.2, 0.06]]);
   });
 });
 

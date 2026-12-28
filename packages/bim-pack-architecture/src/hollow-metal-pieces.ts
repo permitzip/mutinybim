@@ -159,3 +159,12 @@ export const HOLLOW_METAL_CUT_LIST: ScheduleDefinitionV2 = {
   presentation: { kind: "list" },
   display: { textSizeMm: 2.5, emptyText: "NONE" },
 };
+
+/** Only this frame's piece marks belong on its cut list. A substring can also match another frame. */
+export function hollowMetalCutList(detail: HollowMetalDetail): ScheduleDefinitionV2 {
+  return {
+    ...HOLLOW_METAL_CUT_LIST,
+    name: `CUT LIST, ONE ${detail.opening.mark} FRAME`,
+    filters: [...HOLLOW_METAL_CUT_LIST.filters, { path: "type_mark", op: "in", value: detail.pieces.map(({ mark }) => mark) }],
+  };
+}

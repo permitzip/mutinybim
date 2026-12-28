@@ -6,6 +6,8 @@ export interface DriveStop {
   /** The piece of it that meets the obstacle. */
   readonly piece: string;
   readonly share: number;
+  /** The other piece, when the part would meet itself. */
+  readonly own?: string;
   /** The load on its forks that meets it, when none of its own pieces does. */
   readonly loadId?: string;
 }
@@ -35,6 +37,12 @@ export interface DriveForks {
 /** Null says nothing: neither clear nor in the way. The walk's own look around still counts. */
 export interface DriveCheck {
   step(from: DrivePose, to: DrivePose, values: PartInstance["values"], upMm: number, nearIds: Iterable<string>, loads?: ReadonlyMap<string, LoadPlace>): DriveStop | null;
+  /** The same while a control moves its joints and it stands still. Absent: only driving is checked. */
+  work?(at: DrivePose, from: PartInstance["values"], to: PartInstance["values"], upMm: number, nearIds: Iterable<string>): DriveStop | null;
+  /** Whether something is proven to stand in it where it is, so it may drive out. Absent: only the look around says. */
+  inside?(at: DrivePose, values: PartInstance["values"], upMm: number, nearIds: Iterable<string>): boolean;
+  /** Whether it reads this exactly, so that it can name what meets it. */
+  reads?(id: string): boolean;
   /** Absent or null: its forks lift nothing. */
   readonly forks?: DriveForks | null;
 }

@@ -3,7 +3,7 @@ import type { Command, Vec2, WalkProfile } from "@permitzip/bim-kernel";
 
 import { hollowMetalDetail, hollowMetalKeySide, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalMember, type HollowMetalOpening, type HollowMetalPrep } from "./hollow-metal";
 import { hollowMetalApartType, hollowMetalOpeningType } from "./hollow-metal-part";
-import { HOLLOW_METAL_CUT_LIST, hollowMetalFlatScale, hollowMetalPieceTypes, scaleToFit } from "./hollow-metal-pieces";
+import { hollowMetalCutList, hollowMetalFlatScale, hollowMetalPieceTypes, scaleToFit } from "./hollow-metal-pieces";
 
 /**
  * The shop drawing of one hollow metal opening: the frame and its steel laid flat, and the views, dimensions and
@@ -435,7 +435,7 @@ export function hollowMetalSheetCommands(detail: HollowMetalDetail, place: Hollo
       walkProfile: ON_FOOT,
     },
     { type: "set_view_properties", viewId: view.walk, props: { ...show, visualStyle: "shaded_edges" } },
-    { type: "create_view", viewId: view.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...HOLLOW_METAL_CUT_LIST, name: `CUT LIST, ONE ${opening.mark} FRAME`, filters: [...HOLLOW_METAL_CUT_LIST.filters, { path: "type_mark", op: "in", value: types.map(({ mark }) => mark) }] } } },
+    { type: "create_view", viewId: view.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: hollowMetalCutList(detail) } },
   ];
   const sheet: readonly Command[] = [
     { type: "place_viewport", viewportId: `vp-${key}-elevation`, sheetId, viewId: view.elevation, center: { x: h === 1 ? 114 : 131, y: 158 }, scale: 10 },

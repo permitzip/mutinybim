@@ -138,11 +138,19 @@ function followItem(elements: Elements, was: Command, next: Command): readonly S
 }
 
 /** The shop drawing made for this frame, by what its cut list counts. Null when it has none. */
-function drawingOf(elements: Elements, type: PartTypeElement, pieces: ReadonlySet<string>): Pick<HollowMetalSheetPlace, "key" | "stem"> | null {
+function drawingOf(elements: Elements, type: PartTypeElement, detail: HollowMetalDetail): Pick<HollowMetalSheetPlace, "key" | "stem"> | null {
   const stem = /^(.+)-opening-type$/.exec(type.id)?.[1];
+  const marks = new Set(detail.pieces.map(({ mark }) => mark));
   for (const view of elementsOfKind(elements, "view")) {
     const key = /^view-(.+)-cut-list$/.exec(view.id)?.[1];
-    if (stem && key && elements[hollowMetalViewIds(key).flat]?.kind === "view" && view.props?.scheduleV2?.filters.some(({ path, value }) => path === "type_mark" && Array.isArray(value) && value.some((mark) => pieces.has(String(mark))))) return { key, stem };
+    if (!stem || !key || elements[hollowMetalViewIds(key).flat]?.kind !== "view") continue;
+    if (view.props?.scheduleV2?.filters.some(({ path, op, value }) => {
+      if (path !== "type_mark") return false;
+      // Older saved shop drawings used the frame's prefix. New drawings list each piece exactly.
+      if (op === "contains") return value === `${detail.opening.mark}-`;
+      return op === "in" && Array.isArray(value) && new Set(value).size === marks.size &&
+        value.every((piece: unknown) => typeof piece === "string" && marks.has(piece));
+    })) return { key, stem };
   }
   return null;
 }
@@ -158,7 +166,7 @@ function followFrame(elements: Elements, type: PartTypeElement, parts: readonly 
       : other.definition.typeName.toLowerCase() === type.definition.typeName.toLowerCase();
   })) return { steps: [], problems: [`Two frames are marked ${mark}, so their steel can't be told apart. Give one another mark.`] };
   const pieces = hollowMetalPieceTypes(after), previousPieces = hollowMetalPieceTypes(before);
-  const drawing = drawingOf(elements, type, new Set(pieces.map((piece) => piece.mark)));
+  const drawing = drawingOf(elements, type, before);
   const stem = /^(.+)-opening-type$/.exec(type.id)?.[1];
   // The Showcase and script kit derive different stable ids. Only the actual placed
   // opening with its drawing attests to the Showcase naming scheme.

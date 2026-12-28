@@ -237,6 +237,8 @@ import { SEE_INSIDE_AIR_SYSTEM, SEE_INSIDE_WATER_SYSTEM, showcaseSeeInsideSheet 
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
 import { showcaseHollowMetalSheet } from "./showcase-hollow-metal";
+import { showcaseBuildDaySheet } from "./showcase-build-day";
+import { showcaseCrawlerCraneSheet } from "./showcase-crawler-crane";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -9025,6 +9027,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePlugCheckSheet());
   // G-460: a pressed-steel door frame and its leaf from one set of inputs: the door in its wall, the frame taken apart, and the flat steel to cut.
   m = runCmds(m, showcaseHollowMetalSheet());
+  // G-468: a crawler crane to drive and work, with one steel beam to set.
+  m = runCmds(m, showcaseCrawlerCraneSheet());
+  // G-467: a small shop that four crews finish together, with those machines parked beside it, while a script changes its wall.
+  m = runCmds(m, showcaseBuildDaySheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
   // G-462: that same roof, a ladder to fetch, stand against it and climb, and more to bring up than one person carries at once.

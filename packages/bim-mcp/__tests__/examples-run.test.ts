@@ -2766,6 +2766,32 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "opening")).toHaveLength(1);
   }, 120_000);
 
+  it("from-scratch-to-shop-drawings, then change-the-wall: nothing clashes on either side of the change, and the frame, the blanks and the drawing agree", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    const says = (from: ExampleRun["report"], label: string) => from?.find((r) => r.label.startsWith(label))?.value;
+    expect(says(built.report, "Does the steel connect?")).toEqual({ findings: 0, says: [] });
+    expect(says(built.report, "Whole-model check")).toEqual({ by_rule: {}, by_severity: { error: 0, warning: 0, info: 0 } });
+    expect(ofKind(built.model, "sheet").map((sheet) => field<string>(sheet, "number")).sort()).toEqual(["A-101", "HM-101", "S-101"]);
+    // A cut list counts what is laid flat, so every piece of the frame must be there.
+    expect(ofKind(built.model, "part").filter((part) => part.id.startsWith("shop-flat-"))).toHaveLength(26);
+    const steel = says(built.report, "Steel list") as { mark: string }[];
+    expect(steel.map(({ mark }) => mark)).toEqual(["B1", "B1", "B2", "B2", "C1", "C1", "C1", "C1", "G1", "G1"]);
+
+    const changed = await runScriptThroughCoreTools(built.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    const report = changed.preview?.report as ExampleRun["report"];
+    expect(says(report, "HM-26")).toEqual({ before: { throat: 128, depth: 154, blank: 295.75 }, after: { throat: 194, depth: 220, blank: 361.75 }, walls: 4 });
+    expect(says(report, "The check, with only the wall changed")).toEqual([expect.stringMatching(/throat of 5\.039".*7\.48" thick/)]);
+    expect(says(report, "The check, with the frame worked again")).toBe("Nothing found.");
+    expect((says(report, "Cut list, what changed") as { is: string }[]).map((line) => line.is.split(",")[0])).toEqual(["1 x HM-26-HJ", "1 x HM-26-SJ", "1 x HM-26-HD", "8 x HM-26-A1", "2 x HM-26-A2"]);
+    const at = (id: string) => field<{ x: number; y: number }>(changed.model.elements[id], "position");
+    expect(at("shop-door")).toEqual({ x: 2438.4, y: -110 });
+    for (const [name, size] of [["wall", 190], ["throat", 194], ["depth", 220]] as const) {
+      const [from, to] = field<readonly { y: number }[]>(changed.model.elements[`shop-jamb-${name}`], "points") ?? [];
+      expect((to?.y ?? 0) - (from?.y ?? 0)).toBeCloseTo(size, 6);
+    }
+    expect(evaluateClashReport(changed.model, { scope: "all" }).total).toBe(0);
+  }, 240_000);
+
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
     expect(searchReference(query, 5).map(hit => hit.name).some((name) => name === "equipment.setClass" || name === "structural-frame-parts")).toBe(true);
   });

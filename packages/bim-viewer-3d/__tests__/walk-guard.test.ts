@@ -16,6 +16,7 @@ import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
 import { metName } from "../src/walk-guard";
+import { movingBodies } from "../src/walk-contact-depth";
 import { WalkPlay, type WalkPlayHost } from "../src/walk-play";
 
 beforeAll(async () => {
@@ -121,7 +122,7 @@ function yard(things: Record<string, { readonly at: readonly [number, number]; r
   tick(0.6);
   const pose = () => play.said()?.drive?.pose ?? { xMm: NaN, yMm: NaN, headingDeg: NaN };
   return {
-    tick, pose, /** The back of what is driven as it is drawn, millimetres ahead of where it was placed. */ tail: () => -play.root.children.reduce((box, mesh) => box.expandByObject(mesh, true), new THREE.Box3()).max.z * 1000, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
+    tick, pose, controls: () => play.said()?.drive?.controls ?? {}, /** The back of what is driven as it is drawn, millimetres ahead of where it was placed. */ tail: () => -play.root.children.reduce((box, mesh) => box.expandByObject(mesh, true), new THREE.Box3()).max.z * 1000, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
     move: (id: string, x: number, y: number) => {
       const part = model.elements[asElementId(id)];
       if (part?.kind !== "part") throw new Error(`${id} should be a part`);
@@ -285,6 +286,47 @@ describe("driving with Moves", () => {
   });
 });
 
+describe("working a machine on a fixed base with Moves", () => {
+  // The forklift, bolted down. A drum stands 100 mm into its counterweight, which it can never move clear of.
+  const truck = typeIn(showcaseDrivablePartsSheet(), "TRUCK-1");
+  const { rolled: _rolled, steered: _steered, ...how } = truck.behaviors?.find(({ kind }) => kind === "drive") ?? { kind: "drive" };
+  const FIXED: Ride = { mark: "TRUCK-1", type: { ...truck, behaviors: [{ ...how, kind: "stationary_drive", topSpeedMmPerSec: 0, accelerationMmPerSec2: 0, turnDegPerSec: 0, turnsInPlace: false, reverses: false }] } };
+  const drum = (z: number, radius: number, high: number): PartTypeDefinition => ({ ...post(radius), geometry: [{ kind: "cylinder", axis: "z", center: [0, 0, z + high / 2], radius, height: high }] });
+  const BESIDE = { BESIDE: { at: [720, -900] as const, type: drum(0, 300, 1000) } };
+
+  it("keeps a stationary axle out of the lift sweep but checks a full turn or a derived axle input", () => {
+    const lift = movingBodies(truck, "lift");
+    expect(lift.has("rear_wheel_left")).toBe(false);
+    expect(lift.has("inner")).toBe(true);
+    expect(lift.has("carriage")).toBe(true);
+    expect(movingBodies(truck, "rolled").has("rear_wheel_left")).toBe(true);
+    const coupled = { ...truck, instanceParams: truck.instanceParams.map((input) =>
+      input.name === "rolled" ? { ...input, formula: "lift * 2" } : input) };
+    expect(movingBodies(coupled, "lift").has("rear_wheel_left")).toBe(true);
+  });
+
+  it("works past what it was placed against, and names what a control meets", () => {
+    const free = yard(BESIDE, true, FIXED);
+    free.tick(4, "R");
+    expect(free.says()).toBeNull();
+    const top = Number(free.controls().lift);
+    expect(top).toBeGreaterThan(1500);
+    const { tick, says, controls } = yard({ ...BESIDE, ...boxed("OVER", [0, 1500, 1500, 2000, 600, 200]) }, true, FIXED);
+    tick(4, "R", "W");
+    expect(Number(controls().lift)).toBeLessThan(1500);
+    expect(says()).toMatch(/^Get off · .+ meets OVER$/);
+    tick(0.5, "F");
+    expect(says()).toBeNull();
+  });
+
+  it("names the new thing, not the one it always touched, when Moves can read neither", () => {
+    const { tick, says, controls } = yard({ ...BESIDE, OVER: { at: [0, 1500], type: drum(1500, 400, 200) } }, true, FIXED);
+    tick(4, "R");
+    expect(Number(controls().lift)).toBeLessThan(1500);
+    expect(says()).toBe("Get off · Stopped at OVER. Moves can't say exactly where they touch");
+  });
+});
+
 describe("driving in G-452's yard", () => {
   // The machines wait 3,000 south of the yard's zero, so the beam at 14,000 is 17,000 ahead and the barriers' face at 8,000 is 11,000.
   const placed = showcaseYardSheet();
@@ -362,11 +404,26 @@ describe("driving G-453's digger", () => {
     expect(pose().xMm).toBeCloseTo(4313.5, 1);
   });
 
+  it("sets its weight down on the floor and no lower, as the sheet says", () => {
+    const { tick, says, controls } = yard({}, true, DIGGER, 20_000);
+    tick(6, "F");
+    expect(says()).toBe("Get off · Test weight meets a floor slab");
+    // The weight's underside is 419 mm up as placed, and reaches the floor with the boom near 40.8 degrees.
+    expect(Number(controls().boom)).toBeCloseTo(40.8, 1);
+    tick(1, "R");
+    expect(says()).toBeNull();
+    expect(Number(controls().boom)).toBeGreaterThan(45);
+  });
+
   it("calls a floor slab that, never by its id", () => {
     const { tick, says } = yard({}, true, { ...DIGGER, values: { boom: 17, stick: -40 } }, 8000);
     // Down past the slab's far edge at 8,000, then back into it. The pins put the weight's near face at 9,161.9.
     tick(3, "S");
     expect(says()).toBe("Get off · Test weight against a floor slab, 1,162 mm from where it was placed");
+    // Up is also back here. Move forward to clear the edge before raising the boom.
+    tick(1, "R");
+    expect(says()).toBe("Get off · Test weight meets a floor slab");
+    tick(0.5, "W");
     tick(3, "R");
     expect(says()).toBeNull();
   });

@@ -13,6 +13,7 @@ import { readHollowMetal } from "@permitzip/bim-pack-architecture";
 import { building, defineScript, equipment, kitTypes, resolveValues, runScript, searchReference, sliceModel, units, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 import frameExample from "../examples/hollow-metal-opening";
+import wallExample from "../examples/change-the-wall";
 
 installFirstPartyAddOns();
 
@@ -361,4 +362,33 @@ it("runs the example with other inputs", async () => {
 
 it.each(["hollow metal frame", "door frame shop drawing", "flat blank bend allowance"])("is found by asking for: %s", (query) => {
   expect(searchReference(query, 5).map((hit) => hit.name)).toContain("building.hollowMetalFrame");
+});
+
+it("reads the saved opening without resetting hand, closer, leaf size or an explicit throat", async () => {
+  const spec = { id: "hm", mark: "HM-1", hand: "RH", leafWidth: mm(980), closer: false, throat: mm(140) } as const;
+  await exec(metric(), layout((ctx) => {
+    const made = building.hollowMetalFrame(ctx, spec);
+    expect(building.hollowMetalFrameInputs(ctx, made.opening)).toMatchObject(spec);
+    expect(building.hollowMetalFrameInputs(ctx, made.apart)).toBeNull();
+  }));
+});
+
+it("refuses an ambiguous host or unreadable frame before writing any wall or shop drawing", async () => {
+  const { model } = await exec(metric(), layout((ctx, level) => {
+    const frame = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-26" });
+    const y = frame.wallCenter;
+    building.wall(ctx, { level, from: { x: mm(-1500), y }, to: { x: mm(1500), y }, thickness: mm(124), height: mm(3000) });
+    equipment.place(ctx, { level, type: frame.opening, mark: "HM-26", at: { x: mm(0), y: mm(0) } });
+  }));
+  const type = model.elements["hm"], wall = Object.values(model.elements).find((e) => e.kind === "wall");
+  if (type?.kind !== "part_type" || !wall) throw new Error("Missing frame or wall");
+  const definition = { ...type.definition, typeValues: { ...type.definition.typeValues, hm_data: "{" } };
+  for (const elements of [
+    { ...model.elements, hm: { ...type, definition } },
+    { ...model.elements, other: { ...wall, id: "other" as typeof wall.id } },
+  ]) {
+    const { output } = await exec({ ...model, elements }, wallExample);
+    expect(output).toMatchObject({ report: [expect.objectContaining({ label: "Nothing changed" })] });
+    expect(output.kind === "edits" ? output.batches : []).toEqual([]);
+  }
 });

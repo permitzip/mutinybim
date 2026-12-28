@@ -144,7 +144,7 @@ function Standings({ people, counters }: { readonly people: ReturnType<typeof st
   )
 }
 
-function Playing({ view, softer, leave, onPlay, onEnd }: { readonly view: WalkGameView; readonly leave: ReactNode; /** Their own choice of a gentle game, where one can startle. */ readonly softer: ReactNode; readonly onPlay: (() => void) | null; readonly onEnd: () => void }) {
+function Playing({ view, playable, softer, leave, onPlay, onEnd }: { readonly view: WalkGameView; readonly leave: ReactNode; /** Their own choice of a gentle game, where one can startle. */ readonly softer: ReactNode; readonly playable: readonly WalkGame['roles'][number][]; readonly onPlay: (role: string) => void; readonly onEnd: () => void }) {
   const { status, role, seat, lastPenalty, said, others, waits } = view
   // What this person has of their own, in a game that keeps people's apart.
   const own = seat === null ? undefined : status.each?.[seat]
@@ -204,7 +204,8 @@ function Playing({ view, softer, leave, onPlay, onEnd }: { readonly view: WalkGa
       {/* Out of sight, not gone: tabbing to it shows it all again. */}
       <CardFooter className={quiet ? 'sr-only' : undefined}>
         {role === null && others > 0 && !waits
-          ? <>{onPlay && <Button size="sm" onClick={onPlay}>Play</Button>}{leave}</>
+          // Someone who walks in halfway picks a role too. If it fills up first they get one that is free.
+          ? <>{playable.map(({ id, name }) => <Button key={id} size="sm" className="max-w-full" onClick={() => onPlay(id)}><span className="truncate">Play {name}</span></Button>)}{leave}</>
           : <Button size="sm" variant="ghost" onClick={onEnd}>{others > 0 ? 'Sit out' : 'Stop game'}</Button>}
       </CardFooter>
     </Card>
@@ -312,7 +313,7 @@ export function WalkGameHud({ viewer, game, viewId, units, onRound, onLeave = nu
       </Card>
     )
   } else if (view.status.phase === 'playing') {
-    body = <Playing view={view} softer={softer} leave={leave} onPlay={playable[0] ? () => begin(playable[0]?.id ?? null) : null} onEnd={end} />
+    body = <Playing view={view} softer={softer} leave={leave} playable={playable} onPlay={begin} onEnd={end} />
   } else {
     const { status } = view
     const late = status.objectives.filter((o) => o.late).length

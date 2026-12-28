@@ -481,7 +481,7 @@ export function showcaseDiggerSheet(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
         { runs: [{ text: `Open the 3D view ${walkName}, start a walk, walk up to DIGGER-1 and press E. W A S D drives its tracks and Space brakes. The cab turns with the house, and you with it. Drive at the barrier and the screen says what met what.` }] },
-        { runs: [{ text: "Moves checks the drive exactly. Working the arm only gets the walk's coarser check, and the floor doesn't stop the weight." }] },
+        { runs: [{ text: "Moves checks the drive and the arm. Lower the boom and the weight stops on the floor." }] },
         { runs: [{ text: `Every size is made up. The test weight is a ${kilograms().toLocaleString("en-US")} kg steel block. The bucket ram pushes the bucket directly; real machines use a link.` }] },
       ],
     },

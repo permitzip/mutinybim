@@ -88,6 +88,9 @@ export function useWalk({ viewer, me, view: open, views = NO_VIEWS, ready, showM
             shift: (scene, loadId) => withModelStatePacks(model, () => forks.shift(scene, loadId)),
             vouches: (scene, loadId) => withModelStatePacks(model, () => forks.vouches(scene, loadId)),
           },
+          reads: (...asked) => withModelStatePacks(model, () => drive.reads(...asked)),
+          inside: (...asked) => withModelStatePacks(model, () => drive.inside(...asked)),
+          work: (...asked) => withModelStatePacks(model, () => drive.work(...asked)),
         }
       }))
     }).catch(() => undefined)

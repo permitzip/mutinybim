@@ -3,7 +3,7 @@ import { OBB } from "three/examples/jsm/math/OBB.js";
 import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driverFootMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DrivenGrip, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
-import type { DriveStop } from "./walk-guard";
+import type { DriveCheck, DriveStop } from "./walk-guard";
 import type { Cargo } from "./walk-load";
 import { comesToTouch, looksAlong, reachOf, touches, type Feet } from "./walk-people";
 import { depthIn, hasTriangles, solidRound, trianglesIn, type DrawnTriangle } from "./walk-touch";
@@ -160,9 +160,28 @@ export interface DrivenBodies {
   /** The part's own frame, millimetres, to the scene. Null when nothing of it is drawn. */
   readonly partToScene: THREE.Matrix4 | null;
   /** One box for each separate piece of its bodies as they are posed now, always in the same order, in scene axes turned by `sceneToFrame`. */
-  boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[];
+  boxes(sceneToFrame: THREE.Matrix4, skip?: ReadonlySet<string>): THREE.Box3[];
   /** Each body as a box that turns with it, as it is posed now or as `values` would pose it: always the same bodies in the same order. Null when they can't. */
   solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null;
+}
+
+/** The bodies that move on joints from the one the driver sits in, such as a boom and its load. */
+function reachingOut({ model }: PartTypeDefinition, { seatBody }: PartDrive): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (seatBody === undefined || model?.schema !== 3) return out;
+  // A set grows while it is read, so what hangs from these is found too.
+  const from = new Set([seatBody]);
+  for (const body of from) for (const { kind, parent, child } of model.joints) if (parent === body && (kind !== "fixed" || out.has(body))) out.add(child), from.add(child);
+  return out;
+}
+
+/** Another part someone drives or left in this walk. */
+export interface OtherDriven {
+  /** Its middle at floor level, in the scene. */
+  readonly middle: THREE.Vector3;
+  readonly meshes: ReadonlySet<THREE.Object3D>;
+  /** Someone else is at the wheel. */
+  readonly aboard: boolean;
 }
 
 /**
@@ -173,6 +192,7 @@ export interface DrivenBodies {
  * Its frame has x ahead, y up and z to the right, in metres, from where the
  * part was placed.
  */
+
 export class DrivenPart {
   state: DriveState = DRIVE_START;
   /** What its driver's last step covered. */
@@ -203,6 +223,8 @@ export class DrivenPart {
   /** The body of a driver who walks with it: one more of its bodies, except that they are never inside anything. */
   private onFoot: THREE.Box3 | null = null;
   private readonly outline = new THREE.Box3();
+  /** The outline without a boom and what hangs on it, which reach over ground where nobody means to get on. */
+  private readonly standing = new THREE.Box3();
   private back = -0.5;
   private front = 0.5;
   /** What those were measured from. */
@@ -231,6 +253,11 @@ export class DrivenPart {
   private barred: { readonly thing: THREE.Object3D; readonly way: number } | null = null;
   /** Feet of the other walkers, in the scene. It stops short of a person, so nobody ends up inside it. */
   people: readonly THREE.Vector3[] = [];
+  /**
+   * The other driven parts near it. Each driver sees the other a moment late, so two that meet end up some way into
+   * each other. One it is already into may be left, and only that: it is no wall, and it may not go further in.
+   */
+  others: readonly OtherDriven[] = [];
   /** An exact check of a step, on top of the look around. Null: none. */
   guard: ((from: DrivePose, to: DrivePose, upMm: number) => DriveStop | null) | null = null;
   /** Which of its pieces are its forks, and the load that something seen belongs to. Null: it has none. */
@@ -239,6 +266,8 @@ export class DrivenPart {
   against: { readonly found: DriveStop } | { readonly hit: THREE.Intersection; /** A control was sending a body up into it, or down onto it. */ readonly side?: "over" | "under" } | null = null;
   /** What this step met first, and on the way from where to where. */
   private met: { readonly from: DrivePose; readonly to: DrivePose; readonly by: NonNullable<DrivenPart["against"]> } | null = null;
+  /** Those of `others` it was into when this step began. */
+  private into: readonly OtherDriven[] = [];
 
   private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
     this.followers = driveFollowers(definition, drive);
@@ -291,6 +320,9 @@ export class DrivenPart {
     const all = this.outline.makeEmpty();
     for (const box of this.boxes) all.union(box);
     if (all.isEmpty()) return false;
+    this.standing.makeEmpty();
+    for (const box of bodies.boxes(this.unframe, reachingOut(bodies.definition, this.drive))) this.standing.union(box);
+    if (this.standing.isEmpty()) this.standing.copy(all);
     // A control that reaches further out moves none of its wheels.
     if (this.standsAs !== bodies.definition) {
       const length = all.max.x - all.min.x;
@@ -449,11 +481,11 @@ export class DrivenPart {
     return into.set(0, 0, 0).applyMatrix4(this.here);
   }
 
-  /** How far along a look its outline is, windows and open sides included. Null when it is not looked at. */
+  /** How far along a look the outline of what stands there is, windows and open sides included. Null when it is not looked at. */
   lookedAt(ray: THREE.Ray): number | null {
     const local = ray.clone().applyMatrix4(TO_LOCAL.copy(this.here).invert());
-    if (this.outline.containsPoint(local.origin)) return 0;
-    const at = local.intersectBox(this.outline, FROM);
+    if (this.standing.containsPoint(local.origin)) return 0;
+    const at = local.intersectBox(this.standing, FROM);
     return at ? at.distanceTo(local.origin) : null;
   }
 
@@ -478,7 +510,10 @@ export class DrivenPart {
     this.travel = { rolledMm: 0, seconds };
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
-      const around = near(this.reach());
+      const all = near(this.reach());
+      const touched = this.others.length > 0 ? [...this.touched(this.pieces().map((body) => skin(body).box), all)] : [];
+      this.into = this.others.filter(({ meshes }) => touched.some((object) => meshes.has(object)));
+      const around = this.into.length > 0 ? all.filter((o) => !this.into.some(({ meshes }) => meshes.has(o))) : all;
       this.last = before;
       this.met = null;
       ({ state: this.state, travel: this.travel } = travelDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around)));
@@ -571,6 +606,15 @@ export class DrivenPart {
     return settling;
   }
 
+  /** Whether it goes further into another driven part it is in already. */
+  private furtherInto(pose: DrivePose): boolean {
+    return this.into.some(({ middle }) => {
+      const at = this.local(middle);
+      const from = (p: DrivePose) => Math.hypot(at.x - p.xMm * MM, at.z + p.yMm * MM);
+      return from(pose) < from(this.last);
+    });
+  }
+
   /**
    * Whether a control may take its bodies from where they `were` (`pieces`) to
    * where they are posed now. What goes up stops under what is over it, and
@@ -597,6 +641,7 @@ export class DrivenPart {
   }
 
   private fits(pose: DrivePose, near: THREE.Object3D[]): boolean {
+    if (this.furtherInto(pose)) return false;
     const floor = this.floorFor(pose, near);
     if (!floor) return false;
     // Asked first: it finds the touch itself, and the look around only what is already a little way in.
@@ -624,6 +669,12 @@ export class DrivenPart {
     Object.assign(this.floor, floor);
     if (level) Object.assign(this.drawn, floor);
     return true;
+  }
+
+  /** What it would go into where it stands while a control takes its joints from one set of values to another. */
+  worksInto(check: DriveCheck, from: PartInstance["values"], to: PartInstance["values"], nearIds: Iterable<string>): DriveStop | null {
+    const up = this.levelMm();
+    return up === null ? null : check.work?.(this.state, from, to, up, nearIds) ?? null;
   }
 
   /** On a slope or a step it leans, and the check is only for a level drive. */
@@ -688,7 +739,7 @@ export class DrivenPart {
     // The end of a ramp is no floor, though it leans enough to be seen from above. Nor is what was put round it.
     const hit = RAY.intersectObjects(near, false).find((seen) => {
       const { face, object } = seen;
-      return !this.putRound.has(object) && (!face || !hasTriangles(object) || Math.abs(ALONG.copy(face.normal).transformDirection(object.matrixWorld).y) >= STEEP) && !this.forksUnder(seen, pose, near);
+      return !this.others.some(({ aboard, meshes }) => aboard && meshes.has(object)) && !this.putRound.has(object) && (!face || !hasTriangles(object) || Math.abs(ALONG.copy(face.normal).transformDirection(object.matrixWorld).y) >= STEEP) && !this.forksUnder(seen, pose, near);
     });
     return hit ? hit.point.applyMatrix4(this.unframe).y : null;
   }

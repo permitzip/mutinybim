@@ -35,6 +35,7 @@ import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { RAFTER_PLATES_GROUP } from "./showcase-rafter-plates";
 import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
 import { EXCLUDE_AVATARS } from "./showcase-avatars";
+import { EXCLUDE_CRAWLER_CRANE } from "./showcase-crawler-crane";
 import { EXCLUDE_DRIVABLE_PARTS } from "./showcase-drivable-parts";
 import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
@@ -50,6 +51,7 @@ import { EXCLUDE_CHASE_GAME } from "./showcase-chase-game";
 import { EXCLUDE_FINDING_GAME } from "./showcase-finding-game";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { DOOR_HARDWARE_GROUP } from "./showcase-door-hardware";
+import { BUILD_DAY_GROUP, BUILD_DAY_HOLES_GROUP } from "./showcase-build-day";
 import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP } from "./showcase-hollow-metal";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
@@ -169,6 +171,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_CHASE_GAME.value,
     EXCLUDE_FINDING_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
+    EXCLUDE_CRAWLER_CRANE.value,
     DOOR_HARDWARE_GROUP,
     BIG_MOVERS_GROUP,
     MOVES_GROUP,
@@ -181,6 +184,8 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     SHOWCASE_INSIDE.group,
     HOLLOW_METAL_GROUP,
     HOLLOW_METAL_HOLE_GROUP,
+    BUILD_DAY_GROUP,
+    BUILD_DAY_HOLES_GROUP,
   ],
 } as const;
 

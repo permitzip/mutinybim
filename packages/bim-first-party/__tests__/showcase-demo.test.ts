@@ -27,6 +27,7 @@ import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
 import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
+import { HOLLOW_METAL_WALL_RULE } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport, circuitServing, circuitTextMismatch } from "@permitzip/bim-pack-electrical";
@@ -753,6 +754,12 @@ describe("createShowcaseDemoModel", () => {
       q.number, "D104 width", "A-101 plan — 42 in", "Sample hardware schedule — 36 in", "MODEL FOLLOWS", "A-101 plan", q.askOf, q.status,
     ]));
     expect(sheetProof(model, "sheet-a103").findings).toEqual([]);
+  });
+
+  it("has every hollow metal frame worked for the wall it stands in", () => {
+    const engine = new LintEngine();
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] })).toEqual([]);
   });
 
   it("prints the same C2S offset on A-103 as the linked drawing check", () => {
@@ -1485,6 +1492,8 @@ describe("createShowcaseDemoModel", () => {
       "G-463",
       "G-464",
       "G-466",
+      "G-467",
+      "G-468",
       "G-700",
       "G-704",
       "G-705",
@@ -1946,6 +1955,14 @@ describe("createShowcaseDemoModel", () => {
         // One opening from its inputs to the flat steel. showcase-hollow-metal.test.ts holds the drawings to the numbers.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["THROAT 128", "BLANK 295.75", "CUT LIST, ONE HM-1 FRAME", "Hinge jamb", "10 mm deeper"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-468") {
+        // The crane on its slab, in 3D and in plan. It is driven while walking, and its hook, boom, slew, load and tracks are worked from the cab.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["CRANE-1", "COLUMN-1", "COLUMN-4", "BEAM-1", "BARRIER-2", "LAYDOWN-1", "OFFICE-1"]) expect(svg).toContain(mark);
+        const type = model.elements["showcase-crane-crane-type"];
+        const drive = type?.kind === "part_type" ? driveOf(type.definition) : null;
+        expect(drive?.controls?.map((c) => c.param)).toEqual(["hook_up", "boom_angle", "slew", "load_turned", "spread"]);
+        expect(drive).toMatchObject({ turnsInPlace: true, seatBody: "house", rolled: "rolled", grips: { left: { body: "lever_left" }, right: { body: "lever_right" } } });
       } else if (sh.number === "G-463") {
         const walk = model.elements["view-g463-winter-walk"];
         expect(walk).toMatchObject({ kind: "view", props: { atmosphere: { fog: { visibilityMm: 270_000, sky: true } } } });

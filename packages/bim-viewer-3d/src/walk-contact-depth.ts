@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { PartTypeDefinition } from "@permitzip/bim-kernel";
+import { formulaNames, paramNamed, parseFormula, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { isMesh } from "./scene-objects";
 
 /** Numerical allowance in scene metres, not a permitted physical penetration. */
@@ -96,8 +96,22 @@ export function straightControl(definition: PartTypeDefinition, param: string): 
 export function movingBodies(definition: PartTypeDefinition, param: string): ReadonlySet<string> {
   const model = definition.model;
   if (!model || !("schema" in model) || model.schema !== 3) return new Set();
+  // A lift can be worked while an axle still rests on the floor. A formula driven only
+  // by independent inputs (e.g. distance rolled) cannot move that axle during the lift.
+  // Keep derived parameters and every unknown dependency in the conservative check.
+  const independent = (name: string) => {
+    const input = paramNamed(definition, name);
+    return name !== param && input !== undefined && !input.formula;
+  };
+  const moves = (formula: string) => {
+    try {
+      return ![...formulaNames(parseFormula(formula))].every(independent);
+    } catch {
+      return true;
+    }
+  };
   const moved = new Set(model.joints.flatMap((joint) => joint.kind !== "fixed" && typeof joint.value === "object"
-    && ("formula" in joint.value || joint.value.param === param) ? [joint.child] : []));
+    && ("formula" in joint.value ? moves(joint.value.formula) : !independent(joint.value.param)) ? [joint.child] : []));
   for (const closure of model.closures) for (const id of closure.solve?.joints ?? []) {
     const joint = model.joints.find((j) => j.id === id);
     if (joint) moved.add(joint.child);
@@ -216,7 +230,7 @@ function translationContact(a: Box, b: Box, delta: THREE.Vector3): Contact {
  * non-box overlap is not a measurement. For other kinds of motion only an
  * endpoint overlap is checked here: the ordinary Walk probe remains in use
  * outside existing/endpoint contact. This is never a clearance certificate. */
-export function stationaryContact(meshes: readonly THREE.Mesh[], before: readonly THREE.Matrix4[], around: readonly THREE.Object3D[], straight: boolean, mayMove: ReadonlySet<string> = new Set(), rollHeight?: (mesh: THREE.Mesh) => HeightBand | null): Contact {
+export function stationaryContact(meshes: readonly THREE.Mesh[], before: readonly THREE.Matrix4[], around: readonly THREE.Object3D[], straight: boolean, mayMove: ReadonlySet<string> = new Set(), rollHeight?: (mesh: THREE.Mesh) => HeightBand | null, uncertain?: (mesh: THREE.Mesh) => void): Contact {
   for (const [i, mesh] of meshes.entries()) {
     const old = before[i], now = mesh.matrixWorld;
     if (!old) return "unknown";
@@ -238,13 +252,14 @@ export function stationaryContact(meshes: readonly THREE.Mesh[], before: readonl
           // The whole turn is on one side of this obstacle (possibly
           // tangent). Keep the ordinary per-body no-new-collider guard.
           if (height && (height.min >= obstacle.max.y - EPS || height.max <= obstacle.min.y + EPS)) continue;
+          uncertain?.(target);
           return "unknown";
         }
         continue;
       }
       if (!potentiallyTouches(travelled, obstacle)) continue;
       const a = placedBox(mesh, old), b = placedBox(target, target.matrixWorld);
-      if (!a || !b) return "unknown";
+      if (!a || !b) { uncertain?.(target); return "unknown"; }
       const delta = new THREE.Vector3().setFromMatrixPosition(now).sub(new THREE.Vector3().setFromMatrixPosition(old));
       const contact = translationContact(a, b, delta);
       if (contact !== "allowed") return contact;

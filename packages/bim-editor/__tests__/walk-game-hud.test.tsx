@@ -125,14 +125,17 @@ it('says who else is in the round, and lets someone sit out and come back in', (
   fireEvent.click(screen.getByRole('button', { name: 'Sit out' }))
   expect(inIt.end).toHaveBeenCalledTimes(1)
   act(() => inIt.begin(null))
-  fireEvent.click(screen.getByRole('button', { name: 'Play' }))
-  expect(inIt.begin).toHaveBeenLastCalledWith('chef')
+  // Walking in halfway, or after sitting out, they pick a role as at the start.
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Play Chef', 'Play Server'])
+  fireEvent.click(screen.getByRole('button', { name: 'Play Server' }))
+  expect(screen.getByText(/You are the Server/)).toBeTruthy()
+  expect(inIt.begin).toHaveBeenLastCalledWith('server')
   // Over: choosing another role leaves the others' result alone.
   inIt.step(90, 0)
   fireEvent.click(screen.getByRole('button', { name: 'Change role' }))
   expect(inIt.end).toHaveBeenCalledTimes(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Play Server' }))
-  expect(inIt.begin).toHaveBeenLastCalledWith('server')
+  fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
+  expect(inIt.begin).toHaveBeenLastCalledWith('chef')
   expect(screen.getByTestId('walk-game-playing')).toBeTruthy()
 })
 

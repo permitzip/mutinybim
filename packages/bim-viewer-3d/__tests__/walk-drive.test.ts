@@ -146,8 +146,10 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
     return box;
   };
   tick(0.1);
+  const initial = model;
   return { play, walk, camera, still, settled, reads: () => reads, tick, where, use: () => play.use(walk, camera), model: () => model, redraw: () => { still.clear(); draw(); walk.invalidateColliders(); play.redraw(walk); },
     build: (mesh: THREE.Mesh) => { world.push(mesh); },
+    restore: () => { model = initial; },
     remove: () => { model = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== "truck")) }; } };
 }
 
@@ -510,6 +512,7 @@ describe("driving a part while walking", () => {
     remove();
     redraw();
     expect(play.driving()).toBeNull();
+    expect(play.said()).toBeUndefined();
     tick(1);
     expect(walk.isRiding()).toBe(false);
     expect(camera.position.y).toBeCloseTo(1.65);
@@ -810,7 +813,7 @@ describe("a part someone else in the walk drives", () => {
     expect(here.where().getCenter(new THREE.Vector3()).z).toBeLessThan(-2);
   });
 
-  it("stands at once where it was left for someone who joins, and stays where this walker left it", () => {
+  it("stands at once where it was left for someone who joins, and stays where this walker left it if they were on it last", () => {
     const { box, off } = driveOf12();
     const joiner = yard();
     joiner.play.hear(off, { connection: "casey", name: "Casey" });
@@ -822,13 +825,18 @@ describe("a part someone else in the walk drives", () => {
     expect(joiner.still.children.every((o) => o.visible)).toBe(true);
 
     const here = yard();
+    const counted = (turn: number) => off.map((s) => ({ ...s, drive: s.drive && { ...s.drive, turn } }));
     here.use();
     here.tick(1, "W");
     here.use();
     const mine = here.where().min.z;
-    here.play.hear(off, BEN);
+    here.play.hear(counted(1), BEN);
     here.tick(1);
     expect(here.where().min.z).toBeCloseTo(mine);
+    // Ben was on it again since.
+    here.play.hear(counted(4), BEN);
+    here.tick(1);
+    expect(here.where().min.distanceTo(box.min)).toBeLessThan(0.01);
   });
 
   it("stands on the floor its driver left it on, far from where it was placed and higher, for someone who joins", () => {
@@ -857,6 +865,29 @@ describe("a part someone else in the walk drives", () => {
         expect(joiner.where().min.distanceTo(box.min)).toBeLessThan(0.01);
       }
     }
+  });
+
+  it("forgets a removed truck and ignores turns reported while it is absent", () => {
+    const { play, remove, restore, redraw } = yard();
+    const parked = (turn: number): WalkState => ({ id: "truck", use: DRIVE_USE_ID, value: 0, drive: { turn, pose: { xMm: 1000, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 } } });
+    play.hear([parked(6)], BEN);
+    expect(play.driveStates()[0]?.drive?.turn).toBe(6);
+    remove();
+    redraw();
+    play.hear([parked(1000)], BEN);
+    restore();
+    redraw();
+    play.hear([parked(2)], BEN);
+    expect(play.driveStates()[0]?.drive?.turn).toBe(2);
+  });
+
+  it("ignores a parked report about a truck someone here is driving", () => {
+    const { play, use } = yard();
+    use();
+    const aboard = play.said();
+    if (!aboard?.drive) throw new Error("expected the truck to be driven");
+    play.hear([{ ...aboard, value: 0, drive: { ...aboard.drive, turn: 1000 } }], BEN);
+    expect(play.said()).toEqual(aboard);
   });
 
   it("moves only what its type says can be driven, and only its own controls within their limits", () => {
@@ -1698,6 +1729,24 @@ describe("a seat that moves, and wheels that turn", () => {
     ben.play.left("ana");
     ben.tick(1.5);
     expect(wheel(ben).steer).toBe(0);
+  });
+
+  it("moves a far machine and leaves its wheels alone, until the walker is near enough to see them", () => {
+    const here = yard([], { drive: WHEELS });
+    const at = (xMm: number): WalkState[] => [{ id: "truck", use: "drive", value: 1, drive: { pose: { xMm, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 }, controls: { lift: 0 } } }];
+    const who = { connection: "ana", name: "Ana" };
+    here.play.hear(at(40_000), who);
+    here.tick(0.1);
+    const { rolled } = wheel(here);
+    here.play.hear(at(41_000), who);
+    here.tick(1);
+    expect(here.play.seatOf("ana")?.eyes.z).toBeLessThan(-39);
+    expect(wheel(here).rolled).toBe(rolled);
+    here.play.hear(at(5000), who);
+    here.tick(0.5);
+    here.play.hear(at(5400), who);
+    here.tick(0.5);
+    expect(wheel(here).rolled).not.toBe(rolled);
   });
 
   it("turns a hand with the wheel its grip is on, and keeps the other with the seat", () => {

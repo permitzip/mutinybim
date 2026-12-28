@@ -26,8 +26,10 @@ const walkStateSchema = z.object({
    * A part to drive: where it is, measured from where the model has it, the
    * floor its driver has under it there, its controls, and the steering they hold, 1 left to -1 right. Its `value` is 1 while the sender is at the wheel, else 0.
    * The hub lets one walker at a time be there (walk-leases.ts).
+   * `turn` counts how often anyone got on or off it, so of two places it was left the later one is known.
    */
   drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional(),
+    turn: z.number().int().min(0).max(1e9).optional(),
     steer: z.number().min(-1).max(1).optional(),
     /**
      * Loads its forks have moved. Someone at the wheel of a truck with forks always says this, so an empty list means
@@ -288,6 +290,8 @@ export type ServerMessage =
     }
   /** `guest`: let in by a link, under a name nobody checked. */
   | { readonly type: "presence"; readonly presence: Presence; readonly connectionId: string; readonly guest?: true }
+  /** Many people's poses at once, each as `presence` has it, to a page that reads them (`presence:walk_bundles`). */
+  | { readonly type: "presence_many"; readonly people: readonly Extract<ServerMessage, { type: "presence" }>[] }
   | { readonly type: "left"; readonly connectionId: string }
   | { readonly type: "denied"; readonly reason: string }
   /**
