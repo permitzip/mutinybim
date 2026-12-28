@@ -239,7 +239,16 @@ Open **Electrical › Panel view**, choose a panel and select a circuit.
 Leave **Breaker (A)** at the required rating. Under **Wire**, choose the
 larger size you need. Check the equipment ground shown below the selector
 before you save. This step uses NEC 250.122(B) for a single set of
-conductors. Check the actual voltage drop separately.
+conductors on systems up to 1000 V. Editing the breaker also rechecks a
+manual wire size. If the wire is too small, choose a larger one or return
+to the breaker default.
+
+The starting size is the panel schedule minimum for that breaker. It
+assumes 30°C ambient, three current-carrying conductors, 90°C insulation
+and 60°C terminals through 100 A or 75°C above 100 A. It takes no
+next-size-up allowance or special motor protection exception. The ground
+uses the phase material and increases by the same circular-mil ratio.
+Verify the actual installation, any exceptions and voltage drop separately.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/branch-wire-dark.png">
