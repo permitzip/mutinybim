@@ -14,7 +14,9 @@ import {
   rectCorners,
   keepsOwnHeight,
   drawnWidth,
+  resolveClassification,
   elementsOfKind,
+  storedClassification,
   elementValues,
   tradeSizeEnvelope,
   fieldProviderRegistry,
@@ -122,7 +124,7 @@ import {
   type ServiceRow,
   type Space,
   type Zone,
-  keptSetsCurrent,
+  keptQuantitiesHold,
   keptSetsOf,
   roomBody,
   roomFloorPlacement,
@@ -152,13 +154,15 @@ import { putParameterKey } from "./parameter-keys";
 import { baseQuantities } from "./base-quantities";
 import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, keptSetWithoutSizes, keptValuesLeftOut, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
-import { isElementEntity, isFeatureElementEntity, ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
+import { ifcEntityName, isElementEntity, isFeatureElementEntity, ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { str255 } from "./labels";
 import { isIfc4Terrain, IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal, assertIfc4ArchitectureGraph, assertIfc4ArchitectureSource } from "./schema-ifc4-architecture";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
 import { measureOf, UnitSet } from "./units";
 import { StyledMaterialWriter } from "./material-style";
+import { ClassificationWriter } from "./classification-export";
 import { MaterialLayerWriter, flatLayerPlace, wallLayerPlace, type LayerPlace } from "./material-layers";
+import { writeWorkSchedule, type IfcWorkScheduleReport } from "./work-schedule";
 
 /**
  * Kernel model → IFC 4.3 ADD2 (KERNEL-FOUNDATION §4.3).
@@ -203,6 +207,12 @@ export interface IfcExportOptions {
   readonly author?: string;
   readonly organization?: string;
   readonly recordEvidenceIds?: readonly string[];
+  /**
+   * Write the construction stages as an IFC work schedule (#2306): one IfcWorkSchedule, an IfcTask per stage with its
+   * planned dates, the links as IfcRelSequence and the elements built in each through IfcRelAssignsToProcess. IFC 4.3
+   * whole-model exports only; absent or false: the file holds no 4D and the stages are listed in `skipped`.
+   */
+  readonly include4d?: boolean;
 }
 
 export interface IfcExportCounts {
@@ -226,6 +236,12 @@ export interface IfcExportCounts {
   readonly assemblies: number;
   readonly propertySets: number;
   readonly quantitySets: number;
+  /** IfcClassification entities: one per classification system the model's codes use (#2145). */
+  readonly classificationSystems: number;
+  /** IfcClassificationReference entities: one per system and code. */
+  readonly classificationReferences: number;
+  /** Occurrences and type objects tied to at least one code: a type's codes on its type object, an instance's own on the occurrence. */
+  readonly classifiedObjects: number;
 }
 
 export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
@@ -242,9 +258,64 @@ export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
    * profile stops at any warning): sets kept from imported files.
    */
   readonly notes?: readonly string[];
+  /**
+   * By IFC class, sorted: each building element written as a product of that class, and how many of them carry a
+   * property set or a quantity set of their own. Sets on the element's type aren't counted. Elements whose writer
+   * failed are not in it.
+   */
+  readonly coverage: Readonly<Record<string, IfcClassCoverage>>;
   /** The GlobalId each exported model record got, by its id. */
   readonly globalIds: Readonly<Record<string, string>>;
   readonly recordEvidence?: ExportRecordEvidence;
+  /** With `include4d`: what the work schedule in the file holds, and the stages and links it could not write in full. */
+  readonly workSchedule?: IfcWorkScheduleReport;
+}
+
+/** One IFC class in `IfcExportReport.coverage`. */
+export interface IfcClassCoverage {
+  readonly elements: number;
+  readonly withPropertySet: number;
+  readonly withQuantitySet: number;
+}
+
+/** Count actual occurrences and direct set attachments on the final graph. This includes generated
+ * products, omits dropped records, and sees only sets that survived unit and value conversion.
+ * Shared and type sets count once in the file. Only direct relationships contribute to coverage. */
+function writtenCoverage(g: StepGraph) {
+  const properties = new Set<number>();
+  const quantities = new Set<number>();
+  const products = new Map<number, string>();
+  g.each(({ type }, handle) => {
+    if (!type) throw new Error(`STEP handle #${handle} was reserved and never written`);
+    if (type === "IFCPROPERTYSET") properties.add(handle);
+    else if (type === "IFCELEMENTQUANTITY") quantities.add(handle);
+    else if (isElementEntity(type) && !isFeatureElementEntity(type)) {
+      const name = ifcEntityName(type);
+      if (name) products.set(handle, name);
+    }
+  });
+  const withPropertySet = new Set<number>();
+  const withQuantitySet = new Set<number>();
+  g.each(({ type, attrs }) => {
+    if (type !== "IFCRELDEFINESBYPROPERTIES") return;
+    const targets = attrs[4], set = attrs[5];
+    if (!targets || !("list" in targets) || !set || !("ref" in set)) return;
+    const marked = properties.has(set.ref) ? withPropertySet : quantities.has(set.ref) ? withQuantitySet : null;
+    if (!marked) return;
+    for (const target of targets.list) if (target && "ref" in target) marked.add(target.ref);
+  });
+  const rows = new Map<string, { elements: number; withPropertySet: number; withQuantitySet: number }>();
+  for (const [handle, name] of products) {
+    const row = rows.get(name) ?? { elements: 0, withPropertySet: 0, withQuantitySet: 0 };
+    row.elements++;
+    if (withPropertySet.has(handle)) row.withPropertySet++;
+    if (withQuantitySet.has(handle)) row.withQuantitySet++;
+    rows.set(name, row);
+  }
+  return {
+    coverage: Object.fromEntries([...rows].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    propertySets: properties.size, quantitySets: quantities.size,
+  };
 }
 
 export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
@@ -776,6 +847,15 @@ interface SelectionPass { readonly mode: "selection"; readonly records: readonly
  * compete with another record's compressed UUID. Include its other claims too, since losing one
  * claim can make it take another. The writer itself decides which records survive rollback. */
 function selectionPlan(opts: IfcExportOptions, records: readonly BimElement[]): IdentityPlan | undefined {
+  const planned = identityPlan(opts, records);
+  if (!planned) return undefined;
+  const [lost] = planned.lost;
+  if (lost) throw new IfcSelectionIdentityError(lost.id);
+  return planned.plan;
+}
+
+/** The competing records' identities as the whole writer gives them, and the chosen records that got none. */
+function identityPlan(opts: IfcExportOptions, records: readonly BimElement[]): { readonly plan: IdentityPlan; readonly lost: readonly BimElement[] } | undefined {
   const els = opts.model.elements;
   const lastByType = new Map<string, string>();
   for (const el of records) {
@@ -815,6 +895,7 @@ function selectionPlan(opts: IfcExportOptions, records: readonly BimElement[]): 
   };
   for (const el of candidates) includeDerived(el);
   let indexedDerived = false;
+  let contested = false;
   for (const guid of wanted) {
     if (!indexedDerived && ns && guid[14] === "5") {
       for (const el of all) {
@@ -823,7 +904,10 @@ function selectionPlan(opts: IfcExportOptions, records: readonly BimElement[]): 
       }
       indexedDerived = true;
     }
-    for (const el of owners.get(guid) ?? []) {
+    const claimants = owners.get(guid) ?? [];
+    // One record can claim the same ID through both its UUID and its import. Only distinct products compete.
+    if (claimants.length > 1 && claimants.some((el) => el.id !== claimants[0]?.id)) contested = true;
+    for (const el of claimants) {
       if (competingIds.has(el.id)) continue;
       competingIds.add(el.id);
       candidates.add(el);
@@ -831,13 +915,42 @@ function selectionPlan(opts: IfcExportOptions, records: readonly BimElement[]): 
       includeDerived(el);
     }
   }
-  if (candidates.size === records.length) return undefined;
+  // The entire contest can be inside the selection. The writer still has to resolve the claims before approval.
+  if (!contested && candidates.size === records.length) return undefined;
   for (const level of elementsOfKind(els, "level")) candidates.add(level);
   const plan = writeIfc(opts, IFC_SCHEMA, { mode: "identities", records: [...candidates], competingIds });
-  for (const el of records) {
-    if (competingIds.has(el.id) && !plan.records.has(el.id)) throw new IfcSelectionIdentityError(el.id);
-  }
-  return plan;
+  return { plan, lost: records.filter((el) => competingIds.has(el.id) && !plan.records.has(el.id)) };
+}
+
+/** A chosen product the writer would refuse for its GlobalId, and the record that holds the ID it would get. */
+export interface IfcSelectionIdentityClash {
+  readonly elementId: string;
+  /** The GlobalId it would get: its generated one, since an imported or UUID one it can't keep falls back to that. */
+  readonly globalId: string;
+  /** The record that has that GlobalId in the whole export; null when it got none for another reason (a broken shape). */
+  readonly holderId: string | null;
+}
+
+/**
+ * The first chosen product `exportIfcSelection` would refuse because it gets no GlobalId, worked out with the same
+ * identity pass the writer runs and nothing written (#2786). Generated GlobalIds depend on `opts.project.id`, so the
+ * answer holds only for the project the file will be written under. Null when every chosen product keeps its ID.
+ */
+export function ifcSelectionIdentityClash(opts: IfcExportOptions, records: readonly BimElement[]): IfcSelectionIdentityClash | null {
+  return withModelInForce(opts.model.modelId, () => {
+    const planned = identityPlan(opts, records);
+    const [lost] = planned?.lost ?? [];
+    if (!planned || !lost) return null;
+    const globalId = derivedIfcGuid(projectNamespace(opts.project.id), `element:${lost.id}`);
+    let holderId: string | null = null;
+    for (const [id, guid] of planned.plan.records) {
+      if (guid === globalId && id !== lost.id) {
+        holderId = id;
+        break;
+      }
+    }
+    return { elementId: lost.id, globalId, holderId };
+  });
 }
 
 export class IfcSelectionIdentityError extends Error {
@@ -898,9 +1011,16 @@ function recordCatalogue(bag: PropertyBag, profile: NonNullable<ReturnType<typeo
   bag.set("MutinyBIM_Placement", { kind: "number", name: "DrawnSectionArea", value: (sectionProperties(profile.outline).areaMm2 - voidArea) / 1e6, unit: "m2" });
 }
 
+/** Build and check the same graph as a whole-model download. Skip only formatting
+ * the completed graph as STEP lines and allocating the UTF-8 download buffer. */
+export function reportIfc(opts: IfcExportOptions): Pick<IfcExportResult, "report"> {
+  return withModelInForce(opts.model.modelId, () => writeIfc(opts, IFC_SCHEMA, undefined, "report"));
+}
+
+function writeIfc(opts: IfcExportOptions, schema: typeof IFC_SCHEMA, pass: undefined, output: "report"): Pick<IfcExportResult, "report">;
 function writeIfc(opts: IfcExportOptions, schema: typeof IFC_SCHEMA, pass: IdentityPass): IdentityPlan;
 function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema, pass?: SelectionPass): IfcExportResult<Schema>;
-function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema, pass?: SelectionPass | IdentityPass): IfcExportResult<Schema> | IdentityPlan {
+function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema, pass?: SelectionPass | IdentityPass, output?: "report"): IfcExportResult<Schema> | IdentityPlan | Pick<IfcExportResult<Schema>, "report"> {
   const { model } = opts;
   const records = pass?.mode === "selection" ? pass.records : undefined;
   const plan = pass?.mode === "selection" ? pass.plan : undefined;
@@ -980,7 +1100,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const els = model.elements;
   const skipped: Record<string, number> = {};
   const byEntity: Record<string, number> = {};
-  const counts = { storeys: 0, spaces: 0, zones: 0, systems: 0, circuits: 0, elements: 0, openings: 0, planned: 0, ports: 0, types: 0, assemblies: 0, propertySets: 0, quantitySets: 0 };
+  const counts = { storeys: 0, spaces: 0, zones: 0, systems: 0, circuits: 0, elements: 0, openings: 0, planned: 0, ports: 0, types: 0, assemblies: 0, propertySets: 0, quantitySets: 0, classificationSystems: 0, classificationReferences: 0, classifiedObjects: 0 };
 
   // ---------------------------------------------------------------- one record at a time
   // A store can hold a record no command would write (an older file, a script, a peer on another release). Each
@@ -1205,6 +1325,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   /** Sets kept from imported files that a profile with no room for them left out. */
   let keptSetsOutOfProfile = 0;
   // Properties attach after the object exists; collected here and written per object.
+  // Spaces, zones and systems outside the products map can also carry codes.
+  // Keep their native owner together with its handle until the guarded writer succeeds.
+  const classificationOwners = new Map<string, StepRef>();
   const attachSets = (objectRef: StepRef, objectGuid: string, key: string, bag: PropertyBag, entity?: string) => {
     const element = els[key];
     // An imported element's credit travels with its geometry, even when a
@@ -1239,7 +1362,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     const kept = element ? keptSetsOf(element, els) : [];
     // Decide once per occurrence whether the imported measurements still apply.
     // The IFC4 architecture profile has no area or volume quantities.
-    const current = element && kept.length > 0 && schema !== IFC4_ARCHITECTURE_SCHEMA && keptSetsCurrent(element, els);
+    const current = element && kept.length > 0 && schema !== IFC4_ARCHITECTURE_SCHEMA && keptQuantitiesHold(element, els);
     if (element && entity && schema !== IFC4_ARCHITECTURE_SCHEMA) baseQuantities(bag, els, element, entity, current ? kept : [], warn);
     if (element && kept.length > 0 && schema === IFC4_ARCHITECTURE_SCHEMA) keptSetsOutOfProfile += kept.length;
     else if (element && kept.length > 0) {
@@ -1269,8 +1392,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const setGuid = derivedIfcGuid(ns, `set:${key}:${w.key}`);
       g.add("IFCRELDEFINESBYPROPERTIES", [str(guids.rel("IfcRelDefinesByProperties", [objectGuid, setGuid])), $, $, $, list([objectRef]), w.ref]);
     }
-    counts.propertySets += bag.propertySetCount;
-    counts.quantitySets += bag.quantitySetCount;
+    if (element && guids.byRecord[key] === objectGuid && ("classification" in element || "typeId" in element)) classificationOwners.set(key, objectRef);
     return written;
   };
   const organizationSets = (bag: PropertyBag, el: BimElement) => {
@@ -1462,6 +1584,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   };
 
   const typeObjects = new Map<string, { readonly predefinedType: string; readonly ref: StepRef; readonly guid: string; readonly members: StepRef[] }>();
+  /** The model type each type object was written for, by its handle: its codes go on that type object. */
+  const typeObjectSources = new Map<number, string>();
   const typicalMembers = new Map<string, { readonly levelId: string | null; readonly items: StepRef[] }>();
   const groupMembers = new Map<string, StepRef[]>();
 
@@ -1482,10 +1606,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     if (existing) return existing;
     const guid = guids.derived(`type:${key}`);
     const sets = bag && !bag.empty ? writeSets(g, units, bag, (n) => guids.derived(`set:type:${key}:${n}`)) : [];
-    if (bag) {
-      counts.propertySets += bag.psets.size;
-      counts.quantitySets += bag.qtos.size;
-    }
     const own = ownAttributes(entity);
     const tail = own.map((a): StepValue => {
       if (a === "PredefinedType") return en(predefinedType);
@@ -1789,6 +1909,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           return tb;
         })(), {}, cls.objectType);
         t.members.push(product.ref);
+        typeObjectSources.set(t.ref.ref, type.id);
         partValues(bag, type.definition, el.values, "instance");
       } else warn(`${el.id}: its part type ${el.typeId} is not in the model`);
     } else if (el.kind === "wall") {
@@ -2386,7 +2507,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const own = doorOperations.get(el.id);
       const other = own && typeOperation && JSON.stringify(own) !== JSON.stringify(typeOperation);
       if (other) Object.assign(extraEnums, { UserDefinedOperationType: $ }, own);
-      writeType(`etype:${elementType.id}|${cls.entity}${other ? `|${JSON.stringify(own)}` : ""}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, elementType.name, null, tb, extraEnums, cls.objectType).members.push(product.ref);
+      const typeObject = writeType(`etype:${elementType.id}|${cls.entity}${other ? `|${JSON.stringify(own)}` : ""}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, elementType.name, null, tb, extraEnums, cls.objectType);
+      typeObject.members.push(product.ref);
+      typeObjectSources.set(typeObject.ref.ref, elementType.id);
     }
     organizationSets(bag, el);
     // Several solids in one pose cannot convey the closure tying their joints together.
@@ -2679,6 +2802,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     for (const gl of sorted.noLength) warn(`${gl.id}: this grid line starts and ends at the same point, so it is left out of the file`);
     const lowest = levels[0]?.id ?? null;
     if (sorted.u.length > 0 && sorted.v.length > 0) {
+      // IfcGridAxis is not an IfcObjectDefinition. Never transfer an individual line's code to the whole grid.
+      for (const line of [...sorted.u, ...sorted.v]) {
+        if (storedClassification(line).length) warn(`${line.id}: an IFC grid axis cannot carry classification codes, so its codes are not in this file`);
+      }
       const u = sorted.u.map(axis);
       const v = sorted.v.map(axis);
       const guid = guids.derived("grid");
@@ -2698,6 +2825,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           tally("IfcAnnotation");
           containIn(lowest, null, ref);
           written.push(line);
+          if (storedClassification(line).length) classificationOwners.set(line.id, ref);
         });
       }
       if (written.length === 1) warn(`${written[0]?.id}: it is the only grid line, and an IFC grid needs lines in two directions, so it is written as a named reference line (IfcAnnotation). Add a grid line across it to export a grid`);
@@ -2783,7 +2911,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const written = writeSets(g, units, bag, () => guid)[0];
       if (!written) return;
       portSets.set(key, (shared = { ref: written.ref, guid, ports: [] }));
-      counts.propertySets++;
     }
     shared.ports.push(port);
   };
@@ -3256,6 +3383,46 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   };
   for (const link of elements) if (link.kind === "service_link") guarded(link, writeCircuit);
 
+  // ---------------------------------------------------------------- construction stages as a work schedule (#2306)
+  let workSchedule: IfcWorkScheduleReport | undefined;
+  if (opts.include4d === true && schema === IFC_SCHEMA && pass === undefined) {
+    workSchedule = writeWorkSchedule(els, {
+      g, guids, tally, name: projectName, timeStamp: opts.timeStamp,
+      project: { ref: projectHandle, guid: projectGuid },
+      productOf: (id) => (leftOut.has(id) ? undefined : products.get(id) ?? spaceRefs.get(id)),
+      guarded: (stage, write) => guarded(stage, write),
+    });
+    // Written as tasks now, so no longer left out.
+    const asTasks = workSchedule.tasks;
+    const before = skipped["construction_stage"] ?? 0;
+    if (before > asTasks) skipped["construction_stage"] = before - asTasks;
+    else delete skipped["construction_stage"];
+  }
+
+  // ---------------------------------------------------------------- classification codes (#2145)
+  // Only the codes the person stored: a type's on its type object, an instance's own on the occurrence. An occurrence
+  // whose model type wasn't written as a type object for it (a hole, a type its class has no IFC type for) carries its
+  // type's codes itself, for the systems it doesn't code, so no stored code is lost.
+  {
+    const codes = new ClassificationWriter(g);
+    const typed = new Set<number>();
+    for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const typeId = typeObjectSources.get(t.ref.ref);
+      if (t.members.length === 0 || typeId === undefined) continue;
+      const type = els[typeId];
+      codes.add(t.ref, storedClassification(type));
+      for (const m of t.members) typed.add(m.ref);
+    }
+    for (const [id, ref] of classificationOwners) {
+      const el = els[id];
+      if (!el || leftOut.has(id)) continue;
+      codes.add(ref, typed.has(ref.ref) ? storedClassification(el) : resolveClassification(els, el));
+    }
+    // Relationship endpoints normally sort by GlobalId. Here the pair is ordered:
+    // a system named "a:b" with code "x:y" differs from "x:y" with code "a:b".
+    Object.assign(counts, codes.finish((system, code) => guids.rel("IfcRelAssociatesClassification", [JSON.stringify([system, code])])));
+  }
+
   // ---------------------------------------------------------------- groups, containment, units, project
   for (const [name, members] of [...groupMembers].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const guid = guids.derived(`group:${name}`);
@@ -3295,6 +3462,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   for (const [id, reason] of shapelessInsulation) {
     if (guids.byRecord[id] !== undefined) warn(`${id}: its fitting insulation is in the file with its thickness but no shape: ${reason}.`);
   }
+  const { coverage, propertySets, quantitySets } = writtenCoverage(g);
+  counts.propertySets = propertySets;
+  counts.quantitySets = quantitySets;
   const header = {
     description: [schema === IFC4_ARCHITECTURE_SCHEMA ? "MutinyBIM bounded IFC4 subset" : "ViewDefinition [ReferenceView]"],
     implementationLevel: "2;1",
@@ -3308,14 +3478,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     schemas: [schema],
   };
   if (schema === IFC4_ARCHITECTURE_SCHEMA) assertIfc4ArchitectureGraph(model, g, warnings, guids.byRecord, header);
-  const text = serializeStep(header, g);
-  return {
-    text,
-    bytes: new TextEncoder().encode(text),
-    report: {
-      schema, counts, byEntity, skipped, warnings, globalIds: guids.byRecord,
-      ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
-      ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
-    },
+  const report: IfcExportReport<Schema> = {
+    schema, counts, byEntity, skipped, warnings, coverage, globalIds: guids.byRecord,
+    ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
+    ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
+    ...(workSchedule ? { workSchedule } : {}),
   };
+  if (output === "report") return { report };
+  const text = serializeStep(header, g);
+  return { text, bytes: new TextEncoder().encode(text), report };
 }

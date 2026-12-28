@@ -863,9 +863,6 @@ export interface VentilationRecirculationCheck {
 
 function buildInlineDamperDefinition(kind: DamperKind, segment: RunSegment, systemKind: SystemKind, flip: boolean): { readonly typeId: string; readonly definition: PartTypeDefinition } {
   const { size } = segment;
-  const meta = DAMPER_LABELS[kind];
-  const L = meta.lengthMm;
-  const halfL = L / 2;
 
   if (size.shape === "round") {
     const z = segmentAxis(segment).z;
@@ -874,6 +871,8 @@ function buildInlineDamperDefinition(kind: DamperKind, segment: RunSegment, syst
     return roundDamperType(kind, size.diameter, systemKind, direction);
   }
 
+  const meta = DAMPER_LABELS[kind];
+  const end = (sign: -1 | 1) => ({ param: "length", scale: sign * 0.5 });
   const w = size.shape === "rect" || size.shape === "oval" ? size.width : 300;
   const h = size.shape === "rect" || size.shape === "oval" ? size.height : 300;
   const wIn = Math.round((w / MM_PER_IN) * 10) / 10;
@@ -890,18 +889,18 @@ function buildInlineDamperDefinition(kind: DamperKind, segment: RunSegment, syst
       { name: "height", label: "Height", kind: "length", unit: "mm", min: 50 },
       { name: "damper_kind", label: "Damper kind", kind: "text" },
     ],
-    typeValues: { length: L, width: w, height: h, damper_kind: kind },
+    typeValues: { length: meta.lengthMm, width: w, height: h, damper_kind: kind },
     instanceParams: [],
     connectors: [
-      { id: "in", label: "Inlet", domain: "duct", systemKind, position: [-halfL, 0, 0], direction: [-1, 0, 0], shape: "rect", width: { param: "width" }, height: { param: "height" }, endType: "mechanical.slip", flowDirection: "in" },
-      { id: "out", label: "Outlet", domain: "duct", systemKind, position: [halfL, 0, 0], direction: [1, 0, 0], shape: "rect", width: { param: "width" }, height: { param: "height" }, endType: "mechanical.slip", flowDirection: "out" },
+      { id: "in", label: "Inlet", domain: "duct", systemKind, position: [end(-1), 0, 0], direction: [-1, 0, 0], shape: "rect", width: { param: "width" }, height: { param: "height" }, endType: "mechanical.slip", flowDirection: "in" },
+      { id: "out", label: "Outlet", domain: "duct", systemKind, position: [end(1), 0, 0], direction: [1, 0, 0], shape: "rect", width: { param: "width" }, height: { param: "height" }, endType: "mechanical.slip", flowDirection: "out" },
     ],
     geometry: [
       { kind: "box", center: [0, 0, 0], size: [{ param: "length" }, { param: "width" }, { param: "height" }] },
     ],
     symbol: [
       { kind: "rect", center: [0, 0], size: [{ param: "length" }, { param: "width" }] },
-      { kind: "line", from: [-halfL, { param: "width", scale: -0.5 }], to: [halfL, { param: "width", scale: 0.5 }] },
+      { kind: "line", from: [end(-1), { param: "width", scale: -0.5 }], to: [end(1), { param: "width", scale: 0.5 }] },
     ],
     tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "1" },
@@ -2898,7 +2897,7 @@ export const mechanical = {
         if (target.existing) {
           // Already holds this estimate: nothing to write, and the other rooms still save.
           if (roomLoadIsSaved(target.existing, { values, source, note })) continue;
-          ctx.edit({ type: "edit_load_point", loadId: target.id, basis: "calc", source, values, note, ...(target.replaces ? { replaceSavedLoads: true } : {}) } as never);
+          ctx.edit({ type: "edit_load_point", loadId: target.id, basis: "calc", source, values, note, ...(target.replaces ? { replaceSavedLoads: true } : {}) });
           appliedLoadPoints += 1;
         } else {
           toCreate.push({
@@ -2914,7 +2913,7 @@ export const mechanical = {
         }
       }
       if (toCreate.length > 0) {
-        ctx.edit({ type: "create_load", loads: toCreate } as never);
+        ctx.edit({ type: "create_load", loads: toCreate });
         appliedLoadPoints += toCreate.length;
       }
       // In the preview even when the script never reads the result.

@@ -233,6 +233,35 @@ The trade tabs size whole systems:
   are suggested; nothing changes until you accept. On, suggested sizes apply
   as you model.
 
+### Upsize branch wire for voltage drop
+
+Open **Electrical › Panel view**, choose a panel and select a circuit.
+Leave **Breaker (A)** at the required rating. Under **Wire**, choose the
+larger size you need. Check the equipment ground shown below the selector
+before you save. This step uses NEC 250.122(B) for a single set of
+conductors on systems up to 1000 V. Editing the breaker also rechecks a
+manual wire size. If the wire is too small, choose a larger one or return
+to the breaker default.
+
+The starting size is the panel schedule minimum for that breaker. It
+assumes 30°C ambient, three current-carrying conductors, 90°C insulation
+and 60°C terminals through 100 A or 75°C above 100 A. It takes no
+next-size-up allowance or special motor protection exception. The ground
+uses the phase material and increases by the same circular-mil ratio.
+Verify the actual installation, any exceptions and voltage drop separately.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/branch-wire-dark.png">
+  <img alt="Circuit HP-1-7 with a 20 A breaker, #8 copper wire and a proposed #8 equipment ground" src="images/branch-wire-light.png" width="720">
+</picture>
+
+Try circuit 7 on panel HP-1 in the Showcase model. Change the wire from
+`#10` to `#8` and save. The **Wire** column on sheet E-101 reads `2#8, #8 G`.
+A larger existing ground is kept. To clear the manual conductor sizes and
+resume automatic sizing, choose **Default for the breaker** and save.
+
+![Panel HP-1 with #8 wire and ground on circuit 7, #10 on circuit 9 and #12 on circuit 11, each at 20 A](images/branch-wire-schedule.png)
+
 ## Spaces and rooms
 
 Spaces are the rooms and zones you design for. Open them from the **Plan**
@@ -363,6 +392,20 @@ revisions of this model and reads at most 120 revisions back from the confirmed
 head. If the history is unavailable, the panel says why instead of showing the
 live wall. View-only reviewers can use playback where the server supports
 revision history.
+
+**Your version catch-up.** Mark where you stopped reading. Open
+Manage › Versions on the Showcase and press **Mark revision N reviewed up to
+here** for the newest saved version. Save two more versions, then open
+Versions again: it says "2 newer versions since you last reviewed", and
+**Jump to earliest newer version** takes you to the first one you haven't
+seen. The marker is yours alone. It is not a model record, it is never
+shared, exported or shown to anyone else, and it does not change the model.
+Two named saves at one revision count separately, in save order. The local
+editor keeps the marker in this browser. The signed-in web app keeps it in
+your account for the main model, and checks you can open the model and that
+the version is one of its saved versions before it keeps it; on a branch or
+named copy it stays in the tab for now. If the marked version is gone,
+Versions asks you to mark a new one instead of guessing how much changed.
 
 ## Keys
 
