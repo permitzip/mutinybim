@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, isLiveElement, levelOf, outlineAreaMm2,
+  componentBaseMm, componentHeightMm, componentPlanOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, insetPlanOutline, isLiveElement, levelOf, outlineAreaMm2,
   planAreaCoverage, planObstaclesInBand, pointInOutline, type ModelState, type PartInstance, type Vec2,
 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
@@ -92,6 +92,8 @@ interface Body {
   readonly footprint: readonly Vec2[];
   /** The footprint less the touch allowance on each side: what has to overlap to count. */
   readonly core: readonly Vec2[];
+  /** Each piece in a pair contributes half the allowance. */
+  readonly pairCore: readonly Vec2[];
   readonly bottom: number;
   readonly top: number;
 }
@@ -114,16 +116,6 @@ function insideRooms(rings: readonly (readonly Vec2[])[], piece: readonly Vec2[]
     sum += measureIn(coverage.coveredArea, "mm2");
   }
   return sum;
-}
-
-/** A convex outline moved in by `by` on every side. */
-function inset(outline: readonly Vec2[], by: number): Vec2[] {
-  const n = outline.length;
-  const side = (a: Vec2, b: Vec2): Vec2 => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: -(b.y - a.y) / l, y: (b.x - a.x) / l }; };
-  return outline.map((p, i) => {
-    const u = side(outline[(i + n - 1) % n] ?? p, p), v = side(p, outline[(i + 1) % n] ?? p), k = by / (1 + u.x * v.x + u.y * v.y);
-    return { x: p.x + (u.x + v.x) * k, y: p.y + (u.y + v.y) * k };
-  });
 }
 
 /** A part with no mark or label is named by its product family, not its id. */
@@ -154,22 +146,29 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
   const inside = (p: Vec2): boolean => outlines.some((ring) => pointInOutline(p, ring));
 
   const read = planObstaclesInBand(left, levelId, { bottomMm: DOOR_BAND_MM.bottomMm, topMm: TALL_MM });
-  const bodyOf = (id: string, label: string, placed: boolean, outline: readonly Vec2[], bottom: number, top: number): Body => {
+  const bodyOf = (id: string, label: string, placed: boolean, outline: readonly Vec2[], bottom: number, top: number): Body | { refused: string } => {
     const footprint = convexHull2D(outline);
-    return { id, label, placed, bottom, top, footprint, core: inset(footprint, touch) };
+    const core = insetPlanOutline(footprint, touch);
+    const pair = touch === 0 ? core : insetPlanOutline(footprint, touch / 2);
+    if (!core.ok || !pair.ok) return { refused: `${label}: the touch allowance leaves no usable outline. Check its dimensions or reduce the allowance.` };
+    return { id, label, placed, bottom, top, footprint, core: core.points, pairCore: pair.points };
   };
   const standing: Body[] = [];
   for (const el of elementsOfKind(left.elements, "component")) {
     if (!isLiveElement(el) || (el.category !== "furniture" && el.category !== "casework") || levelOf(left.elements, el)?.id !== levelId || !inside(el.position)) continue;
     const base = componentBaseMm(el);
-    standing.push(bodyOf(el.id, roomConstraintName(left, el.id), true, componentPlanOutline(el), base, base + (componentHeightMm(el) ?? 0)));
+    const body = bodyOf(el.id, roomConstraintName(left, el.id), true, componentPlanOutline(el), base, base + (componentHeightMm(el) ?? 0));
+    if ("refused" in body) return body;
+    standing.push(body);
   }
   for (const id of new Set(query.also ?? [])) {
     if (standing.some((s) => s.id === id)) continue;
     const el = left.elements[id], own = read.obstacles.filter((o) => o.id === id);
     if (el?.kind !== "part") return { refused: `${id} isn't a placed part in this model. Name parts such as a sofa or a table by their ids.` };
     if (own.length === 0) return { refused: `${id} has nothing standing on the floor of ${room.number || room.spaceId}'s level.` };
-    standing.push(bodyOf(id, pieceName(left, el), true, own.flatMap((o) => o.outline), Math.min(...own.map((o) => (o.zMm?.bottom ?? floor) - floor)), Math.max(...own.map((o) => (o.zMm?.top ?? floor + TALL_MM) - floor))));
+    const body = bodyOf(id, pieceName(left, el), true, own.flatMap((o) => o.outline), Math.min(...own.map((o) => (o.zMm?.bottom ?? floor) - floor)), Math.max(...own.map((o) => (o.zMm?.top ?? floor + TALL_MM) - floor)));
+    if ("refused" in body) return body;
+    standing.push(body);
   }
   standing.sort((a, b) => (a.id < b.id ? -1 : 1));
 
@@ -181,7 +180,9 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
     }
     if (tried.some((t) => t.id === piece.id)) return { refused: `Two pieces have the id ${piece.id}. Give each its own.` };
     if (left.elements[piece.id] !== undefined) return { refused: `${piece.id} is already in the model. Choose another id, or list it in setAside if you are replacing it.` };
-    tried.push(bodyOf(piece.id, piece.label, false, componentPlanOutline({ position: piece.at, size: { x: piece.widthMm, y: piece.depthMm }, rotationDeg: piece.rotationDeg }), piece.baseMm, piece.baseMm + piece.heightMm));
+    const body = bodyOf(piece.id, piece.label, false, componentPlanOutline({ position: piece.at, size: { x: piece.widthMm, y: piece.depthMm }, rotationDeg: piece.rotationDeg }), piece.baseMm, piece.baseMm + piece.heightMm);
+    if ("refused" in body) return body;
+    tried.push(body);
   }
   const checked = query.pieces === undefined ? standing : tried;
   const pieces = [...standing, ...tried];
@@ -208,7 +209,7 @@ export function checkRoomLayout(model: ModelState, query: RoomLayoutQuery): Room
     if (outsideMm2 > 1) clashes.push({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: Math.round(outsideMm2) });
     for (const other of pieces) {
       if (other.id === piece.id || !meets(piece, other)) continue;
-      const area = shared(other.core, piece.core);
+      const area = shared(other.pairCore, piece.pairCore);
       if (area > 1) clashes.push({ kind: "piece", with: other.id, label: other.label, overlapMm2: Math.round(area) });
     }
     const bodies = new Map<string, number>();

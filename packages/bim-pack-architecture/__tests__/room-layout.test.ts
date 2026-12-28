@@ -46,6 +46,9 @@ describe("checkRoomLayout", () => {
     const cabinet = piece("cabinet", 2500, 2000, { widthMm: 1000, depthMm: 400, heightMm: 200, baseMm: 2200 });
     expect(kinds(check(m, { spaceId: "R", pieces: [cabinet] }))).toEqual([["cabinet", "clash", ["part_clearance:p"]]]);
     expect(kinds(check(m, { spaceId: "R", pieces: [{ ...cabinet, id: "below", baseMm: 1000 }] }))).toEqual([["below", "clear", []]]);
+    expect(kinds(check(m, { spaceId: "R", pieces: [{ ...cabinet, id: "above", baseMm: 2500 }] }))).toEqual([["above", "clear", []]]);
+    // This one hangs above the door's swing and path, away from the panel.
+    expect(kinds(check(m, { spaceId: "R", pieces: [{ ...cabinet, at: { x: 1000, y: 700 } }] }))).toEqual([["cabinet", "clear", []]]);
   });
 
   it("counts floor where two room outlines overlap once, so an overhang past both is not cancelled", () => {
@@ -57,6 +60,9 @@ describe("checkRoomLayout", () => {
     const model = { ...base, elements: { ...rooms, R: { ...space, bounds: { kind: "rooms", roomIds: ["A", "B"] } } } } as unknown as ModelState;
     // 300 mm past the union less 1 mm each side: 299 x 798 mm. The shared strip must not give that back.
     const over = check(model, { spaceId: "R", pieces: [piece("desk", 3500, 1500)] }).pieces[0];
+    expect(check(model, { spaceId: "R", pieces: [piece("desk", 3500, 1500)], touchMm: 0 }).pieces[0]?.clashes).toContainEqual(
+      expect.objectContaining({ kind: "outside_room", overlapMm2: 300 * 800 }),
+    );
     expect(over?.clashes).toContainEqual({ kind: "outside_room", with: null, label: "Outside the room", overlapMm2: 238_602 });
     expect(kinds(check(model, { spaceId: "R", pieces: [piece("desk", 3000, 1500)] }))).toEqual([["desk", "clear", []]]);
   });
@@ -114,6 +120,21 @@ describe("checkRoomLayout", () => {
     expect(kinds(check(m, { spaceId: "R" }))).toEqual([["table", "clear", []]]);
     expect(kinds(check(m, { spaceId: "R", pieces: [piece("desk", 3000, 2100)] }))).toEqual([["desk", "clash", ["piece:table"]]]);
     expect(kinds(check(m, { spaceId: "R", pieces: [piece("desk", 3000, 2100)], setAside: ["table"] }))).toEqual([["desk", "clear", []]]);
+  });
+
+  it("allows the stated touch once between pieces, including when one is already standing", () => {
+    const desk = piece("desk", 1800, 2600);
+    // The desk ends at 2600. The table starts at 2580 or 2570.
+    const test = (x: number) => check(office(), { spaceId: "R", pieces: [desk, piece("table", x, 2600)], touchMm: 20 });
+    expect(test(3380).pieces.map((p) => p.status)).toEqual(["clear", "clear"]);
+    const pair = test(3370).pieces;
+    // A 30 mm overlap less the 20 mm allowance. Each core is 780 mm deep.
+    expect(pair.map((p) => p.clashes.map((c) => c.overlapMm2))).toEqual([[7800], [7800]]);
+    const m = office({
+      type: "create_element", kind: "component", elementId: "table", levelId: "G", category: "furniture", label: "Table",
+      placement: { kind: "point", position: { x: 3370, y: 2600 } }, size: { widthMm: 1600, depthMm: 800, heightMm: 740 },
+    });
+    expect(kinds(check(m, { spaceId: "R", pieces: [desk], touchMm: 20 }))).toEqual([["desk", "clash", ["piece:table"]]]);
   });
 
   it("lets a piece overlap a little when you say so", () => {
