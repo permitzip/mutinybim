@@ -7,6 +7,7 @@
  * schemas are frozen.
  */
 import { reviewIndirectWaste } from "./drainage/discharge-review";
+import { reviewExpansionTank } from "./plumbing/expansion-tank-review";
 import { reviewApplianceVent } from "./vents/appliance-vent-review";
 import { reviewCombustionAir } from "./plumbing/combustion-air-review";
 import { reviewHotWaterLoop } from "./plumbing/hot-water-loop-review";
@@ -198,6 +199,7 @@ export function plumbingCatalog(model: ModelState) {
 
 export const PLUMBING_PACK_READS: readonly PlumbingPackRead[] = [
   { id: "plumbing.review_indirect_waste", label: "Review indirect waste discharge", run: reviewIndirectWaste },
+  { id: "plumbing.review_expansion_tank", label: "Review a thermal expansion tank", run: reviewExpansionTank },
   { id: "plumbing.review_appliance_vent", label: "Review an appliance's exhaust and combustion air pipes", run: reviewApplianceVent },
   { id: "plumbing.review_combustion_air", label: "Review the air a room gives its gas appliances", run: reviewCombustionAir },
   { id: "plumbing.review_hot_water_loop", label: "Review a water heater's return and the pipe to each outlet", run: reviewHotWaterLoop },

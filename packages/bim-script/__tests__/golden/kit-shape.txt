@@ -417,6 +417,7 @@ cost.roofEdges :: roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: read
 cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
+cost.tileLayout :: tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout
 cost.versionDelta :: versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
 cost.wallFinishBands :: wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff
 cost.wallPaint :: wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff
@@ -888,6 +889,7 @@ plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
 plumbing.reviewApplianceVent :: reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview
 plumbing.reviewCombustionAir :: reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
+plumbing.reviewExpansionTank :: reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview
 plumbing.reviewHotWaterLoop :: reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview
 plumbing.reviewIndirectWaste :: reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview
 plumbing.reviewRoofDrainage :: reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview
