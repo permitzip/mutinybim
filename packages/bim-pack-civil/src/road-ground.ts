@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, type ElementId, type ModelState, type Vec2, unitSystemOf } from "@permitzip/bim-kernel";
+import { asElementId, isLiveElement, type ElementId, type ModelState, type Vec2, unitSystemOf } from "@permitzip/bim-kernel";
 import { offsetPoint, roadStationAt, roadStations, type RoadPath, type RoadStation } from "./road-geometry";
 import { pathOfStrip, roadStrips, stripProblem, stripSection } from "./roads";
 import { civilStationText } from "./stationing";
@@ -152,7 +152,7 @@ export function gradeRoad(model: ModelState, ask: RoadGroundAsk, close = false):
   const first = strips[0];
   if (!first) return { refused: `There's no road ${ask.roadId} in this model.` };
   const record = elements[asElementId(ask.groundId)];
-  if (!record || String(record.kind) !== GRADING_SURFACE_KIND) return { refused: `There's no grading surface ${ask.groundId} in this model.` };
+  if (!isLiveElement(record) || String(record.kind) !== GRADING_SURFACE_KIND) return { refused: `There's no grading surface ${ask.groundId} in this model.` };
   const decoded = decodeGradingRecord(record);
   const ground = decoded.ok ? gradingSurfaceQuery(record) : null;
   if (!ground?.profileAlong) return { refused: decoded.ok ? `${decoded.surface.name} has no triangles to read.` : `${decoded.reason}.` };
@@ -243,6 +243,7 @@ export function gradedMesh(graded: GradedRoad, units: Units): { readonly points:
       if (side.why === "no_ground") return { refused: `At ${at(s)} the ground surface doesn't reach the ${name} slope.` };
       if (side.why === "no_landing") return { refused: `At ${at(s)} the ${name} slope doesn't meet the ground in the distance given. Give it more room, or a steeper slope.` };
     }
+    if (!s.areas) return { refused: `At ${at(s)} the ground surface doesn't reach across the section.` };
   }
   const rings = graded.sections.map((s) => {
     const inner = s.points.slice(s.right.mode === "cut" || s.right.mode === "fill" ? 1 : 0, s.left.mode === "cut" || s.left.mode === "fill" ? -1 : undefined);

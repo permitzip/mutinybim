@@ -133,6 +133,19 @@ describe("a road against the ground", () => {
     expect(refusal(bare, { ...GRADE, at: "finish" })).toBe("");
   });
 
+  it("preserves model metadata on regrading and refuses a circular ground reference", () => {
+    const id = asElementId("fg");
+    const initial = cutting.elements[id];
+    if (!initial?.partition) throw new Error("missing graded surface");
+    const edited = { ...initial, partition: { ...initial.partition, zone: "Stage B" } };
+    const saved = { ...cutting, elements: { ...cutting.elements, [id]: edited } };
+    const updated = commit(saved, { ...GRADE, name: "Regraded", replace: true });
+    expect(updated.elements[id]).toMatchObject({ name: "Regraded", partition: { zone: "Stage B" } });
+    expect(refusal(updated, { ...GRADE, replace: true, groundId: "fg" })).toContain("depend on itself");
+    const child = commit(updated, { ...GRADE, surfaceId: "child", groundId: "fg", slopes: undefined });
+    expect(refusal(child, { ...GRADE, replace: true, groundId: "child" })).toContain("depend on itself");
+  });
+
   it("knows when the road or the ground has moved on", () => {
     expect(stale(cutting)).toEqual([]);
     const lowered = commit(cutting, { type: "delete_elements", ids: ["eg"], policy: "disconnect" });

@@ -160,7 +160,19 @@ function executeGradeRoad(model: ModelState, command: PackCommand): ExecuteResul
   const at = asElementId(surfaceId);
   const reader = new TrackedReader(model);
   const before = reader.find(at);
-  if (before && !(replace === true && builtFrom.safeParse((before as { fromRoad?: unknown }).fromRoad).success)) refuse("already_exists", replace === true ? `${surfaceId} wasn't graded from a road. Choose another id.` : `${surfaceId} exists already. Use replace: true to grade it again.`, [at]);
+  if (before && !(replace === true && String(before.kind) === GRADING_SURFACE_KIND && builtFrom.safeParse((before as { fromRoad?: unknown }).fromRoad).success)) refuse("already_exists", replace === true ? `${surfaceId} wasn't graded from a road. Choose another id.` : `${surfaceId} exists already. Use replace: true to grade it again.`, [at]);
+  // Follow source surfaces, including chained grading, before replacing a
+  // previous output. A surface cannot serve as its own survey.
+  const visited = new Set<string>([surfaceId]);
+  let sourceId = ask.groundId;
+  for (;;) {
+    if (visited.has(sourceId)) refuse("invalid_value", "Choose a different ground surface. The proposed surface would depend on itself.", [at]);
+    visited.add(sourceId);
+    const source = reader.find(asElementId(sourceId));
+    const parent = builtFrom.safeParse((source as { fromRoad?: unknown } | undefined)?.fromRoad);
+    if (!parent.success) break;
+    sourceId = parent.data.groundId;
+  }
   const graded = gradeRoad(model, ask);
   if ("refused" in graded) refuse("invalid_value", graded.refused);
   for (const read of graded.reads) reader.get(read);
@@ -180,7 +192,10 @@ function executeGradeRoad(model: ModelState, command: PackCommand): ExecuteResul
   if (!read.ok) refuse("invalid_value", read.overlappingFaces ? `${graded.name}'s slopes run over each other, so one point would have two heights. Use steeper slopes, or grade it in two parts.` : `${read.reason}.`);
   const working = draftElements(model.elements);
   // The version stays the kernel's to raise.
-  working[at] = before ? { ...record, version: before.version } : record;
+  working[at] = before ? {
+    ...before, ...record, version: before.version, authoredRev: before.authoredRev,
+    ...(record.partition ? { partition: { ...record.partition, ...before.partition, level: record.partition.level } } : {}),
+  } as BimElement : record;
   return finish(reader, working, [at], [], () => [], { summary: [`${before ? "Graded again" : "Graded"} ${name} from ${graded.name}: ${mesh.points.length} points, ${mesh.faces.length} triangles.`] });
 }
 
