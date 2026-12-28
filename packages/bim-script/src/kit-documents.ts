@@ -111,6 +111,8 @@ import {
   fieldProviderRegistry,
   scheduleTemplatesOf,
   SCHEDULE_CATEGORIES,
+  SCHEDULE_CATEGORY_CLASSES,
+  scheduleFields as sheetListFields,
   layoutOneLine,
   modelAabb,
   normalizeBox,
@@ -5141,6 +5143,8 @@ export const documents = {
               const totals = fieldTotalRule(f);
               return { path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(totals ? { totals } : {}) };
             }),
+            // A sheet's number, title and latest revision, which every sheet list has read since the first kind of schedule.
+            ...(id === SCHEDULE_CATEGORY_CLASSES.sheet_list ? sheetListFields(model, "sheet_list").map(({ key, label }) => ({ path: key, label, valueType: "text" })) : []),
             ...stored([id]).map(({ path, label, valueType, kind, unit }) => ({ path, label, valueType, ...(kind ? { kind } : {}), ...(unit ? { unit } : {}) })),
           ],
           relationships: registry.relationshipsFor(id).map((r) => ({ id: r.id, label: r.label, to: String(r.to) })),
