@@ -876,13 +876,28 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
     return m;
   };
 
+  const allEdges = graph.edges ?? [];
+  // Count only supply branches. Returns, bypasses and controls use separate lanes.
+  const incoming = new Map<string, number>();
+  const outgoing = new Map<string, number>();
+  for (const edge of allEdges) {
+    if ((edge.kind ?? "flow") !== "flow") continue;
+    incoming.set(edge.toNodeId, (incoming.get(edge.toNodeId) ?? 0) + 1);
+    outgoing.set(edge.fromNodeId, (outgoing.get(edge.fromNodeId) ?? 0) + 1);
+  }
+  const sharedSupply = (edge: DiagramLinkEdge) => (edge.kind ?? "flow") === "flow"
+    && (incoming.get(edge.toNodeId) ?? 0) > 1 && (outgoing.get(edge.fromNodeId) ?? 0) > 1;
+  // A shared supply has risers at both ends. Reserve a label width and
+  // breathing room between the two groups of risers.
+  const columnGap = COL_GAP_X + (allEdges.some(sharedSupply) ? 32 : 0);
+
   const mainTiers: readonly HydronicTier[] = (["plant", "distribution", "terminal"] as const).filter((t) => byTier[t].length > 0);
   const colCenterX = new Map<HydronicTier, number>();
   let cursorX = 0;
   for (const tier of mainTiers) {
     const colW = Math.max(...byTier[tier].map((n) => measured.get(n.id)?.widthMm ?? 30), 28);
     colCenterX.set(tier, r2(cursorX + colW / 2));
-    cursorX += colW + COL_GAP_X;
+    cursorX += colW + columnGap;
   }
 
   const composedById = new Map<string, ComposedPartSchematic>();
@@ -962,15 +977,6 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
   }
 
   // Emit multigraph edges (supply, return, bypass, control) with orthogonal non-colliding lanes
-  const allEdges = graph.edges ?? [];
-  // Count only supply branches. Returns, bypasses and controls use separate lanes.
-  const incoming = new Map<string, number>();
-  const outgoing = new Map<string, number>();
-  for (const edge of allEdges) {
-    if ((edge.kind ?? "flow") !== "flow") continue;
-    incoming.set(edge.toNodeId, (incoming.get(edge.toNodeId) ?? 0) + 1);
-    outgoing.set(edge.fromNodeId, (outgoing.get(edge.fromNodeId) ?? 0) + 1);
-  }
   const obstacles: ObstacleBox[] = [];
   const returnObstacles: ObstacleBox[] = [];
   for (const [id, comp] of composedById.entries()) {
@@ -999,7 +1005,7 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
     const pieceId = `piece:${edge.id}`;
     // Neither end of a many-to-many supply path has a branch of its own
     // for the size label. Give it a separate lane just as on the return.
-    const bothShared = kind === "flow" && (incoming.get(edge.toNodeId) ?? 0) > 1 && (outgoing.get(edge.fromNodeId) ?? 0) > 1;
+    const bothShared = sharedSupply(edge);
     const dashed = edge.dashed ?? (kind === "return" || kind === "bypass" || kind === "control" || kind === "signal");
     const weight = kind === "control" || kind === "signal" ? "thin" : "medium";
 

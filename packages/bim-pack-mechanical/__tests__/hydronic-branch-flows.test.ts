@@ -194,12 +194,19 @@ describe("hydronic schematic branch flows", () => {
     const { items } = layoutHydronicSchematic({ elements: model.elements, graph, roots: graph.roots, hints: {} });
     const supply = (graph.edges ?? []).filter((e) => e.kind === "flow");
     expect(supply).toHaveLength(4);
-    for (const edge of supply) {
+    const risers = supply.map((edge) => {
       const pipe = items.find((i) => i.shape === "polyline" && i.nodeId === "piece:" + edge.id);
       if (pipe?.shape !== "polyline") throw new Error("Missing supply pipe");
       const xs = pipe.points.map((point) => point.x);
       expect(Math.min(...xs)).toBe(xs[0]);
       expect(Math.max(...xs)).toBe(xs.at(-1));
+      const label = items.find((i) => i.shape === "text" && i.nodeId === pipe.nodeId);
+      if (label?.shape !== "text") throw new Error("Missing pipe size");
+      return { left: xs[1]!, right: xs.at(-2)!, label };
+    });
+    for (const { label } of risers) {
+      expect(label.at.x).toBeGreaterThan(Math.max(...risers.map((r) => r.left)));
+      expect(label.at.x + label.widthMm).toBeLessThan(Math.min(...risers.map((r) => r.right)));
     }
   });
 
