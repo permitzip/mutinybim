@@ -1485,6 +1485,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "double tee", "inverted tee", "piece mark", "framing plan", "tag beams", "tag columns", "tag slabs", "autoTag", "dedupeBy", "one tag per mark", "midspan", "same_piece", "no_mark"],
   },
   {
+    name: "branch-wire",
+    title: "Upsize a branch wire and equipment ground for voltage drop",
+    builds: "Keeps a 20 A breaker, selects #10 copper and reports the #10 equipment grounding conductor calculated under NEC 2020 250.122(B).",
+    topics: ["electrical.setBranchWire", "voltage drop", "equipment ground", "EGC", "branch circuit", "panel schedule", "NEC 250.122(B)"],
+  },
+  {
     name: "box-fill",
     title: "Check wires and devices against a box's volume",
     builds: "Checks three electrical boxes under NEC 2023 314.16: a receptacle and a switch that each count by their own wire size, a junction box that is over its limit, and one that can't be verified because its clamps and terminal blocks weren't stated. Volumes and wires are example inputs. Makes no edits.",
