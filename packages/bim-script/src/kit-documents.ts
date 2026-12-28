@@ -6,6 +6,7 @@ import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
+import { submittalCoverage, type SubmittalCoverage, type SubmittalCoverageScope } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -335,8 +336,9 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
+import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
+export type { DuplicateMark, TagAuditRow, TagAuditPlacement, TagAuditSchedule, TaggedNotScheduled } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues, MAX_SCRIPT_PDF_SHEETS, type ScriptExportRequest, type ScriptRenderRequest, type ScriptSiteZone } from "./output";
@@ -850,6 +852,8 @@ export interface CircuitGraphicsSettingsSpec {
   readonly showSwitchedFixturePower?: boolean;
   /** Defaults to showCircuits if the plan has no explicit home run setting. */
   readonly homeRuns?: boolean;
+  /** Curve automatic home runs and center the circuit label above the arrow. Explicitly positioned arrows keep their geometry. */
+  readonly curvedHomeRuns?: boolean;
   readonly switchLegs?: boolean;
   readonly switchLegLabels?: boolean;
   readonly allCopies?: boolean;
@@ -1582,6 +1586,25 @@ export interface ProofSheetSpec {
   readonly maxFindings?: number;
 }
 
+/** `documents.tagAudit`'s input (#2149). */
+export interface TagAuditSpec {
+  /** The schedule, or schedules, whose rows should be tagged: id or name, such as "Door Schedule". */
+  readonly schedule: string | readonly string[];
+  /** The set to read tags on: sheet ids, numbers or titles. Absent: every sheet. */
+  readonly sheets?: readonly string[];
+  /** Rows to return, 1 to 2000 (default 500). Every count, and every id list but `rows`, stays complete. */
+  readonly maxRows?: number;
+}
+
+const TAG_AUDIT_OPTIONS = knownOptionKeys<TagAuditSpec>({ schedule: true, sheets: true, maxRows: true });
+
+/** `documents.tagAudit`'s answer. Every count lists the element ids behind it. */
+export interface TagAuditReport extends Omit<TagAuditResult, "rows"> {
+  readonly rows: TagAuditResult["rows"];
+  /** True when `rows` was cut to `maxRows`. */
+  readonly rowsTruncated: boolean;
+}
+
 /** `documents.siteSummarySheet`'s input. The pro forma assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
   /** The new sheet's number, like "G-011". */
@@ -1955,6 +1978,8 @@ export interface VerticalViewSpec {
   readonly sortOrder?: number;
   /** Optional parent plan view id that owns/references this section or elevation cut. */
   readonly referencingView?: string;
+  /** Limit the mark to referencingView, for example on a comparison sheet. */
+  readonly markOnSourceOnly?: boolean;
   /** Disciplines whose plans print this section/elevation callout marker (e.g. `["architecture"]`; absent or `["all"]`: every plan). */
   readonly showInDisciplines?: readonly string[];
   readonly hide?: ViewProps["hiddenCategories"];
@@ -2252,6 +2277,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
 }
 
 function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spec: VerticalViewSpec): string {
+  if (spec.markOnSourceOnly && !spec.referencingView) throw new ScriptRunError("markOnSourceOnly requires referencingView.");
   const viewId = spec.id ?? ctx.id("view");
   const start = { x: mm(spec.from.x, `${viewType} start x`), y: mm(spec.from.y, `${viewType} start y`) };
   const end = { x: mm(spec.to.x, `${viewType} end x`), y: mm(spec.to.y, `${viewType} end y`) };
@@ -2282,6 +2308,7 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
       ...(spec.tailExt !== undefined ? { tailExtMm: mm(spec.tailExt, "Section tail extension") } : {}),
       ...(spec.splitGap !== undefined ? { splitGap: spec.splitGap } : {}),
       ...(spec.referencingView ? { referencingViewId: spec.referencingView } : {}),
+      ...(spec.markOnSourceOnly ? { markOnSourceOnly: true } : {}),
       ...(spec.showInDisciplines ? { showInDisciplines: [...spec.showInDisciplines] } : {}),
     },
   };
@@ -2404,6 +2431,22 @@ interface TemplateScheduleSpec {
   readonly filters?: readonly ScheduleFilter[];
   readonly id?: string;
 }
+
+/** What a submittal or one of its items is offered for (`documents.addSubmittal`). */
+export interface SubmittalBasisSpec {
+  readonly elementIds?: readonly string[];
+  readonly typeIds?: readonly string[];
+  readonly requirementRefs?: readonly string[];
+}
+function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
+  return {
+    ...(b.elementIds?.length ? { elementIds: [...b.elementIds] } : {}),
+    ...(b.typeIds?.length ? { typeIds: [...b.typeIds] } : {}),
+    ...(b.requirementRefs?.length ? { requirementRefs: [...b.requirementRefs] } : {}),
+  };
+}
+const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
+const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
@@ -3341,6 +3384,46 @@ export const documents = {
       const kinds = spec.kinds && new Set(spec.kinds);
       const details = kinds ? r.findings.filter((f) => kinds.has(f.kind)) : r.findings;
       return { ...r, findings: details.slice(0, max), totalFindings: r.findings.length, printHash: sheetPrintHash(model, r.sheetId, spec.projectName) };
+    });
+  },
+
+  /**
+   * Tag audit across the set (#2149): reads each row of a schedule against the marks that print on floor and ceiling
+   * plans placed on sheets. `rows` gives each row's mark and every (sheet, plan, tag) that prints it.
+   * `scheduledNotTagged` lists rows whose mark prints on no placed plan (a tag the plan hides, or one only in a plan
+   * on no sheet, does not count). `markedByPlanOnly` lists doors and windows whose mark prints only as the plan's own
+   * mark, where no tag labels them (`tagId: null`). `taggedNotScheduled` lists printed marks on elements of the
+   * schedule's kind (its source before its filters) that are no row of it. `duplicateMarks` lists one mark on more
+   * than one row of the same schedule; a schedule whose rows each stand for several elements (a type schedule)
+   * reports none. `noMark` lists rows with no mark. `sheets` limits the set to those sheets. Automatic part marks and
+   * older model-level tags do not count yet. Reports only; it fixes nothing (`documents.autoTag` adds tags).
+   * Read-only; needs `reads: { all: true }`.
+   */
+  tagAudit(ctx: ScriptContext, spec: TagAuditSpec): TagAuditReport {
+    if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
+      throw new ScriptRunError('documents.tagAudit(ctx, spec) takes your script\'s ctx, then { schedule: "Door Schedule" }.');
+    }
+    assertKnownOptions(spec, TAG_AUDIT_OPTIONS, "documents.tagAudit");
+    const refs = typeof spec.schedule === "string" ? [spec.schedule] : isReadonlyArray(spec.schedule) ? spec.schedule : [];
+    const invalidRef = (ref: unknown) => typeof ref !== "string" || !ref.trim();
+    if (refs.length === 0 || [...refs].some(invalidRef)) throw new ScriptRunError('documents.tagAudit needs schedule: a schedule id or name, such as "Door Schedule", or a list of them.');
+    if (spec.sheets !== undefined && (!isReadonlyArray(spec.sheets) || [...spec.sheets].some(invalidRef))) throw new ScriptRunError("documents.tagAudit: sheets must be a list of sheet ids, numbers or titles.");
+    if (spec.maxRows !== undefined && !Number.isFinite(spec.maxRows)) throw new ScriptRunError("documents.tagAudit: maxRows must be a finite number.");
+    return onCompleteWorking(ctx, "documents.tagAudit", (model) => {
+      const ids = refs.map((ref) => {
+        const view = viewIn(model, ref, "schedule view");
+        if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+        return view.id;
+      });
+      const sheetIds = spec.sheets?.map((ref) => resolveSheetElement(ctx, model, ref).id);
+      let r: TagAuditResult;
+      try {
+        r = kernelTagAudit(model, { scheduleIds: ids, ...(sheetIds ? { sheetIds } : {}) });
+      } catch (err) {
+        throw new ScriptRunError(`documents.tagAudit: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const max = Math.max(1, Math.min(2000, Math.round(spec.maxRows ?? 500)));
+      return { ...r, rows: r.rows.slice(0, max), rowsTruncated: r.rows.length > max };
     });
   },
 
@@ -4813,8 +4896,11 @@ export const documents = {
       readonly title: string;
       readonly revision?: string;
       readonly elementIds?: readonly string[];
+      /** Element or part type ids the submittal is offered for. */
+      readonly typeIds?: readonly string[];
       readonly requirementRefs?: readonly string[];
-      readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
+      /** Each item may say what it is offered for; absent, the submittal's own elements, types and requirements. */
+      readonly items: readonly { readonly id: string; readonly label: string; readonly offeredFor?: SubmittalBasisSpec; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
     },
   ): string {
     const submittalId = spec.id ?? ctx.id("sub");
@@ -4825,15 +4911,39 @@ export const documents = {
       ...(spec.revision ? { revision: spec.revision } : {}),
       offeredFor: {
         ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.typeIds?.length ? { typeIds: [...spec.typeIds] } : {}),
         ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
       },
       items: spec.items.map((item) => ({
         id: item.id,
         label: item.label,
+        ...(item.offeredFor ? { offeredFor: basisCommand(item.offeredFor) } : {}),
         ...(item.externalRefs?.length ? { externalRefs: item.externalRefs.map((r) => ({ provider: r.provider, ref: r.ref })) } : {}),
       })),
     });
     return submittalId;
+  },
+  /**
+   * Which products and requirements have a submittal (#2303). `scope` says what should be submitted: type ids, single
+   * elements, part categories, classes, requirement keys, or any mix. Covered means named by a current submittal or
+   * item, whatever its review says; the states are listed beside it, and an approved substitution reads
+   * `covered: "divergence"`. Also lists items naming nothing in the model or nothing in scope, items still pending,
+   * and items sent back on one revision that no later revision has (a revision supersedes the earlier record through
+   * a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
+   */
+  submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
+    const helper = "documents.submittalCoverage";
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return submittalCoverage(model.elements, spec.scope);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
   recordDivergence(
@@ -5967,6 +6077,7 @@ export const documents = {
       ...(settings.showCircuits !== undefined ? { showCircuits: settings.showCircuits } : {}),
       ...(settings.showSwitchedFixturePower !== undefined ? { showSwitchedFixturePower: settings.showSwitchedFixturePower } : {}),
       ...(settings.homeRuns !== undefined ? { homeRuns: settings.homeRuns } : {}),
+      ...(settings.curvedHomeRuns !== undefined ? { curvedHomeRuns: settings.curvedHomeRuns } : {}),
       ...(settings.switchLegs !== undefined ? { switchLegs: settings.switchLegs } : {}),
       ...(settings.switchLegLabels !== undefined ? { switchLegLabels: settings.switchLegLabels } : {}),
       ...(settings.allCopies !== undefined ? { allCopies: settings.allCopies } : {}),

@@ -44,7 +44,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 25 |
+| Pack reads | 26 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -88,7 +88,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 42 |
+| Lint rules | 43 |
 | Load sections | 3 |
 | Materials | 18 |
 | Measure rules | 1 |
@@ -126,7 +126,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Calculations | 24 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
-| Chart data sources | 2 |
+| Chart data sources | 4 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |
@@ -185,6 +185,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | Disciplines | 3 |
 | Form schedules | 1 |
 | Linked model categories in plans | 1 |
+| Pack reads | 2 |
 | Service inline codes | 2 |
 | Services | 2 |
 
@@ -294,7 +295,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 4 |
 | Network adapters | 1 |
-| Pack reads | 23 |
+| Pack reads | 24 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 1 |

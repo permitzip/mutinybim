@@ -87,6 +87,7 @@ packsOutsidePins = packs:outside_pins
 packsPins = packs:pins
 pagedBoot = boot:paged
 partitionClassDisciplines = partition:class_disciplines
+partsBeamFollowXY = parts:beam_follow_xy
 partsBehaviors = parts:behaviors_1
 partsClassSolids = parts:class_solids
 partsConnectorDispositions = parts:connector_dispositions
@@ -178,6 +179,7 @@ viewChart = views:chart
 viewLinkCornerRadius = graphics:link_corner_radius
 viewLinkLoadLines = graphics:link_load_lines
 viewLinkRouting = graphics:link_routing
+viewLinkSweep = graphics:link_sweep
 viewPlacements = views:placements
 viewProfile = views:profile
 viewSchematicDetail = graphics:view_schematic_detail
@@ -277,6 +279,7 @@ graphics:category_overrides
 graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
+graphics:link_sweep
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -295,6 +298,7 @@ organization:project_publication
 organization:setup
 packs:pins
 partition:class_disciplines
+parts:beam_follow_xy
 parts:behaviors_1
 parts:connector_dispositions
 parts:connector_end_types
@@ -469,6 +473,7 @@ graphics:category_overrides
 graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
+graphics:link_sweep
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -490,6 +495,7 @@ organization:project_publication
 organization:setup
 packs:pins
 partition:class_disciplines
+parts:beam_follow_xy
 parts:behaviors_1
 parts:connector_dispositions
 parts:connector_end_types
