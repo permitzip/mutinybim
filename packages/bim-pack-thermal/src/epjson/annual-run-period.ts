@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { payloadDigest, utf8Bytes, type WeatherAssetData } from "@permitzip/bim-kernel";
+import { NON_GAS_FUELS } from "./annual-fuel-meters";
 import { canonicalizeEpJson } from "./canonicalize";
 import { parseEpwHeader } from "./weather-catalog";
 
@@ -70,10 +71,9 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
 
 // EnergyPlus 26.1 fuel types with a facility meter outside the default list.
 // Match input case-insensitively but write the canonical meter names.
-const OPTIONAL_FUEL_METERS = new Map([
-  "DistrictHeatingSteam", "Propane", "Diesel", "Gasoline", "Coal",
-  "FuelOilNo1", "FuelOilNo2", "OtherFuel1", "OtherFuel2",
-].map((fuel) => [fuel.toLowerCase(), `${fuel}:Facility`]));
+const OPTIONAL_FUEL_METERS = new Map(
+  ["DistrictHeatingSteam", ...NON_GAS_FUELS].map((fuel) => [fuel.toLowerCase(), `${fuel}:Facility`]),
+);
 
 // EnergyPlus warns about requests for fuels the model does not use.
 // Check equipment fuel fields, not object names, tariffs or custom meters.

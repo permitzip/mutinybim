@@ -48,3 +48,14 @@ it("ignores fuel names outside equipment fuel fields", () => {
   expect(rows.map((r) => r.key_name)).not.toContain("Diesel:Facility");
   expect(rows.map((r) => r.key_name)).not.toContain("Coal:Facility");
 });
+
+it("keeps one canonical request for mixed-case fuel names alongside purchased steam", () => {
+  const rows = requests({
+    "DistrictHeating:Steam": { Plant: {} },
+    OtherEquipment: { A: { fuel_type: "otherfuel2" }, B: { fuel_type: "OTHERFUEL2" } },
+  });
+  expect(rows.filter((r) => r.key_name === "OtherFuel2:Facility")).toEqual([
+    { key_name: "OtherFuel2:Facility", reporting_frequency: "Monthly" },
+  ]);
+  expect(rows).toContainEqual({ key_name: "DistrictHeatingSteam:Facility", reporting_frequency: "Monthly" });
+});
