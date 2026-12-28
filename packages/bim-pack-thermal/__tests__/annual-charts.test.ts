@@ -74,6 +74,17 @@ it("keeps the metered series, refuses mismatched scopes, wrong periods and parti
   expect(annualChartPlan(fixture(spec, "kWh", twelve(3)), ["clinic"], []).profiles).toEqual([]);
   const plan = annualChartPlan(model, ["clinic"], []);
   expect(readAnnualCharts(plan, [twelve(290)], [])[0]?.rows[0]).toEqual(["Jan", 300, 290]);
+  const read = readAnnualCharts(plan, [twelve(290)], []);
+  const [record] = annualChartCommands(model, { annualCharts: read, status: "succeeded", watchedElementIds: [], engineVersion: "26.1" }, { ranAt: "2026-01-01T00:00:00.000Z" });
+  if (record?.type !== "save_analysis_result") throw Error("No billing result");
+  for (const first of [300, 900]) {
+    const values = record.values.map((v, i) => i ? v : { ...v, value: first }).reverse();
+    const saved = withUpgradePolicy(() => true, () => executeCommand(model, { ...record, values }));
+    if (!saved.ok) throw Error(saved.error.message);
+    const reading = ANNUAL_SERIES_SOURCE.read(saved.model, { ...plan.charts[0]?.binding, viewId: "v" });
+    if (first === 300) expect(reading).toHaveProperty("status");
+    else expect(reading).toHaveProperty("refused");
+  }
   for (const bad of [undefined, [null], [[12]], [twelve(NaN)], [twelve(12), twelve(13)]]) {
     expect(readAnnualCharts(plan, bad, [])).toEqual([]);
   }
@@ -139,5 +150,22 @@ it("isolates malformed humidity profiles so a valid energy request still runs", 
     const plan = annualChartPlan({ ...good, elements: { ...good.elements, bad: { ...bad, id: asElementId("bad") } } }, ["a"], warnings);
     expect(plan.profiles).toEqual([input("a"), input("b")]);
     expect(warnings).toHaveLength(1);
+  }
+});
+
+it("releases the axis for a stack of seven, retaining it for two separate bars of three and four", () => {
+  const { model, view, chart, result, run } = savedEnergy();
+  for (const stacked of [false, true]) {
+    const layers = ["one", "two"].map(y => ({ id: y, source: "data", mark: "bar" as const, fields: { x: "period", y }, stacked }));
+    const state = { ...model, elements: { ...model.elements, v: { ...view, props: { ...view.props, chart: { ...chart, layers } } } } };
+    const plan = annualChartPlan(state, ["a"], []);
+    for (const [one, two] of [[1, 1], [3, 4]] as const) {
+      const annualCharts = readAnnualCharts(plan, [twelve(one), twelve(two)], []);
+      const link = annualChartCommands(state, { ...result, annualCharts }, run).find(c => c.type === "set_view_properties");
+      if (stacked && one + two > 5) {
+        expect(link).toBeDefined();
+        expect(link?.props.chart?.axes?.y?.max).toBeUndefined();
+      } else expect(link).toBeUndefined();
+    }
   }
 });

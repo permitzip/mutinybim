@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { convert, isUnitCode, kindsOfUnit, unitAllowed } from "@permitzip/bim-units";
 import { z } from "zod";
 import {
   TABLE_CHART_SOURCE, analysisInputDigest, analysisResultId, analysisResultOf, analysisResultStatus,
-  canonicalJson, chartDefinitionSchema, defineChartSource, elementsOfKind, isLiveElement, payloadDigest, utf8Bytes,
+  canonicalJson, chartAxisClipsData, evaluateChart, chartDefinitionSchema, defineChartSource, elementsOfKind, isLiveElement, payloadDigest, utf8Bytes,
   type ChartDefinition, type Command, type ElementId, type ModelState,
 } from "@permitzip/bim-kernel";
 import { annualSimulation, thermalResultWatch } from "./unit-air-record";
@@ -184,6 +183,10 @@ export const ANNUAL_SERIES_SOURCE = defineChartSource({
       v.key === String(i) && v.quantity === "series" + j && v.unit === unit)?.value;
     const rows = b.rows.map(([x], i) => [x, cell(i, 1), cell(i, 2)]);
     if (rows.some(row => row.some(v => v == null))) return { refused: "Check the saved annual series and units.", reads };
+    const study = b.annualStudy;
+    if ("observed" in study && rows.some((row, i) => row[1] !== study.observed[i])) {
+      return { refused: "The saved billing series differs from the original observations. Check the bills and save a new run.", reads };
+    }
     const table = TABLE_CHART_SOURCE.read(model, { columns: b.columns, rows });
     if ("refused" in table) return table;
     const from = "observed" in b.annualStudy ? "Billing records and EnergyPlus" : "EnergyPlus";
@@ -220,17 +223,25 @@ export function annualChartCommands(model: ModelState, result: {
     // Release a fixed range only when the refreshed points would be clipped.
     const axes = { ...chart.axes };
     let changed = false;
-    for (const key of ["x", "y"] as const) {
+    // Evaluate the incoming rows before the saved record is replaced. The
+    // table has exactly the columns the annual source sends to the plotter.
+    const fixed = (["x", "y"] as const).filter(key => axes[key]?.min !== undefined || axes[key]?.max !== undefined);
+    // Legacy annual charts stored their numeric limits in the series unit.
+    // Give those limits a unit before asking the plotter to evaluate them.
+    for (const key of fixed) {
       const axis = axes[key];
-      if (!axis || (axis.min === undefined && axis.max === undefined)) continue;
-      const target = axis.unit ?? unit;
-      if (!isUnitCode(target) || !isUnitCode(unit) || !kindsOfUnit(unit).some(k => unitAllowed(k, target))) continue;
-      const shown = chart.layers.flatMap(l => key === "x" ? [l.fields.x] : [l.fields.y, l.fields.yTo]);
-      const outside = ([1, 2] as const).some(j => shown.includes(b.columns[j].id) && rows.some(row => {
-        const n = convert(row[j], unit, target);
-        return n < (axis.min ?? -Infinity) || n > (axis.max ?? Infinity);
-      }));
-      if (outside) {
+      if (axis && !axis.unit && chart.layers.some(l => l.aggregate !== "count" &&
+        b.columns.slice(1).some(c => c.id === l.fields[key]))) {
+        axes[key] = { ...axis, unit };
+        changed = true;
+      }
+    }
+    const plot = fixed.length ? evaluateChart(model, { ...chart, axes,
+      sources: [{ ...s, source: "table", params: { columns: b.columns, rows } }],
+    }) : undefined;
+    for (const key of fixed) {
+      const axis = axes[key];
+      if (axis && plot && "drawing" in plot && chartAxisClipsData(plot.drawing, key)) {
         axes[key] = { ...axis, min: undefined, max: undefined, step: undefined };
         changed = true;
       }
