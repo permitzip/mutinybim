@@ -6028,6 +6028,30 @@ export default defineScript({
 });
 ```
 
+## Review an open water drop for a shorter route
+
+Finds an open hot or cold water branch with one elbow below its own main. Read-only check on the middle main on P-116.
+
+Run it: `npm run example -- water-straight-drop --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/water-straight-drop.ts`](../../packages/bim-script/examples/water-straight-drop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Review open hot and cold branches that turn back under their own main.
+// On the Showcase see the middle main on P-116. A clear route still needs
+// inlet, tee spacing and support checks. This report moves nothing.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "load_point"] },
+  parameters: {},
+  run(ctx) {
+    const hits = checks.clashes(ctx, { onlyRules: ["water-straight-drop"], minSeverity: "info" });
+    ctx.report("Review for a straight water drop", hits.map(f => ({ ids: f.elementIds, message: f.message })));
+  },
+});
+```
+
 ## Plumbing venting check
 
 Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.
@@ -13814,6 +13838,41 @@ export default defineScript({
       const { witness } = await checks.steerSlew(input);
       const { check } = await checks.steerSlew(input, { witness });
       ctx.report(name, check.ok ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+## Check declared vehicle steering and replay the proof
+
+Compare a differential-drive spin with a remote post and a diagonal post that strikes the corner during the turn. Reports Clear and Blocked, independently replayed against each declaration. G-479 shows the declared start rectangles and recorded answers. No model or sheet is read; changes nothing.
+
+Run it: `npm run example -- check-vehicle-steer`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-vehicle-steer.ts`](../../packages/bim-script/examples/check-vehicle-steer.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Declared rectangles, not objects or routes read from a model. */
+import { units, checks, defineScript, type VehicleSteerInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Replay a declared vehicle turn beside two posts." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const spin = {
+      kind: "differential", start: { x: units.mm(0), y: units.mm(0), yaw: 0 }, body: [units.mm(-400), units.mm(400), units.mm(-100), units.mm(100)],
+      wheelRadius: units.mm(300), track: units.mm(600), maxTurningDiameter: units.mm(900),
+      program: [{ duration: Math.PI / 2, left: -1, right: 1 }], obstacles: [],
+    } satisfies VehicleSteerInput;
+    for (const obstacle of [
+      { id: "remote-post", rect: [units.mm(900), units.mm(950), units.mm(900), units.mm(950)] },
+      { id: "diagonal-post", rect: [units.mm(245), units.mm(255), units.mm(245), units.mm(255)] },
+    ] as const) {
+      const input = { ...spin, obstacles: [obstacle] };
+      const { witness } = await checks.vehicleSteer(input);
+      const { check } = await checks.vehicleSteer(input, { witness });
+      ctx.report(obstacle.id, check.ok ? { verdict: check.verdict, turning: check.turning, clearRange: check.clearRange } : { rejected: check.reason });
     }
   },
 });

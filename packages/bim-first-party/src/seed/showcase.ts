@@ -246,6 +246,7 @@ import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site
 import { showcaseDockLevellerSheet } from "./showcase-dock-leveller";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseArticulatedYardSheet } from "./showcase-articulated-yard";
+import { showcaseVehicleSteerSheet } from "./showcase-vehicle-steer";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
@@ -4367,7 +4368,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
       // Use the same building inventory as the campus quantity schedules.
-      filters: [...WALL_TYPES_SCHEDULE.filters, EXCLUDE_SHOWCASE_STUDIES],
+      filters: [...WALL_TYPES_SCHEDULE.filters, ...EXCLUDE_SHOWCASE_STUDIES],
     } } },
 
     { type: "create_sheet", sheetId: "sheet-a101", number: "A-101", name: "LEVEL 1 ARCHITECTURAL FLOOR PLAN", discipline: "architecture", group: "Architectural", sortOrder: 101 },
@@ -9227,6 +9228,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseArticulatedYardSheet());
   // G-478: recorded synthetic dock support transfer, separately from the visual yard.
   m = runCmds(m, showcaseDockLevellerSheet());
+  // G-479: two declared differential steering spins and their independent scripted receipts.
+  m = runCmds(m, showcaseVehicleSteerSheet());
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
