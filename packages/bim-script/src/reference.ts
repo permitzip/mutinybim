@@ -7814,6 +7814,10 @@ export interface VerticalViewSpec {
   crop?: { from: PlanPoint; to: PlanPoint };
   headExt?: Measure; tailExt?: Measure; splitGap?: boolean;
   levelLeftExtMm?: number; levelRightExtMm?: number;
+  /** Parent plan ID. By default other eligible plans also show the mark. */
+  referencingView?: string;
+  /** Show the mark only on the parent plan. Requires referencingView. */
+  markOnSourceOnly?: boolean;
   showInDisciplines?: readonly string[];
   level?: string; markerLevelId?: string; discipline?: string; scale?: number; hide?: string[]; id?: string;
 }
