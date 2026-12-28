@@ -1788,6 +1788,64 @@ export default defineScript({
 });
 ```
 
+## Page through every finding of one rule
+
+Reads the coordination findings grouped by rule and level with checks.groupedClashReport, then the first page of one group (hard clashes on Level 2 by default) and the next page from its next cursor. On the Showcase it pages the clashes sheet G-957 prints live; on a new model it lays out three crossing ducts on that level first. It changes nothing it reads.
+
+Run it: `npm run example -- grouped-clash-pages --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/grouped-clash-pages.ts`](../../packages/bim-script/examples/grouped-clash-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the coordination findings grouped by rule and level, then page through
+ * every finding of one group: the first page, and the next one from its `next`.
+ * On the Showcase it pages through the hard clashes on Level 2 (sheet G-957
+ * prints the same first page live); on a new model it lays out three crossing
+ * ducts first, so that group has three findings. It changes nothing it reads.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {
+    rule: { type: "text", label: "Rule", default: "clash-hard" },
+    level: { type: "text", label: "Level", default: "Level 2" },
+    limit: { type: "number", label: "Findings per page", default: 2, min: 1, max: 50, step: 1 },
+  },
+  run(ctx, { rule, level, limit }) {
+    ctx.note({ publicNote: "Reads the grouped coordination findings and two pages of one rule on one level." });
+    if (!ctx.model.levels().some((l) => l.name === level)) {
+      // A new model: three supply ducts crossed by one return duct, on the level asked for.
+      const on = building.level(ctx, { name: level, elevation: units.ft(12) });
+      const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+      const size = routes.rect(units.in(20), units.in(12));
+      for (const y of [6, 12, 18]) {
+        routes.along(ctx, { level: on, domain: "duct", size, system: { id: `supply-${y}`, kind: "supply_air" }, height: units.ft(9), points: [at(2, y), at(28, y)] });
+      }
+      routes.along(ctx, { level: on, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 22)] });
+    }
+
+    const grouped = checks.groupedClashReport(ctx);
+    ctx.report("Groups", {
+      total: grouped.total,
+      groups: grouped.groups.map((g) => ({ rule: g.rule, level: g.level, count: g.count })),
+      notListed: grouped.omittedGroups,
+    });
+
+    const group = { rule, level };
+    const first = checks.groupedClashReport(ctx, { page: { group, limit } }).page;
+    if (first?.status !== "available") return ctx.report("First page", first);
+    ctx.report("First page", { total: first.total, ids: first.findings.map((f) => f.id), more: first.next !== undefined });
+    if (!first.next) return;
+    // The cursor holds the revision and the last finding read, so this page carries on exactly where the first stopped.
+    const second = checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
+    if (second?.status !== "available") return ctx.report("Second page", second);
+    ctx.report("Second page", { offset: second.offset, ids: second.findings.map((f) => f.id), more: second.next !== undefined });
+  },
+});
+```
+
 ## Read every clash of a large model
 
 Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.
@@ -2028,6 +2086,53 @@ export default defineScript({
     b.connector("back", { id: "in", label: "Inlet", domain: "duct", systemKind: "supply_air", shape: "rect", ...inlet, flowDirection: "in" });
     b.connector("front", { id: "out", label: "Outlet", domain: "duct", systemKind: "supply_air", shape: "rect", ...outlet, offset, flowDirection: "out" });
     ctx.parts.define("example.rect-duct-transition", b.build());
+  },
+});
+```
+
+## Prepare the issued-again exercise on G-034
+
+Lists the hosted Files page reissues with documents.issuedAgain when available. Reads Showcase G-034's number and revision table and adds revision 2, Reissued for coordination, before G-034 is issued again. The hosted Files page then lists G-034 as issued again on the earlier set, matched by sheet number. Running it again adds nothing.
+
+Run it: `npm run example -- issued-again-exercise --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/issued-again-exercise.ts`](../../packages/bim-script/examples/issued-again-exercise.ts).
+
+```ts
+import { defineScript, documents } from "@permitzip/bim-script";
+
+/**
+ * Showcase G-034: the hosted Files page says which sheets of an issued set a
+ * later issued set issued again, matched by sheet number. The history lives in
+ * the hosted app's file store, not in the model. This prepares the sheet side
+ * of the exercise: it reads G-034's number and revision table, and adds the next
+ * revision row so the reissue prints on the sheet before it is issued again.
+ * Run it twice and the second run adds nothing.
+ */
+export default defineScript({
+  kind: "layout",
+  reads: { issuedAgain: true, kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const history = documents.issuedAgain(ctx);
+    if (history !== null) ctx.report("Issued again", history);
+    const found = documents.sheets(ctx).find((s) => s.number === "G-034");
+    if (!found) {
+      ctx.report("Open Showcase", "G-034 is the issued-again exercise sheet. Run this on a Showcase model.");
+      return;
+    }
+    const sheet = ctx.model.get(found.id);
+    const props = (Reflect.get(sheet, "props") ?? {}) as { revisions?: readonly { number: string; date: string; description: string }[] };
+    const revisions = props.revisions ?? [];
+    ctx.report("Sheet", { id: found.id, number: found.number, title: found.title });
+    ctx.report("Revisions before", revisions);
+    const reissue = { number: "2", date: "2026-11-30", description: "Reissued for coordination" };
+    if (revisions.some((r) => r.number === reissue.number)) {
+      ctx.report("Reissue row", "Already on the sheet. Issue G-034 again under a new issue name.");
+      return;
+    }
+    documents.setSheet(ctx, found.id, { revisionPatch: { upsert: [reissue] } });
+    ctx.report("Reissue row", reissue);
+    ctx.note({ publicNote: "Adds revision 2 to G-034 before it is issued again. The Files page matches issued sets by sheet number." });
+    ctx.label("Add the reissue row to G-034");
   },
 });
 ```
@@ -8177,6 +8282,84 @@ export default defineScript({
 
     ctx.report("Plan read", { underlay: id, grid: { mmPerPoint: plan.mmPerPoint, residualsMm: plan.residualsMm }, rows });
     ctx.label("Walls and rooms read from a linked vector PDF plan");
+  },
+});
+```
+
+## Straight pipes read from a PCF piping file, nothing placed
+
+Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.
+
+Run it: `npm run example -- pcf-linework`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pcf-linework.ts`](../../packages/bim-script/examples/pcf-linework.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read a PCF piping file as reference linework: straight pipes only, nothing placed.
+ *
+ * A short synthetic PCF (one pipeline, millimetre coordinates, bore in inches) holds three straight pipes, one
+ * elbow and a pipe whose second end point is malformed. documents.pcfLinework reads it on Showcase twice: first in the file's
+ * own coordinates, then through the frame of a linked DXF of the same plant area, placed on Level 1 with its
+ * origin away from the building. The report lists each pipe's source line, end points in model millimetres and
+ * nominal bore (as written and in mm), the units the file declared, and what was not read: the elbow (not read
+ * yet) and the malformed pipe, each with its line. Nothing is guessed and nothing is placed.
+ *
+ * A PCF with no units, units after the pipeline, a control character or a file past the reader's limits is
+ * refused with the line, not partly read.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server ("run this script"), or
+ * `npm run example -- pcf-linework`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+// A synthetic PCF, in the order an Isogen-style export writes it.
+const PCF = [
+  "ISOGEN-FILES ISOGEN.FLS",
+  "UNITS-BORE INCH",
+  "UNITS-CO-ORDS MM",
+  "PIPELINE-REFERENCE CW-101",
+  "PIPE",
+  "    END-POINT 1000 2000 3000 4",
+  "    END-POINT 7000 2000 3000 4",
+  "    ITEM-CODE PIPE-4-CS",
+  "ELBOW",
+  "    END-POINT 7000 2000 3000 4",
+  "    END-POINT 7152 2152 3000 4",
+  "PIPE",
+  "    END-POINT 7152 2152 3000 4",
+  "    END-POINT 7152 6152 3000 4",
+  "PIPE",
+  "    END-POINT 7152 6152 3000 2",
+  "    END-POINT 7152 6152 6000 2",
+  "PIPE",
+  "    END-POINT 7152 6152 6000 2",
+  "    END-POINT 7152 6152 NORTH 2",
+].join("\n");
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const source = documents.pcfLinework(ctx, { text: PCF });
+
+    const round = (p: { readonly x: number; readonly y: number; readonly z: number }) => [p.x, p.y, p.z].map((n) => Math.round(n));
+    ctx.report("PCF read (file coordinates)", {
+      pipelines: source.pipelines,
+      units: source.units,
+      pipes: source.pipes.map((p) => ({ line: p.sourceLine, start: round(p.start), end: round(p.end), bore: `${p.bore} in`, boreMm: p.boreMm })),
+      skipped: source.skipped,
+      notRead: source.notRead.map((r) => `line ${r.line} ${r.kind}: ${r.reason}`),
+      digest: source.digest,
+    });
+    const drawing = documents.underlays(ctx).find((u) => u.id === "p118-plant-area-dxf");
+    if (!drawing) return;
+    const placed = documents.pcfLinework(ctx, { text: PCF, underlay: drawing.id });
+    ctx.report("PCF read (through the linked drawing)", {
+      underlay: placed.underlayId,
+      frame: placed.frame,
+      pipes: placed.pipes.map((p) => ({ line: p.sourceLine, start: round(p.start), end: round(p.end) })),
+    });
   },
 });
 ```
@@ -18926,6 +19109,126 @@ export default defineScript({
 });
 ```
 
+## Commissioning checklists for a fan and a pump
+
+Places two exhaust fans and a pump with design values on their types, reads a checklist from two supplied templates (steps that drop out by what each unit has, each listed with the reason, and design targets read from the model, MISSING where the model holds none), then places the fan checklist on a new sheet as a live block.
+
+Run it: `npm run example -- commissioning-checklist`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/commissioning-checklist.ts`](../../packages/bim-script/examples/commissioning-checklist.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commissioning checklists for a fan and a pump, read from the model.
+ *
+ * The script places two exhaust fans and a pump, each with design values on
+ * its type. It then reads a checklist from two supplied templates: one for
+ * fans, one for pumps. A template names the equipment it is for and its
+ * steps. A step drops out by what the unit has: EF-2 has no controls
+ * connector, so its fan proof step drops out, and the pump has no drive
+ * stated, so its drive speed step drops out. Each dropped step is listed with
+ * the reason.
+ *
+ * A step can name the design value it checks against. The row shows that
+ * target read from the model: the unit's own value, else its type's, and
+ * where it came from. EF-2's static pressure isn't in the model, so its row
+ * says MISSING instead of guessing. The pump head is stated with no unit, so
+ * the row shows the value but says the unit is not confirmed.
+ *
+ * Last, it places the fan checklist on a new sheet as a live block: the block
+ * stores the template and reads the model each time the sheet draws.
+ *
+ * The templates and values are illustrative only. They are not any
+ * commissioning guideline's form or any manufacturer's data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- commissioning-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, units, type CommissioningTemplate } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+const FAN: CommissioningTemplate = {
+  id: "example.fan", label: "Fan functional checklist",
+  applies: { categories: ["mechanical_equipment"], families: ["Example exhaust fan"] },
+  steps: [
+    { key: "installed", text: "Fan installed, supports and vibration isolation in place" },
+    { key: "duct", text: "Inlet and outlet duct connections complete", when: [{ connector: "duct" }] },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
+    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical" }], target: { param: "voltage", unit: "V" } },
+    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" } },
+    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
+    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
+  ],
+};
+
+const PUMP: CommissioningTemplate = {
+  id: "example.pump", label: "Pump functional checklist",
+  applies: { families: ["Example circulating pump"] },
+  steps: [
+    { key: "installed", text: "Pump installed and aligned, isolation valves open" },
+    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
+    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" } },
+    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
+    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "part", "part_type", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: commissioning checklists for a fan and a pump, with design targets read from the model, and a live checklist block." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const fan = (typeName: string, cfm: number, controls: boolean) => {
+      const p = parts.part("Example exhaust fan", { category: "mechanical_equipment", type: typeName });
+      p.box({ length: units.mm(600), width: units.mm(500), height: units.mm(400) });
+      p.param("exhaust_cfm", { label: "Exhaust airflow", value: cfm, unit: "cfm" });
+      p.param("voltage", { label: "Voltage", value: 120, unit: "v" });
+      p.connector("front", { id: "inlet", label: "Inlet", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: units.mm(200) });
+      p.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+      if (controls) p.connector("top", { id: "proof", label: "Fan proof", domain: "electrical", systemKind: "electrical.controls", shape: "none", offset: [units.mm(100), units.mm(0)] });
+      return p;
+    };
+    const big = fan("300 cfm with controls, illustrative", 300, true);
+    // EF-1 states its static pressure; EF-2 doesn't, so its row says MISSING.
+    big.param("static_pressure", { label: "External static pressure", value: 0.5, unit: "in_wc" });
+    const small = fan("75 cfm, illustrative", 75, false);
+
+    const pump = parts.part("Example circulating pump", { category: "pipe_accessory", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("pump_rated_gpm", { label: "Rated flow", value: 5, unit: "gpm" });
+    // Stated with no unit: the checklist shows 12 but says ft is not confirmed.
+    pump.param("pump_rated_head_ft", { label: "Rated head (ft)", value: 12 });
+    pump.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", role: "load" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fan-300", definition: big.build() },
+      { typeId: "example.fan-75", definition: small.build() },
+      { typeId: "example.pump", definition: pump.build() },
+    ] });
+    equipment.place(ctx, { level, type: "example.fan-300", at: at(1000, 1000), mark: "EF-1" });
+    equipment.place(ctx, { level, type: "example.fan-75", at: at(3000, 1000), mark: "EF-2" });
+    equipment.place(ctx, { level, type: "example.pump", at: at(5000, 1000), mark: "P-1" });
+
+    const cx = documents.commissioningChecklist(ctx, { templates: [FAN, PUMP] });
+    ctx.report("Checklist", cx.rows.map((r) => ({
+      unit: r.mark, step: r.step.text, target: r.target ? `${r.target.value}${r.target.unit ? " " + r.target.unit : ""}` : null,
+      status: r.targetStatus, from: r.target ? `${r.target.param} (${r.target.basis})` : null, ...(r.reason ? { reason: r.reason } : {}),
+    })));
+    ctx.report("Steps that dropped out", cx.skipped.map((s) => `${s.mark}: ${s.step} (${s.because})`));
+    ctx.report("Counts", cx.counts);
+
+    // The fan checklist as a live block on a sheet.
+    const block = documents.commissioningChecklistBlock({ template: FAN });
+    const sheet = documents.sheet(ctx, { number: "M-712", name: "FAN COMMISSIONING CHECKLIST (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: block.options, textSize: units.mm(2.2) });
+    ctx.label("Commissioning checklists for two fans and a pump, and a live fan checklist on M-712");
+  },
+});
+```
+
 ## As-built record set and its live check
 
 Draws two record sheets, plans an as-built record set (each page's sha384 fingerprint as it prints now) and places a live record set check on a third sheet. Signing is the host's step with ML-DSA-87; documents.verifyRecordSet checks an issued set.
@@ -22702,6 +23005,127 @@ export default defineScript({
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
     ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
+  },
+});
+```
+
+## Design value report
+
+One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, "not compared" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.
+
+Run it: `npm run example -- design-value-report`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-value-report.ts`](../../packages/bim-script/examples/design-value-report.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design value report: what each design decision changed. One small office
+ * unit as built (double glazing), and three recorded decisions taken on it:
+ * triple glazing, a window type the price book has no rate for, and a
+ * cheaper shading film that changes values only.
+ *
+ * `documents.designValue` reads each decision from one model revision: first
+ * cost with this script's own book, annual energy from the analytical annual
+ * estimate (`thermal.compareScenarios`), annual energy cost at this script's
+ * own energy prices, and a simple payback. The book and the prices are made
+ * up and stay in the script; neither is stored. A column that can't be read
+ * says "not compared" with the reason, never $0. No saving reads "never",
+ * not an infinite number of years. Totals name the decisions left out.
+ *
+ * `documents.placeDesignValue` puts the report on a sheet as a live block. It
+ * opts in to amounts and stores the made-up energy prices on the block; the
+ * note beside it says they are made up. First cost reads "not compared"
+ * there, since a shared sheet has no reader for a private book.
+ *
+ * Run it: `npm run example -- design-value-report`.
+ */
+import { building, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(270000 + x), y: mm(240000 + y) });
+
+const DOUBLE = "dvr-window-double";
+const TRIPLE = "dvr-window-triple";
+const SPECIAL = "dvr-window-special";
+
+/** A made-up price book: a rate per window type, by count. It has no rate for the special window. */
+const book: CostSourceDef = {
+  id: "dvr-estimate",
+  party: { kind: "owner", id: "owner-1", label: "Owner" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () =>
+    ([[DOUBLE, 85_000], [TRIPLE, 125_000]] as const).map(([typeId, minor]) => ({
+      typeId,
+      unitRate: { minor, currency: "USD" },
+      measure: "qto.count",
+      per: "ea",
+      provenance: { ownedBy: { party: "owner-1" }, source: "dvr-estimate", date: "2026-12-01" },
+    })),
+};
+/** Made-up energy prices, per kWh. */
+const energyPrice = { currency: "USD", electricityPerKwh: 0.14, fuelPerKwh: 0.04 };
+
+const triple: ScenarioOverlay = { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] };
+const special: ScenarioOverlay = { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] };
+const film: ScenarioOverlay = { scenario: { id: "film", label: "Shading film", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, values: { "architecture.shgc": 0.3 } }] };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Report what three recorded window decisions changed in first cost, energy and payback on a synthetic office unit." });
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
+      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
+    }
+    const level = building.level(ctx, { name: "Value level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    // Each decision is a Storybook record; the report reads what it changed.
+    const decided = [["dvr-dec-triple", "Triple glazing on the south windows"], ["dvr-dec-special", "Special window on the south wall"], ["dvr-dec-film", "Shading film instead of new windows"]] as const;
+    for (const [determinationId, title] of decided) {
+      ctx.edit({ type: "record_determination", determinationId, subject: { kind: "model" }, key: `design_decision.${determinationId}`, title, value: title, reasoning: "Example decision on a synthetic office unit.", decidedBy: "Example", confidence: "medium" });
+    }
+    const decisions = [
+      { recordId: "dvr-dec-triple", from: "model" as const, to: triple },
+      { recordId: "dvr-dec-special", from: "model" as const, to: special },
+      { recordId: "dvr-dec-film", from: "model" as const, to: film },
+    ];
+
+    const value = documents.designValue(ctx, { decisions, cost: { source: book }, energyPrice });
+    const usd = (major: number) => `$${Math.round(major).toLocaleString("en-US")}`;
+    const payback = (p: (typeof value.rows)[number]["payback"]) => (!p ? "not compared" : p.kind === "years" ? `${p.years.toFixed(1)} years` : p.kind === "no_saving" ? "never (no saving)" : "no extra first cost");
+    ctx.report("Design value report", {
+      basis: value.basis,
+      rows: value.rows.map((r) => ({
+        decision: r.label,
+        firstCost: r.firstCost ? usd(r.firstCost.deltaMinor / 100) : "not compared",
+        annualKwh: r.annualEnergy ? Math.round(r.annualEnergy.deltaKwh) : "not compared",
+        annualEnergyCost: r.annualEnergyCost ? usd(r.annualEnergyCost.delta) : "not compared",
+        payback: payback(r.payback),
+        notCompared: r.notCompared.filter((n) => n.column !== "carbon").map((n) => `${n.column}: ${n.reason}`),
+      })),
+      totals: {
+        firstCost: value.totals.firstCost.value ? usd(value.totals.firstCost.value.deltaMinor / 100) : "not compared",
+        firstCostLeftOut: value.totals.firstCost.leftOut,
+        payback: value.totals.payback.value ? payback(value.totals.payback.value) : "not compared",
+        paybackLeftOut: value.totals.payback.leftOut,
+      },
+    });
+    const sheet = documents.sheet(ctx, { number: "G-296", name: "Design value report" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("dvr-prices"), ownerId: sheet, at: { x: 20, y: 20 }, width: 160, paragraphs: [{ runs: [{ text: "MADE-UP ENERGY PRICES: electricity 0.14 and fuel 0.04 USD per kWh, for illustration only.", bold: true }] }] });
+    documents.placeDesignValue(ctx, sheet, { decisions, at: { x: mm(20), y: mm(40) }, energyPrice, showAmounts: true });
+    const t = value.rows[0];
+    ctx.label(`Triple glazing: ${t?.firstCost ? usd(t.firstCost.deltaMinor / 100) : "cost not compared"} first cost, payback ${payback(t?.payback)}`);
   },
 });
 ```
@@ -41271,6 +41695,61 @@ export default defineScript({
     ctx.report("Reducer", reducer
       ? `A native ${reducer.label} on the drain's ${reducer.on}, pitched ${reducer.pitchInPerFt ?? 0}" per ft along the drain (GlobalId ${reducer.ifcGlobalId ?? "none"}).`
       : "The drain has no transition: the reducer stayed linked.");
+  },
+});
+```
+
+## Read how an IFC export writes conical tap insulation on sheet G-939
+
+Reads the two wrapped conical takeoffs on Showcase G-939: the one on a bare trunk gets a closed insulation shell in the IFC file, the one on a wrapped trunk keeps its thickness with no shape and names why. Then lists every insulated fitting with a shell or its reason. Makes no edits.
+
+Run it: `npm run example -- ifc-tap-insulation --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-tap-insulation.ts`](../../packages/bim-script/examples/ifc-tap-insulation.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-tap-insulation --showcase
+ *
+ * How an IFC export writes the insulation on duct fittings. Showcase sheet
+ * G-939 has two 24 x 16 supply trunks, each with an 8 in round takeoff out of
+ * its side through a conical tap, the takeoff wrapped in 1 1/2 in insulation.
+ * The north trunk is bare, so the file writes that tap's insulation as a
+ * closed shell around the cone and its collar. The south trunk has a 2 in wrap
+ * of its own, written as one tube with no cutout where the tap leaves it, so
+ * that tap's covering keeps its thickness with no shape, and the export says
+ * why on a line of its own.
+ *
+ * `ifc.fittingInsulation` reads the same answer the export writes: each
+ * tap's shell, or the reason it has none. With no id it lists every insulated
+ * fitting the script reads. On an empty model the trunks aren't there, so the
+ * script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const BARE_TRUNK = "g939-bare-s1";
+const WRAPPED_TRUNK = "g939-wrapped-s1";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const bare = ctx.model.find(BARE_TRUNK), wrapped = ctx.model.find(WRAPPED_TRUNK);
+    if (bare?.kind !== "run_segment" || wrapped?.kind !== "run_segment") {
+      ctx.report("No G-939 trunks", "This model has no G-939 supply trunks. Run with --showcase.");
+      return;
+    }
+    for (const [name, trunk] of [["North takeoff, bare trunk", bare], ["South takeoff, wrapped trunk", wrapped]] as const) {
+      const tap = ifc.fittings(ctx, trunk.id).fittings.find((f) => f.fittingType === "tap");
+      if (!tap) continue;
+      const [read] = ifc.fittingInsulation(ctx, tap.elementId);
+      ctx.report(name, read ? { tap: read.elementId, family: read.family, insulation: read.insulation, shell: read.shell, reason: read.reason } : "no insulation");
+    }
+    const all = ifc.fittingInsulation(ctx);
+    ctx.report("Every insulated fitting", {
+      withShell: all.filter((f) => f.shell).length,
+      withoutShape: all.filter((f) => !f.shell).map((f) => `${f.elementId}: ${f.reason}`),
+    });
   },
 });
 ```

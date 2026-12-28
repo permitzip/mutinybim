@@ -6620,7 +6620,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -7178,6 +7178,10 @@ export interface ViewChanges {
   diagramHints?: DiagramHints;
   /** Saved 3D views: true freezes the camera, projection and crop box so the view takes notes, tags and dimensions; false unlocks it. */
   locked?: boolean;
+}
+export interface IssuedAgainRow {
+  id: string; name: string; every: boolean;
+  nextId: string; nextName: string; issuedAt: string; sheets: string[];
 }
 export interface SheetSummary {
   readonly id: string;
@@ -9173,7 +9177,39 @@ export interface ClashReport {
 export interface GroupedLintOptions {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
   readonly skipRules?: readonly string[];
+  /** Stop the lint pass after this many ms (above 0, at most 10,000). A cut-off says so: evaluation "time_budget_exceeded", no total, no page. */
+  readonly budgetMs?: number;
+  /** A page of the findings themselves, for one rule and level or for all. */
+  readonly page?: LintFindingPageRequest;
 }
+/** Pass a page's next back as page.after. A cursor from another revision or a changed list is refused (stale_cursor). */
+export interface LintFindingPageCursor {
+  readonly revision: number;
+  readonly offset: number;
+  readonly lastId: string;
+  /** Identifies the group and ordered finding IDs. Pass the cursor back unchanged. */
+  readonly listDigest: string;
+}
+export interface LintFindingPageRequest {
+  /** One rule on one level, as groups names them. Absent: every finding. An unknown rule or level is refused. */
+  readonly group?: { readonly rule: string; readonly level: string };
+  /** 1 to 50, default 20. A page also stops before about 4 KB of rows; next carries on. */
+  readonly limit?: number;
+  readonly after?: LintFindingPageCursor;
+}
+export interface LintFindingRow {
+  readonly id: string;
+  readonly rule: string;
+  readonly level: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly elements: readonly string[];
+  readonly message: string;
+}
+export type LintFindingPage =
+  | { readonly status: "available"; readonly total: number; readonly offset: number; readonly revision: number; readonly findings: readonly LintFindingRow[]; readonly next?: LintFindingPageCursor }
+  | { readonly status: "stale_cursor"; readonly reason: "model_changed" | "list_changed" | "past_end"; readonly revision: number }
+  | { readonly status: "time_budget_exceeded" }
+  | { readonly status: "oversized_finding"; readonly findingId: string; readonly total: number; readonly offset: number; readonly revision: number; readonly next?: LintFindingPageCursor };
 export interface LintFindingSample {
   readonly id: string;
   readonly severity: "error" | "warning" | "info";
@@ -9189,20 +9225,26 @@ export interface LintFindingGroup {
 }
 export type LintRuleCheck =
   | { readonly rule: string; readonly status: "checked"; readonly subjects: number }
-  | { readonly rule: string; readonly status: "skipped"; readonly reason: "disabled" | "outside_ruleset" | "no_targets" }
+  | { readonly rule: string; readonly status: "partial"; readonly subjects: number }
+  | { readonly rule: string; readonly status: "skipped"; readonly reason: "disabled" | "outside_ruleset" | "no_targets" | "time_budget_exceeded" }
   | { readonly rule: string; readonly status: "unsupported"; readonly reason: string };
 export interface GroupedLintReport {
   readonly ruleset: "default" | "coordination" | "documents" | "issue" | "constructability";
   readonly modelCoverage: "complete_native_model" | "script_slice_only";
   readonly linkedModels: "excluded";
-  readonly total: number;
+  readonly evaluation: "finished" | "time_budget_exceeded";
+  /** Null when the pass was cut off. */
+  readonly total: number | null;
   readonly groups: readonly LintFindingGroup[];
   readonly omittedGroups: number;
   readonly omittedFindings: number;
+  /** Only when page was asked for. */
+  readonly page?: LintFindingPage;
   readonly coverage: {
     readonly checked: number;
     readonly skipped: number;
     readonly unsupported: number;
+    readonly partial: number;
     readonly rules: readonly LintRuleCheck[];
     readonly omittedRules: number;
   };
@@ -9812,6 +9854,33 @@ export interface DrawingScheduleRead {
   /** Rows in descending source y, then cells in increasing x. */
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
+}
+/** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
+export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }
+export interface PlacePcfLineworkOptions extends PcfLineworkSpec { readonly title: string; readonly id?: string }
+/** A point in millimetres. */
+export interface PcfPointMm { readonly x: number; readonly y: number; readonly z: number }
+export interface PcfPipe {
+  readonly pipeline: string; readonly sourceLine: number;
+  /** Model millimetres (through the underlay's frame when one is given). */
+  readonly start: PcfPointMm; readonly end: PcfPointMm;
+  /** The file's own axes, in millimetres. */
+  readonly sourceMm: { readonly start: PcfPointMm; readonly end: PcfPointMm };
+  /** Nominal bore as written, in units.bore. */
+  readonly bore: number; readonly boreMm: number; readonly lengthMm: number;
+}
+export interface PcfNotRead { readonly kind: string; readonly pipeline: string; readonly line: number; readonly reason: "not-supported" | "malformed-end-point" | "end-point-count" | "zero-length" | "bore-mismatch" }
+export interface PcfLineworkRead {
+  /** sha384: of the text, to tell whether two reads read the same file. */
+  readonly digest: string;
+  readonly units: { readonly coordinates: "MM" | "INCH" | "MM-HUNDREDTHS"; readonly bore: "MM" | "INCH" | "INCH-SIXTEENTH" };
+  readonly frame: "source" | "underlay"; readonly underlayId?: string;
+  readonly pipelines: readonly string[]; readonly pipes: readonly PcfPipe[];
+  /** Records not read, counted by keyword ({ ELBOW: 4, TEE: 1 }), including straight pipes that couldn't be read. */
+  readonly skipped: Readonly<Record<string, number>>;
+  /** The first 300 records not read, each with its line and reason; the rest are counted in notReadOmitted. */
+  readonly notRead: readonly PcfNotRead[]; readonly notReadOmitted: number;
+  readonly opaqueLines: number;
 }
 export interface ReadDrawingTagsSpec { readonly prefixes: readonly string[]; readonly layers?: readonly string[] }
 export interface DrawingTag {
@@ -13049,6 +13118,39 @@ export interface AssetRegisterProblem { readonly elementId: string; readonly mes
 export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[] }
 /** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. */
 export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[] }
+/** A condition on what a part has (#2287): exactly one of connector (with systemKind), section or param (with equals). A param counts as held when it has a value; blank text and false count as none. */
+export interface CommissioningCondition { readonly connector?: string; readonly systemKind?: string; readonly section?: string; readonly param?: string; readonly equals?: string | number | boolean }
+/** The design value a step checks against: the first named parameter the part (or its type) has a value for. unit: a unit code to show it in; another unit of the same quantity is converted, another quantity withheld. */
+export interface CommissioningTarget { readonly param: string | readonly string[]; readonly unit?: string }
+/** A checklist step. when: every condition must hold; unless: none may; otherwise the step drops out, with the reason listed. */
+export interface CommissioningStep { readonly key: string; readonly text: string; readonly when?: readonly CommissioningCondition[]; readonly unless?: readonly CommissioningCondition[]; readonly target?: CommissioningTarget }
+/** Which placed parts a template is for. Each list: omitted takes all, empty none; give at least one. families: whole names, case-insensitive. */
+export interface CommissioningApplies { readonly categories?: readonly string[]; readonly families?: readonly string[] }
+/** A supplied commissioning template (never bundled): id, label, the equipment it is for and its steps (at most 40). */
+export interface CommissioningTemplate { readonly id: string; readonly label: string; readonly applies: CommissioningApplies; readonly steps: readonly CommissioningStep[] }
+/** documents.commissioningChecklist options: template or templates (at most 10), and elements (part ids: omitted all, empty none). */
+export interface CommissioningChecklistReadOptions { readonly template?: CommissioningTemplate; readonly templates?: readonly CommissioningTemplate[]; readonly elements?: readonly string[] }
+/** none: the step names no target. no-unit: read, but the parameter states no unit. withheld: can't be compared with the step's unit. */
+export type CommissioningTargetStatus = "none" | "read" | "no-unit" | "missing" | "withheld";
+/** basis: instance (the part's own value), type, default or formula. unit: null when the parameter states none. */
+export interface CommissioningTargetValue { readonly value: string | number | boolean; readonly unit: string | null; readonly param: string; readonly basis: "instance" | "type" | "default" | "formula" }
+export interface CommissioningChecklistRow {
+  readonly elementId: string; readonly mark: string | null; readonly type: { readonly id: string; readonly label: string; readonly category: string };
+  readonly template: string; readonly step: { readonly key: string; readonly text: string };
+  readonly targetStatus: CommissioningTargetStatus; readonly target: CommissioningTargetValue | null; readonly reason?: string;
+}
+export interface CommissioningSkippedStep { readonly elementId: string; readonly mark: string | null; readonly template: string; readonly step: string; readonly because: string }
+export interface CommissioningChecklistProblem { readonly elementId: string; readonly message: string }
+/** rows: per part and step that applies. skipped: steps that dropped out and why. counts cover only these rows. problems: parts whose type isn't in the model. unknownElements: named ids not in the model. notCovered: named ids no template takes. */
+export interface CommissioningChecklist {
+  readonly rows: readonly CommissioningChecklistRow[]; readonly skipped: readonly CommissioningSkippedStep[]; readonly equipment: readonly string[];
+  readonly counts: { readonly equipment: number; readonly steps: number; readonly targetsRead: number; readonly targetsMissing: number; readonly targetsUnconfirmed: number; readonly targetsWithheld: number; readonly skipped: number };
+  readonly problems: readonly CommissioningChecklistProblem[]; readonly notPlaced: readonly string[]; readonly unknownElements: readonly string[]; readonly notCovered: readonly string[];
+}
+/** documents.commissioningChecklistBlock input: one template per block, elements as for the read. */
+export interface CommissioningChecklistBlockSpec { readonly template: CommissioningTemplate; readonly elements?: readonly string[] }
+/** Hand template and options to documents.placeCalcBlock. */
+export interface CommissioningChecklistBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 /** parts.setAssetCare input. Fields left out keep what is stored; an empty maintenance list clears it. warrantyYears in whole months (1.5 = 18 months). */
 export interface AssetCareInput {
   readonly warrantyStart?: string; readonly warrantyYears?: number; readonly expectedLifeYears?: number;
@@ -14321,6 +14423,8 @@ export interface DesignOptionEnergy {
   readonly siteEuiKbtuPerFt2Yr: number;
   readonly siteEuiKwhPerM2Yr: number;
   readonly annualSiteKwh: number;
+  readonly electricityKwh: number;
+  readonly fuelKwh: number;
   readonly annualEnergyCostUsd: number;
   readonly peakCoolingW: number;
   readonly peakHeatingW: number;
@@ -14358,6 +14462,89 @@ export interface DesignOptionComparison {
   /** Per metric, lowest first; rows not compared on a metric are left out. No blended score. */
   readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
   readonly warnings: readonly string[];
+}
+export type DesignValueColumn = "quantities" | "firstCost" | "annualEnergy" | "annualEnergyCost" | "payback" | "carbon";
+export interface DesignValueEnergyPrice {
+  /** Three capital letters; the same as the book's for a payback. */
+  readonly currency: string;
+  /** Major units per kWh. Needed when a decision changes electricity use. */
+  readonly electricityPerKwh?: number;
+  /** Major units per kWh. Needed when a decision changes fuel use. */
+  readonly fuelPerKwh?: number;
+}
+export interface DesignValueDecisionInput {
+  /** The decision's Storybook record (a determination id). */
+  readonly recordId: string;
+  readonly label?: string;
+  /** "model" (the model as it stands) or a ScenarioOverlay. */
+  readonly from: "model" | ScenarioOverlay;
+  readonly to: "model" | ScenarioOverlay;
+}
+export interface DesignValueSpec {
+  /** One to four decisions. */
+  readonly decisions: readonly DesignValueDecisionInput[];
+  /** Your own price book, read in memory only. Without it first cost and payback are "not compared". */
+  readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Your own energy prices, read in memory only. Without them energy cost and payback are "not compared". */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Passed to thermal.compareScenarios as is. */
+  readonly energy?: CompareScenariosOptions;
+}
+export interface DesignValueNotCompared { readonly column: DesignValueColumn; readonly reason: string }
+export type DesignValueRecord =
+  | { readonly found: true; readonly id: string; readonly title: string; readonly key: string; readonly value: number | string | boolean; readonly status: string }
+  | { readonly found: false; readonly id: string };
+export interface DesignValueFirstCost { readonly sourceId: string; readonly currency: string; readonly fromMinor: number; readonly toMinor: number; readonly deltaMinor: number }
+export interface DesignValueEnergy {
+  readonly fromKwh: number;
+  readonly toKwh: number;
+  /** To less from; negative uses less. */
+  readonly deltaKwh: number;
+  readonly electricityDeltaKwh: number;
+  readonly fuelDeltaKwh: number;
+  readonly fromSource: string;
+  readonly toSource: string;
+}
+export interface DesignValueEnergyCost { readonly currency: string; /** Per year, major units; negative saves. */ readonly delta: number; readonly price: DesignValueEnergyPrice }
+export type DesignValuePayback = { readonly kind: "years"; readonly years: number } | { readonly kind: "no_saving" } | { readonly kind: "no_extra_cost" };
+export interface DesignValueRow {
+  readonly recordId: string;
+  readonly label: string;
+  readonly record: DesignValueRecord;
+  /** "model", or the overlay's scenario id. */
+  readonly from: string;
+  readonly to: string;
+  readonly changedIds: readonly string[];
+  readonly skippedIds: readonly string[];
+  readonly quantities: readonly QuantityDelta[];
+  readonly firstCost?: DesignValueFirstCost;
+  readonly annualEnergy?: DesignValueEnergy;
+  readonly annualEnergyCost?: DesignValueEnergyCost;
+  readonly payback?: DesignValuePayback;
+  readonly notCompared: readonly DesignValueNotCompared[];
+}
+export interface DesignValueTotal<T> { readonly value?: T; readonly leftOut: readonly string[] }
+export interface DesignValueLedger {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly rows: readonly DesignValueRow[];
+  readonly totals: {
+    readonly firstCost: DesignValueTotal<{ readonly currency: string; readonly deltaMinor: number }>;
+    readonly annualEnergy: DesignValueTotal<{ readonly deltaKwh: number }>;
+    readonly annualEnergyCost: DesignValueTotal<{ readonly currency: string; readonly delta: number }>;
+    readonly payback: DesignValueTotal<DesignValuePayback>;
+  };
+  readonly warnings: readonly string[];
+}
+export interface PlaceDesignValueSpec {
+  /** One to four decisions, stored on the block as JSON (at most 400 characters each). */
+  readonly decisions: readonly DesignValueDecisionInput[];
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  /** Stored and printed; refused without showAmounts: true. */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Prints energy cost and payback. Default false. */
+  readonly showAmounts?: boolean;
+  readonly title?: string;
+  readonly id?: string;
 }
 export interface PlaceOptionComparisonSpec {
   /** One to four options, stored on the block as JSON (at most 400 characters each). */
@@ -14835,6 +15022,12 @@ export interface IfcRunFitting {
   readonly pitchInPerFt?: number;
 }
 export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
+/** A fitting's insulation as an IFC export writes it: shell "radius_elbow" or "conical_tap", or null with the reason the export's warning for it ends with. family null: no library family. */
+export interface IfcFittingInsulationRead {
+  readonly elementId: string; readonly fittingType: string; readonly family: string | null;
+  readonly insulation: { readonly kind: "wrap" | "liner"; readonly thicknessMm: number };
+  readonly shell: "radius_elbow" | "conical_tap" | null; readonly reason: string | null;
+}
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }
