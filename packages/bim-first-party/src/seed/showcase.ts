@@ -5453,7 +5453,7 @@ function buildShowcase(modelId: string): ModelState {
             // Keep these three labels clear of nearby lights and switch tags.
             "ckt-hp-ltg2": { homeRun: { tipOffset: { x: -1380, y: 690 }, bendOffset: { x: -860, y: 100 }, labelOffset: { x: 0, y: 64 } } },
             "ckt-lp-240v": { homeRun: { tipOffset: { x: -1200, y: -210 }, bendOffset: { x: -690, y: -360 }, labelOffset: { x: 0, y: 64 } } },
-            "ckt-lp-track": { homeRun: { tipOffset: { x: -1080, y: -200 }, bendOffset: { x: -850, y: -260 }, labelOffset: { x: 0, y: 64 } } },
+            "ckt-lp-track": { homeRun: { tipOffset: { x: 310, y: 1300 }, bendOffset: { x: 455, y: 520 }, labelOffset: { x: 0, y: 64 } } },
           },
         },
       },
