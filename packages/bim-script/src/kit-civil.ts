@@ -4,6 +4,7 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, type SlopeTieIn } from "./civil-slope-tie-in";
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -384,21 +385,24 @@ export interface CivilPlantSpreadSpec {
 const PLANT_SPECIES: readonly CivilPlantSpecies[] = ["royal_palm", "sabal_palm", "foxtail_palm", "date_palm", "clipped_hedge", "ornamental_grass", "tropical_shrub"];
 
 /** The plant's type id, or a refusal of an option it doesn't take. */
-function plantType(helper: string, spec: Omit<CivilPlantSpec, "at">): string {
+function plantDefinition(helper: string, spec: Omit<CivilPlantSpec, "at">) {
   assertKnownOptions(spec, PLANT_OPTIONS, helper);
   const type = siteType(helper, "species", spec.species, PLANT_SPECIES);
   const palm = spec.species.endsWith("_palm");
   const notTaken: readonly Exclude<keyof CivilPlantSpec, "at">[] = palm ? ["plantHeight", "length", "width"] : spec.species === "clipped_hedge" ? ["trunkHeight", "frondLength"] : ["trunkHeight", "frondLength", "length", "width"];
   const wrong = notTaken.filter((k) => spec[k] !== undefined);
   if (wrong.length > 0) throw new ScriptRunError(`${helper}: a ${spec.species.replace(/_/g, " ")} doesn't take ${wrong.join(" or ")}. Palms take trunkHeight and frondLength; shrubs take plantHeight; the hedge also takes length and width.`);
-  return type;
+  const values = sizeValues(helper, [
+    ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
+    ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
+  ]);
+  if (Object.values(values).some((n) => !Number.isFinite(n) || n <= 0)) throw new ScriptRunError(`${helper}: plant dimensions must be positive.`);
+  return { type, values };
 }
 
 function placePlant(ctx: ScriptContext, helper: string, spec: CivilPlantSpec, height?: Measure): PlacedPart {
-  return placeSitePart(ctx, plantType(helper, spec), { ...spec, ...(height ? { height } : {}) }, sizeValues(helper, [
-    ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
-    ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
-  ]));
+  const { type, values } = plantDefinition(helper, spec);
+  return placeSitePart(ctx, type, { ...spec, ...(height ? { height } : {}) }, values);
 }
 
 export interface CivilLandscapeSpec {
@@ -1324,6 +1328,31 @@ export const civil = {
     return id;
   },
 
+  /**
+   * Runs cut and fill slopes out from a graded edge to a surface and says where each one lands, how far out, and which
+   * never land. `draw: true` also draws the daylight line. It changes no surface: build one from the edge and the
+   * daylight line with `buildGradingSurface`, then compare it with the ground with `earthwork`.
+   */
+  slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn {
+    assertKnownOptions(spec, SLOPE_TIE_IN_OPTIONS, "civil.slopeTieIn");
+    const found = ctx.read<SlopeTieIn>("civil.slope_tie_in", {
+      lineId: spec.line, surfaceId: spec.surface, side: spec.side, cutRun: spec.cutSlope, fillRun: spec.fillSlope,
+      maxDistanceMm: lengthMm(spec.maxDistance, "Maximum distance"), ...(spec.spacing !== undefined ? { everyMm: lengthMm(spec.spacing, "Spacing") } : {}),
+    });
+    const result = { ...found, createdIds: [] };
+    if (!spec.draw) return result;
+    const stop = found.problems.find((p) => p.problem === "slopes_cross" || p.problem === "line_out_of_date");
+    if (stop) throw new ScriptRunError(`civil.slopeTieIn: no daylight line was drawn. ${stop.message}`);
+    if (found.drawnIds.length > 0) return result;
+    if (found.runs.length === 0) throw new ScriptRunError("civil.slopeTieIn: no daylight line was drawn, because no two slopes next to each other land.");
+    const name = spec.name ?? `${found.lineName} daylight`;
+    const createdIds = found.runs.map((run, i) => civil.featureLine(ctx, {
+      id: ctx.id("daylight"), name: found.runs.length > 1 ? `${name} ${i + 1}` : name, role: "daylight", closed: run.closed, parentFeatureLineId: found.lineId, targetSurfaceId: found.surfaceId,
+      vertices: run.points.map((p) => ({ x: measure("length", p.x, "mm"), y: measure("length", p.y, "mm"), elevation: measure("length", p.z, "mm") })), ...(spec.level !== undefined ? { level: spec.level } : {}),
+    }));
+    return { ...result, createdIds };
+  },
+
   /** Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with optional topsoil strip, shrink/swell factors, subgrade strata, and phase/zone breakdowns. */
   earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult {
     const inputs: Record<string, unknown> = {
@@ -1983,14 +2012,14 @@ export const civil = {
   },
 
   /**
-   * Fills one bed (a landscape bed zone, or a slab such as `groundcover`) with one plant at a set spacing, on a
+   * Fills one bed (a landscape bed zone, or a slab such as `groundcover`) with one plant, or a `mix` by weight, at a set spacing, on a
    * square or triangular pattern, clear of the bed's edge, its holes and any `exclusions`. By default it only
    * returns the places; `create: true` places them with `plant` and adds them to the plant schedule. Running it
    * again places nothing twice: a place with a plant closer than one spacing is reported as taken.
    */
   plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout {
     return plantingLayout(ctx, spec, {
-      typeId: (plant) => plantType("civil.plantingLayout", plant),
+      typeId: (plant) => plantDefinition("civil.plantingLayout", plant).type,
       plantTypes: new Set(PLANT_SPECIES.map((s) => SITE_PART_TYPE[s])),
       plant: (plant, height) => placePlant(ctx, "civil.plantingLayout", plant, height),
     });

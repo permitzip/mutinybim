@@ -490,6 +490,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "expansion-tank-review", title: "Check an expansion tank against its water heater", builds: "A sample water heater and expansion tank behind a backflow preventer. The first review finds the tank at its factory air charge, which makes it too small. The second gives the charge it was set to on site. The result goes on a new sheet as a live block.", topics: ["expansion tank", "thermal expansion", "precharge", "water heater", "closed system", "backflow preventer", "live block", "P-132"] },
+  { name: "appliance-vent-review", title: "Check a tankless heater's vent against its maker's limits", builds: "A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.", topics: ["vent length", "equivalent length", "flue", "direct vent", "condensing", "tankless", "combustion air", "slope", "live block", "P-133"] },
   { name: "combustion-air-review", title: "Check the air a gas appliance's room gives it", builds: "A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.", topics: ["combustion air", "confined space", "louver free area", "gas appliance", "water heater", "mechanical room", "live block", "P-135"] },
   { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
@@ -1015,6 +1017,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
+  { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
+  { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -1702,6 +1706,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.",
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
+  { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
+  { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
   {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",
@@ -2077,6 +2083,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Footings that take their loads from the framing above",
     builds: "A small framed floor on two walls, a wing wall leaving a corner at an angle, and two porch posts on one pad. The footings take a line load under the joists and a point load under each door jamb from the gravity transfer, each with the members it came from; the walls' own weight and the wind are stated. Checks soil pressure, uplift, plain concrete, bending along the strip on soil springs and the shared pad to ACI 318-19 on SAMPLE values, shows what a load left out does, and lays the plan again wider on the same footings.",
     topics: ["structural", "foundation", "footing", "strip footing", "combined footing", "plain concrete", "gravity load", "load path", "uplift", "soil bearing", "subgrade reaction", "ASCE 7", "ACI 318", "replace", "residential"],
+  },
+  {
+    name: "roof-uplift-to-connectors",
+    title: "Roof uplift from the rafters to the footings, and the connectors for it",
+    builds: "A small wood house with rafters, a ridge beam on posts and a window: the gravity path, then two SAMPLE wind uplift cases (one with an edge zone) carried down that path less the dead load allowed against them, with the net force at each rafter end, stud line, window jamb, post and footing. Checks rafter ties, wall straps and sole ties for it, finds the rafter tie short in the edge zone and chooses a stronger one. SAMPLE values throughout.",
+    topics: ["structural", "wood", "roof", "uplift", "wind", "load path", "hurricane tie", "rafter tie", "strap", "hold-down", "connector", "truss", "footing", "residential"],
   },
   {
     name: "residential-wood-design",
@@ -2896,6 +2908,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.",
     topics: ["roof", "ridge", "hip", "valley", "eave", "rake", "roof edges", "quantity takeoff"],
   },
+  { name: "trim-stock", title: "Order and cut a room's trim", builds: "A sample office with a door and an opening, the baseboard and crown lengths to buy with what to cut from each, and the same list as a live block on a new sheet. It then widens the door and lists it again.", topics: ["baseboard", "crown molding", "trim cut list", "stock length", "saw kerf", "offcut", "cutting plan", "millwork order", "live block", "A-1134"] },
   {
     name: "room-trim",
     title: "Measure baseboard and crown by room",

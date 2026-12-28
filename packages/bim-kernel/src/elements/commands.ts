@@ -11,7 +11,7 @@ import { kindRowOf } from "../kinds/rows";
 import { sectionOutlineBox } from "./member-section";
 import { catalogueSectionOf, incompatibleSection, memberCatalogues } from "./member-catalogue";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, storedComponentHeightMm } from "./component-box";
-import { withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
+import { fieldValueProblem, withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
 import { glazingMaterialProblem, isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
@@ -404,19 +404,7 @@ function packPartValueRefusal(model: ModelState, part: PartInstance, key: string
   const field = classes.map((c) => registry.field(c, key)).find((f) => f !== undefined);
   if (!field) return `${key} isn't a parameter of ${elementName(part)}'s class${classes.length > 0 ? ` (${classes.join(", ")})` : ""}; give the part a class the parameter's pack applies to, or add the pack that defines it`;
   if (value === null) return null;
-  switch (field.valueType) {
-    case "quantity":
-      return typeof value === "number" && Number.isFinite(value) ? null : `${field.label} is a number${field.unit ? ` in ${field.unit}` : ""}`;
-    case "boolean":
-      return typeof value === "boolean" ? null : `${field.label} is yes or no`;
-    case "choice":
-      return typeof value === "string" && (field.choices ?? []).includes(value) ? null : `${field.label} is one of ${(field.choices ?? []).join(", ")}`;
-    default: {
-      if (typeof value !== "string") return `${field.label} is text`;
-      const limit = field.maxLength ?? PARAM_TEXT_DEFAULT_MAX;
-      return value.length <= limit ? null : `${field.label} must be at most ${limit} characters`;
-    }
-  }
+  return fieldValueProblem(field, value);
 }
 
 const OPENING_WIDTH_KEYS = new Set(["width", "widthMm", "width_mm", "opening.width", "opening.width_mm"]);

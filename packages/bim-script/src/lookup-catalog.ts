@@ -13,6 +13,7 @@ export type Json = Record<string, unknown>;
 
 /** The kernel, calc and library facts the reference prints. `reference-source.ts` reads them live. */
 export interface ReferenceSource<Schema = z.ZodType, Command = PackCommandDef> {
+  readonly markupKinds: readonly string[];
   readonly lockableCategories: readonly string[];
   readonly maxMergeResolutions: number;
   readonly maxMergeIntoChoices: number;
@@ -100,6 +101,7 @@ export async function buildLookupCatalog(source: ReferenceSource, firstParty: re
     })),
   });
   const catalog = {
+    markupKinds: source.markupKinds,
     lockableCategories: source.lockableCategories,
     maxMergeResolutions: source.maxMergeResolutions,
     maxMergeIntoChoices: source.maxMergeIntoChoices,
