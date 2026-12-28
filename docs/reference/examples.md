@@ -9809,20 +9809,25 @@ export default defineScript({
 });
 ```
 
-## Live drawing index with left-aligned titles
+## Live drawing index by discipline
 
-A cover sheet with a live list of the model's sheets. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.
+A cover sheet with a live list of the model's sheets, in the order the set prints (`set_order`), under a heading for each discipline. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.
 
 Run it: `npm run example -- drawing-index`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drawing-index.ts`](../../packages/bim-script/examples/drawing-index.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A live drawing index for a cover sheet, with its titles lined up on the left.
+ * A live drawing index for a cover sheet: the sheets in the order the set
+ * prints, under a heading for each discipline, with the titles on the left.
  *
  * The rows are the model's sheets, so a sheet added or renamed later changes
- * the list. `align` puts a column's text "left", "center" or "right" in its
- * cells; a column without it prints centered. It works on every schedule.
+ * the list. `set_order` is the sheet's page when the whole set prints. A sheet
+ * with no discipline of its own takes the one its number suggests (S-101), and
+ * one that suggests none prints under Other.
+ *
+ * `align` puts a column's text "left", "center" or "right" in its cells; a
+ * column without it prints centered. It works on every schedule.
  *
  * Run it: `npm run example -- drawing-index`.
  */
@@ -9837,6 +9842,7 @@ export default defineScript({
     const cover = documents.sheet(ctx, { number: "G-001", name: "Cover and drawing index", discipline: "general" });
     documents.sheet(ctx, { number: "A-901", name: "First floor plan", discipline: "architecture" });
     documents.sheet(ctx, { number: "A-902", name: "North and south exterior elevations", discipline: "architecture" });
+    documents.sheet(ctx, { number: "S-901", name: "Foundation plan", discipline: "structure" });
 
     const index = documents.schedule(ctx, {
       id: "sched-drawing-index",
@@ -9847,7 +9853,8 @@ export default defineScript({
         { id: "name", kind: "field", path: "name", heading: "TITLE", align: "left" },
         { id: "revision", kind: "field", path: "revision", heading: "REV" },
       ],
-      sort: ["number"],
+      sort: ["set_order"],
+      groups: ["discipline"],
     });
     documents.place(ctx, cover, index, { x: units.mm(150), y: units.mm(120) });
 
@@ -9855,7 +9862,7 @@ export default defineScript({
     documents.editSchedule(ctx, index, [{ op: "align_column", columnId: "number", align: "left" }]);
 
     ctx.report("Drawing index", documents.scheduleRows(ctx, index).rows.map((r) => [r.display.number, r.display.name]));
-    ctx.label("Live drawing index with left-aligned titles");
+    ctx.label("Live drawing index in set order, by discipline");
   },
 });
 ```
@@ -22630,6 +22637,68 @@ export default defineScript({
 });
 ```
 
+## Compare design options against their saved base
+
+Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.
+
+Run it: `npm run example -- compare-to-base`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/compare-to-base.ts`](../../packages/bim-script/examples/compare-to-base.ts).
+
+```ts
+/**
+ * Two layouts were branched from the same saved design. What did each change,
+ * and does either touch the receiving route? Save the base on Main, make each
+ * option a branch from that saved revision, save each option, and put their
+ * saved ids and revisions below. The host reads every branch as you: a branch
+ * you can't read, one made from another revision, or one saved again since
+ * the pin is reported, never compared anyway. Showcase G-978 shows the same
+ * comparison on two options worked on the model as it stands.
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    compareToBase: {
+      base: { lineageId: "main", versionId: "design-base", revision: 14 },
+      options: [
+        { id: "west", saved: { lineageId: "west-layout", versionId: "west-review", revision: 20 } },
+        { id: "east", saved: { lineageId: "east-layout", versionId: "east-review", revision: 22 } },
+      ],
+      elementIds: ["room-11", "wall-7", "door-3", "equipment-2"],
+      interfaces: [
+        { id: "route", label: "Receiving route", elementIds: ["room-11", "wall-7", "door-3"] },
+        { id: "riser", label: "Shared riser", elementIds: ["equipment-2"] },
+      ],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    const review = branches.compareToBase(ctx, {
+      options: [
+        {
+          id: "west", title: "West service layout",
+          requirements: [{ id: "R-1", statement: "Keep the receiving route clear", reference: "Design brief, note 4" }],
+          openAssumptions: [{ id: "A-1", statement: "Door and equipment clearances need review" }],
+          reviewRoles: [{ id: "arch", role: "Architecture reviewer", forInterfaceIds: ["route"] }],
+        },
+        { id: "east", title: "East service layout", reviewRoles: [{ id: "mech", role: "Mechanical reviewer", forInterfaceIds: ["riser"] }] },
+      ],
+    });
+    if (review.state !== "compared") {
+      ctx.report("Options not compared", { reason: review.reason, ...(review.problem ? { problem: review.problem } : {}) });
+      return;
+    }
+    ctx.report("Options against the saved base", {
+      base: review.base,
+      options: review.options.map((o) => o.state === "compared"
+        ? { id: o.id, title: o.title, added: o.added, removed: o.removed, changed: o.changed, unresolved: o.unresolved,
+            touches: o.interfaces.filter((g) => g.state !== "unchanged").map((g) => `${g.label}: ${g.state}`), reviewRoles: o.reviewRoles }
+        : { id: o.id, title: o.title, notCompared: o.reason }),
+    });
+  },
+});
+```
+
 ## Messages between branches
 
 Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.
@@ -28045,6 +28114,479 @@ export default defineScript({
 });
 ```
 
+## Annotation conflict audit
+
+Three small details in different trades, each with an annotation fault on purpose (crossing leaders, overlapping notes, a clean layout), audited with drafting.annotationConflicts. It reports where annotations collide and moves nothing.
+
+Run it: `npm run example -- annotation-conflict-audit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/annotation-conflict-audit.ts`](../../packages/bim-script/examples/annotation-conflict-audit.ts).
+
+```ts
+/**
+ * Annotation conflict audit: draws three small details in different trades, each with an annotation fault on purpose,
+ * then asks `drafting.annotationConflicts` where they collide. Nothing is moved or corrected; the script reports.
+ *
+ * - A structural detail whose two callout leaders cross.
+ * - A mechanical detail whose notes overlap.
+ * - An architectural detail with a clean layout, to show the audit stays quiet when nothing collides.
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+const frame = (ctx: Parameters<typeof drafting.rect>[0], view: string) =>
+  drafting.rect(ctx, { view, at: pt(0, 0), width: inch(36), height: inch(18), lineStyle: "wide" });
+const note = (ctx: Parameters<typeof drafting.note>[0], view: string, at: [number, number], text: string, to?: [number, number]) =>
+  drafting.note(ctx, { view, at: pt(...at), text, width: inch(1.2), ...(to ? { leaders: [{ to: pt(...to) }] } : {}) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const structural = drafting.view(ctx, { name: "AUDIT — STRUCTURAL LEADERS", scale: 16, discipline: "structure" });
+    frame(ctx, structural);
+    note(ctx, structural, [40, 2], "UPPER NOTE", [30, 16]);
+    note(ctx, structural, [40, 14], "LOWER NOTE", [30, 2]);
+    drafting.fitCrop(ctx, structural);
+
+    const mechanical = drafting.view(ctx, { name: "AUDIT — MECHANICAL NOTES", scale: 8, discipline: "mechanical" });
+    frame(ctx, mechanical);
+    note(ctx, mechanical, [0, 24], "SUPPLY DUCT");
+    note(ctx, mechanical, [2, 24], "RETURN DUCT");
+    drafting.fitCrop(ctx, mechanical);
+
+    const architectural = drafting.view(ctx, { name: "AUDIT — ARCHITECTURAL CLEAN", scale: 16, discipline: "architecture" });
+    frame(ctx, architectural);
+    note(ctx, architectural, [40, 2], "WALL FINISH", [30, 4]);
+    note(ctx, architectural, [40, 10], "BASE", [30, 12]);
+    drafting.fitCrop(ctx, architectural);
+
+    for (const [label, view] of [["structural", structural], ["mechanical", mechanical], ["architectural", architectural]] as const) {
+      const found = drafting.annotationConflicts(ctx, view);
+      ctx.report(`Annotation conflicts: ${label}`, {
+        clean: found.clean,
+        counts: found.counts,
+        conflicts: found.conflicts.map((c) => ({ type: c.type, kind: c.kind, severity: c.severity, exactness: c.exactness, items: c.itemIds })),
+        unsupported: found.unsupported.map((u) => u.class),
+      });
+    }
+  },
+});
+```
+
+## Note leaders that follow what they point at
+
+Three small details in different trades, each with a note whose leader follows a line's named point (drafting.follow) rather than a coordinate: one split in two so the leader moves onto the piece that holds that end, one moved, and one detached on purpose. drafting.anchorState and drafting.check report whether each reference still resolves.
+
+Run it: `npm run example -- leader-follows-target`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/leader-follows-target.ts`](../../packages/bim-script/examples/leader-follows-target.ts).
+
+```ts
+/**
+ * Note leaders that follow what they point at. Three small details in different trades, each with a note whose leader
+ * follows an element's named point (`drafting.follow`), instead of a coordinate that goes stale when the geometry changes.
+ *
+ * - A structural slab edge, split in two: the leader keeps following the end it was drawn to, now on the second piece.
+ * - A mechanical duct stub, moved: the leader follows it.
+ * - An architectural sill whose note is detached on purpose, so it stays where it points and follows nothing.
+ *
+ * `drafting.anchorState` reads whether a reference resolves; `drafting.check` reports any leader whose target is gone
+ * (such a sheet can't be printed or issued until it is repaired, detached or deleted).
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const structural = drafting.view(ctx, { name: "FOLLOW — STRUCTURAL SPLIT", scale: 16, discipline: "structure" });
+    const edge = drafting.line(ctx, { view: structural, from: pt(0, 0), to: pt(36, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: structural, at: pt(40, 6), text: "SLAB EDGE", width: inch(1.4), leaders: [{ to: drafting.follow(ctx, edge, "end") }] });
+    drafting.modify(ctx, { view: structural, items: [edge], op: { op: "split", at: pt(12, 0) } });
+    drafting.fitCrop(ctx, structural);
+
+    const mechanical = drafting.view(ctx, { name: "FOLLOW — MECHANICAL MOVE", scale: 16, discipline: "mechanical" });
+    const stub = drafting.line(ctx, { view: mechanical, from: pt(0, 0), to: pt(20, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: mechanical, at: pt(30, 6), text: "DUCT STUB", width: inch(1.4), leaders: [{ to: drafting.follow(ctx, stub, "end") }] });
+    drafting.modify(ctx, { view: mechanical, items: [stub], op: { op: "move", dx: inch(0), dy: inch(4) } });
+    drafting.fitCrop(ctx, mechanical);
+
+    const architectural = drafting.view(ctx, { name: "FOLLOW — ARCHITECTURAL DETACH", scale: 16, discipline: "architecture" });
+    const sill = drafting.line(ctx, { view: architectural, from: pt(0, 0), to: pt(24, 0), lineStyle: "wide" });
+    const sillNote = drafting.note(ctx, { view: architectural, at: pt(30, 6), text: "SILL", width: inch(1.0), leaders: [{ to: drafting.follow(ctx, sill, "mid") }] });
+    drafting.detachReferences(ctx, { view: architectural, items: [sillNote] });
+    drafting.fitCrop(ctx, architectural);
+
+    for (const [label, view, target] of [["structural", structural, edge], ["mechanical", mechanical, stub], ["architectural", architectural, sill]] as const) {
+      const check = drafting.check(ctx, view);
+      ctx.report(`Leader reference: ${label}`, { state: drafting.anchorState(ctx, view, target, "end").state, unresolved: check.unresolvedNoteLeaders ?? [], clean: check.clean });
+    }
+  },
+});
+```
+
+## Note leaders routed automatically
+
+Three small details in different trades, each note's leader following a line's named point with route "auto": an architectural sill whose leader bends around another note, a mechanical duct raised after its note was drawn so the leader follows and is routed again, and a structural footing whose note sits beyond a dimension, so the route is reported unresolved and still prints. drafting.leaderRoutes reads each status; drafting.leaderRouting turns one back into a leader placed by hand.
+
+Run it: `npm run example -- leader-routing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/leader-routing.ts`](../../packages/bim-script/examples/leader-routing.ts).
+
+```ts
+/**
+ * Note leaders routed automatically. Three small details in different trades, each note's leader following a line's
+ * named point (`drafting.follow`) with `route: "auto"`, so its path is chosen when the view draws:
+ *
+ * - An architectural sill whose straight leader would run through another note: the route bends around it.
+ * - A mechanical duct that is raised after its note is drawn: the leader follows the duct and is routed again.
+ * - A structural footing whose note sits beyond a full-height dimension: no path gets past it. The route is reported
+ *   unresolved and the least bad path is drawn; nothing stops the sheet from printing.
+ *
+ * `drafting.leaderRoutes` reads each route's status, bends and issues. `drafting.leaderRouting` turns routing off again
+ * for a note, which keeps its tip and what it follows.
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const architectural = drafting.view(ctx, { name: "ROUTE — ARCHITECTURAL SILL", scale: 16, discipline: "architecture" });
+    drafting.line(ctx, { view: architectural, from: pt(0, -6), to: pt(0, 40), lineStyle: "wide" });
+    const sill = drafting.line(ctx, { view: architectural, from: pt(0, 0), to: pt(8, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: architectural, at: pt(14, 8), text: "SEALANT AND BACKER ROD", width: inch(1.4), leaders: [{ to: pt(0, 16), elbow: pt(10, 7) }] });
+    const sillNote = drafting.note(ctx, { view: architectural, at: pt(36, 8), text: "SILL PAN FLASHING", width: inch(1.3), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, architectural);
+
+    const mechanical = drafting.view(ctx, { name: "ROUTE — MECHANICAL DUCT RAISED", scale: 16, discipline: "mechanical" });
+    const duct = drafting.line(ctx, { view: mechanical, from: pt(0, 0), to: pt(40, 0), lineStyle: "wide" });
+    drafting.note(ctx, { view: mechanical, at: pt(50, 20), text: "SUPPLY DUCT", width: inch(1.1), leaders: [{ to: drafting.follow(ctx, duct, "end"), route: "auto" }] });
+    drafting.modify(ctx, { view: mechanical, items: [duct], op: { op: "move", dx: inch(0), dy: inch(10) } });
+    drafting.fitCrop(ctx, mechanical);
+
+    const structural = drafting.view(ctx, { name: "ROUTE — STRUCTURAL FOOTING", scale: 16, discipline: "structure" });
+    const top = drafting.line(ctx, { view: structural, from: pt(-30, 0), to: pt(30, 0), lineStyle: "wide" });
+    drafting.dimension(ctx, { view: structural, from: pt(38, -54), to: pt(38, 54) });
+    drafting.note(ctx, { view: structural, at: pt(50, 16), text: "T.O. FOOTING", width: inch(1.0), leaders: [{ to: drafting.follow(ctx, top, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, structural);
+
+    for (const [label, view] of [["architectural", architectural], ["mechanical", mechanical], ["structural", structural]] as const) {
+      for (const r of drafting.leaderRoutes(ctx, view)) ctx.report(`Route: ${label}`, { status: r.status, bends: r.bends, lengthMm: r.lengthMm, target: r.target, issues: r.issues.map((i) => i.kind) });
+    }
+    // Back to a leader placed by hand: the tip and the reference stay.
+    drafting.leaderRouting(ctx, { view: architectural, note: sillNote, route: "manual" });
+    ctx.report("Placed by hand again", { routed: drafting.leaderRoutes(ctx, architectural).length });
+  },
+});
+```
+
+## Notes composed across a view
+
+A window jamb whose routed notes were dropped in a heap beside the work, plus one note placed by hand. drafting.composeNotes proposes where the routed notes should sit and changes nothing; its report gives each note's outcome and move and the view's conflicts before and after, read from the drawing. drafting.applyComposition then makes the moves as ordinary note moves; the note placed by hand, every tip and what each leader follows stay as they were.
+
+Run it: `npm run example -- compose-notes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/compose-notes.ts`](../../packages/bim-script/examples/compose-notes.ts).
+
+```ts
+/**
+ * Notes composed across a view. A window jamb whose notes were dropped in a heap beside the work, every leader routed
+ * (`route: "auto"`) and following a line's named point, plus one note placed by hand:
+ *
+ * 1. `drafting.composeNotes` proposes where the routed notes should sit. It changes nothing; the report shows each
+ *    note's outcome and move, and the view's conflicts before and after, read from the drawing with the moves made.
+ * 2. `drafting.applyComposition` makes the moves as ordinary note moves. The note placed by hand, every tip and what
+ *    each leader follows stay as they were.
+ *
+ * A note can be kept out with `lock`, or the proposal limited with `only`. A view the composer can't fix is reported
+ * `unresolved`, and each such note says what still collides.
+ */
+import { defineScript, units, drafting } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const pt = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const view = drafting.view(ctx, { name: "WINDOW JAMB, NOTES COMPOSED", scale: 10, discipline: "architecture" });
+    drafting.line(ctx, { view, from: pt(0, -200), to: pt(0, 1400), lineStyle: "wide" });
+    drafting.line(ctx, { view, from: pt(200, -200), to: pt(200, 1400), lineStyle: "wide" });
+    const head = drafting.line(ctx, { view, from: pt(-60, 1000), to: pt(260, 1000) });
+    const sill = drafting.line(ctx, { view, from: pt(-60, 200), to: pt(260, 200) });
+    const trim = drafting.line(ctx, { view, from: pt(200, 560), to: pt(260, 560) });
+    // Dropped in a heap: overlapping words, crossing leaders.
+    drafting.note(ctx, { view, at: pt(520, 760), text: "HEAD FLASHING, LAP OVER WRB", width: mm(34), leaders: [{ to: drafting.follow(ctx, head, "end"), route: "auto" }] });
+    drafting.note(ctx, { view, at: pt(530, 730), text: "SILL PAN FLASHING, END DAMS", width: mm(34), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.note(ctx, { view, at: pt(540, 700), text: "INTERIOR TRIM", width: mm(34), leaders: [{ to: drafting.follow(ctx, trim, "end"), route: "auto" }] });
+    const placed = drafting.note(ctx, { view, at: pt(520, 1260), text: "WRB, PLACED BY HAND", width: mm(34), leaders: [{ to: pt(0, 1200), elbow: pt(400, 1230) }] });
+    drafting.fitCrop(ctx, view);
+
+    const proposal = drafting.composeNotes(ctx, { view });
+    ctx.report("Proposal", {
+      status: proposal.status,
+      before: proposal.before,
+      after: proposal.after,
+      notes: proposal.notes.map((n) => ({ note: n.itemId, outcome: n.outcome, movePaperMm: n.movePaperMm, reason: n.reason })),
+    });
+    const moved = drafting.applyComposition(ctx, proposal);
+    ctx.report("Applied", { moved, placedByHandStays: proposal.notes.find((n) => n.itemId === placed)?.outcome });
+  },
+});
+```
+
+## Reinforced structural details
+
+A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.
+
+Run it: `npm run example -- structural-reinforcement-details`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-reinforcement-details.ts`](../../packages/bim-script/examples/structural-reinforcement-details.ts).
+
+```ts
+/**
+ * Reinforced structural details composed from general drafting primitives: a pad footing with pedestal and dowels, a
+ * wall on a strip footing, a slab on grade, and a tied column section.
+ *
+ * Nothing here is structural-specific except the callout wording. Concrete and earth are `drafting.region` and
+ * `drafting.regionBelow`; a bar, a dowel and a tie are `drafting.path` (bends, hooks, width, closed, repeat); bar
+ * sections are `drafting.distribute`; grade lines are `drafting.chain`; levels are `drafting.elevationMarker`; break
+ * symbols are `drafting.breakLine`; callouts are `drafting.calloutStack`. Appearance comes from stored graphic styles.
+ * Every dimension below is an argument of the detail it draws, so the same helpers draw any size, at any scale.
+ *
+ * Every number in the parameter blocks is an illustrative drawing input, not a design: this example does not size,
+ * check or code-check anything, and no primitive assumes a bar size, bend radius, hook, lap, development length or cover.
+ * Run with `npm run example -- structural-reinforcement-details`.
+ */
+import { defineScript, units, documents, drafting, reinforcement } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+/** Illustrative drawing inputs (inches). */
+const BAR = { dia: 0.625, bend: 3, cover: 3, tieDia: 0.5, tieBend: 1, tieTail: 3, tieHookDeg: 135, toe: 14, spacing: 12 };
+const PAD = { width: 72, thick: 18, pedWidth: 24, pedHeight: 30, scale: 24 };
+const WALL = { footWidth: 48, footThick: 12, wallThick: 12, wallHeight: 48, fillHeight: 12, scale: 24 };
+const SLAB = { length: 96, thick: 6, earthDepth: 14, barDepth: 2, scale: 12 };
+const COLUMN = { width: 18, depth: 24, scale: 12 };
+/** Bar sections are drawn at paper size (1/16" on the sheet), not true size, as a drafting symbol. */
+const dot = (scale: number) => inch(scale / 16);
+const SIZE = inch(0.1875);
+const TEXT = inch(0.09375);
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const concrete = drafting.graphicStyle(ctx, { name: "Cast-in-place concrete", fill: "opaque", cutPen: "heavy" });
+    const earth = drafting.graphicStyle(ctx, { name: "Earth", fill: "hatch", hatch: "earth", cutPen: "medium", tone: "halftone" });
+    const rebar = drafting.graphicStyle(ctx, { name: "Reinforcing bar", projectionPen: "wide" });
+    const barDot = drafting.graphicStyle(ctx, { name: "Reinforcing bar section", fill: "solid", grey: 0, cutPen: "thin" });
+    const gradeFinished = drafting.graphicStyle(ctx, { name: "Finished grade", projectionPen: "wide" });
+    const gradeExisting = drafting.graphicStyle(ctx, { name: "Existing grade", projectionPen: "medium", linePattern: "dashed" });
+    const thin = { weight: "thin" } as const;
+
+    /** A concrete rectangle: lower-left corner, width, height. */
+    const concreteRect = (view: string, x: number, y: number, w: number, h: number) => drafting.region(ctx, { view, rect: { at: pt(x, y), width: inch(w), height: inch(h) }, style: concrete });
+    /** A bar: a path through its centreline points, at the style's pen. */
+    const bar = (view: string, points: ReadonlyArray<readonly [number, number]>, extra: Partial<Parameters<typeof drafting.path>[1]> = {}) =>
+      drafting.path(ctx, { view, points: points.map(([x, y]) => pt(x, y)), bendRadius: inch(BAR.bend), style: rebar, ...extra });
+    /** An L-shaped bar: a leg up from the corner and a toe along the footing, away from the centre. */
+    const lBar = (view: string, corner: readonly [number, number], legUp: number, toe: number) => bar(view, [[corner[0], corner[1] + legUp], corner, [corner[0] + toe, corner[1]]]);
+    /** Bar sections in a row, `from` to `to`. */
+    const dots = (view: string, scale: number, from: readonly [number, number], to: readonly [number, number], arr: { count?: number; spacing?: number; align?: "start" | "center" | "end" }) =>
+      drafting.distribute(ctx, { view, path: [pt(...from), pt(...to)], diameter: dot(scale), style: barDot, ...(arr.count !== undefined ? { count: arr.count } : {}), ...(arr.spacing !== undefined ? { spacing: inch(arr.spacing) } : {}), ...(arr.align ? { align: arr.align } : {}) });
+    const level = (view: string, at: readonly [number, number], label: string, feet: number, side: "left" | "right", lineLength?: number) =>
+      drafting.elevationMarker(ctx, { view, at: pt(...at), glyph: "triangle", label, elevation: units.ft(feet), side, size: SIZE, textHeight: TEXT, ...(lineLength ? { lineLength: inch(lineLength) } : {}), ...thin });
+    const grade = (view: string, kind: typeof gradeFinished, points: ReadonlyArray<readonly [number, number]>) => drafting.chain(ctx, { view, points: points.map(([x, y]) => pt(x, y)), style: kind });
+
+    // 1. Pad footing with a pedestal and L-bar dowels.
+    const pad = drafting.view(ctx, { name: "REINFORCED PAD FOOTING WITH PEDESTAL", scale: PAD.scale, discipline: "structure" });
+    const hw = PAD.width / 2;
+    drafting.regionBelow(ctx, { view: pad, path: [pt(-hw - 24, 0), pt(hw + 24, 0)], depth: inch(PAD.thick + 18), boundary: false, style: earth });
+    concreteRect(pad, -hw, -PAD.thick, PAD.width, PAD.thick);
+    concreteRect(pad, -PAD.pedWidth / 2, 0, PAD.pedWidth, PAD.pedHeight);
+    grade(pad, gradeFinished, [[-hw - 24, 0], [-hw, 0]]);
+    grade(pad, gradeFinished, [[hw, 0], [hw + 24, 0]]);
+    const padBar = -PAD.thick + BAR.cover + BAR.dia / 2;
+    bar(pad, [[-hw + BAR.cover, padBar], [hw - BAR.cover, padBar]]);
+    dots(pad, PAD.scale, [-hw + BAR.cover, padBar + 3], [hw - BAR.cover, padBar + 3], { spacing: BAR.spacing, align: "center" });
+    const dowelX = PAD.pedWidth / 2 - BAR.cover - BAR.dia / 2;
+    const dowelBase = padBar + BAR.dia + 0.1;
+    const dowelUp = PAD.pedHeight - BAR.cover - dowelBase;
+    lBar(pad, [-dowelX, dowelBase], dowelUp, -BAR.toe);
+    lBar(pad, [dowelX, dowelBase], dowelUp, BAR.toe);
+    level(pad, [PAD.pedWidth / 2, PAD.pedHeight], "T.O. CONC.", 100, "right", 24);
+    level(pad, [hw, -PAD.thick], "T.O. FTG", 97.5, "right", 20);
+    drafting.calloutStack(ctx, {
+      view: pad,
+      side: "left",
+      x: inch(-hw - 30),
+      topY: inch(PAD.pedHeight + 4),
+      width: inch(2.2),
+      notes: [
+        { text: [reinforcement.label(ctx, { count: 2, bar: "L-BAR DOWELS" }), "\nW/ ", inch(BAR.toe), " TOE"], to: pt(-dowelX, dowelBase + dowelUp / 2) },
+        { text: "CAST-IN-PLACE CONCRETE\nPEDESTAL", to: pt(-PAD.pedWidth / 2, PAD.pedHeight * 0.7) },
+        { text: ["BOTTOM BARS @ ", inch(BAR.spacing), " O.C. E.W."], to: pt(-hw + 6, padBar) },
+      ],
+    });
+
+    // 2. Wall on a strip footing, retained fill on the left, natural ground on the right.
+    const wall = drafting.view(ctx, { name: "REINFORCED WALL ON STRIP FOOTING", scale: WALL.scale, discipline: "structure" });
+    const fh = WALL.footWidth / 2;
+    const wt = WALL.wallThick / 2;
+    drafting.regionBelow(ctx, { view: wall, path: [pt(-fh - 24, WALL.fillHeight), pt(-wt, WALL.fillHeight), pt(-wt, 0), pt(wt, 0), pt(fh + 24, 0)], depth: inch(WALL.footThick + 12), boundary: false, style: earth });
+    concreteRect(wall, -fh, -WALL.footThick, WALL.footWidth, WALL.footThick);
+    concreteRect(wall, -wt, 0, WALL.wallThick, WALL.wallHeight);
+    grade(wall, gradeExisting, [[-fh - 24, -6], [-fh, -6]]);
+    grade(wall, gradeFinished, [[-fh - 24, WALL.fillHeight], [-wt, WALL.fillHeight]]);
+    grade(wall, gradeFinished, [[wt, 0], [fh + 24, 0]]);
+    const footBar = -WALL.footThick + BAR.cover + BAR.dia / 2;
+    dots(wall, WALL.scale, [-fh + BAR.cover, footBar], [fh - BAR.cover, footBar], { count: 4 });
+    for (const side of [-1, 1]) lBar(wall, [side * 2.5, footBar + 1.2], WALL.wallHeight - 4, side * 10);
+    drafting.breakLine(ctx, { view: wall, from: pt(-wt - 6, WALL.wallHeight), to: pt(wt + 6, WALL.wallHeight), maskSide: "right", maskDepth: inch(0.1) });
+    level(wall, [wt, WALL.wallHeight], "T.O. CONC.", 104, "right", 16);
+    level(wall, [fh, 0], "FIN. GRADE", 100, "right");
+    drafting.calloutStack(ctx, {
+      view: wall,
+      side: "left",
+      x: inch(-fh - 30),
+      topY: inch(WALL.wallHeight - 2),
+      width: inch(2.2),
+      notes: [
+        { text: reinforcement.label(ctx, { bar: "VERT. DOWELS" }), to: pt(-2.5, WALL.wallHeight / 2) },
+        { text: reinforcement.label(ctx, { count: 4, bar: "LONG. BARS", note: "CONT." }), to: pt(-fh + BAR.cover, footBar) },
+        { text: "EXISTING GRADE", to: pt(-fh - 12, -6) },
+        { text: "RETAINED FILL", to: pt(-fh - 6, WALL.fillHeight) },
+      ],
+    });
+
+    // 3. Slab on grade over earth: a bar in section, a row of bar sections, break lines at both ends.
+    const slab = drafting.view(ctx, { name: "REINFORCED SLAB ON GRADE", scale: SLAB.scale, discipline: "structure" });
+    const sl = SLAB.length / 2;
+    drafting.regionBelow(ctx, { view: slab, path: [pt(-sl, 0), pt(sl, 0)], depth: inch(SLAB.earthDepth), boundary: false, style: earth });
+    concreteRect(slab, -sl, 0, SLAB.length, SLAB.thick);
+    const slabBar = SLAB.thick - SLAB.barDepth - BAR.dia / 2;
+    bar(slab, [[-sl + 2, slabBar], [sl - 2, slabBar]]);
+    dots(slab, SLAB.scale, [-sl + 6, slabBar - 1.2], [sl - 6, slabBar - 1.2], { spacing: BAR.spacing, align: "center" });
+    for (const x of [-sl, sl]) drafting.breakLine(ctx, { view: slab, from: pt(x, -2), to: pt(x, SLAB.thick + 2), maskSide: x < 0 ? "left" : "right", maskDepth: inch(0.1) });
+    level(slab, [-sl, SLAB.thick], "T.O. CONC.", 100, "left", 14);
+    drafting.calloutStack(ctx, {
+      view: slab,
+      side: "right",
+      x: inch(sl + 12),
+      topY: inch(SLAB.thick + 8),
+      width: inch(2.2),
+      notes: [
+        { text: ["MESH BARS @ ", inch(BAR.spacing), " O.C. E.W."], to: pt(sl * 0.6, slabBar) },
+        { text: [inch(SLAB.thick), " CONCRETE SLAB ON GRADE"], to: pt(sl * 0.2, SLAB.thick / 2) },
+      ],
+    });
+
+    // 4. Column section: perimeter bar sections and a closed tie with a hook, cover stated.
+    const column = drafting.view(ctx, { name: "TIED COLUMN SECTION", scale: COLUMN.scale, discipline: "structure" });
+    const { width: cw, depth: cd } = COLUMN;
+    concreteRect(column, 0, 0, cw, cd);
+    const tieInset = BAR.cover + BAR.tieDia / 2;
+    const tl = [tieInset, tieInset] as const;
+    const tu = [cw - tieInset, cd - tieInset] as const;
+    // counter-clockwise from the lower left, so `cornerTails` tail into the core
+    drafting.path(ctx, { view: column, points: [pt(tl[0], tl[1]), pt(tu[0], tl[1]), pt(tu[0], tu[1]), pt(tl[0], tu[1])], closed: true, bendRadius: inch(BAR.tieBend), cornerTails: { vertex: 3, angleDeg: BAR.tieHookDeg, extension: inch(BAR.tieTail), separation: inch(BAR.tieDia) }, style: rebar });
+    const inset = BAR.cover + BAR.tieDia + BAR.dia / 2;
+    for (const y of [inset, cd - inset]) dots(column, COLUMN.scale, [inset, y], [cw - inset, y], { count: 3 });
+    for (const x of [inset, cw - inset]) dots(column, COLUMN.scale, [x, inset + 6.5], [x, cd - inset - 6.5], { count: 2 });
+    drafting.calloutStack(ctx, {
+      view: column,
+      side: "right",
+      x: inch(cw + 6),
+      topY: inch(cd - 2),
+      width: inch(2.2),
+      notes: [
+        { text: reinforcement.label(ctx, { count: 10, bar: "LONG. BARS" }), to: pt(cw - inset, cd - inset) },
+        { text: `CLOSED TIE W/ ${BAR.tieHookDeg}° HOOK`, to: pt(cw - BAR.cover, cd / 2) },
+        { text: [inch(BAR.cover), " CLR. COVER"], to: pt(cw, cd / 4) },
+      ],
+    });
+
+    for (const view of [pad, wall, slab, column]) drafting.fitCrop(ctx, view, { margin: inch(0.35) });
+
+    const sheet = documents.sheet(ctx, { number: "S-502", name: "REINFORCED STRUCTURAL DETAILS", discipline: "structure" });
+    documents.place(ctx, sheet, pad, { x: inch(8), y: inch(15) });
+    documents.place(ctx, sheet, wall, { x: inch(26), y: inch(15) });
+    documents.place(ctx, sheet, slab, { x: inch(8), y: inch(5) });
+    documents.place(ctx, sheet, column, { x: inch(26), y: inch(5) });
+    ctx.label("Reinforced structural details S-502");
+  },
+});
+```
+
+## Structural details under graphic styles
+
+A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.
+
+Run it: `npm run example -- structural-detail-styles`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-detail-styles.ts`](../../packages/bim-script/examples/structural-detail-styles.ts).
+
+```ts
+/**
+ * Structural details under graphic styles: a pad footing, a wall on a strip footing, and a slab on grade, each drawn as
+ * native regions that name a stored graphic style, placed on sheet S-501.
+ *
+ * `drafting.graphicStyle` stores two styles once: cast-in-place concrete (opaque white under a heavy cut outline)
+ * and earth fill (a hatch under a medium outline). Items name a style with `style`. An item's own `weight`, `pattern`,
+ * `tone` or fill still wins over the style; an item that names no style draws as it always did. The projection pen
+ * styles the grade line and the centerline. Run with `npm run example -- structural-detail-styles`.
+ */
+import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
+
+const inch = units.in;
+const pt = (x: number, y: number) => ({ x: inch(x), y: inch(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const concrete = drafting.graphicStyle(ctx, { name: "Cast-in-place concrete", fill: "opaque", cutPen: "heavy" });
+    const earth = drafting.graphicStyle(ctx, { name: "Earth", fill: "hatch", hatch: "earth", cutPen: "medium", tone: "halftone" });
+    const grade = drafting.graphicStyle(ctx, { name: "Grade line", projectionPen: "wide" });
+    const center = drafting.graphicStyle(ctx, { name: "Centerline", projectionPen: "thin", linePattern: "center" });
+
+    // 1. Pad footing with a pedestal: two regions, each its own outline.
+    const pad = drafting.view(ctx, { name: "PAD FOOTING WITH PEDESTAL", scale: 24, discipline: "structure" });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-30, -30), width: inch(60), height: inch(30) }, style: earth });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-24, -18), width: inch(48), height: inch(18) }, style: concrete });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-9, 0), width: inch(18), height: inch(30) }, style: concrete });
+    drafting.line(ctx, { view: pad, from: pt(-40, 0), to: pt(-9, 0), style: grade });
+    drafting.line(ctx, { view: pad, from: pt(0, -34), to: pt(0, 36), style: center });
+
+    // 2. Wall on a strip footing: the wall and footing keep their own outlines at the interface.
+    const wall = drafting.view(ctx, { name: "WALL ON STRIP FOOTING", scale: 24, discipline: "structure" });
+    drafting.region(ctx, { view: wall, rect: { at: pt(-18, -12), width: inch(36), height: inch(12) }, style: concrete });
+    drafting.region(ctx, { view: wall, rect: { at: pt(-6, 0), width: inch(12), height: inch(36) }, style: concrete });
+    drafting.line(ctx, { view: wall, from: pt(-30, 0), to: pt(-6, 0), style: grade });
+    drafting.line(ctx, { view: wall, from: pt(6, 0), to: pt(30, 0), style: grade });
+
+    // 3. Slab on grade over compacted fill, with one explicit override: this slab edge is drawn at the item's own weight.
+    const slab = drafting.view(ctx, { name: "SLAB ON GRADE", scale: 12, discipline: "structure" });
+    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -12), width: inch(72), height: inch(8) }, style: earth });
+    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -4), width: inch(72), height: inch(5) }, style: concrete, weight: "wide" });
+
+    for (const view of [pad, wall, slab]) drafting.fitCrop(ctx, view, { margin: inch(0.35) });
+
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "STRUCTURAL DETAILS", discipline: "structure" });
+    documents.place(ctx, sheet, pad, { x: inch(8), y: inch(15) });
+    documents.place(ctx, sheet, wall, { x: inch(20), y: inch(15) });
+    documents.place(ctx, sheet, slab, { x: inch(14), y: inch(6) });
+    ctx.label("Structural details S-501 under graphic styles");
+  },
+});
+```
+
 ## Precast connection details
 
 A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.
@@ -31418,6 +31960,86 @@ export default defineScript({
     const chosen = found.suggestions.find((s) => s.rank === values.use_route);
     if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
     ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+## Whole services past wood framing: a branched water main, a drain and a duct together
+
+Frames a 2x10 floor, runs a cold water main with a branch and two risers and a sloped drain with its own branch, both through the joists' edges, and asks structural.suggestNetworkRoutes for ways to move the two trades together. Reports what each member allows, each way with its steps, and what limited the search. Puts one in the preview when use_route names its rank. Any linked IFC file's pipes and ducts near the framing are read with structural.linkedServiceContacts. Code record is a SAMPLE.
+
+Run it: `npm run example -- wood-network-routes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-network-routes.ts`](../../packages/bim-script/examples/wood-network-routes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Whole services past wood framing, two trades in one change: a branched cold
+ * water main with its risers, and a sloped drain with its own branch.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. A 2x10 floor on two walls.
+ * 3. A water main across the joists' bottom edge, with a riser at each end and
+ *    a branch, and a drain that nicks them on its way out.
+ * 4. Ask for ways to take both past the framing together
+ *    (structural.suggestNetworkRoutes). That changes nothing: a person picks.
+ * 5. Set `use_route` to a rank to put that way in the preview, read again.
+ * 6. Pipes and ducts of any linked IFC file near this framing
+ *    (structural.linkedServiceContacts). Read only.
+ *
+ * Run it: `npm run example -- wood-network-routes`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -560];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: { use_route: { type: "number", label: "Way to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame a small wood floor, run a branched water main and a drain that cut its joists, and suggest ways to move both together, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the network routes example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "NR Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "NR Level 2", elevation: ft(9) });
+    const supports = [0, 12].map((y) => building.wall(ctx, { level: l1, from: at(0, y), to: at(16, y), thickness: inch(5.5), height: inch(98) }));
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, supports, joistSize: "2x10", spacing: inch(16), direction: 90 });
+
+    // The joists run from 98 to 107.25 in above Level 1. Both services cut their bottom edge.
+    const water = { id: ctx.id("system-water"), kind: "domestic_cold_water", name: "NR-DCW" } as const;
+    const [low, high] = [inch(40), inch(98.5)];
+    const main = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water, height: low, points: [{ ...at(2, 6), height: low }, { ...at(2, 6), height: high }, { ...at(12, 6), height: high }, { ...at(12, 6), height: low }] }).segment(2);
+    routes.branch(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: water, trunk: main, points: [at(7, 6), at(7, 9)] });
+    const waste = { id: ctx.id("system-waste"), kind: "sanitary", name: "NR-SAN" } as const;
+    const drain = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system: waste, height: inch(99.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(3, 3), at(13, 3)] }).segment(1);
+
+    const clearance = inch(0.5);
+    const found = structural.suggestNetworkRoutes(ctx, { of: ["NR-DCW", drain], clearance });
+    ctx.report("4. What is there", { networks: found.networks, meets: [...new Set(found.conflicts.map((c) => c.text))], allowed: found.allowed });
+    ctx.report("4. Ways to move both", {
+      status: found.status, message: found.message,
+      ways: found.suggestions.map((s) => ({ rank: s.rank, steps: s.changes, because: s.because, leastSlopeInPerFt: s.leastSlopeInPerFt, notes: s.notes })),
+      limits: found.limits,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("5. Used", structural.useNetworkRoute(ctx, found, chosen).notes);
+
+    if (ctx.model.linkedModels().length) {
+      const linked = structural.linkedServiceContacts(ctx, { hosts: [floor], clearance });
+      ctx.report("6. Linked services", { links: linked.links, contacts: linked.contacts.map((c) => `${c.class}: ${c.name} (${c.globalId}). ${c.why}`) });
+    }
+    ctx.label("Whole services past wood framing, two trades in one change. SAMPLE layout, not for construction.");
   },
 });
 ```

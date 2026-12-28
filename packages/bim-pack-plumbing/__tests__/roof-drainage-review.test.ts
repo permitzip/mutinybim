@@ -9,7 +9,7 @@ import { asElementId, builtinPartType, DEFAULT_SETTINGS, OPENING_SILL_KEY, planC
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { measure, measureIn } from "@permitzip/bim-units";
-import { reviewRoofDrainage, roofDrainageSpec, type PipeSystemSizing, type RoofDrainageReview } from "../src";
+import { reviewRoofDrainage, ROOF_DRAINAGE_TEMPLATE, roofDrainageSpec, type PipeSystemSizing, type RoofDrainageReview } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -134,6 +134,35 @@ describe("plumbing.review_roof_drainage", () => {
     expect(found(r, spec)).toContain("overflow_area_short");
   });
 
+  it("checks the actual opening across a wall perpendicular to the roof edge", () => {
+    const at = (insideMm: number, sill = TOP + 75) => roof().drain("RD", RD, 20, 15, 1200).pipe("RD", 20, 15, "storm").rain("storm")
+      .ok({ type: "create_element", elementId: "cross", kind: "wall", levelId: "L1", placement: { kind: "line", start: p(20, 25), end: p(20, 35) }, size: { heightMm: TOP + 900, thicknessMm: 200 } } as Command)
+      .ok({ type: "create_hosted", elementId: "cut", kind: "opening", openingType: "opening", hostId: "cross", s: 5 * FT - insideMm, side: 1, size: { widthMm: 100, heightMm: 100 }, values: { [OPENING_SILL_KEY]: sill } } as Command);
+    const options = { scuppers: ["cut"] };
+    // The 100 mm cut ends 30 mm inside the roof even though its centre is within half the wall thickness.
+    const missed = at(80);
+    expect(review(missed, options)).toMatchObject({ overflows: [], problems: [
+      { problem: "not_on_roof", elementIds: ["cut", "cross"] }, { problem: "no_overflow" },
+    ] });
+    missed.drain("ORD", ORD, 23, 15, 600).pipe("ORD", 23, 15, "overflow").rain("overflow");
+    expect(found(missed, options)).toEqual(["not_on_roof", "overflow_area_short"]);
+    expect(found(at(0), options)).toEqual([]);
+    expect(found(at(0, TOP + 650), options)).toEqual(["not_on_roof", "no_overflow"]);
+  });
+
+  it("accepts a flush wall face only where the opening meets the roof", () => {
+    const at = (gapMm: number, stationMm: number) => {
+      const y = 30 * FT + 100 + gapMm;
+      return roof().drain("RD", RD, 20, 15, 1200).pipe("RD", 20, 15, "storm").rain("storm")
+        .ok({ type: "create_element", elementId: "wall", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y }, end: { x: 60 * FT, y } }, size: { heightMm: TOP + 900, thicknessMm: 200 } } as Command)
+        .ok({ type: "create_hosted", elementId: "hole", kind: "opening", openingType: "opening", hostId: "wall", s: stationMm, side: 1, size: { widthMm: 300, heightMm: 100 }, values: { [OPENING_SILL_KEY]: TOP + 75 } } as Command);
+    };
+    const options = { scuppers: ["hole"] };
+    expect(found(at(0, 3000), options)).toEqual([]);
+    expect(found(at(0, 50 * FT), options)).toEqual(["not_on_roof", "no_overflow"]);
+    expect(found(at(1, 3000), options)).toEqual(["not_on_roof", "no_overflow"]);
+  });
+
   it("finds a drain above the low point of a falling roof", () => {
     // Rises 1/4 in a foot to the north: 15 ft up the slope is 3.75 in.
     const falling = { "architecture.roof_form": "shed", "architecture.slope_rise": 0.25 / 12, "architecture.slope_direction_deg": 90 };
@@ -175,6 +204,21 @@ describe("the roof drainage block", () => {
     expect(s.sections?.map((x) => x.title)).toEqual(["Drains", "Overflow: depth of water when it starts to run"]);
     expect(s.sections?.[0]?.rows[1]).toEqual(["RD-1", "Primary", "1200 sq ft", "37.4 gpm", "storm", expect.any(String)]);
     expect(s.reads).toEqual(expect.arrayContaining(["roof", "RD-1", "ORD-1", "storm", RD, "RD-1-p-s1"]));
+  });
+  it("identifies the missing input in the flow column", () => {
+    const noArea = spec(roof().drain("RD-1", RD, 20, 15, null), { rainfallInPerHr: 3 });
+    const noRain = spec(roof().drain("RD-1", RD, 20, 15, 1200));
+    if ("refused" in noArea) throw new Error(noArea.refused);
+    if ("refused" in noRain) throw new Error(noRain.refused);
+    expect(noArea.sections?.[0]?.rows[0]?.[3]).toBe("no area");
+    expect(noRain.sections?.[0]?.rows[0]?.[3]).toBe("no rainfall");
+  });
+  it("watches missing named drains without adding unlisted drains to the block", () => {
+    const r = roof().drain("RD-1", RD, 20, 15, 600);
+    const watches = ROOF_DRAINAGE_TEMPLATE.additionalReads?.(r.head, { subjectId: asElementId("roof"), options: { drains: "RD-1, RD-2" } });
+    r.drain("RD-2", RD, 22, 15, 600).drain("RD-3", RD, 24, 15, 600);
+    expect(watches?.(r.head.elements["RD-2"]!)).toBe(true);
+    expect(watches?.(r.head.elements["RD-3"]!)).toBe(false);
   });
   it("refuses in words", () => {
     expect(spec(good(), { rain: 3 })).toEqual({ refused: expect.stringMatching(/rain is not an option/) });
