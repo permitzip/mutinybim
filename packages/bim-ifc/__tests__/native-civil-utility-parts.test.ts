@@ -72,6 +72,15 @@ test.each([
   ["category disagrees", (p: ImportProduct): ImportProduct => ({ ...p, statedPart: { ...p.statedPart!, category: "generic" } })],
   ["class disagrees", (p: ImportProduct): ImportProduct => ({ ...p, statedPart: { ...p.statedPart!, classId: "civil.outfall" } })],
   ["body is obscured", (p: ImportProduct): ImportProduct => ({ ...p, geometry: { ...p.geometry, unread: "a boolean cut" } })],
+  ["profile is tilted despite a vertical sweep", (p: ImportProduct): ImportProduct => ({
+    ...p, geometry: { ...p.geometry, extrusions: p.geometry.extrusions.map((solid) => {
+      const centre = solid.circle!.centre;
+      return { ...solid, base: solid.base.map((point) => {
+        const offset = (point.x - centre.x) * Math.SQRT1_2;
+        return { ...point, x: centre.x + offset, z: centre.z + offset };
+      }) };
+    }) },
+  })],
   ["port lacks measurement", (p: ImportProduct): ImportProduct => ({ ...p, ports: p.ports.map((x, i) => i ? x : { ...x, size: null }) })],
   ["port service disagrees", (p: ImportProduct): ImportProduct => ({ ...p, ports: p.ports.map((x, i) => i ? x : { ...x, statedConnector: { id: x.statedConnector!.id, systemKind: "invalid" } }) })],
   ["connector property conflicts", (p: ImportProduct): ImportProduct => ({ ...p, ports: p.ports.map((x, i) => i ? x : { ...x, systemKind: "different" }) })],

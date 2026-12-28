@@ -470,7 +470,6 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
     /** Where the type came from (project number, file). Never client data in git. */
     origin: z.string().max(200).optional(),
     /** True when no real geometry was available and the box came from the type's bounding box. */
-    /** False for a measured native primitive. Older box imports always store true. */
     boundingBoxGeometry: z.boolean(),
   }),
   /** Drafted from a manufacturer's cut sheet (a PDF on a project). */
@@ -487,7 +486,7 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
    */
   z.object({ kind: z.literal("script"), key: z.string().min(1).max(120).optional(), version: z.string().min(1).max(40).optional() }),
   /**
-   * Brought in from a linked IFC model (import/): the entity and type name it was, as a box of its extent, and its
+   * Brought in from a linked IFC model (import/): the source entity and type name, and its
    * effective predefined type when the file says one. Only a checked exact generic import opts into
    * retaining the class on export. Other imports and old files carry provenance alone.
    */
@@ -497,6 +496,7 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
     predefinedType: z.string().min(1).max(80).optional(),
     exportClass: partExportClassSchema.optional(),
     typeName: z.string().min(1).max(200),
+    /** Older IFC imports stored only true. A measured native primitive requires a compatible peer. */
     boundingBoxGeometry: z.boolean(),
   }),
 ]);
@@ -582,6 +582,12 @@ export const partDatumFramesSchema = z.array(z.object({
   originMm: dim3Schema,
   yawDeg: z.number().finite().min(-360).max(360),
 }).strict()).max(24).refine(frames => new Set(frames.map(f => f.name)).size === frames.length, "Frame names must be unique within a part type");
+
+/** Older editors only accept IFC types whose source describes a bounding box. */
+export const PARTS_IFC_MEASURED_GEOMETRY_FEATURE = "parts:ifc_measured_geometry_1";
+export function hasMeasuredIfcSource(def: PartTypeDefinition): boolean {
+  return def.source.kind === "ifc" && def.source.boundingBoxGeometry === false;
+}
 
 /** Maximum number of physical connectors on an authored or imported part type, regardless of load capacity. */
 export const PART_CONNECTOR_LIMIT = 96;
@@ -718,7 +724,7 @@ function visitPartDimensions(def: PartTypeDefinition, visit: (field: string, dim
     }
   }
   for (const { id, grip } of def.interactions ?? []) {
-    if (grip) for (const d of [...grip.at, grip.thicknessMm]) if (d !== undefined) visit(`interactions.${id}.grip`, d);
+    if (grip) for (const d of [...grip.at, grip.thicknessMm, grip.depthMm]) if (d !== undefined) visit(`interactions.${id}.grip`, d);
   }
   if (def.model && "symbols" in def.model) {
     for (const symbol of def.model.symbols) for (const label of symbol.texts ?? []) {
@@ -2179,6 +2185,7 @@ export function storedFormulas(def: PartTypeDefinition): string[] {
  */
 export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   const out: string[] = [];
+  if (hasMeasuredIfcSource(def)) out.push(PARTS_IFC_MEASURED_GEOMETRY_FEATURE);
   if (def.connectors.length > LEGACY_PART_CONNECTOR_LIMIT) out.push(PARTS_EXTENDED_CONNECTORS_FEATURE);
   if (def.geometry.length > LEGACY_PART_GEOMETRY_LIMIT) out.push(PARTS_EXTENDED_GEOMETRY_FEATURE);
   if (marksSupports(def)) out.push(PARTS_SUPPORT_SOLIDS_FEATURE);
