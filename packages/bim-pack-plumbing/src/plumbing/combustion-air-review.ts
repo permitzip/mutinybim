@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementsOfKind, intakeOf, isLiveElement, linkProblem, measureSelectedSpaceAreas, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
+  elementsOfKind, intakeOf, isLiveElement, linkProblem, measureSelectedSpaceVolume, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
   type BimElement, type ElementId, type ModelState, type PartInstance, type PartTypeDefinition, type Space,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
@@ -121,6 +121,7 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
     const el = elements[spaceId];
     if (el?.kind !== "space") return { refused: `${spaceId} is not a space in this read.` };
     if (el.levelId === undefined || spaceAreaM2(elements, el) === null) return { refused: `${spaceLabel(el)} isn't drawn on a level yet, so it has no size.` };
+    if (scope && !elements[el.levelId]) return { refused: "Read the level for every selected space. Add level to reads.kinds." };
     spaces.push(el);
   }
   const [space] = spaces;
@@ -174,15 +175,8 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
   const totalMbh = silent.length > 0 ? null : burning.reduce((t, a) => t + (a.input ? measureIn(a.input, "MBH") : 0), 0);
 
   // ---- the room's volume
-  const flat = spaces.filter((s) => !(typeof s.ceilingHeightMm === "number" && s.ceilingHeightMm > 0));
-  // A floor cannot supply two volumes of air. Even a nested space can have
-  // a different ceiling, so ask for separate footprints before adding volumes.
-  const { rows: floors, problems: floorProblems } = measureSelectedSpaceAreas(elements, spaces);
-  const nested = floors.find((floor) => floor.insideId !== null);
-  const floorProblem = floorProblems[0] ?? (nested ? `Space ${nested.space.id} is inside ${nested.insideId}. List only one for room volume.` : null);
-  const roomM3 = flat.length > 0 || floorProblem ? null : floors.reduce(
-    (sum, floor) => sum + (floor.areaM2 ?? 0) * ((floor.space.ceilingHeightMm ?? 0) / 1000), 0,
-  );
+  const { volumeM3: roomM3, missingHeight: flat, problems: floorProblems } = measureSelectedSpaceVolume(elements, spaces);
+  const floorProblem = floorProblems[0];
   const neededM3 = rule.roomVolume && totalMbh !== null ? (measureIn(rule.roomVolume.volume, "m3") * totalMbh) / measureIn(rule.roomVolume.per, "MBH") : null;
   let [byVolume, byOpenings]: [CombustionAirReview["byVolume"], CombustionAirReview["byOpenings"]] = ["not_used", "not_used"];
   if (rule.roomVolume && burning.length > 0) {

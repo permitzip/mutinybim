@@ -103,6 +103,27 @@ describe("plumbing.review_combustion_air", () => {
     expect(measureIn(review(stacked, byRoom(6), { openTo: ["upper"] }).roomVolume!, "ft3")).toBeCloseTo(1560, 1);
   });
 
+  it("requires the selected level for sliced reads", () => {
+    const { head } = new Plant();
+    const elements = { ...head.elements };
+    delete elements.L1;
+    expect(reviewCombustionAir({ ...head, elements }, { space: "mech", rule: { source: "x", ...byRoom(6) } }, { holdsAll: () => true } as never))
+      .toMatchObject({ refused: expect.stringContaining("level") });
+  });
+
+  it.each([0, 4, 8.999, 9])("compares occupied height at %i ft, independently of opening capacity", (feet) => {
+    const p = new Plant().ok({ type: "create_level", levelId: "L2", name: "Other", elevationMm: feet * FT })
+      .ok({ type: "create_space", spaces: [
+        { spaceId: "upper", levelId: "L2", number: "5", name: "Other", ceilingHeightMm: 8 * FT, outline: rect(0, 6) },
+      ] });
+    const result = review(p, { ...byRoom(6), ...byOpening({ count: 2 }) }, { ...both(), openTo: ["upper"] });
+    expect(result.byOpenings).toBe("enough");
+    if (feet < 9) {
+      expect(result).toMatchObject({ roomVolume: null, byVolume: "not_known" });
+      expect(result.problems.some(problem => problem.problem === "floor_area_unknown")).toBe(true);
+    } else expect(measureIn(result.roomVolume!, "ft3")).toBeCloseTo(1560, 1);
+  });
+
   it("refuses repeated openings, unrelated records and overflowing ratios", () => {
     const p = new Plant();
     const inlet = { id: "low", freeArea: in2(200) };
