@@ -3,6 +3,7 @@ import type { HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove,
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { replayField } from "./replay-field";
 import { onCompleteWorking, onUneditedInput, ScriptBuildError } from "./working";
 
 export type SlideCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
@@ -189,7 +190,9 @@ export async function drivenMotion(fixture: TierFixture, replay?: { witness: unk
   const { checkDeclaredTierWitness, paveTier, tierProblem } = await import("@permitzip/bim-moves");
   const problem = tierProblem(fixture);
   if (problem) throw new ScriptBuildError("Invalid driven motion declaration: " + problem);
-  const witness = replay === undefined ? paveTier(fixture).witness : replay.witness;
+  const field = replayField(replay, "witness");
+  if (field === null) return { witness: null, check: { status: "rejected", reason: "shape" } };
+  const witness = field ? field.value : paveTier(fixture).witness;
   const check = checkDeclaredTierWitness(witness, fixture);
   return { witness: check.status === "ok" ? witness : null, check };
 }
@@ -200,7 +203,9 @@ export type HeldTrackCheck =
 
 export async function heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }> {
   const { proveHeldTrack, checkDeclaredHeldTrackWitness } = await import("@permitzip/bim-moves");
-  const witness = replay === undefined ? proveHeldTrack(input) : replay.witness;
+  const field = replayField(replay, "witness");
+  if (field === null) return { witness: null, check: { ok: false, reason: "shape" } };
+  const witness = field ? field.value : proveHeldTrack(input);
   const check = checkDeclaredHeldTrackWitness(witness, input);
   return { witness: check.ok ? witness : null, check };
 }
@@ -211,8 +216,10 @@ export type LoadedHandoverCheck =
 
 export async function loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }> {
   const { proveLoadedHandover, checkLoadedHandoverForRequest } = await import("@permitzip/bim-moves");
+  const field = replayField(replay, "witness");
+  if (field === null) return { witness: null, check: { accepted: false, reason: "shape" } };
   const current = proveLoadedHandover(input);
-  const witness = replay === undefined ? current : replay.witness;
+  const witness: unknown = field ? field.value : current;
   const checked = checkLoadedHandoverForRequest(witness, input);
   if (!checked.accepted) return { witness: null, check: { accepted: false, reason: checked.reason } };
   const { verdict, stop } = current.result;

@@ -8,6 +8,7 @@
  */
 
 
+import { isWitnessData } from "./witness-data";
 import { canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
@@ -385,17 +386,10 @@ function readProof(f: TierFixture, proof: TierProof): TierSummary {
     stop: contact ? "contact" : rows.some(r => r.status === "short") ? "limit" : halt };
 }
 
-function isData(x: unknown): boolean {
-  if (x === null || typeof x === "string" || typeof x === "boolean") return true;
-  if (typeof x !== "object") return Number.isFinite(x);
-  if (isArray(x)) return Object.keys(x).length === x.length && x.every(isData);
-  return Object.values(x).every(isData);
-}
-
 /** Pass the receiving fixture to distinguish a valid proof of an old question. */
 export function checkTierWitness(input: unknown, receiving?: TierFixture): TierCheck {
   try {
-    assertProof(isData(input), "non-json");
+    assertProof(isWitnessData(input), "non-json");
     const parsed = tierWitnessSchema.safeParse(input);
     if (!parsed.success) return { status: "rejected", reason: "schema" };
     const w = parsed.data;
