@@ -123,6 +123,11 @@ In **Set up house framing**, enter the specified lumber and spans and select
 current model with those settings already selected. Review the reasons and
 select **Frame what is ticked** to make one undoable edit.
 
+Once saved, **Apply saved house framing** makes one undoable edit from a fresh
+proposal. It applies only ready items without warnings, leaves existing framing
+alone, and reports how many items need review. Open **Set up house framing** to
+review those items or choose a different selection.
+
 The settings are held in the editor session, scoped to the model and its unit
 system. They are not stored in the BIM file. A changed model is previewed again.
 The setup does not select sizes or check strength. To change the settings,

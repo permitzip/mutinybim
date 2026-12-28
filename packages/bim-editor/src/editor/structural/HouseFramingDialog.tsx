@@ -99,7 +99,7 @@ export function HouseFramingDialog({ open, onOpenChange, model, editBlocked, sub
             if (checked !== true) onRemember(null)
           }} />
           <label htmlFor="house-framing-remember" className="text-sm">
-            Remember these settings for this model during this editor session. Propose framing to save them.
+            Remember these settings for this model during this editor session. Propose framing to enable Apply saved house framing.
           </label>
         </div>}
         {savedDraft && items && <p className="text-sm text-muted-foreground" data-testid="house-framing-saved-preview">

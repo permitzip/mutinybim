@@ -1,12 +1,13 @@
 /** @jest-environment jsdom */
 /** Set up house framing on a real model: a 16 ft x 12 ft floor on two walls, proposed, applied as one edit, and kept the next time. */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { DEFAULT_SETTINGS, type Command, type ModelState, type Revision } from '@permitzip/bim-kernel'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { floorFramingOf, isFloorFraming } from '@permitzip/bim-pack-structural'
 import { Log } from '../../bim-kernel/__tests__/a13a-fixtures'
 import { HouseFramingDialog } from '../src/editor/structural/HouseFramingDialog'
-import type { HouseDraft } from '../src/editor/structural/house-framing'
+import { quickHouseCommand, type HouseDraft } from '../src/editor/structural/house-framing'
+import { useStructuralWorkflow } from '../src/editor/structural/use-structural-workflow'
 
 beforeAll(() => installFirstPartyAddOns())
 const IN = 25.4
@@ -94,4 +95,40 @@ it('previews remembered settings on reopening without writing and forgets on req
   expect(saved).toBeNull()
   click('house-framing-apply')
   expect(submit).toHaveBeenCalledTimes(1)
+})
+
+it('applies a saved proposal in one edit and leaves existing framing alone', () => {
+  const log = start()
+  const submit = submitTo(log)
+  const draft: HouseDraft = { floors: { joistSize: '2x10', spacingMm: '16"', maxSpanMm: "16'" }, roofs: {}, walls: {} }
+  expect(quickHouseCommand(log.head, { floors: {}, roofs: {}, walls: {} })).toHaveProperty('refused')
+  const plan = quickHouseCommand(log.head, draft)
+  expect(plan).toHaveProperty('command')
+  if ('refused' in plan) throw new Error(plan.refused)
+  expect(plan.count).toBe(1)
+  expect(submit(plan.command)).toBeNull()
+  expect(quickHouseCommand(log.head, draft)).toHaveProperty('refused')
+  expect(submit).toHaveBeenCalledTimes(1)
+})
+
+it('enables the ribbon action only after saving and applies without reopening the dialog', () => {
+  const log = start()
+  const submit = submitTo(log)
+  let workflow: ReturnType<typeof useStructuralWorkflow>
+  function Harness() {
+    workflow = useStructuralWorkflow({ model: log.head, editBlocked: null, submit })
+    return <><button onClick={workflow.ribbon.houseFraming.run}>Setup</button>{workflow.overlay}</>
+  }
+  const view = render(<Harness />)
+  expect(workflow!.ribbon.quickHouseFraming.blocked).toMatch(/Save/)
+  fireEvent.click(screen.getByText('Setup'))
+  fireEvent.click(screen.getByLabelText(/Remember these settings/))
+  type('floors-joistSize', '2x10'); type('floors-spacingMm', '16"'); type('floors-maxSpanMm', "16'")
+  click('house-framing-propose')
+  expect(workflow!.ribbon.quickHouseFraming.blocked).toBeNull()
+  expect(submit).not.toHaveBeenCalled()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  act(() => workflow!.ribbon.quickHouseFraming.run())
+  expect(submit).toHaveBeenCalledTimes(1)
+  view.unmount()
 })
