@@ -6686,6 +6686,13 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-review"),
   },
   {
+    name: "plumbing.reviewExpansionTank",
+    summary: "Check one thermal expansion tank against the water it stands for. It follows the pipe from the tank to its water heaters, adds their storage and the hot and return pipe drawn from them, and works out how much that water grows and how big a tank it needs. It uses the air charge the tank has now: a tank left at its factory charge can be too small even when its volume looks right. It also finds a check valve or backflow preventer between the tank and the heater, which stops the tank from working. Give maxPressurePsi. Temperatures and the cold pressure come from the systems' design settings unless you give them. Anything missing is named, never assumed. problems lists what to sort out. notChecked lists what it never looks at, such as the tank's ratings. Read part, part_type, run_segment, run_fitting and mep_system. The live sheet block plumbing.expansion_tank prints it.",
+    signature: "reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview",
+    topics: ["expansion tank", "thermal expansion", "precharge", "air charge", "water heater", "closed system", "backflow", "relief valve", "tank volume", "ipc 607.3", "P-132"],
+    example: kitExampleSource("expansion-tank-review"),
+  },
+  {
     name: "plumbing.reviewCombustionAir",
     summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
     signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",

@@ -29,3 +29,12 @@ it("rejects a malformed travel declaration at the public reader", () => {
   const malformed = { ...witness, travel: { ...witness.travel, maxDepth: "1" } };
   expect(checkDeclaredTierWitness(malformed, fixture)).toEqual({ status: "rejected", reason: "schema" });
 });
+
+it("rejects an obstacle accessor before reading the driven motion", () => {
+  const fixture = towerCrane();
+  const { witness } = paveTier(fixture);
+  const proof = jest.fn(() => witness.obstacles.proof);
+  const obstacles = Object.defineProperty({ ...witness.obstacles }, "proof", { get: proof, enumerable: true });
+  expect(checkDeclaredTierWitness({ ...witness, obstacles }, fixture)).toMatchObject({ status: "rejected" });
+  expect(proof).not.toHaveBeenCalled();
+});
