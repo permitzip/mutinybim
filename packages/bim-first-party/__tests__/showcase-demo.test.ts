@@ -1418,6 +1418,7 @@ describe("createShowcaseDemoModel", () => {
       "C-109",
       "C-110",
       "C-111",
+      "C-112",
       "C-118",
       "C-120",
       "C-301",
@@ -1430,6 +1431,7 @@ describe("createShowcaseDemoModel", () => {
       "E-106",
       "E-152",
       "E-153",
+      "E-170",
       "E-201",
       "E-202",
       "E-203",
@@ -1716,6 +1718,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1117",
       "A-1118",
       "A-1120",
+      "A-1125",
       "A-1130",
       "A-1140",
       wallOpeningSheet,
@@ -2410,6 +2413,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "E-170") {
+        // One live block: LP-1's declared load scenarios, totals worked out as it draws (showcase-load-scenarios.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Receptacles with EF-1 starting");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e170-load-scenarios")).toBe(true);
       } else if (sh.number === "A-1130") {
         // The design studio's plan and its live room-constraints table (showcase-room-constraints.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2472,6 +2480,10 @@ describe("createShowcaseDemoModel", () => {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-112") {
+        const svg = sceneToSvg(scene);
+        expect(svg).toContain("C-101 GRADING LINES AS 3D CURVES (LIVE FROM THE MODEL)");
+        expect(svg).toContain(">South Drainage Swale<");
       } else if (sh.number === "C-120") {
         // One live table: the site safety zones as the GeoJSON zone file writes them (showcase-site-safety-zones.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
