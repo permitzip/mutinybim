@@ -201,7 +201,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 13 |
+| Calculation sheets | 14 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 20 |
@@ -295,7 +295,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 5 |
 | Network adapters | 1 |
-| Pack reads | 26 |
+| Pack reads | 27 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 1 |
