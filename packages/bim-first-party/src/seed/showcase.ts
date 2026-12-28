@@ -231,6 +231,7 @@ import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
 import { showcaseLadderSheet } from "./showcase-ladder";
+import { showcaseServiceCallSheet } from "./showcase-service-call";
 import { SEE_INSIDE_AIR_SYSTEM, SEE_INSIDE_WATER_SYSTEM, showcaseSeeInsideSheet } from "./showcase-see-inside";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
@@ -322,6 +323,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
+import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -3903,7 +3905,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_3d_view",
       viewId: "view-3d-walkthrough-low-body",
       name: "3D Walkthrough [Low body] — Stair 1 approach",
-      walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13, walkMmPerSec: 1500, sprintMmPerSec: 3000, startBehind: true, abilities: { jump: false, climb: false, fly: false } },
+      walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13, walkMmPerSec: 1500, sprintMmPerSec: 3000, startBehind: true, wear: ["people.construction-man", "people.construction-woman"], abilities: { jump: false, climb: false, fly: false } },
       walkCourse: {
         version: 1, radiusMm: 350,
         guide: { name: "Scout", speedMmPerSec: 1000, avatar: AVATAR_PART_TYPE_ID.robot },
@@ -4071,6 +4073,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "add_drawing_item", itemId: "tag-sp-203-l2", ownerId: "view-plan-l2", shape: "tag", points: [pt(27.5 * FT, 6.5 * FT)], tag: { elementId: "sp-203", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
     { type: "add_drawing_item", itemId: "tag-sp-204-l2", ownerId: "view-plan-l2", shape: "tag", points: [pt(26.0 * FT, -2.5 * FT)], tag: { elementId: "sp-204", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
     { type: "create_view", viewId: "view-enlarged-rr", name: "Enlarged Restroom 202", viewType: "floor_plan", crop: { min: pt(-1 * FT, 19.5 * FT), max: pt(19 * FT, 29 * FT) }, props: { level: "Level 2", scale: 24, viewTemplateId: "vt-arch-plan" } },
+    // The base of the east parapet, tied to the wall: Level 2's height, not project zero.
+    { type: "add_drawing_item", itemId: "spot-a102-parapet", ownerId: "view-plan-l2", shape: "dimension", points: [pt(17069, 4267), pt(18200, 5400)], dim: { kind: "spot_elevation", offsetMm: 0, refs: [{ elementId: "w-l2-para-e", anchor: "mid" }] } },
     // Live parametric enlarged-plan callout box on Level 2 Floor Plan referencing Enlarged Restroom 202 (2 / A-102)
     { type: "add_drawing_item", itemId: "co-rr-l2", ownerId: "view-plan-l2", shape: "callout", points: [pt(-0.5 * FT, 19.5 * FT), pt(18.5 * FT, 28.5 * FT), pt(-3.0 * FT, 29.8 * FT)], callout: { viewId: "view-enlarged-rr", showLabel: false } },
     { type: "create_view", viewId: "view-rcp-l1", name: "Level 1 — Reflected Ceiling Plan", viewType: "ceiling_plan", crop: { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }, props: { level: "Level 1", scale: 48, discipline: "architecture", categoryOverrides: RCP_HIDE_NON_CEILING } },
@@ -9019,6 +9023,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseServiceSheet());
   // G-462: that same roof, a ladder to fetch, stand against it and climb, and more to bring up than one person carries at once.
   m = runCmds(m, showcaseLadderSheet());
+  m = runCmds(m, showcaseServiceCallSheet());
   // G-461: three walls and a ceiling to look into while walking, with and without what a wall usually has in it.
   m = runCmds(m, showcaseSeeInsideSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
@@ -9548,14 +9553,14 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_text_note", itemId: "note-a1100", ownerId: "sheet-a1100", at: { x: 20, y: 30 }, width: 140, textSize: 3,
       paragraphs: [
         { runs: [{ text: "STAIR 1   /   LOW BODY", bold: true }] },
-        { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. The walk starts from behind, so you see the body that has to fit. Press 2 for its eyes and Escape to leave." }] },
+        { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. The walk starts from behind, so you see the body that has to fit, in work clothes unless you chose an avatar. Press 2 for its eyes and Escape to leave." }] },
         { runs: [{ text: "WALK TOGETHER", bold: true }] },
         { runs: [{ text: "On the same branch, everyone in Walk sees each other. Start a few steps apart. Walk together below the speed slider turns this off. Esc ends sharing." }] },
         { runs: [{ text: "GUESTS", bold: true }] },
         { runs: [{ text: "In the hosted editor, choose Meet, then Invite guests, and send the link. Guests type a name and need no account. They walk, open doors, drive, play and talk with everyone else." }] },
         { runs: [{ text: "WALK PROFILE", bold: true }] },
         { runs: [{ text: "The lowest ray passes just above the allowed step. Higher rays sample the body up to just below eye level. A thin ledge can fit between rays." }] },
-        { runs: [{ text: "Use rendering.walkthroughPreset in BIMScript to set the eye height, probe bands, maximum step, speeds, gravity, abilities and startBehind for another room. This is a navigation preview only." }] },
+        { runs: [{ text: "Use rendering.walkthroughPreset in BIMScript to set the eye height, probe bands, maximum step, speeds, gravity, abilities, startBehind and wear for another room. This is a navigation preview only." }] },
       ],
     },
   ]);
@@ -10424,6 +10429,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
   m = runCmds(m, showcaseSimilarSpacesSheet());
+  // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
+  m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
   m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
