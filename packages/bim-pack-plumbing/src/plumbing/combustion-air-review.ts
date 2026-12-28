@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementsOfKind, intakeOf, isLiveElement, linkProblem, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
+  elementsOfKind, intakeOf, isLiveElement, linkProblem, measureSelectedSpaceAreas, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
   type BimElement, type ElementId, type ModelState, type PartInstance, type PartTypeDefinition, type Space,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
@@ -37,7 +37,7 @@ const inputSchema = z.object({
   leaveOut: z.array(z.object({ id, reason: z.string().trim().min(1).max(300) }).strict()).max(100).optional(),
 }).strict();
 
-export type CombustionAirProblem = "input_missing" | "height_missing" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
+export type CombustionAirProblem = "input_missing" | "height_missing" | "floor_area_unknown" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
 export interface CombustionAirAppliance {
   readonly id: string;
   readonly mark: string;
@@ -175,10 +175,18 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
 
   // ---- the room's volume
   const flat = spaces.filter((s) => !(typeof s.ceilingHeightMm === "number" && s.ceilingHeightMm > 0));
-  const roomM3 = flat.length > 0 ? null : spaces.reduce((t, s) => t + (spaceAreaM2(elements, s) ?? 0) * ((s.ceilingHeightMm ?? 0) / 1000), 0);
+  // A floor cannot supply two volumes of air. Even a nested space can have
+  // a different ceiling, so ask for separate footprints before adding volumes.
+  const { rows: floors, problems: floorProblems } = measureSelectedSpaceAreas(elements, spaces);
+  const nested = floors.find((floor) => floor.insideId !== null);
+  const floorProblem = floorProblems[0] ?? (nested ? `Space ${nested.space.id} is inside ${nested.insideId}. List only one for room volume.` : null);
+  const roomM3 = flat.length > 0 || floorProblem ? null : floors.reduce(
+    (sum, floor) => sum + (floor.areaM2 ?? 0) * ((floor.space.ceilingHeightMm ?? 0) / 1000), 0,
+  );
   const neededM3 = rule.roomVolume && totalMbh !== null ? (measureIn(rule.roomVolume.volume, "m3") * totalMbh) / measureIn(rule.roomVolume.per, "MBH") : null;
   let [byVolume, byOpenings]: [CombustionAirReview["byVolume"], CombustionAirReview["byOpenings"]] = ["not_used", "not_used"];
   if (rule.roomVolume && burning.length > 0) {
+    if (floorProblem) say("floor_area_unknown", spaces.map((s) => s.id), floorProblem);
     if (flat.length > 0) say("height_missing", flat.map((s) => s.id), `Give ${flat.map(spaceLabel).join(" and ")} a ceiling height.`);
     byVolume = roomM3 === null || neededM3 === null ? "not_known" : roomM3 >= neededM3 * SLACK ? "enough" : "short";
   }

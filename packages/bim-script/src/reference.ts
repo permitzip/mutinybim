@@ -11714,7 +11714,7 @@ export interface CombustionAirReview {
   /** Enough when either way is enough. */
   readonly status: "enough" | "short" | "not_known" | "nothing_to_check";
   readonly problems: readonly {
-    readonly problem: "input_missing" | "height_missing" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
+    readonly problem: "input_missing" | "height_missing" | "floor_area_unknown" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];

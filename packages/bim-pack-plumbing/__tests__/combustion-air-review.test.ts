@@ -65,6 +65,44 @@ describe("plumbing.review_combustion_air", () => {
     expect(review(new Plant(), byRoom(6), { openTo: ["hall"] })).toMatchObject({ status: "enough", name: "1 MECH + 2 HALL" });
   });
 
+  it("does not count overlapping floors twice in the review or the sheet", () => {
+    // The rooms together cover 13 × 10 ft, or 1,170 cu ft at 9 ft high. Adding both
+    // rectangles would give 2,160 cu ft and incorrectly meet the 1,194 cu ft rule.
+    const p = new Plant().ok({ type: "create_space", spaces: [
+      { spaceId: "overlap", levelId: "L1", number: "4", name: "Other", ceilingHeightMm: 9 * FT, outline: rect(1, 13) },
+    ] });
+    const openTo = ["overlap"];
+    expect(review(p, byRoom(6), { openTo })).toMatchObject({
+      status: "not_known", byVolume: "not_known", roomVolume: null,
+      problems: [{ problem: "floor_area_unknown", message: expect.stringContaining("cover the same floor") }],
+    });
+    expect(review(p, { ...byRoom(6), ...byOpening({ count: 2 }) }, { openTo, ...both() })).toMatchObject({
+      byVolume: "not_known", byOpenings: "enough", status: "enough",
+    });
+    const sheet = combustionAirSpec(p.head, { subjectId: asElementId("mech"), options: { source: "Example rule", roomFt3PerMbh: 6, openTo: "overlap" } });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.sections?.[1]?.rows[0]).toEqual(["Room volume", "1,194 cu ft", "not known", "Not known"]);
+    expect(sheet.reads).toEqual(expect.arrayContaining(["mech", "overlap", "WH-1"]));
+  });
+
+  it("keeps nested ceilings unresolved but counts stacked floors separately", () => {
+    const p = new Plant().ok({ type: "create_space", spaces: [
+      { spaceId: "child", levelId: "L1", number: "4", name: "Child", ceilingHeightMm: 8 * FT, outline: rect(0, 6) },
+    ] });
+    const child = p.head.elements.child;
+    if (child?.kind !== "space") throw new Error("missing child");
+    p.head = { ...p.head, elements: { ...p.head.elements, child: { ...child, parentId: asElementId("mech") } } };
+    expect(review(p, byRoom(6), { openTo: ["child"] })).toMatchObject({
+      byVolume: "not_known", roomVolume: null, problems: [{ problem: "floor_area_unknown", message: expect.stringContaining("inside") }],
+    });
+
+    const stacked = new Plant().ok({ type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 10 * FT })
+      .ok({ type: "create_space", spaces: [
+        { spaceId: "upper", levelId: "L2", number: "5", name: "Upper", ceilingHeightMm: 8 * FT, outline: rect(0, 6) },
+      ] });
+    expect(measureIn(review(stacked, byRoom(6), { openTo: ["upper"] }).roomVolume!, "ft3")).toBeCloseTo(1560, 1);
+  });
+
   it("refuses repeated openings, unrelated records and overflowing ratios", () => {
     const p = new Plant();
     const inlet = { id: "low", freeArea: in2(200) };
