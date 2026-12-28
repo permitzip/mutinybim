@@ -10,7 +10,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
  * stored design still matches the model.
  *
  * Reactions are always the engineer's. The model's gravity load path is not
- * read for them: its dead load counts only modeled member self-weight.
+ * read for them: it omits unstated dead loads.
  */
 
 export type PadFootingAssemblyInputSpec = PadFootingAssemblyInput;

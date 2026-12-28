@@ -15,13 +15,16 @@ const run = (model: ModelState, command: object): ModelState => withUpgradePolic
   return { ...result.model, revision: (model.revision + 1) as Revision };
 });
 
-/** A 20 ft square canopy of bare deck on two girder lines 10 ft apart, spanning across them. */
-function canopy(): ModelState {
+/** A 20 ft square canopy of bare deck on three beam lines 10 ft apart, spanning across them. */
+function canopy(middle: readonly (readonly [number, number])[] = [[0, 20 * FT]]): ModelState {
   let model: ModelState = { modelId: "deck", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   model = run(model, { type: "create_level", levelId: "L1", name: "Canopy", elevationMm: 10 * FT });
-  [0, 10, 20].forEach((x, i) => {
-    model = run(model, { type: "create_element", elementId: `b${i}`, levelId: "L1", kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: { x: x * FT, y: 0 }, end: { x: x * FT, y: 20 * FT } }, values: { "struct.section": "W10X12" } });
-  });
+  const beam = (i: number, x: number, start: number, end: number): void => {
+    model = run(model, { type: "create_element", elementId: `b${i}`, levelId: "L1", kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: { x: x * FT, y: start }, end: { x: x * FT, y: end } }, values: { "struct.section": "W10X12" } });
+  };
+  beam(0, 0, 0, 20 * FT);
+  beam(2, 20, 0, 20 * FT);
+  middle.forEach(([start, end], i) => beam(1 + 2 * i, 10, start, end));
   return run(model, { type: "create_element", elementId: "deck", levelId: "L1", kind: "slab", classId: "struct.metal_deck", size: { thicknessMm: 38.1 },
     placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }, { x: 20 * FT, y: 20 * FT }, { x: 0, y: 20 * FT }], spanDirectionDeg: 0 },
     values: { "struct.occupancy": "struct.roof_ordinary", "struct.deck_profile": "1.5B", "struct.deck_gauge": "22" } });
@@ -82,4 +85,33 @@ it("is not checked without a source, and never passes on values nobody gave", ()
 it("does not let a short beam shorten the span where it doesn't reach", () => {
   const model = run(state(canopy(), { ...stated, "struct.deck_max_span": 8 * FT }), { type: "create_element", elementId: "stub", levelId: "L1", kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: { x: 5 * FT, y: 0 }, end: { x: 5 * FT, y: 4 * FT } }, values: { "struct.section": "W8X10" } });
   expect(check(model)).toMatchObject({ status: "over", spanMm: 10 * FT });
+});
+
+it("keeps all 400 square feet of deck load where the middle support ends halfway", () => {
+  const bare = canopy([[0, 10 * FT]]);
+  const reactions = (model: ModelState) => withModelStatePacks(model, () => structuralLoadPath(model).beams);
+  const loaded = reactions(state(bare, stated));
+  const sum = (beams: typeof loaded, kind: "dead" | "live") => beams.reduce((v, b) =>
+    v + to(b.startReaction[kind], "lbf") + to(b.endReaction[kind], "lbf"), 0);
+  // The two full beams each carry 150 ft², the short beam 100 ft².
+  expect(sum(loaded, "live")).toBeCloseTo(8000, 0);
+  expect(sum(loaded, "dead") - sum(reactions(bare), "dead")).toBeCloseTo(4000, 0);
+  expect(loaded.map(b => Math.round(sum([b], "live"))).sort()).toEqual([2000, 3000, 3000]);
+});
+
+it("checks a 250 mm interior break in the middle support even with edge tolerance", () => {
+  const interrupted = canopy([[0, 10 * FT], [10 * FT + 250, 20 * FT]]);
+  expect(check(state(interrupted, stated))).toMatchObject({ status: "over", spanMm: 20 * FT });
+  expect(check(state(canopy([[250, 20 * FT]]), stated))).toMatchObject({ status: "ok", spanMm: 10 * FT });
+});
+
+it("distinguishes missing superimposed dead load from a stated zero", () => {
+  const { "struct.deck_superimposed_dead": _dead, ...rest } = stated;
+  const missing = state(canopy(), rest);
+  const zero = state(canopy(), { ...rest, "struct.deck_superimposed_dead": 0 });
+  expect(check(missing)).toMatchObject({ status: "not_checked", totalPsf: null, why: expect.stringContaining("superimposed dead") });
+  expect(check(zero)).toMatchObject({ status: "ok", totalPsf: 22 });
+  const problems = (m: ModelState) => withModelStatePacks(m, () => structuralLoadPath(m).problems.join(" "));
+  expect(problems(missing)).toContain("superimposed dead");
+  expect(problems(zero)).not.toContain("superimposed dead");
 });

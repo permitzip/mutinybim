@@ -3,7 +3,7 @@ import { plateShares, type ColumnShare, type PlateShares } from "./plate-shares"
 import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
-import { elementsOfKind, len3, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { elementsOfKind, len3, lengthText, polygonAreaAndCentroid, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
@@ -161,16 +161,15 @@ export interface LoadPathResult {
 
 /**
  * Whether the load path's dead load is the whole service dead load. It is
- * not: only beam and column self-weight with catalogue or stated weights is counted,
- * never deck self-weight or superimposed dead (`LOAD_PATH_BASIS`). A check
+ * not: unstated loads and foundation weights are omitted (`LOAD_PATH_BASIS`). A check
  * that takes its dead load from here is preliminary, never a verified design.
  */
 export const LOAD_PATH_DEAD_LOAD_COMPLETE: boolean = false;
 
 /** What a preliminary check says about the load path's dead load. */
-export const LOAD_PATH_DEAD_LOAD_GAP = "Dead load from the gravity load path is incomplete: it counts only beam and column self-weight and fixed equipment, not deck self-weight or superimposed dead.";
+export const LOAD_PATH_DEAD_LOAD_GAP = "Dead load from the gravity load path is incomplete: deck self-weight and superimposed dead load count where stated. Verify missing loads and foundation weights.";
 
-export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes self-weight only for beams and columns with catalogue sections or sections given with their own weight. Deck and footing self-weight are excluded. Pedestal self-weight is also excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A beam end on a wood plate between two studs is shared between them by distance, with the plate as a simple span. Whether the plate can carry it is not checked. Check the loads and supports before using them in a design.";
+export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes member self-weight only for beams and columns with catalogue sections or sections given with their own weight. It also includes stated deck self-weight and superimposed dead load. Unstated loads are omitted. Footing and pedestal self-weight are excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A beam end on a wood plate between two studs is shared between them by distance, with the plate as a simple span. Whether the plate can carry it is not checked. Check the loads and supports before using them in a design.";
 
 /** A supported beam end and the exact receiving station when it frames into a girder. */
 export type MemberSupport =
@@ -734,13 +733,15 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
   }
 
   const tributaryOn = derivedZoneRule(TRIBUTARY_RULE_ID) !== null;
-  if (!tributaryOn && frame.decks.length > 0) problems.push("Tributary areas aren't computed for this model (the Structural pack isn't in its pack set), so no live load reaches the beams");
+  if (!tributaryOn && frame.decks.length > 0) problems.push("Tributary areas aren't computed for this model (the Structural pack isn't in its pack set), so no deck load reaches the beams");
   const decks = new Map<string, FrameDeck>(frame.decks.map((d) => [d.id, d]));
   const metalDecks = new Set<string>(elementsOfKind(model.elements, "slab").filter((s) => s.classId === METAL_DECK_CLASS).map((s) => s.id));
   for (const deck of frame.decks) {
     if (!deck.useId) problems.push(`${deck.label} has no use, so it carries no live load`);
     else if (!liveLoadRate(deck.useId)) problems.push(`${deck.label}'s use "${deck.useId}" has no live load in the Structural pack, so it carries none`);
-    if (deck.selfWeightPsf === null && metalDecks.has(deck.id)) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
+    if (!metalDecks.has(deck.id)) continue;
+    if (deck.superimposedDeadPsf === null) problems.push(`${deck.label} has no stated superimposed dead load, so none is counted. Enter zero if there is none.`);
+    if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
     for (const w of work.values()) {
@@ -748,9 +749,9 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
       if (!el) continue;
       for (const region of derivedZonesOfHost(model, el, TRIBUTARY_RULE_ID)) {
         const deck = decks.get(region.clearanceId);
-        const [o0, o1, o2] = region.outline;
-        // The strip is width (across the beam) by length (along it); spread over the span.
-        const stripM2 = o0 && o1 && o2 ? (dist(o0, o1) / 1000) * (dist(o1, o2) / 1000) : 0;
+        // The strip can step where a neighbouring support ends. Spread its
+        // entire load over the member using the existing uniform-load model.
+        const stripM2 = polygonAreaAndCentroid(region.outline).areaMm2 / 1e6;
         const deadPsf = (deck?.selfWeightPsf ?? 0) + (deck?.superimposedDeadPsf ?? 0);
         if (deadPsf > 0 && stripM2 > 0) {
           w.deadNPerM += (qty("area_load", deadPsf, "psf") * stripM2) / w.lengthM;

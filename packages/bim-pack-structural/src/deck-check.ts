@@ -3,6 +3,7 @@ import { elementsOfKind, lengthText, unitSystemOf, type ModelState, type UnitSys
 import { to } from "@permitzip/bim-units";
 import { METAL_DECK_CLASS } from "./catalog";
 import { frameOf, type FrameDeck } from "./frame";
+import { deckBands, SAME_LINE_MM } from "./tributary";
 import { liveLoadRate } from "./live-loads";
 
 /**
@@ -15,8 +16,7 @@ import { liveLoadRate } from "./live-loads";
 export const DECK_NOT_CHECKED = "Wind uplift and diaphragm shear are not checked.";
 /** Deck past its last support that is still an edge detail, not a cantilever to check. */
 const EDGE_MM = 305;
-/** Two supports closer than this along the span are one line. */
-const SAME_LINE_MM = 1;
+
 
 export interface DeckSpans {
   /** The greatest distance between neighbouring supports anywhere under the deck; null where no strip has two. */
@@ -32,31 +32,18 @@ export interface DeckSpans {
  * the beams square to the span, as the load path reads them.
  */
 export function deckSpans(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">, supports: readonly { readonly start: Vec2; readonly end: Vec2 }[]): DeckSpans {
-  const r = (deck.spanDirectionDeg * Math.PI) / 180;
-  const along = (v: Vec2): number => v.x * Math.cos(r) + v.y * Math.sin(r);
-  const across = (v: Vec2): number => -v.x * Math.sin(r) + v.y * Math.cos(r);
-  const range = (f: (v: Vec2) => number): [number, number] => [Math.min(...deck.outline.map(f)), Math.max(...deck.outline.map(f))];
-  const [s0, s1] = range(along), [p0, p1] = range(across);
-  const lines = supports.flatMap((b) => {
-    const t = (along(b.start) + along(b.end)) / 2;
-    const square = Math.abs(along(b.end) - along(b.start)) <= Math.sin(Math.PI / 180) * Math.hypot(b.end.x - b.start.x, b.end.y - b.start.y);
-    if (!square || t < s0 - 50 || t > s1 + 50) return [];
-    return [{ t, from: Math.max(Math.min(across(b.start), across(b.end)), p0), to: Math.min(Math.max(across(b.start), across(b.end)), p1) }];
-  }).filter((l) => l.to - l.from > SAME_LINE_MM).sort((a, b) => a.t - b.t);
-  const edges = [...new Set([p0, p1, ...lines.flatMap((l) => [l.from, l.to])])].sort((a, b) => a - b);
   let spanMm: number | null = null, overhangMm = 0, unsupported = false;
-  for (let i = 1; i < edges.length; i++) {
-    const lo = edges[i - 1] ?? 0, hi = edges[i] ?? 0;
-    // A sliver between a beam's end and the deck's edge is the edge itself.
-    if (hi - lo <= EDGE_MM) continue;
-    const mid = (lo + hi) / 2;
-    const here = lines.filter((l) => l.from <= mid && l.to >= mid).map((l) => l.t);
+  for (const { f, from, to, lines } of deckBands(deck, supports)) {
+    // End clearance is allowed only at an outside edge. Even a narrow gap
+    // between two beam ends exposes the full span across that gap.
+    if ((from === f.pMin || to === f.pMax) && to - from <= EDGE_MM && f.pMax - f.pMin > EDGE_MM) continue;
+    const here = lines.map(l => l.t);
     const first = here[0], last = here[here.length - 1];
     if (first === undefined || last === undefined || last - first <= SAME_LINE_MM) {
       unsupported = true;
       continue;
     }
-    overhangMm = Math.max(overhangMm, first - s0, s1 - last);
+    overhangMm = Math.max(overhangMm, first - f.sMin, f.sMax - last);
     for (let k = 1; k < here.length; k++) spanMm = Math.max(spanMm ?? 0, (here[k] ?? 0) - (here[k - 1] ?? 0));
   }
   return { spanMm, overhangMm, unsupported };
@@ -85,13 +72,14 @@ function checkOne(deck: FrameDeck, spans: DeckSpans, units: UnitSystem): MetalDe
   const live = deck.useId ? liveLoadRate(deck.useId) : null;
   const liveLoadPsf = live ? to(live.value, "psf") : null;
   const { selfWeightPsf, superimposedDeadPsf, allowablePsf, maxSpanMm, capacitySource: source } = deck;
-  const totalPsf = selfWeightPsf === null || liveLoadPsf === null ? null : selfWeightPsf + (superimposedDeadPsf ?? 0) + liveLoadPsf;
+  const totalPsf = selfWeightPsf === null || superimposedDeadPsf === null || liveLoadPsf === null ? null : selfWeightPsf + superimposedDeadPsf + liveLoadPsf;
   const over = [
     ...(totalPsf !== null && allowablePsf !== null && totalPsf > allowablePsf + 1e-9 ? [`${psf(totalPsf)} is more than the allowable ${psf(allowablePsf)}`] : []),
     ...(spans.spanMm !== null && maxSpanMm !== null && spans.spanMm > maxSpanMm + 1 ? [`it spans ${lengthText(spans.spanMm, units)}, more than ${lengthText(maxSpanMm, units)}`] : []),
   ];
   const missing = [
     ...(selfWeightPsf === null ? ["no self-weight"] : []),
+    ...(superimposedDeadPsf === null ? ["no stated superimposed dead load"] : []),
     ...(liveLoadPsf === null ? ["no use with a live load"] : []),
     ...(allowablePsf === null ? ["no allowable load"] : []),
     ...(maxSpanMm === null ? ["no maximum span"] : []),
