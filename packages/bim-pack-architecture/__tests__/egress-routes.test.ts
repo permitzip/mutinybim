@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { findImpactedSheets, withUpgradePolicy, type Command, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { findImpactedSheets, segmentOutlineDistance, withUpgradePolicy, type Command, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { EGRESS_ROUTE_SHEET_ID, egressRoutes, egressRouteSheetSpec, parseEgressRoutes, type EgressReport, type EgressRouteOptions } from "../src";
 
@@ -82,6 +82,23 @@ describe("egressRoutes", () => {
     const whole = read(model(far, patch("whole", rect(5240, 500, 10_000, 1500))), { routes: [straight] }).routes[0]?.legs[0];
     expect(whole?.status).toBe("continuous");
     expect(inside(whole)).toBe(true);
+  });
+
+  it("keeps the full route width clear of a void above a recessed slab", () => {
+    const opening = rect(5240, 500, 10_000, 1500);
+    const m = model(
+      cmd({ type: "create_space", spaces: [{ spaceId: "far", number: "F", name: "", levelId: "U", outline: rect(10_800, 500, 11_800, 1500) }] }),
+      cmd({ type: "create_element", kind: "slab", elementId: "sunken", levelId: "U", size: { thicknessMm: 200 }, placement: { kind: "area", outline: opening, holes: [] } }),
+      cmd({ type: "set_element_placement", elementId: "sunken", placement: { kind: "area", levelId: "U", outline: opening, holes: [], offsetMm: -1200, vertical: "bottom" } }),
+    );
+    const leg = read(m, { routes: [{ name: "Across", stops: ["d1", "far"] }] }).routes[0]?.legs[0];
+    expect(leg?.status).toBe("continuous");
+    const points = leg?.points ?? [];
+    expect(points.length).toBeGreaterThan(1);
+    for (const [i, p] of points.entries()) {
+      const previous = points[i - 1];
+      if (previous) expect(segmentOutlineDistance(previous, p, opening)).toBeGreaterThanOrEqual(WIDTHS.widthMm / 2 - 1e-6);
+    }
   });
 
   it("names what stands in the way", () => {
