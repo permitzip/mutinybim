@@ -54,6 +54,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.alignment`](#civilalignment): Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station.
 - [`civil.road`](#civilroad): Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge.
 - [`civil.roadReport`](#civilroadreport): A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave.
+- [`civil.roadGround`](#civilroadground): A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all.
+- [`civil.gradeRoad`](#civilgraderoad): Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
 - [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
@@ -1702,6 +1704,146 @@ export default defineScript({
     documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
     // Live: moving the centreline or changing a strip redraws the table.
     documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.roadGround
+
+A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all. It measures to the underside of the road's layers, or at: "finish" to the top. slopes gives the run for a rise of 1 in cut and in fill and the furthest to look; without them only the ground under the road counts. No total is given when some of the road has no ground under it or a slope doesn't land, and notCompared says where. surfaces lists what civil.gradeRoad made from this road and whether each still fits. Edits nothing. The live sheet block civil.road_ground prints it on a centreline, with options ground, road, at, every, cutRun, fillRun and maxDistance (mm).
+
+```ts
+roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport
+```
+
+Topics: road, corridor, grading, earthwork, cut and fill, subgrade, formation, side slopes, daylight, C-131
+
+Search phrases: road earthwork volumes, cut and fill along a road, road cross-section against existing ground
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-grading
+ * Lays a street over sloping ground, grades the ground to the underside of its layers with side slopes, and puts the
+ * contours and the live cut and fill on a sheet. The ground, widths, falls and slopes are made up.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-132", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay a street over sloping ground, grade it in, and list its cut and fill on a new sheet." });
+    const level = building.level(ctx, { name: "Grading study", elevation: m(200) });
+    // The ground climbs to the north and east.
+    const ground = civil.buildGradingSurface(ctx, {
+      name: "Grading study ground", role: "existing", level, featureLineIds: [],
+      spotPoints: ([[-20, -40, 198], [110, -40, 200.5], [110, 40, 203], [-20, 40, 200.5]] as const).map(([x, y, z]) => ({ x: m(x), y: m(y), elevation: m(z) })),
+    });
+    const alignment = civil.alignment(ctx, {
+      name: "Bank Lane", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }],
+      profile: [{ station: m(0), elevation: m(0.4) }, { station: m(90), elevation: m(0.4) }],
+    });
+    const road = civil.road(ctx, {
+      alignment, name: "Bank Lane",
+      both: [
+        { use: "lane", width: m(3), fall: 2, depth: mm(300), material: "civil.asphalt_paving" },
+        { use: "shoulder", width: m(1), fall: 4, depth: mm(300), material: "civil.asphalt_paving" },
+      ],
+    });
+
+    const slopes = { cut: 2, fill: 3, maxDistance: m(20) };
+    const graded = civil.gradeRoad(ctx, { road, ground, name: "Bank Lane subgrade", slopes });
+    const read = civil.roadGround(ctx, { road, ground, slopes });
+    // The same volumes from the triangles of the two surfaces, which shares no code with the sections.
+    const check = civil.earthwork(ctx, { existingId: ground, proposedId: graded });
+    ctx.report("Cut and fill", {
+      cutM3: read.cutM3?.toFixed(1), fillM3: read.fillM3?.toFixed(1), notCompared: read.notCompared.map((n) => n.message), surfaces: read.surfaces.map((s) => `${s.name}: ${s.fits ? "fits" : "out of date"}`),
+      byTriangles: check.ok ? ["bank_cut_m3", "compacted_fill_m3"].map((key) => `${key}: ${Number(check.run.values.find((v) => v.key === key)?.value).toFixed(1)}`) : check.reason,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Bank Lane grading plan", scale: 500, discipline: "civil", crop: { from: { x: m(0), y: m(-18) }, to: { x: m(75), y: m(18) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BANK LANE GRADING", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
+    // Live: moving the street or changing the ground redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.gradeRoad
+
+Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name. Contours, spot heights, ponding checks and civil.earthwork read it like any other surface. It covers the road and its slopes only, not the rest of the site. It keeps what it was built from, and the model check civil.road_surface_out_of_date finds it when the road or the ground has moved. replace: true grades it again. Refuses, with the station, a slope that doesn't land, missing ground and slopes that fold over each other inside a curve. Returns the surface's id.
+
+```ts
+gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string
+```
+
+Topics: road, corridor, grading, earthwork, cut and fill, subgrade, formation, side slopes, daylight, C-131, grading surface
+
+Search phrases: grade a road into the ground, subgrade surface, corridor surface with side slopes
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-grading
+ * Lays a street over sloping ground, grades the ground to the underside of its layers with side slopes, and puts the
+ * contours and the live cut and fill on a sheet. The ground, widths, falls and slopes are made up.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-132", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay a street over sloping ground, grade it in, and list its cut and fill on a new sheet." });
+    const level = building.level(ctx, { name: "Grading study", elevation: m(200) });
+    // The ground climbs to the north and east.
+    const ground = civil.buildGradingSurface(ctx, {
+      name: "Grading study ground", role: "existing", level, featureLineIds: [],
+      spotPoints: ([[-20, -40, 198], [110, -40, 200.5], [110, 40, 203], [-20, 40, 200.5]] as const).map(([x, y, z]) => ({ x: m(x), y: m(y), elevation: m(z) })),
+    });
+    const alignment = civil.alignment(ctx, {
+      name: "Bank Lane", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }],
+      profile: [{ station: m(0), elevation: m(0.4) }, { station: m(90), elevation: m(0.4) }],
+    });
+    const road = civil.road(ctx, {
+      alignment, name: "Bank Lane",
+      both: [
+        { use: "lane", width: m(3), fall: 2, depth: mm(300), material: "civil.asphalt_paving" },
+        { use: "shoulder", width: m(1), fall: 4, depth: mm(300), material: "civil.asphalt_paving" },
+      ],
+    });
+
+    const slopes = { cut: 2, fill: 3, maxDistance: m(20) };
+    const graded = civil.gradeRoad(ctx, { road, ground, name: "Bank Lane subgrade", slopes });
+    const read = civil.roadGround(ctx, { road, ground, slopes });
+    // The same volumes from the triangles of the two surfaces, which shares no code with the sections.
+    const check = civil.earthwork(ctx, { existingId: ground, proposedId: graded });
+    ctx.report("Cut and fill", {
+      cutM3: read.cutM3?.toFixed(1), fillM3: read.fillM3?.toFixed(1), notCompared: read.notCompared.map((n) => n.message), surfaces: read.surfaces.map((s) => `${s.name}: ${s.fits ? "fits" : "out of date"}`),
+      byTriangles: check.ok ? ["bank_cut_m3", "compacted_fill_m3"].map((key) => `${key}: ${Number(check.run.values.find((v) => v.key === key)?.value).toFixed(1)}`) : check.reason,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Bank Lane grading plan", scale: 500, discipline: "civil", crop: { from: { x: m(0), y: m(-18) }, to: { x: m(75), y: m(18) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BANK LANE GRADING", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
+    // Live: moving the street or changing the ground redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
   },
 });
 ```

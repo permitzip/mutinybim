@@ -1,6 +1,6 @@
 import { qty, to, unitAllowed, type Quantity, type UnitFor } from "@permitzip/bim-units";
 import { categoryLook, isLiveElement, organizationOf, phaseDemolishedOf, recordsOfKinds } from "@permitzip/bim-kernel";
-import type { ViewProps, BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
+import type { ViewProps, BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, StoredAddOnElement, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
@@ -69,6 +69,19 @@ export interface StoredTinFace {
   readonly a: number;
   readonly b: number;
   readonly c: number;
+}
+
+/** As stored. A surface without `sourceLinearUnit` came in the unit it is kept in. */
+type StoredGradingSurface = StoredAddOnElement<Omit<GradingSurface, "points" | "faces" | "sourceLinearUnit"> & {
+  readonly kind: typeof GRADING_SURFACE_KIND;
+  readonly levelId?: string;
+  readonly sourceLinearUnit?: string;
+  readonly points: readonly StoredTinPoint[];
+  readonly faces: readonly StoredTinFace[];
+}>;
+
+declare module "@permitzip/bim-kernel/types" {
+  interface AddOnElementTypes { "civil.grading_surface": StoredGradingSurface }
 }
 
 export type DecodedSurface = { readonly ok: true; readonly surface: GradingSurface } | { readonly ok: false; readonly reason: string; readonly overlappingFaces?: true };
@@ -177,19 +190,13 @@ export function storedTinGeometry(surface: GradingSurface) {
 
 /**
  * The element a host stores. Lengths are in `surface.linearUnit`, not millimetres.
- *
- * The kind is not merged into `AddOnElementTypes`. Doing that puts it on
- * `ElementKind`, and the kernel's `ELEMENT_KINDS` list is exhaustive
- * (`MissingKind extends never` in `registry/element-kinds.ts`), so the merge
- * does not compile without a kernel edit. The kernel keeps a stored record of
- * a kind it doesn't name (`elementKindsInForce`); this cast is that boundary.
  */
 export function gradingSurfaceRecord(
   id: ElementId,
   surface: GradingSurface,
   level?: { readonly levelId: string; readonly levelName: string },
-): BimElement {
-  const record = {
+): StoredGradingSurface {
+  const record: StoredGradingSurface = {
     id,
     kind: GRADING_SURFACE_KIND,
     version: 0,
@@ -202,7 +209,7 @@ export function gradingSurfaceRecord(
     ...(surface.sourceNotice ? { sourceNotice: surface.sourceNotice } : {}),
     ...storedTinGeometry(surface),
   };
-  return record as unknown as BimElement;
+  return record;
 }
 
 export interface GradingModel {
