@@ -37,6 +37,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` & `<Alignments>` (`civil.import_landxml_pipe_networks`).
 - [`civil.exportLandXml`](#civilexportlandxml): Exports civil pipe networks, surfaces & alignments to LandXML 1.2 (`civil.export_landxml`).
 - [`civil.plant`](#civilplant): Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight).
+- [`civil.plantList`](#civilplantlist): Counts the plants placed in the model by key, botanical and common name, size and container, with the ids of the plants behind each count and the beds they stand in.
 - [`civil.plantingLayout`](#civilplantinglayout): Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant, or a mix of several, at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions.
 - [`civil.groundcover`](#civilgroundcover): A groundcover planting as an area fill: a civil.site_surface of civil.groundcover, depth thick (default 6 in.) on the level.
 - [`civil.amenity`](#civilamenity): Places a built-in amenity: sling chaise lounge, 9 ft market umbrella (open: false furls it), 10 ft freestanding cabana, or round fire pit in a curved bench (its fire glows at dusk).
@@ -788,7 +789,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, fitting: "bend_90", testPressurePsi: 150 });
+    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, elevationChange: units.ft(12), fitting: "bend_90", testPressurePsi: 150 });
     ctx.report("Fire main hydraulics", ph);
   },
 });
@@ -963,6 +964,68 @@ export default defineScript({
     const palm = civil.plant(ctx, { species: "royal_palm", level: "L1", at: { x: units.ft(0), y: units.ft(0) }, trunkHeight: units.ft(20) });
     civil.plant(ctx, { species: "clipped_hedge", level: "L1", at: { x: units.ft(12), y: units.ft(0) }, length: units.ft(10), plantHeight: units.ft(3) });
     ctx.report("Planting", { palm: palm.id });
+  },
+});
+```
+
+</details>
+
+## civil.plantList
+
+Counts the plants placed in the model by key, botanical and common name, size and container, with the ids of the plants behind each count and the beds they stand in. Reports what the list lacks: a missing key, name, size or container, one key on two plants or sizes, one plant under two keys, and two plants on the same spot. Give expected ({ QR: 4, MC: 36 }) to compare a plant list with what is placed. A blank stays null; it is never filled in from the symbol. Narrow it with beds. To print it on a sheet and have it follow the plants, place the live block: documents.placeCalcBlock(ctx, sheet, "civil.plant_list", at, { options: { beds: "bed-1, bed-2", expected: "QR=4, MC=36" } }). It knows no planting rule. Set reads: { all: true }. Edits nothing.
+
+```ts
+plantList(ctx: ScriptContext, spec?: CivilPlantListSpec): CivilPlantList
+```
+
+Topics: civil, landscape, plant list, plant count, plant schedule check, planting reconciliation, count plants, missing plant data, duplicate plants, botanical name, container size, caliper, plants per bed, C-124
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Count a small bed's plants, find what its plant list is missing, fix it, and print the list as a live block.
+ *
+ * `civil.plantList` reads what each placed plant states. A blank stays blank: it never takes a species or size from the
+ * drawn symbol. `expected` is the script's own list to compare with.
+ *
+ * Run it: `npm run example -- plant-list`.
+ */
+import { building, civil, defineScript, documents, units, type CivilPlantList } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "C-125", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Count a sample bed's plants and print the plant list on a new sheet." });
+    const level = building.level(ctx, { name: "Planting level", elevation: ft(400) });
+    const bed = civil.groundcover(ctx, { level, id: "list-bed", species: "Mulch", points: [at(0, 0), at(24, 0), at(24, 9), at(0, 9)] });
+    const grass = civil.plantingLayout(ctx, {
+      bed, plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" }, spacing: ft(3), edgeSetback: ft(1.5), pattern: "square",
+      exclusions: [[at(9, 0), at(15, 0), at(15, 9), at(9, 9)]], schedule: { container: "#3 Cont." }, create: true,
+    }).created;
+    const palm = civil.plant(ctx, { species: "foxtail_palm", level, at: at(12, 4.5), onSlab: bed, mark: "FP" }).id;
+
+    const tell = (title: string, list: CivilPlantList) => ctx.report(title, {
+      plants: list.rows.map((r) => `${r.key ?? "no key"}: ${r.quantity} ${r.botanicalName ?? "(no botanical name)"}`),
+      toSortOut: list.problems.map((p) => p.message),
+    });
+    const ask = { beds: [bed], expected: { MC: 18, FP: 1 } };
+    tell("As placed", civil.plantList(ctx, ask));
+
+    // How tall a plant is drawn isn't the size it's bought at, so the list asks for that too.
+    ctx.edit({ type: "set_element_values", elementIds: [...grass], values: { "civil.plant_height_ft": 2 } });
+    // A plant placed on its own has no class yet, and only a plant's class has these values.
+    ctx.edit({ type: "set_element_class", elementIds: [palm], classId: "civil.plant" });
+    ctx.edit({ type: "set_element_values", elementIds: [palm], values: { "civil.botanical_name": "Wodyetia bifurcata", "civil.common_name": "Foxtail Palm", "civil.plant_height_ft": 14, "civil.plant_container": "B&B" } });
+    tell("With the blanks filled in", civil.plantList(ctx, ask));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "PLANT LIST", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, "civil.plant_list", { x: mm(20), y: mm(20) }, { title: "SAMPLE BED: PLANTS", options: { beds: bed, expected: "MC=18, FP=1" } });
   },
 });
 ```

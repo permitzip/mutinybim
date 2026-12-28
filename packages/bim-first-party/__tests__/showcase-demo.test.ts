@@ -1602,11 +1602,13 @@ describe("createShowcaseDemoModel", () => {
       "A-1131",
       "A-1132",
       "A-1134",
+      "A-1156",
       "A-1135",
       "A-1136",
       "A-1137",
       "A-1141",
       "A-1143",
+      "A-1158",
       "A-1260",
       "A-151",
       "A-201",
@@ -1647,6 +1649,7 @@ describe("createShowcaseDemoModel", () => {
       "C-114",
       "C-118",
       "C-120",
+      "C-124",
       "C-121",
       "C-123",
       "C-126",
@@ -2471,6 +2474,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-939") {
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("INSULATION ON A CONICAL TAP IN THE IFC FILE");
+      } else if (sh.number === "A-1158") {
+        // Six pieces of furniture and the live list, with a note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("The list has 4 of C-1");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-941") {
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A DATA TRAY AND A BUSWAY ENVELOPE");

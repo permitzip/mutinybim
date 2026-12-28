@@ -789,7 +789,7 @@ export const routes = {
 
   /** Route ends. */
   atConnector: (partId: string, connectorId: string): Endpoint => ({ kind: "part", partId, connectorId }),
-  atRunEnd: (elementId: string, port: "start" | "end" | string): Endpoint => ({ kind: "run_end", elementId, port }),
+  atRunEnd: (elementId: string, port: "start" | "end" | string): Extract<Endpoint, { kind: "run_end" }> => ({ kind: "run_end", elementId, port }),
 
   /** A run through the points in order (the kernel puts elbows at the turns); `slope` makes a drain, a vent or a site drain fall along it. */
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
