@@ -49,7 +49,7 @@ const unique = (keys: readonly string[]) => new Set(keys).size === keys.length;
 
 export function memberRecordsFromCsv(text: string): { readonly records: Readonly<Record<string, MemberRecord>>; readonly refused: readonly RefusedMemberRecord[] } | { readonly refusedFile: string } {
   const table = csvCells(text);
-  if (typeof table === "number") return { refusedFile: `row ${table} opens a quote that is never closed.` };
+  if (!Array.isArray(table)) return { refusedFile: `row ${table.row} ${table.why}.` };
   const head = (table[0] ?? []).map((h) => h.trim().toLowerCase());
   const unknown = head.filter((h) => !MEMBER_CSV_COLUMNS.some((c) => c === h));
   if (unknown.length) return { refusedFile: `its header has ${unknown.map((u) => (u ? `"${u}"` : "a blank column")).join(", ")}, which this doesn't read. The columns are ${MEMBER_CSV_COLUMNS.join(", ")}.` };

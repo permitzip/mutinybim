@@ -132,6 +132,7 @@ import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelAccess, ModelArgs, ScriptAnalysisResult, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { confirmedExportModel, exportSourceArgs, describeScriptExports, exportedFileFields, exportsAfterSave, partLibraryExportModel, scriptExportManifest, writeScriptExports } from "./deferred-export";
 import { exportScopeIssue } from "./export-files";
+import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { replayedResult, type ReplayAllowed } from "./apply-ledger";
 import { BRANCH_ARG, PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
@@ -4402,7 +4403,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         "Success returns the revision and a fresh readback comparison. On revision_requested, revise and preview again. " +
         "On pending, retry identical args to read the result. After a server restart, check the model first. " +
         "Outside clients must pass output and provenance and set approval to ask_every_time.",
-      inputSchema: {
+      inputSchema: acceptingText({
         ...target,
         ...BRANCH_ARG,
         ...area,
@@ -4424,7 +4425,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         steps: z.number().int().min(0),
         changes: z.object({ creates: z.number().int().min(0), edits: z.number().int().min(0), deletes: z.number().int().min(0) }),
         approval: z.enum(["session_allowed", "ask_every_time"]),
-      },
+      }),
     },
     async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
@@ -5151,7 +5152,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "After the person approves, pass apply_with.args from bim_run_script. For inline scripts, fill in save_as. " +
         "The server reruns the script and saves only the previewed part types and script version to the firm library. If status is partly_saved, check each part's result. On stale_preview, preview again.",
-      inputSchema: {
+      inputSchema: acceptingText({
         project_id: target.project_id,
         model_id: target.model_id.optional(),
         ...BRANCH_ARG,
@@ -5161,7 +5162,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         output_hash: hashArg,
         parts: z.array(z.object({ type_id: z.string().min(1).max(200), name: z.string().max(400), connectors: z.number().int().min(0) })).min(1).max(200),
         save_as: z.object({ key: z.string().min(1).max(120), name: z.string().min(1).max(120), version: z.string().min(1).max(40) }).optional(),
-      },
+      }),
     },
     async (args, extra) => {
       try {

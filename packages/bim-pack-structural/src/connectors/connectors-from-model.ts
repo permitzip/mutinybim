@@ -407,20 +407,28 @@ export function compareConnectors(elements: Elements, el: BimElement, connection
   const c = read?.settings.connections.find((x) => x.id === connectionId);
   if (!read || !c) return null;
   const { library } = read.settings;
-  const copied = new Set(Object.values(library).flatMap((p) => (p.from ? [`${p.from.catalog}|${p.from.model}`] : [])));
-  const tried = new Map(Object.entries(library).map(([productId, product]) => [productId, { productId: productId as string | null, catalog: product.from?.catalog ?? null, product }]));
+  const recordKey = (catalog: string, model: string) => JSON.stringify([catalog, model]);
+  const copied = new Set(Object.values(library).flatMap((p) => (p.from ? [recordKey(p.from.catalog, p.from.model)] : [])));
+  const tried: { readonly productId: string | null; readonly catalog: string | null; readonly product: ConnectorProduct }[] =
+    Object.entries(library).map(([productId, product]) => ({ productId, catalog: product.from?.catalog ?? null, product }));
   for (const id of catalogs) {
     const at = elements[id];
     const catalog = at && isConnectorCatalog(at) ? readConnectorCatalog(at).catalog : null;
     for (const name of Object.keys(catalog?.records ?? {})) {
-      const product = catalog && !copied.has(`${id}|${name}`) ? adoptedProduct(id, catalog, name) : null;
-      if (product) tried.set(`${id}|${name}`, { productId: null, catalog: id, product });
+      const product = catalog && !copied.has(recordKey(id, name)) ? adoptedProduct(id, catalog, name) : null;
+      if (product) tried.push({ productId: null, catalog: id, product });
     }
   }
-  const src = sourceOf(elements, { ...read.settings, library: Object.fromEntries([...tried].map(([key, t]) => [key, t.product])) }, units);
+  const src = sourceOf(elements, read.settings, units);
+  // A record that isn't in the library is tried alone, under a name of its own, and without the word given for the
+  // chosen product: no name in the library can take its place or lend it a confirmation.
+  const { restrictionsMet: _restrictionsMet, ...unconfirmed } = c;
+  const TRIAL = "catalog record";
   const rank = (k: ConnectorCheck) => (k.status === "over" ? 0 : k.status === "ok" ? 2 : 1);
-  return [...tried].map(([key, t]): ConnectorComparisonRow => {
-    const { read: r, why } = tryOn(src, c, key, el.id);
+  return tried.map((t): ConnectorComparisonRow => {
+    const { read: r, why } = t.productId === null
+      ? tryOn({ ...src, settings: { ...src.settings, library: { [TRIAL]: t.product } } }, unconfirmed, TRIAL, el.id)
+      : tryOn(src, c, t.productId, el.id);
     const governing = [...r.checks].sort((a, b) => rank(a) - rank(b) || (b.ratio ?? 0) - (a.ratio ?? 0))[0] ?? null;
     return { ...t, model: t.product.model, fits: r.status === "ok", worst: r.worst, governing, why };
   }).sort((a, b) => byFit(a, b) || a.model.localeCompare(b.model) || (a.catalog ?? "").localeCompare(b.catalog ?? ""));
