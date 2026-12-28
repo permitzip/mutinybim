@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { activeLintRules, lintConfigSchema, LintDeadline, rulesTurnedOff, RULESETS, SNAPSHOT_MODES, blockFinding, notCheckedWords, type Finding, type LintConfig, type LintEngine } from "@permitzip/bim-lint";
+import { activeLintRules, findingIdElementIds, lintConfigSchema, LintDeadline, rulesTurnedOff, RULESETS, SNAPSHOT_MODES, blockFinding, notCheckedWords, type Finding, type LintConfig, type LintEngine } from "@permitzip/bim-lint";
 import { checkRuleOverridesSchema, elementsOfKind, sheetReferenceMatches, type ModelState } from "@permitzip/bim-kernel";
 import { summarizeModel } from "@permitzip/bim-sync";
 import { withPinnedPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
@@ -55,20 +55,6 @@ const settingsInput = {
   disabled_rules: z.array(z.string().min(1).max(60)).max(40).optional(),
   rule_overrides: checkRuleOverridesSchema.optional().describe("Per-rule settings replace this thread's overrides over firm/project defaults: { <rule id>: { enabled?, severity?, params? } }."),
 };
-
-/**
- * Our element ids a finding id names (`rule:a|b|linked:G|subject:S`, see findingId).
- * A shortened id (`…#hash`) loses its tail, so its last, cut part is dropped.
- */
-export function findingIdElementIds(findingId: string): string[] {
-  const colon = findingId.indexOf(":");
-  if (colon <= 0) return [];
-  const shortened = /#[0-9a-f]{1,8}$/.test(findingId);
-  const body = shortened ? findingId.slice(colon + 1, findingId.lastIndexOf("#")) : findingId.slice(colon + 1);
-  const parts = body.split("|");
-  if (shortened) parts.pop();
-  return parts.filter((p) => p.length > 0 && !p.startsWith("linked:") && !p.startsWith("subject:"));
-}
 
 export type FindingLookup = { readonly status: "found"; readonly finding: Finding } | { readonly status: "missing" } | { readonly status: "unconfirmed" };
 

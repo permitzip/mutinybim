@@ -901,6 +901,7 @@ function ventLayoutRule(spec: { readonly id: VentLayoutRule; readonly title: str
           subject: f.code,
           severity: f.severity,
           elementIds: [...f.elementIds],
+          ...(f.group ? { group: f.group } : {}),
           ...(f.linkedRoof ? { linked: [{ modelId: f.linkedRoof.modelId, globalId: f.linkedRoof.globalId, name: f.linkedRoof.name, ifcClass: f.linkedRoof.ifcClass }] } : {}),
           at: { level: ctx.levelNameOf(anchor), x_ft: feet(f.at.x), y_ft: feet(f.at.y), z_ft: feet(f.at.z) },
           message: clip(f.message),

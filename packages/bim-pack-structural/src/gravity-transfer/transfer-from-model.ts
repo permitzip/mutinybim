@@ -201,7 +201,7 @@ interface Group {
   readonly p0: Vec2;
   readonly p1: Vec2;
   readonly widthMm: number;
-  readonly outline: readonly Vec2[];
+  readonly footprints: readonly (readonly Vec2[])[];
   readonly baseZ: number;
   readonly topZ: number;
   readonly ends: readonly [EndSupport, EndSupport];
@@ -264,7 +264,7 @@ function groupPlies(setId: string, set: "floor" | "roof", plies: readonly Ply[])
       out.push({
         id: lead.id, label: run.length > 1 ? `${lead.key} (${lead.assembly ?? `${run.length} plies`})` : lead.key, setId, set, role: lead.role, keys: run.map((p) => p.key), bearsOn: lead.bearsOn,
         ...(lead.openingId ? { openingId: lead.openingId } : {}), ...(lead.girderId ? { girderId: lead.girderId } : {}), ...(lead.facetId ? { facetId: lead.facetId } : {}),
-        p0: c0, p1: c1, widthMm: width, outline: run.flatMap((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), ends: lead.ends,
+        p0: c0, p1: c1, widthMm: width, footprints: run.map((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), ends: lead.ends,
         ...(lead.between ? { between: lead.between } : {}), ...(lead.overhang ? { overhang: lead.overhang } : {}), ...(lead.top ? { top: lead.top } : {}),
       });
       run = [];
@@ -884,8 +884,9 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   const spanGrid = new Grid<SpanNode>(4000);
   for (const s of spans) {
     const g = groups.find((x) => x.id === s.id) as Group;
-    const xs = g.outline.map((p) => p.x);
-    const ys = g.outline.map((p) => p.y);
+    const corners = g.footprints.flat();
+    const xs = corners.map((p) => p.x);
+    const ys = corners.map((p) => p.y);
     spanGrid.add(s, { x: Math.min(...xs) - DECK_SPREAD_MM, y: Math.min(...ys) - DECK_SPREAD_MM }, { x: Math.max(...xs) + DECK_SPREAD_MM, y: Math.max(...ys) + DECK_SPREAD_MM });
   }
   const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -908,8 +909,8 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   const membersUnder = (zone: readonly SpanNode[], at: Vec2): { readonly s: SpanNode; readonly share: number; readonly via: TransferVia }[] => {
     for (const s of zone) {
       const g = groupById.get(s.id) as Group;
-      const o = onSegment(g.p0, g.p1, at);
-      if (o.off <= g.widthMm / 2 + PLAN_SLACK_MM && o.s >= 0 && o.s <= o.length) return [{ s, share: 1, via: "through_floor" }];
+      // A skew cut can put empty space inside the group's box. Keep each ply's actual ends and edges.
+      if (g.footprints.some((ring) => pointInPolygon(at, ring, PLAN_SLACK_MM))) return [{ s, share: 1, via: "through_floor" }];
     }
     let left: { s: SpanNode; d: number } | null = null;
     let right: { s: SpanNode; d: number } | null = null;
