@@ -672,6 +672,9 @@ function closestOnTetra(a: P3, b: P3, c: P3, d: P3): Closest | null {
     const n = cross(sub(q, p), sub(r, p));
     const sp = dot(scale(p, -1), n);
     const ss = dot(sub(s, p), n);
+    // Four coplanar supports enclose no volume. Compare their nondegenerate
+    // triangles instead of treating the origin as inside a solid.
+    if (ss === 0) return dot(n, n) > 0;
     return sp * ss < 0;
   };
   let best: Closest | null = null;
