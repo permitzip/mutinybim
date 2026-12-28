@@ -115,7 +115,7 @@ Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone,
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab"] },
+  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab", "construction_stage"] },
   parameters: {},
   run(ctx) {
     const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
@@ -147,8 +147,9 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const series = civil.safetyZoneSeries(ctx);
-    ctx.report("Zones by period", series.periods.map((p) => ({ from: p.from ?? "start", until: p.until ?? "on", stages: p.stages.map((s) => s.name), zones: p.items.map((z) => z.name) })));
-    const now = series.periods.find((p) => (p.from ?? "") <= "2026-05-01" && (p.until === null || "2026-05-01" <= p.until));
+    const periods = series.periods.length || !series.zones.items.length ? series.periods : [{ from: null, until: null, stages: [], items: series.zones.items }];
+    ctx.report("Zones by period", periods.map((p) => ({ from: p.from ?? "start", until: p.until ?? "on", stages: p.stages.map((s) => s.name), zones: p.items.map((z) => z.name) })));
+    const now = periods.find((p) => (p.from ?? "") <= "2026-05-01" && (p.until === null || "2026-05-01" <= p.until));
     if (now && now.items.length && !series.zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones: now, fileName: `site-zones-${now.from ?? "start"}.geojson` });
   },
 });

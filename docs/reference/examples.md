@@ -42542,14 +42542,20 @@ export default defineScript({
     on: { type: "text", label: "Day whose zone file to write (YYYY-MM-DD)", default: "2026-05-01", maxLength: 10 },
   },
   run(ctx, { on }) {
+    // Validate the calendar day before comparing it with period boundaries.
+    // A bounded read also finds permanent zones on a site with no dated work.
+    const selected = civil.safetyZoneSeries(ctx, { from: on, to: on }).periods[0];
     const series = civil.safetyZoneSeries(ctx);
-    ctx.report("Site safety zones by period", series.periods.map((p) => ({
+    const periods = series.periods.length || !selected?.items.length
+      ? series.periods
+      : [{ ...selected, from: null, until: null }];
+    ctx.report("Site safety zones by period", periods.map((p) => ({
       from: p.from ?? "start", until: p.until ?? "on",
       stages: p.stages.map((s) => s.name),
       zones: p.items.map((z) => z.name),
     })));
     if (series.zones.skipped.length) ctx.report("Not exported", series.zones.skipped);
-    const period = series.periods.find((p) => (p.from === null || p.from <= on) && (p.until === null || on <= p.until));
+    const period = periods.find((p) => (p.from === null || p.from <= on) && (p.until === null || on <= p.until));
     if (!period || period.items.length === 0) {
       ctx.report("Zone file", `No zone is in force on ${on}.`);
       return;

@@ -3,6 +3,8 @@
 import { DEFAULT_SETTINGS, asRevision, executeCommand, gatedRecordFeatures, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { civil, defineScript, documents, runScript, sliceModel, type ScriptContext } from "../src";
+import { KIT_ENTRIES } from "../src/reference";
+import example from "../examples/site-safety-zone-series";
 
 /** #2283: civil.safetyZoneSeries and a zone that follows a construction stage (civil.markSafetyZone({ stage })). */
 
@@ -86,4 +88,41 @@ it("asks for construction stage reads instead of calling a followed stage gone",
     marked(ctx);
     expect(() => civil.safetyZones(ctx)).toThrow(/z-pit follow a construction stage's dates.*Add "construction_stage" to reads\.kinds/);
   });
+});
+
+it("includes the stages in the safetyZones example served in the script reference", () => {
+  const entry = KIT_ENTRIES.find((item) => item.name === "civil.safetyZones");
+  expect(entry?.example).toMatch(/reads:\s*\{[^}]*"construction_stage"/);
+});
+
+async function permanentExample(on: string, includeHazard: boolean) {
+  const base = model();
+  const end = withUpgradePolicy(() => true, () => executeCommand(base, {
+    type: "set_element_values", elementIds: ["z-yard"],
+    values: { "site_safety.from": null, ...(!includeHazard ? { "site_safety.zone": null } : {}) },
+  }));
+  if (!end.ok) throw new Error(end.error.message);
+  const elements = Object.fromEntries(Object.entries(end.model.elements).filter(([, el]) => el.kind !== "construction_stage"));
+  const features = [...new Set([...Object.values(PROTOCOL_FEATURES), ...gatedRecordFeatures()])];
+  const slice = sliceModel({ ...end.model, elements }, example.manifest.reads, [], features);
+  return runScript(example, { slice, values: { on }, scriptHash: "sha256:permanent-example" });
+}
+
+it("reports and exports the permanent Yard hazard even without a dated period", async () => {
+  const output = await permanentExample("2027-02-28", true);
+  if (output.kind !== "edits") throw new Error("Missing series report");
+  expect(output.report?.find((r) => r.label === "In force on 2027-02-28")?.value).toEqual([
+    { zone: "Yard", kind: "hazard", window: "always", stage: null },
+  ]);
+  expect(output.exports).toHaveLength(1);
+  expect(output.exports?.[0]).toMatchObject({ zones: [{ id: "z-yard", kind: "hazard" }] });
+  expect(output.batches).toEqual([]);
+});
+
+it("reports no active zones on an unmarked site and refuses impossible dates", async () => {
+  const output = await permanentExample("2027-02-28", false);
+  if (output.kind !== "edits") throw new Error("Missing series report");
+  expect(output.report?.find((r) => r.label === "Zone file")?.value).toMatch(/No zone is in force/);
+  expect(output.exports ?? []).toEqual([]);
+  await expect(permanentExample("2027-02-30", true)).rejects.toThrow(/YYYY-MM-DD/);
 });
