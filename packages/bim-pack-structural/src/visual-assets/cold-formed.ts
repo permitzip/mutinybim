@@ -181,14 +181,17 @@ export const COLD_FORMED_PIECES: readonly Piece[] = [
       // The tracks: a web lying flat with a flange up (or down) on each face.
       section(s, [0, 0, 0], [0, 0, -1], [0, 1, 0], end, { web: track, flange: TRACK_FLANGE, lip: 0, t });
       section(s, [0, track, h], [0, 0, 1], [0, -1, 0], end, { web: track, flange: TRACK_FLANGE, lip: 0, t });
+      // Track and strap both span [0, end]. Centre each head on their overlap
+      // with the flange, even if a wide first flange projects beyond the track.
+      const screwX = (x: number) => (Math.max(0, x - fl) + Math.min(end, x)) / 2;
       for (const x of xs) {
         section(s, [x, y0, t], [1, 0, 0], [0, 1, 0], h - 2 * t, { web, flange: fl, lip, t, slots: 610 });
         // Each stud's flanges are screwed through the track flange on both faces, at the bottom and the top.
-        for (const [y, toward] of [[0, "-y"], [track, "+y"]] as const) for (const z of [14, h - 14]) screw(s, [x - fl / 2, y, z], toward);
+        for (const [y, toward] of [[0, "-y"], [track, "+y"]] as const) for (const z of [14, h - 14]) screw(s, [screwX(x), y, z], toward);
       }
       // A strap across both studs at mid height, with a screw into each.
       plate(s, [0, y0, h / 2 - 19], [1, 0, 0], [0, 0, 1], rect(0, 0, end, 38), t);
-      for (const x of xs) screw(s, [x - fl / 2, y0 - t, h / 2], "-y");
+      for (const x of xs) screw(s, [screwX(x), y0 - t, h / 2], "-y");
     },
   },
 ];

@@ -245,12 +245,16 @@ export const MASONRY_PIECES: readonly Piece[] = [
       const [l, t, rows, spacing] = [n("length"), n("thickness"), Math.round(n("courses")), n("bar_spacing")];
       if (rows < 2) throw new Error("A wall section has at least two courses.");
       const h = MODULE_H - J, shell = 1.25 * IN, web = 1 * IN;
-      // Mortar fills the joints, set back from the faces so each unit stands out.
-      s.box(MORTAR, [4, -t / 2 + 5, 0], [l - 4, t / 2 - 5, rows * MODULE_H - J / 2 - 0.8]);
       let tone = 0;
       for (let i = 0; i < rows; i++) {
         const z0 = i * MODULE_H + J / 2, top = i === rows - 1;
+        // Bed the two face shells, keeping the cores open. The first bed starts at the wall base.
+        const bed = Math.max(0, z0 - J);
+        s.box(MORTAR, [4, -t / 2 + 5, bed], [l - 4, -t / 2 + shell, z0]);
+        s.box(MORTAR, [4, t / 2 - shell, bed], [l - 4, t / 2 - 5, z0]);
         for (const run of course(i, l)) {
+          // Each interior end has a single recessed head joint between adjacent units.
+          if (run.x0 > 0) s.box(MORTAR, [run.x0 - J / 2, -t / 2 + 5, z0], [run.x0 + J / 2, t / 2 - 5, z0 + h - (top ? 0.8 : 0)]);
           const [x0, x1] = [run.x0 > 0 ? run.x0 + J / 2 : 0, run.x1 < l ? run.x1 - J / 2 : l];
           const face = CMU_FACE[tone++ % CMU_FACE.length] ?? CMU_BED, len = x1 - x0;
           if (!top || run.kind === "cut" || len < 150) { s.box(face, [x0, -t / 2, z0], [x1, t / 2, z0 + h]); continue; }

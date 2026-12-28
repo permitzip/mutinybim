@@ -24,7 +24,8 @@ interface Gltf {
 }
 
 /** The file as its own numbers, in the part's millimetres with z up. */
-function open(uri: string) {
+type Point = [number, number, number];
+function open(uri: string, triangle?: (material: string, a: Point, b: Point, c: Point) => void) {
   const bytes = Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64");
   expect(bytes.readUInt32LE(0)).toBe(0x46546c67);
   expect(bytes.readUInt32LE(4)).toBe(2);
@@ -54,6 +55,7 @@ function open(uri: string) {
       const [a, b, c] = [0, 1, 2].map((k) => turn(pos, idx[i + k] ?? -1).map((v) => v * 1000)) as [number, number, number][];
       const n = turn(nrm, idx[i] ?? -1);
       if (!a || !b || !c) continue;
+      triangle?.(gltf.materials[p.material]?.name ?? "", a, b, c);
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       const x = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
       const area = Math.hypot(...x);
@@ -176,6 +178,45 @@ describe("sizes", () => {
     expect(wall.broken + wall.inward).toBe(0);
     expect(wall.triangles).toBeGreaterThan(400);
     expect(uriOf("rebar-tie", { width: 60 })).toBeUndefined();
+  });
+
+  it("shows the bar, grout and open core from above the fourth course", () => {
+    const probes = [[100, 1], [140, 10], [304, 1], [203.2, 0], [100, 85]] as const;
+    const hits = probes.map(() => ({ z: -Infinity, material: "" }));
+    // Cast vertical rays at the actual GLB triangles. The highest face at each point is the visible one.
+    open(uriOf("reinforced-cmu-wall")!, (material, a, b, c) => {
+      if (a[2] !== b[2] || a[2] !== c[2]) return;
+      probes.forEach(([x, y], i) => {
+        const side = (p: Point, q: Point) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const hit = hits[i]!;
+        if (a[2] > hit.z && side(a, b) >= 0 && side(b, c) >= 0 && side(c, a) >= 0) hits[i] = { z: a[2], material };
+      });
+    });
+    expect(hits[0]).toEqual({ material: "reinforcing_bar", z: expect.closeTo(802.0375, 2) });
+    expect(hits[1]).toEqual({ material: "grout_bed", z: expect.closeTo(798.0375, 2) });
+    expect(hits[2]?.material).toMatch(/^cmu_face/);
+    expect(hits[2]?.z).toBeCloseTo(604.8375, 2); // The solid unit one course down.
+    expect(hits[3]?.material).toBe("mortar_joint");
+    expect(hits[4]?.material).toBe("cmu_bed");
+  });
+
+  it.each([25, 41.3, 100])("keeps both faces and the strap screwed to the stud with a %s mm flange", (flange) => {
+    const h = 2438.4, back = 88.9 + 0.8 + 2 * 0.88;
+    const screws: Point[] = [];
+    open(uriOf("cfs-wall-bay", { flange })!, (material, a, b, c) => {
+      if (material === "zinc_fastener") screws.push(a, b, c);
+    });
+    for (const stud of [40, 446.4]) {
+      const left = Math.max(0, stud - flange);
+      for (const [y, z] of [[0, 14], [0, h - 14], [back, 14], [back, h - 14], [0.4, h / 2]] as const) {
+        const xs = screws.filter(([x, py, pz]) => Math.abs(x - stud) < 101 && Math.abs(py - y) < 2 && Math.abs(pz - z) < 4).map(([x]) => x);
+        expect(xs.length).toBeGreaterThan(0);
+        const lo = Math.min(...xs), hi = Math.max(...xs);
+        expect(lo).toBeGreaterThan(left);
+        expect(hi).toBeLessThan(stud);
+        expect((lo + hi) / 2).toBeCloseTo((left + stud) / 2, 2);
+      }
+    }
   });
 
   it("adds nails to a longer strap and never stretches a hole", () => {
