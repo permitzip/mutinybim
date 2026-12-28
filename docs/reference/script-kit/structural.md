@@ -7,6 +7,7 @@ Read project-level Structural Load Criteria by stable model level ID through the
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
+- [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans from the foundation to the roof (S-1xx), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan for distinct, named segments.
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
@@ -192,6 +193,50 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+</details>
+
+## structural.sheetSet
+
+Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans from the foundation to the roof (S-1xx), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan for distinct, named segments. Give `levels` as a list of live level ids or unambiguous names. An unknown level or invalid sheet leaves the set unchanged. A sheet whose number is taken keeps its saved number and title. It creates the sheets and places the 3D view; plan views and details are yours to add. Walls, floor decks and roof decks show when their class is structural. Ordinary slabs and site paving stay hidden, including later additions. Declare `reads: { levels: true, kinds: ["view", "sheet", "viewport"] }`.
+
+```ts
+sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult
+```
+
+Topics: structural, sheet set, drawing set, sheet order, sheet index, general notes, foundation plan, framing plan, structural details, base plate, connection details, CMU, cold-formed steel, overall 3D view
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lay out the structural drawing set in its reading order: general notes, a
+ * structure-only 3D view, plans from the foundation to the roof, elevations,
+ * foundation details, masonry and cold-formed steel, then steel from the base
+ * plates up. A sheet whose number is taken is left as it is.
+ *
+ * The building here is synthetic. The detail sheets start empty.
+ *
+ * Run it: `npm run example -- structural-sheet-set`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "sheet", "viewport"] },
+  parameters: {},
+  run(ctx) {
+    const ground = building.level(ctx, { name: "Sheet set foundation", elevation: units.ft(0) });
+    const roof = building.level(ctx, { name: "Sheet set roof", elevation: units.ft(14) });
+    building.column(ctx, { level: ground, at: { x: units.ft(0), y: units.ft(0) }, section: "W10X33", height: units.ft(14) });
+
+    const set = structural.sheetSet(ctx, { levels: [ground, roof], materials: ["cmu", "cfs", "steel"] });
+    ctx.report("Structural sheet set", set.sheets.map((s) => `${s.number} ${s.name}${s.created ? "" : " (already there)"}`));
+    ctx.label("Lay out the structural sheet set");
   },
 });
 ```
