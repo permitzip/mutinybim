@@ -63,7 +63,7 @@ export function showcaseIfcWorkScheduleSheet(): Command[] {
         },
       },
     },
-    { type: "create_sheet", sheetId: SHEET, number: "C-116", name: "CONSTRUCTION STAGES IN AN IFC FILE", discipline: "civil", group: "Civil", sortOrder: 116, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "C-116", name: "IFC WORK SCHEDULE", discipline: "civil", group: "Civil", sortOrder: 116, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-c116-ifc-work-schedule", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
