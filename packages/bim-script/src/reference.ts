@@ -14071,6 +14071,75 @@ export interface RoadSpec {
   readonly replace?: boolean;
 }
 
+export type PoolFeatureKind = "steps" | "bench" | "ledge";
+export type PoolPartUse = "floor_finish" | "wall_finish" | "feature" | "coping" | "deck";
+
+/** Steps, a bench or a ledge standing off one straight side, for civil.pool. */
+export interface PoolFeatureSpec {
+  readonly kind: PoolFeatureKind;
+  readonly name: string;
+  /** 0 runs from the outline's first point to its second. A rectangle's sides are 0 bottom, 1 right, 2 top, 3 left. */
+  readonly side: number;
+  /** From where the straight part of that side starts. Default 0. */
+  readonly from?: Measure;
+  /** Along the side. */
+  readonly length: Measure;
+  /** Outward from the side. Each is a flat top, this deep under water, and deeper than the one before. */
+  readonly treads: readonly { readonly run: Measure; readonly depth: Measure }[];
+  readonly material?: string;
+}
+
+/** One pool, for civil.pool. */
+export interface PoolSpec {
+  readonly name: string;
+  readonly id?: string;
+  readonly level: string;
+  /** Give this or outline. at is the lower left corner of the water. */
+  readonly rectangle?: { readonly at: PlanPoint; readonly length: Measure; readonly width: Measure };
+  /** The water's edge, corner by corner. A corner with a radius is rounded by a tangent curve. */
+  readonly outline?: readonly (PlanPoint & { readonly radius?: Measure })[];
+  /** Top of the coping above the level. Default 0. */
+  readonly copingTop?: Measure;
+  /** From the top of the coping down to the water. */
+  readonly waterBelow: Measure;
+  /** Water depth of a level floor. Give this or floor. */
+  readonly depth?: Measure;
+  /** Water depths along a line from one point toward another. The floor is straight between them, and they must reach both ends of the pool. */
+  readonly floor?: { readonly from: PlanPoint; readonly toward: PlanPoint; readonly depths: readonly { readonly along: Measure; readonly depth: Measure }[] };
+  readonly features?: readonly PoolFeatureSpec[];
+  /** The interior finish. The outline and depths are to its face. */
+  readonly finish?: { readonly thickness: Measure; readonly floorMaterial?: string; readonly wallMaterial?: string };
+  /** overhang is how far it reaches over the water. Default 0. */
+  readonly coping?: { readonly width: Measure; readonly thickness: Measure; readonly overhang?: Measure; readonly material?: string };
+  /** Give a width out from the coping, or the deck's own outline. */
+  readonly deck?: { readonly thickness: Measure; readonly width?: Measure; readonly outline?: readonly PlanPoint[]; readonly material?: string };
+  /** Change the pool with this id. Default false: an existing pool is refused. */
+  readonly replace?: boolean;
+}
+
+export interface PoolReport {
+  readonly poolId: string; readonly name: string; readonly levelId: string;
+  /** Heights above project zero. Null when its level is gone. */
+  readonly copingTopElevationMm: number | null; readonly waterElevationMm: number | null; readonly deepestFloorElevationMm: number | null;
+  readonly shallowestMm: number; readonly deepestMm: number;
+  readonly waterAreaM2: number; readonly waterVolumeM3: number; readonly perimeterM: number;
+  /** The floor along the depth line. fall is the drop for a run of 1, below zero when it rises. */
+  readonly floor: readonly { readonly fromMm: number | null; readonly toMm: number | null; readonly fromDepthMm: number; readonly toDepthMm: number; readonly fall: number; readonly planAreaM2: number }[];
+  readonly parts: readonly {
+    readonly elementId: string; readonly name: string; readonly part: PoolPartUse;
+    readonly materialId: string | null; readonly materialName: string | null;
+    readonly areaM2: number; readonly volumeM3: number; readonly lengthM: number | null;
+  }[];
+  /** What finish covers inside the pool: each face once. */
+  readonly interiorM2: { readonly floor: number; readonly walls: number; readonly stepTops: number; readonly stepFaces: number; readonly total: number };
+  readonly steps: readonly { readonly name: string; readonly kind: PoolFeatureKind; readonly risers: readonly { readonly from: string; readonly minMm: number; readonly maxMm: number }[] }[];
+  readonly problems: readonly { readonly problem: "no_level" | "part_missing" | "no_finish" | "no_material" | "unknown_material"; readonly elementIds: readonly string[]; readonly message: string }[];
+  readonly notChecked: readonly string[];
+}
+
+/** civil.poolReport: a pool's id. */
+export interface PoolReportSpec { readonly pool: string }
+
 /** civil.roadReport: a road's id, and stations to cut a section at. */
 export interface RoadReportSpec {
   readonly road: string;

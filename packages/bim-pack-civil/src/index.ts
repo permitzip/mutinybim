@@ -53,6 +53,8 @@ export * from "./pack-reads";
 export { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
 export * from "./roads";
 export * from "./road-report";
+export * from "./pools";
+export * from "./pool-report";
 export * from "./site-yield";
 export * from "./site-yield-sheet";
 export * from "./massing-fit";

@@ -54,6 +54,7 @@ const ADDED_CIVIL = [
   "civil.daylight_outside_parcel",
   "civil.water_trapped",
   "civil.road_not_drawn",
+  "civil.pool_part_left_over",
   "civil.terrain_wall_contact",
   "civil.terrain_wall_grade",
   "civil.hgl_surcharge",

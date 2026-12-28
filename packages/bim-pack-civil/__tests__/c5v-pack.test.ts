@@ -64,6 +64,7 @@ describe("civil pack contract", () => {
       "civil.daylight_outside_parcel",
       "civil.water_trapped",
       "civil.road_not_drawn",
+      "civil.pool_part_left_over",
       "civil.terrain_wall_contact",
       "civil.terrain_wall_grade",
       "civil.hgl_surcharge",
@@ -127,6 +128,7 @@ describe("civil pack contract", () => {
       "civil.massing_fit",
       "civil.feature_line_exchange",
       "civil.road_report",
+      "civil.pool_report",
       "civil.storm_hydraulics",
       "civil.grading_diagnostics",
       "civil.site_utilities",
@@ -163,7 +165,7 @@ describe("civil pack contract", () => {
       { packId: "mechanical", packName: "Mechanical", version: "1.0.0", count: classesIn("mechanical").length },
       { packId: "architecture", packName: "Architecture", version: "1.0.0", count: classesIn("arch").length },
       { packId: "struct", packName: "Structural", version: "0.1.0", count: classesIn("struct").length },
-      { packId: "civil", packName: "Civil", version: "0.1.0", count: 51 },
+      { packId: "civil", packName: "Civil", version: "0.1.0", count: 56 },
     ]);
   });
 

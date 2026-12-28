@@ -289,6 +289,8 @@ const SHARED: readonly RegExp[] = [
   // The verified centreline ID and two closed choices that draw the strip.
   // The Civil guest tests also inject arbitrary text in each of these fields.
   /^civil\.road_strip\.(?:alignmentId|use|side)$/,
+  // Closed choices: which part of the pool this is, and whether it is steps, a bench or a ledge.
+  /^civil\.pool_part\.part$/, /^civil\.pool\.features\[\]\.(?:kind|name)$/,
   /^architecture\.\w+\.(?:form|turn|style|path|section|roofId)\b/, /^civil\.\w+\.(?:linearUnit|role|surfaceId)$/,
   /^ceiling\.(?:form|reference)\b/, /^column\.material$/, /^component\.category$/, /^opening\.openingType$/, /^slab\.edgeThickenings\b/,
   /^mep_system\.(?:systemKind|domain|graphics\.colour)$/, /^run_\w+\.(?:domain|size\.\w+|family|fittingType|params\.\w+|widthAxis)\b/, /^riser_segment\.(?:service|profile)\b/,

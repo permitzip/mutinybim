@@ -10,6 +10,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
+import { layPool, reportPool, type PoolReport, type PoolReportSpec, type PoolSpec } from "./kit-pools";
 import { drawAlignment, layRoad, reportRoad, type AlignmentSpec, type RoadReport, type RoadReportSpec, type RoadSpec } from "./kit-roads";
 import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
@@ -1514,6 +1515,19 @@ export const civil = {
   /** A road's lengths, areas, volumes and cross-section heights, and what is missing or can't be drawn. Edits nothing. */
   roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport {
     return reportRoad(ctx, spec);
+  },
+
+  /**
+   * Lays out a pool from its outline, depths, steps, finishes, coping and deck. Each part is an element with its own
+   * material and quantities, worked out from the pool each time. Returns the pool's id.
+   */
+  pool(ctx: ScriptContext, spec: PoolSpec): string {
+    return layPool(ctx, spec);
+  },
+
+  /** A pool's depths, water, inside faces, steps, coping and deck, and what is missing. Edits nothing. */
+  poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport {
+    return reportPool(ctx, spec);
   },
 
   /**
