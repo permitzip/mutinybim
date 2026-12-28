@@ -5991,6 +5991,8 @@ export const documents = {
     }
     const flat = spec as DimensionInViewSpec;
     if (!("along" in spec) && !isModel3dTarget(spec.from) && !isModel3dTarget(spec.to)) assertKnownOptions(flat, DIMENSION_IN_VIEW_OPTIONS, "documents.dimension");
+    // Without a view, a misspelt `view` is named before the message about 3D views.
+    else if (spec.view === undefined) assertKnownOptions(spec as Dimension3dSpec, DIMENSION_3D_OPTIONS, "documents.dimension (saved 3D view)");
     if (!("from" in spec) || !spec.from || !spec.to || isModel3dTarget(spec.from) || isModel3dTarget(spec.to) || "along" in spec) {
       throw new ScriptRunError("documents.dimension: model points ({ x, y, z }), points on elements and edges (along) are for a locked saved 3D view. In a plan or a section give the two ends on the drawing ({ x, y }) and tie them to elements with refs.");
     }

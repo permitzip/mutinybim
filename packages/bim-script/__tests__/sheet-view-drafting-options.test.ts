@@ -113,3 +113,11 @@ it("names a misspelt end of a dimension, and suggests only what the view takes",
   await expect(run(documents.dimension, { view: "plan", from, to, axsi: "x" })).rejects.toThrow('Unknown documents.dimension option "axsi". Use');
   await expect(run(documents.dimension, { view: "plan", form: from, to })).rejects.toThrow('Unknown documents.dimension option "form" (did you mean "from"?)');
 });
+
+it("names a misspelt view on a 3D dimension, and still explains why a plan can't take one", async () => {
+  const points = { from: { ...from, z: ft(0) }, to: { ...to, z: ft(0) } };
+  for (const ends of [points, { along: { element: "column", edge: "height" } }]) {
+    await expect(run(documents.dimension, { veiw: "3d", ...ends })).rejects.toThrow('Unknown documents.dimension (saved 3D view) option "veiw" (did you mean "view"?)');
+    await expect(run(documents.dimension, { view: "plan", ...ends })).rejects.toThrow("are for a locked saved 3D view");
+  }
+});
