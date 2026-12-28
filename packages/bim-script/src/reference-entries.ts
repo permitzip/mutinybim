@@ -3015,6 +3015,14 @@ export default defineScript({
     example: kitExampleSource("fire-compartments"),
   },
   {
+    name: "building.sunHours",
+    summary: "Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid. The sun comes from the site's own location, time zone and true north, and it refuses when the site has no location (set it with building.setSiteLocation). Walls, columns, slabs, ceilings and roofs in the model cast shade, and sun through a window counts and is also given on its own. Each place gets its hours, the least and most over an area, and the times it is in the sun. from and to narrow the count, such as 09:00 to 15:00. Clock times are standard time, with no daylight saving. The sun's place is within about half a degree. notCounted says what casts no shade here: trees, ground, neighbours, linked models, furniture and stairs, and a pitched roof is taken as flat. It is a clear day's geometry. For light inside a room under a sky use building.daylight, and for heat use the thermal tools. It is no test against a planning or solar access rule: compare the hours with the rule you have. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.sun_hours\", at, { options: { date: \"2027-12-21\", over: slabId } }). Set reads: { all: true }.",
+    signature: "sunHours(ctx: ScriptContext, spec: SunHoursSpec): SunHoursResult",
+    example: kitExampleSource("sun-hours"),
+    searchPhrases: ["how many hours of sun does the terrace get", "is this spot in shadow at noon", "shadow study", "which side of the building is shaded"],
+    topics: ["sun hours", "direct sun", "shadow study", "shade", "solar access", "solar study", "terrace", "courtyard", "overshadowing", "sun path", "A-1160"],
+  },
+  {
     name: "building.roomConstraints",
     summary: "One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now. A keepOut zone is shaped like a building.pathOfTravel keepOut. Read it before placing anything, and again after, to show the person nothing new stands in a keep-clear zone. `unread` lists elements on the level whose body could not be read; `complete` is false while any is, or while a body is read as a hull larger than it is. Knows no code and judges nothing. Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult",
@@ -4555,6 +4563,13 @@ export default defineScript({
     topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"],
   },
   {
+    name: "checks.timedVehiclePair",
+    summary: "Compare two declared upright rectangular vehicles simultaneously on one clock. Give box spans, axle coordinates and signed straight lengths as length measures, and positive speeds as velocity measures. Heading is in degrees. Start time (defaults to zero) and waits are in seconds. Replay stores millimetres and m/s. Parked before its start and after its finish. Unlike checks.move's model-drive pair, this is a simultaneous clock and does not read model or link inventory. Clear gives a proven lower gap in mm and a closest-approach time; blocked gives the first-contact bracket (at most 1 ms), conservatively including rounding-level grazing; unresolved reads not-proven. Arcs and any start range are unsupported. Pass { witness } to replay the same declared question; stale or malformed receipts are refused without solving. Not an operational or safety clearance approval.",
+    signature: "timedVehiclePair(input: TimedVehiclePairSpec, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TimedVehiclePairCheck }>",
+    example: kitExampleSource("check-timed-vehicle-pair"),
+    topics: ["two machines", "vehicle pair", "shared clock", "time window", "wait", "speed", "crossing", "checks.timedVehiclePair", "G-471"],
+  },
+  {
     name: "checks.loadedHandover",
     summary: "Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.",
     signature: "loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>",
@@ -4574,8 +4589,8 @@ export default defineScript({
     signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
     example: kitExampleSource("check-moment-balance"),
     topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
-    },
-    {
+  },
+  {
     name: "checks.trailerHitch",
     summary: "Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.",
     signature: "trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>",
@@ -7620,10 +7635,10 @@ export default defineScript({
   },
   {
     name: "civil.plantingLayout",
-    summary: "Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant, or a mix of several, at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. For a mix, give each plant a weight in place of plant: each gets the whole number of places nearest its share, and groupSize keeps that many of a kind together. A mix with too few places for every plant, or for its atLeast, is refused (example planting-mix). Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.",
+    summary: "Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant, or a mix of several, at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. scatter: { distance, seed } moves each plant off the grid by up to that distance (at most a quarter of the spacing), the same way every time for one seed, with the same places and setback; neighbours are then at least the spacing less twice the distance apart. For a mix, give each plant a weight in place of plant: each gets the whole number of places nearest its share, and groupSize keeps that many of a kind together. A mix with too few places for every plant, or for its atLeast, is refused (example planting-mix). Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing minus twice the scatter distance (zero by default) is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.",
     signature: "plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout",
     example: kitExampleSource("planting-layout"),
-    topics: ["civil", "landscape", "planting layout", "planting", "plant spacing", "on center", "fill bed", "planting bed", "shrub", "triangular spacing", "square spacing", "plant grid", "mass planting", "plant schedule", "planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant"],
+    topics: ["civil", "landscape", "planting layout", "planting", "plant spacing", "on center", "fill bed", "planting bed", "shrub", "triangular spacing", "square spacing", "plant grid", "mass planting", "random seed", "scatter", "natural planting", "plant schedule", "planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant"],
   },
   {
     name: "civil.groundcover",
@@ -7683,7 +7698,7 @@ export default defineScript({
   },
   {
     name: "civil.sweptPath",
-    summary: "Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. vehicle.trackWidthFt and vehicle.trailer.trackWidthFt set each wheel spacing independently. Omit either to assume 0.88 of that body width. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass. In plan the vehicle body is compared with curb_top lines, planting beds, parking bays, building footprints and any solid more than 2 in above the pavement (a curb drawn with building.sweep, a site wall, a walk's edge). The values and issues count what was compared: read them with a PASS. Put civil.swept_path in reads.calc so the whole model is read (example civil-swept-solids).",
+    summary: "Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. vehicle.trackWidthFt and vehicle.trailer.trackWidthFt set each wheel spacing independently. Omit either to assume 0.88 of that body width. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass. Civil TIN sampled support uses exact decoded face incidence, not tolerance-expanded neighbours; equal incident heights agree, differing heights or exhausted support budget are not evaluated. This neither expands the sample spacing guarantee nor certifies continuous coverage. In plan the vehicle body is compared with curb_top lines, planting beds, parking bays, building footprints and any solid more than 2 in above the pavement (a curb drawn with building.sweep, a site wall, a walk's edge). The values and issues count what was compared: read them with a PASS. Put civil.swept_path in reads.calc so the whole model is read (example civil-swept-solids).",
     signature: "sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult",
     example: kitExampleSource("civil-swept-terrain"),
     topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30", "truck ramp", "grade limit", "cross slope", "ground clearance", "break over", "high centre", "approach angle", "departure angle", "overhang strike", "custom vehicle", "design vehicle dimensions", "curb", "obstacles", "track width", "wheel spacing"],
@@ -7720,7 +7735,7 @@ export default defineScript({
   },
   {
     name: "civil.road",
-    summary: "Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked, and junctions aren't made. Returns the road's id.",
+    summary: "Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked. civil.junction joins two roads. Returns the road's id.",
     signature: "road(ctx: ScriptContext, spec: RoadSpec): string",
     topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "road section", "street", "pavement"],
     searchPhrases: ["lay out a street", "road cross section", "sweep a road along an alignment", "lanes and curbs"],
@@ -7749,6 +7764,30 @@ export default defineScript({
     topics: ["road", "corridor", "grading", "earthwork", "cut and fill", "subgrade", "formation", "side slopes", "daylight", "C-131", "grading surface"],
     searchPhrases: ["grade a road into the ground", "subgrade surface", "corridor surface with side slopes"],
     example: kitExampleSource("road-grading"),
+  },
+  {
+    name: "civil.junction",
+    summary: "Join a side road to a through road (a T-junction) with a radius at each corner. You give the radii: none is assumed. The through road's lanes run on. Its curb, sidewalk or verge opens and turns each corner as its own elements, the side road's strips stop at the mouth, and the mouth is paved between them, so nothing is counted twice. It is worked out from both roads each time, so it follows them. Run the side road's centreline to the through road's. Both must be straight there, and the strips outside the lanes must match in order, width and height. Two side roads facing each other make a crossroads. Refuses, in words, a curved approach, an angle under 15 degrees, corners that don't fit and edges that differ. replace: true changes a junction and keeps its ids. No road standard is checked. Returns the junction's id.",
+    signature: "junction(ctx: ScriptContext, spec: JunctionSpec): string",
+    topics: ["road", "junction", "intersection", "t-junction", "tee", "side road", "curb return", "corner radius", "C-135"],
+    searchPhrases: ["join two roads", "road intersection", "curb returns at a side street", "crossroads"],
+    example: kitExampleSource("road-junction"),
+  },
+  {
+    name: "civil.junctionReport",
+    summary: "One junction: where the centrelines meet, the angle, the station where the side road's lanes stop, the grade across the mouth, each corner's radius and stations, and the area and volume of the mouth and each corner strip. problems says when its roads no longer fit it. Edits nothing. The live sheet block civil.road_junction prints it on a junction.",
+    signature: "junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport",
+    topics: ["road", "junction", "intersection", "t-junction", "tee", "side road", "curb return", "corner radius", "C-135", "junction quantities"],
+    searchPhrases: ["junction paving area", "curb return quantities", "grade across a junction"],
+    example: kitExampleSource("road-junction"),
+  },
+  {
+    name: "civil.roadNetwork",
+    summary: "Every road as edges between nodes. A node is a junction or a road's loose end, and each edge is one road's stretch between two nodes, with stable ids and stations. unjoined lists roads that touch or cross in plan with no junction, so their areas may count the same ground twice. Edits nothing.",
+    signature: "roadNetwork(ctx: ScriptContext): RoadNetwork",
+    topics: ["road", "junction", "intersection", "t-junction", "tee", "side road", "curb return", "corner radius", "C-135", "road network", "graph", "nodes and edges"],
+    searchPhrases: ["how do the roads connect", "roads that cross with no junction", "street network"],
+    example: kitExampleSource("road-junction"),
   },
   {
     name: "civil.reviewCadastralParcel",
@@ -8411,7 +8450,7 @@ export default defineScript({
   },
   {
     name: "rendering.solarPosition",
-    summary: "Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.",
+    summary: "Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North. With no site location it uses Richmond, Virginia, so set the location first for a real project. For shade and hours of sun use building.sunHours.",
     signature: "solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition",
     example: layout(`    const sun = rendering.solarPosition(ctx, { localTimeHours: 16.5, month: 6, day: 21 });\n    ctx.report("sun", { alt: sun.altitudeDeg, az: sun.azimuthTrueDeg, sunset: sun.sunsetHour });`, "{}"),
     topics: ["rendering", "solar", "sun", "atmosphere", "time of day", "ephemeris", "shadows", "golden hour"],
