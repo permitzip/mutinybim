@@ -36,7 +36,7 @@ function study(): readonly Command[] {
     { type: "assign_elements_to_group", groupId: TAG_AUDIT_GROUP, ids: [WALL, ...DOORS.map(([id]) => id)] },
     { type: "create_view", viewId: planId, name: "Tag audit plan", viewType: "floor_plan", crop: { min: at(-600, -1800), max: at(12_600, 2000) },
       // The plan leaves off each door's own mark, so a door's mark prints only where a tag labels it.
-      props: { level: "Level 1", scale: 48, discipline: "architecture", groupDisplay: { [TAG_AUDIT_GROUP]: "show" }, categoryOverrides: { opening_tags: { visible: false } } } },
+      props: { level: "Level 1", scale: 96, discipline: "architecture", groupDisplay: { [TAG_AUDIT_GROUP]: "show" }, categoryOverrides: { opening_tags: { visible: false } } } },
     { type: "create_view", viewId: scheduleId, name: "Tag audit doors", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...DOOR_SCHEDULE,
       name: "Tag audit doors",
@@ -49,8 +49,8 @@ function study(): readonly Command[] {
       return { type: "add_drawing_item", itemId: `tag-g035-${i + 1}`, ownerId: planId, shape: "tag", points: [at(s, 1200)], tag: { elementId, template: "mark", leader: true } };
     }),
     { type: "create_sheet", sheetId, number, name: "TAG AUDIT ACROSS THE SET", discipline: "general", group: "Coordination", sortOrder: 820, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-g035-plan", sheetId, viewId: planId, center: { x: 110, y: 115 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-g035-doors", sheetId, viewId: scheduleId, center: { x: 110, y: 205 } },
+    { type: "place_viewport", viewportId: "vp-g035-plan", sheetId, viewId: planId, center: { x: 102, y: 70 }, scale: 96 },
+    { type: "place_viewport", viewportId: "vp-g035-doors", sheetId, viewId: scheduleId, center: { x: 102, y: 162 } },
   ];
 }
 
@@ -67,7 +67,7 @@ export function showcaseTagAudit(model: ModelState, run: SeedRunner): readonly C
   return [
     ...built,
     {
-      type: "create_text_note", itemId: "note-g035-tag-audit", ownerId: sheetId, at: { x: 228, y: 30 }, width: 165, textSize: 3,
+      type: "create_text_note", itemId: "note-g035-tag-audit", ownerId: sheetId, at: { x: 195, y: 30 }, width: 135, textSize: 3,
       paragraphs: [
         { runs: [{ text: "IS EVERY SCHEDULED DOOR TAGGED ON A PLAN THAT PRINTS?", bold: true }] },
         { runs: [{ text: "The schedule lists TA-1 and two doors marked TA-2. Its filter leaves TA-9 out. The plan tags TA-1, the first TA-2 and TA-9." }] },
@@ -75,7 +75,7 @@ export function showcaseTagAudit(model: ModelState, run: SeedRunner): readonly C
         { runs: [{ text: "Run the tag-audit example, or documents.tagAudit(ctx, { schedule: \"Door Schedule\" }) on your own set." }] },
       ],
     },
-    showcaseTable(sheetId, tableId, 2.6, 228, 120, 165, "TAG AUDIT OF THIS SHEET", [
+    showcaseTable(sheetId, tableId, 2.6, 195, 153, 135, "TAG AUDIT OF THIS SHEET", [
       "Check | Count | Doors",
       `Scheduled rows tagged | ${audit.counts.tagged} of ${audit.counts.rows} | ${ids(audit.rows.filter((r) => r.placements.some((p) => p.tagId !== null)).map((r) => r.mark ?? r.elementId))}`,
       `Not found on a placed plan | ${audit.counts.scheduledNotTagged} | ${ids(audit.scheduledNotTagged.map((id) => `${mark(id)} (${id})`))}`,

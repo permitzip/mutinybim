@@ -8,6 +8,7 @@
  * where no tag labels it (`openingMarksShown`), counts apart: its placement has no tag id, and rows marked only that
  * way are listed in `markedByPlanOnly`. Automatic part marks and the older model-level tags are not counted yet.
  */
+import { tagPrintsMark } from "../annotation/annotations";
 import { placedTagsAt } from "../annotation/keynotes";
 import { documentIndex } from "../commands/views";
 import { resolveViewElement, type DrawingItem, type Viewport } from "../documents";
@@ -15,7 +16,7 @@ import { fieldText } from "../fields/resolver";
 import { scheduleV1ToV2 } from "../schedules/engine/v1";
 import { openScheduleWithFallback } from "../schedules/engine";
 import type { ScheduleDefinitionV2 } from "../schedules/definition";
-import { elementViewCategory } from "../categories/element";
+import { elementClass, elementViewCategory } from "../categories/element";
 import { elementsOfKind } from "../store";
 import type { BimElement, ModelState, Sheet, ViewElement } from "../types";
 import { elementsDrawnInView } from "./element-in-crop";
@@ -186,7 +187,8 @@ function marksInView(model: ModelState, raw: ViewElement, items: readonly Drawin
   const drawn = new Set(elementsDrawnInView(model, view, hosts).map((e) => String(e.id)));
   const aboveCut = planCutLeavesOut(model, view);
   const prints = placed.length > 0 ? placedTagsAt(model, view, scale ?? view.props?.scale ?? 48) : () => false;
-  const tags = placed.filter((t) => prints(t) && planTagDrawn(model.elements[String(t.tag?.elementId)], drawn, aboveCut));
+  // A rating-only tag suppresses the automatic label just like any other tag, but supplies no mark itself.
+  const tags = placed.filter((t) => t.tag && prints(t) && planTagDrawn(model.elements[t.tag.elementId], drawn, aboveCut) && tagPrintsMark(model, t.tag));
   const ownMarks = unlabelled.filter((id) => {
     if (!drawn.has(id)) return false;
     const el = model.elements[id] as BimElement;
@@ -233,16 +235,21 @@ export function tagAudit(model: ModelState, opts: TagAuditOptions): TagAuditResu
     if (!def) throw new Error(`${view.name} is a form schedule or has no definition: it lists no elements to tag.`);
     const listed = rowElements(model, def, view.id);
     for (const ids of rowElements(model, { ...def, filters: [] }, view.id)) for (const id of ids) kindOf.add(id);
-    const instanceRows = listed.every((ids) => ids.length <= 1);
+    const instanceRows = def.itemize && listed.every((ids) => ids.length <= 1);
+    // A door can appear on several schedules. Only the check for a missing schedule uses the union.
+    const inSchedule = new Set<string>();
     const byMark = new Map<string, string[]>();
     for (const ids of listed) {
       for (const id of ids) {
-        if (scheduled.has(id)) continue;
+        if (inSchedule.has(id)) continue;
+        inSchedule.add(id);
         scheduled.add(id);
         const mark = markOf(model, id);
         listedRows.push({ elementId: id, mark, scheduleId: view.id });
         if (instanceRows && mark) {
-          const key = mark.toUpperCase();
+          const el = model.elements[id];
+          const category = el && (elementClass(model.elements, el) ?? elementViewCategory(model.elements, el) ?? el.kind);
+          const key = JSON.stringify([category, mark.toUpperCase()]);
           const list = byMark.get(key);
           if (list) list.push(id);
           else byMark.set(key, [id]);

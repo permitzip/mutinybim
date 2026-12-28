@@ -1521,13 +1521,17 @@ export interface TagRenderOptions extends TagFieldOptions {
 
 /** A style's lines filled in for one element. A line whose every field is empty is left out. */
 export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, el: BimElement, lines: readonly string[], opts: TagRenderOptions = {}): string[] {
+  return styleLines(model, el, lines, opts);
+}
+
+function styleLines(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, el: BimElement, lines: readonly string[], opts: TagRenderOptions = {}, printed?: string[]): string[] {
   const out: string[] = [];
   for (const line of lines) {
     // The shared template language: {field.path} and [optional groups] that drop when a field inside is empty.
     const kept = keepFallbackLine(line);
     const parsed = parseFieldTemplate(kept.template);
     if (parsed.ok) {
-      const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts));
+      const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts), printed);
       if ((filled.any || kept.keep) && filled.text.trim()) out.push(...filled.text.trim().split("\n"));
       continue;
     }
@@ -1535,7 +1539,10 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
     let any = fields.length === 0;
     const text = line.replace(/\{([^{}]{1,60})\}/g, (_m, raw: string) => {
       const v = tagFieldValue(model, el, raw.trim(), opts);
-      if (v) any = true;
+      if (v) {
+        any = true;
+        printed?.push(raw.trim());
+      }
       return v;
     });
     // A field may wrap its own long text, a slab note say: each line of it is a line of the tag.
@@ -1698,6 +1705,10 @@ function appendDetailRefLine(model: Pick<ModelState, "elements">, spec: TagSpec,
 
 /** Side-by-side compartment texts when the tag's style defines `columns`; null otherwise. */
 export function tagColumns(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, spec: TagSpec): string[] | null {
+  return renderTagColumns(model, spec);
+}
+
+function renderTagColumns(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, spec: TagSpec, printed?: string[]): string[] | null {
   const el = model.elements[spec.elementId];
   if (!el || ("deleted" in el && el.deleted)) return null;
   const style = styleOfTag(model, spec);
@@ -1706,11 +1717,11 @@ export function tagColumns(model: Pick<ModelState, "elements"> & { readonly sett
   for (let i = 0; i < style.columns.length; i++) {
     const col = style.columns[i];
     if (col === undefined) throw new Error(`Column ${i + 1} of this tag style is missing. Edit the style and set it again.`);
-    const lines = renderTagStyleLines(model, el, [col], {
+    const lines = styleLines(model, el, [col], {
       units: style.units,
       ...(i === 0 && style.prefix ? { prefix: style.prefix } : {}),
       ...(i === style.columns.length - 1 && style.suffix ? { suffix: style.suffix } : {}),
-    });
+    }, printed);
     const text = lines[0]?.trim() ?? "";
     if (text) rendered.push(text);
   }
@@ -1722,11 +1733,15 @@ export function tagColumns(model: Pick<ModelState, "elements"> & { readonly sett
  * A ceiling's height prints in the model's units (`settings.unitSystem`): feet and inches when it has none.
  */
 export function tagLines(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, spec: TagSpec): string[] | null {
+  return renderTagLines(model, spec);
+}
+
+function renderTagLines(model: Pick<ModelState, "elements"> & { readonly settings?: Partial<ModelSettings> }, spec: TagSpec, printed?: string[]): string[] | null {
   const el = model.elements[spec.elementId];
   if (!el || ("deleted" in el && el.deleted)) return null;
   const style = styleOfTag(model, spec);
   if (style) {
-    const lines = renderTagStyleLines(model, el, style.lines, { units: style.units, prefix: style.prefix, suffix: style.suffix });
+    const lines = styleLines(model, el, style.lines, { units: style.units, prefix: style.prefix, suffix: style.suffix }, printed);
     if (lines.length > 0) return appendDetailRefLine(model, spec, lines);
     // If a mark-only style (e.g. `tst-mark-clean`) was attached to a space, room, ceiling, or run with no `mark`, fall back to the element's template text instead of printing "?".
   }
@@ -1737,8 +1752,16 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
     if (text) return appendDetailRefLine(model, spec, [text]);
   }
   const partType = el.kind === "part" ? model.elements[el.typeId] : undefined;
-  const mark = elementMarkText(el) || (partType?.kind === "part_type" ? (partType.definition.typeMark ?? "") : "");
-  const param = (name: string): string => tagFieldValue(model, el, name);
+  const mark = () => {
+    const text = elementMarkText(el) || (partType?.kind === "part_type" ? (partType.definition.typeMark ?? "") : "");
+    if (text) printed?.push("mark");
+    return text;
+  };
+  const param = (name: string) => {
+    const value = tagFieldValue(model, el, name);
+    if (value) printed?.push(name);
+    return value;
+  };
   const typeName = partType?.kind === "part_type" ? partType.definition.typeName : "typeName" in el && typeof el.typeName === "string" ? el.typeName : "";
   const baseLines = ((): string[] => {
     switch (template) {
@@ -1749,43 +1772,50 @@ export function tagLines(model: Pick<ModelState, "elements"> & { readonly settin
           if (el.flex) return [`${sizeLabel(el.size, unitSystemOf(model))} FLEX`];
           return [`${sizeLabel(el.size, unitSystemOf(model))}${verticalRunTagSuffix(model, el)}`];
         }
-        return [addOnTagText(el, model.elements, unitSystemOf(model)) ?? (mark || "?")];
+        return [addOnTagText(el, model.elements, unitSystemOf(model)) ?? (mark() || "?")];
       case "gas_pipe": {
         // A gas segment tag: size and developed length of the piece (`1" 3 LF`); off gas pipe, a size tag.
         const text = el.kind === "run_segment" ? fieldText(model.elements, el.id, "gas.tag") : "";
         if (text) return [text];
         if (el.kind === "run_segment") return [sizeLabel(el.size, unitSystemOf(model))];
-        return [mark || "?"];
+        return [mark() || "?"];
       }
       case "duct_size_insulation":
       case "pipe_size_insulation":
         if (el.kind === "run_segment") return [`${insulatedSizeLabel(el.size, el.insulation)}${verticalRunTagSuffix(model, el)}`];
         if (el.kind === "run_fitting" && el.ports[0]) return [insulatedSizeLabel(el.ports[0].size, el.insulation)];
-        return [mark || "?"];
+        return [mark() || "?"];
       case "air_terminal": {
         const rawFlow = param("cfm") || param("airflow");
         const flow = Number(rawFlow);
         const text = Number.isFinite(flow) && unitSystemOf(model) === "metric" ? quantityText(model, "flow_air", flow, "cfm") : `${rawFlow} CFM`;
-        return [mark || typeName || "?", ...(rawFlow ? [text] : [])];
+        return [mark() || typeName || "?", ...(rawFlow ? [text] : [])];
       }
       case "equipment":
-        return [mark || typeName || "?"];
+        return [mark() || typeName || "?"];
       case "fixture":
-        return [mark || typeName || "?"];
+        return [mark() || typeName || "?"];
       case "mark":
         if (el.kind === "ceiling") return [ceilingHeightText(el, unitSystemOf(model))];
-        return [mark || "?"];
+        return [mark() || "?"];
       case "fields":
         return (spec.fields ?? ["mark"]).map((f) => param(f) || "-");
       case "name_number": {
         const lines = [param("name"), param("number")].filter((l) => l !== "");
-        return lines.length > 0 ? lines : [mark || "?"];
+        return lines.length > 0 ? lines : [mark() || "?"];
       }
       default:
-        return [mark || "?"];
+        return [mark() || "?"];
     }
   })();
   return appendDetailRefLine(model, spec, baseLines);
+}
+
+/** Follow the same columns, style, template and fallback as the tag head. A rating can equal a mark without being one. */
+export function tagPrintsMark(model: ModelState, spec: TagSpec): boolean {
+  const printed: string[] = [];
+  if (!renderTagColumns(model, spec, printed)) renderTagLines(model, spec, printed);
+  return printed.includes("mark");
 }
 
 function autoTemplate(model: Pick<ModelState, "elements">, el: BimElement): TagTemplate {
