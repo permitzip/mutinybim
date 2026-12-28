@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  buildSheetSceneFor,
   buildViewScene,
   planCommit,
   withUpgradePolicy,
@@ -7,6 +8,7 @@ import {
   type ModelState,
   type PartTypeDefinition,
 } from "../src";
+import { withoutHiddenLines } from "../src/drawing/proof-viewports";
 
 let seq = 0;
 function runAll(model: ModelState, cmds: readonly Command[]): ModelState {
@@ -152,6 +154,15 @@ describe("double-line rise symbols in hidden-line floor plans", () => {
       const turn = pieces.filter(el => el.kind === "run_fitting" ? el.fittingType === "elbow" : el.kind === "run_segment" && el.start.z === el.end.z);
       model = runAll(model, [{ type: "delete_elements", ids: turn.map(el => el.id), policy: "disconnect" }]);
     }
+    // Print Proof skips occluded linework, but must keep the same exposed
+    // vector rims as the full drawing. Draw the proof first to avoid cache reuse.
+    const sheet = runAll(model, [
+      { type: "create_sheet", sheetId: "sheet", number: "M-201", name: "Rises" },
+      { type: "place_viewport", viewportId: "vp", sheetId: "sheet", viewId: "floor", center: { x: 300, y: 250 } },
+    ]);
+    const proof = buildSheetSceneFor(sheet, "sheet", { projectName: "Rises", [withoutHiddenLines]: true });
+    const full = buildSheetSceneFor(sheet, "sheet", { projectName: "Rises" });
+    expect(proof.primitives.filter(p => p.kind !== "line")).toEqual(full.primitives.filter(p => p.kind !== "line"));
     const { primitives: prims, paper } = buildViewScene(model, "floor")!.scene;
     const mask = prims.reduce((last, p, i) => p.kind === "fill" && p.grey === 1 ? i : last, -1);
     expect(mask).toBeGreaterThanOrEqual(0);

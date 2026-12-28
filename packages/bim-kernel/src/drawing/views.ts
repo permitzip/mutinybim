@@ -1456,6 +1456,8 @@ function drawPlan(
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
     const riseSymbol = (el.kind === "run_fitting" || el.kind === "run_segment") && !ceiling && hidesEdges(display.style) ? (symbol: RiseDropSymbolOptions, legId?: string) => {
+      // Print Proof omits strokes, but an exposed round rim is a circle.
+      if (p.noHiddenLines && symbol.shape !== "round") return;
       rises.push((index, top) => {
         const legTop = legId ? riseTop(legId, top) : undefined;
         const riseNear = Math.max(top.get(el.id) ?? legTop ?? Infinity, legTop ?? -Infinity);
@@ -1469,11 +1471,14 @@ function drawPlan(
             return clipped;
           });
         }
+        if (clipped && p.noHiddenLines) return;
         drawing(p, { elementId: el.id });
         drawRiseDropSymbol({
           ...symbol,
           circle: clipped ? undefined : (at, radius, pen) => circleIn(p, at, radius, projectionPen(pen), tone, elementDash),
-          line: (a, b, pen) => pending.push({ a, b, pen: projectionPen(pen), tone, dash: elementDash, owner: el.id, category, riseNear }),
+          line: (a, b, pen) => {
+            if (!p.noHiddenLines) pending.push({ a, b, pen: projectionPen(pen), tone, dash: elementDash, owner: el.id, category, riseNear });
+          },
         });
       });
     } : undefined;
@@ -1823,7 +1828,7 @@ function drawPlan(
       }
     }
   }
-  if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && maskedRunOwners.size === 0) {
+  if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && rises.length === 0 && maskedRunOwners.size === 0) {
     const idx = flushParts();
     emitRunLabels();
     drawPlanForegroundUnderlays();
@@ -1906,7 +1911,7 @@ function drawPlan(
     }
   }
   // Run masks must be painted before the rim and interior of a rise.
-  if (!p.noHiddenLines) for (const rise of rises) rise(index, top);
+  for (const rise of rises) rise(index, top);
   // Exact local 3D depth along curved/sloped flex runs so a drop collar below an overhead main never pokes above that main.
   const flexNearAt = (el: Extract<BimElement, { kind: "run_segment" }>, u: number, v: number): number => {
     const pts = flexPoints(el);
