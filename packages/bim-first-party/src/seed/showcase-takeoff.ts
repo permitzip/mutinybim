@@ -4,6 +4,7 @@ import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
 import { DEFAULT_CROP_GROUP } from "./showcase-default-crops";
 import { WOOD_TRUSS_GROUP } from "./showcase-wood-trusses";
+import { WALL_COPY_GROUP } from "./showcase-wall-copy";
 import { WALL_FRAMING_GROUP } from "./showcase-wall-framing";
 import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
 import { FLOOR_FRAMING_GROUP } from "./showcase-floor-framing";
@@ -101,6 +102,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     ...COMPLEX_FRAMING_GROUPS,
     SERVICE_NETWORKS_GROUP,
     WALL_FRAMING_GROUP,
+    WALL_COPY_GROUP,
     WOOD_DESIGN_GROUP,
     FLOOR_FRAMING_GROUP,
     ROOF_FRAMING_GROUP,
