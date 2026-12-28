@@ -38,15 +38,17 @@ export interface StructurePlanBackground {
  * the structure in ink, architecture and MEP in halftone (runs included), and
  * their labels off.
  */
-export function structurePlanCategoryOverrides(background: StructurePlanBackground = {}, categories: CategoryRegistry = activeCategoryRegistry()): Readonly<Record<string, { readonly visible?: boolean; readonly halftone?: boolean }>> {
-  const overrides: Record<string, { visible?: boolean; halftone?: boolean }> = {};
-  for (const { id, discipline, source } of drawnCategories(categories)) {
+export function structurePlanCategoryOverrides(background: StructurePlanBackground = {}, categories: CategoryRegistry = activeCategoryRegistry()): Readonly<Record<string, { readonly visible?: boolean; readonly halftone?: boolean; readonly planSymbol?: boolean }>> {
+  const overrides: Record<string, { visible?: boolean; halftone?: boolean; planSymbol?: boolean }> = {};
+  for (const { id, discipline, source, planSymbol } of drawnCategories(categories)) {
     if (PLAN_HIDDEN_LABELS.has(id)) overrides[id] = { visible: false };
     else if (PLAN_LEFT_ALONE.has(id) || source === "drafting") continue;
     else if (discipline !== undefined && disciplineCovers("structure", discipline)) overrides[id] = { halftone: false, visible: true };
     else {
       const trade = discipline === undefined || disciplineCovers("architecture", discipline) ? background.architecture : background.mep;
-      overrides[id] = trade === "hidden" ? { visible: false } : { halftone: true };
+      // Use physical footprints where possible. Large schematic symbols and
+      // their letters would cover the structural marks we need to read.
+      overrides[id] = trade === "hidden" ? { visible: false } : { halftone: true, ...(planSymbol ? { planSymbol: false } : {}) };
     }
   }
   // Ordinary floors go with the architecture; structural decks are set on their own above and stay.

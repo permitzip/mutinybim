@@ -4753,7 +4753,7 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_view", viewId: "view-struct-l2-context", name: "Level 2 Structure Over Other Trades", viewType: "floor_plan",
       crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_ALL + 7 * FT, D_ALL + 7 * FT) },
-      props: { level: "Level 2", scale: 48, discipline: "structure", categoryOverrides: structurePlanCategoryOverrides(), viewBottomMm: -Math.round(2 * FT), showLineCodes: false, hideDeviceMarks: true, showReferenceDisciplines: ["structure"] },
+      props: { level: "Level 2", scale: 48, discipline: "structure", categoryOverrides: structurePlanCategoryOverrides(), viewBottomMm: -Math.round(2 * FT), showLineCodes: false, hideDeviceMarks: true, showClearanceLabels: false, showReferenceDisciplines: [] },
     },
     { type: "create_sheet", sheetId: "sheet-s110", number: "S-110", name: "LEVEL 2 STRUCTURE OVER OTHER TRADES", discipline: "structure", group: "Structural", sortOrder: 351.5 },
     { type: "place_viewport", viewportId: "vp-struct-l2-context", sheetId: "sheet-s110", viewId: "view-struct-l2-context", center: { x: 402, y: 286 } },

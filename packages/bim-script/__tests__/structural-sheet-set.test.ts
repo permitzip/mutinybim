@@ -4,7 +4,7 @@ import { installedFirstPartyPacks } from "@permitzip/bim-pack";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { PackSet } from "@permitzip/bim-kernel/packs";
 import { planStructuralSheetSet, structureOnlyCategoryOverrides, structurePlanCategoryOverrides } from "@permitzip/bim-pack-structural";
-import { defineScript, documents, runScript, sliceModel, structural, type ScriptContext, type StructuralSheetSetSpec } from "../src";
+import { defineScript, documents, drafting, units, runScript, sliceModel, structural, type ScriptContext, type StructuralSheetSetSpec } from "../src";
 import example from "../examples/structural-sheet-set";
 
 const levels = [
@@ -79,6 +79,30 @@ describe("structural sheet order", () => {
     await expect(request({ levels: ["r", "Roof"] })).rejects.toThrow(/twice/);
     await expect(request({ materials: "steel" })).rejects.toThrow(/materials/);
     await expect(request({}, undefined, true)).rejects.toThrow(/reads/);
+  });
+
+  it("does not reveal a background trade after a typo", async () => {
+    await expect(request({ background: { mepp: "hidden" } })).rejects.toThrow(/mepp/);
+    await expect(request({ background: { architecture: "hide" } })).rejects.toThrow(/halftone or hidden/);
+    await expect(request({ background: "hidden" })).rejects.toThrow(/background/);
+  });
+
+  it("does not put a plan over a sheet note or return an unrelated existing view", async () => {
+    const result = await request({}, ctx => {
+      const sheet = documents.sheet(ctx, { number: "S-100", name: "FOUNDATION PLAN", discipline: "structure" });
+      const occupied = documents.sheet(ctx, { number: "S-110", name: "SITE PLAN", discipline: "architecture" });
+      const plan = documents.planView(ctx, { name: "Site", level: "f", discipline: "architecture" });
+      documents.place(ctx, occupied, plan, { x: units.mm(350), y: units.mm(270) });
+      drafting.note(ctx, { view: sheet, at: { x: units.mm(230), y: units.mm(180) }, width: units.mm(120), text: "Field sketch reserved" });
+    });
+    const set = result.report?.[0]?.value;
+    if (!set || typeof set !== "object" || !("sheets" in set) || !Array.isArray(set.sheets)) throw new Error("Missing set");
+    const foundation = set.sheets.find((s: { number: string }) => s.number === "S-100");
+    expect(foundation).toMatchObject({ created: false });
+    expect(foundation).not.toHaveProperty("viewId");
+    const site = set.sheets.find((s: { number: string }) => s.number === "S-110");
+    expect(site).toMatchObject({ created: false, name: "SITE PLAN" });
+    expect(site).not.toHaveProperty("viewId");
   });
 
   it("refuses blank and repeated plan segments and respects the plan series limit", () => {
@@ -163,6 +187,11 @@ describe("structural sheet order", () => {
     const plans = views.filter((v) => v.viewType === "floor_plan");
     expect(plans.map((v) => v.name).sort()).toEqual(["FOUNDATION PLAN", "SHEET SET ROOF FRAMING PLAN"]);
     expect(plans.every((v) => v.props?.discipline === "structure")).toBe(true);
+    for (const plan of plans) {
+      const dimensions = all.filter(e => e.kind === "drawing_item" && e.ownerId === plan.id && e.shape === "dimension");
+      expect(dimensions.length).toBeGreaterThanOrEqual(2);
+      expect(plan.props?.showClearanceLabels).toBe(false);
+    }
     // The foundation reaches down for its footings; the floor above stops just under its own framing.
     expect(plans.map((v) => Math.round((v.props?.viewBottomMm ?? 0) / 304.8)).sort((a, b) => a - b)).toEqual([-40, -2]);
     expect(new Set(all.filter((e): e is Extract<BimElement, { kind: "viewport" }> => e.kind === "viewport" && plans.some((v) => v.id === e.viewId)).map((v) => v.scale)).size).toBe(1);
@@ -227,6 +256,22 @@ describe("structural sheet order", () => {
   });
 
   const column = (id: string, levelName: string) => ({ id, version: 1, authoredRev: {}, kind: "column", material: "steel", position: { x: 0, y: 0 }, size: { x: 300, y: 300 }, height: 3000, partition: { level: levelName, zone: "Z1", discipline: "structure" } }) as unknown as BimElement;
+
+  it("frames the requested level even when another building has more structure", async () => {
+    const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      structural.sheetSet(ctx, { levels: ["r"] });
+    } });
+    const roof = column("r1", "Roof");
+    if (roof.kind !== "column") throw new Error("Missing roof column");
+    const far = { ...roof, position: { x: 500_000, y: 0 } };
+    const { model } = await run(script, { ...blank, elements: {
+      f: level("f", "Foundation", 0), r: level("r", "Roof", 4000), c1: column("c1", "Foundation"), c2: column("c2", "Foundation"), r1: far,
+    } });
+    const plan = Object.values(model.elements).find(e => e.kind === "view" && e.viewType === "floor_plan");
+    if (plan?.kind !== "view") throw new Error("Missing plan");
+    expect(plan.cropMin.x).toBeGreaterThan(450_000);
+    expect(plan.cropMax.x).toBeGreaterThan(500_000);
+  });
 
   describe("refuses before changing the model", () => {
     const model: ModelState = {

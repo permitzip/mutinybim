@@ -81,7 +81,21 @@ export function leftOutOfDisciplineView(view: Pick<ViewElement, "props">, el: Bi
   if (!discipline || !own || disciplineCovers(discipline, own)) return false;
   const def = disciplineDef(own);
   if (def === null || def.underlay === true) return false;
-  return !(elements && view.props?.categoryOverrides && elementLook({ elements }, view, el).halftone === true);
+  return !elements || !screenedRun(elements, view, el);
+}
+
+function screenedRun(elements: ModelState["elements"], view: Pick<ViewElement, "props">, el: BimElement): boolean {
+  if (!view.props?.categoryOverrides) return false;
+  const look = elementLook({ elements }, view, el);
+  return look.visible && look.halftone === true;
+}
+
+/** A cross-discipline run opted into this plan. Its crop, phase and range still apply. */
+export function planRequestsRun(elements: ModelState["elements"], view: ViewElement, el: BimElement): boolean {
+  if (el.kind !== "run_segment" && el.kind !== "run_fitting") return false;
+  if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return false;
+  const props = view.props?.viewTemplateId ? resolveViewProps(elements, view).props : view.props;
+  return screenedRun(elements, { props }, el);
 }
 
 /**

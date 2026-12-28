@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Lay out a structural drawing set in its reading order. */
-import { availableViewName, compareSheetNumbers, displayContextOf, documentIndex, elementsAabb, elementsOfKind, fitScale, gridArcOf, isLiveElement, isReadonlyArray, partitionOf, resolveLevelRef, sheetDrawingArea, sheetLayoutCommand, sheetReferenceKey, viewElementDisplay } from "@permitzip/bim-kernel";
+import { aabbOf, availableViewName, compareSheetNumbers, displayContextOf, documentIndex, elementsAabb, elementsOfKind, fitScale, gridArcOf, isLiveElement, isReadonlyArray, partitionOf, resolveLevelRef, sheetDrawingArea, sheetLayoutCommand, sheetReferenceKey, viewElementDisplay } from "@permitzip/bim-kernel";
 import { planStructuralSheetSet, structuralElementIds, structureOnlyCategoryOverrides, structurePlanCategoryOverrides, type StructurePlanBackground, type StructuralSheetMaterial, type StructuralSheetPlanEntry } from "@permitzip/bim-pack-structural";
 import { measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -37,6 +37,7 @@ const VIEW_NAME = "3D Structural View";
 const FOOT = 304.8;
 /** The finest plan scale tried (1/4" = 1'-0") and the coarsest. */
 const PLAN_SCALES = { finest: 48, coarsest: 384 } as const;
+const BACKGROUND_OPTIONS = knownOptionKeys<StructurePlanBackground>({ architecture: true, mep: true });
 const OPTIONS = knownOptionKeys<StructuralSheetSetSpec>({ materials: true, areas: true, generalNotesSheets: true, background: true, levels: true });
 
 type PlanLevel = { readonly id: string; readonly name: string; readonly elevationMm: number };
@@ -80,6 +81,7 @@ function placePlan(ctx: ScriptContext, sheetId: string, name: string, levels: re
     // Only structural sections and elevations mark a structural plan.
     showReferenceDisciplines: ["structure"],
     hideDeviceMarks: true,
+    showClearanceLabels: false,
   });
   const { scale, center } = onWorking(ctx, "structural.sheetSet", (model) => {
     const view = model.elements[viewId];
@@ -113,25 +115,21 @@ function gridChains(grids: readonly { readonly id: string; readonly end: number;
 
 /** Grid dimension strings. Members and footings keep the plan's own labels. */
 function annotatePlan(ctx: ScriptContext, viewId: string, levelName: string, shown: ReadonlySet<string>, notes: string[]): void {
-  const { across, up, leftAt } = onWorking(ctx, "structural.sheetSet", (model) => {
+  const { across, up } = onWorking(ctx, "structural.sheetSet", (model) => {
     const grids = elementsOfKind(model.elements, "grid").filter((g) => shown.has(g.id) && !gridArcOf(g));
     const off = (g: (typeof grids)[number], axis: "x" | "y") => Math.abs(g.end[axis] - g.start[axis]);
     const level = grids.filter((g) => off(g, "y") <= off(g, "x") * 0.01);
-    const viewport = elementsOfKind(model.elements, "viewport").find((v) => v.viewId === viewId);
     return {
       across: gridChains(grids.filter((g) => off(g, "x") <= off(g, "y") * 0.01).map((g) => ({ id: g.id, end: Math.max(g.start.y, g.end.y), at: g.start.x }))),
-      up: gridChains(level.map((g) => ({ id: g.id, end: Math.min(g.start.x, g.end.x), at: g.start.y }))),
-      // Inside the left grid bubbles (20 mm of paper) so the overall string clears them; its side follows from the point.
-      leftAt: level.length && viewport
-        ? { x: Math.min(...level.map((g) => Math.min(g.start.x, g.end.x))) + 20 * viewport.scale, y: level.reduce((sum, g) => sum + g.start.y, 0) / level.length }
-        : null,
+      up: gridChains(level.map((g) => ({ id: g.id, end: Math.max(g.start.x, g.end.x), at: g.start.y }))),
     };
   });
-  for (const [chains, side] of [[across, "top"], [up, "left"]] as const) {
+  for (const [chains, side] of [[across, "top"], [up, "right"]] as const) {
     for (const elements of chains) {
       try {
-        const place = side === "left" && leftAt !== null ? { at: { x: measure("length", leftAt.x, "mm"), y: measure("length", leftAt.y, "mm") }, direction: "vertical" as const } : { side };
-        documents.autoDimension(ctx, { view: viewId, elements, mode: "chain", ...place, overall: elements.length > 2 });
+        // Leave room for the width of the overall text beside the right grid heads.
+        const spacing = side === "right" ? { offset: measure("length", 13, "mm"), overallSpacing: measure("length", 7.5, "mm") } : {};
+        documents.autoDimension(ctx, { view: viewId, elements, mode: "chain", side, ...spacing, overall: elements.length > 2 });
       } catch (error) {
         // One string that can't be placed shouldn't cost the whole set.
         if (!(error instanceof ScriptRunError)) throw error;
@@ -150,41 +148,50 @@ const SAME_BUILDING_MM = 50 * FOOT;
  * The largest group of structure standing together. A yard wall or a stray
  * member far off would otherwise stretch every plan until nothing is readable.
  */
-function mainGroup(model: Parameters<typeof elementsAabb>[0], ids: readonly string[], grids: readonly Box[]): { readonly ids: readonly string[]; readonly box: Box } | null {
-  let groups: { ids: string[]; box: Box }[] = [];
-  const near = (a: Box, b: Box) => (["x", "y"] as const).every((axis) => a.min[axis] - b.max[axis] <= SAME_BUILDING_MM && b.min[axis] - a.max[axis] <= SAME_BUILDING_MM);
-  const join = (a: Box, b: Box): Box => ({
-    min: { x: Math.min(a.min.x, b.min.x), y: Math.min(a.min.y, b.min.y), z: Math.min(a.min.z, b.min.z) },
-    max: { x: Math.max(a.max.x, b.max.x), y: Math.max(a.max.y, b.max.y), z: Math.max(a.max.z, b.max.z) },
-  });
+function mainGroup(model: Parameters<typeof elementsAabb>[0], ids: readonly string[], grids: readonly Box[], levels: ReadonlySet<string>) {
+  type Group = { ids: string[]; box: Box; score: number; requested: boolean };
+  const groups = new Set<Group>();
+  const near = (a: Box, b: Box, margin: number) => a.min.x <= b.max.x + margin && b.min.x <= a.max.x + margin &&
+    a.min.y <= b.max.y + margin && b.min.y <= a.max.y + margin;
   for (const id of ids) {
+    const el = model.elements[id];
     const box = elementsAabb(model, [id]);
-    if (!box) continue;
-    const joined = { ids: [id], box };
-    // Joining grows the box, which can bring further groups within reach.
-    for (let more = true; more; ) {
-      const touching = groups.filter((g) => near(g.box, joined.box));
-      more = touching.length > 0;
-      for (const g of touching) {
-        joined.ids.push(...g.ids);
-        joined.box = join(joined.box, g.box);
+    if (!el || !box) continue;
+    // Prefer a building framed on grids. Read each member's solid just once.
+    let joined: Group = { ids: [id], box, score: grids.some(g => near(g, box, FOOT)) ? 1 : 0, requested: levels.has(partitionOf(el).level) };
+    // Growing the bounds can bring more groups within reach. Append to the
+    // larger group so adding one column never copies an entire building.
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const group of groups) {
+        if (!near(group.box, joined.box, SAME_BUILDING_MM)) continue;
+        groups.delete(group);
+        const smaller = joined.ids.length >= group.ids.length ? group : joined;
+        if (smaller === joined) joined = group;
+        for (const member of smaller.ids) joined.ids.push(member);
+        joined.box = aabbOf([joined.box.min, joined.box.max, smaller.box.min, smaller.box.max]);
+        joined.score += smaller.score;
+        joined.requested ||= smaller.requested;
+        grew = true;
       }
-      groups = groups.filter((g) => !touching.includes(g));
     }
-    groups.push(joined);
+    groups.add(joined);
   }
-  // The building being documented is the one framed on grids: loose samples and details off to one side aren't.
-  const onGrid = (group: { readonly ids: readonly string[] }) => group.ids.filter((id) => {
-    const box = elementsAabb(model, [id]);
-    return box !== null && box !== undefined && grids.some((g) => (["x", "y"] as const).every((axis) => box.min[axis] - FOOT <= g.max[axis] && box.max[axis] + FOOT >= g.min[axis]));
-  }).length;
-  return groups.map((g) => ({ ...g, score: onGrid(g) })).sort((a, b) => b.score - a.score || b.ids.length - a.ids.length)[0] ?? null;
+  return [...groups].filter(g => g.requested).sort((a, b) => b.score - a.score || b.ids.length - a.ids.length)[0] ?? null;
 }
 
 function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): StructuralSheetSetResult {
   const helper = "structural.sheetSet";
   if (!spec || typeof spec !== "object" || isReadonlyArray(spec)) throw new ScriptRunError(`${helper}: give the options as an object.`);
   assertKnownOptions(spec, OPTIONS, helper);
+  const background = spec.background === undefined ? {} : spec.background;
+  if (!background || typeof background !== "object" || isReadonlyArray(background)) throw new ScriptRunError(`${helper}: give background as an object.`);
+  assertKnownOptions(background, BACKGROUND_OPTIONS, helper + ".background");
+  const { architecture, mep } = background;
+  for (const mode of [architecture, mep]) {
+    if (mode !== undefined && mode !== "halftone" && mode !== "hidden") throw new ScriptRunError(`${helper}: choose halftone or hidden for each background trade.`);
+  }
   const materials = spec.materials === undefined ? ["cmu", "cfs", "steel"] as const : spec.materials;
   const found = onCompleteWorking(ctx, helper, (model) => {
     const live = elementsOfKind(model.elements, "level").filter(isLiveElement);
@@ -208,7 +215,11 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
       const el = model.elements[id];
       return el !== undefined && shows(el).visible;
     });
-    const main = mainGroup(model, structure, elementsOfKind(model.elements, "grid").flatMap((g) => elementsAabb(model, [g.id]) ?? []));
+    const gridBoxes = elementsOfKind(model.elements, "grid").flatMap(g => {
+      const box = isLiveElement(g) && shows(g).visible ? elementsAabb(model, [g.id]) : null;
+      return box ? [{ id: g.id, box }] : [];
+    });
+    const main = mainGroup(model, structure, gridBoxes.map(g => g.box), new Set(asked.map(l => l.name)));
     const ids = main?.ids ?? [];
     const carries = new Set(ids.flatMap((id) => {
       const el = model.elements[id];
@@ -217,29 +228,25 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
     const margin = 6 * FOOT;
     const box = main?.box;
     // Grid lines that reach this building, so their bubbles are inside the crop.
-    const grids = elementsOfKind(model.elements, "grid").flatMap((g) => {
-      const own = elementsAabb(model, [g.id]);
-      return box && own && (["x", "y"] as const).every((axis) => own.min[axis] <= box.max[axis] + margin && own.max[axis] >= box.min[axis] - margin) ? [{ id: g.id, box: own }] : [];
-    });
-    const framed = box ? [box, ...grids.map((g) => g.box)] : [];
-    const edge = (end: "min" | "max", axis: "x" | "y") => Math[end](...framed.map((b) => b[end][axis]));
+    const grids = gridBoxes.filter(({ box: own }) => box && (["x", "y"] as const).every(axis => own.min[axis] <= box.max[axis] + margin && own.max[axis] >= box.min[axis] - margin));
+    const framed = box ? aabbOf([box.min, box.max, ...grids.flatMap(g => [g.box.min, g.box.max])]) : null;
     const docs = documentIndex(model);
-    const viewports = elementsOfKind(model.elements, "viewport").filter(isLiveElement);
+    const viewsById = new Map(docs.views.map(view => [view.id, view]));
     return {
       levels: asked.filter((l) => carries.has(l.name)).map((l) => ({ id: l.id, name: l.name, elevationMm: l.elevationMm })).sort((a, b) => a.elevationMm - b.elevationMm || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
       skippedLevels: asked.filter((l) => !carries.has(l.name)).map((l) => l.name),
       main: box ?? null,
       apart: structure.length - ids.length,
       grids: new Set(grids.map((g) => g.id)),
-      crop: box ? { min: { x: edge("min", "x") - margin, y: edge("min", "y") - margin }, max: { x: edge("max", "x") + margin, y: edge("max", "y") + margin } } : null,
+      crop: framed ? { min: { x: framed.min.x - margin, y: framed.min.y - margin }, max: { x: framed.max.x + margin, y: framed.max.y + margin } } : null,
       views: new Set(docs.views.map((v) => sheetReferenceKey(v.name))),
       existing: new Map(docs.sheets.map((s) => [sheetReferenceKey(s.number), s])),
-      used: new Set(viewports.map((v) => v.sheetId)),
-      /** The plan view already on each sheet, for a repeated run. */
-      plans: new Map(viewports.flatMap((v) => {
-        const view = model.elements[v.viewId];
-        return view?.kind === "view" && view.viewType === "floor_plan" ? [[v.sheetId, v.viewId] as const] : [];
-      })),
+      used: new Set([...docs.viewportsBySheet.keys(), ...docs.itemsByOwner.keys()]),
+      /** Only the intended structural plan can satisfy a repeat request. */
+      plans: new Map(docs.sheets.map(sheet => [sheet.id, (docs.viewportsBySheet.get(sheet.id) ?? []).flatMap(v => {
+        const view = viewsById.get(v.viewId);
+        return view?.viewType === "floor_plan" && view.props?.discipline === "structure" ? [view] : [];
+      })])),
     };
   });
   const { levels, skippedLevels } = found;
@@ -267,11 +274,12 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
       return name;
     };
     const sheets = [...plan].sort(compareSheetNumbers).map((entry) => {
+      const level = levels.find((l) => l.id === entry.levelId);
       const taken = found.existing.get(sheetReferenceKey(entry.number));
       // An empty plan sheet with this title, from an earlier run, still gets its plan.
-      const blankPlan = taken && entry.kind === "plan" && !segmented && taken.title === entry.name && !found.used.has(taken.id);
+      const blankPlan = taken && entry.kind === "plan" && !segmented && taken.title === entry.name && !taken.viewIds.length && !found.used.has(taken.id) && (!taken.props?.discipline || taken.props.discipline === "structure");
       if (taken && !blankPlan) {
-        const viewId = entry.kind === "plan" ? found.plans.get(taken.id) : undefined;
+        const viewId = entry.kind === "plan" && level ? found.plans.get(taken.id)?.find(v => v.props?.level === level.name || v.props?.level === level.id)?.id : undefined;
         return { ...entry, number: taken.number, name: taken.title, sheetId: taken.id, created: false, ...(viewId ? { viewId } : {}) };
       }
       const sheetId = taken?.id ?? documents.sheet(ctx, { number: entry.number, name: entry.name, discipline: "structure" });
@@ -286,9 +294,8 @@ function sheetSet(ctx: ScriptContext, spec: StructuralSheetSetSpec = {}): Struct
         if (unplaced) throw new ScriptRunError(`${helper}: cannot place "${name}" on ${entry.number}. ${unplaced.reason}`);
         if (command) ctx.editSteps(command);
       }
-      const level = levels.find((l) => l.id === entry.levelId);
       if (entry.kind !== "plan" || segmented || !level || !found.crop) return row;
-      const viewId = placePlan(ctx, sheetId, viewName(entry.name, entry.number), levels, level, found.crop, spec.background ?? {}, notes);
+      const viewId = placePlan(ctx, sheetId, viewName(entry.name, entry.number), levels, level, found.crop, { architecture, mep }, notes);
       annotatePlan(ctx, viewId, level.name, found.grids, notes);
       return { ...row, viewId };
     });
