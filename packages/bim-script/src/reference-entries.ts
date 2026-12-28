@@ -425,6 +425,21 @@ export default defineScript({
     example: kitExampleSource("coating-quantities"),
   },
   {
+    name: "cost.wallPaint",
+    summary: "Paint for the wall faces rooms show, from the model. Give finish recipes: each has an id, a revision, the source of its figures, the materialId it paints and its products in order (primer, then topcoat), each with coats, coverage, waste and containerVolume. Each face takes the recipe for the material it shows, so the two sides of a wall can differ; faces: [{ wallId, side?, spaceId?, recipeId? }] picks single faces, or gives one a recipe by name. Returns rows (room, wall side, gross, openings, net, recipe) and products (volume before waste, waste, required, and containers rounded up once over every room and recipe that uses the product). Nothing is assumed: a row with a gap (material_not_told, no_recipe, net_area_not_known, shown_by_two_rooms) is left out of the paint, a product with a figure missing isn't worked, and complete is then false. A room and its own part are not counted twice: name the rooms to read. Outside faces have no room, so they are listed in facesNotFound. Set reads: { all: true }. Edits nothing.",
+    signature: "wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff",
+    topics: ["paint takeoff", "paint a wall", "wall paint", "primer and topcoat", "finish recipe", "paint schedule", "how much paint for a room", "wall face", "accent wall", "coverage", "coats", "paint cans", "A-1116"],
+    searchPhrases: ["count paint cans", "how many cans", "paint quantity", "wall coating area", "primer volume"],
+    example: kitExampleSource("wall-paint"),
+  },
+  {
+    name: "cost.wallPaintReview",
+    summary: "Check a saved cost.wallPaint result against one worked now with the same options. status is current, or stale once a wall, opening, finish, room or recipe behind it changed; rows then name the faces with their net area before and now, and recipes the ones whose figures differ, even where the revision was not moved on. A saved result edited by hand is refused. Needs no model.",
+    signature: "wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview",
+    topics: ["stale paint quantity", "paint out of date", "saved takeoff", "finish changed", "recheck paint"],
+    example: kitExampleSource("wall-paint"),
+  },
+  {
     name: "cost.convertCurrency",
     summary: "Preserve an approved native amount beside a pinned currency view. The quote is in major units, with one rounding into the target minor unit.",
     signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
@@ -570,6 +585,20 @@ export default defineScript({
     signature: "quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock",
     topics: ["cost", "change summary", "quantity change", "issue", "live block", "calc block", "sheet", "placeCalcBlock", "G-935", "delta"],
     example: kitExampleSource("quantity-change-block"),
+  },
+  {
+    name: "cost.bidPackages",
+    summary: "Split the model's work into bid packages by trade and check that every takeoff line lands in exactly one. A package is { id, label?, system?, codes?, exclude?, include? }: code prefixes in one code system (\"03\" takes \"03 30 00\"; a prefix is matched exactly as written), elements taken out by id, elements put in by id. Returns each package's lines (takeoff key, group, measure, value, unit, elementIds), then unassigned (lines in no package whose elements carry a code the packages read: a gap), uncoded (lines in no package with no code in any package's system), doubleAssigned (elements in two or more packages, with the packages), empty (packages with no lines), namedProblems (ids named that are not in the model, have no work measured, or are excluded but no code takes them) and each package's unmatchedCodes. Work is what pricing counts; phaseId splits one phase alone. Rooms and spaces are left out and counted. An empty list puts every line in no package; unknown keys, empty prefixes, duplicate ids and an id both excluded and included are refused. Packages are inputs: nothing is stored and no money is read. Needs reads: { all: true }.",
+    signature: "bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackageSplit",
+    topics: ["cost", "bid package", "bid packages", "trade", "scope", "scope split", "subcontractor", "cost code", "csi", "masterformat", "coverage", "gap", "double counted", "procurement", "5d"],
+    example: kitExampleSource("bid-packages"),
+  },
+  {
+    name: "cost.bidPackagesBlock",
+    summary: "A live bid package coverage table for a sheet (Showcase G-990). Pass the same packages and options as cost.bidPackages; hand the returned template and options to documents.placeCalcBlock. The block stores only the packages and the phase, and splits the model again each time the sheet draws or prints, so a new element, a changed code or a delete changes the printed lines. It lists the packages, each package's lines with quantities, the coverage check and the lines in no package. Quantities and element counts only, never amounts. At most 40 packages; a code prefix can't contain \";\" and an id can't contain \",\"; each package's codes or ids must fit in 400 characters.",
+    signature: "bidPackagesBlock(packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackagesBlock",
+    topics: ["cost", "bid package", "trade", "coverage", "live block", "calc block", "sheet", "placeCalcBlock", "G-990"],
+    example: kitExampleSource("bid-packages"),
   },
   {
     name: "cost.roofEdges",
@@ -3997,6 +4026,13 @@ export default defineScript({
     signature: "deleteTagStyle(ctx: ScriptContext, styleId: string): void",
     example: layout(`    const style = documents.tagStyle(ctx, { name: "Temp tag style", lines: ["{mark}"] });\n    documents.deleteTagStyle(ctx, style);`, "{}"),
     topics: ["tag style", "delete tag style", "remove tag style"],
+  },
+  {
+    name: "documents.setPrintCapitals",
+    summary: "Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD. The default preserves existing lettering. Capitals retain symbols such as mA and kPa. The original text stays in the model. Check wrapping and fit before issue.",
+    signature: "setPrintCapitals(ctx: ScriptContext, capitals: boolean): void",
+    example: layout(`    documents.setPrintCapitals(ctx, true);`, "{}"),
+    topics: ["capitals", "uppercase", "lettering", "print"],
   },
   {
     name: "documents.textStyle",

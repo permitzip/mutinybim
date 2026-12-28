@@ -2453,6 +2453,23 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
   }, 120_000);
 
+  it("bid-packages with showcase splits Building B into five packages, finds CRAH-1 in none, and places the live check on G-991 (#2284)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["bid-packages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [read] = result.report as unknown as [{ label: string; value: { packages: { id: string; elements: number; unmatchedCodes: string[] }[]; inNoPackage: { elements: string[] }[]; inTwoOrMore: unknown[]; empty: string[]; namedProblems: unknown[] } }];
+    expect(read.label).toBe("Bid packages");
+    expect(read.value.packages.map((p) => [p.id, p.elements])).toEqual([["BP-03", 28], ["BP-05", 62], ["BP-23", 27], ["BP-26", 62], ["BP-27", 62]]);
+    expect(read.value.packages.every((p) => p.unmatchedCodes.length === 0)).toBe(true);
+    expect(read.value.inNoPackage.flatMap((l) => l.elements)).toEqual(["dc-crah-1"]);
+    expect(read.value.inTwoOrMore).toEqual([]);
+    expect(read.value.empty).toEqual([]);
+    expect(read.value.namedProblems).toEqual([]);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-991");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { block?: { calc?: { template?: string } } }).block?.calc?.template === "kernel.bid_packages" && e.id !== "block-g990-bid-packages");
+    expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toMatchObject({ "package.3.id": "BP-23", "package.3.codes": "23", "package.3.exclude": "dc-crah-1", phaseId: "phase-2-data-center" });
+    expect(JSON.stringify(result.report)).not.toMatch(/USD|\$/);
+  }, 120_000);
+
   it("blocking-input asks for the pad height every option waits on and ranks none, without applying anything", async () => {
     const result = await run("blocking-input");
     expect(result.steps).toBe(0);

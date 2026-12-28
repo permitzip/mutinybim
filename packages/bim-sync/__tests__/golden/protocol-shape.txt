@@ -30,6 +30,7 @@ dimensionText = annotation:dimension_text
 disciplinesRegistry = disciplines:registry
 documentsAlignmentGuides = documents:alignment_guides
 documentsPrintBlackOnly = documents:print_black_only
+documentsPrintCapitals = documents:print_capitals
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
 documentsSheetPdf = documents:sheet_pdf
@@ -238,6 +239,7 @@ diagrams:schematic_hints
 disciplines:registry
 documents:alignment_guides
 documents:print_black_only
+documents:print_capitals
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
@@ -425,6 +427,7 @@ diagrams:schematic_hints
 disciplines:registry
 documents:alignment_guides
 documents:print_black_only
+documents:print_capitals
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
