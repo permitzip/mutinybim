@@ -16,6 +16,7 @@ export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulatio
 export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, DOOR_LANDING_SIDE_RULE, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
 export { CONSTRUCTABILITY_SHEET, CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "./constructability-sheet";
 export { GROUPED_FINDINGS_SHEET, GROUPED_FINDINGS_SHEET_ID, groupedFindingsSheetSpec } from "./grouped-findings-sheet";
+export { CATALOG_MATCH_SHEET, CATALOG_MATCH_SHEET_ID, catalogMatchSheetSpec } from "./catalog-match-sheet";
 export { LAYER_PACKAGES_SHEET, LAYER_PACKAGES_SHEET_ID, layerPackagesSheetSpec } from "./layer-packages-sheet";
 export { OPTION_VS_BASE_SHEET, OPTION_VS_BASE_SHEET_ID, OPTION_VS_BASE_KEYS, optionVsBaseSheetOptions, optionVsBaseSheetSpec, type OptionVsBaseOption } from "./option-vs-base-sheet";
 export { RATING_SWAP_SHEET, RATING_SWAP_SHEET_ID, ratingSwapSheetSpec } from "./rating-swap-sheet";

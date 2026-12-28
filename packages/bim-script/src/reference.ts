@@ -14235,6 +14235,82 @@ export interface CaseworkRuns {
 }
 
 export type LayerSpace = "solid" | "framed" | "cavity";
+export interface ProductRecord {
+  /** The product's own number in that catalog. */
+  readonly id: string;
+  readonly name?: string;
+  /** The components it can be, by id: a layer's material, or a paint recipe's product. */
+  readonly fits: readonly string[];
+}
+
+export interface ProductCatalog {
+  readonly id: string;
+  readonly revision: string;
+  /** Where it came from: a file, a page or a supplier. */
+  readonly source: string;
+  readonly records: readonly ProductRecord[];
+}
+
+export interface CatalogPick {
+  readonly component: string;
+  readonly catalog: string;
+  readonly record: string;
+  /** The catalog revision it was picked from. */
+  readonly revision: string;
+}
+
+/**
+ * chosen: the pick is there, at the revision it was picked from, and says it fits. revision_changed: the catalog has moved on.
+ * doesnt_fit: the record doesn't list this component. not_found: that catalog or record wasn't given.
+ * to_choose: nothing is picked, and candidates fit. missing: nothing is picked and nothing fits.
+ */
+export type CatalogMatchStatus = "chosen" | "revision_changed" | "doesnt_fit" | "not_found" | "to_choose" | "missing";
+
+/** One line of a catalog, in the form a procurement plan cites its sources. */
+export interface CatalogCitation {
+  readonly id: string;
+  readonly revision: string;
+  readonly digest: string;
+  readonly sourceLine: string;
+}
+
+export interface CatalogMatch {
+  readonly component: string;
+  readonly status: CatalogMatchStatus;
+  readonly pick: CatalogPick | null;
+  /** The picked record's name and its catalog's source, where the record was found. */
+  readonly record: { readonly name: string | null; readonly from: string; readonly citation: CatalogCitation } | null;
+  /** Records that say they fit, in catalog order. */
+  readonly candidates: readonly { readonly catalog: string; readonly record: string; readonly name: string | null }[];
+}
+
+/** What cost.catalogMatch looks up, and where. */
+export interface CatalogMatchSpec {
+  readonly catalogs: readonly ProductCatalog[];
+  /** What a person chose, one for each component. */
+  readonly picks?: readonly CatalogPick[];
+  /** Read the materials of only these elements' layers. Left out: every wall, slab and roof. Give [] to read none. */
+  readonly elementIds?: readonly string[];
+  /** Other things to match by id, such as the products of a paint recipe. */
+  readonly components?: readonly string[];
+}
+
+/** areaM2 is the net area of that material's layers, or null for one from components. */
+export interface CatalogComponentMatch extends CatalogMatch {
+  readonly name: string | null;
+  readonly areaM2: number | null;
+}
+
+export interface CatalogComponentReport {
+  readonly matches: readonly CatalogComponentMatch[];
+  /** Picks for components nothing here uses. */
+  readonly unusedPicks: readonly CatalogPick[];
+  /** Elements named whose layers couldn't be read. */
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: string }[];
+  /** Every component is chosen, and every element was read. */
+  readonly complete: boolean;
+}
+
 /** A board, box or roll a layer is bought in. What one covers and the waste are yours. */
 export interface LayerProductSpec {
   readonly materialId: string;

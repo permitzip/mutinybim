@@ -82,6 +82,7 @@ import { roofEdgeTakeoff, type RoofEdgeTakeoff } from "@permitzip/bim-pack-archi
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { readCatalogMatch, type CatalogComponentReport, type CatalogMatchSpec } from "./kit-catalog-match";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, workingSlice } from "./working";
 import type { ScriptVersionDelta } from "./slice";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -530,6 +531,13 @@ export const cost = {
         return row;
       });
     });
+  },
+  /**
+   * Which record of the catalogs you supply was picked for each material in the model's layers, with the record's number,
+   * revision and source kept. It never picks for you and has no prices. Reads only.
+   */
+  catalogMatch(ctx: ScriptContext, spec: CatalogMatchSpec): CatalogComponentReport {
+    return readCatalogMatch(ctx, spec);
   },
   /**
    * Whole boards, boxes or rolls for the material layers of walls, slabs and roofs: the net area of each layer, your

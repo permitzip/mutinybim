@@ -3,6 +3,7 @@ export * from "./measure";
 export * from "./repeating-assembly";
 export * from "./layer-takeoff";
 export * from "./layer-packages";
+export * from "./catalog-match";
 export * from "./room-trim";
 export * from "./room-wall-finishes";
 export * from "./wall-finish-bands";
