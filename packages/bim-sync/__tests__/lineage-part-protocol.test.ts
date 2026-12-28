@@ -98,3 +98,25 @@ it("shows the conflict when a branch with such a part is updated from Main", asy
   // "theirs" is the branch's side.
   expect(answer.conflicts[0]?.fields?.find(f => f.path === "definition")?.theirs).toMatchObject({ instanceParams: { length: 120 }, typeParams: { length: 94 } });
 });
+
+it.each(["instanceParams", "typeParams"] as const)("withholds either comparison side when only the 81st entry in %s is damaged", async list => {
+  const { env, main, copy } = await startCrowdedCopy();
+  const old = await older(await admit(env, avery, BASE));
+  const branch = await env.host.open(BASE + "~" + copy.id);
+  if (!branch) throw new Error("Missing copy");
+  const head = await branch.store.head();
+  const part = head.elements["the-type"];
+  if (part?.kind !== "part_type") throw new Error("Missing saved part");
+  expect(await old.compare("main", copy.id)).toMatchObject({ type: "lineage_compare_result" });
+  old.messages.length = 0;
+  // Read an already damaged record without relaxing the save command to admit it.
+  const params = part.definition[list].map((param, i) => i === 80 ? { ...param, label: "" } : param);
+  const damaged = { ...part, definition: { ...part.definition, [list]: params } };
+  jest.spyOn(branch.store, "head").mockResolvedValue({ ...head, elements: { ...head.elements, [part.id]: damaged } });
+  for (const [a, b] of [["main", copy.id], [copy.id, "main"]] as const) {
+    const refused = { type: "request_refused", reason: expect.stringMatching(/unreadable part definition/) };
+    expect(await main.ask({ type: "lineage_compare", a, b })).toMatchObject(refused);
+    expect(await old.compare(a, b)).toMatchObject(refused);
+  }
+  expect(old.messages.some(m => m.type === "lineage_compare_result")).toBe(false);
+});

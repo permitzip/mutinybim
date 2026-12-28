@@ -1127,7 +1127,7 @@ export class SyncHub {
       // Older merge hosts can omit the kind. A comparison reports only the second side's kind.
       if (!knownPart && !(typeof value === "object" && "geometry" in value && "connectors" in value)) continue;
       const definition = mergedPartTypeDefinitionSchema.safeParse(value);
-      if (!definition.success) return "This comparison carries an unreadable part definition. Reload the page to open the current model.";
+      if (!definition.success) return "One version has an unreadable part definition. Check the part in each version before trying again.";
       // A category or mounting a newer version wrote reads as generic or blank everywhere, so it is no reason to refuse.
       const { category, hosting, ...rest } = definition.data;
       const mode = knownHostingMode(hosting);

@@ -657,7 +657,7 @@ export const partTypeDefinitionSchema = z.object({
 });
 export type PartTypeDefinition = z.infer<typeof partTypeDefinitionSchema>;
 
-/** For reading a stored definition (a firm part, a model's pinned type): the writer schema with any registry-shaped category kept (`readPartCategory`), and any mounting (`knownHostingMode`). */
+/** For stored library definitions: accept any registry-shaped category (`readPartCategory`) and any mounting (`knownHostingMode`). Read accumulated model types with `mergedPartTypeDefinitionSchema` instead. */
 export const storedPartTypeDefinitionSchema = partTypeDefinitionSchema.extend({
   hosting: z.string().optional(),
   category: z.custom<string>(isRegistryIdShape, { message: "a part category is a lower-case registry id (generic, plumbing_fixture, struct.connection_plate, …)" }),

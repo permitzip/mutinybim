@@ -49,7 +49,7 @@ describe("a part type with more than 64 solids on a model server", () => {
   };
 
   /** The crowded part with the last entry of one list damaged. */
-  const damagedLast = (list: "typeParams" | "instanceParams") => ({ [list]: crowded()[list].map((p, i, all) => (i === all.length - 1 ? { ...p, label: "" } : p)) });
+  const damagedLast = (list: "typeParams" | "instanceParams") => ({ [list]: crowded()[list].slice(0, 81).map((p, i, all) => (i === all.length - 1 ? { ...p, label: "" } : p)) });
 
   // A newer version may have saved a category or a mounting this one doesn't know. Neither is a reason to refuse.
   const newer = () => ({ ...solids(2), category: "struct.connection_plate", hosting: "roof_curb" });
@@ -165,6 +165,28 @@ describe("a part type with more than 64 solids on a model server", () => {
     expect(older.messages.some(m => m.type === "merge_preview_result")).toBe(false);
   });
 
+  it.each(["instanceParams", "typeParams"] as const)("accepts accumulated %s but still limits one save to 80", async list => {
+    const { join, store } = await openModel();
+    const page = await join("avery");
+    const definition = { ...solids(1), [list]: crowded()[list].slice(0, 81) };
+    expect(kernel.mergedPartTypeDefinitionSchema.safeParse(definition).success).toBe(true);
+    expect(kernel.partTypeDefinitionSchema.safeParse({ ...definition, [list]: definition[list].slice(0, 80) }).success).toBe(true);
+    expect(await page.submit({ type: "save_part_types", types: [{ typeId: "the-type", definition }] })).toMatchObject({ type: "error", messageType: "command" });
+    expect((await store.head()).elements["the-type"]).toBeUndefined();
+  });
+
+  it("checks the features needed by a formula beyond the first 80 parameters", async () => {
+    const ours = crowded();
+    const angle = { name: "theta", label: "Theta", kind: "angle", formula: "asin(0.5)" };
+    const { join } = await openModel({ base: solids(1), ours: { ...ours, instanceParams: [...ours.instanceParams, angle] }, theirs: solids(1) });
+    expect(await (await join("avery")).preview()).toMatchObject({
+      type: "merge_preview_result", preview: { conflicts: [{ fields: [{ ours: { instanceParams: expect.arrayContaining([angle]) } }] }] },
+    });
+    const older = await join("older", kernel.PARTS_FORMULA_INVERSE_TRIG_FEATURE);
+    expect(await older.preview()).toMatchObject({ type: "merge_refused", message: expect.stringMatching(/reload/i) });
+    expect(older.messages.some(m => m.type === "merge_preview_result")).toBe(false);
+  });
+
   it.each([
     ["an IFC source that doesn't say whether its geometry was measured", { source: { kind: "ifc", entity: "IfcRailing", typeName: "Rail" } }],
     ["a drawing in a format this version doesn't know", { model: { ...exampleFloorDrain().model, schema: 4 } }],
@@ -176,7 +198,7 @@ describe("a part type with more than 64 solids on a model server", () => {
 
     const { join } = await openModel({ base: exampleFloorDrain(), ours: exampleFloorDrain(), theirs: { ...exampleFloorDrain(), ...damage } });
     for (const page of [await join("avery"), await join("older", kernel.PARTS_IFC_MEASURED_GEOMETRY_FEATURE)]) {
-      expect(await page.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/unreadable part definition/) });
+      expect(await page.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/unreadable part definition.*check the part/i) });
       expect(page.messages.some(m => m.type === "merge_preview_result")).toBe(false);
     }
   });
