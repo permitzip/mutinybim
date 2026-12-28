@@ -107,7 +107,7 @@ export function collectTravelObstacles(model: ModelState, mover: PartInstance, q
     let geometry: StationaryGeometry | undefined;
     if (def.model) {
       let poses = byType.get(def);
-      if (!poses) byType.set(def, poses = new Map());
+      if (!poses) byType.set(def, poses = new Map<string, StationaryGeometry | null>());
       const key = JSON.stringify(drawnShapeParams(def).map(name => {
         const v = part.values[name];
         return [typeof v, Object.is(v, -0) ? "-0" : String(v)];
