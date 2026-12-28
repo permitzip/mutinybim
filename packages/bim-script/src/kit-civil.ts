@@ -2165,10 +2165,11 @@ export const civil = {
    */
   async reviewCadastralParcel(ctx: ScriptContext, spec: CivilCadastralParcelSpec): Promise<CivilCadastralParcel> {
     const fn = "civil.reviewCadastralParcel";
-    if (!spec || typeof spec.text !== "string" || typeof spec.fileName !== "string" || typeof spec.crsCode !== "string") {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError(`${fn} needs a parcel options object.`);
+    assertKnownOptions(spec, CADASTRAL_PARCEL_OPTIONS, fn);
+    if (typeof spec.text !== "string" || typeof spec.fileName !== "string" || typeof spec.crsCode !== "string") {
       throw new ScriptRunError(`${fn} needs { text, fileName, crsCode }: the file's text, its name and its EPSG code.`);
     }
-    assertKnownOptions(spec, CADASTRAL_PARCEL_OPTIONS, fn);
     const levelId = spec.keepOnLevel !== undefined ? levelOf(ctx, spec.keepOnLevel) : undefined;
     const toleranceMm = spec.tolerance !== undefined ? lengthMm(spec.tolerance, `${fn} tolerance`) : undefined;
     const model = onCompleteWorking(ctx, fn, (m) => m);

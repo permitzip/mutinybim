@@ -75,6 +75,8 @@ it("checks an optional sha384 or sha512 digest of the text and refuses a changed
 it("passes the reader's refusals on as script errors, and refuses unknown options", async () => {
   await expect(run(build(), { crsCode: "EPSG:2284" })).rejects.toThrow(/civil.reviewCadastralParcel: The saved site's CRS is EPSG:2283, not EPSG:2284/);
   await expect(run(build(), { text: "POINT (1 2)" })).rejects.toThrow(/one WKT POLYGON/);
+  // A misspelling can itself cause the required field to be missing.
+  await expect(run(build(), { fileName: undefined, fileNmae: "parcel.wkt" } as never)).rejects.toThrow(/"fileNmae".*"fileName"/);
   await expect(run(build(), { keepOnLevle: "Site" } as never)).rejects.toThrow(/keepOnLevle/);
 });
 
