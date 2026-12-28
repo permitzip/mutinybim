@@ -1576,7 +1576,9 @@ describe("createShowcaseDemoModel", () => {
       "A-1110",
       "A-1115",
       "A-1116",
+      "A-1131",
       "A-1135",
+      "A-1137",
       "A-1260",
       "A-151",
       "A-201",
@@ -1617,6 +1619,7 @@ describe("createShowcaseDemoModel", () => {
       "C-118",
       "C-120",
       "C-121",
+      "C-123",
       "C-301",
       "C-302",
       "E-001",
@@ -1745,9 +1748,11 @@ describe("createShowcaseDemoModel", () => {
       "G-980",
       "G-982",
       "G-985",
+      "G-986",
       "G-988",
       "G-990",
       "G-995",
+      "G-997",
       "M-101",
       "M-152",
       "M-153",
@@ -1804,6 +1809,9 @@ describe("createShowcaseDemoModel", () => {
       "M-408",
       "M-409",
       "M-501",
+      "M-620",
+      "M-621",
+      "M-622",
       "M-701",
       "M-710",
       "M-720",
@@ -1925,6 +1933,7 @@ describe("createShowcaseDemoModel", () => {
       "S-650",
       "S-651",
       "S-656",
+      "S-660",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2671,10 +2680,22 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
+      } else if (sh.number === "G-997") {
+        // One five-row schedule. Check the actual metric labels, missing value and digest.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g997-metrics-package")).toBe(true);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["Starter metrics, 4 of 5 computed", "Slab plan area", "Open questions", "NOT AVAILABLE", "Values digest sha512:"]) {
+          expect(printed).toContain(text);
+        }
       } else if (sh.number === "G-988") {
         // One live block: installed progress against the 4D plan (showcase-install-progress.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-620" || sh.number === "M-621" || sh.number === "M-622") {
+        // One live block each: the return header's spool schedule, or one spool's cut list (showcase-spool-sheets.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(10);
+        expect(scene.textBlocks?.some((block) => block.itemId?.startsWith("block-m6"))).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-978") {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DESIGN OPTIONS AGAINST THEIR BASE");
@@ -2719,6 +2740,10 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RECORD SET CHECK — AS-BUILT A-101 AND A-106");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-986") {
+        // One live schedule: Level 1's dampers with a box per check (showcase-inspection-checklist.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g986-inspection-checklist")).toBe(true);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);

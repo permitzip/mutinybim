@@ -14,7 +14,7 @@ import { ELECTRICAL_PACK as ELECTRICAL_ADDON } from "@permitzip/bim-pack-electri
 import { MECHANICAL_PACK as MECHANICAL_ADDON } from "@permitzip/bim-pack-mechanical/host";
 import { PLUMBING_GAS_PACK as PLUMBING_GAS_ADDON } from "@permitzip/bim-pack-plumbing/host";
 import { ARCHITECTURE_PACK as ARCHITECTURE_ADDON } from "@permitzip/bim-pack-architecture";
-import { STRUCTURAL_PACK as STRUCTURAL_ADDON } from "@permitzip/bim-pack-structural";
+import { STRUCTURAL_PACK as STRUCTURAL_ADDON, STRUCTURAL_VISUAL_ASSETS } from "@permitzip/bim-pack-structural";
 import { CIVIL_PACK as CIVIL_ADDON } from "@permitzip/bim-pack-civil";
 import { FIRE_PROTECTION_PACK as FIRE_PROTECTION_ADDON } from "./fire-protection";
 import { curatedVisualAssetsForDomain } from "./curated-visual-assets";
@@ -28,6 +28,7 @@ const CURATED_VISUAL_ASSETS_BY_PACK = {
   plumbing_gas: curatedVisualAssetsForDomain("plumbing"),
   mechanical: curatedVisualAssetsForDomain("mechanical"),
   architecture: curatedVisualAssetsForDomain("architecture"),
+  struct: STRUCTURAL_VISUAL_ASSETS,
   civil: curatedVisualAssetsForDomain("civil"),
 } as const;
 

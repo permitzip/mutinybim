@@ -236,7 +236,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -4220,6 +4220,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     placeHeightTyped.current = next.typed
     setPlaceHeightFt(next.heightFt)
   }
+  const placeFromLibrary = (entry: CatalogEntry) => {
+    if (viewerError && placementTarget?.item?.kind === 'model') {
+      toast.error('Create a floor plan or retry the 3D view before placing a part.')
+      return
+    }
+    openPlacementTarget()
+    chooseTool('place')
+    pickPart(entry)
+    setLibraryOpen(false)
+  }
   const editCatalogPart = (entry: CatalogEntry) => {
     if (!entry.definition.model) setShapeEditor({ entry })
     else if (entry.inModel) editProjectPart(entry.definition)
@@ -4554,16 +4564,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onNew={() => setPartEditor({ definition: null })}
             onOpenSketch={(definition, sketchAction) => setPartEditor({ definition, freshCopy: true, sketchAction })}
             onEdit={editCatalogPart}
-            onPlace={entry => {
-              if (viewerError && placementTarget?.item?.kind === 'model') {
-                toast.error('Create a floor plan or retry the 3D view before placing a part.')
-                return
-              }
-              openPlacementTarget()
-              chooseTool('place')
-              pickPart(entry)
-              setLibraryOpen(false)
-            }}
+            onPlace={placeFromLibrary}
           >
             {librarySection !== 'parts' && model && (() => {
               const selectedSingle = selection?.kind === 'authored' ? selection.element : null
@@ -4608,9 +4609,27 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     if (err) toast.error(err)
                     else toast.success(`Applied ${layerSet.name}.`)
                   }}
+                  onPlaceVisualAsset={(asset) => {
+                    if (!canEdit) return
+                    const entry = catalog.find((e) => e.typeId === asset.partTypeId)
+                    if (entry) placeFromLibrary(entry)
+                    else toast.error(`${asset.name} isn't in this model's parts. Turn on the add-on it comes from.`)
+                  }}
                   onAttachVisualAsset={async (asset) => {
                     if (!canEdit || !selectedPartType) return
                     const { id: typeId, definition: { typeName } } = selectedPartType
+                    if (asset.partVisualId) {
+                      const drawn = withPartVisual(selectedPartType.definition, asset.partVisualId)
+                      if (!drawn.ok) {
+                        toast.error(drawn.problem)
+                        return
+                      }
+                      const label = `Attach visual asset ${asset.name} to ${typeName}`
+                      const err = submitWithUndo({ type: 'save_part_types', label, types: [{ typeId, definition: drawn.definition }] }, label)
+                      if (err) toast.error(err)
+                      else toast.success(`Attached ${asset.name} to ${typeName}.`)
+                      return
+                    }
                     // The server keeps a copy of the file with the model before it answers, so this can take a while.
                     const shown = toast.loading(`Attaching ${asset.name} to ${typeName}…`)
                     const refused = await readThenEdit({
