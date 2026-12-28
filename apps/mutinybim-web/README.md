@@ -611,7 +611,13 @@ against the same access as the model itself:
 the owner, personal shares and team shares, view-only included. Anyone else
 gets the same "not here" answer as for a file that doesn't exist. The link the
 tools return (`<this app>/files/<id>`) is that same checked address, so an
-assistant can hand it to the person.
+assistant can hand it to the person. An issued set's manifest uses the same
+checked link with `/manifest` appended, whether stored on disk or in a bucket.
+
+Server PDF printing embeds inline site pictures without fetching addresses
+from the model. For a linked aerial, the server prints the crop outline and
+a reason. Embed the picture to include it in an issued PDF. Browser printing
+can still load linked imagery with the browser's own permissions.
 
 For a GLB or IFC export marked `download_auth`, the assistant or CLI can
 fetch `download_url` using the tool server's `Authorization: Bearer` header.
