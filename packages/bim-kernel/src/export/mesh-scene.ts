@@ -107,6 +107,8 @@ export interface ExportMaterial {
    * Absent at 1 or below.
    */
   readonly emissiveStrength?: number;
+  /** The material id a Realistic view draws in its place, at its real size. Written to a glTF file as `extras.finish`. */
+  readonly finish?: string;
 }
 
 export interface ExportMaterialGroup {
