@@ -172,3 +172,61 @@ it("keeps a typed table when a series still needs one of its extra columns", () 
   const changed = { ...model, elements: { ...model.elements, v: { ...view, props: { chart: { ...chart, layers } } } } };
   expect(comfortRequests(changed, new Map([["Studio", id]]), [])).toEqual([]);
 });
+
+it("does not label a generic record, damaged hours or an untracked result as saved EnergyPlus comfort", () => {
+  const model = fixture({ ...typed, source: "thermal.annual_comfort", params });
+  const annualComfort = [{ spaceId: id, zone: "Studio", limitF: 76, aboveHours: 2190, totalHours: 8760 }];
+  const [save] = comfortCommands(model, { status: "succeeded", annualComfort, engineVersion: "26.1", watchedElementIds: [id] },
+    { ranAt: "2026-01-01T00:00:00.000Z" });
+  if (save?.type !== "save_analysis_result") throw Error("No annual save");
+  const changed = (name: string, value: number | null) => save.values.map(v => v.quantity === name ? { ...v, value, ...(value === null ? { reason: "No reading" } : {}) } : v);
+  for (const variant of [
+    { source: "calculation" as const, engine: "Spreadsheet", watchedIds: [], watchedKinds: [],
+      values: [{ key: "room", mode: "designDay", quantity: "share", unit: "%", value: 42 }] },
+    { source: "calculation" as const }, { engine: "Spreadsheet" }, { watchedIds: [], watchedKinds: [] },
+    { values: changed("above", null) }, { values: changed("above", -1) }, { values: changed("duration", 8784) },
+    { values: changed("threshold", 77) }, { values: changed("share", 42) },
+    { values: save.values.map(v => ({ ...v, mode: "designDay" })) },
+  ]) {
+    const { ranOnInputs: _digest, ...command } = save;
+    const r = withUpgradePolicy(() => true, () => executeCommand(model, { ...command, ...variant }));
+    if (!r.ok) throw Error(r.error.message);
+    expect(ANNUAL_COMFORT_SOURCE.read(r.model, params)).toHaveProperty("refused");
+  }
+});
+
+it("protects overlapping rooms in every named source and keeps an independent threshold available", () => {
+  const second = asElementId("r2");
+  const source = { id: "annualComfort", source: "thermal.annual_comfort", params };
+  const model = fixture(source);
+  const view = model.elements.v, room = model.elements.r1;
+  if (view?.kind !== "view" || !view.props?.chart || room?.kind !== "space") throw Error("No fixture");
+  const both = { ...params, rooms: [...params.rooms, { id: second, label: "Office" }] };
+  const sources = [{ ...source, id: "other", params: { ...params, limitF: 80 } }, { ...source, params: both }];
+  const chart = { ...view.props.chart, sources, layers: [...view.props.chart.layers,
+    { id: "other", source: "other", mark: "bar", fields: { x: "room", y: "time" } }] };
+  const state = { ...model, elements: { ...model.elements, r2: { ...room, id: second, number: "2", name: "Office" },
+    multi: { ...view, id: asElementId("multi"), props: { chart } } } } as ModelState;
+  const partial = new Map([["Studio", id]]);
+  const complete = new Map([...partial, ["Office", second] as const]);
+  expect(comfortRequests(state, complete, [])).toHaveLength(3);
+  expect(comfortRequests(state, partial, []).map(r => r.limitF)).toEqual([80]);
+  const apply = (selected: ModelState, requests: ReturnType<typeof comfortRequests>, day: number) => {
+    const annualComfort = requests.map(r => ({ ...r, aboveHours: day * 1000, totalHours: 8760 }));
+    const edits = comfortCommands(selected, { status: "succeeded", annualComfort, watchedElementIds: [id, second], engineVersion: "26.1" },
+      { ranAt: "2026-01-0" + day + "T00:00:00.000Z" });
+    for (const cmd of edits) {
+      const r = withUpgradePolicy(() => true, () => executeCommand(selected, cmd));
+      if (!r.ok) throw Error(r.error.message);
+      selected = r.model;
+    }
+    return selected;
+  };
+  const saved = apply(state, comfortRequests(state, complete, []), 1);
+  const updated = apply(saved, [76, 80].map(limitF => ({ zone: "Studio", spaceId: id, limitF })), 2);
+  const read = ANNUAL_COMFORT_SOURCE.read(saved, both);
+  expect(read).toMatchObject({ status: { kind: "saved" } });
+  expect(ANNUAL_COMFORT_SOURCE.read(updated, both)).toEqual(read);
+  const other = { ...params, limitF: 80 };
+  expect(ANNUAL_COMFORT_SOURCE.read(updated, other)).not.toEqual(ANNUAL_COMFORT_SOURCE.read(saved, other));
+});

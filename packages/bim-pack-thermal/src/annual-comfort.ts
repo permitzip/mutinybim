@@ -5,7 +5,7 @@ import {
   type ChartDefinition, type Command, type ElementId, type ModelState,
 } from "@permitzip/bim-kernel";
 import { z } from "zod";
-import { thermalResultWatch } from "./unit-air-record";
+import { annualSimulation, thermalResultWatch } from "./unit-air-record";
 import type { ThermalSolveResult } from "./solver/types";
 
 const SOURCE = "thermal.annual_comfort";
@@ -25,10 +25,9 @@ const seed = z.object({
   rows: z.array(z.tuple([z.string(), z.number().min(0).max(100), z.string(), limit])).min(1).max(100),
 });
 
-function binding(chart: ChartDefinition) {
+function seedBinding(chart: ChartDefinition) {
   const [s] = chart.sources;
   if (chart.sources.length !== 1 || !s) return;
-  if (s.source === SOURCE) return options.safeParse(s.params).data;
   if (s.source !== "table" || s.id !== "annualComfort" || chart.layers.length !== 1 ||
     chart.layers[0]?.fields.x !== "room" || chart.layers[0].fields.y !== "time") return;
   // An upgrade cannot remove a field that still drives a series, a label or a reference line.
@@ -41,6 +40,24 @@ function binding(chart: ChartDefinition) {
   return options.safeParse({ limitF, rooms: rows.map(([label, , id]) => ({ id, label })) }).data;
 }
 
+/** Iterate each named annual series. A legacy table is eligible only
+ * during export, before it has joined the shared room results. */
+function* bindings(model: ModelState, includeSeeds: boolean) {
+  for (const view of elementsOfKind(model.elements, "view")) {
+    if (!isLiveElement(view) || !view.props?.chart) continue;
+    const chart = view.props.chart;
+    if (includeSeeds) {
+      const link = seedBinding(chart);
+      if (link) yield { link, view };
+    }
+    for (const source of chart.sources) {
+      if (source.source !== SOURCE) continue;
+      const link = options.safeParse(source.params).data;
+      if (link) yield { link, view };
+    }
+  }
+}
+
 /**
  * A room has one result per limit. Replacing just part of any linked chart
  * would mix different runs and erase its last complete plot. Follow shared
@@ -50,12 +67,7 @@ function binding(chart: ChartDefinition) {
 function incompleteChartKeys(model: ModelState, available: ReadonlySet<string>): Set<string> {
   const neighbors = new Map<string, string[]>();
   const blocked = new Set<string>();
-  for (const view of elementsOfKind(model.elements, "view")) {
-    if (!isLiveElement(view)) continue;
-    const chart = view.props?.chart;
-    if (chart?.sources[0]?.source !== SOURCE) continue;
-    const link = binding(chart);
-    if (!link) continue;
+  for (const { link } of bindings(model, false)) {
     let last: string | undefined;
     for (const room of link.rooms) {
       const key = requestKey(room.id, link.limitF);
@@ -93,10 +105,7 @@ export function comfortRequests(model: ModelState, zones: ReadonlyMap<string, El
     bySpace.set(id, zone);
   }
   const requests = new Map<string, ComfortRequest>();
-  for (const view of elementsOfKind(model.elements, "view")) {
-    if (!isLiveElement(view)) continue;
-    const link = view.props?.chart && binding(view.props.chart);
-    if (!link) continue;
+  for (const { link, view } of bindings(model, true)) {
     if (link.rooms.some(r => !bySpace.has(r.id) || split.has(r.id))) {
       warnings.push("Select rooms with one thermal zone each to refresh " + view.name + ".");
       continue;
@@ -172,6 +181,17 @@ export function readComfort(requests: readonly ComfortRequest[], csv: string | u
   return rows.length === requests.length && rows.every(r => r.totalHours === rows[0]?.totalHours) ? rows : missing();
 }
 
+function annualRoom(record: ReturnType<typeof analysisResultOf>, id: string, limitF: number) {
+  if (!annualSimulation(record, id, analysis(limitF), 4)) return;
+  const value = (quantity: string, unit: string) => record.values.find(v =>
+    v.key === "room" && v.quantity === quantity && v.unit === unit)?.value;
+  const duration = value("duration", "h"), above = value("above", "h"), share = value("share", "%");
+  if (value("threshold", "degF") !== limitF || (duration !== 8760 && duration !== 8784) ||
+    above == null || above < 0 || above > duration || share == null || share < 0 || share > 100 ||
+    Math.abs(100 * above / duration - share) > 1e-9) return;
+  return { duration, share };
+}
+
 /** Saved results are shared by charts looking at the same rooms and limit. */
 export const ANNUAL_COMFORT_SOURCE = defineChartSource({
   id: SOURCE,
@@ -191,11 +211,16 @@ export const ANNUAL_COMFORT_SOURCE = defineChartSource({
       const space = model.elements[id];
       return space?.kind !== "space" || !isLiveElement(space);
     })) return { refused: "A room in this chart is missing. Select the rooms again", reads };
-    const runs = new Set(records.map(r => r?.ranAt));
-    // Only use explicit starting values while the entire chart has no results.
-    const initial = records.every(r => !r);
-    const values = initial ? rooms.map(r => r.initialPercent) : records.map(record => record?.values.find(v => v.quantity === "share" && v.unit === "%")?.value);
-    if (runs.size !== 1 || values.some(v => v == null)) {
+    const samples = rooms.map((room, i) => annualRoom(records[i] ?? null, room.id, limitF));
+    if (records.some((r, i) => r && !samples[i])) {
+      return { refused: "Save a complete annual EnergyPlus temperature result for these rooms", reads };
+    }
+    // An expanded chart can subscribe before the new rooms have results.
+    // Use the complete set of starting values, never a mix of typed and saved rows.
+    const initial = records.some(r => !r) || new Set(records.map(r => r?.ranAt)).size !== 1 ||
+      new Set(samples.map(s => s?.duration)).size !== 1;
+    const values = initial ? rooms.map(r => r.initialPercent) : samples.map(s => s?.share);
+    if (values.some(v => v == null)) {
       return { refused: "Save one full-year EnergyPlus run for all selected rooms or supply each room’s initialPercent when creating the chart", reads };
     }
     const stale = records.some(r => r && analysisResultStatus(model, r) !== "current");
@@ -246,7 +271,7 @@ export function comfortCommands(model: ModelState, result: Pick<ThermalSolveResu
     const chart = view.props?.chart;
     const source = chart?.sources[0];
     if (!chart || source?.source !== "table") continue;
-    const link = binding(chart);
+    const link = seedBinding(chart);
     if (!link || !link.rooms.every(r => found.has(analysisResultId(r.id, analysis(link.limitF))))) continue;
     commands.push({ type: "set_view_properties", viewId: view.id, props: { chart: chartDefinitionSchema.parse({
       ...chart, sources: [{ id: source.id, source: SOURCE, params: link }],
