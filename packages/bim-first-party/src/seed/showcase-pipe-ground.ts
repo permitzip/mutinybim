@@ -63,10 +63,13 @@ export function showcasePipeGroundSheet(model: ModelState): readonly Command[] {
   const ground: { stationMm: number; elevationMm: number }[][] = [];
   let piece: { stationMm: number; elevationMm: number }[] = [];
   for (const s of pipe.samples) {
+    if (s.breakBefore || s.groundMm === null) {
+      if (piece.length > 1) ground.push(piece);
+      piece = [];
+    }
     if (s.groundMm !== null) piece.push({ stationMm: Math.round(s.stationMm), elevationMm: Math.round(s.groundMm) });
-    else if (piece.length) { ground.push(piece); piece = []; }
   }
-  if (piece.length) ground.push(piece);
+  if (piece.length > 1) ground.push(piece);
   const first = pipe.samples[0];
   const last = pipe.samples[pipe.samples.length - 1];
   if (!first || !last) throw new Error("showcase: C-303 read no stations");

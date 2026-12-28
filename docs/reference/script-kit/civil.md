@@ -693,7 +693,7 @@ export default defineScript({
 
 ## civil.utilityGroundProfile
 
-Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground. Recorded inverts at both ends win over the pipe's geometry. A pipe with one recorded invert, an unknown outside diameter, no level or a flex path is listed as not read, with the reason; it never guesses. At most 512 stations a call. Samples are not continuous ground and not a minimum-cover decision. Feed the stations to `documents.profileView`, starting a new ground series after each gap. See the utility-ground-profile example.
+Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground. Recorded inverts at both ends win over the pipe's geometry. A pipe with one recorded invert, an unknown outside diameter, no level or a flex path is listed as not read, with the reason; it never guesses. At most 512 stations a call. Samples are not continuous ground and not a minimum-cover decision. Feed the stations to `documents.profileView`, starting a new ground series on `breakBefore` or after a missing station. A terrain gap can lie between two known stations. See the utility-ground-profile example.
 
 ```ts
 utilityGroundProfile(ctx: ScriptContext, spec: CivilUtilityGroundProfileSpec): CivilUtilityGroundProfile

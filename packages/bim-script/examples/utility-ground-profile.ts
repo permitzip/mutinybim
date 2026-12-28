@@ -42,12 +42,13 @@ export default defineScript({
     const pieces: { station: number; elevation: number }[][] = [];
     let current: { station: number; elevation: number }[] = [];
     for (const s of pipe.samples) {
-      if (s.groundMm === null) {
-        if (current.length) pieces.push(current);
+      if (s.breakBefore || s.groundMm === null) {
+        if (current.length > 1) pieces.push(current);
         current = [];
-      } else current.push({ station: s.stationMm, elevation: s.groundMm });
+      }
+      if (s.groundMm !== null) current.push({ station: s.stationMm, elevation: s.groundMm });
     }
-    if (current.length) pieces.push(current);
+    if (current.length > 1) pieces.push(current);
     const first = pipe.samples[0];
     const last = pipe.samples[pipe.samples.length - 1];
     if (!first || !last) throw new Error("No stations.");

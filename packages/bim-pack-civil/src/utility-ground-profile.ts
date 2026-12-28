@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pipeDims, pipeSpec, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
-import { END_INVERT_KEY, evaluateRunCoverDepth, OUTER_DIAMETER_KEY, START_INVERT_KEY, type PackReadDef } from "@permitzip/bim-pack/runtime";
+import { isLiveElement, pipeDims, pipeSpec, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { END_INVERT_KEY, evaluateRunCoverDepth, OUTER_DIAMETER_KEY, START_INVERT_KEY, surfaceProfileAlong, type PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { GRADING_SURFACE_KIND, gradingSurfaceQuery } from "./surfaces";
 
@@ -29,6 +29,8 @@ export type GroundProfileSkip =
   | "no_plan_length";
 
 export interface GroundProfileStation {
+  /** Start a new ground line here when the interval crosses missing or conflicting terrain. */
+  readonly breakBefore?: true;
   /** Horizontal distance from the pipe's start, in mm. */
   readonly stationMm: number;
   /** Plan point of the station, in mm. */
@@ -110,7 +112,10 @@ export function utilityGroundProfile(model: ModelState, input: unknown): Utility
   }
   const spec = parsed.data;
   if (new Set(spec.segmentIds).size !== spec.segmentIds.length) throw new Error("Each pipe id may appear only once.");
-  const get = (key: string) => (Object.hasOwn(model.elements, key) ? model.elements[key] : undefined);
+  const get = (key: string) => {
+    const el = Object.hasOwn(model.elements, key) ? model.elements[key] : undefined;
+    return isLiveElement(el) ? el : undefined;
+  };
   const surface = get(spec.surfaceId);
   const ground = surface && String(surface.kind) === GRADING_SURFACE_KIND ? gradingSurfaceQuery(surface) : null;
   if (!ground) {
@@ -153,8 +158,24 @@ export function utilityGroundProfile(model: ModelState, input: unknown): Utility
       levelElevationMm,
       outerDiameterMm: od.mm,
     });
-    const samples = evaluated.samples.map((row): GroundProfileStation => ({
+    // The point samples can both be on ground even when the line between them crosses a void.
+    // Walk the kernel's ordered, disjoint spans once. Keep station count and chainage unchanged.
+    const spans = surfaceProfileAlong([ground], segment.start, segment.end, "first") ?? [];
+    let cursor = 0;
+    function continuous(from: number, to: number): boolean {
+      const epsilonMm = 1e-6; // same seam tolerance as the terrain profile
+      while (from < to - epsilonMm) {
+        const span = spans[cursor];
+        if (!span || span.fromMm > from + epsilonMm) return false;
+        if (span.toMm <= from + epsilonMm) { cursor++; continue; }
+        if (span.conflicting) return false;
+        from = span.toMm;
+      }
+      return true;
+    }
+    const samples = evaluated.samples.map((row, i): GroundProfileStation => ({
       stationMm: round(row.stationMm),
+      ...(i > 0 && !continuous(evaluated.samples[i - 1]!.stationMm, row.stationMm) ? { breakBefore: true as const } : {}),
       pointMm: { x: round(row.pointMm.x), y: round(row.pointMm.y) },
       groundMm: row.surfaceElevationMm === null ? null : round(row.surfaceElevationMm),
       crownMm: round(row.crownElevationMm),

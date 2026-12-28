@@ -108,3 +108,21 @@ describe("civil.utility_ground_profile", () => {
     expect(() => read(m, { segmentIds: ["a"], surfaceId: "gs-none" })).toThrow(/not a grading surface/);
   });
 });
+
+it("breaks the ground line across a void between two known stations in either direction", () => {
+  for (const backwards of [false, true]) {
+    const a = pipe("a");
+    const m = model(backwards ? pipe("a", { start: a.end, end: a.start }) : a);
+    const result = readOne(read(m, { segmentIds: ["a"], spacingMm: 3_500 }).segments[0]!);
+    expect(result.coverage).toMatchObject({ requested: 4, known: 4 });
+    expect(result.samples.map((s) => s.breakBefore ?? false)).toEqual([false, false, true, false]);
+  }
+});
+
+it("never samples a removed pipe, level or grading surface", () => {
+  const m = model(pipe("a"));
+  const without = (id: string) => ({ ...m, elements: { ...m.elements, [id]: { ...m.elements[id], deleted: true } } } as ModelState);
+  expect(read(without("a"), { segmentIds: ["a"] }).segments[0]).toMatchObject({ state: "not_read", reason: "not_found" });
+  expect(read(without(level), { segmentIds: ["a"] }).segments[0]).toMatchObject({ state: "not_read", reason: "no_level" });
+  expect(() => read(without(surfaceId), { segmentIds: ["a"] })).toThrow(/grading surface/);
+});

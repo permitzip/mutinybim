@@ -14061,6 +14061,8 @@ export interface CivilUtilityGroundProfileSpec {
 }
 /** One station. Elevations in mm; ground and cover are null where the surface has no face. */
 export interface CivilGroundProfileStation {
+  /** Start a new ground line here when the interval crosses missing or conflicting terrain. */
+  readonly breakBefore?: true;
   readonly stationMm: number; readonly pointMm: { readonly x: number; readonly y: number };
   readonly groundMm: number | null; readonly crownMm: number; readonly invertMm: number;
   readonly coverMm: number | null; readonly coverRangeMm: { readonly low: number; readonly high: number } | null;

@@ -887,6 +887,8 @@ export interface CivilUtilityGroundProfileSpec {
 
 /** One sampled station. Elevations are model elevations in mm. */
 export interface CivilGroundProfileStation {
+  /** Start a new ground line here when the interval crosses missing or conflicting terrain. */
+  readonly breakBefore?: true;
   readonly stationMm: number;
   readonly pointMm: { readonly x: number; readonly y: number };
   /** Null where the surface has no face. */
