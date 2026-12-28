@@ -23,6 +23,7 @@ export function showcasePlantingMix(): readonly Command[] {
   const mixed = mixPoints(fill.points, MIX, GROUP);
   if (!mixed.ok) throw new Error(`Showcase: ${mixed.problem}`);
   const plants = fill.points.map((p, i) => ({ id: `${PLANTING_MIX_BED}-mix-r${p.row + 1}c${p.column + 1}`, at: p.at, key: mixed.keys[i] }));
+  const groupId = "c128-mixed-planting";
   return [
     {
       type: "create_element", kind: "slab", elementId: PLANTING_MIX_BED, levelId: "L1", classId: "civil.site_surface", size: { thicknessMm: 150 },
@@ -45,6 +46,9 @@ export function showcasePlantingMix(): readonly Command[] {
         },
       ];
     }),
+    // Keep membership independent of editable marks. The project schedule on C-104 still includes these plants.
+    { type: "create_group", groupId, name: "C-128 Mixed bed plants" },
+    { type: "assign_elements_to_group", ids: plants.map((plant) => plant.id), groupId },
     {
       type: "create_view", viewId: PLAN, name: "Mixed planting plan", viewType: "floor_plan", crop: { min: at(-2, -2), max: at(30, 18) },
       props: { level: "Level 1", scale: 64, discipline: "civil", phaseId: "phase-2-data-center", phaseFilterId: "pf-complete", hiddenCategories: ["grids", "electrical_devices", "electrical_equipment", "lighting_fixtures", "air_terminal", "run_labels"] },
@@ -54,7 +58,7 @@ export function showcasePlantingMix(): readonly Command[] {
       props: {
         discipline: "civil",
         scheduleV2: {
-          ...SITE_PLANT_SCHEDULE, name: "MIXED BED PLANT SCHEDULE", itemize: false, filters: [{ path: "mark", op: "contains", value: "MX-" }],
+          ...SITE_PLANT_SCHEDULE, name: "MIXED BED PLANT SCHEDULE", itemize: false, filters: [...SITE_PLANT_SCHEDULE.filters, { path: "group_id", op: "equals", value: groupId }],
           columns: SITE_PLANT_SCHEDULE.columns.filter((c) => !("path" in c) || ![SITE_LAYOUT_PARAM.plantQuantity, SITE_LAYOUT_PARAM.landscapeRole, SITE_LAYOUT_PARAM.plantCategory].some((path) => path === c.path)),
         },
       },

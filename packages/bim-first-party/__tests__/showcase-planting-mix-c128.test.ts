@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, draftElements, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { PLANTING_MIX_BED, PLANTING_MIX_SHEET as SHEET } from "../src/seed/showcase-planting-mix";
 
@@ -13,6 +13,18 @@ describe("Showcase C-128 mixed planting bed", () => {
     expect(marks).toHaveLength(20);
     // 50 / 30 / 20 of 20.
     expect(["MX-1", "MX-2", "MX-3"].map((m) => marks.filter((x) => x === m).length)).toEqual([10, 6, 4]);
+  });
+
+  it("keeps the bed schedule tied to its plants when marks change", () => {
+    const elements = draftElements(model.elements);
+    for (const plant of Object.values(model.elements)) {
+      if (plant.kind !== "part") continue;
+      if (plant.id.startsWith(`${PLANTING_MIX_BED}-mix-`) && plant.mark === "MX-1") elements[plant.id] = { ...plant, mark: "GR-1" };
+      if (plant.id === "plant-tr-1") elements[plant.id] = { ...plant, mark: "MX-99" };
+    }
+    const page = sceneToSvg(buildSheetSceneFor({ ...model, elements }, SHEET, { projectName: "Showcase" }));
+    expect(page).toContain(">10 ea<");
+    expect(page).not.toContain("MX-99");
   });
 
   it("prints with the schedule's counts and nothing overlapping", () => {
