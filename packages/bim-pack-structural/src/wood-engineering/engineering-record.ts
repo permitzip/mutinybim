@@ -99,7 +99,9 @@ function fill(elements: Elements, kind: EngineeringKind, name: string, member: E
   if (!code.ok) problems.push(code.reason);
   const given = MODEL_GIVES[kind].filter((k) => k in stated);
   if (given.length) problems.push(`The model gives ${given.join(", ")}: leave ${given.length === 1 ? "it" : "them"} out of what is stated.`);
-  const base = { mark: name, ...stated, ...(code.ok ? { nds: ndsBasisOf(code.record) } : {}) };
+  // The fabrication record carries its mark in the nested truss analysis.
+  // A second top-level mark is outside the strict fabrication input schema.
+  const base = { ...(kind === "truss_fabrication" ? {} : { mark: name }), ...stated, ...(code.ok ? { nds: ndsBasisOf(code.record) } : {}) };
   if (kind !== "cut_section" || !member) return { input: base, problems, dependsOn };
 
   const set = elements[member.framing];

@@ -110,15 +110,23 @@ export default defineScript({
     ctx.report("4. With stated plate values", { ...say(analysis), reactions: structural.woodEngineeringOf(ctx, analysis).reactions });
     // This is a layout example only. A real handoff needs the actual end cuts,
     // plate placement and matching external design records for this revision.
+    // For the 6:12 sample, cut horizontal seats over the bottom chord and a plumb ridge.
+    const halfChord = 5.5 / 2, heel = halfChord * Math.sqrt(5);
+    const cut = (member: string, start: number, end: number, a: number, b: number) => ({
+      member, start_inset_in: start, end_inset_in: end, start_angle_deg: Math.atan(a) * 180 / Math.PI, end_angle_deg: Math.atan(b) * 180 / Math.PI,
+    });
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
         analysis: truss(plates),
-        pieces: ["TC1", "TC2", "BC", "W1", "W2", "W3"].map((member) => ({
-          member, start_inset_in: 0, end_inset_in: 0, start_angle_deg: 0, end_angle_deg: 0,
-        })),
+        pieces: [
+          cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
+          cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
+          cut("W2", halfChord, heel / 2 + 1.75 / 2, 0, 0),
+          cut("W3", 3 * Math.sqrt(5), halfChord / 0.8, -2, -0.75),
+        ],
         plates: Object.keys(meets).flatMap((joint) => (["near", "far"] as const).map((face) => ({
-          joint, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 6, height_in: 6, dx_in: 0, dy_in: 0, angle_deg: 0,
+          joint, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 16, height_in: 12, dx_in: 0, dy_in: 0, angle_deg: 0,
         }))),
       },
     });

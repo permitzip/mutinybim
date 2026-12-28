@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+import { convexIntersectionArea, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
-import { canonicalize, sha256HexOf } from "@permitzip/bim-kernel/received-files";
+import { canonicalBytes } from "@permitzip/bim-kernel/received-files";
 import type { WordSystem } from "../calc-words";
 import { sectionOf } from "../wood-member/member-material";
 import { ndsBasisSchema } from "../wood-design/nds-edition";
@@ -38,7 +39,7 @@ export const woodTrussFabricationInputSchema = z.strictObject({
     dx_in: z.number().finite().min(-120).max(120), dy_in: z.number().finite().min(-120).max(120), angle_deg: z.number().finite().min(-180).max(180),
   })).max(160).default([]),
   verification: z.strictObject({
-    basis_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+    basis_digest: z.string().regex(/^sha384:[0-9a-f]{96}$/),
     source: words("the external truss design and revision"),
     joints: z.array(evidence).max(80), bearings: z.array(evidence).max(8),
     deflection: z.strictObject({ utilisation, source: words("the deflection calculation") }),
@@ -56,11 +57,13 @@ export interface TrussCutRow {
 export interface WoodTrussFabricationResult {
   readonly basisDigest: string; readonly cuts: readonly TrussCutRow[];
   readonly plates: z.output<typeof woodTrussFabricationInputSchema>["plates"];
+  /** Joint coordinates from the same parsed design as the checked stock and plate schedules. */
+  readonly layout: Pick<z.output<typeof woodTrussAnalysisInputSchema>, "mark" | "joints">;
   readonly analysis: WoodTrussAnalysisResult;
 }
 
 const round = (n: number): number => Math.round(n * 1_000_000) / 1_000_000;
-const digestOf = (value: unknown): string => `sha256:${sha256HexOf(canonicalize(value))}`;
+const digestOf = (value: unknown): string => sha384Digest(canonicalBytes(value));
 interface Point { readonly x: number; readonly y: number }
 
 /** The same cut outline is used for the drawing and the plate contact check. */
@@ -77,27 +80,13 @@ function cutOutline(c: TrussCutRow, from: Point, to: Point): readonly Point[] {
 
 /** Gross overlap of the cut member and the plate outline. This does not
  * establish net tooth area, edge distances or a plate's resistance. */
-function plateOverlap(outline: readonly Point[], centre: Point, width: number, height: number, angle: number): number {
-  const rad = angle * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
-  let polygon = outline.map((p) => ({ x: (p.x - centre.x) * c + (p.y - centre.y) * s, y: -(p.x - centre.x) * s + (p.y - centre.y) * c }));
-  for (const [axis, limit, sign] of [["x", width / 2, 1], ["x", -width / 2, -1], ["y", height / 2, 1], ["y", -height / 2, -1]] as const) {
-    const clipped: Point[] = [];
-    for (let k = 0; k < polygon.length; k++) {
-      const a = polygon[k], b = polygon[(k + 1) % polygon.length];
-      if (!a || !b) continue;
-      const da = sign * (a[axis] - limit), db = sign * (b[axis] - limit);
-      if (da <= 0) clipped.push(a);
-      if ((da <= 0) !== (db <= 0)) {
-        const t = da / (da - db);
-        clipped.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
-      }
-    }
-    polygon = clipped;
-  }
-  return Math.abs(polygon.reduce((sum, a, k) => {
-    const b = polygon[(k + 1) % polygon.length];
-    return b ? sum + a.x * b.y - a.y * b.x : sum;
-  }, 0)) / 2;
+function plateOutline(centre: Point, width: number, height: number, angle: number): Point[] {
+  const a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
+  return corners.map(([x, y]) => ({
+    x: centre.x + x * width / 2 * c - y * height / 2 * s,
+    y: centre.y + x * width / 2 * s + y * height / 2 * c,
+  }));
 }
 
 /**
@@ -165,28 +154,45 @@ function fabrication(i: z.output<typeof woodTrussFabricationInputSchema>): Worke
     if (typeof row === "string") open.push(row); else cuts.push(row);
   }
   for (const m of a.members) if (!seen.has(m.id)) open.push(`No cut layout for ${m.id}.`);
-  const faces = new Set<string>();
-  const cutByMember = new Map(cuts.map((c) => [c.member, c]));
+  const faces = { near: new Map<string, readonly Point[]>(), far: new Map<string, readonly Point[]>() };
+  // All pieces occupy one plane. Touching edges are valid. A common area
+  // means the two members cannot be assembled as drawn, even with plates.
+  const outlines = new Map<string, readonly Point[]>();
+  for (const cut of cuts) {
+    const from = joints.get(cut.from), to = joints.get(cut.to);
+    if (!from || !to) continue;
+    const polygon = cutOutline(cut, { x: from.x_in, y: from.y_in }, { x: to.x_in, y: to.y_in });
+    for (const [id, other] of outlines) {
+      if (convexIntersectionArea(other, polygon) > 1e-6) open.push(`Cut members ${id} and ${cut.member} overlap in the truss plane.`);
+    }
+    outlines.set(cut.member, polygon);
+  }
   for (const p of i.plates) {
     const key = `${p.joint}/${p.face}`;
     if (!joints.has(p.joint)) open.push(`Plate at unknown joint ${p.joint}.`);
-    if (faces.has(key)) open.push(`Duplicate plate on ${key}.`);
-    faces.add(key);
+    if (faces[p.face].has(p.joint)) open.push(`Duplicate plate on ${key}.`);
     const rad = p.angle_deg * Math.PI / 180;
     const x = -p.dx_in * Math.cos(rad) - p.dy_in * Math.sin(rad);
     const y = p.dx_in * Math.sin(rad) - p.dy_in * Math.cos(rad);
     if (Math.abs(x) > p.width_in / 2 + 1e-6 || Math.abs(y) > p.height_in / 2 + 1e-6) open.push(`${key}: the plate does not cover its joint.`);
     const joint = joints.get(p.joint);
-    if (joint) for (const m of a.members.filter((member) => member.joints.includes(p.joint))) {
-      const cut = cutByMember.get(m.id), from = cut && joints.get(cut.from), to = cut && joints.get(cut.to);
-      if (!cut || !from || !to) continue;
-      const outline = cutOutline(cut, { x: from.x_in, y: from.y_in }, { x: to.x_in, y: to.y_in });
-      const overlap = plateOverlap(outline, { x: joint.x_in + p.dx_in, y: joint.y_in + p.dy_in }, p.width_in, p.height_in, p.angle_deg);
+    if (!joint) continue;
+    const plate = plateOutline({ x: joint.x_in + p.dx_in, y: joint.y_in + p.dy_in }, p.width_in, p.height_in, p.angle_deg);
+    // Opposite faces may coincide in plan. Two plates on one face cannot.
+    for (const [otherJoint, outline] of faces[p.face]) {
+      if (convexIntersectionArea(outline, plate) > 1e-6)
+        open.push(`Plates ${otherJoint}/${p.face} and ${key} overlap on the same face.`);
+    }
+    faces[p.face].set(p.joint, plate);
+    for (const m of a.members.filter((member) => member.joints.includes(p.joint))) {
+      const outline = outlines.get(m.id);
+      if (!outline) continue;
+      const overlap = convexIntersectionArea(outline, plate);
       if (overlap <= 1e-6) open.push(`${key}: the plate has no gross overlap with cut member ${m.id}.`);
     }
   }
-  for (const j of a.joints) for (const face of ["near", "far"]) {
-    if (!faces.has(`${j.id}/${face}`)) open.push(`No ${face} plate at ${j.id}; this workflow requires a plate on both faces.`);
+  for (const j of a.joints) for (const face of ["near", "far"] as const) {
+    if (!faces[face].has(j.id)) open.push(`No ${face} plate at ${j.id}; this workflow requires a plate on both faces.`);
   }
   let basisDigest: string;
   try { basisDigest = digestOf({ analysis: a, pieces: i.pieces, plates: i.plates }); }
@@ -219,7 +225,7 @@ function fabrication(i: z.output<typeof woodTrussFabricationInputSchema>): Worke
     ],
     values: [{ key: "fabrication_basis", label: "Fabrication input digest", value: basisDigest, unit: null, cite: [stated("Input digest", "not a signature or proof of approval")] }],
     steps: cuts.map((c) => ({ label: `Cut ${c.member}`, detail: `${c.size}, ${c.stockLengthIn} in stock, cuts at ${c.startAngleDeg}° and ${c.endAngleDeg}°`, cite: [stated("Cut layout", "straight member geometry and stated end cuts")] })),
-    detail: { basisDigest, cuts, plates: i.plates, analysis: analysis.detail },
+    detail: { basisDigest, cuts, plates: i.plates, layout: { mark: a.mark, joints: a.joints }, analysis: analysis.detail },
   };
 }
 
@@ -238,14 +244,24 @@ const sampleAnalysis = {
     joint, member: m.id, capacity_lb: 3000, source: "SAMPLE plate values",
   }))),
 };
-const samplePieces = exampleAnalysis.members.map((m) => ({
-  member: m.id, start_inset_in: 0, end_inset_in: 0, start_angle_deg: 0, end_angle_deg: 0,
-}));
+// Worked 6:12 truss. The heels sit on the bottom chord, the ridge is
+// plumb, and the webs end against or just clear of the chord faces.
+const degrees = (slope: number) => Math.atan(slope) * 180 / Math.PI;
+const cut = (member: string, start: number, end: number, a: number, b: number) => ({
+  member, start_inset_in: start, end_inset_in: end, start_angle_deg: degrees(a), end_angle_deg: degrees(b),
+});
+const halfChord = 5.5 / 2, heel = halfChord * Math.sqrt(5);
+const samplePieces = [
+  cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
+  cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
+  cut("W2", halfChord, heel / 2 + 1.75 / 2, 0, 0),
+  cut("W3", 3 * Math.sqrt(5), halfChord / 0.8, -2, -0.75),
+];
 const samplePlates = exampleAnalysis.joints.flatMap((j) => (["near", "far"] as const).map((face) => ({
-  joint: j.id, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 6, height_in: 6, dx_in: 0, dy_in: 0, angle_deg: 0,
+  joint: j.id, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 16, height_in: 12, dx_in: 0, dy_in: 0, angle_deg: 0,
 })));
 const sampleBasis = digestOf({ analysis: woodTrussAnalysisInputSchema.parse({ ...sampleAnalysis, nds: exampleNds }), pieces: samplePieces, plates: samplePlates });
-export const WOOD_TRUSS_FABRICATION_EXAMPLE: WoodTrussFabricationInput = {
+export const WOOD_TRUSS_FABRICATION_EXAMPLE = {
   nds: exampleNds, analysis: sampleAnalysis, pieces: samplePieces, plates: samplePlates,
   verification: {
     basis_digest: sampleBasis, source: "SAMPLE external design",
@@ -253,7 +269,7 @@ export const WOOD_TRUSS_FABRICATION_EXAMPLE: WoodTrussFabricationInput = {
     bearings: exampleAnalysis.supports.map((s) => ({ joint: s.joint, utilisation: 0.5, source: "SAMPLE bearing check" })),
     deflection: { utilisation: 0.5, source: "SAMPLE deflection check" }, bracing_source: "SAMPLE bracing plan", handling_source: "SAMPLE erection plan",
   },
-};
+} satisfies WoodTrussFabricationInput;
 export const WOOD_TRUSS_FABRICATION_CALC = defineCalc({
   id: WOOD_TRUSS_FABRICATION_CALC_ID, version: "1.0.0", domain: "struct",
   title: "Wood truss fabrication handoff",
@@ -271,8 +287,8 @@ const csv = (rows: readonly (readonly (string | number)[])[]): string => rows.ma
 const xml = (s: string): string => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 /** A dimensioned planar layout in inches. The cut lines follow the same local
  * axes as the stock calculation. Plate outlines are their stated positions. */
-function drawingOf(result: WoodTrussFabricationResult, input: z.output<typeof woodTrussAnalysisInputSchema>): string {
-  const joints = new Map(input.joints.map((j) => [j.id, { x: j.x_in, y: j.y_in }]));
+function drawingOf(result: WoodTrussFabricationResult): string {
+  const joints = new Map(result.layout.joints.map((j) => [j.id, { x: j.x_in, y: j.y_in }]));
   const shapes: { readonly points: readonly Point[]; readonly label: string; readonly plate: boolean; readonly far?: boolean }[] = [];
   for (const c of result.cuts) {
     const from = joints.get(c.from), to = joints.get(c.to);
@@ -282,12 +298,8 @@ function drawingOf(result: WoodTrussFabricationResult, input: z.output<typeof wo
   for (const p of result.plates) {
     const j = joints.get(p.joint);
     if (!j) continue;
-    const a = p.angle_deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
-    shapes.push({ points: corners.map(([x, y]) => ({
-      x: j.x + p.dx_in + x * p.width_in / 2 * c - y * p.height_in / 2 * s,
-      y: j.y + p.dy_in + x * p.width_in / 2 * s + y * p.height_in / 2 * c,
-    })), label: `${p.joint} ${p.face}`, plate: true, far: p.face === "far" });
+    const points = plateOutline({ x: j.x + p.dx_in, y: j.y + p.dy_in }, p.width_in, p.height_in, p.angle_deg);
+    shapes.push({ points, label: `${p.joint} ${p.face}`, plate: true, far: p.face === "far" });
   }
   const points = shapes.flatMap((s) => s.points);
   const minX = Math.min(...points.map((p) => p.x)), maxX = Math.max(...points.map((p) => p.x));
@@ -302,7 +314,7 @@ function drawingOf(result: WoodTrussFabricationResult, input: z.output<typeof wo
   }).join("");
   const dimY = -minY + font * 1.3;
   const dimension = `<path d="M ${minX} ${dimY - font / 3} v ${font * 2 / 3} m 0 ${-font / 3} H ${maxX} m 0 ${-font / 3} v ${font * 2 / 3}" fill="none" stroke="#172b3a" stroke-width="${font / 12}"/><text x="${(minX + maxX) / 2}" y="${dimY + font}" font-size="${font}" text-anchor="middle">Layout width ${round(maxX - minX)} in</text>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${-maxY - pad} ${width} ${height}" role="img"><title>Truss ${xml(input.mark ?? "layout")} — stated cuts and plates, inches</title><g transform="scale(1,-1)">${polygons}</g><g fill="#172b3a" font-family="sans-serif">${labels}${dimension}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${-maxY - pad} ${width} ${height}" role="img"><title>Truss ${xml(result.layout.mark ?? "layout")} — stated cuts and plates, inches</title><g transform="scale(1,-1)">${polygons}</g><g fill="#172b3a" font-family="sans-serif">${labels}${dimension}</g></svg>`;
 }
 
 /** Export schedules and a planar layout only when the current checks pass. */
@@ -311,13 +323,11 @@ export function woodTrussFabricationCsv(raw: unknown, units: WordSystem = "imper
   if (!out.detail || out.values.find((v) => v.key === "status")?.value !== "passes") {
     return { refused: "Complete the truss analysis, cut layout and matching external verification before exporting." };
   }
-  const parsed = woodTrussFabricationInputSchema.parse(raw);
-  const analysis = woodTrussAnalysisInputSchema.parse({ ...(parsed.analysis as Record<string, unknown>), nds: parsed.nds });
   return {
     cuts: csv([["Member", "Size", "From", "To", "Depth (in)", "Centre length (in)", "Stock length (in)", "Start inset (in)", "End inset (in)", "Start angle (deg)", "End angle (deg)"],
       ...out.detail.cuts.map((c) => [c.member, c.size, c.from, c.to, c.depthIn, c.centreLengthIn, c.stockLengthIn, c.startInsetIn, c.endInsetIn, c.startAngleDeg, c.endAngleDeg])]),
     plates: csv([["Joint", "Face", "Product", "Source", "Width (in)", "Height (in)", "X offset (in)", "Y offset (in)", "Angle (deg)"],
       ...out.detail.plates.map((p) => [p.joint, p.face, p.product, p.source, p.width_in, p.height_in, p.dx_in, p.dy_in, p.angle_deg])]),
-    drawingSvg: drawingOf(out.detail, analysis),
+    drawingSvg: drawingOf(out.detail),
   };
 }
