@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.42.0
+# MutinyBIM pack contract, version 1.43.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -381,6 +381,15 @@ What doesn't convert stays showing from the linked model and is listed in
 the report. Imports land on a new branch through the server-only
 `import_elements` command; a client never sends it. Conformance:
 `importRuleRowProblems(items)` is empty.
+
+For the scoped native round-part exchange, a class can opt in to
+`kernel.part` with `nativeRoundPartCategory` and `nativeRoundPartSystem`.
+The round trip requires the class's exact IFC home, an explicit native
+occurrence category, a single measured upright cylindrical body, and
+the full set of measured round openings with the stated connector IDs
+and service. A missing or mismatched fact keeps that class linked rather
+than guessing a category or drawing an editable box. The resulting part
+has editable measured geometry, not the original type's geometry formulas.
 
 ## Element kind faces (1.8.0)
 
@@ -1257,6 +1266,9 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.43.0, additive. A diagram layout's closed `polyline` or `circle` item takes `fill: "black"`
+  beside `"solid"` (grey) and `"mask"` (paper), for a flow arrow, a junction dot or a closed valve.
+  A layout that uses it asks for `^1.43.0`; an older host has no black fill to draw.
 - 1.42.0, additive. A class's `embedded` says its members are set inside other bodies, as steel is
   cast in concrete. Where a section at medium or fine detail and 1:32 or larger cuts a member inside
   a body it also cuts, the member draws solid over that body's fill. `ViewProps.embeddedBeyond`
@@ -1359,6 +1371,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.43.0: a black fill for diagram layouts.
 - 1.42.0: bodies set inside other bodies, shown in sections.
 - 1.41.0: network surface defaults across print, 3D and export.
 - 1.40.0: linear geometry and derived IFC occurrence parameters.

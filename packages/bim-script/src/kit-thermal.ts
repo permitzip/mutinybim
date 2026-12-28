@@ -45,7 +45,7 @@ import {
   savedStagedRun,
   savedVentilation,
   synthesizeClimateZoneEpw,
-  validateEpJsonDocument,
+  preflightEpJson,
   verifyEquipmentCutSheet,
   type AnnualRunPeriodOptions,
   type BuildingTerrain,
@@ -92,6 +92,8 @@ import { building, type PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
 import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy";
+import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
 
 export type {
   CompiledRoomCapacitance,
@@ -734,7 +736,7 @@ export const thermal = {
         ...(opts.roomCapacitance !== undefined ? { roomCapacitance: opts.roomCapacitance } : {}),
       };
       const compiled = compileOrRefuse("thermal.compileEpJson", model, compileOpts);
-      const validation = validateEpJsonDocument(compiled.epJson);
+      const validation = preflightEpJson(compiled);
 
       const maxAssemblies = Math.max(
         1,
@@ -782,11 +784,7 @@ export const thermal = {
         ...(coverage ? [coverage] : []),
         ...(annualResolved ? [annualResolved.warning] : []),
       ];
-      const warnings = [
-        ...priority,
-        ...compiled.warnings,
-        ...validation.warnings.map((w) => `${w.path}: ${w.message}`),
-      ];
+      const warnings = [...priority, ...validation.warnings];
       if (warnings.length > maxWarnings) {
         const last = priority.slice(maxWarnings - 1);
         const omitted = warnings.length - (maxWarnings - 1) - last.length;
@@ -1118,6 +1116,21 @@ export const thermal = {
     return onWorking(ctx, "thermal.compareScenarios", (model) =>
       compareScenarios(model, scenarios, opts),
     );
+  },
+
+  /**
+   * Measured energy against predicted, month by month and per fuel (#2297). `predicted` is a named run's monthly
+   * results per fuel (its weather file and year stated), or `"model_estimate"` for the model's analytical annual
+   * estimate (reads the whole model). Each `measured` series is a meter (a label, or `{ element }` for a meter in the
+   * model), a fuel, a unit (kWh, MWh, MJ, GJ, therm, kBtu, MMBtu) and `"YYYY-MM"` readings of one calendar year, each
+   * with a source (a bill page, or an export file and its sha384 digest). Gives each month's predicted, measured,
+   * difference and percent in kWh, the totals of the months compared, `skippedMonths` with the reason for each (a
+   * missing month is never zero), `withheld` fuels (no prediction, or a meter that measures something other than the
+   * prediction covers) and `weatherMismatch` when a typical-year or other-year run is compared with the measured year.
+   * Nothing is adjusted for weather and nothing is written.
+   */
+  compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison {
+    return compareMeasured(ctx, spec);
   },
 
   /**

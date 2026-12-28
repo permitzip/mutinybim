@@ -40,6 +40,23 @@ describe("tileLayout", () => {
     expect(off.surfaceM2).toBeCloseTo(7.2 - 0.36, 9);
   });
 
+  it("counts a small interior opening and a one-millimetre edge trim as cuts", () => {
+    const holed = tileLayout({ outline: rect(300, 300), holes: [rect(10, 10, 40, 40)] }, tile());
+    expect(holed).toMatchObject({ full: 0, cut: 1, cuts: [{ lengthMm: 300, widthMm: 300, rectangle: false }] });
+    expect(holed.tileM2).toBeCloseTo(0.0899, 9);
+    expect(tileLayout({ outline: rect(299, 300) }, tile())).toMatchObject({
+      full: 0, cut: 1, cuts: [{ lengthMm: 299, widthMm: 300, rectangle: true }],
+    });
+  });
+
+  it("refuses misplaced openings and unsafe row or column indices", () => {
+    const outline = rect(300, 300);
+    expect(() => tileLayout({ outline, holes: [rect(10, 10, 400, 400)] }, tile())).toThrow(/inside/);
+    for (const start of [{ x: 1e16, y: 0 }, { x: 0, y: -1e16 }]) {
+      expect(() => tileLayout({ outline }, tile({ start, widthMm: 1, lengthMm: 1 }))).toThrow(/start closer/);
+    }
+  });
+
   it("steps each row by the offset", () => {
     // 600 x 300 tile, half offset, 3 m x 0.6 m. Row 1: 5 whole. Row 2: half, 4 whole, half.
     expect(tileLayout({ outline: rect(3000, 600) }, tile({ lengthMm: 600, rowOffset: 0.5 }))).toMatchObject({ full: 9, cut: 2, cuts: [{ lengthMm: 300, widthMm: 300, count: 2 }] });

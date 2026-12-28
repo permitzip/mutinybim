@@ -68,6 +68,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "hollow-metal-opening", title: "A hollow metal door frame, from door hand to bend lines and cut list",
     builds: "Works out a synthetic pressed-steel door frame from a wall thickness, a hand, a face and a steel thickness, places it with its swinging door and again drawn apart, then changes the wall from 124 to 190 mm once so both follow. Cuts the wall to suit, lays every piece of steel out flat with its holes and bend lines, lists them in a cut list, and reports the profile, throat, blank and every prep. Sizes are typical, to check with the shop.",
     topics: ["hollow metal", "G-460", "door hand", "bend lines", "pressed steel frame", "steel door frame", "door frame", "door shop drawing", "frame shop drawing", "throat", "jamb depth", "rabbet", "flat blank", "flat pattern", "bend allowance", "k-factor", "cut list", "hinge prep", "strike prep", "hardware prep", "sheet metal", "building.hollowMetalFrame", "building.wallOpening", "equipment.place", "documents.schedule"] },
+  { name: "from-scratch-to-shop-drawings", title: "From an empty project to shop drawings, a step at a time",
+    builds: "Builds a synthetic one-bay shop, 24 x 16 ft, from nothing: slab, footings and grid, a small steel frame on base plates, walls and a roof, one pressed-steel door frame worked out from the wall, every piece of that frame laid out flat, and three sheets (plan, section and elevation; steel framing and lists; the door frame's shop drawing with its cut list). Run it a step at a time so people can watch, or all at once. Steel sizes are typed in to draw with: no loads, no code check.",
+    topics: ["from scratch", "empty project", "new project", "small building", "live build", "step by step", "steel frame", "framing plan", "base plate schedule", "shop drawing", "cut list", "hollow metal", "sheet set", "building.walls", "building.column", "building.beam", "anchorage.assembly", "building.hollowMetalFrame", "documents.sheet", "documents.staticTable"] },
+  { name: "change-the-wall", title: "Change a wall's thickness and rework its steel door frame",
+    builds: "One input: a new wall thickness for the door you name. Makes the door's wall and the walls joined to it that thick, works the pressed-steel frame again from its saved inputs, slides the door so the frame wraps the wall, and draws its dimensions again. Reports what the check says with only the wall changed, then with the frame worked again, and which lines of the cut list changed. Run it after from-scratch-to-shop-drawings, or on the Showcase's build day sheet.",
+    topics: ["change a wall", "wall thickness", "design change", "live change", "one change", "door frame follows the wall", "throat", "cut list change", "rework frame", "hollow metal", "set_element_thickness", "building.hollowMetalFrame", "checks.clashes", "update_drawing_item"] },
   { name: "stem-wall", title: "Concrete stem walls on continuous footings",
     builds: "Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.",
     topics: ["stem wall", "structural wall", "concrete wall", "continuous footing", "wall footing", "footing top", "perimeter", "building.stemWall", "building.stemWallRun", "building.structuralWall", "building.setWallSupport", "building.wallSupport", "struct.stem_wall", "struct.wall", "IfcWall"] },
@@ -260,8 +266,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
   { name: "door-clearance-mep", title: "Door clearance for beams, pipes and fixtures",
-    builds: "Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door, the door's own frame and levers as a mounted part and a reinforced footing under it, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
-    topics: ["door clearance", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "landing", "clear floor", "door swing", "leaf swing", "blocked door", "in front of a door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linkedOpenings", "pipe in front of door", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "MEP", "checks.clashes", "door_clearance", "onlyRules", "ruleParams", "checks.rules"] },
+    builds: "Draws an exterior entry door with a low beam across one landing, a steel channel that stops 2 in. beside the door, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door, the door's own frame and levers as a mounted part and a reinforced footing under it, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
+    topics: ["door clearance", "steel beside a door", "door jamb", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "landing", "clear floor", "door swing", "leaf swing", "blocked door", "in front of a door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linkedOpenings", "pipe in front of door", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "MEP", "checks.clashes", "door_clearance", "onlyRules", "ruleParams", "checks.rules"] },
   { name: "riser-trap-arm", title: "Riser trap arm",
     builds: "Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.",
     topics: ["riser", "vertical riser", "side branch", "branch off riser", "riser branch", "connector height", "branch height", "trap arm", "lavatory", "p-trap", "waste connector", "sloped branch", "slope", "fall", "sanitary tee", "no height", "leave the height out", "runs straight up and down", "give the branch its height", "route at that height to meet it", "elevation_ft"] },
@@ -433,9 +439,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "grouped-row-locked-item", title: "Grouped schedule row with a locked item",
     builds: "Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text \"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\" On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.",
     topics: ["grouped schedule", "itemize false", "schedule edit", "editScheduleCells", "locked", "lock", "locked item", "skip locked", "set_element_locks", "partial edit", "confirm"] },
-  { name: "drawing-index", title: "Live drawing index with left-aligned titles",
-    builds: "A cover sheet with a live list of the model's sheets. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
-    topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
+  { name: "drawing-index", title: "Live drawing index by discipline",
+    builds: "A cover sheet with a live list of the model's sheets, in the order the set prints (`set_order`), under a heading for each discipline. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
+    topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "set order", "set_order", "sheet order", "discipline headings", "sort sheets", "group by discipline", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
   { name: "schedule-pick-values", title: "Schedule of picked values",
     builds: "Two schedules from one filter each: the stacks whose number is in a list, and the stacks whose number is not in it. The same `in` and `not_in` conditions work on any schedule field, in place of a formula, several schedules or a stack of not_equals filters.",
     topics: ["schedule filter", "filter", "in", "not_in", "not in", "one of", "any of", "several values", "list of values", "pick rows", "exclude rows", "exclude groups", "selected stacks"] },
@@ -481,6 +487,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
   { name: "eave-drain", title: "Gutter and downpipe on one roof eave",
     builds: "Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.",
     topics: ["roof drainage", "eave", "gutter", "downpipe", "downspout", "storm inlet", "rain gutter", "plumbing.drainEave"] },
@@ -525,7 +532,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-in-wall-opening", title: "Storefront set in an opening of a masonry wall", builds: "A storefront with a door in a framed wall opening. The energy tools count its glass once, on that wall, with its own U-value and SHGC, and name a second opening with nothing in it.", topics: ["storefront", "curtain wall", "wall opening", "glazing", "window to wall ratio", "u-value", "shgc", "envelope", "thermal", "energyplus"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
-  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "the-garage", fixture: "showcase", title: "The Garage · moving door panels", builds: "Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.", topics: ["Moves", "Garage", "sectional door", "OH-1", "duct", "A-109"] },
   {
     name: "cross-sheet-keynotes",
     title: "Compare keynotes across sheets",
@@ -879,6 +887,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
   },
   {
+    name: "design-metrics",
+    title: "Live design metrics: area and cost before and after an edit",
+    builds: "Draws three tagged floors and one with no use on two levels, reads the design metrics (gross area by use and level, counts) priced with placeholder rates per area, grows one floor, reads them again and prints the change, then makes a live design metrics schedule.",
+    topics: ["design metrics", "gross area", "area by use", "area by level", "live cost", "cost per area", "change", "massing", "feasibility", "schedule"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
@@ -913,6 +927,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Conduit routes round a column, suggested and measured",
     builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
+  },
+  {
+    name: "round-clearance-range",
+    title: "A round duct near the clearance, read as a range",
+    builds: "Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.",
+    topics: ["clearance", "soft clash", "round duct", "round pipe", "oval duct", "12-sided", "facets", "least gap", "clearance range", "may be too close", "checks.clashes", "routes.suggestConduit", "G-465"],
   },
   {
     name: "duct-bank",
@@ -964,6 +984,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
+  { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   {
     name: "layer-takeoff",
@@ -1037,8 +1058,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "change-order-pricing",
     title: "Change order priced with each party's own book",
-    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
-    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
+    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. A line marked work: \"demolition\" takes only demolition rates. Report-only; nothing is stored in the model.",
+    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "demolition", "5d"],
   },
   {
     name: "renovation-pricing",
@@ -1051,6 +1072,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Live quantity change table on a sheet",
     builds: "Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.",
     topics: ["quantity change", "what changed", "change summary", "issue", "live block", "calc block", "sheet", "cost.quantityChange", "cost.quantityChangeBlock"],
+  },
+  {
+    name: "bid-packages",
+    title: "Bid packages by trade, with a coverage check",
+    builds: "Splits the work into five bid packages by CSI code with cost.bidPackages (the Showcase's Building B by default, with CRAH-1 taken out of HVAC): each package's lines and quantities, the lines in no package, elements in two packages and empty packages. Then places the same check on a new sheet G-991 as a live block with cost.bidPackagesBlock and documents.placeCalcBlock. Packages are inputs; nothing is stored and no amounts are read.",
+    topics: ["bid package", "bid packages", "trade", "scope split", "cost code", "csi", "coverage", "gap", "live block", "sheet", "cost.bidPackages", "cost.bidPackagesBlock"],
   },
   {
     name: "version-delta",
@@ -1179,6 +1206,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ordered variants", "saved options", "tender deductions", "branch", "verified prefix", "G-975"],
   },
   {
+    name: "compare-to-base",
+    title: "Compare design options against their saved base",
+    builds: "Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.",
+    topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
+  },
+  {
     name: "branch-messages",
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
@@ -1249,6 +1282,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Design value report",
     builds: "One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, \"not compared\" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.",
     topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
+  },
+  {
+    name: "measured-energy",
+    title: "Measured energy against predicted",
+    builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",
+    topics: ["measured energy", "utility bills", "predicted vs measured", "monthly energy", "meter", "therms", "weather mismatch", "live sheet"],
   },
   {
     name: "design-option-brief",
@@ -1647,6 +1686,42 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "water line", "amenity deck", "refraction", "ior", "transmission", "water hatch", "rendering.materials", "rendering.setMaterial"],
   },
   {
+    name: "annotation-conflict-audit",
+    title: "Annotation conflict audit",
+    builds: "Three small details in different trades, each with an annotation fault on purpose (crossing leaders, overlapping notes, a clean layout), audited with drafting.annotationConflicts. It reports where annotations collide and moves nothing.",
+    topics: ["annotation conflict", "crossing leaders", "text overlap", "collision detection", "drafting quality", "audit", "drafting.annotationConflicts"],
+  },
+  {
+    name: "leader-follows-target",
+    title: "Note leaders that follow what they point at",
+    builds: "Three small details in different trades, each with a note whose leader follows a line's named point (drafting.follow) rather than a coordinate: one split in two so the leader moves onto the piece that holds that end, one moved, and one detached on purpose. drafting.anchorState and drafting.check report whether each reference still resolves.",
+    topics: ["leader follows element", "associative leader", "geometry associated annotation", "orphaned leader", "detach reference", "drafting.follow", "drafting.anchorState", "drafting.detachReferences", "drafting quality"],
+  },
+  {
+    name: "leader-routing",
+    title: "Note leaders routed automatically",
+    builds: "Three small details in different trades, each note's leader following a line's named point with route \"auto\": an architectural sill whose leader bends around another note, a mechanical duct raised after its note was drawn so the leader follows and is routed again, and a structural footing whose note sits beyond a dimension, so the route is reported unresolved and still prints. drafting.leaderRoutes reads each status; drafting.leaderRouting turns one back into a leader placed by hand.",
+    topics: ["leader routing", "auto route leader", "avoid crossing leaders", "elbow leader", "leader collision", "drafting.leaderRouting", "drafting.leaderRoutes", "drafting quality"],
+  },
+  {
+    name: "compose-notes",
+    title: "Notes composed across a view",
+    builds: "A window jamb whose routed notes were dropped in a heap beside the work, plus one note placed by hand. drafting.composeNotes proposes where the routed notes should sit and changes nothing; its report gives each note's outcome and move and the view's conflicts before and after, read from the drawing. drafting.applyComposition then makes the moves as ordinary note moves; the note placed by hand, every tip and what each leader follows stay as they were.",
+    topics: ["compose annotations", "arrange notes", "note placement", "declutter", "annotation layout", "drafting.composeNotes", "drafting.applyComposition", "drafting quality"],
+  },
+  {
+    name: "structural-reinforcement-details",
+    title: "Reinforced structural details",
+    builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",
+    topics: ["reinforcement", "rebar", "reinforcing bar", "dowel", "stirrup", "tie", "hook", "bend", "bar section", "grade line", "earth", "datum", "elevation marker", "top of concrete", "break line", "bar callout", "footing", "slab on grade", "structural details", "drafting.path", "drafting.distribute", "drafting.regionBelow", "drafting.elevationMarker"],
+  },
+  {
+    name: "structural-detail-styles",
+    title: "Structural details under graphic styles",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
@@ -1679,6 +1754,27 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.",
     topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
+  },
+  {
+    name: "massing-bar",
+    title: "Massing option: a bar in the zoning envelope (C-121)",
+    fixture: "showcase",
+    builds: "Stacks one retail and three residential storeys on a 160 x 60 ft bar on Lot M-1 as slabs tagged with their use in a group of their own, and checks the option against the lot's setbacks, height, coverage and FAR and a 40,000 sf target: inside the envelope, 1,600 sf short of the target.",
+    topics: ["building.stackFloors", "massing", "massing option", "stack floors", "bar", "zoning envelope", "target area", "C-121"],
+  },
+  {
+    name: "massing-l",
+    title: "Massing option: an L, with its live fit on a sheet (C-121)",
+    fixture: "showcase",
+    builds: "Stacks an L-shaped option on Lot M-1, reads its fit with civil.massingFit and places it on a new sheet as a live massing fit block that checks the option again each time the sheet draws or prints.",
+    topics: ["building.stackFloors", "civil.massingFit", "civil.placeMassingFit", "massing", "L shape", "live massing table", "zoning envelope", "C-121"],
+  },
+  {
+    name: "massing-podium-tower",
+    title: "Massing option: podium and tower over the height cap (C-121)",
+    fixture: "showcase",
+    builds: "Stacks a two-storey retail podium and a five-storey residential tower inset 25 ft from the outline on Lot M-1. The tower tops out 12 ft over the 75 ft height cap: drawn as asked, not trimmed, and the breach names the slab and the overrun.",
+    topics: ["building.stackFloors", "massing", "podium", "tower", "inset", "height cap", "breach", "zoning envelope", "C-121"],
   },
   {
     name: "feature-line-ifc-curves",
@@ -1766,6 +1862,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "floor framing", "cantilever", "backspan", "overhang", "uplift", "stair opening", "angled edge", "bridging", "blocking", "wall framing", "corner", "tee", "california corner", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "gravity", "residential"],
   },
   {
+    name: "residential-complex-framing",
+    title: "A gambrel roof, a curved floor, a sloped floor, a raked wall and a dormer's loads",
+    builds: "Frames a 40 ft x 24 ft gambrel in 2x8s on purlin beams at its breaks and a ridge beam on posts. Frames a floor whose edge is a 10 ft radius arc, refused until its rim is stated as straight pieces, with a header along an angled stair edge. Frames a floor rising 1 in 12 as rafters that carry the floor's live load. Frames a side wall raked to a shed roof, its plates sloped and its studs bevelled round a window, then carries a dormer's face wall and cheek and a chimney's point load down the rafters to the footings. Sample loads; nothing is sized.",
+    topics: ["structural", "wood", "roof framing", "gambrel", "mansard", "purlin", "roof break", "curved floor", "curved edge", "curved rim", "angled opening", "stair opening", "sloped floor", "ramp", "raked wall", "gable end wall", "sloped top plate", "dormer", "cheek wall", "chimney", "point load", "gravity", "residential"],
+  },
+  {
+    name: "residential-sloped-members",
+    title: "A rafter pair with its tie, and a hip, checked with their axial force",
+    builds: "Frames a 24 ft wide gable at 6 in 12 on a ridge board with a rafter tie at every pair and a collar tie at every third, and a 16 ft wide hip roof on a ridge beam. Checks one pair with struct.wood_sloped_member: the pull in the tie, axial force with bending in the rafters, and the collar tie when wind lifts the roof; and one hip under the triangular load its jacks bring. The framing gives the geometry; loads, design values and connection capacities are stated. Saves both designs and reads back whether they are current.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafter tie", "collar tie", "ridge board", "thrust", "hip", "jack rafter", "axial", "bending", "uplift", "design", "stale", "NDS", "residential", "struct.wood_sloped_member"],
+  },
+  {
     name: "wood-roof-framing",
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
     builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
@@ -1830,6 +1938,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Services through wood framing: each contact, hole rules and another way",
     builds: "Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
+  },
+  {
+    name: "wood-network-routes",
+    title: "Whole services past wood framing: a branched water main, a drain and a duct together",
+    builds: "Frames a 2x10 floor, runs a cold water main with a branch and two risers and a sloped drain with its own branch, both through the joists' edges, and asks structural.suggestNetworkRoutes for ways to move the two trades together. Reports what each member allows, each way with its steps, and what limited the search. Puts one in the preview when use_route names its rank. Any linked IFC file's pipes and ducts near the framing are read with structural.linkedServiceContacts. Code record is a SAMPLE.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "route", "reroute", "network", "branch", "riser", "drain", "slope", "multi-trade", "linked IFC", "pipe", "joist", "IRC 2021", "R502.8"],
   },
   {
     name: "residential-wall-bracing",
@@ -2007,6 +2121,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["thermal shell", "linked ifc", "linked architecture", "analytical stand-in", "thermalShellFromLink", "energy model", "loads", "thermal zones", "rooms from linked walls", "clash", "EnergyPlus", "building.thermalShellFromLink"],
   },
   {
+    name: "compare-design-day-runs",
+    title: "Compare saved design-day runs",
+    builds: "Reports input changes and room load and airflow deltas for two synthetic EnergyPlus fixtures. Missing or incompatible evidence blocks the numbers.",
+    topics: ["EnergyPlus", "thermal", "design days", "native solver receipt", "room loads", "airflow"],
+  },
+  {
     name: "thermal-design-day-receipt",
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
@@ -2061,8 +2181,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "hvac-energy-code-check",
     title: "Rooftop units checked against the energy code",
-    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
-    topics: ["energy code", "IECC 2021", "C403", "economizer", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-313"],
+    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation. The 7.5 ton unit's enthalpy limit is set in its sequence of operation, and the check reads it with the dry bulb limit on its type.",
+    topics: ["energy code", "IECC 2021", "C403", "economizer", "economizer.high_limit_enthalpy", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-313"],
   },
   {
     name: "energy-code-local-amendment",
@@ -2205,6 +2325,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
   },
   {
+    name: "bcf-import",
+    title: "A BCF file back into questions",
+    fixture: "showcase",
+    builds: "Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.",
+    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "rfi", "questions", "solibri", "navisworks", "bimcollab", "documents.previewBcfImport", "documents.applyBcfImport", "G-982"],
+  },
+  {
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
@@ -2228,6 +2355,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
     topics: ["plumbing", "fixtures", "sink", "lockers", "furniture", "symbols", "pdf", "plan read", "ifc", "shower", "floor drain"],
+  },
+  {
+    name: "ifc-storm-parts",
+    title: "Storm structures and their IFC connections",
+    builds: "Build an inlet, a round manhole and an outfall with two pipes in a blank project. Export the model and run again after import to check the measured parts and their connections.",
+    topics: ["storm structures", "IFC manhole", "storm inlet", "storm outfall", "IFC connections", "ifc"],
   },
   {
     name: "ifc-connector-flow-units",
@@ -2652,6 +2785,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
   },
   {
+    name: "ifc-flex",
+    title: "Read the flex duct an imported duct came back with on sheet M-720",
+    builds: "Reads the imported 8\" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "axis", "centreline", "round trip", "IfcDuctSegment", "M-720", "did the flex come back as flex"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
@@ -2675,6 +2815,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Work out paint volume and containers from measured areas",
     builds: "Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.",
     topics: ["paint", "coating", "primer", "coverage", "coats", "gallons", "litres", "containers", "waste", "quantity takeoff"],
+  },
+  {
+    name: "wall-paint",
+    title: "Take off paint for wall faces from finish recipes",
+    builds: "Draws a washroom and an office either side of one wall, green on one face and white on the other, and works out primer and topcoat for every face, with one primer order over both colors. Gives the wall behind the desk an accent color by name, then adds a window there and shows that the first takeoff is stale at that wall. Coverage and waste are example inputs. With showcase set to true, measures office 219 on Showcase A-1116 instead and draws nothing.",
+    topics: ["paint", "count paint cans", "paint coverage", "paint quantity", "primer", "topcoat", "recipe", "accent wall", "wall finish", "containers", "stale", "quantity takeoff", "A-1116"],
   },
   {
     name: "roof-edges",
@@ -2970,6 +3116,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Find the largest turning circle in a room",
     builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
     topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
+  },
+  {
+    name: "daylight-study",
+    title: "Daylight study of three rooms, overcast and sunny",
+    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
   },
   {
     name: "staged-unit-run",

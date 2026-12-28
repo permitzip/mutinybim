@@ -3,6 +3,7 @@
  * Which tiles of a set pattern land whole on a flat or evenly sloped area, which are cut, and how many to order. Every
  * size, joint and allowance is the caller's: nothing here knows a product.
  */
+import { areaRingsProblem } from "../placement/area-holes";
 import { areaConvexPieces, convexIntersection, signedPolygonArea } from "../placement/area-pieces";
 import { slabMaterialProblem } from "../surfaces/floor-junction-clearance";
 import type { BimElement, Vec2 } from "../types";
@@ -108,13 +109,22 @@ const boxOf = (points: readonly Vec2[]) => {
 export function tileLayout(face: Omit<TileFace, "from">, pattern: TilePattern): TileLayout {
   const { angleDeg, rowOffset } = checked(pattern);
   const { lengthMm: length, widthMm: width, jointMm, wasteRatio, perBox, minCutMm } = pattern;
+  const problem = areaRingsProblem(face.outline, face.holes);
+  if (problem) throw new RangeError(problem);
   const toRows = rowFrame(face, pattern.start, angleDeg);
   const pieces = areaConvexPieces(face.outline.map(toRows), (face.holes ?? []).map((h) => h.map(toRows))).map((ring) => ({ ring, box: boxOf(ring) }));
   const surfaceMm2 = pieces.reduce((sum, p) => sum + Math.abs(signedPolygonArea(p.ring)), 0);
-  if (!(surfaceMm2 > 0)) throw new RangeError("This area has no size to lay tile on.");
+  if (!(surfaceMm2 > 0 && Number.isFinite(surfaceMm2))) throw new RangeError("This area has no size to lay tile on.");
 
   const stepX = length + jointMm, stepY = width + jointMm;
   const all = boxOf(pieces.flatMap((p) => p.ring));
+  // Incrementing an index beyond the safe integer range may never reach the next tile.
+  const limit = Number.MAX_SAFE_INTEGER - 2;
+  if (!Number.isFinite(length * width) || !Number.isFinite(stepX + stepY)
+    || Math.max(Math.abs(all.x0), Math.abs(all.x1)) / stepX > limit
+    || Math.max(Math.abs(all.y0), Math.abs(all.y1)) / stepY > limit) {
+    throw new RangeError("Check the tile size and move the start closer to the area.");
+  }
   if (((all.x1 - all.x0) / stepX + 2) * ((all.y1 - all.y0) / stepY + 2) > MAX_TILES) throw new RangeError(`This area takes more than ${MAX_TILES.toLocaleString("en-US")} tiles. Split it, or check the tile's size.`);
 
   let full = 0, cut = 0, laidMm2 = 0, smallest = Infinity, narrow = 0;
@@ -141,14 +151,17 @@ export function tileLayout(face: Omit<TileFace, "from">, pattern: TilePattern): 
       const b = boxOf(seen), along = b.x1 - b.x0, across = b.y1 - b.y0;
       if (Math.min(along, across) < SAME_MM) continue;
       laidMm2 += area;
-      if (length * width - area <= SAME_MM * (length + width)) {
+      // Round the two sides independently. A small hole still needs cutting
+      // even when its area is less than half a millimetre along a whole edge.
+      const rectangle = along * across - area <= SAME_MM ** 2;
+      if (rectangle && length - along < SAME_MM && width - across < SAME_MM) {
         full++;
         continue;
       }
       cut++;
       smallest = Math.min(smallest, along, across);
       if (minCutMm !== undefined && Math.min(along, across) < minCutMm - 1e-6) narrow++;
-      const size = { lengthMm: Math.round(along), widthMm: Math.round(across), rectangle: along * across - area <= SAME_MM * (along + across) };
+      const size = { lengthMm: Math.round(along), widthMm: Math.round(across), rectangle };
       const key = `${size.lengthMm}|${size.widthMm}|${size.rectangle}`;
       cuts.set(key, { ...size, count: (cuts.get(key)?.count ?? 0) + 1 });
     }
