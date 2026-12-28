@@ -484,5 +484,8 @@
     "barrier-piece-missing",
     "barrier-reversed-lap",
     "barrier-short-lap"
+  ],
+  "packages/bim-lint/__tests__/annotation-leader-unresolved.test.ts": [
+    "annotation-leader-unresolved"
   ]
 }
