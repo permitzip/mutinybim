@@ -113,6 +113,27 @@ describe("plumbing.review_roof_drainage", () => {
     expect(reviewRoofDrainage(r.head, { roof: "roof", scuppers: ["parapet"] })).toEqual({ refused: expect.stringMatching(/not an opening in a wall/) });
   });
 
+  it("does not substitute the roof surface for an offset inlet or dam", () => {
+    for (const [rd, ord] of [[100, 0], [0, 100]] as const) {
+      const r = roof().drain("RD", RD, 20, 15, 1200, rd).drain("ORD", ORD, 23, 15, 1200, ord);
+      const out = review(r);
+      expect(out.overflows[0]?.standsAtDrain).toBeNull();
+      expect(out.problems).toContainEqual(expect.objectContaining({ problem: "inlet_unknown", elementIds: [rd ? "RD" : "ORD"] }));
+      if (ord) expect(out.overflows[0]?.deepest).toBeNull();
+    }
+  });
+
+  it("does not credit an opening on a remote wall as an overflow path", () => {
+    const r = roof().drain("RD", RD, 20, 15, 1200)
+      .ok({ type: "create_element", elementId: "remote", kind: "wall", levelId: "L1", placement: { kind: "line", start: p(0, 130), end: p(40, 130) }, size: { heightMm: TOP + 900, thicknessMm: 200 } } as Command)
+      .ok({ type: "create_hosted", elementId: "away", kind: "opening", openingType: "opening", hostId: "remote", s: 3000, side: 1, size: { widthMm: 300, heightMm: 100 }, values: { [OPENING_SILL_KEY]: TOP + 75 } } as Command);
+    const spec = { scuppers: ["away"] };
+    expect(review(r, spec).overflows).toEqual([]);
+    expect(found(r, spec)).toEqual(expect.arrayContaining(["not_on_roof", "no_overflow"]));
+    r.drain("ORD", ORD, 23, 15, 400);
+    expect(found(r, spec)).toContain("overflow_area_short");
+  });
+
   it("finds a drain above the low point of a falling roof", () => {
     // Rises 1/4 in a foot to the north: 15 ft up the slope is 3.75 in.
     const falling = { "architecture.roof_form": "shed", "architecture.slope_rise": 0.25 / 12, "architecture.slope_direction_deg": 90 };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementLevel, elementsOfKind, lengthText, loadPointPosition, loadPointSystemKind, measuredValue, openingBottomOffsetMm, partBaseMm, pointInOutline, polygonAreaAndCentroid, resolveConnectors, runNeighbours,
+  distanceToOutline, elementLevel, elementsOfKind, openingPosition, lengthText, loadPointPosition, loadPointSystemKind, measuredValue, openingBottomOffsetMm, partBaseMm, pointInOutline, polygonAreaAndCentroid, resolveConnectors, runNeighbours,
   surfaceFaceRow, unitSystemOf, type BimElement, type ElementId, type LoadPointElement, type ModelState, type PartInstance, type SurfaceFaceRow, type Vec2,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
@@ -43,7 +43,7 @@ const inputSchema = z.object({
 export type RoofDrainRole = "primary" | "overflow" | "not_stated";
 export type RoofDrainageProblem =
   | "no_drain" | "no_overflow" | "not_on_roof" | "area_missing" | "area_from_type" | "area_short" | "area_over" | "overflow_area_short"
-  | "role_not_stated" | "not_piped" | "shared_system" | "overflow_too_low" | "above_low_point" | "no_rainfall";
+  | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall";
 
 export interface RoofDrainRow {
   readonly id: string;
@@ -63,9 +63,9 @@ export interface RoofOverflowRow {
   readonly id: string;
   readonly mark: string;
   readonly kind: "drain" | "scupper";
-  /** How deep water stands at the lowest primary drain before this starts to take it. Zero or less: it runs first. Null with no primary drain. */
+  /** How deep water stands at the lowest primary drain before this starts to take it. Zero or less: it runs first. Null without a known primary and overflow elevation. */
   readonly standsAtDrain: Measure | null;
-  /** How deep it stands at the roof's lowest point by then. Null when the roof's planes aren't known. */
+  /** How deep it stands at the roof's lowest point by then. Null when the overflow elevation or roof planes are unknown. */
   readonly deepest: Measure | null;
 }
 
@@ -95,7 +95,7 @@ const NOT_CHECKED = [
 ] as const;
 
 type Drain = LoadPointElement | PartInstance;
-interface Placed { readonly el: Drain; readonly at: Vec2; readonly topMm: number }
+interface Placed { readonly el: Drain; readonly at: Vec2; readonly topMm: number; readonly flush: boolean }
 
 const m2 = (value: number): Measure => measure("area", value, "m2");
 const mm = (value: number): Measure => measure("length", value, "mm");
@@ -171,7 +171,7 @@ export function reviewRoofDrainage(model: ModelState, input: unknown, scope?: Pa
     const pos = el.kind === "part" ? { x: el.position.x, y: el.position.y, z: partBaseMm(model, el) } : loadPointPosition(elements, el)?.point;
     if (!pos || !pointInOutline(pos, outline)) return null;
     const topMm = row.faceAt(roof, elements, pos)?.top;
-    return topMm === undefined || Math.abs(pos.z - topMm) > ON_ROOF_MM ? null : { el, at: { x: pos.x, y: pos.y }, topMm };
+    return topMm === undefined || Math.abs(pos.z - topMm) > ON_ROOF_MM ? null : { el, at: { x: pos.x, y: pos.y }, topMm, flush: Math.abs(pos.z - topMm) <= EVEN_MM };
   };
   const placed: Placed[] = [];
   if (parsed.data.drains) {
@@ -226,7 +226,11 @@ export function reviewRoofDrainage(model: ModelState, input: unknown, scope?: Pa
   // ---- the overflow
   const tops = (row.planarFacets?.(roof, elements, true) ?? []).flatMap((facet) => facet.map((v) => row.faceAt(roof, elements, v)?.top ?? Infinity));
   const bottom = tops.length > 0 ? tops.reduce((low, z) => Math.min(low, z), Infinity) : null;
-  const lowest = primary.length > 0 ? Math.min(...primary.map((d) => d.topMm)) : null;
+  // The placement tolerance associates a fixture with a roof. It does not
+  // establish where an offset product starts to take water.
+  const unknownInlet = (el: Drain): void => say("inlet_unknown", [el], `${nameOf(el)}: check the inlet elevation against the roof before comparing the overflow.`);
+  for (const d of primary) if (!d.flush) unknownInlet(d.el);
+  const lowest = primary.length > 0 && primary.every((d) => d.flush) ? Math.min(...primary.map((d) => d.topMm)) : null;
   const overflows: RoofOverflowRow[] = [];
   const opensAt = (el: BimElement, kind: RoofOverflowRow["kind"], inletMm: number): void => {
     overflows.push({ id: el.id, mark: nameOf(el), kind, standsAtDrain: lowest === null ? null : mm(round(inletMm - lowest, 1)), deepest: bottom === null || !Number.isFinite(bottom) ? null : mm(round(inletMm - bottom, 1)) });
@@ -234,17 +238,28 @@ export function reviewRoofDrainage(model: ModelState, input: unknown, scope?: Pa
   };
   for (const d of overflow) {
     const dam = d.el.kind === "part" ? typeValue(elements, d.el, "dam_height") : undefined;
-    opensAt(d.el, "drain", d.topMm + (typeof dam === "number" ? dam : 0));
+    if (!d.flush || typeof dam !== "number" || !Number.isFinite(dam) || dam < 0) {
+      unknownInlet(d.el);
+      overflows.push({ id: d.el.id, mark: nameOf(d.el), kind: "drain", standsAtDrain: null, deepest: null });
+    } else opensAt(d.el, "drain", d.topMm + dam);
   }
   for (const scupperId of new Set(parsed.data.scuppers ?? [])) {
     const el = elements[scupperId];
     const host = el?.kind === "opening" ? elements[el.hostId] : undefined;
     const level = host?.kind === "wall" ? elementLevel(elements, host) : null;
     if (el?.kind !== "opening" || host?.kind !== "wall" || level === null) return { refused: `${scupperId} is not an opening in a wall. Read the opening, its wall and its level.` };
-    opensAt(el, "scupper", level.elevationMm + openingBottomOffsetMm(el, elements));
+    const at = openingPosition(host, el.offset, el);
+    const inlet = level.elevationMm + openingBottomOffsetMm(el, elements);
+    const localTop = row.faceAt(roof, elements, at)?.top;
+    if (distanceToOutline(at, outline) > host.thickness / 2 + EVEN_MM ||
+        localTop === undefined || Math.abs(inlet - localTop) > ON_ROOF_MM) {
+      say("not_on_roof", [el, host], `${nameOf(el)} is outside this roof's perimeter or elevation. Check the overflow path.`);
+      continue;
+    }
+    opensAt(el, "scupper", inlet);
   }
   const scuppers = overflows.some((o) => o.kind === "scupper");
-  if (overflows.length === 0) say("no_overflow", [roof], "No overflow drain is on this roof and no scupper is named. Where water could be trapped, IPC 2021 1108.1 asks for one or the other.");
+  if (overflows.length === 0) say("no_overflow", [roof], "No overflow drain or scupper was found on this roof. Where water could be trapped, IPC 2021 1108.1 asks for one or the other.");
   if (!scuppers) compare(overflow, overflowM2, "overflow_area_short", "overflow");
 
   for (const systemId of new Set(overflow.flatMap((d) => (d.systemId === null ? [] : [d.systemId])))) {

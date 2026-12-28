@@ -16,16 +16,17 @@ describe("Showcase P-131 roof drainage", () => {
     expect(measureIn(r.area, "ft2")).toBeCloseTo(616, 0);
     // The 3 ft square opening.
     expect(measureIn(r.openingArea, "ft2")).toBeCloseTo(9, 1);
-    // The scupper is 2 in. over the middle of the roof. The drain, in the corner, is higher than that.
+    // The sill is known, but the recessed part does not establish the inlet.
+    expect(r.overflows[0]!.standsAtDrain).toBeNull();
     expect(measureIn(r.overflows[0]!.deepest!, "in")).toBeCloseTo(2, 1);
-    expect(r.problems.map((p) => p.problem)).toEqual(["overflow_too_low", "above_low_point"]);
+    expect(r.problems.map((p) => p.problem)).toEqual(["inlet_unknown", "above_low_point"]);
   });
 
   it("clears when the drain moves to the low point", () => {
     const rd = model.elements["rd-1"] as BimElement & { position: { x: number; y: number } };
     // The middle of the low square round RTU-1 (44.5 to 48.5 ft, 11.5 to 17.5 ft).
     const x = rd.position.x + (46.5 - 35.25) * 304.8, y = rd.position.y + (14.5 - 25.2) * 304.8;
-    const moved = { ...model, elements: { ...model.elements, "rd-1": { ...rd, position: { ...rd.position, x, y } } as BimElement } };
+    const moved = { ...model, elements: { ...model.elements, "rd-1": { ...rd, offsetMm: 8 * 25.4, position: { ...rd.position, x, y } } as BimElement } };
     expect(review(moved).problems.map((p) => p.problem)).toEqual([]);
   });
 
@@ -44,7 +45,7 @@ describe("Showcase P-131 roof drainage", () => {
     expect(redrawn(typed)).toEqual([SHEET]);
     const scupper = model.elements["scup-1"] as BimElement & { values: Record<string, unknown> };
     const raised = after("scup-1", { version: scupper.version + 1, values: { ...scupper.values, [OPENING_SILL_KEY]: 400 } });
-    expect(measureIn(review(raised).overflows[0]!.standsAtDrain!, "in")).toBeGreaterThan(4);
+    expect(measureIn(review(raised).overflows[0]!.deepest!, "in")).toBeGreaterThan(4);
     expect(redrawn(raised)).toEqual([SHEET]);
     // A drain the block has never read, on a sheet with no plan to show it.
     const { "vp-p131-plan": _plan, ...elements } = model.elements;

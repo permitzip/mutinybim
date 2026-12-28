@@ -645,7 +645,7 @@ export interface RoofDrainageReview {
   readonly overflows: readonly { readonly id: string; readonly mark: string; readonly kind: "drain" | "scupper"; readonly standsAtDrain: Measure | null; readonly deepest: Measure | null }[];
   readonly problems: readonly {
     readonly problem: "no_drain" | "no_overflow" | "not_on_roof" | "area_missing" | "area_from_type" | "area_short" | "area_over" | "overflow_area_short"
-      | "role_not_stated" | "not_piped" | "shared_system" | "overflow_too_low" | "above_low_point" | "no_rainfall";
+      | "role_not_stated" | "not_piped" | "shared_system" | "inlet_unknown" | "overflow_too_low" | "above_low_point" | "no_rainfall";
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];

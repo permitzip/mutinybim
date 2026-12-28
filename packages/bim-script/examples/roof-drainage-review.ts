@@ -32,7 +32,7 @@ export default defineScript({
     });
 
     const drain = (mark: string, type: string, x: number, system: { id: string; name: string }, sqft?: number) => {
-      const part = equipment.place(ctx, { level, type, at: at(x, 15), height: inch(8), mark, ...(sqft === undefined ? {} : { values: { roof_area_sqft: sqft } }) });
+      const part = equipment.place(ctx, { level, type, at: at(x, 15), height: inch(8 + Math.abs(x - 20) * depth * 12 / 20), mark, ...(sqft === undefined ? {} : { values: { roof_area_sqft: sqft } }) });
       routes.along(ctx, {
         level, domain: "pipe", size: routes.pipe(inch(4), "pvc"), system: { ...system, kind: "storm" },
         from: part.connector("out"), height: ft(-2), points: [{ ...at(x, 15), height: ft(-2) }, { ...at(x, 15), height: ft(-8) }],

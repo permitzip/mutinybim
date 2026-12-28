@@ -24,6 +24,8 @@ import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
 import { structuralLoadPath } from "../../bim-pack-structural/src/load-path";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
+import { evaluateGroupedLint } from "@permitzip/bim-lint";
+import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
 import { starterModel } from "../src/cli";
@@ -621,6 +623,27 @@ describe("examples: every showcase script runs through the core tools", () => {
       expect.objectContaining({ value: { total: 2, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"]]) } }),
     ]);
   }, 120_000);
+
+  it("grouped-clash-pages reads the groups, then two pages of Level 2's hard clashes that join without a gap", async () => {
+    const model = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["grouped-clash-pages"] ?? "", { repoRoot: REPO_ROOT, start: model });
+    expect(result.steps).toBe(0);
+    const expected = withDefaultModelStatePacks(model, () => evaluateGroupedLint(model, { page: { group: { rule: "clash-hard", level: "Level 2" }, limit: 4 } }, true)).page;
+    if (expected?.status !== "available") throw new Error("No Showcase page");
+    const [groups, first, second] = result.report ?? [];
+    expect(groups).toMatchObject({ label: "Groups", value: { groups: expect.arrayContaining([{ rule: "clash-hard", level: "Level 2", count: expected.total }]) } });
+    expect(first).toMatchObject({ label: "First page", value: { total: expected.total, more: true } });
+    expect(second).toMatchObject({ label: "Second page", value: { offset: 2 } });
+    const ids = [...(first?.value as { ids: string[] }).ids, ...(second?.value as { ids: string[] }).ids];
+    expect(ids).toEqual(expected.findings.map((f) => f.id));
+
+    const blank = await run("grouped-clash-pages");
+    expect(blank.report).toMatchObject([
+      { label: "Groups" },
+      { label: "First page", value: { total: 3, ids: [expect.any(String), expect.any(String)], more: true } },
+      { label: "Second page", value: { offset: 2, ids: [expect.any(String)], more: false } },
+    ]);
+  }, 180_000);
 
   it("equipment-interface-registration finds the turned board on G-457, and asks for the Showcase on a new model", async () => {
     const blank = await run("equipment-interface-registration");
@@ -1469,6 +1492,26 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect((again.report as readonly { value: unknown }[])[1]?.value).toMatchObject([...matched, { room: "U103", follows: "Classrooms (age 9 and over) (link)" }]);
   }, 120_000);
 
+  it("issued-again-exercise adds G-034's reissue row once and leaves the first row", async () => {
+    const source = KIT_EXAMPLE_SOURCES["issued-again-exercise"] ?? "";
+    const result = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const report = Object.fromEntries((result.report as readonly { label: string; value: unknown }[]).map(({ label, value }) => [label, value]));
+    expect(report["Sheet"]).toMatchObject({ number: "G-034" });
+    expect(report["Revisions before"]).toEqual([{ number: "1", date: "2026-11-23", description: "Issued for coordination" }]);
+    expect(report["Reissue row"]).toEqual({ number: "2", date: "2026-11-30", description: "Reissued for coordination" });
+    expect(result.steps).toBe(2); // Sheet properties and the public determination.
+    const sheet = Object.values(result.model.elements).find((el) => el.kind === "sheet" && el.number === "G-034");
+    expect((sheet as { props?: { revisions?: unknown } } | undefined)?.props?.revisions).toEqual([
+      { number: "1", date: "2026-11-23", description: "Issued for coordination" },
+      { number: "2", date: "2026-11-30", description: "Reissued for coordination" },
+    ]);
+    const again = await runExample(source, { repoRoot: REPO_ROOT, start: result.model });
+    expect(again.steps).toBe(0);
+    expect((again.report as readonly { label: string; value: unknown }[]).at(-1)?.value).toContain("Already on the sheet");
+    const blank = await runExample(source, { repoRoot: REPO_ROOT });
+    expect(blank).toMatchObject({ steps: 0, report: [{ label: "Open Showcase" }] });
+  }, 120_000);
+
   it("check-door-travel finds the Showcase stop without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-door-travel"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1957,6 +2000,21 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "transition", on: "end", globalId: "2pItChDReDuCeR0dQX3x8v", at: { x: 760_600, y: 450_000, z: -940 }, pitchInPerFt: 0.25 },
     ]);
     expect(report["Reducer"]).toMatch(/^A native .+ on the drain's end, pitched 0\.25" per ft along the drain \(GlobalId 2pItChDReDuCeR0dQX3x8v\)\.$/);
+  }, 120_000);
+
+  it("ifc-tap-insulation reads the shell on G-939's bare-trunk tap and the named reason on its wrapped-trunk tap, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-tap-insulation"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    const insulation = { kind: "wrap", thicknessMm: expect.closeTo(38.1, 8) };
+    expect(report["North takeoff, bare trunk"]).toEqual({ tap: "g939-bare-t-f1", family: "duct.tap.conical", insulation, shell: "conical_tap", reason: null });
+    expect(report["South takeoff, wrapped trunk"]).toEqual({ tap: "g939-wrapped-t-f1", family: "duct.tap.conical", insulation, shell: null, reason: "the trunk wrap is exported without a cutout for this tap" });
+    const all = report["Every insulated fitting"] as { withShell: number; withoutShape: string[] };
+    expect(all.withShell).toBeGreaterThan(0);
+    expect(all.withoutShape).toContain("g939-wrapped-t-f1: the trunk wrap is exported without a cutout for this tap");
+    expect(all.withoutShape.some((line) => line.startsWith("g939-bare-t-f1"))).toBe(false);
   }, 120_000);
 
   it("room-body reads the height and floor offset of the imported rooms on Showcase G-916, without edits", async () => {

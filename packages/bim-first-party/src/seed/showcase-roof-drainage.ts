@@ -27,8 +27,8 @@ export function showcaseRoofDrainage(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "THE EAST ROOF'S DRAIN AND SCUPPER, CHECKED AGAINST THE ROOF", bold: true }] },
         { runs: [{ text: "Storm sizing takes the area entered on each drain. This table compares it with the roof as drawn, each time the sheet draws." }] },
-        { runs: [{ text: "It finds two things in this building. The roof falls to the middle, but RD-1 is in the corner, higher up. So the scupper would run before the drain." }] },
-        { runs: [{ text: "Move the drain to the low point, or the falls to the drain, and the table clears." }] },
+        { runs: [{ text: "The roof falls to the middle, but RD-1 is in the corner. Its offset leaves the inlet height uncertain." }] },
+        { runs: [{ text: "Check the inlet against the roof surface and move the drain to the low point." }] },
         { runs: [{ text: "The rainfall, 3 in/h, is an example. Use the rate for your site." }] },
         { runs: [{ text: "Drain and scupper capacity are not checked." }] },
         { runs: [{ text: "Run the example roof-drainage-review, or call plumbing.reviewRoofDrainage(ctx, spec)." }] },

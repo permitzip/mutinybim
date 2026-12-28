@@ -358,6 +358,8 @@ its revisions again. `apply_with.args` carries `branch_start` to tell, and
 `private_notes` to say whether the preview read the model's internal notes. If
 the assistant changed the call itself (say, rewrote the label), the apply is
 refused and names the field; sending `apply_with.args` unchanged lands it.
+An assistant that connected before a server update can send a new field as text
+(`"true"` for `true`); it counts as the same call.
 This exact sequence runs in CI
 (`packages/bim-mcp/__tests__/oss-local-end-to-end.test.ts`).
 
