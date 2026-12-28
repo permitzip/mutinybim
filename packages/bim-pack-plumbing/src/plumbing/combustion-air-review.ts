@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementsOfKind, linkProblem, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
+  elementsOfKind, intakeOf, isLiveElement, linkProblem, resolveConnectors, spaceAreaM2, spaceLabel, spacesAtPoint, unitSystemOf,
   type BimElement, type ElementId, type ModelState, type PartInstance, type PartTypeDefinition, type Space,
 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
@@ -128,15 +128,17 @@ function review(model: ModelState, input: unknown, scope?: PackReadScope): { rea
   const openings = (parsed.data.openings ?? []).map((o) => ({ ...o, el: elements[o.id] }));
   const counted = new Set<string>();
   for (const o of openings) {
-    if (!o.el) return { refused: `The opening ${o.id} is not in this read.` };
+    if (!isLiveElement(o.el)) return { refused: `The opening ${o.id} is not active in this read.` };
     if (counted.has(o.id)) return { refused: `Count opening ${o.id} only once.` };
     if (o.el.kind !== "opening" && !(o.el.kind === "part" && o.el.planned === undefined))
       return { refused: `Use a wall opening or a placed louver for ${o.id}.` };
     if (o.el.kind === "part") {
-      const type = elements[o.el.typeId];
-      if (type?.kind !== "part_type" || burnsGas(o.el, type.definition) ||
-          !resolveConnectors(type.definition, o.el.values).some((c) => c.domain === "duct" &&
-            ["outside_air", "combustion_air", "mechanical.combustion_air"].includes(c.systemKind))) return { refused: `Use a placed louver for ${o.id}.` };
+      const part = o.el;
+      const type = elements[part.typeId];
+      if (!isLiveElement(type) || type.kind !== "part_type" || burnsGas(part, type.definition) ||
+          !resolveConnectors(type.definition, part.values).some((c) => c.domain === "duct" &&
+            ["outside_air", "combustion_air", "mechanical.combustion_air"].includes(c.systemKind) &&
+            intakeOf(c, part.intakes) === "louver")) return { refused: `Use a placed louver for ${o.id}.` };
     }
     if (!Number.isFinite(measureIn(o.freeArea, "mm2"))) return { refused: `Check the free area units for ${o.id}.` };
     counted.add(o.id);

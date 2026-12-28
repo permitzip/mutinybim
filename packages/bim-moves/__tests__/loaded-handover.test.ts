@@ -244,3 +244,11 @@ test("loading and replay reject nested fields, array accessors and hidden claims
   }
   expect(computed).not.toHaveBeenCalled();
 });
+
+test("checks the request descriptor before comparing the declaration", () => {
+  const receipt = proveLoadedHandover(met);
+  const request = jest.fn(() => receipt.request);
+  const unreadable = Object.defineProperty({ ...receipt }, "request", { get: request, enumerable: true });
+  expect(checkLoadedHandoverForRequest(unreadable, met)).toEqual({ accepted: false, reason: "shape" });
+  expect(request).not.toHaveBeenCalled();
+});
