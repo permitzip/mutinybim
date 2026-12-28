@@ -113,7 +113,7 @@ export interface OrganizationSettingsEntry {
   readonly typicalCap?: number;
   /** Sheets print black only (a black-only plotter): colours print black, halftone and fills stay grey. Absent: colour. */
   readonly printBlackOnly?: boolean;
-  /** Print drawing text in capitals. Absent keeps the project's lettering as authored. */
+  /** Print drawing text in capitals. Absent means on; false keeps the project's lettering as authored. */
   readonly printCapitals?: boolean;
   /** Individual model element ids locked against edits (move, parameter change, delete). */
   readonly lockedElementIds?: readonly string[];
@@ -640,7 +640,7 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
     activePhaseId: phaseIndex.has(settings.activePhaseId) ? settings.activePhaseId : (phases[phases.length - 1]?.id ?? DEFAULT_PHASE_ID),
     typicalCap: settings.typicalCap ?? DEFAULT_TYPICAL_CAP,
     printBlackOnly: settings.printBlackOnly === true,
-    printCapitals: settings.printCapitals === true,
+    printCapitals: settings.printCapitals !== false,
     lockedElementIds: new Set(settings.lockedElementIds ?? []),
     lockedCategories: new Set(settings.lockedCategories ?? []),
     addons: merge<AddonSetupEntry>([], stored, "addon"),

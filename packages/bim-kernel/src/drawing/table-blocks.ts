@@ -1,4 +1,4 @@
-import { drawingText, measuringCapitals } from "../annotation/drawing-caps";
+import { drawingCaps, drawingText, measuringCapitals } from "../annotation/drawing-caps";
 import type { TextBlock } from "../annotation/text-note";
 import { addSource } from "./primitive-source";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
@@ -367,7 +367,7 @@ export function renderStructuredTablePrimitives(
   const maxAllowedWidth = opts.maxRightXMm !== undefined ? Math.max(85, opts.maxRightXMm - origin.x) : requestedWidth;
   const widthMm = Math.round(Math.min(requestedWidth, maxAllowedWidth) * 100) / 100;
   // Measure and wrap exactly what we print. A case change can change the unit.
-  const headings = (row: readonly string[]) => opts.preserveHeaderCase ? row : row.map((h) => h.toUpperCase());
+  const headings = (row: readonly string[]) => opts.preserveHeaderCase ? row : row.map((h) => drawingCaps(h));
   const headers = headings(table.headers);
   const colWidths = computeColumnWidths(headers, table.rows, widthMm, baseTextSize, Math.max(0.6, Math.min(6, g?.cellPaddingMm ?? 1.6)));
   const columns = placeColumns(origin.x, colWidths);
@@ -400,7 +400,7 @@ export function renderStructuredTablePrimitives(
     prims.push({
       kind: "text",
       at: { x: titleX, y: curY + titleH / 2 },
-      text: table.title.toUpperCase(),
+      text: drawingCaps(table.title),
       size: titleSize,
       anchor: titleAnchor,
       vAlign: "middle",
@@ -489,7 +489,7 @@ export function renderStructuredTablePrimitives(
     prims.push({
       kind: "text",
       at: { x: origin.x + padX, y: curY + subBannerH / 2 },
-      text: sec.title.toUpperCase(),
+      text: drawingCaps(sec.title),
       size: subTextSize,
       anchor: "start",
       vAlign: "middle",

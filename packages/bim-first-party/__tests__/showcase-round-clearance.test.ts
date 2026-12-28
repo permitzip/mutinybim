@@ -7,7 +7,7 @@
  * gap, and the sheet prints each duct's reading live: an edit changes the
  * print and undo restores it exactly.
  */
-import { buildSheetSceneFor, planCommit, renderFieldBlock, sceneToSvg, sheetFieldBlocks, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, buildSheetSceneFor, planCommit, renderFieldBlock, sceneToSvg, sheetFieldBlocks, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, clearanceReadings } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
@@ -71,7 +71,7 @@ describe("Showcase G-465: round sections near the clearance", () => {
     const ra2 = blockText(model, ROUND_CLEARANCE_BLOCKS.besideSupply);
     expect(ra2).toMatch(/May be too close to G-465 supply .*: 0\.86\d?" to 1\.07\d?" \(clearance 0'-1"; round sections measured as 12-sided\)/);
     const svg = print(model);
-    for (const words of ["RA-1 UNDER BEAM B-1", "RA-2 BESIDE THE SUPPLY DUCT", "SHOWCASE: ROUND SECTIONS NEAR THE CLEARANCE", "May be too close to beam B-1"]) expect(svg).toContain(words);
+    for (const words of ["RA-1 UNDER BEAM B-1", "RA-2 BESIDE THE SUPPLY DUCT", "SHOWCASE: ROUND SECTIONS NEAR THE CLEARANCE", "May be too close to beam B-1"]) expect(svg).toContain(drawingCaps(words));
   });
 
   it("draws from the model each time: an edit changes the print and undo restores it exactly", () => {

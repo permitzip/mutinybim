@@ -7,7 +7,7 @@
  * print. The shell's hand-entered percent stays as entered and the table
  * says it disagrees with the count.
  */
-import { buildSheetSceneFor, elementsOfKind, sheetProof, installProgress, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, buildSheetSceneFor, elementsOfKind, sheetProof, installProgress, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { INSTALL_PROGRESS_SHEET_ID } from "@permitzip/bim-kernel/calc-sheets";
 import { INSTALL_PROGRESS_BLOCK, INSTALL_PROGRESS_MEP_STAGE, INSTALL_PROGRESS_ON, INSTALL_PROGRESS_SHEET, INSTALL_PROGRESS_SHELL_STAGE } from "../src/seed/showcase-install-progress";
 import { withShowcaseFixture } from "../testing/showcase";
@@ -51,8 +51,8 @@ describe("Showcase G-988: installed against the 4D plan", () => {
     expect(p.problems).toEqual([]);
     const text = textOf(print(model));
     expect(text).toContain(`INSTALLED AGAINST PLAN ON ${INSTALL_PROGRESS_ON} (LIVE)`);
-    expect(text).toContain(`NO, ${shell.disagreement!.difference} pts apart`);
-    expect(text).toContain(`${mep.recordedAfter[0]} recorded installed after ${INSTALL_PROGRESS_ON}: not counted yet`);
+    expect(text).toContain(drawingCaps(`NO, ${shell.disagreement!.difference} pts apart`));
+    expect(text).toContain(drawingCaps(`${mep.recordedAfter[0]} recorded installed after ${INSTALL_PROGRESS_ON}: not counted yet`));
     expect(text).not.toMatch(/NaN|undefined/);
     // Only Building B's two stages, and the table fits the drawing area.
     expect(text).not.toContain("esc-stage");

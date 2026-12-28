@@ -509,16 +509,16 @@ class Edit {
     const kept = stored?.type === "settings" ? stored : null;
     // Every stored setting is kept; only the ones named change.
     const cap = kept?.typicalCap !== undefined ? { typicalCap: kept.typicalCap } : {};
-    const letters = kept?.printCapitals === true ? { printCapitals: true as const } : {};
+    const letters = kept?.printCapitals === false ? { printCapitals: false as const } : {};
     const black = kept?.printBlackOnly === true ? { printBlackOnly: true as const } : {};
     const lockedEls = kept?.lockedElementIds && kept.lockedElementIds.length > 0 ? { lockedElementIds: kept.lockedElementIds } : {};
     const lockedCats = kept?.lockedCategories && kept.lockedCategories.length > 0 ? { lockedCategories: kept.lockedCategories } : {};
     const merged: OrganizationSettingsEntry = { type: "settings", activeGroupId: this.org.activeGroupId, activePhaseId: this.org.activePhaseId, ...cap, ...black, ...letters, ...lockedEls, ...lockedCats, ...change };
-    // Defaults are omitted rather than stored as false/empty.
+    // Defaults are omitted rather than stored: capitals are on unless the setting says false.
     const { printCapitals, printBlackOnly: blackNow, lockedElementIds: idsNow, lockedCategories: catsNow, ...rest } = merged;
     const next: OrganizationSettingsEntry = {
       ...rest,
-      ...(printCapitals ? { printCapitals: true as const } : {}),
+      ...(printCapitals === false ? { printCapitals: false as const } : {}),
       ...(blackNow ? { printBlackOnly: true as const } : {}),
       ...(idsNow && idsNow.length > 0 ? { lockedElementIds: idsNow } : {}),
       ...(catsNow && catsNow.length > 0 ? { lockedCategories: catsNow } : {}),

@@ -1,3 +1,4 @@
+import { drawingCaps } from "./drawing-caps";
 import type { StackedRunLayout } from "../drawing/stacked-runs";
 import { viewSpotElevationOffsetMm } from "../layout/view-graphics-point";
 import { elementsOfKind } from "../store";
@@ -1990,7 +1991,7 @@ function tagHeadLayout(model: Pick<ModelState, "elements">, spec: TagSpec) {
   const isSpaceTag = host?.kind === "room" || host?.kind === "space";
   const textLook = resolveTextStyle(model, isSpaceTag ? "space_label" : "tag", tagStyle?.textStyleId);
   const size = tagTextSizeMm(model, spec);
-  const words = (values: string[]) => textLook?.uppercase || isSpaceTag ? values.map((s) => s.toUpperCase()) : values;
+  const words = (values: string[]) => textLook?.uppercase || isSpaceTag ? values.map((s) => drawingCaps(s)) : values;
   const rawColumns = tagColumns(model, spec);
   const columns = rawColumns ? words(rawColumns) : null;
   const lines = columns ? [] : words(tagLines(model, spec) ?? ["?"]);

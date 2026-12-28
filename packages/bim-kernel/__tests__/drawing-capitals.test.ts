@@ -22,8 +22,23 @@ function sheet() {
 }
 
 describe("capitals on drawings", () => {
-  it("preserves existing projects, isolates measured scenes and refuses unsupported peers", () => {
+  it("prints capitals unless the project turns them off", () => {
     const m = sheet();
+    const read = () => words(sceneToSvg(buildSheetSceneFor(m.head, "s", { projectName: "Riverside clinic" }))).join(" ");
+    expect(organizationOf(m.head).printCapitals).toBe(true);
+    expect(read()).toContain("SEAL ALL SUPPLY JOINTS");
+    m.ok({ type: "set_print_capitals", capitals: false });
+    expect(read()).toContain("Seal all supply joints");
+    // Another setting changes, and the choice stays off.
+    m.ok({ type: "set_print_black_only", blackOnly: true });
+    expect(organizationOf(m.head).printCapitals).toBe(false);
+    m.ok({ type: "set_print_capitals", capitals: true });
+    expect(read()).toContain("SEAL ALL SUPPLY JOINTS");
+  });
+
+  it("isolates measured scenes and refuses unsupported peers", () => {
+    const m = sheet();
+    m.ok({ type: "set_print_capitals", capitals: false });
     const read = () => buildSheetSceneFor(m.head, "s", { projectName: "Riverside clinic" });
     const initial = read();
     const original = sceneToSvg(initial);
@@ -44,7 +59,7 @@ describe("capitals on drawings", () => {
     expect(sceneToSvg(initial)).toBe(original);
   });
 
-  it("restores the caller's lettering after a failed nested layout", () => {
+  it("restores the caller's lettering after a failed nested layout", () => withDrawingCapitals(false, () => {
     const width = () => textWidth("regular", "iiii", 3);
     const before = width();
     withDrawingCapitals(true, () => {
@@ -54,7 +69,7 @@ describe("capitals on drawings", () => {
       expect(width()).toBe(upper);
     });
     expect(width()).toBe(before);
-  });
+  }));
 
   it("prints the title block, view titles, grids, notes and list letters in capitals", () => {
     const m = sheet();
@@ -81,7 +96,7 @@ describe("capitals on drawings", () => {
     expect(drawingCaps("10 µm, 3 μm, η 0.9, Δp 5 kPa, 4 Ω, é")).toBe("10 µm, 3 μm, η 0.9, ΔP 5 kPa, 4 Ω, É");
   });
 
-  it("keeps the case of a unit symbol where it is part of the quantity, and capitals everywhere else", () => {
+  it("keeps every unit as typed, and prints capitals everywhere else", () => {
     // Pairs that capitals would make one.
     for (const [small, large] of [["Trip 30 mA", "Trip 30 MA"], ["5 mW", "5 MW"], ["2 mV", "2 MV"], ["10 mΩ", "10 MΩ"], ["1 mPa", "1 MPa"], ["3 mHz", "3 MHz"], ["4 mL", "4 ML"]] as const) {
       expect(drawingCaps(small)).not.toBe(drawingCaps(large));
@@ -91,8 +106,13 @@ describe("capitals on drawings", () => {
     const printed: Readonly<Record<string, string>> = {
       "Trip 30 mA": "TRIP 30 mA", "Trip 30 MA": "TRIP 30 MA", "Load 2 kvar": "LOAD 2 kvar", "Load (kVA)": "LOAD (kVA)", "22kAIC rated": "22kAIC RATED", "75 dBA max": "75 dBA MAX", "480 V, 60 Hz": "480 V, 60 Hz",
       "U 0.3 W/(m²·K) max": "U 0.3 W/(m²·K) MAX", "12 kN·m moment": "12 kN·m MOMENT", "40 N·m torque": "40 N·m TORQUE", "35 µg/m³ limit": "35 µg/m³ LIMIT", "pH 7": "pH 7",
-      // Words, names and marks, and units with no capital in them.
-      "We verify all": "WE VERIFY ALL", "McAdams Hall": "MCADAMS HALL", "Paint per Hazen": "PAINT PER HAZEN", "Mark Wa-1": "MARK WA-1", "25 mm, 3 ft, 5 lb": "25 MM, 3 FT, 5 LB", "Main panel mAin": "MAIN PANEL MAIN", "var. sizes": "VAR. SIZES", "See A/c unit": "SEE A/C UNIT",
+      // Units with no capital in them, imperial and metric.
+      "25 mm, 3 ft, 5 lb": "25 mm, 3 ft, 5 lb", "Supply 400 cfm at 0.5 in. w.g.": "SUPPLY 400 cfm AT 0.5 in. w.g.", "Area 120 sq ft": "AREA 120 sq ft", "Moment 12 kip-ft": "MOMENT 12 kip-ft", "5 ft-6 in clear": "5 ft-6 in CLEAR",
+      "R 20 h·ft²·°F/Btu": "R 20 h·ft²·°F/Btu", "Width (in)": "WIDTH (in)", "in": "in", "in2": "in2", "Area 592 in2, I 62,936 in4": "AREA 592 in2, I 62,936 in4", "Supply (cfm)": "SUPPLY (cfm)", "20 ga stud, 10d nails": "20 ga STUD, 10d NAILS", "24x12 in duct": "24X12 in DUCT", "5 kWh/yr, 3 W/sf": "5 kWh/yr, 3 W/sf",
+      // The same letters as words and marks, and units spelled out.
+      "D102 in the schedule": "D102 IN THE SCHEDULE", "2 in the room": "2 IN THE ROOM", "slope 1 in 12": "SLOPE 1 IN 12", "door(s), item S-6 m": "DOOR(S), ITEM S-6 M", "m-101": "M-101", "3 feet": "3 FEET",
+      // Words, names and marks.
+      "We verify all": "WE VERIFY ALL", "McAdams Hall": "MCADAMS HALL", "Paint per Hazen": "PAINT PER HAZEN", "Mark Wa-1": "MARK WA-1", "Main panel mAin": "MAIN PANEL MAIN", "var. sizes": "VAR. SIZES", "See A/c unit": "SEE A/C UNIT",
     };
     for (const [typed, shown] of Object.entries(printed)) {
       expect(drawingCaps(typed)).toBe(shown);
