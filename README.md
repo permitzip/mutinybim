@@ -152,8 +152,10 @@ https://app.mutinybim.com/mcp
   { "mcpServers": { "mutinybim": { "url": "https://app.mutinybim.com/mcp" } } }
   ```
 
-- **No account:** run the tool server on your own computer with `npm run mcp:http`
-  and use `http://127.0.0.1:3333/mcp` as the address. It keeps its model in memory.
+- **Local MCP clients on the same computer** can run without a Mutiny account.
+  Start `npm run mcp:http` and connect to `http://127.0.0.1:3333/mcp`.
+  This demo keeps the model in memory and has no sign-in. Keep it on loopback.
+  Hosted connectors such as ChatGPT need the hosted HTTPS address above.
 
 Then ask for something, for example:
 
