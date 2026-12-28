@@ -43929,7 +43929,7 @@ export default defineScript({
 
 ## A duct out through the low end of a sloped ceiling
 
-An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
+An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one clears an opening marked open to structure.
 
 Run it: `npm run example -- duct-under-sloped-ceiling`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-under-sloped-ceiling.ts`](../../packages/bim-script/examples/duct-under-sloped-ceiling.ts).
 
@@ -43980,7 +43980,10 @@ export default defineScript({
     const through = duct(0);
     ctx.report("Out through the low end", check([through]));
 
-    ceiling(12, [rect(6, 10.75, 15.5, 13.25)]);
+    const opening = rect(6, 10.75, 15.5, 13.25);
+    ceiling(12, [opening]);
+    // The exposed area marks the plan. There is no ceiling board at its height.
+    building.ceiling(ctx, { level, form: "open_to_structure", height: inch(115), outline: opening });
     ctx.report("Through an opening", check([duct(12)]));
 
     // The finding says the top clears at 8'-11 1/2": down 1'-0 1/2" from 10 ft.
