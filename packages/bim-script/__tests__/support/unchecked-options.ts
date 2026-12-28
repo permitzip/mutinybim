@@ -35,19 +35,18 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     auditIntegrity compareBids price priceDelta proForma takeoff`,
   documents: `
     addCodeReference addQuestion addSubmittal applyDecisionTemplate applyNativeStageDateRebase applyViewTemplate attachEvidence autoDimension autoTag
-    callout captureDetailAssembly ceilingView checkUnderlayAlignment codeReferences compareUnderlayLinework componentFootprints detachViewTemplate
-    detailAssemblies detailView diagram dimension drawDesignOptionPair editStaticTable editUnderlay elevationView enlargedPlan
+    captureDetailAssembly checkUnderlayAlignment codeReferences compareUnderlayLinework componentFootprints detachViewTemplate
+    detailAssemblies diagram dimension drawDesignOptionPair editStaticTable editUnderlay
     formSchedule gridHeads hideLinkedElements keynoteList keynoteTag linkCad linkRecords mapConstructionActivities moveTag oneLine packSheet
-    placeCalcBlock placeChart placeDetailAssembly placeImage placeLegend placePdf placeSpecSheet placeStandardNotes planPicks planView
+    placeCalcBlock placeChart placeDetailAssembly placeImage placeLegend placePdf placeSpecSheet placeStandardNotes planPicks
     previewPublicationMetadata profileView proofSheet readDrawingSchedule readDrawingTags recordDivergence recordIssuedArtifact recordOpeningReview
     recordReferenceMeasurement reloadCad renderSheet renderView replyQuestion reviewClarificationEvidence reviewNativeStageDateRebase
-    reviewReferenceMeasurement reviewUnderlayControls reviewUnderlayOpeningImpacts schedule sectionView setCalloutBoundary setCircuitGraphics setCrop
-    setDiagram setDiagramLabel setHomeRun setSheet setTagStyle setTextStyle setViewportNorthArrow setViewportTitle sheet sheetContentLibrary sheets
-    showLinkedElements stagePublicationMetadata staticTable structuralAnnotation tag tagStyle takeoffSchedule technicalRoomFit textStyle
-    unifiedStorybook updateCalcBlock updateKeynoteList updateLegend updatePlacedDetail updateTag view3d viewTemplate`,
+    reviewReferenceMeasurement reviewUnderlayControls reviewUnderlayOpeningImpacts schedule setCircuitGraphics
+    setDiagram setDiagramLabel setHomeRun setTagStyle setTextStyle sheetContentLibrary sheets
+    showLinkedElements stagePublicationMetadata staticTable structuralAnnotation tagStyle takeoffSchedule technicalRoomFit textStyle
+    unifiedStorybook updateCalcBlock updateKeynoteList updateLegend updatePlacedDetail updateTag`,
   drafting: `
-    arc arcRadius arcTangent batt breakLine chain circle component detailTitle dimension editNote fitCrop group line modify note polygon
-    rect region repeat spline structuralSymbol view`,
+    group modify`,
   electrical: `
     applyLibraryDemandProfile comparePowerVariants enablePhotometricOverlay exportRadiance insertDisconnect luminaireSourceEvidence powerScenario
     runDaylightAnalysis runEgressLightingCheck runExteriorPhotometrics runPhotometrics saveDemandProfile setDemandProfile setLuminaireIes`,
