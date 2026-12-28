@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { ArrowUpDown, Box, ChartColumn, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Compass, FileText, Folder, FolderOpen, Layers, MoreHorizontal, Network, PenLine, Plus, Printer, Scissors, Search, SquareDashed, Stamp, TableProperties, type LucideIcon } from 'lucide-react'
-import { MAY_BE_ON_SEVERAL_SHEETS, canonicalViewLevel, compareSheetNumbers, compareViews, compareViewsByLevel, disciplineLabel, documentIndex, formScheduleSupport, linkedDetailStaleness, listDisciplines, resolveViewProps, sheetPageOrder, sheetsByNumber, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
+import { MAY_BE_ON_SEVERAL_SHEETS, canonicalViewLevel, compareSheetNumbers, compareViews, compareViewsByLevel, disciplineLabel, documentIndex, formScheduleSupport, linkedDetailStaleness, listDisciplines, resolveViewProps, sheetsByNumber, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
@@ -191,7 +191,7 @@ const CATCH_ALL: ReadonlySet<string> = new Set([UNPLACED, NO_LEVEL, 'Other'])
 const A_TO_Z = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 function compareHeadings(a: string, b: string): number {
-  return Number(CATCH_ALL.has(a)) - Number(CATCH_ALL.has(b)) || A_TO_Z.compare(a, b)
+  return Number(CATCH_ALL.has(a)) - Number(CATCH_ALL.has(b)) || A_TO_Z.compare(a, b) || a.localeCompare(b)
 }
 
 /** Sheets A to Z by number or title. A tie, or a sheet with no number, follows the printed set. */
@@ -310,13 +310,13 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
     const listed = compareViews(model ?? { elements: {} })
     const byLevel = compareViewsByLevel(model ?? { elements: {} })
     return (a: ViewElement, b: ViewElement): number => {
-      if (viewSortBy === 'name') return A_TO_Z.compare(a.name, b.name) || byLevel(a, b)
+      if (viewSortBy === 'name') return A_TO_Z.compare(a.name, b.name) || byLevel(a, b) || a.id.localeCompare(b.id)
       if (viewSortBy === 'discipline') {
         const da = disciplineDisplayLabel(effectivePropsOf(a).discipline)
         const db = disciplineDisplayLabel(effectivePropsOf(b).discipline)
-        return da.localeCompare(db) || byLevel(a, b)
+        return da.localeCompare(db) || byLevel(a, b) || a.id.localeCompare(b.id)
       }
-      return listed(a, b)
+      return listed(a, b) || a.id.localeCompare(b.id)
     }
   }, [model, viewSortBy, effectivePropsOf])
   const customViewGroups = useMemo(() => {
@@ -392,16 +392,15 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
       (s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim() || suggestSheetDiscipline(s.number)),
     )
     if (!hasGrouping) return null
-    // A set with its own page order keeps it: a heading comes again where the set returns to that group.
-    if (sheetSortBy === 'set' && sheets.some((s) => sheetPageOrder(s) !== null)) {
+    // The printed set can return to a group even without explicit page numbers.
+    // Keep one heading per consecutive run so Next always follows the list.
+    if (sheetSortBy === 'set') {
       const runs: { readonly key: string; readonly label: string; readonly items: Sheet[] }[] = []
-      const seen = new Set<string>()
       for (const s of sheets) {
         const label = labelOf(s)
         const last = runs.at(-1)
         if (last?.label === label) last.items.push(s)
-        else runs.push({ key: seen.has(label) ? `${label}:${s.id}` : label, label, items: [s] })
-        seen.add(label)
+        else runs.push({ key: JSON.stringify([label, s.id]), label, items: [s] })
       }
       return runs
     }
@@ -410,14 +409,12 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
       const label = labelOf(s)
       let b = buckets.get(label)
       if (!b) {
-        b = { key: label, label, items: [] }
+        b = { key: JSON.stringify([label]), label, items: [] }
         buckets.set(label, b)
       }
       b.items.push(s)
     }
-    // The sheets inside are already sorted. In print order, groups follow their first sheet.
-    const groups = [...buckets.values()]
-    return sheetSortBy === 'set' ? groups : groups.sort((a, b) => compareHeadings(a.label, b.label))
+    return [...buckets.values()].sort((a, b) => compareHeadings(a.label, b.label))
   }, [sheets, sheetSortBy])
 
   // On large projects, mount just the group headings and the active branch.

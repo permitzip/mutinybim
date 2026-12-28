@@ -172,6 +172,41 @@ describe('Sheet browser order', () => {
     expect(views.getAllByText(/^Sheet [AM]-101$/).map((el) => el.textContent)).toEqual(['Sheet M-101', 'Sheet A-101'])
   })
 
+  test('Print order repeats a heading when the set returns to it without explicit page numbers', async () => {
+    let m = modelWithLevel()
+    for (const [number, group] of [['A-103', 'Plans'], ['A-101', 'Plans'], ['A-102', 'Details']] as const)
+      m = run(m, { type: 'create_sheet', sheetId: number, number, name: 'Level', group })
+    render(panel(m))
+    expect(headings('sheet-groups')).toEqual(['Details', 'Plans'])
+    expect(rowNumbers()).toEqual(['A-102', 'A-101', 'A-103'])
+    await sortBy('sheets-sort-trigger', 'Print order')
+    expect(headings('sheet-groups')).toEqual(['Plans', 'Details', 'Plans'])
+    const { sheets } = documentIndex(m)
+    expect(rowNumbers()).toEqual(setOrder(sheets).map(s => s.number))
+    const onOpen = jest.fn()
+    function Pager() {
+      return useSheetPager(sheets, sheets.find(s => s.number === 'A-101') ?? null, onOpen)?.controls ?? null
+    }
+    render(<TooltipProvider><Pager /></TooltipProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Next sheet' }))
+    expect(onOpen).toHaveBeenCalledWith({ kind: 'sheet', id: 'A-102' })
+    await sortBy('sheets-sort-trigger', 'Name (A–Z)')
+    expect(headings('sheet-groups')).toEqual(['Details', 'Plans'])
+    expect(rowNumbers()).toEqual(['A-102', 'A-101', 'A-103'])
+  })
+
+  test('natural ties keep a stable order for numbered headings and view names', () => {
+    let m = modelWithLevel()
+    for (const [number, group, id] of [['A-1', 'Group 2', 'z'], ['A-2', 'Group 02', 'a']] as const) {
+      m = run(m, { type: 'create_sheet', sheetId: number, number, name: 'Details', group })
+      m = run(m, { type: 'create_view', viewId: id, name: group, viewType: 'floor_plan',
+        crop: { min: { x: 0, y: 0 }, max: { x: 2000, y: 2000 } }, props: { level: 'L1', scale: 100 } })
+    }
+    render(panel(m))
+    expect(headings('sheet-groups')).toEqual(['Group 02', 'Group 2'])
+    expect(Array.from(document.querySelectorAll('[data-testid^="view-row-"]'), r => r.getAttribute('data-testid'))).toEqual(['view-row-a', 'view-row-z'])
+  })
+
   test('Print order follows the drawing set, headings included', async () => {
     const m = withSheets(modelWithLevel(), [['a', 'M-101'], ['b', 'A-001'], ['c', 'S-201'], ['d', 'S-001']])
     render(panel(m))
