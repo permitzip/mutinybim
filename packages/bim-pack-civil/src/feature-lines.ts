@@ -11,6 +11,7 @@ import {
   surfaceProfileAlong,
   TrackedReader,
   type BimElement,
+  type StoredAddOnElement,
   type ElementId,
   type ElementKindItem,
   type ExecuteResult,
@@ -110,6 +111,13 @@ export interface FeatureLine {
   readonly targetSurfaceId?: string;
   /** Optional kernel construction stage id (e.g. phased E&SC linear BMPs). */
   readonly stageId?: string;
+}
+
+/** As stored. A line without `closed` is open. */
+type StoredFeatureLine = StoredAddOnElement<Omit<FeatureLine, "closed"> & { readonly kind: typeof FEATURE_LINE_KIND; readonly closed?: boolean; readonly levelId?: string }>;
+
+declare module "@permitzip/bim-kernel/types" {
+  interface AddOnElementTypes { "civil.feature_line": StoredFeatureLine }
 }
 
 export interface ResolvedFeatureLinePoint {
@@ -327,8 +335,8 @@ export function featureLineRecord(
   id: ElementId,
   line: FeatureLine,
   level?: { readonly levelId: string; readonly levelName: string },
-): BimElement {
-  const record = {
+): StoredFeatureLine {
+  const record: StoredFeatureLine = {
     id,
     kind: FEATURE_LINE_KIND,
     version: 0,
@@ -355,7 +363,7 @@ export function featureLineRecord(
     ...(line.targetSurfaceId !== undefined ? { targetSurfaceId: line.targetSurfaceId } : {}),
     ...(line.stageId !== undefined ? { stageId: line.stageId } : {}),
   };
-  return record as unknown as BimElement;
+  return record;
 }
 
 /** Read all `civil.feature_line` records in a model, reporting malformed records instead of silently skipping them. */
@@ -1022,6 +1030,10 @@ export const createFeatureLineCommandSchema = z
   });
 
 export type CreateFeatureLineCommand = z.output<typeof createFeatureLineCommandSchema>;
+
+declare module "@permitzip/bim-kernel/commands" {
+  interface PackCommandTypes { [CREATE_FEATURE_LINE]: CreateFeatureLineCommand }
+}
 
 function slugifyId(name: string): string {
   const slug = name
