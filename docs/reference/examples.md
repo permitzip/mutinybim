@@ -8141,6 +8141,83 @@ export default defineScript({
 });
 ```
 
+## Declared panel load scenarios
+
+Totals declared simultaneous-load scenarios on a panel's circuits (connected VA x a declared coincidence + a declared starting load, and the equivalent line current) and names the largest, leaving a missing or unloaded circuit unresolved with the reason. On the Showcase it reads LP-1's saved circuits and changes nothing; elsewhere it builds a sample panel and places the same scenarios on sheet E-171 as a live block. Totals of declared assumptions, not a code demand calculation: no rating is chosen.
+
+Run it: `npm run example -- panel-load-scenarios`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/panel-load-scenarios.ts`](../../packages/bim-script/examples/panel-load-scenarios.ts).
+
+```ts
+/**
+ * Declared panel load scenarios: "what if these circuits run together?"
+ *
+ * Each scenario names a panel's circuits, the share of their connected load
+ * that runs at once (its coincidence), an optional extra starting load and
+ * where those assumptions come from. electrical.loadScenarios totals each one
+ * from the circuits (connected VA x coincidence + starting VA, and the
+ * equivalent line current) and names the largest; a missing circuit, or one
+ * with nothing to count, leaves its scenario unresolved with the reason.
+ * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
+ * block that reprints when a circuit changes.
+ *
+ * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
+ * prints) and changes nothing. On any other model it builds a small sample
+ * panel with two receptacle circuits and places the live block on sheet
+ * E-171.
+ *
+ * Totals of declared assumptions, not a code demand calculation: no rating
+ * is chosen and no on-site source is subtracted.
+ *
+ * Run it: `npm run example -- panel-load-scenarios`.
+ */
+import { building, defineScript, documents, electrical, equipment, units, type LoadScenarioSpec } from "@permitzip/bim-script";
+
+const BASIS = "Example assumption, not an engineer's review.";
+
+export default defineScript({
+  kind: "layout",
+  // A total needs every part, part type, circuit and catalog record: a partial read is refused.
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
+  run(ctx) {
+    const showcase = ctx.model.find("lp-1");
+    if (showcase?.kind === "part") {
+      // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
+      const scenarios: LoadScenarioSpec[] = [
+        { name: "Receptacles with EF-1 starting", circuits: ["ckt-lp-gfci", "ckt-lp-rec", "ckt-lp-ef1"], coincidence: 0.75, inrushVa: 600, basis: `${BASIS} Three in four at once, plus EF-1 starting.` },
+        { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
+      ];
+      const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+      ctx.report("Largest", result.largest ?? "none named");
+      ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
+      return;
+    }
+
+    // Any other model: a sample 120/208 V panel with two receptacle circuits.
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: { x: units.ft(0), y: units.ft(0) }, mark: "SC-1" });
+    const circuits = ["sample-circuit-1", "sample-circuit-3"];
+    for (const [i, linkId] of circuits.entries()) {
+      const outlets = [0, 1].map((j) => equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: { x: units.ft(4 + i * 6 + j * 2), y: units.ft(0) }, mark: `SC-R${i * 2 + j + 1}` }));
+      ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [i * 2 + 1], electrical: { ratingA: 20 }, description: `Sample receptacles ${i + 1}`, members: outlets.map((o) => ({ elementId: o.id })) });
+    }
+    const scenarios: LoadScenarioSpec[] = [
+      { name: "Both circuits", circuits, coincidence: 0.75, inrushVa: 300, basis: `${BASIS} Overlap with a starting allowance.` },
+      { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
+    ];
+    const result = electrical.loadScenarios(ctx, panel, scenarios);
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+
+    // The same scenarios as a live block: totals are worked out each time the sheet draws.
+    const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
+    electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
+  },
+});
+```
+
 ## Effective device load
 
 Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.
@@ -27907,6 +27984,67 @@ export default defineScript({
 });
 ```
 
+## Grading feature lines as IFC 3D curves (C-112)
+
+Reads which Showcase feature lines an IFC file writes as 3D curves, adds a swale with a point left without a height and reads why it has no curve, places the live table on a new sheet, and queues the IFC export.
+
+Run it: `npm run example -- feature-line-ifc-curves --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/feature-line-ifc-curves.ts`](../../packages/bim-script/examples/feature-line-ifc-curves.ts).
+
+```ts
+/**
+ * Grading feature lines as IFC 3D curves: reads which Showcase feature lines
+ * an IFC file writes as true 3D curves (an IfcPolyline in an Axis / Curve3D
+ * representation, placed in its storey), with each curve's points and 3D
+ * length, the way Showcase C-112 prints them. The answer comes from the same
+ * face the export writes from, so it and the file agree point for point.
+ *
+ * It then adds a trial swale whose last point has no height. Its plan can
+ * still be drawn, but that height is not a surveyed one, so the file would
+ * keep the swale's name with no curve: the read says which point and why.
+ * Last, it places the live table on a new sheet and queues the IFC export.
+ *
+ * Run: npm run example -- feature-line-ifc-curves --showcase
+ */
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Read which grading feature lines an IFC file writes as 3D curves, show a line with an unstated height left without one, and place the live table on a sheet." },
+  run(ctx) {
+    ctx.label("Check grading feature lines as IFC 3D curves");
+    const before = civil.featureLineExchange(ctx);
+    if (before.lines.length === 0) {
+      ctx.report("Feature lines in an IFC file", "Draw a feature line with civil.featureLine to try this example.");
+      return;
+    }
+    // A trial swale: the first point has an elevation, the second a grade from it, the last nothing.
+    const swale = civil.featureLine(ctx, {
+      id: "fl-trial-swale", name: "Trial Swale", role: "swale", level: "Level 1",
+      vertices: [
+        { x: units.ft(80), y: units.ft(-20), elevation: units.ft(-0.6) },
+        { x: units.ft(60), y: units.ft(-20), gradePctFromPrev: -1.5 },
+        { x: units.ft(40), y: units.ft(-20) },
+      ],
+    });
+    const trial = civil.featureLineExchange(ctx, { featureLineIds: [swale, "fl-south-swale"] });
+    const sheet = documents.sheet(ctx, { number: "C-113", name: "FEATURE LINE CURVES (LIVE)", discipline: "civil" });
+    const block = civil.placeFeatureLineExchange(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, {
+      featureLineIds: [swale, "fl-south-swale"], title: "TRIAL SWALE BESIDE THE SOUTH SWALE",
+    });
+    documents.exportModel(ctx, { format: "ifc", fileName: "site.ifc" });
+    ctx.report("Feature lines in an IFC file", {
+      before: { curves: before.curves, withoutCurve: before.withoutCurve },
+      trial: trial.lines.map((l) => (l.curve
+        ? { id: l.id, curve: true, points: l.points.length, lengthFt: Math.round(units.in_(l.length, "ft") * 100) / 100 }
+        : { id: l.id, curve: false, reason: l.reason })),
+      block,
+    });
+  },
+});
+```
+
 ## See which zoning limits are set and which are built-in
 
 Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.
@@ -35680,7 +35818,7 @@ export default defineScript({
 
 ## Rooftop units checked against the energy code
 
-Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.
+Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation. The 7.5 ton unit's enthalpy limit is set in its sequence of operation, and the check reads it with the dry bulb limit on its type.
 
 Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hvac-energy-code-check.ts`](../../packages/bim-script/examples/hvac-energy-code-check.ts).
 
@@ -35700,7 +35838,12 @@ Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant
  *    record, and there is no default edition. See energy-code-local-amendment
  *    for another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input
  *    and whether the product provides it. A missing input is never a pass.
- * 3. The report's tables go on a sheet: provisions by unit, the open items,
+ * 3. An economizer's high limit can be set in the unit's sequence of operation
+ *    instead of on its type. RTU-E3 states its dry bulb limit, and the enthalpy
+ *    limit is a control point, as `sequence.addStarter` writes it. The check
+ *    reads both. If the two places gave one limit different values, the answer
+ *    would be unknown, with both values in the reason.
+ * 4. The report's tables go on a sheet: provisions by unit, the open items,
  *    and the values to type into COMcheck by hand.
  *
  * The 5 ton unit passes 54,000 Btu/h, so it needs an economizer, relief air
@@ -35713,7 +35856,7 @@ Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
-import { building, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
+import { building, controls, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -35730,7 +35873,7 @@ const SIZES: readonly Size[] = [
     mark: "RTU-E3", type: "7.5 ton, all options (synthetic)",
     ratings: { heating: "gas", coolingBtuh: 88_000, heatingBtuh: 120_000, airflowCfm: 3_000, outdoorAirCfm: 290, eer: 11.2, afue: 81 },
     code: {
-      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_dry_bulb", economizerHighLimitF: 65, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
+      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_enthalpy_fixed_dry_bulb", economizerHighLimitF: 75, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
       exhaustAirCfm: 2_700, exhaustDamperMotorized: false, exhaustDamperLeakage: 20, fanMotorHp: 3, fanVolumeControl: "single_zone_variable", fanLowSpeedPct: 60, fanLowPowerPct: 30,
     },
   },
@@ -35744,8 +35887,9 @@ export default defineScript({
   parameters: {
     climate_zone: { type: "text", label: "Climate zone", default: "4A" },
     stories: { type: "number", label: "Stories above grade", default: 1 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy RTU-E3's free cooling stops above, Btu/lb", default: 28 },
   },
-  run(ctx, { climate_zone, stories }) {
+  run(ctx, { climate_zone, stories, enthalpy_limit }) {
     const level = building.level(ctx, { name: "Energy code roof", elevation: ft(14) });
     const marks = SIZES.map((size, i) => {
       const rtu = parts.part("Packaged rooftop unit", { type: size.type, category: "mechanical_equipment" });
@@ -35758,7 +35902,8 @@ export default defineScript({
       }
       const typeId = `example.energy-code-${size.mark.toLowerCase()}`;
       ctx.edit({ type: "save_part_types", label: `${size.mark} type`, types: [{ typeId, definition: rtu.build() }] });
-      equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      const unit = equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      if (size.code?.economizer === "air") controls.addPoints(ctx, { device: unit, points: [{ purpose: "economizer.high_limit_enthalpy", name: "Economizer high limit, outdoor enthalpy", tag: "ECON-HH", type: "AV", units: "Btu/lb", setpoint: String(enthalpy_limit) }] });
       return size.mark;
     });
 
@@ -35766,6 +35911,7 @@ export default defineScript({
     if (!report.ok || !report.tables) throw new Error(report.issues.map((i) => i.message).join(" "));
     ctx.report("Climate zone", report.climateZoneNote);
     ctx.report("Economizer by unit", report.units.map((u) => { const c = u.checks.find((x) => x.id === "economizer"); return { unit: u.label, requirement: c?.requirement, provided: c?.provided, section: c?.section, reason: c?.reason }; }));
+    ctx.report("Economizer high limits", report.units.flatMap((u) => u.checks.filter((c) => c.id === "economizer_high_limit" && c.requirement === "required").map((c) => ({ unit: u.label, provided: c.provided, input: c.input, reason: c.reason }))));
     ctx.report("Open items", report.openItems.map((o) => `${o.unit}: ${o.provision}, ${o.requirement}`));
     ctx.report("Over all units", report.overall.map((o) => `${o.label}: ${o.provided}. ${o.reason}`));
     ctx.report("Not checked", report.notChecked);
@@ -45836,6 +45982,86 @@ export default defineScript({
     building.column(ctx, { id: "turning-column", level, at: at(300, 300), width: mm(300), depth: mm(300), height: mm(2700) });
     ctx.report("Table and column, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
     ctx.report("Table and column, 2,000 mm", building.turningSpace(ctx, { space, diameter: mm(2000), band }));
+  },
+});
+```
+
+## Daylight study of three rooms, overcast and sunny
+
+A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.
+
+Run it: `npm run example -- daylight-study`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/daylight-study.ts`](../../packages/bim-script/examples/daylight-study.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A daylight study of three rooms in a row, typed (`building.daylight`).
+ *
+ * A 16 m by 5 m block split into three 5 m deep rooms. The office has a
+ * 2.4 m window in its south wall; the store next to it has no glazing; the
+ * court at the end has walls but no roof. Under a CIE overcast sky the office
+ * gets a mean and minimum daylight factor and the share of its workplane at or
+ * above 2 %, a threshold this script supplies: none is built in. The store is
+ * listed as not checked (no glazing) and the court as not checked (open to the
+ * sky), each with its reason. A sunny sky then places the sun from the site's
+ * location at noon on 21 March 2027; a blank model gets a sample site first.
+ *
+ * A study, not a certification. Electric light is off. Changes nothing but the
+ * sample rooms (and a site location when the model had none).
+ *
+ * Run it: `npm run example -- daylight-study`, or paste it to an assistant
+ * connected to the MutinyBIM tool server.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  // Light comes in through every wall, window and roof around a room: the study reads the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Daylight study of three rooms");
+    ctx.note({ publicNote: "Build three sample rooms and study their daylight under an overcast and a sunny sky." });
+    // High above anything else, so nothing nearby shades the sample.
+    const level = building.level(ctx, { name: "Daylight study", elevation: units.m(200) });
+    const walls = building.walls(ctx, { level, points: [at(0, 0), at(16000, 0), at(16000, 5000), at(0, 5000)], closed: true, thickness: mm(200), height: mm(3000) });
+    building.wall(ctx, { level, from: at(6000, 0), to: at(6000, 5000), thickness: mm(150), height: mm(3000) });
+    building.wall(ctx, { level, from: at(12000, 0), to: at(12000, 5000), thickness: mm(150), height: mm(3000) });
+    // The office's window, in the south wall (element 1, from the south-west corner).
+    building.window(ctx, { wall: walls.element(1), along: mm(3000), width: mm(2400), height: mm(1500), sill: mm(900), mark: "DL-W1" });
+    // A roof over the office and the store only.
+    building.roof(ctx, { level, points: [at(0, 0), at(12000, 0), at(12000, 5000), at(0, 5000)], form: "flat", baseOffset: mm(3000) });
+    const office = building.spaceInWalls(ctx, { level, inside: at(3000, 2500), number: "DL-1", name: "Office" });
+    const store = building.spaceInWalls(ctx, { level, inside: at(9000, 2500), number: "DL-2", name: "Store" });
+    const court = building.spaceInWalls(ctx, { level, inside: at(14000, 2500), number: "DL-3", name: "Court" });
+
+    const overcast = building.daylight(ctx, { rooms: [office, store, court], threshold: { daylightFactor: 0.02 } });
+    const [o, s, c] = overcast.rooms;
+    if (o?.state !== "checked" || s?.reasons[0]?.code !== "no_glazing" || c?.reasons[0]?.code !== "open_to_sky") {
+      throw new Error(`The rooms read differently from the example: ${JSON.stringify(overcast.rooms.map((r) => [r.number, r.state, r.reasons.map((x) => x.code)]))}`);
+    }
+    const pct = (f: number | null) => (f === null ? "-" : `${(f * 100).toFixed(2)} %`);
+    const lux = (m: { value: number } | null) => (m ? `${Math.round(m.value)} lx` : "-");
+    ctx.report("Overcast sky, 2 % threshold", overcast.rooms.map((r) => ({
+      room: `${r.number} ${r.name}`, state: r.state, why: r.reasons.map((x) => x.message).join(" "),
+      meanDf: pct(r.meanDf), minDf: pct(r.minDf), mean: lux(r.meanIlluminance), at2pct: r.shareAboveThreshold, points: r.grid.points.length,
+    })));
+
+    // The sun from the site: a blank model gets a sample site (Richmond, VA) first.
+    if (!building.siteLocation(ctx).location) {
+      building.setSiteLocation(ctx, { location: { latitudeDeg: 37.5407, longitudeDeg: -77.436, timeZoneOffsetHours: -5, label: "Sample site" } });
+    }
+    const sunny = building.daylight(ctx, { rooms: [office], sky: { kind: "sunny", at: "2027-03-21T12:00" }, threshold: { illuminance: units.of("illuminance", 2000, "lx") } });
+    const sun = sunny.sky.sun;
+    ctx.report("Sunny sky, noon 21 March 2027", {
+      used: sunny.sky.used, notes: sunny.notes.map((n) => n.message),
+      sunAltitudeDeg: sun ? Math.round(units.in_(sun.altitude, "deg") * 10) / 10 : null,
+      sunAzimuthDeg: sun ? Math.round(units.in_(sun.azimuth, "deg") * 10) / 10 : null,
+      office: { mean: lux(sunny.rooms[0]?.meanIlluminance ?? null), at2000lx: sunny.rooms[0]?.shareAboveThreshold ?? null },
+    });
   },
 });
 ```

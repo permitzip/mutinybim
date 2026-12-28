@@ -66,6 +66,7 @@ export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep,
 export type { AnchorSpec, AnchorRead } from "./kit-foundation-anchors";
 export type { StoreyWallFacePartCopyBasis, StoreyWallFacePartCopySpec, StoreyWallFacePartCopyReview } from "./storey-wall-face-part-copy";
 export type { PathOfTravelFrom, PathOfTravelKeepOut, PathOfTravelNarrowest, PathOfTravelPlace, PathOfTravelResult, PathOfTravelRoute, PathOfTravelSpec } from "./kit-path-of-travel";
+export type { DaylightGridPoint, DaylightRoom, DaylightRoomReason, DaylightSky, DaylightStudy, DaylightStudySpec } from "./kit-daylight";
 export type { RoomConstraintsDoor, RoomConstraintsDoorLeaf, RoomConstraintsKeepOut, RoomConstraintsObstruction, RoomConstraintsResult, RoomConstraintsSpec, RoomConstraintsWindow } from "./kit-room-constraints";
 export type { TurningSpace, TurningSpaceLimit, TurningSpaceSpec } from "./kit-turning-space";
 export type { MaterialFlowZone, MaterialFlowRoute, MaterialFlowEquipment, MaterialFlowFootprints, MaterialFlowSpec, MaterialFlowReport } from "./kit-material-flow";

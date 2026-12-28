@@ -49,6 +49,7 @@ export * from "./energy-code-data";
 export { CONTROLS_LINK_ADAPTER, isRoomSensorType, linkControllerId } from "./room-sensors";
 export * from "./ventilation-control";
 export * from "./unit-controls";
+export { ECONOMIZER_LIMITS, settleEconomizerLimits, type SettledEconomizerLimits } from "./economizer-limits";
 export * from "./unit-operating-model";
 export * from "./ventilation-record";
 export * from "./staged-unit-record";
