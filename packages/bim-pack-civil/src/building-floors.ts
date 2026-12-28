@@ -15,7 +15,6 @@ import {
   wallSpan,
   type ElementId,
   type ModelState,
-  type Room,
   type Slab,
   type Vec2,
 } from "@permitzip/bim-kernel";
@@ -157,15 +156,13 @@ export interface BuildingSlabs {
   readonly floors: readonly Slab[];
   /** Pads outside the building (a door landing, a stoop, an equipment pad): hard surface, but no floor area. */
   readonly pads: readonly Slab[];
-  /** Too few corners to tell whether these lie under a slab counted as a floor only for lack of a slab below. */
-  readonly possibleLowerSlabs?: readonly Slab[];
+  /** Floors and pads above that may be roof decks: a slab whose shape isn't known may lie under them. */
+  readonly mayBeRoofs: ReadonlySet<Slab>;
+  /** Slabs whose whole shape isn't known, counted or not. */
+  readonly damaged: readonly Slab[];
 }
 
-function roomFloorMm(elements: Elements, room: Room): number {
-  return (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm;
-}
-
-/** What `read` gives, or `otherwise` when a damaged record can't be read at all. */
+/** What `read` gives, or `otherwise` when a damaged record stops it. */
 function readOr<T>(read: () => T, otherwise: T): T {
   try {
     return read();
@@ -174,26 +171,32 @@ function readOr<T>(read: () => T, otherwise: T): T {
   }
 }
 
-/** True when the one slab with a shape could be a roof over a slab without one: no room or space with a whole outline shows its use. */
-function maybeRoofAlone(elements: Elements, only: Floor): boolean {
-  const onIt = (outline: readonly Vec2[], floorMm: number): boolean => Math.abs(floorMm - only.topMm) <= FLOOR_STEP_MM && overlaps(only, shapeOf(outline));
-  const rooms = elementsOfKind(elements, "room");
-  const spaces = elementsOfKind(elements, "space");
-  if (rooms.some((room) => readOr(() => isWholeOutline(room.outline) && onIt(room.outline, roomFloorMm(elements, room)), false))) return false;
-  if (spaces.some((space) => readOr(() => "outline" in space.bounds && isWholeOutline(space.bounds.outline) && onIt(space.bounds.outline, elementLevel(elements, space)?.elevationMm ?? 0), false))) return false;
-  return only.raisedMm > FLOOR_STEP_MM || rooms.length + spaces.length > 0 || elementsOfKind(elements, "wall").length > 0;
+/** The heights rooms, spaces and storey walls stand at, whatever their outlines. A height that can't be read is NaN. */
+function heightsInUse(elements: Elements): number[] {
+  const heights: number[] = [];
+  const add = (read: () => number | null): void => {
+    const height = readOr(read, NaN);
+    if (height !== null) heights.push(height);
+  };
+  for (const room of elementsOfKind(elements, "room")) add(() => (elementLevel(elements, room)?.elevationMm ?? NaN) + roomBody(room).floorOffsetMm);
+  for (const space of elementsOfKind(elements, "space")) add(() => elementLevel(elements, space)?.elevationMm ?? NaN);
+  for (const wall of elementsOfKind(elements, "wall")) add(() => {
+    const span = wallSpan(wall);
+    return span.top - span.base <= PARAPET_MAX_MM ? null : (elementLevel(elements, wall)?.elevationMm ?? NaN) + span.base;
+  });
+  return heights;
 }
 
-/**
- * The slabs that may lie below `topMm`. A missing outline cannot establish overlap, so this only checks the same vertical
- * separation as the roof test. One whose level or height can't be read cannot rule out a deck.
- */
-function slabsBelow(elements: Elements, missing: readonly Slab[], topMm: number): Slab[] {
-  if (topMm === -Infinity) return [];
-  return missing.filter((slab) => readOr(() => {
+/** The lowest and highest a slab's top can be. Not known when its level, height or thickness can't be read, or how far a slope rises without its outline. */
+function topReach(elements: Elements, slab: Slab): { readonly lowMm: number; readonly highMm: number } {
+  const anywhere = { lowMm: -Infinity, highMm: Infinity };
+  return readOr(() => {
     const level = elementLevel(elements, slab);
-    return !level || !(level.elevationMm + slabTopRange({ ...slab, outline: [] }).lowMm >= topMm - FLOOR_STEP_MM);
-  }, true));
+    const { placement, thickness } = slab;
+    if (!level || placement?.kind !== "area" || ![level.elevationMm, placement.offsetMm, thickness].every(Number.isFinite)) return anywhere;
+    const lowMm = level.elevationMm + slabTopRange({ ...slab, outline: [] }).lowMm;
+    return { lowMm, highMm: placement.slope ? Infinity : lowMm };
+  }, anywhere);
 }
 
 /**
@@ -206,7 +209,9 @@ function slabsBelow(elements: Elements, missing: readonly Slab[], topMm: number)
  * Any other stays a floor: a wing or a whole building drawn only as slabs so
  * far keeps its area.
  * A slab with a damaged corner is sorted by its sound corners, but never left
- * out as a roof deck: its real shape isn't known, so the caller names it.
+ * out as a roof deck: its real shape isn't known, so the caller names it. A
+ * sound slab that would be a roof deck if a damaged one lay under it stays
+ * where it is and is listed in `mayBeRoofs`.
  */
 export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlabs {
   const { elements } = model;
@@ -215,43 +220,35 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const held = sorted.get(elements);
   if (held) return held;
   const slabs: Floor[] = [];
-  const missing: Slab[] = [];
+  const damaged: Slab[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
     if (!isLiveElement(slab) || !isBuildingSlab(elements, slab)) continue;
-    if (!Array.isArray(slab.outline) || slab.outline.length < 3) {
-      missing.push(slab);
-      continue;
-    }
+    if (!isWholeOutline(slab.outline)) damaged.push(slab);
+    if (!Array.isArray(slab.outline) || slab.outline.length < 3) continue;
     const shape = shapeOf(slab.outline);
     const top = slabTopRange({ ...slab, outline: shape.outline });
     const raisedMm = (top.lowMm + top.highMm) / 2;
     slabs.push({ ...shape, slab, raisedMm, damaged: shape.outline.length < slab.outline.length, topMm: (elementLevel(elements, slab)?.elevationMm ?? 0) + raisedMm });
   }
-  if (slabs.length === 0 || (slabs.length === 1 && missing.length === 0)) return { floors: slabs.map((s) => s.slab), pads: [] };
-
-  // The only slab with a shape is a floor whatever else is there, so a damaged room, space or wall can't stop this.
-  const [only] = slabs.length === 1 ? slabs : [];
-  if (only) {
-    const result: BuildingSlabs = { floors: [only.slab], pads: [], possibleLowerSlabs: maybeRoofAlone(elements, only) ? slabsBelow(elements, missing, only.topMm) : [] };
-    sorted.set(elements, result);
-    return result;
-  }
+  if (slabs.length === 0 || (slabs.length === 1 && damaged.length === 0)) return { floors: slabs.map((s) => s.slab), pads: [], mayBeRoofs: new Set(), damaged };
+  // One slab is a floor whatever stands on it, so a damaged room, space or wall doesn't stop the sort. It just shows no use.
+  const reading = <T>(read: () => T, otherwise: T): T => (slabs.length > 1 ? read() : readOr(read, otherwise));
 
   const rooms: RoomFloor[] = [];
-  for (const room of elementsOfKind(elements, "room")) {
-    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm: roomFloorMm(elements, room) });
-  }
-  for (const space of elementsOfKind(elements, "space")) {
+  for (const room of elementsOfKind(elements, "room")) reading(() => {
+    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm: (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm });
+  }, undefined);
+  for (const space of elementsOfKind(elements, "space")) reading(() => {
     // A space that follows rooms is already here as its rooms.
     if (space.bounds.kind !== "rooms" && "outline" in space.bounds) rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
-  }
+  }, undefined);
   const walls: StoreyWall[] = [];
-  for (const wall of elementsOfKind(elements, "wall")) {
+  for (const wall of elementsOfKind(elements, "wall")) reading(() => {
     const span = wallSpan(wall);
-    if (span.top - span.base <= PARAPET_MAX_MM) continue;
+    if (span.top - span.base <= PARAPET_MAX_MM) return;
     const level = elementLevel(elements, wall);
     walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base });
-  }
+  }, undefined);
 
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   const used = new Set<Floor>();
@@ -259,12 +256,23 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
     const standing = walls.filter((w) => near(w.baseMm, s.topMm));
     // With fewer than three sound corners there is no middle to look from.
     if (s.outline.length < 3) continue;
-    if (rooms.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing)) used.add(s);
+    if (reading(() => rooms.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing), false)) used.add(s);
   }
+
+  const reaches = damaged.map((slab) => topReach(elements, slab));
+  const heights = reaches.length > 0 ? heightsInUse(elements) : [];
+  /** The same two ways to be a roof deck as below, with a slab of unknown shape for the one under it. Heights that can't be read count as in reach. */
+  const mayBeRoof = (s: Floor): boolean => {
+    const under = reaches.filter((r) => !(r.lowMm >= s.topMm - FLOOR_STEP_MM));
+    if (s.damaged || under.length === 0) return false;
+    if (s.raisedMm > FLOOR_STEP_MM) return true;
+    if (!under.some((r) => heights.some((h) => !(h < r.lowMm - FLOOR_STEP_MM || h > r.highMm + FLOOR_STEP_MM)))) return false;
+    return readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement), null) === null;
+  };
 
   const floors: Slab[] = [];
   const pads: Slab[] = [];
-  let highestUnconfirmedMm = -Infinity;
+  const mayBeRoofs = new Set<Slab>();
   for (const s of slabs) {
     if (used.has(s) || s.outline.length < 3) {
       floors.push(s.slab);
@@ -273,15 +281,10 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
     const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
     if (!s.damaged && under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && structureAboveAt(model, middleOf(s), s.topMm, isLiveElement) === null))) continue;
     if ([...used].some((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline))) pads.push(s.slab);
-    else {
-      floors.push(s.slab);
-      // Only a slab the test above would leave out if something lay under it. One at its own level is a floor unless a used floor
-      // is below, and nothing shows a use without rooms or walls. A damaged record above it can't show that it is covered.
-      const couldBeRoof = missing.length > 0 && !s.damaged && (s.raisedMm > FLOOR_STEP_MM || (rooms.length + walls.length > 0 && readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement), null) === null));
-      if (couldBeRoof) highestUnconfirmedMm = Math.max(highestUnconfirmedMm, s.topMm);
-    }
+    else floors.push(s.slab);
+    if (mayBeRoof(s)) mayBeRoofs.add(s.slab);
   }
-  const result: BuildingSlabs = { floors, pads, possibleLowerSlabs: slabsBelow(elements, missing, highestUnconfirmedMm) };
+  const result: BuildingSlabs = { floors, pads, mayBeRoofs, damaged };
   sorted.set(elements, result);
   return result;
 }

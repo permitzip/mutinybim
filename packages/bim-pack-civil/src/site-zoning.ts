@@ -361,6 +361,8 @@ export function groundLevelOf(elements: ModelState["elements"]) {
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
   readonly floorsWithinParcel: boolean;
   readonly footprintWithinParcel: boolean;
+  /** All measured slabs are on the parcel, even if other slabs were unreadable. */
+  readonly measuredSlabsWithinParcel: boolean;
   readonly groundFootprints: readonly BuildingFootprintSummary[];
   readonly buildingFootprintSqFt: number;
   readonly totalGfaSqFt: number;
@@ -372,10 +374,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads, possibleLowerSlabs } = buildingSlabs(model);
+  const { floors, pads, mayBeRoofs, damaged } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
-    return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
+    // A damaged record can hold something other than text for its level.
+    return !groundLevel || typeof slabLevel !== "string" || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
   };
 
   // Ground-level building footprints: prefer floor slabs on ground level (excluding exterior site slabs if any)
@@ -384,8 +387,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   let groundSlabSqFt = 0;
   let allSlabSqFt = 0;
   // Scope the same contributors that supply GFA without a second model scan.
-  let floorsWithinParcel = !!parcel && !possibleLowerSlabs?.some((slab) => !inMassingStudy(model.elements, slab));
+  let floorsWithinParcel = !!parcel;
   let footprintWithinParcel = !!parcel;
+  let missingFloor = false;
+  let missingFootprint = false;
 
   for (const slab of floors) {
     if (inMassingStudy(model.elements, slab)) continue;
@@ -394,14 +399,19 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const footprint = { elementId: slab.id, name: slab.id, levelId: slab.partition?.level ?? groundLevelId ?? "", outline: slab.outline };
     if (areaSqFt === null) {
       unmeasured.push({ id: slab.id, name: slab.id, kind: "slab" });
-      floorsWithinParcel = false;
+      missingFloor = true;
       if (isGroundSlab) {
-        footprintWithinParcel = false;
+        missingFootprint = true;
         groundFootprints.push(unmeasuredFootprint(footprint));
       }
       continue;
     }
     if (areaSqFt <= 1) continue;
+    // A roof deck adds no floor area, so with this one counted the totals may be too large.
+    if (mayBeRoofs.has(slab)) {
+      missingFloor = true;
+      if (isGroundSlab) missingFootprint = true;
+    }
     allSlabSqFt += areaSqFt;
     // A previous upper floor can invalidate the floor total while the ground
     // footprints still need checking. Clip each contributing slab at most once.
@@ -422,9 +432,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const areaSqFt = measuredAreaSqFt(pad.outline);
     if (areaSqFt === null) {
       unmeasured.push({ id: pad.id, name: pad.id, kind: "pad" });
-      footprintWithinParcel = false;
+      missingFootprint = true;
       continue;
     }
+    if (mayBeRoofs.has(pad)) missingFootprint = true;
     padSqFt += areaSqFt;
     // Pads are in the impervious cover, which reads whether the footprint is all on the parcel.
     if (parcel && footprintWithinParcel && !containsOutline(parcel, pad.outline)) footprintWithinParcel = false;
@@ -434,6 +445,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   // loops add to the list: every ground room and space is a footprint, not
   // only the first. A ground slab that can't be measured leaves the rooms to give the area.
   const noGroundSlab = groundSlabSqFt === 0;
+  // Rooms stand in for a slab here, but they can measure larger than the damaged one did.
+  const damagedSlabs = damaged.filter((slab) => !inMassingStudy(model.elements, slab));
+  if (noGroundSlab && damagedSlabs.some(isOnGround)) missingFootprint = true;
+  if (allSlabSqFt === 0 && damagedSlabs.length > 0) missingFloor = true;
   const rooms = noGroundSlab ? elementsOfKind(model.elements, "room") : [];
   const spaces = noGroundSlab ? elementsOfKind(model.elements, "space") : [];
   let roomGroundSqFt = 0;
@@ -538,8 +553,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const totalGfaSqFt = allSlabSqFt > 0 ? allSlabSqFt : roomAllSqFt;
 
   return {
-    floorsWithinParcel,
-    footprintWithinParcel,
+    floorsWithinParcel: floorsWithinParcel && !missingFloor,
+    footprintWithinParcel: footprintWithinParcel && !missingFootprint,
+    measuredSlabsWithinParcel: groundSlabSqFt > 0 && floorsWithinParcel && footprintWithinParcel,
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
@@ -1042,14 +1058,14 @@ export function evaluateSiteStatistics(
     : !coverageWithinParcel || imperviousExceedsParcel);
   // Quantities are model-wide. Selecting a boundary alone cannot assign off-site work to that parcel.
   // Nor can the measured part of a building stand in for all of it: a damaged slab can turn a deck above it into a floor,
-  // so the measured part can come out larger than the building.
+  // so the measured part can come out larger than the building. Loading spaces are counted, not measured, so a shortage stands.
   const scope = {
     far: parcelMeasured && building.floorsWithinParcel,
     impervious: parcelMeasured && coverageWithinParcel && !imperviousExceedsParcel,
     openSpace: parcelMeasured && !openSpaceAreaConflict,
     parking: parkingWithinParcel && building.floorsWithinParcel,
     accessible: parkingWithinParcel,
-    loading: parcelMeasured && coverageWithinParcel,
+    loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && building.measuredSlabsWithinParcel && pavingWithinParcel)),
   };
   // Name every other damaged slab too: a roof, an upper pad, one with too few corners. This comes after the figures, so it changes none.
   for (const slab of elementsOfKind(model.elements, "slab")) {

@@ -184,6 +184,9 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   const crossing = sb.encroachments.length;
+  // Beside damaged geometry the floors are out of scope, but a crossing found on the sound footprints is still one.
+  const crosses = basis.incompleteFloorArea === true && !sb.passSetbacks;
+  const overlaps = basis.incompleteFloorArea === true && !read.passEasements;
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
@@ -194,11 +197,11 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
     control("ada", "Accessible stalls", adaKnown ? `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required` : null,
       inParcel ? `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided` : "Not verified for this parcel", pk.passAda, sources),
     control("setbacks", "Setbacks", setbackParts.length ? setbackParts.map(([side, ft]) => `${side} ${num(ft)} ft`).join(", ") : null,
-      !basis.setbacksChecked ? "Not checked" : crossing === 0 ? "no footprint crosses" : `${num(crossing)} footprint${crossing === 1 ? "" : "s"} cross`,
-      basis.setbacksChecked ? sb.passSetbacks : null, sources, outside),
+      !basis.setbacksChecked && !crosses ? "Not checked" : crossing === 0 ? "no footprint crosses" : `${num(crossing)} footprint${crossing === 1 ? "" : "s"} cross`,
+      crosses ? false : basis.setbacksChecked ? sb.passSetbacks : null, sources, outside && !crosses),
     control("easements", "Easements", read.easements.length ? `${num(read.easements.length)} drawn` : null,
-      !basis.easementsChecked ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
-      basis.easementsChecked ? read.passEasements : null, sources, outside),
+      !basis.easementsChecked && !overlaps ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
+      overlaps ? false : basis.easementsChecked ? read.passEasements : null, sources, outside && !overlaps),
   ];
   if (basis.incompleteFloorArea) {
     // ADA reads the parking inventory independently. Keep violations that
