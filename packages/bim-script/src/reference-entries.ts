@@ -6947,7 +6947,8 @@ export default defineScript({
   },
   {
     name: "automation.review",
-    summary: "Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. `operation` is the offline simulation's own case, for automation.simulate; the unit's sequence, alarms and field tests are in sequence.review. No device access.",
+    searchPhrases: ["rooftop sensor assignment"],
+    summary: "Check the rooftop sensor assignment. `confirmed` is true only when the sensor is placed in its assigned room and the unit serves that room. Trace supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. `operation` is the offline simulation's own case, for automation.simulate; the unit's sequence, alarms and field tests are in sequence.review. No device access.",
     signature: "review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview",
     example: kitExampleSource("rtu-controls"),
     topics: ["building automation", "BAS", "HVAC controls", "DDC", "RTU", "points list", "fan proof", "mechanical.rtu_controls", "commissioning", "CSV", "BACnet points", "point mapping", "sequence of operations", "alarm matrix", "trends", "trend logs"],
