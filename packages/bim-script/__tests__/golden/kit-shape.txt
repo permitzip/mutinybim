@@ -409,10 +409,13 @@ cost.captureBaseline :: captureBaseline(ctx: ScriptContext, priced: PricedTakeof
 cost.caseworkRuns :: caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
 cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]
 cost.compareBids :: compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
+cost.compareGates :: compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison
 cost.convertCurrency :: convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView
 cost.fromPricedTakeoff :: fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport
 cost.fundingBasis :: fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }
 cost.fundingMapDigest :: fundingMapDigest(map: FundingMap): string
+cost.gateComparisonBlock :: gateComparisonBlock(spec: GateComparisonBlockSpec): GateComparisonBlock
+cost.gates :: gates(ctx: ScriptContext): readonly GateSummary[]
 cost.layerPackages :: layerPackages(ctx: ScriptContext, spec: LayerPackagesSpec): LayerPackageTakeoff
 cost.layerTakeoff :: layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff
 cost.prepareCurrencyEvidence :: prepareCurrencyEvidence(input: unknown): CurrencyEvidenceReceipt

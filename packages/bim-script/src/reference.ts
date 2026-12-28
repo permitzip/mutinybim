@@ -15625,6 +15625,24 @@ export interface BidPackageSplit {
   readonly measuredElements: number; readonly spacesLeftOut: number;
 }
 export interface BidPackagesBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+export interface GateSummary {
+  readonly id: string; readonly stageId: string; readonly label: string; readonly purpose: string; readonly lineageId: string;
+  readonly revision: number; readonly frozenBy: string; readonly frozenAt: string; readonly digest: string; readonly intact: boolean; readonly quantityLines: number;
+}
+export interface GateLineChange {
+  readonly group: string; readonly label: string; readonly measure: string; readonly unit: string;
+  readonly before: number; readonly after: number; readonly delta: number;
+  readonly byBasis: readonly { readonly basis: string; readonly before: number; readonly after: number }[];
+}
+export interface GateCostChange { readonly basis: string; readonly currency: string; readonly before: number | null; readonly after: number | null }
+export interface GateRecordComparison {
+  readonly from: GateSummary; readonly to: GateSummary; readonly sameLineage: boolean;
+  readonly lines: readonly GateLineChange[]; readonly cost: readonly GateCostChange[]; readonly unpriced?: readonly string[];
+}
+export interface GatePriceSpec { readonly sourceId: string; readonly reader: ReaderParty; readonly sources?: ReaderCostSources }
+export interface CompareGatesSpec { readonly from: string; readonly to: string; readonly price?: GatePriceSpec }
+export interface GateComparisonBlockSpec { readonly from: string; readonly to: string }
+export interface GateComparisonBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 export interface VersionDeltaSpec { readonly from?: string; readonly to?: string }
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;

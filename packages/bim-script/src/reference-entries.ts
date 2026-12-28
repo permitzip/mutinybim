@@ -618,6 +618,27 @@ export default defineScript({
     example: kitExampleSource("quantity-change-block"),
   },
   {
+    name: "cost.gates",
+    summary: "The model's gates (#2261): each frozen stage, oldest revision first, with its id, stage, label, purpose, the copy it was frozen on (lineageId), revision, who froze it (frozenBy) and when (frozenAt), its digest, intact (whether the record still matches that digest) and how many quantity lines it holds. A gate is written when a person freezes a stage (freeze_stage); this only reads them. Pass two ids to cost.compareGates. Needs reads: { all: true }.",
+    signature: "gates(ctx: ScriptContext): readonly GateSummary[]",
+    topics: ["cost", "gate", "gates", "stage", "frozen stage", "freeze", "design record", "as built", "as-built", "lifecycle", "estimate versus actual"],
+    example: kitExampleSource("gate-compare"),
+  },
+  {
+    name: "cost.compareGates",
+    summary: "Two frozen gates compared quantity by quantity (#2261, Showcase G-963): the design record against the as-built, or any two gates, by record id (cost.gates). Each line that differs has group, label, measure, unit, before, after, delta and byBasis (the same split by basis: measured, assumed, not_recorded...), largest change first; sameLineage says whether both were frozen on one copy; from and to are the two gates' summaries. With price: { sourceId, reader, sources? } both gates' quantities are priced with your own list in your process: cost lists each basis's before and after in minor units, and unpriced the groups the list has no price for. Nothing is stored. A gate not in the model, a record that isn't a gate, the same gate twice and a gate whose record no longer matches the digest it was frozen with are refused in words. Read only. Needs reads: { all: true }.",
+    signature: "compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison",
+    topics: ["cost", "gate", "compare gates", "compareGates", "design record", "as built", "as-built", "estimate versus actual", "quantities by basis", "stage", "lifecycle", "trace", "G-963"],
+    example: kitExampleSource("gate-compare"),
+  },
+  {
+    name: "cost.gateComparisonBlock",
+    summary: "A live gate comparison table for a sheet (Showcase G-963). Pass from and to (two gate record ids); hand the returned template and options to documents.placeCalcBlock. The block stores only the two ids and reads both gates again each time the sheet draws or prints, printing each line that differs with its total before and after, the change and the bases that moved. Quantities only: no money prints. A gate removed or undone, or one changed after it was frozen, prints why it can't compare.",
+    signature: "gateComparisonBlock(spec: GateComparisonBlockSpec): GateComparisonBlock",
+    topics: ["cost", "gate", "gate comparison", "design record", "as built", "live block", "calc block", "sheet", "placeCalcBlock", "G-963"],
+    example: kitExampleSource("gate-compare"),
+  },
+  {
     name: "cost.bidPackages",
     summary: "Split the model's work into bid packages by trade and check that every takeoff line lands in exactly one. A package is { id, label?, system?, codes?, exclude?, include? }: code prefixes in one code system (\"03\" takes \"03 30 00\"; a prefix is matched exactly as written), elements taken out by id, elements put in by id. Returns each package's lines (takeoff key, group, measure, value, unit, elementIds), then unassigned (lines in no package whose elements carry a code the packages read: a gap), uncoded (lines in no package with no code in any package's system), doubleAssigned (elements in two or more packages, with the packages), empty (packages with no lines), namedProblems (ids named that are not in the model, have no work measured, or are excluded but no code takes them) and each package's unmatchedCodes. Work is what pricing counts; phaseId splits one phase alone. Rooms and spaces are left out and counted. An empty list puts every line in no package; unknown keys, empty prefixes, duplicate ids and an id both excluded and included are refused. Packages are inputs: nothing is stored and no money is read. Needs reads: { all: true }.",
     signature: "bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackageSplit",

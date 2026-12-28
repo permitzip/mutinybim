@@ -662,6 +662,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["finding ledger", "decision reach", "clash decision", "feedback log", "rfi", "determination", "why is this duct here", "traceability"],
   },
   {
+    name: "gate-compare",
+    title: "Compare the design record with the as-built, gate to gate",
+    builds: "A small room whose construction documents stage is frozen, a partition added on site, and the as-built frozen on its own copy. Lists both gates with cost.gates, compares their quantities with cost.compareGates (one more wall, its length and face area), and places the same lines on a new sheet G-964 as a live block with cost.gateComparisonBlock.",
+    topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
+  },
+  {
     name: "check-rule-settings",
     title: "Check rule settings",
     builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",

@@ -3183,6 +3183,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "finding_disposition")).toEqual([]);
   }, 120_000);
 
+  it("gate-compare lists the design record and as-built gates and compares them: one more wall, its length and face area, live on G-964 (#2261)", async () => {
+    const { report, model } = await run("gate-compare");
+    const gates = report?.find((r) => r.label === "Gates")?.value as { id: string; copy: string; intact: boolean }[];
+    expect(gates.map((g) => [g.id, g.copy, g.intact])).toEqual([["gate-sample-cd", "main", true], ["gate-sample-ab", "as-built", true]]);
+    const cmp = report?.find((r) => r.label === "Design record against as-built")?.value as { sameCopy: boolean; lines: { measure: string; before: number; after: number; change: number }[] };
+    expect(cmp.sameCopy).toBe(false);
+    const line = (measure: string) => cmp.lines.find((l) => l.measure === measure);
+    expect(line("qto.count")).toMatchObject({ before: 4, after: 5, change: 1 });
+    expect(line("qto.length")?.change).toBeCloseTo(6.096, 6);
+    expect(ofKind(model, "gate").map((g) => g.id).sort()).toEqual(["gate-sample-ab", "gate-sample-cd"]);
+    const sheet = ofKind(model, "sheet").find((s) => field<string>(s, "number") === "G-964");
+    expect(sheet).toBeDefined();
+    const block = ofKind(model, "drawing_item").find((d) => field<{ calc?: { template: string } }>(d, "block")?.calc?.template === "kernel.gate_comparison");
+    expect(field<{ calc?: { options: unknown } }>(block, "block")?.calc?.options).toEqual({ from: "gate-sample-cd", to: "gate-sample-ab" });
+  }, 120_000);
+
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
     const { report, label } = await run("duct-through-wall-opening");
     const ducts = report?.find((r) => r.label === "Ducts")?.value as { outsideAir: string; exhaust: string; tooBig: string };
