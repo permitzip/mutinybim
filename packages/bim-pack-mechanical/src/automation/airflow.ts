@@ -74,6 +74,8 @@ interface Trace {
   readonly kind: AirStream;
   readonly visited: ReadonlySet<string>;
   readonly terminals: ReadonlyMap<ElementId, PartInstance>;
+  /** Watch for placement on drawings only. These aren't part of the commissioned air path. */
+  readonly placementReads?: readonly ElementId[];
   /** False: something on the way could not be followed, so a total would be wrong. */
   readonly complete: boolean;
 }
@@ -96,17 +98,25 @@ function plenumGrilles(elements: ModelState["elements"], part: PartInstance, rea
   }
   const visited = new Set<string>();
   const terminals = new Map<ElementId, PartInstance>();
+  const placementReads: ElementId[] = [];
   for (const el of elementsOfKind(elements, "part")) {
-    const type = isLiveElement(el) && isPlaced(el) ? elements[el.typeId] : undefined;
+    const type = isLiveElement(el) ? elements[el.typeId] : undefined;
     if (type?.kind !== "part_type" || type.definition.category !== "air_terminal") continue;
     const necks = type.definition.connectors.filter(c => c.domain === "duct" && c.systemKind === "return_air" && !c.openAsDesigned && !el.links?.[c.id]);
-    const room = necks.length ? spaceAt(elements, el.levelId, el.position) : undefined;
+    if (!necks.length) continue;
+    if (!isPlaced(el)) {
+      // A planned grille can be placed in any served room. Its placeholder
+      // has no location, and placement changes just the grille itself.
+      if (served.size) placementReads.push(el.id);
+      continue;
+    }
+    const room = spaceAt(elements, el.levelId, el.position);
     if (!room || !served.has(room.id)) continue;
     for (const id of [el.id, el.typeId, room.id]) reads.add(id);
     for (const c of necks) visited.add(partNode(el.id, c.id));
     terminals.set(el.id, el);
   }
-  return { kind: "return_air", visited, terminals, complete };
+  return { kind: "return_air", visited, terminals, complete, placementReads };
 }
 
 function traceTerminals(elements: ModelState["elements"], part: PartInstance, def: PartTypeDefinition, kind: AirStream, reads: Set<ElementId>, discharge = false): Trace {
