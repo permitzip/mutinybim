@@ -532,6 +532,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
+  { name: "check-timed-vehicle-pair", title: "Two machines share one clock", fixture: "showcase", builds: "Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Replays both receipts; no model-obstacle search.", topics: ["two machines", "vehicle pair", "shared clock", "wait", "crossing", "checks.timedVehiclePair"] },
   { name: "check-vehicle-steer", title: "Check declared vehicle steering and replay the proof", builds: "Compare a differential-drive spin with a remote post and a diagonal post that strikes the corner during the turn. Reports Clear and Blocked, independently replayed against each declaration. G-479 shows the declared start rectangles and recorded answers. No model or sheet is read; changes nothing.", topics: ["vehicle steer", "differential drive", "turning circle", "swept path", "crab steering", "articulated", "Mecanum", "checks.vehicleSteer", "replay", "G-479"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
   { name: "check-dock-leveller", title: "Check dock leveller support transfer", builds: "Replay the three declared cases on G-478. Compare both seats, a lower lip seat limit and an incomplete cam range. Equipment ratings are separate.", topics: ["dock leveller", "support transfer", "checks.dockLeveller", "G-478"] },
@@ -1061,6 +1062,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["phase readiness and exact handoff", "phase readiness", "prerequisite", "handoff", "blocked", "freeze"],
   },
   {
+    name: "review-assignments",
+    title: "Who is reviewing each deliverable",
+    builds: "Names one reviewer for a synthetic plan, records that revision 1 reached them and was accepted, then shows revision 2 arriving: the reviewer stays and the old answer moves to history. Lays out a synthetic notes sheet. Nothing is sent.",
+    topics: ["review assignment", "reviewer", "revision", "stale review", "deliverable"],
+  },
+  {
     name: "deliverable-matrix",
     title: "Declared deliverables by phase and discipline",
     builds: "Expands a permit template into expected sheets, calculations, reports and editable files, then lays out a synthetic review sheet. Exact receipts, a scoped waiver and matching review evidence stay distinct. Nothing is issued.",
@@ -1087,6 +1094,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "submittal-coverage", title: "Check a submittal log against the design: what has a submittal, what doesn't, what is still open", builds: "Two fan coils, a pump and an exhaust fan, and a submittal with two revisions. The read finds the exhaust fan with no submittal, a resent fan coil pending again, a sent-back fan coil the resubmittal dropped, and an item naming a deleted type.", topics: ["submittal", "submittal log", "submittal coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"] },
   { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
   { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
+  { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -1550,6 +1558,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["switched lighting", "switch to switch", "branch power", "switch legs", "documents.setCircuitGraphics", "showSwitchedFixturePower"],
   },
   {
+    name: "electrical-plan-symbols",
+    title: "Review electrical symbols against the drawing legend",
+    builds: "Checks for boxed disconnect labels and overlapping downlight symbols. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.",
+    fixture: "showcase",
+    topics: ["electrical-plan-symbol-review", "disconnect symbol", "boxed DS", "fixture symbols", "overlapping downlights", "reference legend", "checks.clashReport"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
@@ -1561,6 +1576,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Electrical outage",
     builds: "A panel MDP feeding HP-1, which feeds a rooftop unit and an office lighting circuit, then opens MDP-1,3,5 with ctx.read(\"electrical.outage\") and reports the panels, loads and rooms that lose power and what stays on (a battery-pack light) and why.",
     topics: ["electrical", "outage", "open breaker", "fed from", "what loses power", "rooms", "mechanical equipment", "electrical.outage", "add-on read"],
+  },
+  {
+    name: "electrical-supply-path",
+    title: "Check modeled power connections from a named source",
+    fixture: "showcase",
+    builds: "On E-201, traces the native MDP links to RTU-1 and HP-1, and reports an exact source, link and port witness only for a supported single-path radial chain. Reads the whole model; changes nothing. Not energized state or a rating.",
+    topics: ["electrical", "positive modeled path", "named source", "radial", "host supply", "service links", "electrical.supply_path", "E-201"],
   },
   {
     name: "fire-alarm-circuits",
@@ -1884,14 +1906,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "civil-detention-closure",
     title: "Detention volume closure",
-    builds: "Runs a synthetic bounded detention basin and an undersized storage table through the actual Civil calculation. Reports the signed residual and a clear refusal instead of inventing overflow. Changes nothing.",
+    builds: "Runs a synthetic bounded detention basin and an undersized storage table through the actual Civil calculation. Reports the signed residual and a clear refusal instead of inventing overflow, plus a shifted circular chamber numerical control. Changes nothing.",
     topics: ["civil", "detention", "stormwater", "volume balance", "modified puls", "storage capacity"],
   },
   {
     name: "civil-swept-terrain",
     title: "Truck terrain on C-107 and C-108",
     fixture: "showcase",
-    builds: "Reads nine SU-30 paths, compares default and requested 5 ft sampling over a trench, and checks a custom yard truck on ramp B. Reports grade and clearance conflicts alongside missing ground.",
+    builds: "Reads nine SU-30 paths, compares default and requested 5 ft sampling over a trench, and checks a custom yard truck on ramp B. Reports grade and clearance conflicts, missing ground, and a separate four-face seam study with reversed face orders, exact step and equal-height controls.",
     topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108", "custom vehicle"],
   },
   {
@@ -1923,6 +1945,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
+  { name: "road-junction", title: "Join a side street to a through street", builds: "Two streets that share a curb and sidewalk, a T-junction with a different radius at each corner, and a sheet with its plan and live quantities. It reads the roads as nodes and edges, before and after.", topics: ["civil.junction", "civil.junctionReport", "civil.roadNetwork", "road", "junction", "intersection", "curb return", "street network", "live block", "C-129"] },
   {
     name: "site-yield-sheet",
     title: "Live site yield block on a sheet (C-118)",
@@ -1975,6 +1998,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Ground along a pipe, drawn as a profile",
     builds: "Imports a sloped TIN with a 2 m strip missing and lays an 8\" sanitary pipe under it. Reads ground, crown and invert at 1 m stations with civil.utilityGroundProfile, then draws a profile view whose ground line breaks at the gap and whose data band prints NO GROUND there.",
     topics: ["civil.utilityGroundProfile", "documents.profileView", "pipe profile", "ground along a pipe", "terrain stations", "invert", "crown", "cover", "terrain gap", "sanitary"],
+  },
+  {
+    name: "cad-utility-revision",
+    title: "Compare a revised utility survey with the saved sewer",
+    builds: "Imports a TIN, lays an 8\" sanitary pipe and links two DXF survey revisions with 3D lines: the second re-shoots the sewer 40 mm lower downstream, drawn the other way, and adds a water line. Reviews the sewer's line on layer SAN-1 in both with civil.reviewCadUtilityRevision: inverts, slope, plan and invert shift, and cover at the ends. Nothing is changed.",
+    topics: ["civil.reviewCadUtilityRevision", "documents.linkCad", "utility survey", "cad revision", "survey revision", "dxf", "3d lines", "invert", "sewer", "cover"],
   },
   {
     name: "terrain-wall-contact",
@@ -2357,6 +2386,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
+    name: "calc-reference-cases",
+    title: "Which calcs are checked against a reference case",
+    fixture: "showcase",
+    builds: "Changes nothing. Lists, from ctx.calcs(), each calc's reference cases: how many compare it with a published worked example, a hand calculation or another program, by kind, and how many calcs in each domain have at least one. A calc with none says so. Agreement on one input, not proof a calc is right everywhere.",
+    topics: ["reference case", "checked against", "hand check", "worked example", "calc references", "ctx.calcs", "calc verification", "which calcs are checked"],
+  },
+  {
     name: "load-calculation-report",
     title: "Load calculation report on a sheet",
     fixture: "showcase",
@@ -2526,6 +2562,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "anchor-layout-points",
+    title: "Ceiling anchor drill point file",
+    fixture: "showcase",
+    builds: "Writes the run supports' ceiling anchor holes on Level 1 (RS-1-A1, RS-1-A2 at the Level 2 slab underside) and each support's insertion point as the CSV layout point file, in the saved survey system, for a layout tool or drilling robot (E-105 and G-945 on Showcase). Holes with nothing above them, or inside a slab opening, are listed and left out. A model with no survey basis gets the points and what to set, with no file.",
+    topics: ["anchor points", "drill points", "drill point file", "ceiling anchors", "hanger anchors", "drilling robot", "layout points", "part insertion points", "total station", "point file", "layout-points-csv", "documents.layoutPoints", "routes.anchorPoints", "E-105", "G-945"],
   },
   {
     name: "site-safety-zones",
@@ -2814,7 +2857,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-sheet-set",
     title: "Structural sheet set in reading order",
-    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.",
+    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, a plan of each level with structure (other trades halftone), frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. Elevation and detail sheets start empty.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "general notes", "framing plan", "structural details", "overall 3D view"],
   },
   {
@@ -3423,6 +3466,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check whether a reached route reaches its requested point",
     builds: "Builds a wall and reports a relocated plan target, an exact target, a fixed-phase checkpoint refusal, a fixed door and an obstructed door. The displacement is measured to the actual selected destination. A layout check, not a code determination.",
     topics: ["path of travel", "target displacement", "route endpoint", "snap", "fixed phase checkpoint", "fixed door"],
+  },
+  {
+    name: "measure-path-of-travel",
+    title: "Measure a marked route along a corridor and name what it hits",
+    builds: "A 12 m by 1.8 m corridor with a 36 in. door at its east end and a 600 mm cabinet, CAB-3, against its north wall. Measures two marked routes to the door for a 36 in. body (building.measurePathOfTravel), each leg held to the same exact check as building.pathOfTravel: the centreline is blocked on its first leg by CAB-3; a line keeping to the south side past the cabinet is clear, with its length, a 75 ft limit, the narrowest width and the door it goes through. The route building.pathOfTravel finds, measured again, gives the same length. A layout check, not a code determination.",
+    topics: ["path of travel", "measure a route", "marked route", "given route", "egress path", "corridor", "clear width", "pinch point", "cabinet", "what is in the way", "travel distance", "accessible route"],
   },
   {
     name: "sightline-study",
