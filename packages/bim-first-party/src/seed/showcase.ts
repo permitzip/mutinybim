@@ -5453,6 +5453,7 @@ function buildShowcase(modelId: string): ModelState {
         scale: 64,
         viewBottomMm: 7.5 * FT,
         showFloorUnderlay: true,
+        showClearanceOutlines: false,
         viewTemplateId: "vt-elec-lighting",
       },
     },
