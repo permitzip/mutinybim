@@ -1,4 +1,4 @@
-import { branchApprovalsOf, canonicalJson, filesNamedIn, filesToBring, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, canonicalJson, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { isPipelinedStore, type DecidedCommit, type PipelinedCommitStore } from "./group-commit";
 import { PipelineBrokenError, StaleLeaseError, keyReusedOutcome, mergeHistory, withoutCommandDigest, type CommitOutcome, type CommitStore, type StoreHeadSnapshot } from "./store";
@@ -52,7 +52,16 @@ type SubmissionContext = ServerCommandContext & {
   readonly privateNotesHidden?: true;
   /** Its files weren't fetched, because it was refused when it was tried. Should it be all right by now, it has to be sent again. */
   readonly withoutFiles?: true;
+  /**
+   * What the edit's writer reads, taken when the edit arrived: it may have left, and others joined, by the time it is
+   * decided. Only used to tell a field left out on purpose from one an older app dropped unread. The hub sets it from
+   * the sender's hello, and this server sets `thisServerReads` for records it writes itself. Absent: an unknown
+   * writer, held to what the oldest app reads.
+   */
+  readonly writerReads?: UpgradePolicy;
 };
+
+const UNKNOWN_WRITER: UpgradePolicy = () => false;
 
 /** What kind of write this is, for the gate. */
 const writeOf = (request: CommandRequest, server: SubmissionContext): BranchWrite => (request.command.type !== "merge_branch_part" ? "direct"
@@ -385,7 +394,20 @@ export class Sequencer {
       }
       const decision = decideWithUpgrades(request.command, this._upgradePolicy, () =>
         planCommit(head, sinceBase, request, undefined, earlier ? mergeHistory(earlier, sinceBase) : sinceBase, server),
+        server.writerReads ?? UNKNOWN_WRITER,
       );
+      // Restores and branch landings can replace a site record without a
+      // set_install_status command. Apply the peer gate to the actual delta.
+      if (decision.ok) {
+        for (const next of decision.changeset.elements) {
+          const prior = head.elements[next.id];
+          const a = prior && "installStatus" in prior ? prior.installStatus : undefined;
+          const b = "installStatus" in next ? next.installStatus : undefined;
+          if (a === b || canonicalJson(a ?? null) === canonicalJson(b ?? null)) continue;
+          if (this._upgradePolicy(INSTALL_STATUS_FEATURE)) break;
+          return { ok: false, error: { code: request.command.type === "undo" ? "undo_refused" : "invalid_value", message: "This changes recorded installation progress. Update the connected apps first.", elementIds: [next.id] } };
+        }
+      }
       // Undo restores whole records with schema upgrades suspended. Check the
       // proposed inverse here while the head and the negotiated policy are known.
       if (decision.ok && request.command.type === "undo") {

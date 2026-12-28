@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import { figureFileName, PEOPLE, readFigureList, type FigureList } from "@permitzip/bim-library";
+import { withPeople } from "@permitzip/bim-library/node";
 import type { ObjectStore } from "@permitzip/bim-object-store";
 import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { parseObjectKey } from "@permitzip/bim-object-store/object-key";
@@ -16,7 +17,8 @@ import type { ContentKept, ModelContent } from "./model-content";
 
 /**
  * People and other figures this app offers by name (docs/OFFERED-FIGURES.md).
- * The operator puts their files in the app's private store once (offer-files.ts).
+ * The files of MutinyBIM's own people come with the app. An operator who offers
+ * others puts their files in the app's private store once (offer-files.ts).
  * Placing one copies its file into the model's own storage, where the rules for
  * imported shapes hold: it counts, is copied, given to guests and freed with them.
  */
@@ -34,12 +36,22 @@ export function storedFigures(files: ObjectStore): FigureStore {
   const store = scopedObjectStore(files, valueOrThrow(parseObjectKey(OFFERED_FOLDER)));
   return {
     get: async (digest) => valueOrThrow(await store.getBytes(figureFileName(digest))),
+    has: async (digest) => valueOrThrow(await store.head(figureFileName(digest))) !== null,
     add: async (digest, bytes) => { valueOrThrow(await store.put(figureFileName(digest), bytes, { contentType: "application/octet-stream" })); },
   };
 }
 
 /** The store these settings mean, the same for the app and for the operator's command. */
 export async function openFigureStore(config: Pick<WebConfig, "dataDir" | "supabase">, bucket: ObjectStore | undefined, uploads: string | undefined): Promise<FigureStore> {
+  return withOurPeople(await privateStore(config, bucket, uploads));
+}
+
+/** This store, and before it the people who come with the app. */
+export function withOurPeople(store: FigureStore): FigureStore {
+  return { ...withPeople(store), add: (digest, bytes) => store.add(digest, bytes) };
+}
+
+async function privateStore(config: Pick<WebConfig, "dataDir" | "supabase">, bucket: ObjectStore | undefined, uploads: string | undefined): Promise<FigureStore> {
   if (uploads === "managed-v1") {
     if (!config.supabase?.secretKey) throw new Error("Hosted uploads need Supabase records.");
     const { managedFiles } = await import("./managed-files");

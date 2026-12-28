@@ -6,9 +6,11 @@
 import { asElementId, type BimElement } from "@permitzip/bim-kernel";
 import * as THREE from "three";
 import { luminance } from "../src/adaptive-ink";
+import { SunCsmController } from "../src/csm-shadows";
 import { RoomLight } from "../src/room-light";
-import { MAP_WIDTH, STOREYS } from "../src/room-map";
+import { MAP_WIDTH, STOREYS, TABLE_ROW } from "../src/room-map";
 import { readRoomLight } from "../src/room-shader";
+import { environmentLight } from "../src/procedural-textures";
 import { SCENE_LIGHTING_PRESETS, SceneLightingController, type SceneLightEmitter, type ScenePresetConfig } from "../src/scene-lighting";
 
 const base = { version: 1, authoredRev: {} };
@@ -17,17 +19,19 @@ const level = (n: number, elevationMm: number) => ({ ...base, id: asElementId(`L
 const space = (id: string, levelId: string, outline: readonly object[], extra: object = {}) =>
   ({ ...base, id: asElementId(id), kind: "space", name: id, levelId, bounds: { kind: "outline", outline }, ...extra }) as unknown as BimElement;
 const model = (...all: readonly BimElement[]) => Object.fromEntries(all.map((el) => [el.id, el])) as Readonly<Record<string, BimElement>>;
+const wall = (id: string, x0: number, y0: number, x1: number, y1: number) =>
+  ({ ...base, id: asElementId(id), kind: "wall", start: { x: x0, y: y0 }, end: { x: x1, y: y1 }, thickness: 100, height: 3000, wallType: "", partition: { level: "L1", zone: "", discipline: "" } }) as unknown as BimElement;
 const lamp = (id: string, xMm: number, yMm: number): SceneLightEmitter => ({
   id, elementId: id, positionMm: [xMm, yMm, 2700], direction: [0, 0, -1], intensityCandela: 1500, lumens: 4000, colorHex: 0xfff8ee, beamAngleDeg: 110, penumbra: 0.7,
   rangeMm: 4400, floorElevationMm: 0, apertureMm: [1200, 600], apertureShape: "rect", mountKind: "ceiling", emitterRole: "standard", activeInNormal: true,
 });
 const EVENING: ScenePresetConfig = { ...SCENE_LIGHTING_PRESETS.evening, lightsRooms: true };
 
-function lit(elements: Readonly<Record<string, BimElement>>, emitters: readonly SceneLightEmitter[] = [], cfg = EVENING) {
-  const renderer = { toneMappingExposure: 1 } as THREE.WebGLRenderer;
-  const controller = new SceneLightingController(renderer, new THREE.Scene(), new THREE.HemisphereLight(), new THREE.DirectionalLight(), new THREE.DirectionalLight(), new THREE.Group(), new THREE.Texture(), new THREE.Color(0xffffff));
-  controller.setEmitters(emitters, true, "standard");
-  controller.applyCustomConfig(cfg, { is3d: true, shadowsEnabled: true, renderQuality: "standard" });
+function lit(elements: Readonly<Record<string, BimElement>>, emitters: readonly SceneLightEmitter[] = [], cfg = EVENING, quality: "draft" | "standard" = "standard") {
+  const renderer = { toneMappingExposure: 1 } as THREE.WebGLRenderer, scene = new THREE.Scene();
+  const controller = new SceneLightingController(renderer, scene, new THREE.HemisphereLight(), new THREE.DirectionalLight(), new THREE.DirectionalLight(), new THREE.Group(), new THREE.Texture(), new THREE.Color(0xffffff));
+  controller.setEmitters(emitters, true, quality);
+  controller.applyCustomConfig(cfg, { is3d: true, shadowsEnabled: true, renderQuality: quality });
   const rooms = new RoomLight(), { map, grid } = rooms, camera = new THREE.PerspectiveCamera(75, 1.6, 0.05, 500);
   rooms.setModel(elements);
   /** Draw a picture from here, plan metres. How many texels it sends to the graphics card. */
@@ -47,16 +51,16 @@ function lit(elements: Readonly<Record<string, BimElement>>, emitters: readonly 
   /** The light on a floor there, and on a ceiling. */
   const lightAt = (x: number, y: number, z: number) => {
     const slot = map.slotAt(x, z, -y), texel = (n: number) => {
-      const at = ((map.data.length / 4 / MAP_WIDTH - 15) * MAP_WIDTH + slot * 4 + n) * 4, scale = 2 ** ((map.data[at + 3] ?? 0) - 128) / 255;
+      const at = ((TABLE_ROW + 1) * MAP_WIDTH + slot * 4 + n) * 4, scale = 2 ** ((map.data[at + 3] ?? 0) - 128) / 255;
       return new THREE.Color().setRGB((map.data[at] ?? 0) * scale, (map.data[at + 1] ?? 0) * scale, (map.data[at + 2] ?? 0) * scale);
     };
     return slot === 0 ? null : { floor: luminance(texel(0)), ceiling: luminance(texel(1)) };
   };
-  return { controller, rooms, map, grid, look, nameAt, lightAt };
+  return { scene, controller, rooms, map, grid, look, nameAt, lightAt };
 }
 
 const HOUSE = model(level(1, 0), level(2, 3000), space("hall", "L1", box(0, 0, 8000, 6000), { ceilingHeightMm: 2700 }), space("closet", "L1", box(6000, 0, 2000, 2000), { ceilingHeightMm: 2400 }),
-  space("other", "L1", box(8200, 0, 4000, 6000)), space("up", "L2", box(0, 0, 8000, 6000), { ceilingHeightMm: 2500 }));
+  wall("w1", 6000, 0, 6000, 2000), wall("w2", 6000, 2000, 8000, 2000), space("other", "L1", box(8200, 0, 4000, 6000)), space("up", "L2", box(0, 0, 8000, 6000), { ceilingHeightMm: 2500 }));
 
 describe("which room a place is in", () => {
   it("goes by plan and height, the smaller room where two overlap", () => {
@@ -154,6 +158,32 @@ describe("what lights a room", () => {
     expect(plain.grid.shown).toBe(false);
   });
 
+  it("has the same day in it from every spot, at every quality, and when the picture of the surroundings comes late", () => {
+    const NOON = { ...SCENE_LIGHTING_PRESETS.noon, lightsRooms: true };
+    /** On a floor, with what the picture of the surroundings puts there itself. */
+    const onFloor = ({ look, map, scene, controller }: ReturnType<typeof lit>, x: number) => {
+      look(x, 3);
+      const slot = map.slotAt(3, 1, -3), at = ((TABLE_ROW + 1) * MAP_WIDTH + slot * 4) * 4, scale = 2 ** ((map.data[at + 3] ?? 0) - 128) / 255;
+      const light = new THREE.Color().setRGB((map.data[at] ?? 0) * scale, (map.data[at + 1] ?? 0) * scale, (map.data[at + 2] ?? 0) * scale);
+      if (scene.environment) light.add(environmentLight("day").up.clone().multiplyScalar(NOON.envIntensity * controller.leftInRooms()));
+      return light.toArray();
+    };
+    const good = lit(HOUSE, LAMPS, NOON), quick = lit(HOUSE, LAMPS, NOON, "draft");
+    const seen = [onFloor(good, 4), onFloor(quick, 4)];
+    quick.scene.environment = new THREE.Texture();
+    seen.push(onFloor(quick, 4));
+    for (const { controller } of [quick, good]) controller.setWalking(true);
+    for (const [share, x] of [[0, 4], [0.6, 1], [1, -8], [0, 4]] as const) for (const at of [good, quick]) {
+      at.controller.setOpenSky(share);
+      seen.push(onFloor(at, x));
+    }
+    const [first] = seen;
+    for (const one of seen) for (const [i, channel] of one.entries()) expect(channel).toBeCloseTo(first?.[i] ?? NaN, 1);
+    // Day that has come off walls and floors, not the blue of the sky.
+    const [red = 0, , blue = 0] = first ?? [];
+    expect(blue / red).toBeLessThan(1.15);
+  });
+
   it("asks nothing of a building without rooms", () => {
     const { look, map } = lit(model(level(1, 0)), LAMPS);
     look(4, 3);
@@ -168,4 +198,21 @@ it("teaches three.js once, and takes the place of the even light", () => {
   readRoomLight();
   expect(THREE.ShaderChunk.lights_fragment_maps).toBe(once);
   expect(once.match(/irradiance = mix\( roomBelow/g)).toHaveLength(1);
+  // What comes from the room beside goes in before that, into what metal mirrors as well.
+  expect(once.match(/meetRooms\(/g)).toHaveLength(1);
+  expect(once.indexOf("meetRooms(")).toBeLessThan(once.indexOf("irradiance = mix( roomBelow"));
+});
+
+it("covers the lamps that throw no shadow, also once the sun's shadows have put lines of their own in place", () => {
+  const patched = () => {
+    const { lights_fragment_begin: begin } = THREE.ShaderChunk;
+    return [begin.match(/roomRow = roomAt\(/g)?.length, begin.match(/directLight\.color \*= roomOpen/g)?.length];
+  };
+  readRoomLight();
+  readRoomLight();
+  const before = THREE.ShaderChunk.lights_fragment_begin;
+  expect(patched()).toEqual([1, 1]);
+  new SunCsmController().sync({ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), sunDirection: new THREE.Vector3(1, 2, 1), sunColorHex: 0xffffff, sunIntensity: 2, cascades: 3, maxFarM: 120, shadowMapSize: 1024, enabled: true });
+  expect(THREE.ShaderChunk.lights_fragment_begin).not.toBe(before);
+  expect(patched()).toEqual([1, 1]);
 });

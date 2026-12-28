@@ -57,7 +57,8 @@ const happening = z.object({
  * The entries there are, by what comes before the first colon:
  * the game is over; an objective (opened, done or -1, late, seconds stayed); a
  * counter, or one person's; an item (who has it, or where it stands and how
- * far it was raised); someone's seat (an NPC's or not, and the watched places
+ * far it was raised), for one that leans, which way and how steeply, and for
+ * one of several in someone's hands, how many they took before it; someone's seat (an NPC's or not, and the watched places
  * they are in); seats given out in a role; an NPC on its way (when and where
  * from, where to and when there) or standing (when, where, which way); how far
  * it is through what it does; an NPC out of the game or back in it, or one only
@@ -72,6 +73,8 @@ export const WALK_STATE_ENTRIES = {
   objective: z.tuple([seconds, z.number().min(-1).max(WALK_GAME_MAX_SECONDS), flag, seconds]),
   counter: z.number().min(-1e9).max(1e9),
   item: z.union([who, z.tuple([whole, whole, whole, whole])]),
+  leans: z.tuple([z.number().min(-720).max(720), z.number().min(0).max(90)]),
+  nth: z.number().int().min(1).max(31),
   seat: z.tuple([flag]).rest(who),
   seated: z.number().int().min(0).max(1e6),
   npc: z.union([z.tuple([seconds, whole, whole, whole, whole]), z.tuple([seconds, whole, whole, whole, whole, whole, whole, z.number().min(0).max(1e6)])]),
@@ -87,6 +90,8 @@ export const WALK_STATE_ENTRIES = {
   rule: z.tuple([z.number().int().min(0).max(1e9), flag]),
   waits: z.tuple([who, z.number().min(0).max(2 * WALK_GAME_MAX_SECONDS), happening]),
   penalty: z.number().int().min(0).max(1e9),
+  /** When someone found that this can't be done. */
+  stop: seconds,
   part: z.union([z.string().max(WALK_STATE_NAME_MAX_CHARS), z.number().min(-1e9).max(1e9)]),
 } as const;
 type Entries = typeof WALK_STATE_ENTRIES;
@@ -231,6 +236,8 @@ export function walkStateSize(game: WalkGame): WalkStateSize {
   count("counters everybody shares", "counter", counters(false), amount);
   count("counters and scores each person has (`each`, `scoreEach`)", "counter", counters(true), amount, seats);
   count("items", "item", (game.items ?? []).map((i) => i.part), [far, far, far, far]);
+  count("items", "leans", (game.items ?? []).map((i) => i.part), [-179.9, 75.5]);
+  if (game.carries) count("items", "nth", (game.items ?? []).map((i) => i.part), 31);
   count("people and NPCs", "seat", seats, [1, ...places.slice(0, 4)]);
   count("people and NPCs", "npc", seats, [at, far, far, far, far, far, far, at]);
   count("people and NPCs", "does", seats, [16, 32, at, 1, 2, 3, 4]);
@@ -265,6 +272,7 @@ export function walkStateSize(game: WalkGame): WalkStateSize {
   // However rules' lights add up, each setting comes from one of them.
   const lights = rules.flatMap((r) => r.do.flatMap((w) => (isKnownWord("do", w) && w.kind === "look" ? [JSON.stringify(w.atmosphere)] : []))).join("");
   if (lights !== "") count("light a game changes (`look`)", "look", ["bold", "gentle"], lights);
+  count("stops", "stop", (game.stops ?? []).map((s) => s.id), at);
   count("penalties", "penalty", (game.penalties ?? []).map((p) => p.id), 1_000_000);
   for (const [part, uses] of movedUses(game)) count("parts the game moves", "part", [part], state, [...uses]);
 

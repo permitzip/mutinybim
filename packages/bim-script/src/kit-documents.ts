@@ -48,6 +48,7 @@ import {
   asElementId,
   autoDimensionPlan,
   modelAnchor,
+  spotHeightMm,
   anchorInView,
   boxAroundAabb,
   boxForRegion,
@@ -219,6 +220,7 @@ import {
   type QuestionExchangeResponse,
   type QuestionExchangeSelection,
   type ScheduleColumnDef,
+  type StaticScheduleAlign,
   type ScheduleDefinition,
   type ScheduleDefinitionV2,
   type ScheduleFilter,
@@ -326,7 +328,7 @@ import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_M
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { editElementValues, MAX_SCRIPT_PDF_SHEETS, type ScriptExportRequest, type ScriptRenderRequest } from "./output";
+import { editElementValues, MAX_SCRIPT_PDF_SHEETS, type ScriptExportRequest, type ScriptRenderRequest, type ScriptSiteZone } from "./output";
 import {
   formatStandardNoteSet,
   listStandardNoteSets,
@@ -340,6 +342,7 @@ import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComp
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
+import { safetyZonesForExport, type SafetyZoneSet } from "./kit-site-zones";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
@@ -355,6 +358,8 @@ export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-sc
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { assetRegisterSchedule } from "./kit-asset-register";
+import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
+import { installSequenceRead, installSheet } from "./kit-install-sheet";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -398,8 +403,8 @@ export interface ScheduleSpec {
   readonly name: string;
   /** The element category it lists ("mechanical_equipment", "air_terminal", "plumbing_fixture", "lighting_fixture", "duct", "pipe", "sheet_list"…). */
   readonly category: ScheduleDefinition["category"];
-  /** The fields it shows, in order ("mark", "cfm", "name"…). */
-  readonly columns: readonly string[];
+  /** The fields it shows, in order ("mark", "cfm", "name"…), or a field with its heading and where its text sits on paper (absent: centered). */
+  readonly columns: readonly (string | { readonly field: string; readonly heading?: string; readonly align?: StaticScheduleAlign })[];
   /** The title printed above it; absent: the name. */
   readonly title?: string;
   /** False: combine matching rows into grouped rows with a count column (default true). */
@@ -1704,6 +1709,11 @@ export interface ViewChanges {
   readonly viewDepth?: Measure;
   /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane screened for coordination. */
   readonly showFloorUnderlay?: boolean;
+  /**
+   * Sections: also outline embedded steel that runs on past the cut, inside the concrete the cut goes through, as far as the view looks.
+   * Embedded steel the cut itself goes through draws solid either way. Both need medium or fine detail and 1:32 (3/8" = 1'-0") or larger. Default false.
+   */
+  readonly embeddedBeyond?: boolean;
   /** Sections and elevations: fill cut walls, slabs and roofs plain (`"solid"`, the default) or each layer by its own material (`"material"`: its `planCutFill` shade and hatch), at fine detail and 1:50 or larger. */
   readonly cutFill?: CutFill;
   /**
@@ -1764,7 +1774,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   level: true, markerLevelId: true,
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
@@ -2096,6 +2106,7 @@ export interface ViewTemplateSpec {
   readonly hiddenLineCategories?: ViewProps["hiddenLineCategories"];
   readonly cutPattern?: CutPattern;
   readonly cutFill?: CutFill;
+  readonly embeddedBeyond?: boolean;
   readonly lineWeights?: Readonly<Partial<Record<ViewCategory, CategoryLineWeights>>>;
   readonly showLineCodes?: boolean;
   readonly offsetStackedRuns?: boolean;
@@ -2145,6 +2156,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.hiddenLineCategories !== undefined ? { hiddenLineCategories: [...spec.hiddenLineCategories] } : {}),
     ...(spec.cutPattern !== undefined ? { cutPattern: spec.cutPattern } : {}),
     ...(spec.cutFill !== undefined ? { cutFill: spec.cutFill } : {}),
+    ...(spec.embeddedBeyond !== undefined ? { embeddedBeyond: spec.embeddedBeyond } : {}),
     ...(spec.lineWeights !== undefined ? { lineWeights: spec.lineWeights } : {}),
     ...(spec.showLineCodes !== undefined ? { showLineCodes: spec.showLineCodes } : {}),
     ...(spec.offsetStackedRuns !== undefined ? { offsetStackedRuns: spec.offsetStackedRuns } : {}),
@@ -2366,7 +2378,7 @@ interface TemplateScheduleSpec {
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true, zones: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
@@ -2843,6 +2855,8 @@ export interface ViewSettingsReport {
   readonly visualStyle: VisualStyle | null;
   /** How a section or elevation fills cut walls, slabs and roofs. */
   readonly cutFill: CutFill;
+  /** Whether a section outlines embedded steel past the cut. */
+  readonly embeddedBeyond: boolean;
   /** What a shaded style fills surfaces with. */
   readonly surfaceColors: SurfaceColors;
   readonly offsetStackedRuns: boolean;
@@ -2885,6 +2899,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** `site-zones-geojson` only: the zones to write, the result of `civil.safetyZones` or its `items`. */
+  readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
   /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
   readonly questions?: readonly string[];
 }
@@ -2941,7 +2957,7 @@ export type LinkCadUnderlaySpec = {
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   /** Rotation in the host plane (degrees counter-clockwise). */
   readonly rotationDeg?: number;
-  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D and all matching views. */
+  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D (not in a Realistic view) and all matching views. */
   readonly viewOnly?: string;
   /** Draw behind model elements (`"background"`, default) or over them (`"foreground"`). */
   readonly displayMode?: UnderlayDisplayMode;
@@ -3126,24 +3142,29 @@ export const documents = {
     for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
     return sheetId;
   },
-  /** Return the project elevation of a native run, fitting or part and optionally label it. */
+  /** Return the project elevation of a native run, fitting, part or the base of a wall, and optionally label it. */
   spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
     assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
     const { label } = spec;
     if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
     const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
       const el = model.elements[spec.elementId];
-      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part") {
-        throw new ScriptRunError("Expected a run segment, fitting or part in the working model.");
+      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part" && el?.kind !== "wall") {
+        throw new ScriptRunError("Expected a run segment, fitting, part or wall in the working model.");
       }
-      if (model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
-      const anchor = spec.anchor ?? (el.kind === "run_segment" ? "mid" : "insertion");
-      if (el.kind !== "run_segment" && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
+      if (el.kind !== "wall" && model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
+      const hasLine = el.kind === "run_segment" || el.kind === "wall";
+      const anchor = spec.anchor ?? (hasLine ? "mid" : "insertion");
+      if (!hasLine && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
       const ref = { elementId: el.id, anchor };
       const point = modelAnchor(model, ref);
       if (!point) throw new ScriptRunError("The spot elevation anchor is unavailable.");
+      // The height the label prints on a plan: a wall's anchor carries none of its own.
+      const height = spotHeightMm(model, ref, point);
+      if (typeof height !== "number") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
       const view = label && viewIn(model, label.view, "Spot elevation view");
-      return { elevation: measure("length", point.z, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
+      if (el.kind === "wall" && (view?.viewType === "section" || view?.viewType === "elevation")) throw new ScriptRunError("A wall's spot elevation can be labeled on a plan or a detail, not in a section or elevation. Label it on a plan.");
+      return { elevation: measure("length", height, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
     });
     if (label && viewId) {
       if (!at) throw new ScriptRunError("The anchor cannot be projected in the requested view.");
@@ -3362,6 +3383,10 @@ export const documents = {
   billOfMaterialsSchedule,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
+  /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
+  installSequence: installSequenceRead,
+  /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
+  installSheet,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
@@ -3372,6 +3397,12 @@ export const documents = {
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
   },
+  /** Plan an as-built record set: the sheets, each page's sha384 fingerprint as it prints now, and what stops the issue. Signs nothing. */
+  recordSetPlan: recordSetPlanRead,
+  /** Place a live record set check on a sheet: each recorded page against how it prints now, the digests and the attached signature. */
+  recordSetCheck,
+  /** Check an issued record set: PDF digests against the manifest and its ML-DSA-87 envelope against trusted keys. */
+  verifyRecordSet: verifyRecordSetRead,
   /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
   deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
     return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
@@ -3929,6 +3960,7 @@ export const documents = {
         ...(changes.showFloorUnderlay !== undefined ? { showFloorUnderlay: changes.showFloorUnderlay } : {}),
         ...(changes.siteImagery !== undefined ? { siteImagery: viewSiteImageryPatch(changes.siteImagery) } : {}),
         ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
+        ...(changes.embeddedBeyond !== undefined ? { embeddedBeyond: changes.embeddedBeyond } : {}),
         ...(changes.detailLevel !== undefined ? { detailLevel: changes.detailLevel } : {}),
         ...(changes.visualStyle !== undefined ? { visualStyle: changes.visualStyle } : {}),
         ...(changes.surfaceColors !== undefined ? { surfaceColors: changes.surfaceColors } : {}),
@@ -4148,6 +4180,7 @@ export const documents = {
         detailLevel: props.detailLevel ?? null,
         visualStyle: props.visualStyle ?? null,
         cutFill: props.cutFill ?? "solid",
+        embeddedBeyond: props.embeddedBeyond === true,
         surfaceColors: props.surfaceColors ?? "material",
         offsetStackedRuns: v.viewType === "ceiling_plan" ? props.offsetStackedRuns === true : props.offsetStackedRuns !== false,
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
@@ -4368,7 +4401,7 @@ export const documents = {
               if (typeof entry === "string") return { field: entry };
               if (entry && typeof entry === "object" && "field" in entry && typeof (entry as { field?: unknown }).field === "string") {
                 const obj = entry as { field: string; heading?: unknown };
-                return { field: obj.field, ...(typeof obj.heading === "string" ? { label: obj.heading } : {}) };
+                return { field: obj.field, ...(typeof obj.heading === "string" ? { heading: obj.heading } : {}) };
               }
               throw new ScriptRunError(
                 `documents.schedule (category form): columns[${idx}] must be a field-name string (or { field, heading }), or use the classes: [...] form for column objects.`,
@@ -4381,8 +4414,13 @@ export const documents = {
               ...(spec.itemize !== undefined ? { itemize: spec.itemize } : {}),
               ...(spec.graphics ? { graphics: spec.graphics } : {}),
             });
+            const aligned = v1.columns.map((c, i) => {
+              const entry = spec.columns[i];
+              return typeof entry === "object" && entry.align !== undefined ? { ...c, align: entry.align } : c;
+            });
             return {
               ...v1,
+              columns: aligned,
               ...(spec.showAutoCount === false ? { showAutoCount: false } : {}),
               ...(spec.graphics ? { display: { ...v1.display, graphics: spec.graphics } } : {}),
               ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
@@ -4724,7 +4762,7 @@ export const documents = {
   decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
     return readDecisionReach(ctx, spec);
   },
-  /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
+  /** Find every drawing sheet that draws any of `elementIds`: a placed view that would print it (level, view range, crop or cut, groups, phase, hidden categories), a detail that links it, or the sheet itself. */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
     return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
   },
@@ -6814,6 +6852,11 @@ export const documents = {
     if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');
     if (!isPointFile && (spec.points !== undefined || spec.columns !== undefined)) throw new ScriptRunError('points and columns are for format "layout-points-csv" only.');
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
+    const isZoneFile = target === "site-zones-geojson";
+    if (isZoneFile && spec.zones === undefined) throw new ScriptRunError('A site zone file needs its zones: documents.exportModel(ctx, { format: "site-zones-geojson", zones: civil.safetyZones(ctx) }).');
+    if (!isZoneFile && spec.zones !== undefined) throw new ScriptRunError('zones is for format "site-zones-geojson" only.');
+    if (isZoneFile && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError("A site zone file writes the zones it is given, not a part of the model: leave scope out.");
+    const zones = spec.zones === undefined ? undefined : safetyZonesForExport(spec.zones);
     const isBcf = target === "bcf";
     if (!isBcf && spec.questions !== undefined) throw new ScriptRunError('questions is for format "bcf" only.');
     if (isBcf && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A BCF file writes questions, not a part of the model: leave scope out and name the questions in questions.');
@@ -6918,6 +6961,7 @@ export const documents = {
         ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
         ...(spec.zip !== undefined ? { zip: spec.zip } : {}),
         ...(points ? { points } : {}),
+        ...(zones ? { zones } : {}),
         ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
         ...(questions ? { questions } : {}),
       };

@@ -353,6 +353,20 @@ export interface ElementCore extends ClassifiedCore {
   readonly classification?: readonly ClassificationAssignment[];
   /** The construction stage it is built in (`construction_stage` record id). Written only to peers advertising `construction:stages`. */
   readonly constructionStageId?: string;
+  /** What site recorded about it (#2291): the day it was installed and inspected, and who said so. Not a design value. Written only to peers advertising `construction:install_status`. */
+  readonly installStatus?: InstallStatusRecord;
+}
+
+/** One step of an element's installed status: the day (YYYY-MM-DD) and, when given, who recorded it. */
+export interface InstallStepRecord {
+  readonly on: string;
+  readonly by?: string;
+}
+
+/** An element's installed status: each step keeps its own day, so recording the inspection never erases the install. No record: not started. */
+export interface InstallStatusRecord {
+  readonly installed?: InstallStepRecord;
+  readonly inspected?: InstallStepRecord;
 }
 
 /**
@@ -532,8 +546,14 @@ export interface Beam extends ModelElementBase, ElementCore {
   readonly end: Vec2;
   /** Rectangular cross-section width across the beam's line, mm. Absent on older records (falls back to type size or 200 mm). */
   readonly widthMm?: number;
-  /** Cross-section depth, mm. Absent on older records (falls back to type size or 400 mm). */
+  /** Cross-section depth, mm, in the measure `depthMeasured` names. Absent on older records (falls back to type size or 400 mm). */
   readonly depthMm?: number;
+  /**
+   * Which way the stated depth (and every height in its section: an outline's `y`, a flange's thickness) is measured on
+   * a sloped beam. `"square"`: square to the member, as its size is sold. Absent: vertically. The same thing on a level beam.
+   * `beamDepthScale` (`elements/beam-depth.ts`) turns either into the vertical depth.
+   */
+  readonly depthMeasured?: string;
   /**
    * Its own cross-section, one closed outer ring (an imported I, L or angle), across its line, y up. The
    * outline's top is placed at the beam's line, whatever height it was drawn at (`beamSectionFromTop`). `widthMm` / `depthMm` stay its outer box, which is what a reader that can't use an outline draws.

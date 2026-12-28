@@ -39,7 +39,7 @@ const ADDED_PLUMBING_WS2 = [
 ];
 
 /** Electrical photometrics, emergency egress & equipment disconnect rules (IES LM-63 / NFPA 101 / IBC §1008.3.5 / NEC 440.14). */
-const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "equipment-missing-disconnect", "electrical.site_spill_light"];
+const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "photometric-sheet-incomplete", "equipment-missing-disconnect", "electrical.site_spill_light"];
 
 /** Civil storm drainage & site grading rules (first-party Civil add-on, run last after Structural). */
 const ADDED_CIVIL = [
@@ -162,6 +162,7 @@ const ADDED_PLUMBING_VENT_LAYOUT = [
   "vent-drain-back",
   "air-admittance-valve-check",
   "vent-roof-terminal",
+  "vent-roof-review",
   "vent-header-sizing",
   "common-vent",
 ];
@@ -170,7 +171,7 @@ const ADDED_PLUMBING_VENT_LAYOUT = [
 // so the new document rule follows edited-operator-view in the filtered rows.
 const LOST_ANCHOR: Row = [
   "annotation-lost-anchor", "warning", "documents", 1, undefined,
-  "A dimension that stopped following its element, or a note, tag or dimension on a 3D view whose element was deleted or is not drawn there",
+  "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, or a note, tag or dimension on a 3D view whose element was deleted or is not drawn there",
 ];
 const PARALLEL_SUPPLY: Row = [
   "parallel-supply-flow", "warning", "systems", 1, undefined,
@@ -292,7 +293,7 @@ describe("c6x-lint-order", () => {
     expect(ids.indexOf("backflow-protection-insufficient")).toBeLessThan(at);
     expect(ids.indexOf("unvented-fixture-trap")).toBeLessThan(at);
     for (const r of rules.slice(at, at + ADDED_PLUMBING_VENT_LAYOUT.length)) {
-      expect(r.version).toBe(1);
+      expect(r.version).toBe(({ "vent-roof-terminal": 3, "vent-roof-review": 2, "air-admittance-valve-check": 2 } as Record<string, number>)[r.id] ?? 1);
       expect(r.pack).toBe("systems");
       expect(lintRuleRank(r)).toBe(915);
     }

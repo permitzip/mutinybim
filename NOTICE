@@ -109,8 +109,9 @@ lightningcss (used unmodified, through Tailwind, to build the editor's styles)
   Source: https://github.com/parcel-bundler/lightningcss
   Installed from npm with its platform binary; not copied or modified here.
 
-Microsoft Rocketbox Avatar Library (four people a host can offer by name,
-listed in packages/bim-library/src/builtin/people.ts)
+Microsoft Rocketbox Avatar Library (six people a host can offer by name,
+listed in packages/bim-library/src/builtin/people.ts, with their files in
+packages/bim-library/figures)
   Copyright (c) 2020 Microsoft. Licensed under the MIT License:
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal
@@ -128,8 +129,7 @@ listed in packages/bim-library/src/builtin/people.ts)
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
   Source: https://github.com/microsoft/Microsoft-Rocketbox
-  The characters aren't in this repository. tools/characters makes them from the
-  library: it covers makers' marks, joins the pictures and movements to the
+  tools/characters makes these files from the library: it covers makers' marks, joins the pictures and movements to the
   surface, and makes some pictures smaller.
 
 -------------------------------------------------------------------------------

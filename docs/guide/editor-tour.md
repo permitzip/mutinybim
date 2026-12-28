@@ -345,11 +345,16 @@ versions and issued sets. Type a name (for example "Before VE") and press
 
 You need **Can edit** access to start branches and save versions.
 
-**Saved wall playback.** Select one native wall, then open **Versions**.
-Choose a revision under **Saved wall playback**, or step with **Older** and
-**Newer**. The centreline endpoints, length and thickness come from the
-saved wall in this model or branch. This does not change the live model, draw
-a historical scene or restore a version. The picker shows up to 20 named
+**Saved revision playback.** Select one or more native elements, then open **Versions**.
+Choose a saved revision, or step with **Older** and **Newer**. The first 40
+selected elements show their saved construction stage assignment, and the
+stage name, order and planned dates when its saved definition is readable.
+The panel distinguishes no stored assignment, absence and unread history.
+Other elements were not assessed. With one wall selected, the same panel
+also shows its saved centreline endpoints, length and thickness. This does
+not change the live model, draw a historical scene or restore a version. A
+script reads the same stage rows with `schedule.stageAt` (the stage-at
+example); Showcase sheet G-995 shows them live for the model as it stands. The picker shows up to 20 named
 revisions of this model and reads at most 120 revisions back from the confirmed
 head. If the history is unavailable, the panel says why instead of showing the
 live wall. View-only reviewers can use playback where the server supports

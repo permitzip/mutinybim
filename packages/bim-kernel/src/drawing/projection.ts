@@ -3,7 +3,7 @@ import type { RunPoint } from "../routing/types";
 import { seenCut } from "../section-cut";
 import type { DetailLevel } from "../documents";
 import type { Vec2 } from "../types";
-import { evenOddStrips, meshCutLoops, meshCutSegments, triangleSurface, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
+import { evenOddStrips, meshCutLoops, meshCutSegments, meshIsClosed, triangleSurface, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
 import { pieceEdgeStretches } from "./piece-seams";
 import type { SurfacePiece } from "../materials/surface";
 import type { ElementSolid, Piece } from "./solids";
@@ -304,6 +304,25 @@ function faceOf(owner: string, piece: number, points: readonly ProjPoint[], ligh
   return { owner, piece, poly, ...plane, minU, minV, maxU, maxV, light };
 }
 
+/** What the near plane cuts of a projected body, as faces on that plane. */
+export function cutShapeFaces({ solid, cuts, cutFills }: ProjectedSolid): Face[] {
+  return [...cuts, ...cutFills].flatMap((shape) => faceOf(solid.owner, -2, shape, 1) ?? []);
+}
+
+/**
+ * What the near plane cuts of a mesh, each separate convex outline whole. The mesh's own cut comes in level strips, and
+ * a small round one's are too thin to point at. Empty where an outline turns in or has another inside it.
+ */
+export function cutOutlineFaces({ solid, cutOutlines }: ProjectedSolid): Face[] {
+  const whole = cutOutlines.map((loop) => {
+    const hull = hullProj([...loop]);
+    return Math.abs(Math.abs(signedArea(hull)) - Math.abs(signedArea(loop))) < 1e-3 * Math.abs(signedArea(hull)) ? faceOf(solid.owner, -2, hull, 1) : null;
+  });
+  const faces = whole.flatMap((face) => face ?? []);
+  const apart = faces.every((f, i) => faces.every((g, j) => i === j || f.minU > g.maxU || g.minU > f.maxU || f.minV > g.maxV || g.minV > f.maxV));
+  return apart && faces.length === cutOutlines.length ? faces : [];
+}
+
 /** A body must reach this far to both sides of the near plane to be cut by it (one that only touches it is not). */
 const CUT_STRADDLE_MM = 1e-6;
 
@@ -399,13 +418,6 @@ export function projectSolidFaces(solid: ElementSolid, proj: Projector): Face[] 
   return faces;
 }
 
-/** True when every edge of the mesh joins two triangles: a body with an inside, whose section can be filled. */
-function watertight(mesh: WorldMesh): boolean {
-  if (mesh.closed) return true;
-  for (const e of mesh.edges) if (e.t1 < 0) return false;
-  return mesh.edges.length > 0;
-}
-
 function projectMeshFaces(owner: string, mesh: WorldMesh, proj: Projector, faces: Face[]): void {
   const lo = proj.nearMin;
   const hi = proj.nearMax;
@@ -444,14 +456,14 @@ function projectMeshFaces(owner: string, mesh: WorldMesh, proj: Projector, faces
     faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward, ...(surface ? { surface } : {}) });
   }
   // The section of a cut body at the near plane, as convex strips. An open sheet has no inside to fill.
-  if (!Number.isFinite(hi) || !watertight(mesh)) return;
+  if (!Number.isFinite(hi)) return;
   let nearest = -Infinity;
   let farthest = Infinity;
   for (const q of projected) {
     if (q.near > nearest) nearest = q.near;
     if (q.near < farthest) farthest = q.near;
   }
-  if (nearest <= hi + CUT_STRADDLE_MM || farthest >= hi - CUT_STRADDLE_MM) return;
+  if (nearest <= hi + CUT_STRADDLE_MM || farthest >= hi - CUT_STRADDLE_MM || !meshIsClosed(mesh)) return;
   const loops = meshCutLoops(mesh.indices, projected, (q) => hi - q.near, lerp).filter((l) => Math.abs(signedArea(l)) > 1);
   for (const strip of evenOddStrips(loops, (u, v) => ({ u, v, near: hi }))) {
     const cap = faceOf(owner, -2, strip, 1);
@@ -876,6 +888,10 @@ export const INSET_MM = 0.5;
 /** A face must be this much nearer than the edge to hide it. */
 const DEPTH_EPS_MM = 1;
 
+// Many edges clip against the same projected face. Measure only the sides
+// reached, once per immutable projection. A different pose gets a new polygon.
+const sideLengths = new WeakMap<Face["poly"], number[]>();
+
 /**
  * Split an edge into the stretches that show and the stretches nearer faces
  * hide. `edgeNear` overrides the edge's own depth (plans draw 2D linework at
@@ -904,12 +920,14 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
     let end = t1;
     let empty = false;
     const poly = f.poly;
+    let lengths = sideLengths.get(poly);
+    if (!lengths) sideLengths.set(poly, (lengths = []));
     for (let i = 0; i < poly.length && !empty; i++) {
       const p = poly[i] as ProjPoint;
       const q = poly[(i + 1) % poly.length] as ProjPoint;
       const eu = q.u - p.u;
       const ev = q.v - p.v;
-      const elen = Math.hypot(eu, ev);
+      const elen = lengths[i] ?? (lengths[i] = Math.hypot(eu, ev));
       if (elen < 1e-9) continue;
       // Inside (left of p→q, counter-clockwise) by INSET: g(t) = g0 + t·gd >= INSET.
       const g0 = (eu * (a.v - p.v) - ev * (a.u - p.u)) / elen - INSET_MM;
@@ -930,7 +948,19 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
       if (t1 - t0 < 1e-9) empty = true;
     }
     if (empty) return false;
-    intervals.push([start, end, t0, t1]);
+    // A bank of sloping faces can cover the same edge many times. Join
+    // consecutive hits before sorting, using the same true coverage as the
+    // final sweep below. Keep the insets at the two outer ends.
+    const last = intervals[intervals.length - 1];
+    if (last && start <= last[1] + 1e-9 && last[0] <= end + 1e-9) {
+      last[0] = Math.min(last[0], start);
+      last[1] = Math.max(last[1], end);
+      last[2] = Math.min(last[2], t0);
+      last[3] = Math.max(last[3], t1);
+      if (last[2] === 0 && last[3] === 1) return true;
+    } else {
+      intervals.push([start, end, t0, t1]);
+    }
     return t0 <= 1e-9 && t1 >= 1 - 1e-9;
   }, ignore);
   const visible: Array<[ProjPoint, ProjPoint]> = [];

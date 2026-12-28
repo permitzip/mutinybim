@@ -3,12 +3,12 @@ import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { verticalSpan, aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { clashComparisonKey, findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
+import { clashComparisonKey, findingId, groupFindingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { clashSize, elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
-import { finish, inPacksOf, type Steps } from "./turns";
-import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
+import { finish, inPacksOf, packsOf, type Steps } from "./turns";
+import type { Finding, LintConfig, LinkedGap, LinkedModelIndex, LinkedRef } from "./types";
 
 /** Keep the common no-demolition fast path shared by clash pairs and placement queries.
  * A linked surface has no native phase history. */
@@ -95,6 +95,10 @@ export interface LintRunOptions {
   /** The model itself is incomplete, independently of the requested check scope. */
   readonly partial?: boolean;
   readonly config: LintConfig;
+  /** What the host knows of linked models it didn't give `build`: it couldn't read them whole, or the caller left them out. */
+  readonly linkedGap?: LinkedGap;
+  /** Names of linked models the host couldn't read, where it knows them. */
+  readonly linkedUnread?: readonly string[];
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
   /** The model before the edit, for edit-scope rules (crop jumps, a person's view changed). */
@@ -195,6 +199,8 @@ export function findingOnLevel(f: Finding, model: ModelState, level: string): bo
 export class LintEngine {
   private state: IndexState | null = null;
   private current: ModelState | null = null;
+  /** The add-ons in force when it was indexed. */
+  private packs: unknown = null;
   private linkedModels: readonly LinkedModelIndex[] = [];
 
   /** `rules`: a fixed list (tests, a panel). Absent: the built-in rules plus the pack set in force's, read on every run. */
@@ -250,6 +256,12 @@ export class LintEngine {
     return config.include_linked ? this.linkedModels : [];
   }
 
+  private linkedReadFor({ config, linkedGap, linkedUnread }: LintRunOptions): Pick<RuleContext, "linkedGap" | "linkedUnread"> {
+    if (!config.include_linked && this.linkedModels.length > 0) return { linkedGap: "left_out", linkedUnread: [] };
+    const names = [...(linkedUnread ?? []), ...this.linkedModels.filter((m) => m.partlyRead).map((m) => m.label)];
+    return { linkedGap: linkedGap ?? (names.length > 0 ? "not_read" : null), linkedUnread: names };
+  }
+
   /** Index every element (cold). */
   build(model: ModelState, linked: readonly LinkedModelIndex[] = this.linkedModels): void {
     finish(this.buildSteps(model, linked));
@@ -266,7 +278,14 @@ export class LintEngine {
     yield* timedSteps("index a model for checks", elementCount(model.elements), inPacksOf(model, state.buildSteps(linked, read)));
     this.current = model;
     this.state = state;
+    this.packs = packsOf(model);
     this.linkedModels = linked;
+  }
+
+  /** Read again the parts whose shape files loaded since. The model says nothing of it. */
+  readNewShapes(): void {
+    const { state, current } = this;
+    if (state && current) withDefaultModelStatePacks(current, () => state.readNewShapes());
   }
 
   /** Replace the linked models' read-only elements. */
@@ -275,12 +294,28 @@ export class LintEngine {
     this.state?.setLinked(linked);
   }
 
+  /** For a caller with other work to do: takes most of the first `advance`'s work ahead of it, in small steps. */
+  *readyToMoveSteps(): Steps<void> {
+    const { state, current } = this;
+    if (state && current) yield* inPacksOf(current, state.readyToMoveSteps());
+  }
+
+  /**
+   * The elements whose bodies an add-on draws from one of `ids`, such as the framing of a wall. `withTypedInstances` finds
+   * the ones that really moved, but needs the model before the edit.
+   */
+  *drawnFromSteps(ids: ReadonlySet<string>): Steps<ReadonlySet<string>> {
+    const { state, current } = this;
+    return state && current ? yield* inPacksOf(current, state.drawnFromSteps(ids)) : new Set<string>();
+  }
+
   /**
    * Tell the engine `model` is the last model it read with only `changedIds`
    * changed or removed (a committed changeset's changed and removed ids).
+   * A model with other add-ons in force is indexed again: they can draw any body, and the ids don't say which.
    */
   advance(model: ModelState, changedIds: Iterable<string>): void {
-    if (!this.state || !this.current) {
+    if (!this.state || !this.current || this.packs !== packsOf(model)) {
       this.build(model);
       return;
     }
@@ -301,7 +336,8 @@ export class LintEngine {
     });
     const levelChange = ids.some(id => before.elements[id]?.kind === "level" || after.elements[id]?.kind === "level");
     if (!this.state) return ids;
-    if (!types.length && !levelChange) return this.state.withBodyDependents(ids, before.elements, after.elements);
+    const withDependents = (all: readonly string[]) => withDefaultModelStatePacks(before, () => this.state?.withBodyDependents(all, before.elements, after.elements) ?? all);
+    if (!types.length && !levelChange) return withDependents(ids);
     const out = new Set(ids);
     if (levelChange) {
       for (const el of this.state.levelDependents(before.elements, after.elements, ids)) out.add(el.id);
@@ -309,7 +345,7 @@ export class LintEngine {
     for (const typeId of types) {
       for (const instId of this.state.instancesOfType(typeId)) out.add(instId);
     }
-    return this.state.withBodyDependents([...out], before.elements, after.elements);
+    return withDependents([...out]);
   }
 
   /**
@@ -856,6 +892,7 @@ export class LintEngine {
       config: opts.config,
       readIssue: opts.readIssue,
       linked: this.linkedFor(opts.config),
+      ...this.linkedReadFor(opts),
       previous: opts.previous ?? null,
       changed,
       ...(changedKinds ? { changedKinds } : {}),
@@ -923,9 +960,9 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const { subject: said, ...rest } = f;
+        const { subject: said, group, ...rest } = f;
         const subject = said?.trim();
-        const id = findingId(f.rule, elementIds, linked ?? [], subject);
+        const id = group ? groupFindingId(f.rule, group, linked, subject) : findingId(f.rule, elementIds, linked ?? [], subject);
         const key = linked?.length ? clashComparisonKey({ id, linked, ruleVersion: f.ruleVersion }) : id;
         if (found.has(key)) return;
         found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });

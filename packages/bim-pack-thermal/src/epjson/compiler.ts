@@ -268,6 +268,44 @@ interface SurfaceSource {
   readonly openingId?: ElementId;
 }
 
+/** Where an emitted surface's construction came from. */
+export type SurfaceConstructionSource =
+  | "layer-set"
+  | "material"
+  | "surface-r"
+  | "surface-u"
+  | "category-default"
+  | "glazed-wall"
+  | "air-boundary";
+
+/** A declared `material.layer_set` and whether the compiler used it. */
+export interface SurfaceLayerSetEvidence {
+  readonly id: string;
+  readonly status: "used" | NonNullable<ResolvedSurfaceThermalAssembly["layerSetStatus"]>;
+}
+
+/** The choice the compiler made for one emitted surface. A record of what was used, not an engineering check. */
+export interface SurfaceConstructionEvidence {
+  readonly constructionName: string;
+  readonly source: SurfaceConstructionSource;
+  readonly layerSet?: SurfaceLayerSetEvidence;
+  readonly epSurfaceName: string;
+  /** The room (zone) the surface faces. */
+  readonly spaceId: ElementId;
+  readonly sourceElementId?: ElementId;
+}
+
+/** Why a compiled door or window instance took a default value, or was left out. */
+export type OpeningDefaultReason = "door-u" | "window-u" | "window-shgc" | "left-off-adiabatic" | "left-off-ground";
+
+/** One compiled opening instance that took a default value or was left out. An opening between two rooms is two instances. */
+export interface OpeningDefaultEvidence {
+  readonly reason: OpeningDefaultReason;
+  readonly elementId: ElementId;
+  readonly spaceId: ElementId;
+  readonly epSurfaceName: string;
+}
+
 export interface EpJsonCompileResult {
   /** The requested envelope ACH, if any, for the design-day input receipt. */
   readonly infiltrationAch?: number;
@@ -289,6 +327,10 @@ export interface EpJsonCompileResult {
   readonly counts: EpJsonCompileCounts;
   /** Exact EnergyPlus `Construction` name emitted for each analytical surface id. */
   readonly surfaceConstructionNames: ReadonlyMap<string, string>;
+  /** Where each emitted surface's construction came from, by analytical surface id. Kept beside the output, never written into the epJSON. */
+  readonly surfaceConstructionEvidence: ReadonlyMap<string, SurfaceConstructionEvidence>;
+  /** Door and window instances that took a default U-factor or SHGC, or were left off a surface that takes none. */
+  readonly openingDefaults: readonly OpeningDefaultEvidence[];
   /** Resolved thermal-mass assembly metadata (mode, layers, areal heat capacity, R/U) per analytical surface id. */
   readonly surfaceThermalAssemblies: ReadonlyMap<string, ResolvedSurfaceThermalAssembly>;
   /** Exact EnergyPlus `Construction` name emitted for each analytical sub-surface id. */
@@ -527,6 +569,8 @@ interface MaterialRegistry {
   readonly warnings: string[];
   readonly warnedLegacyKeys: Set<string>;
   readonly invalidGlazingConstructions: Set<string>;
+  /** Compiled opening instances that took a default value or were left off. */
+  readonly openingDefaults: OpeningDefaultEvidence[];
 }
 
 function createMaterialRegistry(warnings: string[]): MaterialRegistry {
@@ -609,7 +653,110 @@ function createMaterialRegistry(warnings: string[]): MaterialRegistry {
     warnings,
     warnedLegacyKeys: new Set<string>(),
     invalidGlazingConstructions: new Set<string>(),
+    openingDefaults: [],
   };
+}
+
+const OPENING_DEFAULT_WORDS: Readonly<Record<OpeningDefaultReason, string>> = {
+  "door-u": "used the default door U-factor (no usable value)",
+  "window-u": "used the default window U-factor (no usable value)",
+  "window-shgc": "used the default window SHGC (no usable value)",
+  "left-off-adiabatic": "were left off Adiabatic surfaces, where EnergyPlus takes no door or window",
+  "left-off-ground": "were left off Ground surfaces, where EnergyPlus takes no door or window",
+};
+
+/** Most element ids a compiler note names, so the notes stay the same length however big the model is. */
+const NOTE_EXAMPLES = 5;
+
+/** Where a compiled opening instance sits, for its evidence row. */
+interface OpeningPlace {
+  readonly spaceId: ElementId;
+  readonly epSurfaceName: string;
+}
+
+function recordOpeningDefault(reg: MaterialRegistry, reason: OpeningDefaultReason, elementId: ElementId, at: OpeningPlace): void {
+  reg.openingDefaults.push({ reason, elementId, ...at });
+}
+
+function noteExamples(ids: ReadonlySet<string>): string {
+  // Order only the five examples, even on a large repeated envelope.
+  const shown: string[] = [];
+  for (const id of ids) {
+    const last = shown[NOTE_EXAMPLES - 1];
+    if (last !== undefined && byLex(id, last) >= 0) continue;
+    shown.push(id);
+    shown.sort(byLex);
+    if (shown.length > NOTE_EXAMPLES) shown.pop();
+  }
+  return shown.join(", ") + (ids.size > shown.length ? ` and ${ids.size - shown.length} more` : "");
+}
+
+/** The source of a resolved opaque construction, before any pairing or glazing override. */
+function constructionBasis(
+  surface: AnalyticalSurface,
+  resolved: ResolvedSurfaceThermalAssembly,
+): Pick<SurfaceConstructionEvidence, "source" | "layerSet"> {
+  const layerSetId = resolved.layerSetId;
+  const layerSet: SurfaceLayerSetEvidence | undefined = layerSetId === undefined ? undefined : {
+    id: layerSetId,
+    status: resolved.layerSetStatus ?? "used",
+  };
+  const source: SurfaceConstructionSource = layerSet?.status === "used"
+    ? "layer-set"
+    : resolved.thermalMassMode === "default"
+      ? "category-default"
+      : resolved.thermalMassMode === "material_mass" || resolved.thermalMassMode === "composite_mass"
+        ? "material"
+        : surface.rValue?.parsedNumericSi !== undefined && surface.rValue.parsedNumericSi > 0 ? "surface-r" : "surface-u";
+  return { source, ...(layerSet ? { layerSet } : {}) };
+}
+
+const LAYER_SET_UNUSED_WORDS: Readonly<Record<Exclude<SurfaceLayerSetEvidence["status"], "used">, string>> = {
+  "not-registered": "declare a layer set that no active add-on registers",
+  incomplete: "declare a layer set with a layer missing its material or conductivity",
+  "no-usable-layers": "declare a layer set with no layer thicker than 0 mm",
+  "authored-value-wins": "declare a layer set that an authored R or U value replaced",
+};
+
+/**
+ * The compiler's notes on default values: one line per reason with a count and
+ * at most five element ids, so the list stays the same length however big the
+ * model is. Pass `spaceIds` to count only the surfaces and openings of those rooms.
+ */
+export function energyPlusDefaultNotes(
+  compiled: Pick<EpJsonCompileResult, "surfaceConstructionEvidence" | "openingDefaults">,
+  spaceIds?: ReadonlySet<string>,
+): string[] {
+  const within = (spaceId: string) => !spaceIds || spaceIds.has(spaceId);
+  const groups = new Map<string, { count: number; ids: Set<string> }>();
+  const add = (reason: string, id: string) => {
+    const g = groups.get(reason) ?? { count: 0, ids: new Set<string>() };
+    g.count++;
+    g.ids.add(id);
+    groups.set(reason, g);
+  };
+  const defaultWords = "used a category default construction (no usable layer set, material or R or U value)";
+  for (const [surfaceId, row] of compiled.surfaceConstructionEvidence) {
+    if (!within(row.spaceId)) continue;
+    const id = row.sourceElementId ?? surfaceId;
+    if (row.source === "category-default") add(defaultWords, id);
+    if (row.layerSet && row.layerSet.status !== "used") add(LAYER_SET_UNUSED_WORDS[row.layerSet.status], id);
+  }
+  const order = [defaultWords, ...Object.values(LAYER_SET_UNUSED_WORDS)];
+  const notes = order.flatMap((reason) => {
+    const g = groups.get(reason);
+    return g ? [`EnergyPlus constructions: ${g.count} surface(s) ${reason}. Element examples: ${noteExamples(g.ids)}.`] : [];
+  });
+  for (const opening of compiled.openingDefaults) {
+    if (within(opening.spaceId)) add(opening.reason, opening.elementId);
+  }
+  for (const reason of Object.keys(OPENING_DEFAULT_WORDS) as OpeningDefaultReason[]) {
+    const group = groups.get(reason);
+    if (group) {
+      notes.push(`EnergyPlus openings: ${group.count} opening instance(s) ${OPENING_DEFAULT_WORDS[reason]}. Element examples: ${noteExamples(group.ids)}.`);
+    }
+  }
+  return notes;
 }
 
 function recordLegacyThermalWarning(reg: MaterialRegistry, elementId: string | undefined, label: string, parsed: ParsedThermalValue | undefined): void {
@@ -711,16 +858,24 @@ function roofedOpeningNotices(model: ModelState, surfaces: readonly AnalyticalSu
   });
 }
 
+/** Storefronts and whole glass walls take their values from the same glazing resolver. */
+function recordGlazingDefaults(reg: MaterialRegistry, elementId: ElementId, at: OpeningPlace, glazing: GlazedWallFenestration): void {
+  if (glazing.uSource === "default") recordOpeningDefault(reg, "window-u", elementId, at);
+  if (glazing.shgcSource === "default") recordOpeningDefault(reg, "window-shgc", elementId, at);
+}
+
 function resolveSubSurfaceConstruction(
   reg: MaterialRegistry,
   sub: AnalyticalSubSurface,
   model: ModelState,
+  at: OpeningPlace,
 ): string {
   const storefront = storefrontFenestration(model, sub);
   if (storefront) {
     recordLegacyThermalWarning(reg, sub.elementId, sub.id, sub.uValue);
     recordLegacyThermalWarning(reg, sub.elementId, sub.id, sub.rValue);
     recordLegacyThermalWarning(reg, sub.elementId, sub.id, sub.shgc);
+    recordGlazingDefaults(reg, sub.elementId, at, storefront);
     return simpleGlazingConstruction(reg, sub.elementId, storefront);
   }
   // Also inspect raw opening element values in case an author used an alternate thermal key
@@ -759,9 +914,13 @@ function resolveSubSurfaceConstruction(
       }
       return constName;
     }
+    recordOpeningDefault(reg, "door-u", sub.elementId, at);
     return "Const_Door_Default";
   }
 
+  if (uParsed.parsedNumericSi === undefined) recordOpeningDefault(reg, "window-u", sub.elementId, at);
+  const g = shgcParsed.parsedNumericSi;
+  if (g === undefined || !(g > 0 && g < 1)) recordOpeningDefault(reg, "window-shgc", sub.elementId, at);
   return simpleGlazingConstruction(reg, sub.elementId, {
     uSi: uParsed.parsedNumericSi ?? DEFAULT_WINDOW_U_SI,
     shgc: shgcParsed.parsedNumericSi ?? DEFAULT_WINDOW_SHGC,
@@ -840,7 +999,7 @@ interface PendingSurface {
   readonly constructionName: string;
   readonly centroid: Vec3;
   /** Set for a glass wall emitted as a host wall carrying one window of the glazing's U and SHGC. */
-  readonly glazedWindow?: { readonly constructionName: string };
+  readonly glazedWindow?: { readonly constructionName: string; readonly glazing: GlazedWallFenestration };
 }
 
 /** Recover only a single unambiguous shared wall. The two air volumes and
@@ -1066,6 +1225,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   };
   const surfaceConstructionNames = new Map<string, string>();
   const surfaceThermalAssemblies = new Map<string, ResolvedSurfaceThermalAssembly>();
+  const surfaceBasis = new Map<string, Pick<SurfaceConstructionEvidence, "source" | "layerSet">>();
+  const surfaceConstructionEvidence = new Map<string, SurfaceConstructionEvidence>();
   const subSurfaceConstructionNames = new Map<string, string>();
 
   const spaceToZoneName = new Map<ElementId, string>();
@@ -1112,15 +1273,17 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const surfName = makeUniqueName(`${zoneName}_${s.id}`, usedSurfaceNames);
       const resolvedAssembly = resolveSurfaceConstruction(matReg, model, s, opts.materialLayerSets);
       let constructionName = resolvedAssembly.constructionName;
+      let basis = constructionBasis(s, resolvedAssembly);
       let glazedWindow: PendingSurface["glazedWindow"];
       if (s.glazedWall && s.category === "exterior_wall" && s.adjacency.kind === "outside") {
         // A glass wall is fenestration: one window of its U/SHGC fills the wall, or, where
         // EnergyPlus cannot take a window, the wall carries the glazing's U without solar gain.
         const fen = glazedWallFenestration(model, s);
         if (s.verticesMm.length <= 4 && s.subSurfaces.length === 0) {
-          glazedWindow = { constructionName: simpleGlazingConstruction(matReg, s.sourceElementId ?? s.id, fen) };
+          glazedWindow = { glazing: fen, constructionName: simpleGlazingConstruction(matReg, s.sourceElementId ?? s.id, fen) };
         } else {
           constructionName = glazedWallOpaqueConstruction(matReg, fen);
+          basis = { source: "glazed-wall" };
           warnings.push(
             `Glass wall surface ${s.id} has ${s.verticesMm.length} vertices${s.subSurfaces.length > 0 ? " and hosted openings" : ""}; EnergyPlus windows take at most 4 vertices and no nested openings, so it is modelled as an opaque wall of the glazing U-value (${roundN(fen.uSi, 3)} W/m²·K) with no solar gain.`,
           );
@@ -1128,6 +1291,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       }
       surfaceConstructionNames.set(s.id, constructionName);
       surfaceThermalAssemblies.set(s.id, resolvedAssembly);
+      surfaceBasis.set(s.id, basis);
       const pending: PendingSurface = {
         name: surfName,
         source: {
@@ -1416,6 +1580,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
           surfaceConstructionNames.set(id, item.constructionName);
           const assembly = surfaceThermalAssemblies.get(original.id);
           if (assembly) surfaceThermalAssemblies.set(id, assembly);
+          const basis = surfaceBasis.get(original.id);
+          if (basis) surfaceBasis.set(id, basis);
           remainders.push({ ...item, surface: piece, name: makeUniqueName(`${item.name}_unmatched_${i + 1}`, usedSurfaceNames), centroid: centroidMm(patch.vertices) });
         }
       };
@@ -1452,6 +1618,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     surfaceConstructionNames.set(second.surface.id, reversed);
     const assembly = surfaceThermalAssemblies.get(kept.surface.id);
     if (assembly) surfaceThermalAssemblies.set(second.surface.id, { ...assembly, constructionName: reversed, layers: [...assembly.layers].reverse(), warnings: [] });
+    const keptBasis = surfaceBasis.get(kept.surface.id);
+    if (keptBasis) surfaceBasis.set(second.surface.id, keptBasis);
   }
 
   // First pass: resolve each pending surface's final EnergyPlus boundary condition and
@@ -1635,9 +1803,21 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     }
     surfacesObj[ps.name] = surfEntry;
     surfaceSources.set(`BuildingSurface:Detailed.${ps.name}.vertices`, ps.source);
+    const basis = useAirBoundaryConstruction ? { source: "air-boundary" as const } : surfaceBasis.get(surface.id);
+    if (basis) {
+      surfaceConstructionEvidence.set(surface.id, {
+        constructionName: String(surfEntry.construction_name),
+        ...basis,
+        epSurfaceName: ps.name,
+        spaceId: ps.spaceId,
+        ...(surface.sourceElementId ? { sourceElementId: surface.sourceElementId } : {}),
+      });
+    }
 
     // EnergyPlus forbids windows/doors on Adiabatic or Ground surfaces.
     if (outsideBoundaryCondition === "Adiabatic" || outsideBoundaryCondition === "Ground") {
+      const reason = outsideBoundaryCondition === "Adiabatic" ? "left-off-adiabatic" : "left-off-ground";
+      for (const sub of surface.subSurfaces) recordOpeningDefault(matReg, reason, sub.elementId, { spaceId: ps.spaceId, epSurfaceName: ps.name });
       continue;
     }
 
@@ -1669,7 +1849,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
           continue;
         }
       }
-      const subConstructionName = resolveSubSurfaceConstruction(matReg, sub, model);
+      const subConstructionName = resolveSubSurfaceConstruction(matReg, sub, model, { spaceId: ps.spaceId, epSurfaceName: ps.name });
       subSurfaceConstructionNames.set(sub.id, subConstructionName);
       const fenEntry: Record<string, unknown> = {
         surface_type: sub.openingType === "door" ? "Door" : "Window",
@@ -1700,6 +1880,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     }
 
     if (ps.glazedWindow && outsideBoundaryCondition === "Outdoors") {
+      if (surface.sourceElementId) {
+        recordGlazingDefaults(matReg, surface.sourceElementId, { spaceId: ps.spaceId, epSurfaceName: ps.name }, ps.glazedWindow.glazing);
+      }
       const fenName = makeUniqueName(`${ps.name}_Glazing`, usedFenNames);
       const c = ps.centroid;
       const fenEntry: Record<string, unknown> = {
@@ -1719,6 +1902,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   }
 
   warnings.push(...roofedOpeningNotices(model, pendingSurfaces.map((ps) => ps.surface)));
+  warnings.push(...energyPlusDefaultNotes({ surfaceConstructionEvidence, openingDefaults: matReg.openingDefaults }));
 
   // Emit Shading:Building:Detailed
   const sortedShadings = [...rawBoundaries.shadingSurfaces].sort((a, b) => byLex(a.id, b.id));
@@ -1991,7 +2175,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         ...(opts.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: opts.indoorRelativeHumidity } : {}),
       })
     : undefined;
-  if (staged) warnings.push(...stagedUnitWarnings(staged.report));
+  // The ordinary export has said some of these already, in the same words.
+  if (staged) warnings.push(...stagedUnitWarnings(staged.report).filter((w) => !warnings.includes(w)));
   if (roomCapacitance) warnings.unshift(...roomCapacitanceNotes(roomCapacitance));
   const docWithHvac = { ...(staged?.doc ?? ventilation?.doc ?? docWithoutVentilation), ...(roomCapacitance ? roomCapacitanceObjects(roomCapacitance, runRooms) : {}) };
 
@@ -2061,6 +2246,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     splitRooms,
     counts,
     surfaceConstructionNames,
+    surfaceConstructionEvidence,
+    openingDefaults: matReg.openingDefaults,
     surfaceThermalAssemblies,
     subSurfaceConstructionNames,
     invalidGlazingConstructions: matReg.invalidGlazingConstructions,

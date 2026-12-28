@@ -2,12 +2,12 @@ import * as THREE from "three";
 import { isMesh } from "./scene-objects";
 import { VIEW_LIGHT_ENVIRONMENTS, type Lamp, type PhotometricDistribution } from "@permitzip/bim-kernel";
 import { Eyes, EYES_OPEN, FLICKER_GROUPS, flickerGroup } from "./walk-light";
-import { openUnder, toneCurve } from "./tone-curve";
+import { toneCurve } from "./tone-curve";
 import { MM, kernelToScene } from "./coords";
 import { luminance } from "./adaptive-ink";
 import { buildMoodEnvironment, disposeEnvironmentTexture, environmentLight } from "./procedural-textures";
-import { LAMP_DECAY, LampGrid, LampsNear, lampHeadroom, lampReachM, type RoomLamp } from "./room-lamps";
-import { brighter, type RoomsLit } from "./room-light";
+import { brighter, LAMP_DECAY, LampGrid, LampsNear, lampHeadroom, lampReachM, type RoomLamp } from "./room-lamps";
+import type { RoomsLit } from "./room-light";
 import { lampWhiteness, usedToLamps } from "./lamp-white";
 import { buildIesSpotTexture, buildIesSpotTexture2d } from "./ies-cookie";
 
@@ -836,6 +836,8 @@ export class SceneLightingController {
    */
   private readonly standInLight = new THREE.HemisphereLight();
   private standInWanted = false;
+  /** Whether the room was lit with an environment picture in the scene. */
+  private litWithPicture = false;
   /** The lamps chosen from, best first once a camera has moved. */
   private scored: { cand: PrecomputedSpotCandidate; score: number }[] = [];
   /** Used over and over, so choosing lamps makes nothing to clean up. */
@@ -1016,7 +1018,6 @@ export class SceneLightingController {
       const { up, down } = environmentLight(active.mood);
       this.standInLight.color.copy(up);
       this.standInLight.groundColor.copy(down);
-      this.standInLight.intensity = active.envIntensity;
     }
     this.settleStandIn();
 
@@ -1047,9 +1048,10 @@ export class SceneLightingController {
     return cfg;
   }
 
-  /** Whether the stand-in lights what is drawn next. A style can bring its own environment picture after `apply`. */
+  /** Whether the stand-in lights what is drawn next. A style can bring its own environment picture after `apply`, and then rooms are lit again. */
   private settleStandIn(): void {
     this.standInLight.visible = this.standInWanted && !this.scene.environment;
+    if (this.litWithPicture !== Boolean(this.scene.environment)) this.lightRoom();
   }
 
   /** Dip the lamps: one level, 0 to 1, for each flicker group. Grows with the pooled lights and lens colors, never with the lamps in the model. */
@@ -1118,6 +1120,7 @@ export class SceneLightingController {
    */
   private lightRoom(): void {
     this.roomsVersion++;
+    this.litWithPicture = Boolean(this.scene.environment);
     const { lit, roomLamps, hemiLight, roomColor } = this;
     const inside = 1 - this.openSky;
     const lamps = this.roomGivesBack && roomLamps && !Number.isNaN(this.litFrom.x);
@@ -1126,6 +1129,7 @@ export class SceneLightingController {
     if (lamps) this.lampsNear.givenBack((group) => this.lampLevel(group), this.eyes.lamps, 1 - this.amongLamps(lit), roomColor);
     if (this.scene.fog && lit.fog) this.scene.fog.color.setHex(lit.fog.colorHex).add(this.scratchColor.copy(roomColor).multiplyScalar(HAZE));
     const { sky, ground } = this.daylight(lit, inside);
+    this.standInLight.intensity = lit.envIntensity * (1 - SURROUNDINGS_IN * inside);
     this.fillLight.color.setHex(lit.fillColorHex);
     if (inside > 0) this.fillLight.color.lerp(this.dayColor.copy(DAY_INDOORS).multiplyScalar(luminance(this.fillLight.color)), inside);
     // Darkness takes daylight away and leaves lamps, so it leaves what a room gives back of them too: a dimmer holds that back.
@@ -1141,7 +1145,7 @@ export class SceneLightingController {
   }
 
   private expose(): void {
-    this.renderer.toneMappingExposure = this.exposure * openUnder(this.renderer.toneMapping, this.eyes.open);
+    this.renderer.toneMappingExposure = this.exposure * this.eyes.open;
   }
 
   /** Whether the picture is meant to look real, which decides how light turns into colors. */
@@ -1175,7 +1179,7 @@ export class SceneLightingController {
       const below = Math.max(luminance(ground), above * FROM_FLOOR);
       sky.lerp(this.dayColor.copy(DAY_INDOORS).multiplyScalar(above), inside);
       ground.lerp(this.dayColor.copy(DAY_INDOORS).multiplyScalar(below), inside);
-      if (this.scene.environment) {
+      if (this.scene.environment || this.standInWanted) {
         const { up, down } = environmentLight(lit.mood);
         const moved = lit.envIntensity * SURROUNDINGS_IN * inside;
         sky.add(this.dayColor.copy(DAY_INDOORS).multiplyScalar(luminance(up) * moved));
@@ -1187,6 +1191,7 @@ export class SceneLightingController {
 
   /** How each room is lit, whoever looks at it from wherever. Null while rooms have no light of their own. */
   roomsLit(): RoomsLit | null {
+    this.settleStandIn();
     const { lit } = this;
     if (!lit?.lightsRooms) return null;
     return {
@@ -1199,8 +1204,10 @@ export class SceneLightingController {
       day: (sky, ground) => {
         this.daylight(lit, 1, { color: sky, groundColor: ground });
         if (!this.standInWanted || this.scene.environment) return;
-        sky.add(this.dayColor.copy(this.standInLight.color).multiplyScalar(this.standInLight.intensity));
-        ground.add(this.dayColor.copy(this.standInLight.groundColor).multiplyScalar(this.standInLight.intensity));
+        // As much of the stand-in as stays of the picture it is there for (`leftInRooms`).
+        const left = lit.envIntensity * (1 - SURROUNDINGS_IN);
+        sky.add(this.dayColor.copy(this.standInLight.color).multiplyScalar(left));
+        ground.add(this.dayColor.copy(this.standInLight.groundColor).multiplyScalar(left));
       },
       fromAbove: FROM_ABOVE,
     };
@@ -1246,6 +1253,7 @@ export class SceneLightingController {
     hemiLight.color.setHex(lit.hemiSkyHex);
     hemiLight.groundColor.setHex(lit.hemiGroundHex);
     hemiLight.intensity = lit.hemiIntensity;
+    this.standInLight.intensity = lit.envIntensity;
     this.fillLight.color.setHex(lit.fillColorHex);
     if (this.scene.fog && lit.fog) this.scene.fog.color.setHex(lit.fog.colorHex);
   }

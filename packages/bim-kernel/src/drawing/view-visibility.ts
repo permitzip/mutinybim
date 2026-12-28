@@ -11,6 +11,7 @@ import { kindRowOf, storedField } from "../kinds";
 import { classesOnOtherLevels, classOnLevels } from "../registry/class-plan-graphics-point";
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
+import { carriesRiser } from "../routing/run-direction";
 import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
 import { activeCategoryRegistry } from "../categories/registry";
 import { lookTone } from "../categories/resolve";
@@ -289,6 +290,14 @@ export function standsAboveCut(model: ModelState, view: Pick<ViewElement, "viewT
   };
 }
 
+/** A part below the view range can still be drawn as a screened floor reference. */
+export function screenedFloorUnderlay(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, el: BimElement, floor: number): boolean {
+  if (el.kind !== "part" || view.viewType !== "ceiling_plan" || !view.props?.showFloorUnderlay) return false;
+  if (view.props.discipline && disciplineCovers(view.props.discipline, partitionOf(el).discipline)) return false;
+  const z = elementHeightRange(model, el, floor);
+  return !!z && z[1] <= floor + planCutHeightMm(view) + 1 && z[1] >= floor - 10;
+}
+
 /**
  * What a plan leaves out by height, as one test, shared by the printed plan, picking and the live
  * model so they always agree: outside its view range (`planHeightRangeExcludes`), or a cover or framing above its cut (`planCutLeavesOut`).
@@ -296,7 +305,9 @@ export function standsAboveCut(model: ModelState, view: Pick<ViewElement, "viewT
 export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const range = planHeightRangeExcludes(model, view);
   const aboveCut = planCutLeavesOut(model, view);
-  return range && aboveCut ? (el) => range(el) || aboveCut(el) : (range ?? aboveCut);
+  if (!range) return aboveCut;
+  const floor = viewFloor(model, view);
+  return el => !!aboveCut?.(el) || (range(el) && !screenedFloorUnderlay(model, view, el, floor));
 }
 
 /**
@@ -470,10 +481,10 @@ function cachedMemberHeightRange(model: ModelState, el: BimElement): readonly [n
   return z;
 }
 
-/** Each element with the floor of the level it stands on (legacy walls and columns are placed from it). */
-export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, selected?: readonly BimElement[]): Array<{ readonly el: BimElement; readonly floorMm: number }> {
-  const reach = planReachRange(model, view);
-  if (!reach) return [];
+/** The other levels whose work can reach into a plan's heights, by name, with each one's floor. */
+export function otherLevelFloors(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, reach = planReachRange(model, view)): ReadonlyMap<string, number> {
+  const floors = new Map<string, number>();
+  if (!reach) return floors;
   const own = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm) ?? new Set<string>();
   const others = modelLevels(model).filter((l) => !own.has(l.name));
   let belowStory = -Infinity;
@@ -488,8 +499,22 @@ export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "view
   // datum (e.g. L1 Ceiling at 9'-0") never blocks elements hosted on the story below (Level 1)
   // that rise into this floor's under-slab / floor-plan range.
   const below = belowStory > -Infinity ? belowStory : belowAny;
-  const floors = new Map<string, number>();
   for (const l of others) if (l.elevationMm <= reach.highMm && l.elevationMm >= below) floors.set(l.name, l.elevationMm);
+  return floors;
+}
+
+/** What a plan can show of any level: the kinds and component classes `levelElements` adds, and the pieces that say which way a riser goes. Read once, in the model's own pack scope. */
+export function drawnOffTheirLevel(): (el: BimElement) => boolean {
+  const kinds = new Set(["grid", "column", ...elementKindTable().kinds.filter((k) => kindRowOf(k)?.spansLevels)]);
+  const classes = classesOnOtherLevels();
+  return (el) => kinds.has(el.kind) || carriesRiser(el) || (el.kind === "component" && el.classId !== undefined && classes.has(el.classId));
+}
+
+/** Each element with the floor of the level it stands on (legacy walls and columns are placed from it). */
+export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, selected?: readonly BimElement[]): Array<{ readonly el: BimElement; readonly floorMm: number }> {
+  const reach = planReachRange(model, view);
+  if (!reach) return [];
+  const floors = otherLevelFloors(model, view, reach);
   if (floors.size === 0) return [];
   const out: Array<{ el: BimElement; floorMm: number }> = [];
   const accepts = (p: ReturnType<typeof partitionOf>) => p.zone !== DOCUMENT_ZONE && floors.has(p.level);

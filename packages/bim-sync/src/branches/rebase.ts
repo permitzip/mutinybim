@@ -17,6 +17,9 @@ import {
   settingsAt,
   sinceLandings,
   stateAt,
+  carryingCutShortWords,
+  notDeletedWords,
+  recordsNotDeleted,
   threeWayMerge,
   threeWayMergeSettings,
   withUpgradePolicy,
@@ -28,6 +31,7 @@ import {
   type MergeConflict,
   type MergeResolution,
   type MergeWrite,
+  type RecordNotDeleted,
   type ModelSettings,
   type ModelState,
   type UpgradePolicy,
@@ -36,6 +40,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import { thisServerReads } from "../upgrade-policy";
 import { targetSinceFork, type HistoryReader, type MergeFork } from "./history";
+import type { ReceivedReader } from "./received";
 import { BranchRefusal } from "./registry";
 
 /**
@@ -75,6 +80,8 @@ export interface ComputeBranchRebaseInput {
    * branch onto that line at its head, so it is never `up_to_date`.
    */
   readonly fork?: MergeFork;
+  /** Reads what the line rebased onto already has of the branch's work through other branches. Absent: only the branch's own landings count. */
+  readonly received?: ReceivedReader;
 }
 
 /**
@@ -127,6 +134,9 @@ export type ComputedBranchRebase =
       readonly conflicts: readonly MergeConflict[];
       /** Stored records kept as the branch had them, each with the problem it already had. */
       readonly warnings?: readonly BranchRebaseWarning[];
+      /** Records the branch had deleted that are back, since nothing proves the other line got them from here. */
+      readonly notDeleted?: readonly RecordNotDeleted[];
+      readonly checkCutShort?: boolean;
       readonly message: string;
     };
 
@@ -259,14 +269,27 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
       baseSettings = firstBranchSettings ?? mainHeadModel.settings;
     }
   }
-  // A part of this branch that already landed moved where the two sides last agreed.
+  const pin = input.fork?.targetPin ?? oldBase;
+  const through = await input.received?.({
+    source: { modelId: branch.modelId, start: branch, head: branchHead, from: oldBase, base: readBase, changes: branchChanges, now: readBranch },
+    target: { sharedRevision: pin, after: pin, changes: mainChanges, now: readMain },
+  });
+  // A part of this branch that already landed, itself or through another branch, moved where the two sides last agreed.
   const since = sinceLandings({
     branchModelId: branch.modelId, baseRevision: oldBase, base: readBase, baseSettings, targetChanges: mainChanges, branchChanges,
     connections: {
       branch: netConnectionChanges(branchChanges, oldBase, branchHead),
       main: fork ? fork.connections : netConnectionChanges(mainChanges, oldBase, mainHead),
     },
+    ...(through ? { received: through.received } : {}),
   });
+  // What the branch deleted and gets back, since nothing proves the other line got it from here.
+  const notDeleted = recordsNotDeleted({ base: since.base, target: readMain, source: readBranch, changedOnSource: onBranch, settled: since.settled });
+  const cameBack = {
+    ...(notDeleted.length > 0 ? { notDeleted } : {}),
+    ...(through?.cutShort ? { checkCutShort: true } : {}),
+  };
+  const backWords = [notDeletedWords(notDeleted, `"${branch.name}"`, onto, "update"), through?.cutShort ? carryingCutShortWords(onto) : ""].filter(Boolean).map((words) => ` ${words}`).join("");
   const mainDocElements = elementsOfKind(mainHeadModel.elements, "view", "viewport", "drawing_item");
   // The model's own add-ons say what its catalog records are named by.
   const merged = withModelStatePacks(mainHeadModel, () =>
@@ -320,7 +343,8 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
       ownChangeset: null,
       autoMergedIds,
       conflicts: [],
-      message: `Rebased "${branch.name}" onto ${onto} Rev ${mainHead} (fast-forward from Rev ${oldBase}).${reparentedWords(input, onto)}`,
+      message: `Rebased "${branch.name}" onto ${onto} Rev ${mainHead} (fast-forward from Rev ${oldBase}).${reparentedWords(input, onto)}${backWords}`,
+      ...cameBack,
     };
   }
 
@@ -352,6 +376,8 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
         },
       },
     ),
+    // Both sides' records are read whole here, so what the branch cleared was cleared on purpose.
+    thisServerReads,
   );
 
   // A record the branch already stores, untouched by Main and by this merge, is not this rebase's
@@ -420,7 +446,8 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     autoMergedIds,
     conflicts: [],
     ...(warnings.length > 0 ? { warnings } : {}),
-    message: `Rebased "${branch.name}" onto ${onto} Rev ${mainHead} (from Rev ${oldBase}; ${replayDesc}${autoPart}).${reparentedWords(input, onto)}${warning ? " " + warning : ""}${keptWords(warnings)}`,
+    message: `Rebased "${branch.name}" onto ${onto} Rev ${mainHead} (from Rev ${oldBase}; ${replayDesc}${autoPart}).${reparentedWords(input, onto)}${warning ? " " + warning : ""}${keptWords(warnings)}${backWords}`,
+    ...cameBack,
   };
 }
 
