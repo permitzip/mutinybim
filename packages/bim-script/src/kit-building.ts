@@ -119,6 +119,8 @@ import {
   partOnPartRef,
   planLevelSync,
   positionOnNewLevel,
+  previewCreationPhase,
+  previewDemolitionPhase,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -153,6 +155,7 @@ import {
   type Command,
   type FloorRoomCoverage,
   type GroupAssignmentReview,
+  type PhaseFieldReview,
   type LevelSyncPlan,
   type LoadAnchor,
   type LoadService,
@@ -2080,6 +2083,15 @@ const SLAB_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["tag", "barSize", 
 const DECK_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["spanDirectionDeg", "profile", "gauge", "deckType", "reference", "instructions"]);
 const COLUMN_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["footing", "basePlate", "basePlateSize", "note", "gradeNote"]);
 
+const GROUP_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; group: string }>({ ids: true, group: true });
+const PHASE_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; phase: string | null }>({ ids: true, phase: true });
+
+function reviewScopeIssue(ctx: ScriptContext): string | null {
+  const slice = sliceOf(ctx);
+  if (slice?.areaOnly) return "Review the whole model without a level or zone filter so all selected elements and locks are visible.";
+  return slice?.complete === true ? null : "Include all model kinds (set reads: { all: true }) so the review sees phase order and the current group, category and element locks.";
+}
+
 export const building = {
   /** Record the flag and its evidence together. Replacing an existing decision requires its exact id. */
   setSprinklered(ctx: ScriptContext, spec: SprinkleredSpec, replaceId?: string): string {
@@ -2347,8 +2359,24 @@ export const building = {
   },
   /** One review of assigning the eligible selected ids to one existing group; does not write. */
   groupAssignmentReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly group: string }): GroupAssignmentReview {
-    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds (set reads: { all: true }) before reviewing group assignment, so the review sees the current group, category and element locks." };
+    assertKnownOptions(spec, GROUP_REVIEW_OPTIONS, "building.groupAssignmentReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
     return onWorking(ctx, "building.groupAssignmentReview", (model) => previewGroupAssignment(model, spec.ids, spec.group));
+  },
+  /** One review of changing only Built in on the selected ids: a row and reason for each, and a set_element_phases command for the eligible ones. Does not write. */
+  creationPhaseReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly phase: string }): PhaseFieldReview {
+    assertKnownOptions(spec, PHASE_REVIEW_OPTIONS, "building.creationPhaseReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
+    return onWorking(ctx, "building.creationPhaseReview", (model) => previewCreationPhase(model, spec.ids, spec.phase));
+  },
+  /** One review of setting, or with null clearing, only Demolished in on the selected ids. Does not write. */
+  demolitionPhaseReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly phase: string | null }): PhaseFieldReview {
+    assertKnownOptions(spec, PHASE_REVIEW_OPTIONS, "building.demolitionPhaseReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
+    return onWorking(ctx, "building.demolitionPhaseReview", (model) => previewDemolitionPhase(model, spec.ids, spec.phase));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
   syncLevels(ctx: ScriptContext, spec: LevelSyncSpec): void {

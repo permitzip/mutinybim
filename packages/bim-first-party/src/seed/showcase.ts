@@ -89,6 +89,7 @@ import { showcaseInstallSheet } from "./showcase-install-sheet";
 import { showcasePcfLineworkSheet } from "./showcase-pcf-linework";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
+import { showcaseEstimateArithmeticSheet } from "./showcase-estimate-arithmetic";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { PONDING_GROUP, showcasePonding } from "./showcase-ponding";
@@ -224,6 +225,7 @@ import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
 import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
+import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
@@ -356,6 +358,7 @@ import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-ther
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
+import { showcaseIfcWorkScheduleSheet } from "./showcase-ifc-work-schedule";
 import { showcaseRecordEvidenceDecision, showcaseRecordEvidenceSheet } from "./showcase-record-evidence";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
@@ -370,12 +373,14 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
+import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseMetricsPackageSheet } from "./showcase-metrics-package";
 import { showcaseBcfImportSheet } from "./showcase-bcf-import";
 import { showcaseRecordSet } from "./showcase-record-set";
+import { showcaseBulkPhaseReview } from "./showcase-bulk-phase-review";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
@@ -440,6 +445,7 @@ import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipme
 import { HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN, showcaseHydronicBranches, showcaseHydronicBranchesSheet } from "./showcase-hydronic-branches";
 import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } from "./showcase-unit-drop";
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
+import { showcaseWallCopy, showcaseWallCopySheet, showcaseWallCopySource } from "./showcase-wall-copy";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, PIECE_MARK_TAG_STYLE, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams, showcaseTieBeamCheck } from "./showcase-beam-concrete";
 import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
@@ -8902,6 +8908,7 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   m = showcaseAssetBasisPlate(m, runCmds);
+  m = showcaseFireEvidencePlate(m, runCmds);
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
@@ -9608,6 +9615,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTypicalFloorRejoinUnit(m));
   m = runCmds(m, showcaseTypicalFloorRejoinCopy(m));
   m = runCmds(m, showcaseTypicalFloorRejoinSheet(m));
+  // A-1170 (#2325): a wall with its door and one window copied to Level 2; the other window stays behind.
+  m = runCmds(m, showcaseWallCopySource());
+  const wallCopy = showcaseWallCopy(m);
+  m = runCmds(m, wallCopy.commands);
+  m = runCmds(m, showcaseWallCopySheet(m, wallCopy.leftBehind));
   // M-210: condensate drains routed square to fan coil units turned 6° and 0.41° off the model's axes (parts.connectorAt).
   m = runCmds(m, showcaseConnectorFrameUnits());
   m = runCmds(m, showcaseConnectorFrameRuns(m));
@@ -10507,6 +10519,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-930: which of four chosen records an IFC export writes as its own object, as a read-only script asks
   // with documents.exportModel({ format: "ifc", recordEvidenceIds }).
   m = runCmds(m, showcaseIfcRecordEvidenceSheet());
+  // Sheet C-116 (#2306): the construction stages as an IFC work schedule, as a read-only script exports them with
+  // documents.exportModel({ format: "ifc", include4d: true }).
+  m = runCmds(m, showcaseIfcWorkScheduleSheet());
   // Sheet G-019 (#2329): every page and cell one decision cites, beside the value each supports, as
   // documents.recordEvidence(ctx, recordId) lists them. Two schedule cells disagree and stay on separate rows.
   m = runCmds(m, [showcaseRecordEvidenceDecision()]);
@@ -10547,6 +10562,9 @@ function buildShowcase(modelId: string): ModelState {
   // that works the lines again from the storm elements each time the sheet draws, with the measure cost.versionDelta
   // reads between saved versions; quantities only.
   m = runCmds(m, showcaseVersionDeltaSheet());
+  // G-906: a synthetic supplied estimate's own arithmetic (quantity x rate, units, unmarked negatives, a subtotal
+  // passed as a line, printed subtotals), checked before it is pinned. Kinds and source rows only, no amounts.
+  m = runCmds(m, showcaseEstimateArithmeticSheet());
   // G-995: the construction stage of four E&SC elements, a live block read again each time the sheet draws; the
   // Versions panel and schedule.stageAt read the same rows at a saved revision.
   m = runCmds(m, showcaseStageMembershipSheet());
@@ -10696,6 +10714,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCommissioningSheet());
   // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
   m = runCmds(m, showcaseSiteSafetyZones(H1));
+  m = runCmds(m, showcaseSiteSafetySeries(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
   // M-620 to M-622 (#2293): the data hall supply header in prefab spools, one live sheet per spool with its cut list.
@@ -10735,6 +10754,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.
   m = runCmds(m, showcaseDaylightStudySheet());
   m = runCmds(m, showcaseFpMinimum());
+  // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
+  m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
   m = runCmds(m, showcaseRecordSet(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
