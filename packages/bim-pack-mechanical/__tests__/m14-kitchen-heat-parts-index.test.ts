@@ -139,6 +139,16 @@ describe("m14 kitchen heat reads the parts a space holds", () => {
     }
   });
 
+  it("distinguishes contradictory pasted hood phrases from an omitted hood when a fallback exists", () => {
+    const rows = [["Fryer", "hooded", 14500, 2100], ["Fryer", "no hood", 22000, 9000], ["Fryer", null, 8000, 1000]];
+    const sources = { firm: [{ ...FIRM, rows }] };
+    expect(draftHeatGainCell("Fryer, hooded, no hood", sources)?.text).toBe("Say hooded or not hooded");
+    expect(draftHeatGainCell("Fryer, no hood, under a hood", sources)?.text).toBe("Say hooded or not hooded");
+    expect(draftHeatGainCell("Fryer", sources)?.text).toBe("9,000 Btu/h");
+    expect(draftHeatGainCell("Fryer, hooded", sources)?.text).toBe("16,600 Btu/h");
+    expect(draftHeatGainCell("Fryer, no hood", sources)?.text).toBe("31,000 Btu/h");
+  });
+
   it("never uses an unhooded row for a hooded appliance, but allows an unspecified hood", () => {
     const { elements } = kitchen().head;
     const table = { ...FIRM, rows: [["Fryer", "not hooded", 22000, 9000]] };

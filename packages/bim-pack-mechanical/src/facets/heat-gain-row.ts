@@ -85,7 +85,8 @@ export function draftHeatGainCell(description: string, sources: KitchenHeatSourc
   if (!appliance) return null;
   const yes = phrases.some((p) => HOODED_WORDS.has(p));
   const no = phrases.some((p) => UNHOODED_WORDS.has(p));
-  const hooded = yes === no ? null : yes;
+  if (yes && no) return { text: "Say hooded or not hooded", title: `Remove the conflicting hood description for ${appliance} before selecting a row in '${table.name}'.` };
+  const hooded = yes || no ? yes : null;
   const row = kitchenHeatRowFor(rows, { appliance, hooded });
   if (!row) {
     if (hooded === null) return { text: "Say hooded or not hooded", title: `Specify whether ${appliance} is under a hood to select a row in '${table.name}'.` };
