@@ -56,6 +56,29 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(renders[1]?.regionMm?.max.x).toBeGreaterThan(renders[3]!.regionMm!.max.x);
   });
 
+  it("keeps a near miss on the sheet without assigning it to a plan in either review read", async () => {
+    let model = runCmd(makeModel(), { type: "update_sheet_markup", itemId: "mk-1", status: "resolved" });
+    model = runCmd(model, { type: "set_view_crop", viewId: "view-mech", keepViewportCenter: true,
+      crop: { min: { x: 0, y: 0 }, max: { x: 4800, y: 4800 } } });
+    model = runCmd(model, { type: "add_sheet_markup", itemId: "near", sheetId: "sheet-m101",
+      points: [{ x: 220, y: 210 }, { x: 260, y: 170 }] });
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        ctx.report("sheets", markups.sheetsWithMarkups(ctx));
+        ctx.report("items", markups.list(ctx, "M-101", { status: "open" }));
+        ctx.report("control", markups.list(ctx, "M-101", { status: "resolved" }));
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "near" });
+    if (output.kind !== "edits") throw new Error("Expected review reads");
+    expect(output.report).toMatchObject([
+      { label: "sheets", value: [{ markupIds: ["near"], viewports: [] }] },
+      { label: "items", value: [{ id: "near", viewports: [] }] },
+      { label: "control", value: [{ id: "mk-1", viewports: [{ viewportId: "vp-mech" }] }] },
+    ]);
+  });
+
   it("lists marked sheets, reads markups, and queues renders in a read-only script", async () => {
     const model = makeModel();
     const script = defineScript({
