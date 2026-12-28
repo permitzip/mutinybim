@@ -114,8 +114,11 @@ building.compartment :: compartment(ctx: ScriptContext, spec: CompartmentSpec): 
 building.compartmentReport :: compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport
 building.copyMembers :: copyMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): string[]
 building.copyToLevels :: copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
+building.countertop :: countertop(ctx: ScriptContext, spec: CountertopSpec): string
+building.countertopReport :: countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]
 building.createPhase :: createPhase(ctx: ScriptContext, spec: { name: string; after?: string | null; id?: string }): string
 building.curtainWall :: curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string
+building.curtainWallPanels :: curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels
 building.daylight :: daylight(ctx: ScriptContext, spec?: DaylightStudySpec): DaylightStudy
 building.deleteLoadTemplate :: deleteLoadTemplate(ctx: ScriptContext, key: string): void
 building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
@@ -139,6 +142,8 @@ building.grid :: grid(ctx: ScriptContext, spec: GridSpec): string
 building.gridIntersection :: gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }
 building.groupAssignmentReview :: groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview
 building.hollowMetalFrame :: hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo
+building.hollowMetalFrameInputs :: hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null
+building.hollowMetalFrameWalls :: hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }
 building.hollowMetalWallChange :: hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
 building.hollowRectangle :: hollowRectangle(ctx: ScriptContext, spec: { readonly for: "beam" | "column"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure }): { readonly outline: readonly PlanPoint[]; readonly sectionHole: readonly PlanPoint[] }
 building.inspectAssembly :: inspectAssembly(ctx: ScriptContext, elementOrTypeId: string): AssemblyThermalInspection
@@ -169,6 +174,7 @@ building.openingHole :: openingHole(ctx: ScriptContext, openingId: string): Open
 building.openingSill :: openingSill(ctx: ScriptContext, openingId: string): number
 building.passageBottleneckEvidence :: passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
 building.pathOfTravel :: pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
+building.pathOfTravelInPhases :: pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
 building.pedestal :: pedestal(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly height: Measure; readonly shape?: "rectangular" | "round"; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
 building.phaseStatus :: phaseStatus(ctx: ScriptContext, ids: readonly string[], phase: string): Readonly<Record<string, "new" | "existing" | "demolished" | "temporary" | "future" | "gone">>
 building.pile :: pile(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly diameter: Measure; readonly length?: Measure; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
@@ -182,6 +188,7 @@ building.previewSpaceDelete :: previewSpaceDelete(ctx: ScriptContext, spaceId: s
 building.previewSpaceRejoin :: previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview
 building.rafterInsulation :: rafterInsulation(ctx: ScriptContext, spec: { readonly id?: string; readonly roof: string; readonly facetIndex?: number; readonly rafters: readonly [string, string]; readonly startEdge: readonly [PlanPoint, PlanPoint]; readonly endEdge: readonly [PlanPoint, PlanPoint]; readonly material: string; readonly thickness: Measure }): string
 building.railing :: railing(ctx: ScriptContext, spec: { readonly level: string; readonly from?: PlanPoint; readonly to?: PlanPoint; readonly points?: readonly PlanPoint[]; readonly closed?: boolean; readonly height?: Measure; readonly style?: 'glass' | 'picket' | 'cable' | 'horizontal_bar' | 'solid'; readonly postSpacing?: Measure; readonly balusterSpacing?: Measure; readonly handrail?: boolean; readonly baseOffset?: Measure; readonly material?: string; readonly id?: string }): string
+building.ratedOpenings :: ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings
 building.ratings :: ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport
 building.readCampusDisciplineHandoff :: readCampusDisciplineHandoff(ctx: ScriptContext, input: CampusDisciplineHandoff): CampusDisciplineHandoffResult
 building.readCampusFootprints :: readCampusFootprints(ctx: ScriptContext, input: CampusFootprintReview): CampusFootprintReviewResult
@@ -198,6 +205,7 @@ building.roofType :: roofType(ctx: ScriptContext, spec: RoofTypeSpec): string
 building.room :: room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string
 building.roomAssemblyProvenance :: roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport
 building.roomConstraints :: roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult
+building.roomFinishSchedule :: roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
@@ -237,6 +245,7 @@ building.space :: space(ctx: ScriptContext, spec: { level: string; number: strin
 building.spaceBoundaries :: spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport
 building.spaceInWalls :: spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string
 building.spaceUses :: spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]
+building.stackFloors :: stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption
 building.stair :: stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly tread?: Measure; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
 building.steelTruss :: steelTruss(ctx: ScriptContext, spec: SteelTrussSpec): WoodTrussInfo
 building.stemWall :: stemWall(ctx: ScriptContext, spec: StemWallSpec): string
@@ -284,18 +293,21 @@ checks.configureRules :: configureRules(ctx: ScriptContext, spec: ConfigureRules
 checks.constructability :: constructability(ctx: ScriptContext, spec?: ConstructabilitySpec): ConstructabilityReview
 checks.disciplinesInUse :: disciplinesInUse(ctx: ScriptContext): DisciplinesInUseReport
 checks.doorClearance :: doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
+checks.drivenMotion :: drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
 checks.exitWidth :: exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
 checks.fallHazards :: fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport
 checks.findingLedger :: findingLedger(ctx: ScriptContext, spec?: FindingLedgerSpec): FindingTrace
 checks.floorFinishCoverage :: floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage
 checks.groupedClashReport :: groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport
 checks.gutterCoverage :: gutterCoverage(ctx: ScriptContext, spec: GutterCoverageSpec): GutterCoverage
+checks.heldTrack :: heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>
 checks.historyGraph :: historyGraph(ctx: ScriptContext, spec: { mainModelId: string; mainHead: number; mainCommits: readonly Record<string, unknown>[]; branches: readonly Record<string, unknown>[]; branchCommits: Record<string, readonly Record<string, unknown>[]>; versions: readonly Record<string, unknown>[]; activeLineageId?: string }): { lanes: readonly Record<string, unknown>[]; nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; mainHead: number; totalCommits: number }
 checks.inspectDecision :: inspectDecision(ctx: ScriptContext, spec: { subjectId: string; obstacleId: string; commandId: string; sequence: number }): Promise<DecisionReview>
 checks.insulationFit :: insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult
 checks.insulationPenetration :: insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult
+checks.loadedHandover :: loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>
 checks.mergeBranches :: mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; changedOnTheirs?: readonly string[]; changedOnOurs?: readonly string[]; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[]; baseSettings?: ModelSettings; oursSettings?: ModelSettings; theirsSettings?: ModelSettings }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[]; settings?: SettingsMergeResult }
-checks.move :: move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>
+checks.move :: move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>; move(ctx: ScriptContext, spec: readonly [VehicleCheckSpec, VehicleCheckSpec]): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>
 checks.openEnds :: openEnds(ctx: ScriptContext, spec?: OpenEndsSpec): OpenEndsReport
 checks.openSpaceBoundaries :: openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult
 checks.orphanRuns :: orphanRuns(ctx: ScriptContext, options?: OrphanRunsOptions): OrphanRunsReport
@@ -303,6 +315,7 @@ checks.partInventory :: partInventory(ctx: ScriptContext, spec: PartInventorySpe
 checks.partialApplyPlan :: partialApplyPlan(ctx: ScriptContext, spec: { commands: readonly Record<string, unknown>[]; keep: readonly string[] }): { ok: boolean; same: boolean; changes: readonly { id: string; kind: string; label: string; status: "added" | "modified" | "removed"; kept: boolean }[]; kept: readonly string[]; dropped: readonly string[]; unknown: readonly string[]; missingDependencies: readonly { kept: string; needs: string }[]; problem?: string; writes: readonly { elementId: string; removed: boolean }[] }
 checks.rebaseCommands :: rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; head?: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }
 checks.riskReport :: riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport
+checks.routedTension :: routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
 checks.routingZones :: routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport
 checks.rules :: rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]
 checks.servicesIn :: servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
@@ -312,6 +325,7 @@ checks.stairArrival :: stairArrival(ctx: ScriptContext, stairId: string, spec?: 
 checks.surfaceContacts :: surfaceContacts(spec: SurfaceContactsSpec): SurfaceContactsResult
 checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<readonly UseMoveAnswer[]>
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
+civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 civil.buildGradingSurface :: buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
@@ -333,14 +347,18 @@ civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacit
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
 civil.layoutStorm :: layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void
 civil.markSafetyZone :: markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: "restricted" | "hazard" | "muster" | "level_boundary"; from?: string; to?: string; replace?: boolean }): readonly string[]
+civil.massingFit :: massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
 civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
+civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
 civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview
 civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
+civil.road :: road(ctx: ScriptContext, spec: RoadSpec): string
+civil.roadReport :: roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
 civil.safetyZones :: safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
 civil.scaleFigure :: scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart
@@ -373,6 +391,8 @@ controls.setPoint :: setPoint(ctx: ScriptContext, points: string | readonly stri
 controls.starterPoints :: starterPoints(ctx: ScriptContext, unit: ControlDevice, options?: StarterPointsOptions): readonly (ControlPointSpec & { readonly key: string })[]
 cost.areaAllowance :: areaAllowance(ctx: ScriptContext, spec: { waste: Measure; packageArea?: Measure; rows?: readonly string[] }): readonly AreaAllowance[]
 cost.auditIntegrity :: auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit
+cost.bidPackages :: bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackageSplit
+cost.bidPackagesBlock :: bidPackagesBlock(packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackagesBlock
 cost.captureBaseline :: captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline
 cost.caseworkRuns :: caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
 cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]
@@ -401,7 +421,12 @@ cost.roofEdges :: roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: read
 cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
+cost.tileLayout :: tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout
+cost.trimStock :: trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff
 cost.versionDelta :: versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
+cost.wallFinishBands :: wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff
+cost.wallPaint :: wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff
+cost.wallPaintReview :: wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview
 ctx.acceptGhosts :: acceptGhosts(ghosts: readonly GhostPlacement[], label: string): void
 ctx.analyze :: analyze(request: ScriptAnalysisRequest): void
 ctx.calc :: calc(request: { calc: string; inputs: unknown; necEdition?: "2020" | "2023"; nec_edition?: "2020" | "2023"; plumbingEdition?: string; plumbing_edition?: string; fuelGasEdition?: string; fuel_gas_edition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }
@@ -448,6 +473,7 @@ documents.addCodeReference :: addCodeReference(ctx: ScriptContext, spec: { reado
 documents.addQuestion :: addQuestion(ctx: ScriptContext, spec: { readonly id?: string; readonly number?: string; readonly type?: "question" | "assumption" | "field_verify"; readonly text: string; readonly askOf: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } }; readonly documentRefs?: readonly { readonly kind: "sheet" | "view" | "detail"; readonly id: string; readonly detail?: string }[]; readonly blocksIssue?: boolean; readonly closeBy?: string }): string
 documents.addSubmittal :: addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string
 documents.alignmentGuides :: alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
+documents.applyBcfImport :: applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string; topics?: readonly string[] }): BcfImportApplied
 documents.applyDecisionTemplate :: applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
 documents.applyNativeStageDateRebase :: applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview
 documents.applyViewTemplate :: applyViewTemplate(ctx: ScriptContext, viewRef: string | readonly string[], templateRef: string | null, opts?: DetachViewTemplateOptions): void
@@ -467,6 +493,8 @@ documents.ceilingView :: ceilingView(ctx: ScriptContext, spec: CeilingViewSpec):
 documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
+documents.checklist :: checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist
+documents.checklistSchedule :: checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string
 documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
 documents.commissioningChecklist :: commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
 documents.commissioningChecklistBlock :: commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
@@ -530,6 +558,7 @@ documents.linkedDetails :: linkedDetails(ctx: ScriptContext, elementId: string):
 documents.listStandardNoteSets :: listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[]
 documents.mapConstructionActivities :: mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
 documents.measureDesignOption :: measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence
+documents.metricsPackage :: metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage
 documents.moveTag :: moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean; perpendicular?: boolean }): void
 documents.moveViewport :: moveViewport(ctx: ScriptContext, viewportId: string, to: SheetPoint | { by: { x: Measure; y: Measure } }): { x: number; y: number }
 documents.oneLine :: oneLine(ctx: ScriptContext, spec: { name: string; diagram: { demolition?: boolean; title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string
@@ -561,6 +590,7 @@ documents.pointIn3dView :: pointIn3dView(ctx: ScriptContext, view: string, targe
 documents.portableDisciplineBrief :: portableDisciplineBrief(input: unknown): { readonly brief: { readonly sha256: string; readonly readiness: string; readonly confirmed: readonly object[]; readonly missing: readonly object[] }; readonly markdown: string }
 documents.prepareQuestionExchange :: prepareQuestionExchange(ctx: ScriptContext, choice: QuestionExchangeSelection): QuestionExchangePacket
 documents.prepareQuestionExchangeResponse :: prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse
+documents.previewBcfImport :: previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string }): BcfImportPlan
 documents.previewProjectTemplate :: previewProjectTemplate(template: unknown, projectId: string, enableOptional?: readonly string[]): { readonly projectId: string; readonly deliverables: readonly { readonly number: string; readonly state: string }[]; readonly folders: readonly { readonly path: string }[]; readonly liveEvidence: readonly never[]; readonly history: readonly never[]; readonly values: object }
 documents.previewPublicationMetadata :: previewPublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput): PublicationMetadataReview
 documents.previewScheduleRebase :: previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown; readonly logic?: unknown }): ScheduleRebasePreview
@@ -613,6 +643,7 @@ documents.setDiagramLabel :: setDiagramLabel(ctx: ScriptContext, viewRef: string
 documents.setHomeRun :: setHomeRun(ctx: ScriptContext, viewRef: string, linkId: string, spec: HomeRunSpec | null): void
 documents.setMwbcGroup :: setMwbcGroup(ctx: ScriptContext, viewRef: string, linkIds: readonly string[], groupName: string | null): void
 documents.setNotes :: setNotes(ctx: ScriptContext, recordId: string, notes: { readonly publicNote?: string | null; readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string } }): string
+documents.setPrintCapitals :: setPrintCapitals(ctx: ScriptContext, capitals: boolean): void
 documents.setSheet :: setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void
 documents.setSwitchLegLabelOffset :: setSwitchLegLabelOffset(ctx: ScriptContext, viewRef: string, hintKey: string, memberId: string, offset: { x: Measure; y: Measure } | null): void
 documents.setTagStyle :: setTagStyle(ctx: ScriptContext, styleId: string, changes: Omit<Extract<EditCommand, { type: "update_tag_style" }>, "type" | "styleId">): void
@@ -628,6 +659,7 @@ documents.sheets :: sheets(ctx: ScriptContext, options?: { readonly order: "repo
 documents.sheetsForElements :: sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]
 documents.showLinkedElements :: showLinkedElements(ctx: ScriptContext, viewRef: string, spec: { link: string; globalIds?: readonly string[] }): readonly string[]
 documents.siteSummarySheet :: siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet
+documents.spoolSheets :: spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets
 documents.spotElevation :: spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure
 documents.stagePublicationMetadata :: stagePublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput, digest: string): { readonly draftId?: string }
 documents.staticTable :: staticTable(ctx: ScriptContext, spec: StaticTableSpec): string
@@ -819,6 +851,7 @@ parts.circle :: circle(diameter: Length, opts?: { center?: [Length, Length] }): 
 parts.connectorAt :: connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnectorRead
 parts.connectorFit :: connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead
 parts.faces :: faces: readonly ("top" | "bottom" | "front" | "back" | "left" | "right")[]
+parts.fpDeviceType :: fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition
 parts.grip :: grip(definition: PartTypeDefinition, spec: PartGripQuery): InteractionGrip | null
 parts.hosting :: hosting(ctx: ScriptContext, typeId: string): PartHostingRead
 parts.mirrorSkin :: mirrorSkin<T extends PartSkinPatch | PartSkinRing | PartSkinRegion>(drawn: T, mirror: { across: "x" | "y" | "z"; at?: Length; bodies?: Record<string, string> }): T
@@ -859,6 +892,9 @@ plumbing.previewPipeGrade :: previewPipeGrade(ctx: ScriptContext, opts: SlopeRun
 plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
+plumbing.reviewCombustionAir :: reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview
+plumbing.reviewExpansionTank :: reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview
+plumbing.reviewHotWaterLoop :: reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview
 plumbing.reviewIndirectWaste :: reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview
 plumbing.reviewRoofDrainage :: reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview
 plumbing.serviceDemand :: serviceDemand(ctx: ScriptContext, spec: ServiceDemandSpec): ServiceDemandReport
@@ -918,6 +954,7 @@ routes.branch :: branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "tu
 routes.capEnd :: capEnd(ctx: ScriptContext, opts: CapEndOptions): void
 routes.catalogKey :: catalogKey(name: string): string
 routes.changeHeight :: changeHeight(ctx: ScriptContext, spec: ChangeHeightSpec): ChangedHeight
+routes.clearSpools :: clearSpools(ctx: ScriptContext, numbers: readonly string[]): readonly string[]
 routes.conduit :: conduit(tradeSize: Measure, type: ConduitType): RunSize
 routes.connectInto :: connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string
 routes.continueToSide :: continueToSide(ctx: ScriptContext, spec: { segment: string; end: "start" | "end"; trunk: string; id?: string }): void
@@ -928,12 +965,14 @@ routes.fittingSlots :: fittingSlots(ctx: ScriptContext, spec: { domain: "duct" |
 routes.fittingTypes :: fittingTypes(ctx: ScriptContext, filter?: { domain?: "duct" | "pipe"; service?: "water" | "drainage" | "vent" | "gas" }): readonly FittingFamily[]
 routes.hostedOn :: hostedOn(ctx: ScriptContext, segmentId: string): readonly HostedFittingInfo[]
 routes.legalAngles :: legalAngles(spec: RunAngleConstraintsInput): LegalRunAngles
+routes.makeSpools :: makeSpools(ctx: ScriptContext, spools: readonly { number: string; segmentIds: readonly string[] }[]): readonly string[]
 routes.moveRiser :: moveRiser(ctx: ScriptContext, spec: MoveRiserSpec): MovedRiser
 routes.openRect :: openRect(width: Measure, height: Measure, wall: Measure): RunSize
 routes.oval :: oval(width: Measure, height: Measure): RunSize
 routes.pipe :: pipe(nominal: Measure, material: PipeMaterial): RunSize
 routes.placeAnchorPoints :: placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string
 routes.planLRoute :: planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null
+routes.proposeSpools :: proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal
 routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability
 routes.rect :: rect(width: Measure, height: Measure): RunSize
 routes.removeBranch :: removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
@@ -948,6 +987,8 @@ routes.serviceRuns :: serviceRuns(ctx: ScriptContext, linkId: string): readonly 
 routes.setSupport :: setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void
 routes.setSystemGraphics :: setSystemGraphics(ctx: ScriptContext, systemId: string, changes: { colour?: string | null; pattern?: SystemLinePattern | null; weight?: SystemLineWeight | null; lineCode?: string | null }): void
 routes.slope :: slope(ctx: ScriptContext, opts: SlopeRunOptions): readonly string[]
+routes.spoolNumbers :: spoolNumbers(ctx: ScriptContext, options?: { system?: string }): readonly string[]
+routes.spoolTakeoff :: spoolTakeoff(ctx: ScriptContext, number: string, options?: SpoolTakeoffOptions): SpoolTakeoff
 routes.suggestConduit :: suggestConduit(ctx: ScriptContext, spec: ConduitRouteSuggestionSpec): ConduitRouteSuggestions
 routes.supportedRun :: supportedRun(ctx: ScriptContext, partId: string): string | null
 routes.tracePath :: tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace
@@ -991,6 +1032,7 @@ structural.acceptMasonryWall :: acceptMasonryWall(ctx: ScriptContext, id: string
 structural.acceptSteelFloor :: acceptSteelFloor(ctx: ScriptContext, idOrFloor: string, options?: { despite?: string }): void
 structural.acceptSteelRoof :: acceptSteelRoof(ctx: ScriptContext, idOrRoof: string, options?: { despite?: string }): void
 structural.acceptSteelWall :: acceptSteelWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void
+structural.adoptConnector :: adoptConnector(ctx: ScriptContext, id: string, record: { readonly catalog: string; readonly model: string; readonly as?: string; readonly replace?: boolean }): string
 structural.applyHeaderDesign :: applyHeaderDesign(ctx: ScriptContext, framing: string, opening: string, opts?: { readonly replaceOverride?: boolean }): { readonly changed: boolean; readonly size: string }
 structural.applyHouseFraming :: applyHouseFraming(ctx: ScriptContext, items: readonly HouseFramingItem[], options?: ApplyHouseFramingOptions): Readonly<Record<string, string>>
 structural.applyPadFootingAssembly :: applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult
@@ -1003,12 +1045,18 @@ structural.checkWoodConnection :: checkWoodConnection(ctx: ScriptContext, spec: 
 structural.checkWoodEngineering :: checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
 structural.checkWoodMember :: checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
 structural.checkWoodSlopedMember :: checkWoodSlopedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
-structural.chooseConnector :: chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string }): void
+structural.chooseConnector :: chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string; readonly restrictionsMet?: string }): void
+structural.compareConnectors :: compareConnectors(ctx: ScriptContext, id: string, connection: string, options?: { readonly catalogs?: readonly string[] }): ConnectorComparisonInfo[]
 structural.compareWoodProducts :: compareWoodProducts(ctx: ScriptContext, records: readonly { readonly catalog: string; readonly record: string; readonly with?: Readonly<Record<string, unknown>> }[], options?: { readonly member?: PathMemberDesignSpec }): WoodProductComparisonInfo[]
 structural.connectionMember :: connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: "down" | "up" | "along" | "across"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null
 structural.connectorAnchorage :: connectorAnchorage(ctx: ScriptContext, id: string, spec: ConnectorAnchorageSpec): ConnectorAnchorageInfo | null
+structural.connectorCatalog :: connectorCatalog(ctx: ScriptContext, spec: ConnectorCatalogSpec): string
+structural.connectorCatalogChanges :: connectorCatalogChanges(ctx: ScriptContext, id: string, next: { readonly source: ConnectorCatalogSource; readonly records: ConnectorRecords }): ConnectorCatalogChangeInfo[]
+structural.connectorCatalogs :: connectorCatalogs(ctx: ScriptContext): ConnectorCatalogInfo[]
 structural.connectorOptions :: connectorOptions(ctx: ScriptContext, id: string, connection: string): ConnectorOption[]
 structural.connectorPoints :: connectorPoints(ctx: ScriptContext, id: string, only?: { readonly kind?: ConnectorPointKind; readonly hung?: boolean }): ConnectorPointInfo[]
+structural.connectorRecords :: connectorRecords(ctx: ScriptContext, csv: string): { readonly records: ConnectorRecords; readonly refused: readonly { readonly model: string; readonly row: number; readonly why: string }[] }
+structural.connectorRecordsCsv :: connectorRecordsCsv(ctx: ScriptContext, id: string): { readonly csv: string; readonly leftOut: readonly { readonly model: string; readonly what: string }[] }
 structural.connectorSets :: connectorSets(ctx: ScriptContext): ConnectorSetInfo[]
 structural.connectors :: connectors(ctx: ScriptContext, spec: ConnectorSetSpec): string
 structural.connectorsOf :: connectorsOf(ctx: ScriptContext, id: string): ConnectorSetInfo
@@ -1021,6 +1069,7 @@ structural.designWallHeader :: designWallHeader(ctx: ScriptContext, spec: WallHe
 structural.designWallStud :: designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo
 structural.equipmentMass :: equipmentMass(ctx: ScriptContext, partId: string): Measure | null
 structural.equipmentWeight :: equipmentWeight(input: EquipmentWeightInput): EquipmentWeightResult
+structural.findConnectors :: findConnectors(ctx: ScriptContext, filter?: ConnectorProductFilter): ConnectorProductInfo[]
 structural.findWoodProducts :: findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]
 structural.fireBlocking :: fireBlocking(ctx: ScriptContext, spec: FireBlockingSpec): string
 structural.fireBlockingOf :: fireBlockingOf(ctx: ScriptContext, id: string): FireBlockingInfo
@@ -1038,6 +1087,7 @@ structural.gravityTransfer :: gravityTransfer(ctx: ScriptContext, spec: GravityT
 structural.gravityTransferOf :: gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo
 structural.gravityTransfers :: gravityTransfers(ctx: ScriptContext): GravityTransferInfo[]
 structural.holeRules :: holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void
+structural.issueWoodPieces :: issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void
 structural.lateralSystem :: lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
 structural.lateralSystemOf :: lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo
 structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemInfo[]
@@ -1064,6 +1114,9 @@ structural.proposeStudPacks :: proposeStudPacks(ctx: ScriptContext, transfer: st
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
+structural.roofUplift :: roofUplift(ctx: ScriptContext, spec: RoofUpliftSpec): string
+structural.roofUpliftOf :: roofUpliftOf(ctx: ScriptContext, id: string): RoofUpliftInfo
+structural.roofUplifts :: roofUplifts(ctx: ScriptContext): RoofUpliftInfo[]
 structural.saveFireBlocking :: saveFireBlocking(ctx: ScriptContext, id: string): readonly string[]
 structural.saveFloorFraming :: saveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveRoofFraming :: saveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly parts: readonly string[]; readonly replaced: number }
@@ -1124,15 +1177,19 @@ structural.woodHoleRules :: woodHoleRules(ctx: ScriptContext, values: unknown, m
 structural.woodHouseStatus :: woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo
 structural.woodPanels :: woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string
 structural.woodPanelsOf :: woodPanelsOf(ctx: ScriptContext, id: string): WoodPanelsInfo
+structural.woodPieces :: woodPieces(ctx: ScriptContext, spec: WoodPiecesSpec): string
+structural.woodPiecesOf :: woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo
 structural.woodPrices :: woodPrices(ctx: ScriptContext, id: string, prices: WoodPricesSpec): void
 structural.woodPricesFromCsv :: woodPricesFromCsv(ctx: ScriptContext, csv: string): { readonly rows: WoodPricesSpec["rows"]; readonly refused: readonly { readonly row: number; readonly why: string }[] }
 structural.woodProductCatalog :: woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string
 structural.woodProductCatalogs :: woodProductCatalogs(ctx: ScriptContext): WoodProductCatalogInfo[]
 structural.woodProductChanges :: woodProductChanges(ctx: ScriptContext, id: string, next: { readonly source: WoodProductSource; readonly records: WoodProductRecords }): WoodProductChangeInfo[]
 structural.woodProductRecords :: woodProductRecords(ctx: ScriptContext, csv: string): { readonly records: WoodProductRecords; readonly refused: readonly { readonly record: string; readonly row: number; readonly why: string }[] }
+structural.woodProductRecordsCsv :: woodProductRecordsCsv(ctx: ScriptContext, id: string): { readonly csv: string; readonly leftOut: readonly { readonly record: string; readonly what: string }[] }
 structural.woodProductValues :: woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }
 structural.woodPurchase :: woodPurchase(ctx: ScriptContext, spec: WoodPurchaseSpec): string
 structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): WoodPurchaseInfo
+structural.woodSchedulesOf :: woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
@@ -1201,11 +1258,13 @@ calibrate_underlay (kernel)
 change_elevation (kernel)
 civil.bucket_cut (add-on)
 civil.build_grading_surface (add-on)
+civil.create_alignment (add-on)
 civil.create_feature_line (add-on)
 civil.create_spot_elevation (add-on)
 civil.create_terrain_wall_contact (add-on)
 civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
+civil.layout_road (add-on)
 civil.layout_storm (add-on)
 clear_classification (kernel)
 clear_group_typical (kernel)
@@ -1390,6 +1449,7 @@ set_part_type (kernel)
 set_pipe_insulation (add-on)
 set_pipe_sizes (kernel)
 set_print_black_only (kernel)
+set_print_capitals (kernel)
 set_project_origin (kernel)
 set_project_parameters (kernel)
 set_project_publication (kernel)

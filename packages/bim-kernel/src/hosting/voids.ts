@@ -198,10 +198,10 @@ function elevationPieces(host: BimElement, voids: readonly HostVoid[], height: n
 
 /** Net centreline face, without the solid's extensions into joined corners.
  * Only material inside the wall is removed, and overlapping cuts count once. */
-export function netWallFaceM2(wall: Wall, voids: readonly HostVoid[], grossM2: number): number {
+export function netWallFaceM2(wall: Wall, voids: readonly HostVoid[], grossM2: number, lengthMm: number): number {
   if (!voids.length) return grossM2;
   const profile = wallBodyProfile(wall);
-  const length = profile && wall.bodyProfile === profile ? geometryAt(profile, profile.length - 1).atMm : Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+  const length = profile && wall.bodyProfile === profile ? geometryAt(profile, profile.length - 1).atMm : lengthMm;
   // A single contained void on a flat wall needs no decomposition.
   const [only] = voids;
   if (!profile && voids.length === 1 && only && only.profile.every((p) => p.x >= 0 && p.x <= length && p.y >= 0 && p.y <= wall.height)) {

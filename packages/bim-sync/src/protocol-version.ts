@@ -14,7 +14,7 @@ import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_HUNG_HOSTING_FEATURE, PARTS_S
 import { FITTING_FINISH_FEATURE, DIAGRAM_OPEN_KINDS_FEATURE, LIBRARY_ADDON_ROWS_FEATURE, ROUTING_INSERT_PART_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "@permitzip/bim-kernel";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE, DOCUMENTS_SHEET_SETS_FEATURE, ELEMENTS_LINKED_COPY_FEATURE, GEOMETRY_PART_MECHANISM_1_FEATURE, GEOMETRY_PART_SKIN_1_FEATURE,
   GEOMETRY_PART_SKIN_2_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, MATERIALS_PAINT_2_FEATURE, MATERIALS_PAINT_FEATURE, PARTS_BEHAVIORS_FEATURE, PARTS_CLASS_SOLIDS_FEATURE, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_MATERIALS_FEATURE, PARTS_POSITION_VALUES_FEATURE, PARTS_SCHEMATIC_FEATURE, PARTS_SECTIONS_FEATURE, PROJECT_PARAMETERS_FEATURE, ROUTING_CONNECT_INTO_FEATURE, ROUTING_CONNECT_INTO_POINTS_FEATURE, ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TEE_RUN_ON_FEATURE, SCHEDULES_EDIT_STEPS_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_SURFACE_BINDING_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "@permitzip/bim-kernel";
-import { ALIGNMENT_GUIDES_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, LEVELS_BUILDING_STORY_FEATURE, LEVELS_STARTER_FEATURE } from "@permitzip/bim-kernel";
+import { ALIGNMENT_GUIDES_FEATURE, DOCUMENTS_PRINT_CAPITALS_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, LEVELS_BUILDING_STORY_FEATURE, LEVELS_STARTER_FEATURE } from "@permitzip/bim-kernel";
 import { BEAMS_DEPTH_SQUARE_FEATURE, ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, GRIDS_ARC_FEATURE, PIPES_OPEN_SPECS_FEATURE, ROUTING_PROFILE_FEATURE, ROUTING_TAP_FACES_FEATURE, SPACES_BOUNDED_FEATURE, SPACES_NESTED_FEATURE, SPACES_SEPARATORS_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_CHART_FEATURE, VIEW_PLACEMENTS_FEATURE, DETAIL_SOURCE_FEATURE, ANNOTATION_TEXT_STYLES_FEATURE, DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_COMPONENT_OPTIONS_FEATURE, SCHEDULES_COLUMN_ALIGN_FEATURE, SCHEDULES_COLUMN_WIDTHS_FEATURE, SCHEDULES_FOOTER_NOTES_FEATURE, SCHEDULE_AUTO_COUNT_FEATURE, SCHEDULES_LIST_FILTERS_FEATURE, SITE_CRS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, VIEW_PROFILE_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE, GRAPHIC_STYLES_FEATURE } from "@permitzip/bim-kernel";
 import { z } from "zod";
@@ -48,6 +48,8 @@ export const PROTOCOL_FEATURES = {
   modelWriteAccess: "model:write_access",
   /** The authority checks an edit batch's expectedRevision against the commit head. */
   exactBatchRevision: "commands:exact-batch-revision",
+  /** The authority binds an exact batch to its actual copy generation as well as revision. */
+  exactBatchCopyGeneration: "commands:exact-batch-copy-generation",
   /** Served only by an authority that lets a reader check an earlier save without executing a command. */
   saveReceipts: "model:save_receipts",
   savedSnapshotReceipts: "model:saved_snapshot_receipts",
@@ -332,6 +334,7 @@ export const PROTOCOL_FEATURES = {
   levelsBuildingStory: LEVELS_BUILDING_STORY_FEATURE,
   /** Round 16 s5b: the project's black-only printing choice (`set_print_black_only`, organization settings). Advertised by both peers. */
   documentsPrintBlackOnly: DOCUMENTS_PRINT_BLACK_ONLY_FEATURE,
+  documentsPrintCapitals: DOCUMENTS_PRINT_CAPITALS_FEATURE,
   /** Independent printed edges and title strip rule on a reusable title block. */
   documentsTitleBlockBorders: TITLE_BLOCK_BORDERS_FEATURE,
   /** Reusable title block guide definitions and per-sheet visibility. */
@@ -577,6 +580,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
   PROTOCOL_FEATURES.documentsPrintBlackOnly,
+  PROTOCOL_FEATURES.documentsPrintCapitals,
   PROTOCOL_FEATURES.documentsTitleBlockBorders,
   PROTOCOL_FEATURES.documentsAlignmentGuides,
   PROTOCOL_FEATURES.partsWallFaceHost,
@@ -747,6 +751,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
   PROTOCOL_FEATURES.documentsPrintBlackOnly,
+  PROTOCOL_FEATURES.documentsPrintCapitals,
   PROTOCOL_FEATURES.documentsTitleBlockBorders,
   PROTOCOL_FEATURES.documentsAlignmentGuides,
   PROTOCOL_FEATURES.partsWallFaceHost,
@@ -856,10 +861,10 @@ export const RETIRED_SERVER_FEATURES: readonly RetiredFeature[] = [];
 
 /** This client's protocol: the release's features plus every gated record shape its kernel registered (it reads them). */
 export function clientProtocol(extra: readonly string[] = []): Protocol {
-  return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
+  return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.exactBatchCopyGeneration, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
 }
 
 /** This server's protocol: the release's features plus every gated record shape its kernel registered (it stores and forwards them). */
 export function serverProtocol(extra: readonly string[] = []): Protocol {
-  return { version: PROTOCOL_VERSION, features: [...new Set([...SERVER_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
+  return { version: PROTOCOL_VERSION, features: [...new Set([...SERVER_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.exactBatchCopyGeneration, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.diagramsPipingHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
 }

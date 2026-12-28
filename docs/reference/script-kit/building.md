@@ -15,6 +15,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
 - [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
+- [`building.stackFloors`](#buildingstackfloors): A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top.
 - [`building.readCampusFootprints`](#buildingreadcampusfootprints): Read two to six explicitly selected, flat rectangular native slabs at a common datum.
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
@@ -43,6 +44,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.woodTrussData`](#buildingwoodtrussdata): What is stored for a wood or steel truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.
 - [`building.setWoodTrussData`](#buildingsetwoodtrussdata): Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
 - [`building.hollowMetalFrame`](#buildinghollowmetalframe): A pressed-steel (hollow metal) door frame and its leaf from one set of inputs: `wall` thickness and `hand` (from the pull side, hinges are left for `LHR` and `RH`, right for `RHR` and `LH`; the key is on the pull side for `LHR` and `RHR`, else the push side).
+- [`building.hollowMetalFrameInputs`](#buildinghollowmetalframeinputs): Read the saved inputs of a hollow metal opening by its part type id, including the id.
+- [`building.hollowMetalFrameWalls`](#buildinghollowmetalframewalls): Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner.
 - [`building.hollowMetalWallChange`](#buildinghollowmetalwallchange): Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing.
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
@@ -84,12 +87,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.materialFlow`](#buildingmaterialflow): Review named production stages, routes, equipment footprints and native service connections on a saved model, without routing or process design.
 - [`building.turningSpace`](#buildingturningspace): The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance).
 - [`building.pathOfTravel`](#buildingpathoftravel): Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point).
+- [`building.pathOfTravelInPhases`](#buildingpathoftravelinphases): Check fixed plan endpoints and the same width at selected construction checkpoints in saved phase order.
 - [`building.daylight`](#buildingdaylight): A daylight study of rooms, typed: per room the mean and minimum daylight factor (meanDf, minDf as fractions, 0.02 = 2 %) under a CIE overcast sky, the illuminance on a workplane grid (mean, minimum, maximum and every point as measures), and shareAboveThreshold: the share of grid points at or above a threshold you supply (threshold: { daylightFactor } or { illuminance }; no rating-scheme threshold is built in). sky: "overcast" (default) or { kind: "sunny", at: "2027-03-21T12:00" }, the sun placed from the site's location at that local standard time (sky.sun gives altitude and azimuth).
-- [`building.compartment`](#buildingcompartment): Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it.
-- [`building.compartmentReport`](#buildingcompartmentreport): Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating.
+- [`building.countertop`](#buildingcountertop): Draws a countertop or vanity top with its cutouts and returns its id.
+- [`building.countertopReport`](#buildingcountertopreport): Reads each countertop (building.countertop) as it stands now: net and gross area in m2, volume, outer and cutout edge lengths, the casework whose top meets its underside, how much of it has no casework under it and how far its furthest spot reaches, each cutout's size, its narrowest strip and the elements standing in it, and what stands on top. problems names a top with nothing under it, an empty cutout, something running into the top where there is no cutout, a missing material, and, if you give maxReach or minStrip, a longer reach or a thinner strip.
 - [`building.roomConstraints`](#buildingroomconstraints): One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now.
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
 - [`building.setMullions`](#buildingsetmullions): Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start.
+- [`building.curtainWallPanels`](#buildingcurtainwallpanels): List the panes of one storefront or curtain wall by size: a mark for each size, how many, the clear width and height between the bars, and each pane's place (bay from the wall's start, then up from the bottom: 3.1).
 - [`building.moveWall`](#buildingmovewall): Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.
 - [`building.storeyWallFacePartCopy`](#buildingstoreywallfacepartcopy): Review one type-default native wall-face part, optionally with its dedicated single-device electrical branch, on a selected wall on another storey.
 - [`building.compareWallAlternatives`](#buildingcomparewallalternatives): Read-only comparison of selected wall centreline lengths after two proposed native edits (move_line_end, move_wall, create_elements or delete_elements).
@@ -101,6 +106,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.assemblyThermal`](#buildingassemblythermal): Compute steady-state ISO 6946 / ASHRAE R-value and U-value of a layered wall/roof/floor assembly from material conductivities.
 - [`building.setMaterial`](#buildingsetmaterial): Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it, or take it off with null.
 - [`building.setType`](#buildingsettype): Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null.
+- [`building.ratedOpenings`](#buildingratedopenings): Check every opening in one level's fire-rated walls.
+- [`building.roomFinishSchedule`](#buildingroomfinishschedule): A room finish schedule for one level: each room's floor, wall and ceiling finish and how much of it, in m².
 - [`building.ratings`](#buildingratings): Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type.
 - [`building.lock`](#buildinglock): Pin / lock elements so interactive selection and drags leave them alone.
 - [`building.unlock`](#buildingunlock): Unpin / unlock previously locked elements (building, structure, parts, or MEP runs).
@@ -565,6 +572,82 @@ export default defineScript({
     building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(6), classId: "struct.floor_deck", spanDirectionDeg: 90, occupancy: "office_space", material: "architecture.concrete_slab" });
     // A 5% parking ramp rising toward east from Level 1, 20 ft long: its top is 1 ft higher at the far end.
     building.floor(ctx, { level: "L1", points: [{ x: units.ft(40), y: units.ft(0) }, { x: units.ft(60), y: units.ft(0) }, { x: units.ft(60), y: units.ft(20) }, { x: units.ft(40), y: units.ft(20) }], thickness: units.in(8), slope: { directionDeg: 0, pitch: 0.05 } });
+  },
+});
+```
+
+</details>
+
+## building.stackFloors
+
+A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top. Reports storeys, height and gross area against an optional target and, given envelope { parcel, controls }, the fit in the parcel's zoning envelope (civil.massingFit: setbacks, height, coverage, FAR). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses an outline that crosses itself, an inset too deep for the outline and a group that already holds anything. Run each option on its own branch to compare them.
+
+```ts
+stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption
+```
+
+Topics: massing, massing option, stack floors, storeys, floor-to-floor, podium, tower, setback inset, bar, L shape, target area, zoning envelope, design options, test fit
+
+Search phrases: massing option, stack floors from an outline, podium and tower massing, generate massing in the zoning envelope, test fit massing
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing podium and tower: two retail storeys over the whole buildable
+ * outline and a five-storey residential tower inset 25 ft from it, on
+ * Showcase Lot M-1. The tower tops out at 87 ft, 12 ft over the 75 ft cap:
+ * the option is drawn as asked, not trimmed, and the breach says by how much
+ * and which slab. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-podium-tower --showcase
+ */
+import { building, defineScript, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack a podium and tower massing option on Lot M-1 and report where it breaks the zoning envelope." },
+  run(ctx) {
+    ctx.label("Massing option: a podium and tower on Lot M-1");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 18), lot(185, 18), lot(185, 98), lot(15, 98)],
+      level: "Level 1",
+      group: "massing-example-tower",
+      groupName: "Example: podium and tower",
+      visibility: "hide",
+      bands: [
+        { storeys: 2, use: "retail", floorToFloor: ft(16) },
+        // Measured in from the outline, not from the podium's edge.
+        { storeys: 5, use: "residential", floorToFloor: ft(11), inset: ft(25) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    ctx.report("Podium and tower option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
   },
 });
 ```
@@ -1866,9 +1949,63 @@ export default defineScript({
 
 </details>
 
+## building.hollowMetalFrameInputs
+
+Read the saved inputs of a hollow metal opening by its part type id, including the id. Keep part_type in reads.kinds. Returns null for a missing, unreadable or custom frame that building.hollowMetalFrame cannot reproduce. A frame with depth or throat set does not size itself from the wall.
+
+```ts
+hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null
+```
+
+Topics: hollow metal, frame inputs, handing, jamb depth, change a frame
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part_type", "part"] },
+  parameters: {},
+  run(ctx) {
+    const frame = building.hollowMetalFrame(ctx, { mark: "HM-1" });
+    const saved = building.hollowMetalFrameInputs(ctx, frame.opening);
+    if (saved) ctx.report("Hand", saved.hand);
+  },
+});
+```
+
+</details>
+
+## building.hollowMetalFrameWalls
+
+Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner. A unique host also returns same-thickness walls connected at vertically overlapping endpoints. An ambiguous host returns all candidates and no joined ids. Read only; requires reads: { all: true }.
+
+```ts
+hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }
+```
+
+Topics: hollow metal, frame host, wall thickness, joined walls
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Frame hosts", building.hollowMetalFrameWalls(ctx, "door-id"));
+  },
+});
+```
+
+</details>
+
 ## building.hollowMetalWallChange
 
-Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.
+Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Each frame includes before and after dimensions, pieces and prep positions. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.
 
 ```ts
 hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
@@ -3449,6 +3586,32 @@ export default defineScript({
 
 </details>
 
+## building.pathOfTravelInPhases
+
+Check fixed plan endpoints and the same width at selected construction checkpoints in saved phase order. Each is after demolition with temporary work still standing, independent of view filters. Reports clear, exact blocked origin, or not_proven with the first non-clear phase, unread bodies and the native path result. A grid search that finds no route is not proof of blockage; moved endpoints never count clear. One level only. No continuous intra-phase, terrain, grade or accessibility determination. Requires reads: { all: true }. Read-only.
+
+```ts
+pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
+```
+
+Topics: construction phases, temporary crossing, route, path of travel, clear width
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Checkpoints", building.pathOfTravelInPhases(ctx, { level: "L1", phaseIds: ["phase-existing", "phase-new"], from: { at: { x: units.mm(0), y: units.mm(0) } }, to: { at: { x: units.mm(2000), y: units.mm(0) } }, width: units.mm(800), area: { min: { x: units.mm(-600), y: units.mm(-1000) }, max: { x: units.mm(2600), y: units.mm(1000) } } }));
+  },
+});
+```
+
+</details>
+
 ## building.daylight
 
 A daylight study of rooms, typed: per room the mean and minimum daylight factor (meanDf, minDf as fractions, 0.02 = 2 %) under a CIE overcast sky, the illuminance on a workplane grid (mean, minimum, maximum and every point as measures), and shareAboveThreshold: the share of grid points at or above a threshold you supply (threshold: { daylightFactor } or { illuminance }; no rating-scheme threshold is built in). sky: "overcast" (default) or { kind: "sunny", at: "2027-03-21T12:00" }, the sun placed from the site's location at that local standard time (sky.sun gives altitude and azimuth). With no site location, or the sun under 1 degree, the study says so in notes and runs overcast only. A daylight factor threshold under a sunny sky is refused. rooms: ids or numbers (omitted: every room on level, or in the model; empty: none). Every room it can't study is listed as not_checked with the reason: not_found, ambiguous, not_a_room, other_level, plenum, no_outline, covered_by_space, no_workplane (at or above the ceiling, or no grid point), no_glazing (no window, glazed wall or roof light opens into it; light borrowed through open doorways is not studied) or open_to_sky (nothing above the workplane). Defaults: 30 in. workplane, 2 ft grid (0.5 ft to 20 ft), 1,000 fc sky. Runs the Electrical add-on's sky dome, sun beam and patch radiosity through glazing with electric light off; electrical.runDaylightAnalysis is unchanged. A study, not a certification. Needs reads: { all: true }. Read-only.
@@ -3539,132 +3702,104 @@ export default defineScript({
 
 </details>
 
-## building.compartment
+## building.countertop
 
-Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it. Returns the zone's id. It picks no room for you and sets no rating. Make the rooms with building.spaceInWalls so their walls can be checked. Read it back with building.compartmentReport. To change its rooms later, give edit_zone addSpaceIds or removeSpaceIds.
+Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.
 
 ```ts
-compartment(ctx: ScriptContext, spec: CompartmentSpec): string
+countertop(ctx: ScriptContext, spec: CountertopSpec): string
 ```
 
-Topics: fire compartment, fire area, smoke compartment, put rooms in a fire area, assign rooms, fire separation, compartmentation, A-1145
+Topics: countertop, counter top, worktop, vanity top, island, kitchen, sink cutout, cooktop cutout, cutout, overhang, casework, quartz, A-1143
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
- * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
+ * A countertop over three cabinets with a sink cutout, checked before and after the sink goes in, and a live block.
  *
- * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
- * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ * The top takes its height, depth and line from the cabinets. What is under it and in its cutouts is read from where
+ * things stand. The overhang, strip and thickness are yours: none is assumed. Nothing here checks its strength.
  *
- * Run it: `npm run example -- fire-compartments`.
+ * Run it: `npm run example -- countertop`.
  */
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
-const { mm, ft } = units;
+const { mm } = units;
 const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {
-    sheet: { type: "text", label: "Number of the new sheet", default: "A-1146", maxLength: 20 },
-    wallHours: { type: "number", label: "Hours the walls must have, from your code analysis", default: 1 },
-    doorHours: { type: "number", label: "Hours the doors must have", default: 0.75 },
-  },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1144", maxLength: 20 } },
   run(ctx, params) {
-    ctx.note({ publicNote: "Group three sample rooms into two fire compartments and list what their walls and doors still need." });
-    const level = building.level(ctx, { name: "Compartment sample level", elevation: ft(520) });
-    building.level(ctx, { name: "Compartment sample roof", elevation: mm(158_496 + 3000) });
-    ctx.edit({ type: "create_element_type", typeId: "compartment-wall-1h", name: "Sample 1-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } });
-    building.walls(ctx, { id: "fc-shell", level, points: [at(0, 0), at(12_000, 0), at(12_000, 5000), at(0, 5000)], closed: true, height: mm(3000) });
-    // The wall between the compartments is rated. The one inside the first is not, and needn't be.
-    const divider = building.wall(ctx, { id: "fc-divider", level, from: at(8000, 0), to: at(8000, 5000), height: mm(3000), typeId: "compartment-wall-1h", label: "W-1" });
-    building.wall(ctx, { id: "fc-inner", level, from: at(4000, 0), to: at(4000, 5000), height: mm(3000) });
-    const door = building.door(ctx, { id: "fc-door", wall: divider, along: mm(2500), width: mm(915), height: mm(2135), mark: "D-1" });
-    const room = (number: string, x: number) => building.spaceInWalls(ctx, { id: `fc-room-${number}`, level, inside: at(x, 2500), number, name: "SAMPLE" });
-    const [office, meeting, store] = [room("1", 2000), room("2", 6000), room("3", 10_000)];
-    const ids = [
-      building.compartment(ctx, { id: "fc-a", name: "Offices", rooms: [office, meeting] }),
-      building.compartment(ctx, { id: "fc-b", name: "Storage", rooms: [store] }),
-    ];
-    const tell = (title: string) => {
-      const read = building.compartmentReport(ctx, { ids, wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true });
-      ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
-    };
-    tell("Before the door is rated");
-    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
-    tell("After");
+    ctx.note({ publicNote: "Draw a countertop over three sample cabinets and list it on a new sheet." });
+    const level = building.level(ctx, { name: "Countertop sample level", elevation: units.ft(500) });
+    const cabinets = [300, 900, 1500].map((x, i) => building.furniture(ctx, { id: `counter-base-${i + 1}`, category: "casework", level, at: at(x, 300), width: mm(600), depth: mm(600), height: mm(860), label: "Base cabinet" }));
+    const top = building.countertop(ctx, {
+      casework: cabinets, overhang: { start: mm(20), end: mm(20), right: mm(40) }, thickness: mm(30), material: "architecture.quartz_counter", mark: "CT-1",
+      cutouts: [{ at: at(900, 300), width: mm(500), depth: mm(400) }],
+    });
+    const limits = { maxReach: mm(150), minStrip: mm(75) };
+    const tell = (title: string) => ctx.report(title, building.countertopReport(ctx, { ids: [top], ...limits }).map((t) => ({ areaM2: Number(t.areaM2.toFixed(3)), outerEdgeMm: t.outerEdgeMm, furthestMm: t.furthestMm, cutouts: t.cutouts, problems: t.problems.map((p) => p.message) })));
+    tell("Before the sink");
+    building.furniture(ctx, { id: "counter-sink", level, at: at(900, 300), width: mm(480), depth: mm(380), height: mm(190), baseOffset: mm(700), label: "Sink" });
+    tell("With the sink in");
 
-    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
-    documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COUNTERTOPS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.countertops", { x: mm(20), y: mm(20) }, { title: "SAMPLE COUNTERTOP", options: { ids: top, maxReachMm: 150, minStripMm: 75 } });
   },
 });
 ```
 
 </details>
 
-## building.compartmentReport
+## building.countertopReport
 
-Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating. Give wallHours and openingHours from your code analysis to compare with; without them nothing is called too low. Give evidenceKey, the parameter where you keep each tested assembly number, to list ratings with no source. issues names a separation line or gap that isn't built, a missing or lower rating, a wall that stops short, a height that can't be checked, and an open hole. problems names a room in two compartments, gone, or with no walls to check. shared lists the walls two compartments share. Floors, ceilings, joints, pipes and ducts through a wall, and anything inside it are not read, so nothing found is not a pass, and this is not a code check. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.compartments", at, { options: { wallHours: 2, openingHours: 1.5 } }). Set reads: { all: true }. Edits nothing.
+Reads each countertop (building.countertop) as it stands now: net and gross area in m2, volume, outer and cutout edge lengths, the casework whose top meets its underside, how much of it has no casework under it and how far its furthest spot reaches, each cutout's size, its narrowest strip and the elements standing in it, and what stands on top. problems names a top with nothing under it, an empty cutout, something running into the top where there is no cutout, a missing material, and, if you give maxReach or minStrip, a longer reach or a thinner strip. It knows no fabricator's limits. To print it and have it follow the model, place the live block: documents.placeCalcBlock(ctx, sheet, "architecture.countertops", at, { options: { ids: "ct-1, ct-2", maxReachMm: 150, minStripMm: 75 } }). Set reads: { all: true }. Edits nothing.
 
 ```ts
-compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport
+countertopReport(ctx: ScriptContext, spec?: CountertopReportSpec): readonly CountertopReport[]
 ```
 
-Topics: fire compartment, fire area, fire area walls rating, rated wall, fire barrier, missing fire rating, door in rated wall, wall stops short, continuity, shared wall, compartmentation, A-1145
+Topics: countertop, counter area, countertop takeoff, countertop square feet, sink cutout, empty cutout, overhang, unsupported counter, casework, A-1143
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
- * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
+ * A countertop over three cabinets with a sink cutout, checked before and after the sink goes in, and a live block.
  *
- * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
- * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ * The top takes its height, depth and line from the cabinets. What is under it and in its cutouts is read from where
+ * things stand. The overhang, strip and thickness are yours: none is assumed. Nothing here checks its strength.
  *
- * Run it: `npm run example -- fire-compartments`.
+ * Run it: `npm run example -- countertop`.
  */
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
-const { mm, ft } = units;
+const { mm } = units;
 const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {
-    sheet: { type: "text", label: "Number of the new sheet", default: "A-1146", maxLength: 20 },
-    wallHours: { type: "number", label: "Hours the walls must have, from your code analysis", default: 1 },
-    doorHours: { type: "number", label: "Hours the doors must have", default: 0.75 },
-  },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1144", maxLength: 20 } },
   run(ctx, params) {
-    ctx.note({ publicNote: "Group three sample rooms into two fire compartments and list what their walls and doors still need." });
-    const level = building.level(ctx, { name: "Compartment sample level", elevation: ft(520) });
-    building.level(ctx, { name: "Compartment sample roof", elevation: mm(158_496 + 3000) });
-    ctx.edit({ type: "create_element_type", typeId: "compartment-wall-1h", name: "Sample 1-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } });
-    building.walls(ctx, { id: "fc-shell", level, points: [at(0, 0), at(12_000, 0), at(12_000, 5000), at(0, 5000)], closed: true, height: mm(3000) });
-    // The wall between the compartments is rated. The one inside the first is not, and needn't be.
-    const divider = building.wall(ctx, { id: "fc-divider", level, from: at(8000, 0), to: at(8000, 5000), height: mm(3000), typeId: "compartment-wall-1h", label: "W-1" });
-    building.wall(ctx, { id: "fc-inner", level, from: at(4000, 0), to: at(4000, 5000), height: mm(3000) });
-    const door = building.door(ctx, { id: "fc-door", wall: divider, along: mm(2500), width: mm(915), height: mm(2135), mark: "D-1" });
-    const room = (number: string, x: number) => building.spaceInWalls(ctx, { id: `fc-room-${number}`, level, inside: at(x, 2500), number, name: "SAMPLE" });
-    const [office, meeting, store] = [room("1", 2000), room("2", 6000), room("3", 10_000)];
-    const ids = [
-      building.compartment(ctx, { id: "fc-a", name: "Offices", rooms: [office, meeting] }),
-      building.compartment(ctx, { id: "fc-b", name: "Storage", rooms: [store] }),
-    ];
-    const tell = (title: string) => {
-      const read = building.compartmentReport(ctx, { ids, wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true });
-      ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
-    };
-    tell("Before the door is rated");
-    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
-    tell("After");
+    ctx.note({ publicNote: "Draw a countertop over three sample cabinets and list it on a new sheet." });
+    const level = building.level(ctx, { name: "Countertop sample level", elevation: units.ft(500) });
+    const cabinets = [300, 900, 1500].map((x, i) => building.furniture(ctx, { id: `counter-base-${i + 1}`, category: "casework", level, at: at(x, 300), width: mm(600), depth: mm(600), height: mm(860), label: "Base cabinet" }));
+    const top = building.countertop(ctx, {
+      casework: cabinets, overhang: { start: mm(20), end: mm(20), right: mm(40) }, thickness: mm(30), material: "architecture.quartz_counter", mark: "CT-1",
+      cutouts: [{ at: at(900, 300), width: mm(500), depth: mm(400) }],
+    });
+    const limits = { maxReach: mm(150), minStrip: mm(75) };
+    const tell = (title: string) => ctx.report(title, building.countertopReport(ctx, { ids: [top], ...limits }).map((t) => ({ areaM2: Number(t.areaM2.toFixed(3)), outerEdgeMm: t.outerEdgeMm, furthestMm: t.furthestMm, cutouts: t.cutouts, problems: t.problems.map((p) => p.message) })));
+    tell("Before the sink");
+    building.furniture(ctx, { id: "counter-sink", level, at: at(900, 300), width: mm(480), depth: mm(380), height: mm(190), baseOffset: mm(700), label: "Sink" });
+    tell("With the sink in");
 
-    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
-    documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COUNTERTOPS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.countertops", { x: mm(20), y: mm(20) }, { title: "SAMPLE COUNTERTOP", options: { ids: top, maxReachMm: 150, minStripMm: 75 } });
   },
 });
 ```
@@ -3854,6 +3989,63 @@ export default defineScript({
   run(ctx) {
     const front = building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11) });
     building.setMullions(ctx, front, { positions: [units.ft(5), units.ft(10), units.ft(15)], width: units.in(2), transoms: [units.ft(8)] });
+  },
+});
+```
+
+</details>
+
+## building.curtainWallPanels
+
+List the panes of one storefront or curtain wall by size: a mark for each size, how many, the clear width and height between the bars, and each pane's place (bay from the wall's start, then up from the bottom: 3.1). Also the total clear area, the named glass, and the length of uprights and rails. Pass glassBite, how far the glass runs into the frame at each edge from the frame's maker, to get the glass sizes to order; none is assumed. Doors and windows in it are listed by id and their own frames and glass left out. A wall whose base or top slopes or steps is refused, since its panes aren't rectangles. To print it on a sheet and have it follow the wall, place the live block: documents.placeCalcBlock(ctx, sheet, "architecture.curtain_wall_panels", at, { subjectId: wallId, options: { glassBiteMm: 12 } }). It checks no strength, safety glazing or energy rule. Set reads: { all: true }. Edits nothing.
+
+```ts
+curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels
+```
+
+Topics: curtain wall panel schedule, glass schedule, glass sizes, pane, lite, glazing takeoff, daylight opening, mullion length, storefront, A-1132
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- storefront-panels
+ * Lists a storefront's panes by size, puts the same list on a sheet as a live block, then moves a mullion.
+ * The 12 mm the glass runs into the frame is an example input. Take the real figure from the frame's maker.
+ */
+import { building, defineScript, documents, units, type CurtainWallPanels } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1133", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Add a storefront with a door and schedule its panes on a new sheet." });
+    const level = building.level(ctx, { name: "Storefront level", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefronts, so a preview there adds one more beside them.
+    const at = (x: number) => ({ x: units.mm(265_000 + x), y: units.mm(310_000) });
+    const bars = (positions: readonly number[]) => ({ positions: positions.map((x) => units.mm(x)), width: units.mm(50), transoms: [units.mm(2400)] });
+    const front = building.curtainWall(ctx, { level, height: units.mm(3300), thickness: units.mm(127), from: at(0), to: at(7200), mullions: bars([1800, 5400]) });
+    building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2100), mark: "SF-3" });
+
+    const glassBite = units.mm(12);
+    const tell = (title: string, t: CurtainWallPanels) => ctx.report(title, {
+      sizes: t.sizes.map((s) => `${s.mark}: ${s.count} at ${s.widthMm} x ${s.heightMm}, glass ${s.glassWidthMm} x ${s.glassHeightMm} mm`),
+      panes: t.panels.map((p) => `${p.at} ${p.mark}`),
+      clearAreaM2: t.clearAreaM2,
+      uprightsM: t.uprights.lengthMm / 1000,
+      railsM: t.rails.lengthMm / 1000,
+    });
+    tell("As drawn", building.curtainWallPanels(ctx, front, { glassBite }));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STOREFRONT PANES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.curtain_wall_panels", { x: units.mm(20), y: units.mm(20) }, { subjectId: front, title: "STOREFRONT PANES BY SIZE", options: { glassBiteMm: 12 } });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.setMullions(ctx, front, bars([1500, 5400]));
+    tell("After the first mullion moves 300 mm", building.curtainWallPanels(ctx, front, { glassBite }));
+    ctx.label("Storefront with its panes scheduled");
   },
 });
 ```
@@ -4165,6 +4357,126 @@ export default defineScript({
     building.setType(ctx, wall, "architecture.type.exterior_cmu_8");
     const after = ctx.model.get(wall);
     ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });
+  },
+});
+```
+
+</details>
+
+## building.ratedOpenings
+
+Check every opening in one level's fire-rated walls. It finds the walls with a fire resistance on them or their type, and holds each door and window in them to the rating you give for that wall in rows, with source. No rating is built in. A window or door may be "not allowed". It also lists open holes nothing rated fills, a rating that doesn't read as a time (90 with no unit is 90 hours, not minutes), a wall rating with no row, and walls whose openings take more of their length than maxWidthPercent. notChecked lists what it never looks at, such as closers and labels: the Openings add-on checks a door's hardware. Write a window's rating with values: { "arch.fire_rating": "45 min" }. The live sheet block architecture.rated_openings prints it. Both include all phases by default. Give phaseId for completed work in that phase. To match a drawing, also give its phaseFilterId. The filter applies to walls and openings before widths and ratings are checked.
+
+```ts
+ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings
+```
+
+Topics: fire window, window fire rating, fire rated glazing, opening protective, openings in rated wall, fire door rating, unprotected opening, A-1136
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- rated-openings
+ * Checks a door, a window and an open passage in a fire-rated wall.
+ * The ratings asked for are made up. Take yours from the building code you use.
+ */
+import { building, defineScript, documents, units, type RatedOpenings } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const RULE = { source: "Example ratings only", rows: [{ wall: "1 hr", door: "45 min", window: "45 min" }], maxWidthPercent: 50 };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1139", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a sample fire-rated wall with a door, a window and an open passage, and check their ratings." });
+    const level = building.level(ctx, { name: "Rated wall study", elevation: ft(460), buildingStory: false });
+    const wall = building.walls(ctx, { level, height: ft(10), thickness: units.in(6), points: [{ x: ft(0), y: ft(0) }, { x: ft(30), y: ft(0) }], label: "RW-1", values: { "arch.fire_resistance": 1 } }).element(1);
+    building.door(ctx, { wall, along: ft(5), width: ft(3), height: ft(7), mark: "RD-1", fireRating: "45 min" });
+    building.window(ctx, { wall, along: ft(13), width: ft(4), height: ft(4), sill: ft(3), mark: "RW-A" });
+    building.opening(ctx, { wall, along: ft(23), width: ft(4), height: ft(7), mark: "CO-1" });
+
+    const tell = (title: string, r: RatedOpenings) => ctx.report(title, { openings: r.openings.map((o) => `${o.mark} ${o.status}`), problems: r.problems.map((p) => p.message) });
+    tell("As drawn", building.ratedOpenings(ctx, { level, ...RULE }));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "RATED OPENINGS" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.rated_openings", { x: mm(20), y: mm(20) }, {
+      subjectId: level, title: "OPENINGS IN RATED WALLS", options: { source: RULE.source, rows: "1 hr/45 min/45 min", maxWidthPercent: RULE.maxWidthPercent },
+    });
+    ctx.label("Openings in a rated wall checked");
+  },
+});
+```
+
+</details>
+
+## building.roomFinishSchedule
+
+A room finish schedule for one level: each room's floor, wall and ceiling finish and how much of it, in m². Nothing is typed into the room. The floor is what shows from above (a floor finish, else the top face of the slab), within 300 mm of the level. Walls are the faces cost.roomWallFinishes measures, less openings. The ceiling is what shows from below, with its height, so a cloud hides the ceiling over it. problems lists a surface with no material, a material the model doesn't have, floor or ceiling that isn't drawn, and wall faces that can't be read. A ceiling's display default is never reported as its finish. Base and trim aren't listed. The live sheet block architecture.room_finishes prints it, with options rooms ("101, 102") and areas (true or false).
+
+```ts
+roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule
+```
+
+Topics: room finish schedule, finish schedule, floor finish by room, ceiling finish, finishes by room, interior finishes, A-1137
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- room-finish-schedule
+ * Builds a washroom and an office, then lists each room's floor, wall and ceiling finish from what is drawn. The office
+ * ceiling has no material, so the schedule says so.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "A-1138", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build two rooms with floor, wall and ceiling finishes, and list them on a new sheet." });
+    const at = (x: number, y: number) => ({ x: m(x), y: m(y) });
+    const rect = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 4), at(x0, 4)];
+    const level = building.level(ctx, { name: "Finish schedule study", elevation: m(120) });
+    const material = (id: string, name: string, color: string) => rendering.defineMaterial(ctx, { id: `project.${id}`, name, category: "finish", color });
+    const paint = material("schedule_paint", "Paint", "#efe9dc");
+    const tile = material("schedule_tile", "Ceramic tile", "#a9c4cc");
+    const carpet = material("schedule_carpet", "Carpet tile", "#6b7280");
+
+    const size = { level, height: mm(3000), thickness: mm(200) };
+    const shell = building.walls(ctx, { ...size, closed: true, points: rect(0, 7) });
+    rendering.setMaterial(ctx, [1, 2, 3, 4].map((n) => shell.element(n)), paint);
+    // Drawn south to north, so the washroom is on its left.
+    const shared = building.wall(ctx, { ...size, from: at(3, 0), to: at(3, 4) });
+    rendering.setFaceMaterials(ctx, shared, { exterior: tile, interior: paint, exteriorSide: "left" });
+    building.door(ctx, { wall: shared, along: m(1), width: mm(900), height: mm(2100) });
+
+    // Each room's floor finish is its own slab area here.
+    const floor = (x0: number, x1: number, finish: string) => rendering.setMaterial(ctx, building.floor(ctx, { level, points: rect(x0, x1), thickness: mm(150) }), finish);
+    floor(0, 3, tile);
+    floor(3, 7, carpet);
+    building.spaceInWalls(ctx, { level, inside: at(1, 2), number: "101", name: "WASHROOM" });
+    building.spaceInWalls(ctx, { level, inside: at(5, 2), number: "102", name: "OFFICE" });
+    building.ceiling(ctx, { level, outline: rect(0, 3), height: mm(2400), material: paint });
+    building.ceiling(ctx, { level, outline: rect(3, 7), height: mm(2700) });
+
+    const schedule = building.roomFinishSchedule(ctx, { level });
+    const words = (all: readonly { name: string | null; areaM2: number | null }[]) => all.map((f) => `${f.name ?? "not stated"} ${f.areaM2?.toFixed(1) ?? "?"}`).join(", ");
+    ctx.report("Room finishes, m²", {
+      rooms: schedule.rooms.map((r) => `${r.number} floor ${words(r.floor)} / walls ${words(r.walls)} / ceiling ${words(r.ceiling)}`),
+      problems: schedule.rooms.flatMap((r) => r.problems.map((p) => p.message)),
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOM FINISHES", discipline: "architecture", titleBlock: "ansi_b_mutinybim" });
+    // Live: painting a wall or drawing a ceiling redraws the sheet.
+    documents.placeCalcBlock(ctx, sheet, "architecture.room_finishes", { x: mm(18), y: mm(20) }, { subjectId: level, title: "ROOM FINISHES" });
   },
 });
 ```

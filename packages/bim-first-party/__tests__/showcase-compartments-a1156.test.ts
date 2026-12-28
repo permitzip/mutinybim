@@ -5,7 +5,7 @@ import { compartmentReport } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { COMPARTMENT_LIMITS, COMPARTMENT_SHOWCASE_SHEET as SHEET, SHOWCASE_COMPARTMENTS } from "../src/seed/showcase-compartments";
 
-describe("Showcase A-1145 fire compartments", () => {
+describe("Showcase A-1156 fire compartments", () => {
   const model = createShowcaseDemoModel();
 
   it("reads the office's walls, and doesn't pass the rooms drawn as outlines", () => {

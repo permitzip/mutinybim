@@ -22,11 +22,13 @@ import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationTy
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, steelTruss as steelTrussImpl, type SteelTrussSpec, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
-import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
+import { changeHollowMetalWall, hollowMetalFrameWalls as hollowMetalFrameWallsImpl, hollowMetalFrameInputs as hollowMetalFrameInputsImpl, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { footingStep as footingStepImpl, type FootingStepResult, type FootingStepSpec } from "./kit-footing-step";
+import { drawCountertop, reportCountertops, type CountertopReportSpec, type CountertopSpec } from "./kit-countertop";
+import type { CountertopReport } from "@permitzip/bim-pack-architecture";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   activeClassRegistry,
@@ -187,7 +189,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
-  hasLeafSizes, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
+  hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
@@ -214,8 +216,9 @@ export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFoot
 import { existingLevel, levelOf } from "./levels";
 import { passageBottleneckEvidence } from "./passage-evidence";
 import { foundationAnchors } from "./kit-foundation-anchors";
+import { massing } from "./kit-massing";
 import { materialFlow } from "./kit-material-flow";
-import { pathOfTravel } from "./kit-path-of-travel";
+import { pathOfTravel, pathOfTravelInPhases } from "./kit-path-of-travel";
 import { daylight } from "./kit-daylight";
 import { roomConstraints } from "./kit-room-constraints";
 import { turningSpace } from "./kit-turning-space";
@@ -241,7 +244,7 @@ import { placeValueRefusal } from "./place-values";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
-export type { GlazingDividers } from "@permitzip/bim-pack-architecture";
+export type { CurtainWallPanels, GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
 
 export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
@@ -1803,6 +1806,19 @@ const PEDESTAL_OPTIONS = knownOptionKeys<Parameters<typeof building.pedestal>[1]
 const FURNITURE_OPTIONS = knownOptionKeys<Parameters<typeof building.furniture>[1]>({ level: true, at: true, width: true, depth: true, height: true, baseOffset: true, category: true, rotationDeg: true, label: true, typeId: true, values: true, id: true });
 const STEM_WALL_OPTIONS = knownOptionKeys<StemWallSpec>({ footing: true, thickness: true, height: true, topElevation: true, align: true, offset: true, from: true, to: true, associative: true, kind: true, mark: true, fc: true, reinforcementNotes: true, label: true, id: true });
 const STEM_WALL_RUN_OPTIONS = knownOptionKeys<StemWallRunSpec>({ footings: true, closed: true, thickness: true, height: true, topElevation: true, align: true, offset: true, associative: true, kind: true, mark: true, fc: true, reinforcementNotes: true, label: true, id: true });
+/** The glass a storefront's frame holds, for `building.curtainWallPanels`. */
+export interface CurtainWallPanelsSpec {
+  /** How far the glass runs into the frame at each edge, from the frame's maker. Left out, only clear sizes are given. */
+  readonly glassBite?: Measure;
+}
+const CURTAIN_WALL_PANELS_OPTIONS = knownOptionKeys<CurtainWallPanelsSpec>({ glassBite: true });
+const CURTAIN_WALL_PANELS_REFUSED: Record<CurtainWallPanelsProblem, string> = {
+  not_a_curtain_wall: "is not a storefront or curtain wall. Make one with building.curtainWall.",
+  sloped_or_stepped: "has a base or top that slopes or steps, so its panes are not all rectangles.",
+  no_layout: "is too short to frame.",
+  overlapping_glass: "has panes that would overlap with this glass bite. Check the bite or omit it for clear sizes only.",
+  opening_not_known: "has a door or window whose size or place isn't known.",
+};
 const CURTAIN_WALL_OPTIONS = knownOptionKeys<Parameters<typeof building.curtainWall>[1]>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true, mullionMaterial: true, glazingMaterial: true, mullions: true });
 /** Rough cut dimensions include the jambs and head. */
 export interface CasedOpeningSpec extends OpeningSpec {
@@ -2080,6 +2096,7 @@ export const building = {
   materialFlow,
   /** Routes a person can take across one level past what stands there, each checked exactly: length, narrowest width and what bounds it. Read-only. */
   pathOfTravel,
+  pathOfTravelInPhases,
   /** What a layout in one room works round: outline, doors with their swings and clear paths, windows, what stands on the floor, and keep-clear zones with what stands in each. Read-only. */
   roomConstraints,
   turningSpace,
@@ -2442,6 +2459,14 @@ export const building = {
    */
   hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
     return hollowMetalFrameImpl(ctx, spec);
+  },
+  /** Read a frame by its opening type id. Null when the saved inputs cannot be reproduced by `hollowMetalFrame`. */
+  hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null {
+    return hollowMetalFrameInputsImpl(ctx, id);
+  },
+  /** Find every physical host and its same-thickness endpoint-connected walls, without edits. Requires a complete model. */
+  hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
+    return hollowMetalFrameWallsImpl(ctx, partId);
   },
   /** Change the wall, the hollow metal frames in it and their shop drawing. Requires a complete model. */
   hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[] {
@@ -3707,6 +3732,19 @@ export const building = {
     return command.elementId;
   },
   /**
+   * Draws a countertop with its cutouts, over one straight run of cabinets or from its own corners. It is an element of
+   * its own, not a floor. Returns its id.
+   */
+  countertop(ctx: ScriptContext, spec: CountertopSpec): string {
+    return drawCountertop(ctx, spec);
+  },
+
+  /** Each countertop's size, the casework under it, what stands in its cutouts, and what doesn't fit. Edits nothing. */
+  countertopReport(ctx: ScriptContext, spec: CountertopReportSpec = {}): readonly CountertopReport[] {
+    return reportCountertops(ctx, spec);
+  },
+
+  /**
    * A piece of furniture or casework: a box `width` by `depth` centred at `at` on `level`, `height` tall from
    * `baseOffset` above the floor (an upper cabinet starts above it); returns its id. Without `height` it is drawn
    * at its category's usual height (furniture 760 mm, casework 900 mm).
@@ -3833,6 +3871,24 @@ export const building = {
       return mullionValuesOf(spec, unitSystemOf(model));
     });
     if (elementIds.length > 0 && Object.keys(values).length > 0) editElementValues(ctx, elementIds, values);
+  },
+  /**
+   * The panes of one storefront by size, and its bars: each pane's clear width and height between the bars, how many
+   * there are of each size and where, and the length of uprights and rails. Give `glassBite` for the glass sizes too.
+   * It reads the layout every view draws. Lengths are mm and areas m². Edits nothing. Needs the complete model.
+   */
+  curtainWallPanels(ctx: ScriptContext, wallId: string, spec: CurtainWallPanelsSpec = {}): CurtainWallPanels {
+    const helper = "building.curtainWallPanels";
+    assertKnownOptions(spec, CURTAIN_WALL_PANELS_OPTIONS, helper);
+    const bite = spec.glassBite === undefined ? undefined : mm(spec.glassBite, "Glass bite");
+    if (bite !== undefined && !(bite >= 0 && bite <= 100)) throw new ScriptRunError(`${helper}: glassBite must be from 0 to 100 mm at each edge.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const wall = model.elements[wallId];
+      if (!wall) throw new ScriptRunError(`${helper}: no element "${wallId}" in the model.`);
+      const found = curtainWallPanels(model.elements, wall, bite === undefined ? {} : { glassBiteMm: bite });
+      if ("problem" in found) throw new ScriptRunError(`${helper}: "${wallId}" ${CURTAIN_WALL_PANELS_REFUSED[found.problem]}`);
+      return found;
+    });
   },
   /** Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. */
   moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void {
@@ -4174,6 +4230,35 @@ export const building = {
   setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
     ctx.edit({ type: "set_element_type", elementIds: ids, typeId });
+  },
+  /**
+   * Every door, window and open hole in one level's fire-rated walls, held to the ratings you give for each wall
+   * rating. No rating is built in. Edits and approves nothing. Needs the complete model.
+   */
+  ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings {
+    const helper = "building.ratedOpenings";
+    assertKnownOptions(spec, RATED_OPENINGS_OPTIONS, helper);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const { level, ...rule } = spec;
+      const found = ratedOpenings(model.elements, { ...rule, levelId: level });
+      if ("refused" in found) throw new ScriptRunError(`${helper}: ${found.refused}`);
+      return found;
+    });
+  },
+  /**
+   * The floor, wall and ceiling finishes of one level's rooms, read from the materials on what is drawn, with areas.
+   * A surface with no material is listed as not stated. Edits nothing. Needs the complete model.
+   */
+  roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule {
+    const helper = "building.roomFinishSchedule";
+    assertKnownOptions(spec, ROOM_FINISH_SCHEDULE_OPTIONS, helper);
+    if (spec.numbers !== undefined && !Array.isArray(spec.numbers)) throw new ScriptRunError(`${helper}: numbers must be a list of room numbers.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const { level, ...rest } = spec;
+      const found = roomFinishSchedule(model, { ...rest, levelId: level });
+      if ("refused" in found) throw new ScriptRunError(`${helper}: ${found.refused}`);
+      return found;
+    });
   },
   /**
    * Every assembly rating an element carries (fire resistance, smoke barrier,
@@ -5196,12 +5281,37 @@ export const building = {
   },
   /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
   ...foundationAnchors,
+  /** Massing options: `stackFloors` stacks floors from a plan outline in bands of storeys and checks them against a zoning envelope. */
+  ...massing,
 };
 
 export interface ElementRatingsOptions {
   /** Also read each rating as it would be with this type: a model type id, a starter type id, or null for no type. */
   readonly typeId?: string | null;
 }
+
+/** One level's rated walls, for `building.ratedOpenings`. */
+export interface RatedOpeningsSpec {
+  readonly level: string;
+  /** Where the ratings come from: the code, its edition and table. */
+  readonly source: string;
+  readonly rows: readonly RatedOpeningsRow[];
+  /** Omit to review all phases. Otherwise check the completed work in this phase. */
+  readonly phaseId?: string;
+  /** With phaseId, use this drawing filter in place of Show complete. */
+  readonly phaseFilterId?: string;
+  /** The most of a rated wall's length its openings may take, percent. */
+  readonly maxWidthPercent?: number;
+}
+const RATED_OPENINGS_OPTIONS = knownOptionKeys<RatedOpeningsSpec>({ level: true, source: true, rows: true, maxWidthPercent: true, phaseId: true, phaseFilterId: true });
+
+/** One level's rooms, for `building.roomFinishSchedule`. */
+export interface RoomFinishScheduleSpec {
+  readonly level: string;
+  /** Only these room numbers. Default: every room on the level. */
+  readonly numbers?: readonly string[];
+}
+const ROOM_FINISH_SCHEDULE_OPTIONS = knownOptionKeys<RoomFinishScheduleSpec>({ level: true, numbers: true });
 
 const RATINGS_OPTION_KEYS = knownOptionKeys<ElementRatingsOptions>({ typeId: true });
 

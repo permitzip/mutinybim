@@ -616,6 +616,119 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface ExpansionTankSpec {
+  readonly tank: string;
+  /** The most pressure the system may reach at the tank: some way below the relief valve's setting. */
+  readonly maxPressurePsi?: number;
+  /** Water pressure at the tank with the system cold. Leave out to use the cold water system's supply pressure. */
+  readonly fillPressurePsi?: number;
+  /** The air charge the tank was set to, instead of the part's precharge_psi. */
+  readonly prechargePsi?: number;
+  /** Leave out to use the water temperature stated on the cold system. */
+  readonly coldF?: number;
+  /** Stored hot water. Leave out to use the water temperature stated on the hot system. */
+  readonly hotF?: number;
+  /** Heated water in pipe that isn't drawn, US gallons. */
+  readonly addedGal?: number;
+}
+export interface ExpansionTankReview {
+  readonly tank: string; readonly mark: string;
+  readonly tankGal: number | null;
+  readonly prechargePsi: number | null;
+  readonly prechargeFrom: "call" | "part" | "type" | null;
+  readonly heaters: readonly { readonly id: string; readonly mark: string; readonly storageGal: number | null }[];
+  /** Hot and return pipe drawn from those heaters. */
+  readonly pipes: readonly { readonly systemId: string; readonly name: string; readonly gal: number }[];
+  readonly addedGal: number;
+  /** All the water that heats up. Null while a heater's storage is unknown. */
+  readonly heatedGal: number | null;
+  readonly coldF: number | null; readonly hotF: number | null;
+  readonly fillPressurePsi: number | null; readonly maxPressurePsi: number | null;
+  readonly expansionGal: number | null;
+  /** The smallest tank that takes it when charged to the water pressure. */
+  readonly requiredGal: number | null;
+  /** The same with the charge the tank has now. Null when unknown, or when it would take no water. */
+  readonly requiredAsChargedGal: number | null;
+  /** By volume, as charged now. */
+  readonly status: "enough" | "too_small" | "not_known";
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "no_heater" | "cut_off" | "heater_volume_missing" | "input_missing" | "input_wrong" | "too_small" | "charge_missing" | "charge_not_fill" | "other_tanks";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
+export interface CombustionAirRule {
+  /** The code, its edition and section, or the appliance maker. */
+  readonly source: string;
+  /** Room volume for each amount of gas input, such as { volume: 50 ft3, per: 1 MBH }. */
+  readonly roomVolume?: { readonly volume: Measure; readonly per: Measure };
+  /** Free area of each opening for each amount of gas input, the least any may have, and how many are needed (1 when left out). */
+  readonly opening?: { readonly area: Measure; readonly per: Measure; readonly least?: Measure; readonly count?: number };
+}
+export interface CombustionAirSpec {
+  /** The space the appliances stand in. */
+  readonly space: string;
+  /** Other spaces open to it, whose volume and gas appliances count too. */
+  readonly openTo?: readonly string[];
+  readonly rule: CombustionAirRule;
+  /** Louvers or wall openings that bring in air, each with its free area from its maker. */
+  readonly openings?: readonly { readonly id: string; readonly freeArea: Measure }[];
+  /** Appliances not to count, each with why. */
+  readonly leaveOut?: readonly { readonly id: string; readonly reason: string }[];
+}
+export interface CombustionAirReview {
+  readonly space: string; readonly name: string; readonly source: string;
+  /** own_pipe: its combustion air is piped to it, so it isn't counted. */
+  readonly appliances: readonly { readonly id: string; readonly mark: string; readonly input: Measure | null; readonly air: "room" | "own_pipe" | "left_out"; readonly reason: string | null }[];
+  /** Gas input of the appliances that burn the room's air. Null when one is not stated. */
+  readonly totalInput: Measure | null;
+  readonly roomVolume: Measure | null; readonly neededVolume: Measure | null;
+  readonly openings: readonly { readonly id: string; readonly mark: string; readonly freeArea: Measure; readonly needed: Measure | null; readonly enough: boolean | null }[];
+  readonly byVolume: "enough" | "short" | "not_known" | "not_used";
+  readonly byOpenings: "enough" | "short" | "not_known" | "not_used";
+  /** Enough when either way is enough. */
+  readonly status: "enough" | "short" | "not_known" | "nothing_to_check";
+  readonly problems: readonly {
+    readonly problem: "input_missing" | "height_missing" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
+export interface HotWaterLoopSpec {
+  /** The water heater. */
+  readonly heater: string;
+  /** The most pipe allowed between an outlet and moving hot water, by length, by what it holds, or both. */
+  readonly maxLength?: Measure;
+  readonly maxVolume?: Measure;
+  /** Where the limit comes from. Needed with one. */
+  readonly source?: string;
+}
+export interface HotWaterLoopReview {
+  readonly heater: string; readonly mark: string;
+  /** Whether some return pipe gets back to the heater, or to the cold pipe that feeds it. */
+  readonly loop: "complete" | "open" | "none";
+  readonly returnBranches: number;
+  /** Hot pipe the water keeps moving in, and the return. */
+  readonly loopLength: Measure;
+  readonly pumps: readonly string[];
+  /** On the return. A pump with a check valve inside counts when its check_valve value is true. */
+  readonly checkValves: readonly string[];
+  /** Farthest first. */
+  readonly outlets: readonly {
+    readonly id: string; readonly mark: string;
+    /** Pipe from the nearest moving hot water, or from the heater where none moves, and what it holds. */
+    readonly length: Measure; readonly volume: Measure;
+    readonly from: "loop" | "heater"; readonly status: "within" | "too_far" | "no_limit";
+  }[];
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "no_return" | "return_open" | "no_pump" | "no_check_valve" | "too_far";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface RoofDrainageSpec {
   readonly roof: string;
   /** Leave out to take every roof drain that sits on this roof. */
@@ -705,6 +818,9 @@ export interface MoveStackSpec {
 
 const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true });
 const READ_FIXTURE_SYMBOLS_OPTIONS = knownOptionKeys<ReadFixtureSymbolsSpec>({ layers: true });
+const EXPANSION_TANK_OPTIONS = knownOptionKeys<ExpansionTankSpec>({ tank: true, maxPressurePsi: true, fillPressurePsi: true, prechargePsi: true, coldF: true, hotF: true, addedGal: true });
+const COMBUSTION_AIR_OPTIONS = knownOptionKeys<CombustionAirSpec>({ space: true, openTo: true, rule: true, openings: true, leaveOut: true });
+const HOT_WATER_LOOP_OPTIONS = knownOptionKeys<HotWaterLoopSpec>({ heater: true, maxLength: true, maxVolume: true, source: true });
 const ROOF_DRAINAGE_OPTIONS = knownOptionKeys<RoofDrainageSpec>({ roof: true, drains: true, scuppers: true, excludeOpenings: true, addedArea: true, rainfallInPerHr: true });
 
 export type ManageStackSpec =
@@ -1489,6 +1605,33 @@ export const plumbing = {
   /** Compare a bare indirect waste or condensate outlet with an explicit opening. Projection alone cannot prove capture. */
   reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview {
     return ctx.read<IndirectWasteReview>("plumbing.review_indirect_waste", spec);
+  },
+
+  /**
+   * Check one thermal expansion tank against the water behind it: heater storage and drawn hot pipe, how much that grows,
+   * and the tank volume it needs with the air charge the tank has. It also finds a check valve that cuts the tank off.
+   */
+  reviewExpansionTank(ctx: ScriptContext, spec: ExpansionTankSpec): ExpansionTankReview {
+    assertKnownOptions(spec, EXPANSION_TANK_OPTIONS, "plumbing.reviewExpansionTank");
+    return ctx.read<ExpansionTankReview>("plumbing.review_expansion_tank", spec);
+  },
+
+  /**
+   * Whether a room gives its gas appliances enough air to burn, by its volume or by openings. The ratios are yours to
+   * give, with their source. It changes and approves nothing.
+   */
+  reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview {
+    assertKnownOptions(spec, COMBUSTION_AIR_OPTIONS, "plumbing.reviewCombustionAir");
+    return ctx.read<CombustionAirReview>("plumbing.review_combustion_air", spec);
+  },
+
+  /**
+   * Follow one water heater's hot water: whether its return gets back, what is on it, and how much pipe stands between
+   * each outlet and moving hot water. A limit is yours to give, with its source. It changes and approves nothing.
+   */
+  reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview {
+    assertKnownOptions(spec, HOT_WATER_LOOP_OPTIONS, "plumbing.reviewHotWaterLoop");
+    return ctx.read<HotWaterLoopReview>("plumbing.review_hot_water_loop", spec);
   },
 
   /**

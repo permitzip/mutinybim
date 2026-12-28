@@ -30,6 +30,7 @@ dimensionText = annotation:dimension_text
 disciplinesRegistry = disciplines:registry
 documentsAlignmentGuides = documents:alignment_guides
 documentsPrintBlackOnly = documents:print_black_only
+documentsPrintCapitals = documents:print_capitals
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
 documentsSheetPdf = documents:sheet_pdf
@@ -48,6 +49,7 @@ elementsCreate = elements:create
 elementsCreateLongValues = elements:create_long_values
 elementsCreatePolyline = elements:create_polyline
 elementsLinkedCopy = elements:linked_copy
+exactBatchCopyGeneration = commands:exact-batch-copy-generation
 exactBatchRevision = commands:exact-batch-revision
 findingsLedger = findings:ledger
 gatesRecords = gates:records
@@ -226,6 +228,7 @@ annotation:text_styles
 annotation:view_title_style
 beams:depth_square
 blocks:calc
+commands:exact-batch-copy-generation
 commands:exact-batch-revision
 construction:install_status
 construction:stages
@@ -238,6 +241,7 @@ diagrams:schematic_hints
 disciplines:registry
 documents:alignment_guides
 documents:print_black_only
+documents:print_capitals
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
@@ -413,6 +417,7 @@ annotation:view_title_style
 beams:depth_square
 blocks:calc
 branches:state_broadcast
+commands:exact-batch-copy-generation
 commands:exact-batch-revision
 construction:install_status
 construction:stages
@@ -425,6 +430,7 @@ diagrams:schematic_hints
 disciplines:registry
 documents:alignment_guides
 documents:print_black_only
+documents:print_capitals
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
