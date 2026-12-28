@@ -1136,6 +1136,7 @@ structural.saveWallFraming :: saveWallFraming(ctx: ScriptContext, idOrWall: stri
 structural.saveWoodDesign :: saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string
 structural.serviceContacts :: serviceContacts(ctx: ScriptContext, options?: ServiceContactsOptions): ServiceContactsInfo
 structural.setStudPacks :: setStudPacks(ctx: ScriptContext, framing: string, packs: readonly { readonly id: string; readonly at: Measure; readonly plies: number }[]): void
+structural.sheetSet :: sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult
 structural.simpleBeamFromCriteria :: simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: "simply_supported"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult
 structural.steelBuiltUpColumn :: steelBuiltUpColumn(input: SteelBuiltUpColumnInput): SteelBuiltUpColumnResult
 structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelConnectorResult

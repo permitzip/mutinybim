@@ -101,6 +101,40 @@ describe("egressRoutes", () => {
     }
   });
 
+  it("keeps the required width around exposed floor openings and walks across the supported portions", () => {
+    const straight = { name: "Across", stops: ["d1", "far"] };
+    const far = cmd({ type: "create_space", spaces: [{ spaceId: "far", number: "F", name: "", levelId: "U", outline: rect(10_800, 500, 11_800, 1500) }] });
+    const voidRing = rect(5240, 500, 10_000, 1500);
+    const patch = (outline: Vec2[], id = "patch", offsetMm = 0, holes: Vec2[][] = []) => cmd({
+      type: "create_element", kind: "slab", elementId: id, levelId: "U", size: { thicknessMm: 200 }, baseOffsetMm: offsetMm, placement: { kind: "area", outline, holes },
+    });
+    const path = (...cover: Command[]) => {
+      const leg = read(model(far, ...cover), { routes: [straight] }).routes[0]?.legs[0];
+      expect(leg?.status).toBe("continuous");
+      const points = leg?.points ?? [];
+      expect(points.length).toBeGreaterThan(1);
+      return points;
+    };
+    const clearance = (points: readonly Vec2[], ring: Vec2[]) =>
+      Math.min(...points.slice(1).map((p, i) => segmentOutlineDistance(points[i]!, p, ring)));
+    const distance = (...cover: Command[]) => clearance(path(...cover), voidRing);
+    const radius = WIDTHS.widthMm / 2;
+    expect(distance()).toBeGreaterThanOrEqual(radius - 0.01);
+    expect(distance(patch(rect(7520, 900, 7720, 1100)))).toBeGreaterThanOrEqual(radius - 0.01);
+    expect(distance(patch(voidRing, "raised", 1000))).toBeGreaterThanOrEqual(radius - 0.01);
+    const cut = rect(9400, 700, 9700, 1300);
+    expect(clearance(path(patch(voidRing, "cut", 0, [cut])), cut)).toBeGreaterThanOrEqual(radius - 0.01);
+    // The qualifying opening still has an exposed corner after patching.
+    const corner = [{ x: 10_000, y: 1490 }, { x: 10_000, y: 1500 }, { x: 9990, y: 1500 }];
+    const clipped = [{ x: 5240, y: 500 }, { x: 10_000, y: 500 }, { x: 10_000, y: 1490 }, { x: 9990, y: 1500 }, { x: 5240, y: 1500 }];
+    expect(clearance(path(patch(clipped)), corner)).toBeGreaterThanOrEqual(radius - 0.01);
+    const partlyRestored = path(patch(rect(5600, 500, 10_000, 1500)));
+    expect(clearance(partlyRestored, rect(5240, 500, 5600, 1500))).toBeGreaterThanOrEqual(radius - 0.01);
+    expect(clearance(partlyRestored, voidRing)).toBe(0);
+    expect(distance(patch(voidRing))).toBe(0);
+    expect(distance(patch(rect(5240, 500, 7500, 1500)), patch(rect(7500, 500, 10_000, 1500), "second"))).toBe(0);
+  });
+
   it("names what stands in the way", () => {
     const m = model(cabinet("shelf", "U", 4100, 1700, 7800, 300));
     const [route] = read(m).routes;
