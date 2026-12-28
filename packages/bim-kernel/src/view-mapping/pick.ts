@@ -475,8 +475,11 @@ function addTo(index: { cells: Map<string, Set<string>>; big: Set<string> }, f: 
 }
 
 function removeFrom(index: { cells: Map<string, Set<string>>; big: Set<string> }, f: Footprint): void {
-  if (index.big.delete(f.id)) return;
-  const { x0, x1, y0, y1 } = cellRange(boxOf(f), CELL_MM);
+  const { x0, x1, y0, y1, count } = cellRange(boxOf(f), CELL_MM);
+  if (count > MAX_CELLS) {
+    index.big.delete(f.id);
+    return;
+  }
   for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) index.cells.get(cellKey(i, j))?.delete(f.id);
 }
 

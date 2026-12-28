@@ -101,6 +101,13 @@ describe("ceilings", () => {
     for (const y of [2500, FAR]) expect(inCells(() => ids(ceilingsAlong(elements, L1, { x: 90_000, y: 500 }, { x: 90_000, y }, NaN)))).toEqual([]);
   });
 
+  it("an endless line of a negative width ends, and an ordinary one is near only the wide ceilings, as before", () => {
+    const { elements } = modelWith([...near, ceiling("wide", rect(-100_000, -100_000, 100_000, 100_000))]);
+    const along = (y: number) => inCells(() => ids(ceilingsAlong(elements, L1, at, { x: at.x, y }, -5000)));
+    expect(along(FAR)).toEqual(["wide", "b", "a"]);
+    expect(along(3000)).toEqual(["wide"]);
+  });
+
   it("reads the last cells that can be counted as before, in the same order", () => {
     const x = edge(5000);
     const { elements } = modelWith([ceiling("edge", rect(x, 0, x + 8192, 4000)), ...near, ceiling("wide", rect(-100_000, -100_000, 100_000, 100_000))]);
@@ -275,6 +282,15 @@ describe("what a pointer is over in a drawing", () => {
     expect(inCells(() => pickAt(second, at, 50))).toEqual([]);
     const third = inCells(() => buildViewPickIndex(start, huge, second, ["b"]));
     expect(inCells(() => pickAt(third, at, 50))).toEqual(["b"]);
+  });
+
+  it("two elements far off that share an id can both be removed", () => {
+    const start = model(a);
+    const twins = { ...start, elements: { ...start.elements, one: far, two: { ...far } } };
+    const first = inCells(() => buildViewPickIndex(twins, huge));
+    const second = inCells(() => buildViewPickIndex(start, huge, first, ["one", "two"]));
+    expect(inCells(() => pickAt(second, { x: 3000, y: 0 }, 50))).toEqual(["a"]);
+    expect(second.big.size).toBe(0);
   });
 
   it("answers a pointer zoomed so far out that its tolerance covers everything", () => {

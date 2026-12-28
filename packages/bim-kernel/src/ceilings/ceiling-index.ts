@@ -236,7 +236,8 @@ export function ceilingsAlong(elements: Elements, levelId: ElementId, start: Vec
   if (!lvl) return [];
   // A width that isn't a number is near nothing, however long the line.
   const steps = Number.isNaN(halfWidthMm) ? 0 : Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / GRID_MM));
-  if (steps * (2 + (2 * halfWidthMm) / GRID_MM) ** 2 > MAX_LINE_CELLS) return ceilingsOnLevel(elements, levelId);
+  // Counted without the width too: a negative one can bring the cells to none, however many steps there are.
+  if (steps > MAX_LINE_CELLS || steps * (2 + (2 * halfWidthMm) / GRID_MM) ** 2 > MAX_LINE_CELLS) return ceilingsOnLevel(elements, levelId);
   const ids = new Set<ElementId>(lvl.wide);
   for (let i = 0; i < steps; i++) {
     const a = { x: start.x + ((end.x - start.x) * i) / steps, y: start.y + ((end.y - start.y) * i) / steps };
