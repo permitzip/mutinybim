@@ -235,6 +235,7 @@ export * from "./work-frame";
 export * from "./commands/site";
 export * from "./drawing/north";
 export * from "./drawing/set-order";
+export { availableViewName } from "./drawing/view-name";
 export * from "./view-mapping";
 export * from "./connections";
 export * from "./fields";
