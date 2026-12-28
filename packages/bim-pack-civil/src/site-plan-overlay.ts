@@ -32,7 +32,7 @@ import { buildingSlabs, hasCoordinates } from "./building-floors";
 import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { CIVIL_CLASS } from "./ids";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, standardPlantCategory } from "./site-layout";
-import { evaluateSiteStatistics, isZoneOfCivilClass } from "./site-zoning";
+import { evaluateSiteStatistics, floorAreaIsPartial, isZoneOfCivilClass } from "./site-zoning";
 import { evaluateSweptPath, evaluateTerrainLine } from "./swept-path";
 import { evaluateEscPlan } from "./esc";
 import { plantSizeText, siteAreaText, siteDistanceText, siteElevationText } from "./units-text";
@@ -1010,7 +1010,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     if (maskBuilding) {
       const units = unitSystemOf(ctx.model);
       // A floor that can't be measured is missing from this area, so the sheet must not show it as the whole.
-      const partial = stats?.unmeasured?.some((o) => o.kind === "slab" || o.kind === "space" || o.kind === "room") ? " (INCOMPLETE)" : "";
+      const partial = stats && floorAreaIsPartial(stats) ? " (INCOMPLETE)" : "";
       const gfa = stats ? `${siteAreaText(stats.totalGfaSqFt, units)} GFA${partial}` : "COMMERCIAL BUILDING";
       drawBuildingFootprintMask(prims, ctx, gfa, { frame: elevationFrame, slabId: hints.finishedFloorSlabId, separator: "  |  " });
     }

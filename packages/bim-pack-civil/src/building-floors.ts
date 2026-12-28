@@ -54,6 +54,14 @@ export function hasCoordinates(corner: unknown): corner is Vec2 {
     && Number.isFinite(corner.x) && Number.isFinite(corner.y);
 }
 
+/** True for a list of three corners or more, all with coordinates. */
+export function isWholeOutline(stored: readonly Vec2[]): boolean {
+  if (!Array.isArray(stored) || stored.length < 3) return false;
+  // Not every(), which skips an empty slot.
+  for (const corner of stored) if (!hasCoordinates(corner)) return false;
+  return true;
+}
+
 interface Shape {
   readonly outline: readonly Vec2[];
   readonly areaMm2: number;

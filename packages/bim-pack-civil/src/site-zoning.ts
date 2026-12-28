@@ -16,7 +16,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs, hasCoordinates } from "./building-floors";
+import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline } from "./building-floors";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -310,11 +310,16 @@ export function polygonPerimeterFt(poly: readonly Vec2[]): number {
   return sumMm / MM_PER_FT;
 }
 
-/** An outline left out of the areas because one of its corners has no coordinates. */
+/** A damaged outline, which the areas may leave out. */
 export interface UnmeasuredOutline {
   readonly id: string;
   readonly name: string;
   readonly kind: "slab" | "pad" | "space" | "room" | "zone";
+}
+
+/** True when the floor area may be short because a slab, a space or a room couldn't be measured. */
+export function floorAreaIsPartial(stats: Pick<SiteStatisticsResult, "unmeasured">): boolean {
+  return stats.unmeasured?.some((o) => o.kind !== "zone") ?? false;
 }
 
 /**
@@ -745,7 +750,7 @@ export interface SiteStatisticsResult {
   };
   /** False with no parcel, or one with no area. FAR, impervious coverage and open space are then 0 because nothing was measured. */
   readonly parcelMeasured: boolean;
-  /** Outlines the areas leave out because a corner has no coordinates. Absent when there are none. */
+  /** Damaged outlines, which the areas may leave out. Absent when there are none. */
   readonly unmeasured?: readonly UnmeasuredOutline[];
   /** Only supplied limits and quantities verified for the parcel can return an overall pass. */
   readonly overallPass: boolean;
@@ -1037,6 +1042,12 @@ export function evaluateSiteStatistics(
     accessible: parkingWithinParcel,
     loading: parcelMeasured && coverageWithinParcel,
   };
+  // Name every other damaged slab too: a roof, an upper pad, one with too few corners. This comes after the figures, so it changes none.
+  for (const slab of elementsOfKind(model.elements, "slab")) {
+    if (isWholeOutline(slab.outline) || unmeasured.has(slab.id) || isSiteSlab(model.elements, slab) || inMassingStudy(model.elements, slab)) continue;
+    unmeasured.set(slab.id, { id: slab.id, name: slab.id, kind: "slab" });
+  }
+
   const overallPass = unmeasured.size === 0 && allLimitsSet && Object.values(scope).every(Boolean)
     && passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
 
@@ -1153,7 +1164,7 @@ export const siteStatisticsInput = z
 
 export const SITE_STATISTICS_CALC = defineCalc({
   id: "civil.site_statistics",
-  version: "1.1.3",
+  version: "1.1.4",
   domain: "civil",
   title: "Live site statistics, zoning compliance, open space, parking/ADA & ITE trip generation",
   summary:
@@ -1190,7 +1201,7 @@ export const SITE_STATISTICS_CALC = defineCalc({
       const more = r.unmeasured.length - 5;
       issues.push({
         severity: "warning",
-        message: `The areas leave out ${named}${more > 0 ? ` and ${more} more` : ""}, because a corner has no coordinates. The totals count only the other outlines. Redraw ${r.unmeasured.length === 1 ? "this outline" : "these outlines"} and run this again.`,
+        message: `The areas may leave out ${named}${more > 0 ? ` and ${more} more` : ""}, because ${r.unmeasured.length === 1 ? "its outline is" : "their outlines are"} damaged. The totals may be short. Redraw ${r.unmeasured.length === 1 ? "this outline" : "these outlines"} and run this again.`,
         cite: [CITE_ZONING],
       });
     }

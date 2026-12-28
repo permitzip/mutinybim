@@ -12,7 +12,7 @@ import { perFloorAreaText, siteAcresText, siteAreaText, siteRunText } from "./un
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
 import { SITE_LAYOUT_CLASS } from "./site-layout";
-import { evaluateSiteStatistics, type ZoningLimitKey } from "./site-zoning";
+import { evaluateSiteStatistics, floorAreaIsPartial, type ZoningLimitKey } from "./site-zoning";
 import { SITE_SAFETY_ZONE_SERIES_FORM, SITE_SAFETY_ZONES_FORM } from "./site-safety-form";
 
 /**
@@ -99,7 +99,7 @@ export function evaluateCivilSiteStatisticsForm(
       parameter: "Building Footprint / Gross Floor Area",
       provided: `${area(s.buildingFootprintSqFt)} / ${area(s.totalGfaSqFt)} GFA`,
       required: "Live from model",
-      status: "INFO",
+      status: floorAreaIsPartial(s) ? "INCOMPLETE" : "INFO",
       ids: parcelIds,
     },
     {
