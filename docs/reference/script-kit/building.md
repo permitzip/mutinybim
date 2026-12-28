@@ -85,6 +85,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.turningSpace`](#buildingturningspace): The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance).
 - [`building.pathOfTravel`](#buildingpathoftravel): Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point).
 - [`building.daylight`](#buildingdaylight): A daylight study of rooms, typed: per room the mean and minimum daylight factor (meanDf, minDf as fractions, 0.02 = 2 %) under a CIE overcast sky, the illuminance on a workplane grid (mean, minimum, maximum and every point as measures), and shareAboveThreshold: the share of grid points at or above a threshold you supply (threshold: { daylightFactor } or { illuminance }; no rating-scheme threshold is built in). sky: "overcast" (default) or { kind: "sunny", at: "2027-03-21T12:00" }, the sun placed from the site's location at that local standard time (sky.sun gives altitude and azimuth).
+- [`building.compartment`](#buildingcompartment): Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it.
+- [`building.compartmentReport`](#buildingcompartmentreport): Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating.
 - [`building.roomConstraints`](#buildingroomconstraints): One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now.
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
 - [`building.setMullions`](#buildingsetmullions): Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start.
@@ -3531,6 +3533,138 @@ export default defineScript({
       sunAzimuthDeg: sun ? Math.round(units.in_(sun.azimuth, "deg") * 10) / 10 : null,
       office: { mean: lux(sunny.rooms[0]?.meanIlluminance ?? null), at2000lx: sunny.rooms[0]?.shareAboveThreshold ?? null },
     });
+  },
+});
+```
+
+</details>
+
+## building.compartment
+
+Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it. Returns the zone's id. It picks no room for you and sets no rating. Make the rooms with building.spaceInWalls so their walls can be checked. Read it back with building.compartmentReport. To change its rooms later, give edit_zone addSpaceIds or removeSpaceIds.
+
+```ts
+compartment(ctx: ScriptContext, spec: CompartmentSpec): string
+```
+
+Topics: fire compartment, fire area, smoke compartment, put rooms in a fire area, assign rooms, fire separation, compartmentation, A-1145
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
+ *
+ * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
+ * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ *
+ * Run it: `npm run example -- fire-compartments`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1146", maxLength: 20 },
+    wallHours: { type: "number", label: "Hours the walls must have, from your code analysis", default: 1 },
+    doorHours: { type: "number", label: "Hours the doors must have", default: 0.75 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Group three sample rooms into two fire compartments and list what their walls and doors still need." });
+    const level = building.level(ctx, { name: "Compartment sample level", elevation: ft(520) });
+    building.level(ctx, { name: "Compartment sample roof", elevation: mm(158_496 + 3000) });
+    ctx.edit({ type: "create_element_type", typeId: "compartment-wall-1h", name: "Sample 1-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } });
+    building.walls(ctx, { id: "fc-shell", level, points: [at(0, 0), at(12_000, 0), at(12_000, 5000), at(0, 5000)], closed: true, height: mm(3000) });
+    // The wall between the compartments is rated. The one inside the first is not, and needn't be.
+    const divider = building.wall(ctx, { id: "fc-divider", level, from: at(8000, 0), to: at(8000, 5000), height: mm(3000), typeId: "compartment-wall-1h", label: "W-1" });
+    building.wall(ctx, { id: "fc-inner", level, from: at(4000, 0), to: at(4000, 5000), height: mm(3000) });
+    const door = building.door(ctx, { id: "fc-door", wall: divider, along: mm(2500), width: mm(915), height: mm(2135), mark: "D-1" });
+    const room = (number: string, x: number) => building.spaceInWalls(ctx, { id: `fc-room-${number}`, level, inside: at(x, 2500), number, name: "SAMPLE" });
+    const [office, meeting, store] = [room("1", 2000), room("2", 6000), room("3", 10_000)];
+    const ids = [
+      building.compartment(ctx, { id: "fc-a", name: "Offices", rooms: [office, meeting] }),
+      building.compartment(ctx, { id: "fc-b", name: "Storage", rooms: [store] }),
+    ];
+    const tell = (title: string) => {
+      const read = building.compartmentReport(ctx, { ids, wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true });
+      ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
+    };
+    tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
+    tell("After");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
+  },
+});
+```
+
+</details>
+
+## building.compartmentReport
+
+Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating. Give wallHours and openingHours from your code analysis to compare with; without them nothing is called too low. Give evidenceKey, the parameter where you keep each tested assembly number, to list ratings with no source. issues names a separation line or gap that isn't built, a missing or lower rating, a wall that stops short, a height that can't be checked, and an open hole. problems names a room in two compartments, gone, or with no walls to check. shared lists the walls two compartments share. Floors, ceilings, joints, pipes and ducts through a wall, and anything inside it are not read, so nothing found is not a pass, and this is not a code check. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.compartments", at, { options: { wallHours: 2, openingHours: 1.5 } }). Set reads: { all: true }. Edits nothing.
+
+```ts
+compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport
+```
+
+Topics: fire compartment, fire area, fire area walls rating, rated wall, fire barrier, missing fire rating, door in rated wall, wall stops short, continuity, shared wall, compartmentation, A-1145
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
+ *
+ * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
+ * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ *
+ * Run it: `npm run example -- fire-compartments`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1146", maxLength: 20 },
+    wallHours: { type: "number", label: "Hours the walls must have, from your code analysis", default: 1 },
+    doorHours: { type: "number", label: "Hours the doors must have", default: 0.75 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Group three sample rooms into two fire compartments and list what their walls and doors still need." });
+    const level = building.level(ctx, { name: "Compartment sample level", elevation: ft(520) });
+    building.level(ctx, { name: "Compartment sample roof", elevation: mm(158_496 + 3000) });
+    ctx.edit({ type: "create_element_type", typeId: "compartment-wall-1h", name: "Sample 1-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } });
+    building.walls(ctx, { id: "fc-shell", level, points: [at(0, 0), at(12_000, 0), at(12_000, 5000), at(0, 5000)], closed: true, height: mm(3000) });
+    // The wall between the compartments is rated. The one inside the first is not, and needn't be.
+    const divider = building.wall(ctx, { id: "fc-divider", level, from: at(8000, 0), to: at(8000, 5000), height: mm(3000), typeId: "compartment-wall-1h", label: "W-1" });
+    building.wall(ctx, { id: "fc-inner", level, from: at(4000, 0), to: at(4000, 5000), height: mm(3000) });
+    const door = building.door(ctx, { id: "fc-door", wall: divider, along: mm(2500), width: mm(915), height: mm(2135), mark: "D-1" });
+    const room = (number: string, x: number) => building.spaceInWalls(ctx, { id: `fc-room-${number}`, level, inside: at(x, 2500), number, name: "SAMPLE" });
+    const [office, meeting, store] = [room("1", 2000), room("2", 6000), room("3", 10_000)];
+    const ids = [
+      building.compartment(ctx, { id: "fc-a", name: "Offices", rooms: [office, meeting] }),
+      building.compartment(ctx, { id: "fc-b", name: "Storage", rooms: [store] }),
+    ];
+    const tell = (title: string) => {
+      const read = building.compartmentReport(ctx, { ids, wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true });
+      ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
+    };
+    tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
+    tell("After");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
   },
 });
 ```
