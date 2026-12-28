@@ -14750,7 +14750,6 @@ export interface CountertopReport {
   readonly standingIds: readonly string[];
   readonly problems: readonly { readonly problem: "nothing_under" | "reaches_too_far" | "empty_cutout" | "strip_too_thin" | "runs_into" | "no_material" | "unread"; readonly ids: readonly string[]; readonly message: string }[];
 }
-}
 
 export interface CompartmentSpec {
   readonly name: string;
