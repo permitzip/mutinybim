@@ -53,6 +53,7 @@ export * from "./pack-reads";
 export { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
 export * from "./road-strips";
 export * from "./road-junction-solve";
+export * from "./utility-ground-profile";
 export * from "./roads";
 export * from "./road-junctions";
 export * from "./road-report";
