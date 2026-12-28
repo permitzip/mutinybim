@@ -48,6 +48,9 @@ describe("a part type with more than 64 solids on a model server", () => {
     return { ...solids(1), typeParams: [...solids(1).typeParams, ...params("type_note")], instanceParams: params("note") };
   };
 
+  /** The crowded part with the last entry of one list damaged. */
+  const damagedLast = (list: "typeParams" | "instanceParams") => ({ [list]: crowded()[list].map((p, i, all) => (i === all.length - 1 ? { ...p, label: "" } : p)) });
+
   // A newer version may have saved a category or a mounting this one doesn't know. Neither is a reason to refuse.
   const newer = () => ({ ...solids(2), category: "struct.connection_plate", hosting: "roof_curb" });
 
@@ -165,6 +168,8 @@ describe("a part type with more than 64 solids on a model server", () => {
   it.each([
     ["an IFC source that doesn't say whether its geometry was measured", { source: { kind: "ifc", entity: "IfcRailing", typeName: "Rail" } }],
     ["a drawing in a format this version doesn't know", { model: { ...exampleFloorDrain().model, schema: 4 } }],
+    ["a damaged instance parameter past the 80th", damagedLast("instanceParams")],
+    ["a damaged type parameter past the 80th", damagedLast("typeParams")],
   ])("refuses a preview with %s, on a current page and on an older one", async (_, damage) => {
     const whole = await openModel({ base: exampleFloorDrain(), ours: exampleFloorDrain(), theirs: exampleFloorDrain() });
     expect(await (await whole.join("avery")).preview()).toMatchObject({ type: "merge_preview_result" });
@@ -174,6 +179,13 @@ describe("a part type with more than 64 solids on a model server", () => {
       expect(await page.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/unreadable part definition/) });
       expect(page.messages.some(m => m.type === "merge_preview_result")).toBe(false);
     }
+  });
+
+  it("refuses to save that many parameters at once", async () => {
+    const { store, join } = await openModel();
+    const page = await join("avery");
+    expect(await page.submit({ type: "save_part_types", types: [{ typeId: "the-type", definition: crowded() }] })).toMatchObject({ type: "error", messageType: "command" });
+    expect((await store.head()).elements["the-type"]).toBeUndefined();
   });
 
   it("still refuses while an older page is open, and never sends that page a part it can't read", async () => {
