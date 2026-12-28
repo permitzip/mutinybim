@@ -4808,8 +4808,9 @@ export const documents = {
    */
   submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
     const helper = "documents.submittalCoverage";
-    if (typeof spec !== "object" || spec === null || typeof spec.scope !== "object" || spec.scope === null) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
     assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
     assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
     return onCompleteWorking(ctx, helper, (model) => {
       try {

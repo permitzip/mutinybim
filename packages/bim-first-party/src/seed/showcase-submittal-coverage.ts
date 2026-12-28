@@ -84,7 +84,7 @@ export function showcaseSubmittalCoverageSheet(model: ModelState): readonly Comm
   }
   const lines = submittalCoverageLines(cov);
   return [
-    { type: "create_sheet", sheetId: SUBMITTAL_COVERAGE_SHEET, number: "M-154", name: "BUILDING B — MECHANICAL SUBMITTAL COVERAGE", discipline: "mechanical", group: "Mechanical", sortOrder: 454 },
+    { type: "create_sheet", sheetId: SUBMITTAL_COVERAGE_SHEET, number: "M-154", name: "BLDG B MECHANICAL SUBMITTALS", discipline: "mechanical", group: "Mechanical", sortOrder: 454 },
     {
       type: "create_text_note",
       itemId: SUBMITTAL_COVERAGE_NOTE,
