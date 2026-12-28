@@ -116,6 +116,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "tapered-loft-clash", title: "Check a tapered loft and a cut sloped panel inside their boxes", fixture: "showcase",
     builds: "On G-909 the tapered transition TR-1 meets one of two probes inside its box. The sloped panel RP-1 meets only the probe at the rim of its pipe hole, not the ones over and under the slope. Preview the hard clashes and discard the probes.",
     topics: ["tapered loft", "sloped panel", "hole in a part", "pipe through a hole", "part with cuts", "false clash", "outline box", "feature boxes", "clash report", "checks.clashes", "checks.clashReport", "G-909"] },
+  { name: "grouped-clash-pages", title: "Page through every finding of one rule", fixture: "showcase",
+    builds: "Reads the coordination findings grouped by rule and level with checks.groupedClashReport, then the first page of one group (hard clashes on Level 2 by default) and the next page from its next cursor. On the Showcase it pages the clashes sheet G-957 prints live; on a new model it lays out three crossing ducts on that level first. It changes nothing it reads.",
+    topics: ["grouped findings", "groupedClashReport", "page", "next page", "cursor", "after", "stale cursor", "all findings of a rule", "findings by rule and level", "clash report", "lint", "G-957"] },
   { name: "clash-pages", title: "Read every clash of a large model", fixture: "showcase",
     builds: "Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.",
     topics: ["next page of findings", "all findings", "more than 100 findings", "offset", "next_offset", "id prefix", "idPrefix", "max_findings", "clash report", "checks.clashReport", "S-604"] },
@@ -131,6 +134,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "rect-duct-transition", title: "Rectangular duct transition with flat sides",
     builds: "Builds a duct transition from an 800 x 100 mm inlet to a 350 x 250 mm outlet set 150 mm to one side, 600 mm long, with a connector on each opening. Sections with the same number of corners are joined corner to corner, so the part has four flat sides, eight corners and twelve edges; its plan picture is one trapezoid. Showcase sheet G-909 shows the same transition as TR-1.",
     topics: ["rectangular transition", "duct transition", "reducer", "taper", "offset transition", "flat faces", "flat sides", "creased faces", "twisted faces", "sheet metal", "rectangle to rectangle", "PartBuilder.transition", "PartBuilder.loft", "loft", "G-909"] },
+  { name: "issued-again-exercise", title: "Prepare the issued-again exercise on G-034", fixture: "showcase",
+    builds: "Lists the hosted Files page reissues with documents.issuedAgain when available. Reads Showcase G-034's number and revision table and adds revision 2, Reissued for coordination, before G-034 is issued again. The hosted Files page then lists G-034 as issued again on the earlier set, matched by sheet number. Running it again adds nothing.",
+    topics: ["issued again", "reissue", "issued set", "Files page", "sheet revision", "revision table", "revisionPatch", "documents.setSheet", "G-034"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "work-door-hardware", title: "Work the door hardware with the inside lever, outside lever, thumbturn and key", fixture: "showcase",
@@ -354,12 +360,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
   { name: "room-area-totals", title: "Room area totals", builds: "Schedules two 20 square metre rooms and reads their combined area using string columns.",
     topics: ["schedule", "area", "totals", "room", "quantity"] },
+  { name: "panel-load-scenarios", title: "Declared panel load scenarios",
+    builds: "Totals declared simultaneous-load scenarios on a panel's circuits (connected VA x a declared coincidence + a declared starting load, and the equivalent line current) and names the largest, leaving a missing or unloaded circuit unresolved with the reason. On the Showcase it reads LP-1's saved circuits and changes nothing; elsewhere it builds a sample panel and places the same scenarios on sheet E-171 as a live block. Totals of declared assumptions, not a code demand calculation: no rating is chosen.",
+    topics: ["load scenario", "simultaneous load", "coincidence", "starting load", "inrush", "what if circuits run together", "panel", "circuit", "declared assumptions", "equivalent line current"] },
   { name: "effective-device-load", title: "Effective device load", fixture: "showcase",
     builds: "Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.",
     topics: ["device load", "circuit load", "connection type", "receptacle"] },
   { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
     builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
     topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
+  { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
+    builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
+    topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
   {
     name: "view-annotations",
     title: "View annotations",
@@ -469,6 +481,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
   { name: "eave-drain", title: "Gutter and downpipe on one roof eave",
     builds: "Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.",
     topics: ["roof drainage", "eave", "gutter", "downpipe", "downspout", "storm inlet", "rain gutter", "plumbing.drainEave"] },
@@ -843,6 +856,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "commissioning-checklist",
+    title: "Commissioning checklists for a fan and a pump",
+    builds: "Places two exhaust fans and a pump with design values on their types, reads a checklist from two supplied templates (steps that drop out by what each unit has, each listed with the reason, and design targets read from the model, MISSING where the model holds none), then places the fan checklist on a new sheet as a live block.",
+    topics: ["commissioning", "commissioning checklist", "functional test", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "live block", "handover"],
+  },
+  {
     name: "record-set",
     title: "As-built record set and its live check",
     builds: "Draws two record sheets, plans an as-built record set (each page's sha384 fingerprint as it prints now) and places a live record set check on a third sheet. Signing is the host's step with ML-DSA-87; documents.verifyRecordSet checks an issued set.",
@@ -895,6 +914,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Conduit routes round a column, suggested and measured",
     builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
+  },
+  {
+    name: "round-clearance-range",
+    title: "A round duct near the clearance, read as a range",
+    builds: "Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.",
+    topics: ["clearance", "soft clash", "round duct", "round pipe", "oval duct", "12-sided", "facets", "least gap", "clearance range", "may be too close", "checks.clashes", "routes.suggestConduit", "G-465"],
   },
   {
     name: "duct-bank",
@@ -1018,8 +1043,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "change-order-pricing",
     title: "Change order priced with each party's own book",
-    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. Report-only; nothing is stored in the model.",
-    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
+    builds: "Prices one change order's shared quantity lines with an owner estimate and a GC bid, each read only by its own party. A line a book has no rate for is named as unpriced, never $0. A line marked work: \"demolition\" takes only demolition rates. Report-only; nothing is stored in the model.",
+    topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "demolition", "5d"],
   },
   {
     name: "renovation-pricing",
@@ -1224,6 +1249,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Design options side by side",
     builds: "One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, \"not compared\" with a reason where a metric can't run, and the same comparison on a sheet as a live block.",
     topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
+  },
+  {
+    name: "design-value-report",
+    title: "Design value report",
+    builds: "One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, \"not compared\" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.",
+    topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
+  },
+  {
+    name: "measured-energy",
+    title: "Measured energy against predicted",
+    builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",
+    topics: ["measured energy", "utility bills", "predicted vs measured", "monthly energy", "meter", "therms", "weather mismatch", "live sheet"],
   },
   {
     name: "design-option-brief",
@@ -1656,6 +1693,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
   },
   {
+    name: "feature-line-ifc-curves",
+    title: "Grading feature lines as IFC 3D curves (C-112)",
+    fixture: "showcase",
+    builds: "Reads which Showcase feature lines an IFC file writes as 3D curves, adds a swale with a point left without a height and reads why it has no curve, places the live table on a new sheet, and queues the IFC export.",
+    topics: ["civil.featureLineExchange", "civil.placeFeatureLineExchange", "civil.featureLine", "documents.exportModel", "feature line", "ifc", "3d curve", "C-112"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
@@ -2017,6 +2061,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["thermal shell", "linked ifc", "linked architecture", "analytical stand-in", "thermalShellFromLink", "energy model", "loads", "thermal zones", "rooms from linked walls", "clash", "EnergyPlus", "building.thermalShellFromLink"],
   },
   {
+    name: "compare-design-day-runs",
+    title: "Compare saved design-day runs",
+    builds: "Reports input changes and room load and airflow deltas for two synthetic EnergyPlus fixtures. Missing or incompatible evidence blocks the numbers.",
+    topics: ["EnergyPlus", "thermal", "design days", "native solver receipt", "room loads", "airflow"],
+  },
+  {
     name: "thermal-design-day-receipt",
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
@@ -2071,8 +2121,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "hvac-energy-code-check",
     title: "Rooftop units checked against the energy code",
-    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
-    topics: ["energy code", "IECC 2021", "C403", "economizer", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-313"],
+    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation. The 7.5 ton unit's enthalpy limit is set in its sequence of operation, and the check reads it with the dry bulb limit on its type.",
+    topics: ["energy code", "IECC 2021", "C403", "economizer", "economizer.high_limit_enthalpy", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-313"],
   },
   {
     name: "energy-code-local-amendment",
@@ -2655,6 +2705,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "fitting", "reducer", "transition", "pitched", "drain", "sanitary", "manhole", "IfcPipeFitting", "round trip", "G-938", "pitched reducer", "reducer into a manhole"],
   },
   {
+    name: "ifc-tap-insulation",
+    title: "Read how an IFC export writes conical tap insulation on sheet G-939",
+    builds: "Reads the two wrapped conical takeoffs on Showcase G-939: the one on a bare trunk gets a closed insulation shell in the IFC file, the one on a wrapped trunk keeps its thickness with no shape and names why. Then lists every insulated fitting with a shell or its reason. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
@@ -2973,6 +3030,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Find the largest turning circle in a room",
     builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
     topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
+  },
+  {
+    name: "daylight-study",
+    title: "Daylight study of three rooms, overcast and sunny",
+    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
   },
   {
     name: "staged-unit-run",
