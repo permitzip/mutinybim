@@ -133,7 +133,17 @@ export const ROAD_STRIP_KIND_ROW: ElementKindItem = {
   play: {
     // The strip mesh depends on its path and cross section. Road names and
     // user-supplied identifiers used only for schedules stay in the project.
-    fields: ["levelId", "alignmentId", "use", "side", "innerMm", "widthMm", "innerRiseMm", "riseMm", "depthMm", "fromStationMm", "toStationMm"],
+    fields: [],
+    shape(el, ctx) {
+      const strip = readRoadStrip(el);
+      if (!strip) return null;
+      const axis = alignmentPath(ctx.elements, strip.alignmentId);
+      if (!axis || axis.element.id !== strip.alignmentId || axis.path.levelId !== strip.levelId) return null;
+      // Rebuild the section from validated dimensions and closed choices.
+      // Never carry an unrecognized label or an arbitrary reference into a walk.
+      const { levelId, alignmentId, use, side, innerMm, widthMm, innerRiseMm, riseMm, depthMm, fromStationMm, toStationMm } = strip;
+      return { levelId, alignmentId, use, side, innerMm, widthMm, innerRiseMm, riseMm, depthMm, fromStationMm, toStationMm };
+    },
     blank: { name: "Strip", roadName: "Road", roadId: "road" },
   },
   shape: {

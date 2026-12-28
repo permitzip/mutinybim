@@ -3,7 +3,7 @@
  *
  * Roads along a stationed centreline. The expected figures are worked by hand in each test, not taken from the code.
  */
-import { asElementId, buildViewScene, closedTriangleMeshVolumeM3, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, renderCalcBlock, type ModelState } from "@permitzip/bim-kernel";
+import { playCopy, asElementId, buildViewScene, closedTriangleMeshVolumeM3, DEFAULT_SETTINGS, kindRowOf, measureRuleFor, renderCalcBlock, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { bindModelPacks, runPackLint, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
 import { CIVIL_ROAD_REPORT_READ, filletedPath, ROAD_QUANTITIES_SHEET, ROAD_QUANTITIES_SHEET_ID, roadReport, roadStrips, type RoadReport } from "../src";
@@ -47,6 +47,28 @@ const kinds = (r: RoadReport) => r.problems.map((p) => p.problem);
 
 describe("roads along a centreline", () => {
   const curved = model("road-curved", LEVEL, CORNER, ROAD);
+
+  it("keeps each strip mesh in a guest copy without project names", () => {
+    const guest = playCopy(curved).model;
+    const strips = roadStrips(guest.elements);
+    expect(strips).toHaveLength(4);
+    for (const strip of strips) {
+      expect(strip.name).toBe("Strip");
+      expect(strip.roadName).toBe("Road");
+      expect(bodyOf(guest, strip.id)).not.toBeNull();
+      expect(bodyOf(guest, strip.id)).toEqual(bodyOf(curved, strip.id));
+    }
+  });
+
+  it.each(["alignmentId", "use", "side", "widthMm"])("rejects guest text planted in %s", (field) => {
+    const key = asElementId(roadStrips(curved.elements)[0]!.id);
+    const original = curved.elements[key]!;
+    const planted = { ...original, [field]: "ZQMARK private" };
+    const guest = playCopy({ ...curved, elements: { ...curved.elements, [key]: planted } }).model;
+    expect(guest.elements[key]).toBeUndefined();
+    expect(roadStrips(guest.elements)).toHaveLength(3);
+    expect(JSON.stringify(guest)).not.toContain("ZQMARK");
+  });
 
   it("measures lengths and areas through a curve", () => {
     const r = report(curved);
