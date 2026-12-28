@@ -341,6 +341,24 @@ export function linksOfRecord(el: BimElement): readonly RecordLink[] {
   );
 }
 
+/** The storybook lists direct evidence first. The full report lists the inputs first.
+ * Both readers walk the same stored anchors, even when a malformed one needs counting. */
+function eachCitation(
+  body: StoredFields, kind: string, first: "record" | "input",
+  visit: (raw: unknown, input?: StoredFields) => void,
+): void {
+  const own = () => {
+    if (Array.isArray(body.evidence)) for (const item of body.evidence as readonly unknown[]) visit(item);
+  };
+  if (first === "record") own();
+  if (kind === "determination" && Array.isArray(body.inputs)) {
+    for (const input of body.inputs as readonly unknown[]) {
+      if (isRecord(input) && input.evidence !== undefined) visit(input.evidence, input);
+    }
+  }
+  if (first === "input") own();
+}
+
 /** Reads verified `DocumentEvidenceAnchor[]` uniformly from ANY record kind (including `determination.inputs[].evidence`). */
 export function evidenceOfRecord(el: BimElement): readonly DocumentEvidenceAnchor[] {
   const body = payloadOf(el);
@@ -355,14 +373,7 @@ export function evidenceOfRecord(el: BimElement): readonly DocumentEvidenceAncho
     seen.add(key);
     out.push(anchor);
   };
-  if (Array.isArray(body.evidence)) {
-    for (const item of body.evidence) push(item);
-  }
-  if (el.kind === "determination" && Array.isArray(body.inputs)) {
-    for (const inp of body.inputs as readonly { readonly evidence?: unknown }[]) {
-      if (inp && typeof inp === "object" && "evidence" in inp) push(inp.evidence);
-    }
-  }
+  eachCitation(body, el.kind, "record", push);
   return out;
 }
 
@@ -397,15 +408,15 @@ export interface RecordEvidenceList {
 
 const supportWords = (key: unknown, value: unknown, unit: unknown): string | undefined =>
   typeof key === "string" && (typeof value === "number" || typeof value === "string" || typeof value === "boolean")
-    ? `${key} = ${valueWords(value, typeof unit === "string" ? unit : undefined)}` : undefined;
+    ? `${key} = ${valueWords(value, typeof unit === "string" ? unit : undefined, "exact")}` : undefined;
 
 /**
  * Every document anchor one saved record cites, in record order, each beside the value it supports. Two sources
  * that disagree stay on separate rows. Refuses an id the model doesn't have and an element that is not a record.
  */
 export function recordEvidenceRows(model: ModelState, recordId: string): RecordEvidenceList {
-  const el = model.elements[recordId];
-  if (!el) throw new Error(`No record "${recordId}" in this model. It may never have existed or may have been deleted.`);
+  const el = Object.hasOwn(model.elements, recordId) ? model.elements[recordId] : undefined;
+  if (!el || ("deleted" in el && el.deleted)) throw new Error(`No record "${recordId}" in this model. It may never have existed or may have been deleted.`);
   const body = payloadOf(el);
   if (!body) throw new Error(`"${recordId}" is a ${el.kind.replace(/_/g, " ")}, not a record that can cite a document.`);
   const rows: RecordEvidenceRow[] = [];
@@ -418,16 +429,11 @@ export function recordEvidenceRows(model: ModelState, recordId: string): RecordE
       assetRef: anchor.assetRef, digest: anchor.digest, reading: anchor.reading, where: documentLocatorWords(anchor), locator: anchor.locator,
     });
   };
-  if (el.kind === "determination" && Array.isArray(body.inputs)) {
-    for (const input of body.inputs as readonly unknown[]) {
-      if (!isRecord(input) || input.evidence === undefined) continue;
-      push(input.evidence, "input", typeof input.key === "string" ? input.key : undefined, supportWords(input.key, input.value, input.unit));
-    }
-  }
-  if (Array.isArray(body.evidence)) {
-    const own = el.kind === "determination" ? supportWords(body.key, body.value, body.unit) : undefined;
-    for (const raw of body.evidence as readonly unknown[]) push(raw, "record", undefined, own);
-  }
+  const own = el.kind === "determination" ? supportWords(body.key, body.value, body.unit) : undefined;
+  eachCitation(body, el.kind, "input", (raw, input) => {
+    if (input) push(raw, "input", typeof input.key === "string" ? input.key : undefined, supportWords(input.key, input.value, input.unit));
+    else push(raw, "record", undefined, own);
+  });
   return {
     recordId, kind: el.kind, version: el.version,
     ...(typeof body.status === "string" ? { status: body.status } : {}),

@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { asRevision, DEFAULT_SETTINGS, recordEvidenceRows, type BimElement, type DocumentEvidenceAnchor, type ModelState } from "../src";
+import { asRevision, DEFAULT_SETTINGS, evidenceOfRecord, recordEvidenceRows, type BimElement, type DocumentEvidenceAnchor, type ModelState } from "../src";
 import { Log } from "./a13a-fixtures";
 
 const fixtures = path.resolve(__dirname, "../../bim-script/examples/fixtures");
@@ -78,4 +78,31 @@ test("an unknown or deleted id is refused, not answered with an empty list; so i
   expect(() => recordEvidenceRows({ ...head, elements: rest }, "det-clearance")).toThrow("may have been deleted");
   const level = { id: "lvl-1", kind: "level", version: 1, name: "Level 1", elevation: 0 } as unknown as BimElement;
   expect(() => recordEvidenceRows({ ...head, elements: { ...head.elements, "lvl-1": level } }, "lvl-1")).toThrow("is a level, not a record that can cite a document");
+});
+
+test("citations retain close measurements, and the storybook still starts with the record and merges repeats", () => {
+  const m = seeded();
+  m.ok({
+    ...decision, determinationId: "close", key: "demo.close", value: 925.012,
+    inputs: [
+      { key: "schedule.clearance", value: 924.96, unit: "mm", evidence: cell("B2") },
+      { key: "schedule.clearance", value: 925.04, unit: "mm", evidence: cell("B3") },
+      { key: "page", value: 925.012, unit: "mm", evidence: page },
+    ],
+  });
+  expect(recordEvidenceRows(m.head, "close").rows.map((row) => row.supports)).toEqual([
+    "schedule.clearance = 924.96 mm", "schedule.clearance = 925.04 mm", "page = 925.012 mm", "demo.close = 925.012 mm",
+  ]);
+  const el = m.head.elements.close;
+  if (!el) throw new Error("Expected the saved decision");
+  expect(evidenceOfRecord(el)).toEqual([page, cell("B2"), cell("B3")]);
+});
+
+test("a property of the element map and a removed record cannot expose evidence", () => {
+  const model = seeded().head;
+  const removed = { ...model.elements["det-clearance"], deleted: true } as BimElement;
+  const head = { ...model, elements: { "det-clearance": removed } };
+  for (const id of ["det-clearance", "constructor", "__proto__"]) {
+    expect(() => recordEvidenceRows(head, id)).toThrow(`No record "${id}"`);
+  }
 });
