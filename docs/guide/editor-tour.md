@@ -82,6 +82,10 @@ At the top are two live views of the whole model:
 
 Use **Search views and sheets** to find a drawing by name or sheet number.
 You can group saved views by discipline, type, level or sheet.
+Views and sheets are listed A to Z, headings included. The sort button beside
+**Views** also offers **Discipline** and **Order / Level**. The one beside
+**Sheets** offers **Number**, **Name** and **Print order**. Sorting changes only
+your list. **Previous sheet**, **Next sheet** and **Print set…** keep the print order.
 Click a view or sheet to open it in a tab.
 Each saved view and sheet has a menu with **Rename…**, **Duplicate** (views)
 and **Delete…**.

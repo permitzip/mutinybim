@@ -129,6 +129,7 @@ describe("civil pack contract", () => {
       "civil.massing_fit",
       "civil.feature_line_exchange",
       "civil.road_report",
+      "civil.street_references",
       "civil.road_ground",
       "civil.storm_hydraulics",
       "civil.grading_diagnostics",

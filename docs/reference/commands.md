@@ -36,6 +36,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`civil.grade_road`](#civilgrade_road) | add-on |
 | [`civil.import_landxml_pipe_networks`](#civilimport_landxml_pipe_networks) | add-on |
 | [`civil.import_landxml_surfaces`](#civilimport_landxml_surfaces) | add-on |
+| [`civil.import_street_reference`](#civilimport_street_reference) | add-on |
 | [`civil.layout_road`](#civillayout_road) | add-on |
 | [`civil.layout_storm`](#civillayout_storm) | add-on |
 | [`clear_classification`](#clear_classification) | kernel |
@@ -559,6 +560,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - landXml: string
 - roles?: object
 - levelId?: string
+
+## civil.import_street_reference
+
+- id: string
+- name: string
+- geoJson: string
+- source: { attribution: string; license: string; extractedOn: string }
+- radiusMm: number
+- roadClasses?: string[]
+- levelId?: string
+- replace?: boolean
 
 ## civil.layout_road
 
