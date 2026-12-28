@@ -194,6 +194,24 @@ describe("marks", () => {
     expect(foundationMarkBase("pedestal", {}, [])).toBe("PD1");
   });
 
+  it("requires an unambiguous selection across pad and strip marks, independent of pier marks", () => {
+    const m = twoLevels("choose-footing");
+    padType(m, "base", "F5.0", 5, 18, { [K.bottomReinf]: "#6" });
+    makeType(m, "pier", "pier", { [K.mark]: "f5.0", [K.widthMm]: 2 * FT, [FND_HEIGHT_KEY]: 4 * FT });
+    expect(duplicateFoundationMarks(m.head.elements).size).toBe(0);
+    pad(m, "selected", 0, 0, 5 * FT, undefined, { [K.mark]: "F5.0" });
+    expect(m.head.elements.selected).toMatchObject({ typeId: "base" });
+    makeType(m, "strip", "continuous", { [K.mark]: " f5.0 ", [K.widthMm]: 3 * FT, [FND_THICKNESS_KEY]: 12 * IN });
+    expect(duplicateFoundationMarks(m.head.elements).get("footing:F5.0")).toEqual(["base", "strip"]);
+    pad(m, "ambiguous", 4000, 0, 5 * FT, undefined, { [K.mark]: "F5.0" });
+    const other = m.head.elements.ambiguous;
+    if (other?.kind !== "component" || !other.typeId) throw new Error("No type on new footing");
+    expect(other.typeId).not.toBe("base");
+    expect(foundationDisplayMark(m.head.elements, other)).toBe("F5.0A");
+    const alternate = m.head.elements[other.typeId];
+    expect(alternate?.kind === "element_type" && alternate.values?.[K.bottomReinf]).toBeUndefined();
+  });
+
   it("flags two footing types that share a mark, and lets a pier and a pedestal use the same words", () => {
     const m = fixture();
     expect(duplicateFoundationMarks(m.head.elements).size).toBe(0);

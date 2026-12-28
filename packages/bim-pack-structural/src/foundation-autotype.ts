@@ -1,7 +1,7 @@
 import { elementsOfKind, type BimElement, type Command, type ElementCompletion, type ElementCompletionContext, type ElementCompletionRow, type ParamValue } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { footingThicknessMm, pileLengthMm, statedFootingThicknessMm } from "./bodies";
-import { FND_BARS, FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationFamilyOf, foundationMarkBase, foundationMarkOf, isFoundationType, isUntouchedModelFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
+import { FND_BARS, FND_HEIGHT_KEY, FND_KEYS, FND_SHAPE_KEY, FND_THICKNESS_KEY, FOUNDATION_TYPE_CLASS, foundationFamilyOf, foundationMarkBase, foundationMarkNamespace, foundationMarkOf, isFoundationType, isUntouchedModelFoundationType, nextFoundationMark, suggestFoundationFamily, type FoundationFamily } from "./foundation-types";
 import { footingPlanSize } from "./footing-outline";
 
 /**
@@ -92,7 +92,8 @@ function matchingType(types: readonly BimElement[], shape: FoundationShape, el: 
   const bars = barDesign(el);
   const hasBars = Object.keys(bars).length !== 0;
   const selection = foundationMarkOf(el)?.toUpperCase();
-  const named = selection ? types.filter(t => foundationFamilyOf(t) === shape.family && foundationMarkOf(t)?.toUpperCase() === selection) : [];
+  const namespace = foundationMarkNamespace(shape.family);
+  const named = selection ? types.filter(t => foundationMarkNamespace(foundationFamilyOf(t)) === namespace && foundationMarkOf(t)?.toUpperCase() === selection) : [];
   const chosen = named.length === 1 ? named[0] : undefined;
   const expected = typeValues(shape, "", el, elements);
   const invalidBars = REINFORCEMENT_KEYS.some(key => {
