@@ -111,6 +111,9 @@ describe("plumbing.review_appliance_vent", () => {
     const wrong = review(both(), { rule: { ...RULE, diameter: inch(2), maxLength: ft(5) }, airRule: RULE });
     expect(wrong.runs[0]?.status).toBe("not_known");
     expect(wrong.problems.map((p) => p.problem)).toEqual(["wrong_size"]);
+    // Missing allowances and wrong diameters affect equivalent length, not a known open end.
+    expect(none.separation).toEqual(review(both()).separation);
+    expect(wrong.separation).toEqual(none.separation);
     expect(found(new Room())).toEqual(["not_connected", "not_connected"]);
   });
 
@@ -167,11 +170,30 @@ describe("plumbing.review_appliance_vent", () => {
     expect(out.runs[0]?.status).toBe("within_limit");
   });
 
-  it("stops where another pipe joins, and compares the open ends", () => {
+  it("continues along a connected exhaust even when its final segment has a different system ID", () => {
+    const r = both();
+    const system = r.head.elements["sys-ex"], leg = r.head.elements["flue-s2"];
+    if (system?.kind !== "mep_system" || leg?.kind !== "run_segment") throw Error("Missing exhaust");
+    const other = asElementId("sys-ex-final");
+    r.head = { ...r.head, elements: { ...r.head.elements, [other]: { ...system, id: other, name: "Final exhaust" }, [leg.id]: { ...leg, systemId: other } } };
+    const regular = review(both());
+    const out = review(r);
+    expect(out.separation).toEqual(regular.separation);
+    expect(out.runs[0]?.equivalentLength).toEqual(regular.runs[0]?.equivalentLength);
+    const block = applianceVentSpec(r.head, { subjectId: asElementId("WH-1"), options: LIMITS });
+    if ("refused" in block) throw Error(block.refused);
+    expect(block.reads).toContain(other);
+  });
+
+  it("compares only proven ends and omits the distance for a shared run", () => {
     const seg = "flue-s2";
     const shared = both().ok({ type: "route_run", idPrefix: "other", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 2 * IN }, elevationMm: both().top + 3 * FT, system: { id: "sys-ex", kind: "exhaust_air", name: "Exhaust" }, from: { kind: "run_branch", segmentId: seg }, points: [{ x: -85, y: 10 * FT, elevationMm: both().top + 3 * FT }, { x: -85 - 6 * FT, y: 10 * FT, elevationMm: both().top + 3 * FT }] });
-    const r = review(shared);
-    expect(r.runs[0]).toMatchObject({ equivalentLength: null, status: "not_known" });
+    const r = review(shared, { minSeparation: ft(4) });
+    expect(r.runs[0]).toMatchObject({ equivalentLength: null, status: "not_known", endsAt: null });
+    expect(r.separation).toBeNull();
+    const block = applianceVentSpec(shared.head, { subjectId: asElementId("WH-1"), options: { ...LIMITS, minSeparationFt: 4 } });
+    if ("refused" in block) throw Error(block.refused);
+    expect(JSON.stringify(block.sections)).not.toContain("Between the two open ends");
     expect(r.problems.map((p) => p.problem)).toEqual(["shared"]);
     expect(found(both(), { minSeparation: ft(3) })).toEqual([]);
     expect(found(both(), { minSeparation: ft(4) })).toEqual(["too_close"]);

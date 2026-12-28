@@ -114,7 +114,8 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
 
   const root = `${appliance.id}#${connector}`;
   const seen = new Set<string>([root]);
-  const onward = (node: string): string[] => runNeighbours(elements, node).filter((n) => {
+  // Follow physical connections even when the system ID changes. A hosted takeoff is still a branch.
+  const onward = (node: string): string[] => runNeighbours(elements, node, { acrossSystems: true }).filter((n) => {
     const el = elements[runNodeElementId(n)];
     // An inline valve or test tee is on the pipe, not a way out of it.
     return !seen.has(n) && el !== undefined && el.kind !== "load_point" && !(el.kind === "run_fitting" && el.host !== undefined && el.ports.length === 0);
@@ -127,6 +128,7 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
     // A takeoff on the side of a pipe is a branch, even when it is the only way on.
     if (next.length > 1 || (first?.kind === "run_fitting" && first.host !== undefined)) {
       whole = false;
+      ids.push(...next.map(runNodeElementId));
       say("shared", [appliance.id, ...next.map(runNodeElementId)], `${owner}'s ${what} joins other pipe. This follows one pipe from one appliance, and stops there.`);
       break;
     }
@@ -143,9 +145,10 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
       }
       terminal = el.id;
       const type = elements[el.typeId];
-      stopsAt = (type?.kind === "part_type" ? partConnector(el, type, node.split("#")[1] ?? "")?.position : undefined) ?? stopsAt;
+      stopsAt = (type?.kind === "part_type" ? partConnector(el, type, node.split("#")[1] ?? "")?.position : undefined) ?? null;
       break;
     }
+    let candidate: RunPoint;
     if (el.kind === "run_segment") {
       ids.push(el.id, el.systemId);
       const entered = el.links.start !== undefined && runNodeElementId(from) === el.links.start.elementId ? "start" : "end";
@@ -156,7 +159,7 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
       if (flat > 1 && Math.abs(b.z - a.z) / flat < RISER_RATIO) leastRise = Math.min(leastRise ?? Infinity, (b.z - a.z) / flat);
       if (a.z - b.z > Math.max(1, flat * LEVEL_SLACK)) falling.push(el.id);
       else if (flat > 1 && Math.abs(b.z - a.z) <= flat * LEVEL_SLACK && el.size.shape !== "pipe") levelDuct.push(el.id);
-      stopsAt = b;
+      candidate = b;
     } else if (el.kind === "run_fitting") {
       ids.push(el.id);
       const body = fittingBody(elements, el);
@@ -176,10 +179,12 @@ function followRun(model: ModelState, appliance: PartInstance, connector: string
         else bends.set(key, { angleDeg, family, count: 1, eachMm: inMm(given?.counts) });
         if (!given) whole = false;
       }
-      stopsAt = el.position;
+      candidate = el.position;
     } else { whole = false; break; }
     from = node;
     next = onward(node);
+    // A branch or an inline appliance interrupts the walk. Only a proven end can establish separation.
+    if (next.length === 0) stopsAt = candidate;
   }
 
   const elbows = [...bends.values()].sort((a, b) => b.angleDeg - a.angleDeg);
