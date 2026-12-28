@@ -43,7 +43,18 @@ describe("a part type with more than 64 solids on a model server", () => {
 
   async function openModel() {
     const store = new InMemoryCommitStore(createDemoModel("many-solids"));
-    const hub = new SyncHub(await Sequencer.start(store));
+    const hub = new SyncHub(await Sequencer.start(store), {
+      merge: async ({ requestId }) => ({
+        type: "merge_preview_result", requestId,
+        preview: {
+          branchId: "branch", branchName: "Branch", baseRevision: 1, branchHead: 2, mainHead: 2, parts: [], alreadyOnMain: 0,
+          conflicts: [{
+            elementId: kernel.asElementId("the-type"), elementKind: "part_type", words: "The part changed on both sides.",
+            fields: [{ path: "definition", base: solids(65), ours: solids(1), theirs: solids(2) }],
+          }],
+        },
+      }),
+    });
     const join = async (id: string, without?: string) => {
       const actor = { id, name: id, kind: "human" } as const;
       const messages: ServerMessage[] = [];
@@ -52,25 +63,56 @@ describe("a part type with more than 64 solids on a model server", () => {
       const current = clientProtocol();
       const protocol = { ...current, features: current.features.filter((f) => f !== without) };
       await hub.handle(conn, JSON.stringify({ type: "hello", actor, lastRevision: -1, protocol }));
-      const save = async (count: number) => {
-        const command: Command = { type: "save_part_types", types: [{ typeId: `solids-${count}`, definition: solids(count) }] };
-        const idempotencyKey = `${id}-saves-${count}`;
+      let serial = 0;
+      const submit = async (command: Command) => {
+        const idempotencyKey = `${id}-edits-${++serial}`;
         await hub.handle(conn, JSON.stringify({ type: "command", request: { actor, baseRevision: (await store.head()).revision, command, idempotencyKey } }));
         const reply = messages.find((m) => m.type === "outcome" && m.idempotencyKey === idempotencyKey);
         if (reply?.type !== "outcome") throw new Error("The hub gave no answer");
         return reply.outcome;
       };
-      return { save, messages };
+      const save = (count: number) => submit({ type: "save_part_types", types: [{ typeId: "the-type", definition: solids(count) }] });
+      const preview = async () => {
+        await hub.handle(conn, JSON.stringify({ type: "merge_preview", requestId: "review" }));
+        return messages.at(-1);
+      };
+      return { save, submit, preview, messages };
     };
     return { store, join };
   }
+
+  it("keeps the per-part limit at 256 solids", () => {
+    expect(kernel.partTypeDefinitionSchema.safeParse(solids(257)).success).toBe(false);
+  });
 
   it.each([65, 256])("saves %i solids", async (count) => {
     const { store, join } = await openModel();
     const page = await join("avery");
     expect(await page.save(count)).toMatchObject({ status: "committed" });
-    const saved = (await store.head()).elements[`solids-${count}`];
+    const saved = (await store.head()).elements["the-type"];
     expect(saved?.kind === "part_type" && saved.definition.geometry).toHaveLength(count);
+  });
+
+  it("keeps a smaller definition when undo would restore more solids than a connected page can read", async () => {
+    const { store, join } = await openModel();
+    const current = await join("avery");
+    expect(await current.save(65)).toMatchObject({ status: "committed" });
+    expect(await current.save(64)).toMatchObject({ status: "committed" });
+    const revision = (await store.head()).revision;
+    const older = await join("older", kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
+    expect(older.messages.at(-1)?.type).toBe("welcome");
+    expect(await current.submit({ type: "undo", revision })).toMatchObject({ status: "rejected", error: { code: "undo_refused" } });
+    expect((await store.head()).revision).toBe(revision);
+    expect(older.messages.some(m => m.type === "denied")).toBe(false);
+  });
+
+  it("refuses only a preview whose conflict includes an unreadable definition, even in the base", async () => {
+    const { join } = await openModel();
+    const current = await join("avery");
+    const older = await join("older", kernel.PARTS_EXTENDED_GEOMETRY_FEATURE);
+    expect(await current.preview()).toMatchObject({ type: "merge_preview_result", requestId: "review" });
+    expect(await older.preview()).toMatchObject({ type: "merge_refused", requestId: "review", message: expect.stringMatching(/reload/i) });
+    expect(older.messages.some(m => m.type === "merge_preview_result")).toBe(false);
   });
 
   it("still refuses while an older page is open, and never sends that page a part it can't read", async () => {
