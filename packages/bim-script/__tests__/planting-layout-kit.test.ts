@@ -181,6 +181,12 @@ describe("civil.plantingLayout", () => {
     const id = r?.places.find((p) => p.plant === "LG")?.id ?? "";
     let again: CivilPlantingLayout | undefined;
     await apply(planted, (ctx) => { again = civil.plantingLayout(ctx, mixed({ create: true })); });
+    const retry = (over: Partial<CivilPlantingLayoutSpec>) => apply(planted, (ctx) => { civil.plantingLayout(ctx, mixed(over)); });
+    await expect(retry({ mix: mixed().mix?.map((k) => ({ ...k, schedule: { category: "invalid" as never } })) ?? [] })).rejects.toThrow(/Plant category is one of/);
+    await expect(retry({ groupSize: 0 })).rejects.toThrow(/group size/);
+    await expect(retry({ mix: mixed().mix?.map((k) => ({ ...k, weight: 0 })) ?? [] })).rejects.toThrow(/weight/);
+    await expect(retry({ mix: mixed().mix?.map((k) => ({ ...k, plant: { ...k.plant, mark: " " } })) ?? [] })).rejects.toThrow(/nonempty name/);
+    await expect(retry({ mix: mixed().mix?.map((k) => ({ ...k, plant: { ...k.plant, plantHeight: ft(-1) } })) ?? [] })).rejects.toThrow(/positive/);
     expect(again).toMatchObject({ open: 0, created: [] });
     await apply(planted, (ctx) => { ctx.edit({ type: "delete_elements", ids: [id], policy: "refuse" }); again = civil.plantingLayout(ctx, mixed({ create: true })); });
     expect(again?.created).toEqual([id]);

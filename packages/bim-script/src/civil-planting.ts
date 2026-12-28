@@ -1,4 +1,4 @@
-import { builtinPartType, distance, fillPoints, mixPoints, planRings, resolveLevelRef, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { builtinPartType, distance, fillPoints, mixPoints, packParameterValueProblem, planRings, resolveLevelRef, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart, PlanPoint } from "./kit-building";
@@ -168,6 +168,7 @@ interface Kind extends CivilPlantingMixItem { readonly key: string; readonly typ
 /** The plants to lay out: the one `plant`, or each of the `mix`. */
 function kindsOf(spec: CivilPlantingLayoutSpec, typeIdOf: (plant: CivilPlantingMixItem["plant"]) => string): readonly Kind[] {
   if ((spec.plant === undefined) === (spec.mix === undefined)) throw new ScriptRunError(`${HELPER}: give plant for one plant, or mix for several.`);
+  if (spec.mix !== undefined && !Array.isArray(spec.mix)) throw new ScriptRunError(`${HELPER}: mix must be a list of plants.`);
   if (spec.mix && spec.schedule) throw new ScriptRunError(`${HELPER}: in a mix, give each plant its own schedule.`);
   if (!spec.mix && spec.groupSize !== undefined) throw new ScriptRunError(`${HELPER}: groupSize is for a mix.`);
   const items: readonly CivilPlantingMixItem[] = spec.mix ?? (spec.plant ? [{ plant: spec.plant, weight: 1, ...(spec.schedule ? { schedule: spec.schedule } : {}) }] : []);
@@ -177,7 +178,12 @@ function kindsOf(spec: CivilPlantingLayoutSpec, typeIdOf: (plant: CivilPlantingM
     if (item.schedule) assertKnownOptions(item.schedule, SCHEDULE_OPTIONS, `${HELPER}.schedule`);
     const typeId = typeIdOf(item.plant);
     if (item.plant.species === "clipped_hedge") throw new ScriptRunError(`${HELPER}: a clipped hedge is one continuous run, not spaced plants. Place it with civil.plant.`);
-    return { ...item, key: item.plant.mark ?? item.plant.species, typeId, values: scheduleValues(item, typeId) };
+    const values = scheduleValues(item, typeId);
+    for (const [key, value] of Object.entries(values)) {
+      const problem = packParameterValueProblem(key, value);
+      if (problem) throw new ScriptRunError(`${HELPER}: ${problem}.`);
+    }
+    return { ...item, key: item.plant.mark ?? item.plant.species, typeId, values };
   });
 }
 
@@ -192,9 +198,9 @@ function shareOut(places: readonly CivilPlantingPlace[], kinds: readonly Kind[],
     const keep = kept(place);
     return place.status === "open" || keep !== undefined ? [{ id: place.id, at: { x: place.xMm, y: place.yMm }, ...(keep === undefined ? {} : { keep }) }] : [];
   });
-  const mixed = mine.some((p) => p.keep === undefined) ? mixPoints(mine, kinds, groupSize) : null;
-  if (mixed && !mixed.ok) throw new ScriptRunError(`${HELPER}: ${mixed.problem}. Nothing was placed.`);
-  const keyOf = new Map(mine.map((p, i) => [p.id, mixed ? mixed.keys[i] : p.keep]));
+  const mixed = mixPoints(mine, kinds, groupSize);
+  if (!mixed.ok) throw new ScriptRunError(`${HELPER}: ${mixed.problem}. Nothing was placed.`);
+  const keyOf = new Map(mine.map((p, i) => [p.id, mixed.keys[i]]));
   return places.map((place) => {
     const plant = keyOf.get(place.id);
     return plant === undefined ? place : { ...place, plant };
@@ -250,7 +256,7 @@ export function plantingLayout(
       .filter((el) => el.id.startsWith(prefix) && /^\d+c\d+$/.test(el.id.slice(prefix.length)))
       .filter((el) => {
         const [place, stands] = [placeById.get(el.id), plantAt.get(el.id)];
-        return !place || !stands || distance(stands, { x: place.xMm, y: place.yMm }) > SLACK_MM;
+        return !place || !stands || (spec.mix !== undefined && !place.plant) || distance(stands, { x: place.xMm, y: place.yMm }) > SLACK_MM;
       })
       .map((el) => el.id);
     const open = places.filter((p) => p.status === "open").length;
@@ -266,8 +272,9 @@ export function plantingLayout(
   const open = layout.places.filter((p) => p.status === "open");
   if (open.length === 0) return layout;
   const created = withWorkingEdits(ctx, HELPER, () => {
+    const byKey = new Map(kinds.map((k) => [k.key, k]));
     const kindOf = (p: CivilPlantingPlace): Kind => {
-      const kind = spec.mix ? kinds.find((k) => k.key === p.plant) : kinds[0];
+      const kind = spec.mix ? byKey.get(p.plant ?? "") : kinds[0];
       if (!kind) throw new ScriptRunError(`${HELPER}: no plant was chosen for ${p.id}.`);
       return kind;
     };

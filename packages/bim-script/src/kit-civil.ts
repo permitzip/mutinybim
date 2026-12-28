@@ -384,21 +384,24 @@ export interface CivilPlantSpreadSpec {
 const PLANT_SPECIES: readonly CivilPlantSpecies[] = ["royal_palm", "sabal_palm", "foxtail_palm", "date_palm", "clipped_hedge", "ornamental_grass", "tropical_shrub"];
 
 /** The plant's type id, or a refusal of an option it doesn't take. */
-function plantType(helper: string, spec: Omit<CivilPlantSpec, "at">): string {
+function plantDefinition(helper: string, spec: Omit<CivilPlantSpec, "at">) {
   assertKnownOptions(spec, PLANT_OPTIONS, helper);
   const type = siteType(helper, "species", spec.species, PLANT_SPECIES);
   const palm = spec.species.endsWith("_palm");
   const notTaken: readonly Exclude<keyof CivilPlantSpec, "at">[] = palm ? ["plantHeight", "length", "width"] : spec.species === "clipped_hedge" ? ["trunkHeight", "frondLength"] : ["trunkHeight", "frondLength", "length", "width"];
   const wrong = notTaken.filter((k) => spec[k] !== undefined);
   if (wrong.length > 0) throw new ScriptRunError(`${helper}: a ${spec.species.replace(/_/g, " ")} doesn't take ${wrong.join(" or ")}. Palms take trunkHeight and frondLength; shrubs take plantHeight; the hedge also takes length and width.`);
-  return type;
+  const values = sizeValues(helper, [
+    ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
+    ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
+  ]);
+  if (Object.values(values).some((n) => !Number.isFinite(n) || n <= 0)) throw new ScriptRunError(`${helper}: plant dimensions must be positive.`);
+  return { type, values };
 }
 
 function placePlant(ctx: ScriptContext, helper: string, spec: CivilPlantSpec, height?: Measure): PlacedPart {
-  return placeSitePart(ctx, plantType(helper, spec), { ...spec, ...(height ? { height } : {}) }, sizeValues(helper, [
-    ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
-    ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
-  ]));
+  const { type, values } = plantDefinition(helper, spec);
+  return placeSitePart(ctx, type, { ...spec, ...(height ? { height } : {}) }, values);
 }
 
 export interface CivilLandscapeSpec {
@@ -1977,7 +1980,7 @@ export const civil = {
    */
   plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout {
     return plantingLayout(ctx, spec, {
-      typeId: (plant) => plantType("civil.plantingLayout", plant),
+      typeId: (plant) => plantDefinition("civil.plantingLayout", plant).type,
       plantTypes: new Set(PLANT_SPECIES.map((s) => SITE_PART_TYPE[s])),
       plant: (plant, height) => placePlant(ctx, "civil.plantingLayout", plant, height),
     });
