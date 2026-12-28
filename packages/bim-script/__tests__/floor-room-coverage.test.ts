@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asElementId, floorRoomCoverage, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { DEFAULT_SETTINGS, HOST_VOID_POINT, asElementId, floorRoomCoverage, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { building, checkScriptOutput, defineScript, runScript, sliceModel, units, type FloorRoomCoverage, type ScriptDefinition } from "../src";
 
@@ -375,4 +376,20 @@ it("refuses a selection whose diagonal edges cross too many times", () => {
   const result = floorRoomCoverage(find, slab.id, ids, levels);
   expect(result).toMatchObject({ status: "not_checked", reason: expect.stringContaining("too many times") });
   expect(result).not.toHaveProperty("coveredArea");
+});
+
+it("does not claim a shaft as floor when a lookup cannot enumerate hosted cuts", () => {
+  const levels = Object.values(model.elements).filter((e) => e.kind === "level");
+  const shaft = { id: asElementId("shaft"), kind: "zz.shaft", version: 1, authoredRev: {}, hostId: "l-floor" } as unknown as BimElement;
+  const elements: ModelState["elements"] = { ...model.elements, shaft };
+  const voidOf = jest.fn(() => null);
+  const pack = definePack({ id: "zz", name: "Shaft fixture", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+    contribute(HOST_VOID_POINT, [{ kind: "zz.shaft", label: "Shaft", hostKinds: ["slab"], voidOf }]),
+  ]);
+  withPackSet(PackSet.create([pack]), () => {
+    expect(floorRoomCoverage(elements, "l-floor", ["l-a"], levels)).toMatchObject({ status: "not_checked", reason: expect.stringContaining("hosted cut") });
+    expect(floorRoomCoverage((id) => elements[id], "l-floor", ["l-a"], levels)).toMatchObject({ status: "not_checked", reason: expect.stringContaining("hosted cut") });
+    expect(floorRoomCoverage(elements, "floor", ["room-a"], levels)).toMatchObject({ status: "checked" });
+    expect(voidOf).not.toHaveBeenCalled();
+  });
 });

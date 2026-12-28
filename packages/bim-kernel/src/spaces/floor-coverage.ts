@@ -1,8 +1,7 @@
 import { measure, type Measure } from "@permitzip/bim-units";
 import { areaRingsProblem } from "../placement/area-holes";
 import { areaOf } from "../placement/geometric-math";
-import { hostedIds } from "../qto/hosted";
-import { slabCutKinds } from "../surfaces/floor-junction-clearance";
+import { hasPotentialHostedCut, slabCutKinds } from "../surfaces/floor-junction-clearance";
 import type { BimElement, Level, Vec2 } from "../types";
 import { visitDiagonalCoverage, type CoverageRing } from "./floor-coverage-diagonal";
 import { axisRectangle, rectangleArea, type FloorRoomCoverageAreas, type FloorRoomCoverageRegion, type RoomRectangle } from "./rectangle-coverage";
@@ -200,12 +199,11 @@ export function floorRoomCoverage(records: Records | ((id: string) => BimElement
   const slab = find(slabId);
   if (!slab) return notChecked("The slab is not in this read. Add its ID to the script's reads.");
   if (slab.kind !== "slab") return notChecked("Choose one slab to check.");
-  if (typeof records !== "function") {
-    const kinds = slabCutKinds();
-    if (kinds.length > 0 && hostedIds(records, slabId).some((id) => {
-      const row = records[id];
-      return !row || kinds.includes(row.kind);
-    })) return notChecked("The slab has a hosted cut whose geometry this read does not measure.");
+  if (typeof records === "function") {
+    // A lookup can answer for a named room, but cannot enumerate a slab's hosted elements.
+    if (slabCutKinds().length) return notChecked("Pass the model records to check for hosted cuts on this slab.");
+  } else if (hasPotentialHostedCut(records, slab)) {
+    return notChecked("The slab has a hosted cut whose geometry this read does not measure.");
   }
   if (slab.placement && slab.placement.kind !== "area") return notChecked("The slab's placement is not a plan area.");
   const placement = slab.placement?.kind === "area" ? slab.placement : undefined;

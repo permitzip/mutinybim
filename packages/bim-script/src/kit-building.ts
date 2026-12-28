@@ -43,6 +43,7 @@ import {
   ELEMENTS_CREATE_POLYLINE_FEATURE,
   GRIDS_ARC_FEATURE,
   HOST_VOID_POINT,
+  slabCutKinds,
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
@@ -2261,8 +2262,7 @@ export const building = {
     }
     return onWorking(ctx, "building.floorRoomCoverage", (model) => {
       // A cut hosted on the slab changes its floor. Its record must be in the read to be seen.
-      const missing = activePackSet().items(HOST_VOID_POINT)
-        .filter((row) => row.hostKinds.includes("slab") && !sliceHoldsAll(slice, row.kind)).map((row) => row.kind);
+      const missing = slabCutKinds().filter((kind) => !sliceHoldsAll(slice, kind));
       if (missing.length) {
         return { status: "not_checked", slabId, reason: `Add ${missing.join(", ")} to reads.kinds, or use reads.all, so cuts hosted on the slab are seen.`, excluded: [] };
       }
