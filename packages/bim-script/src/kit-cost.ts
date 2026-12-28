@@ -61,6 +61,12 @@ import {
   type QuantityDeltaEvidence,
   deltaDigest,
   roomWallFinishes,
+  wallFinishBands,
+  type WallBandFace,
+  type WallCoverRequirement,
+  type WallFinishBand,
+  type WallFinishBandOptions,
+  type WallFinishBandTakeoff,
   type ReaderParty,
   type RoomWallFinishTakeoff,
   type TakeoffTotal,
@@ -179,6 +185,18 @@ export type {
   RoomNotRead,
   RoomWallFace,
   RoomWallFinishes,
+  WallBandFace,
+  WallBandPlace,
+  WallBandRemainder,
+  WallBandRow,
+  WallCoverRequirement,
+  WallCoverRow,
+  WallCoverStatus,
+  WallFinishBand,
+  WallFinishBandOptions,
+  WallFinishBandTakeoff,
+  WallFinishBandTotal,
+  WallUncovered,
   RoomWallFinishTakeoff,
   TakeoffTotal,
   FinishRecipe,
@@ -314,8 +332,12 @@ const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top:
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
 
 const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
-/** Array.isArray without its narrowing to any[]. */
-const isList = (value: unknown): boolean => Array.isArray(value);
+/** The list given, or an empty one for anything else: the takeoff itself refuses what isn't a list. */
+const givenList = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value as unknown) ? (value ?? []) : []);
+const WALL_FINISH_BANDS_OPTIONS = knownOptionKeys<WallFinishBandOptions>({ bands: true, required: true });
+const WALL_FINISH_BAND = knownOptionKeys<WallFinishBand>({ id: true, materialId: true, from: true, to: true, spaceIds: true, faces: true });
+const WALL_COVER_REQUIREMENT = knownOptionKeys<WallCoverRequirement>({ id: true, source: true, from: true, to: true, materialIds: true, spaceIds: true, faces: true });
+const WALL_BAND_FACE = knownOptionKeys<WallBandFace>({ wallId: true, side: true, spaceId: true });
 const WALL_PAINT_OPTIONS = knownOptionKeys<WallPaintOptions>({ recipes: true, spaceIds: true, faces: true });
 const WALL_PAINT_FACE = knownOptionKeys<WallPaintFace>({ wallId: true, side: true, spaceId: true, recipeId: true });
 const FINISH_RECIPE = knownOptionKeys<FinishRecipe>({ id: true, revision: true, source: true, materialId: true, products: true });
@@ -410,6 +432,31 @@ export const cost = {
     return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
   },
   /**
+   * Finishes that cover only some heights of a wall face, such as tile to 1.2 m: each band's area, what it leaves to the
+   * wall's own finish, and whether a height you require is covered. The required heights are yours, each with its source.
+   * No code height is built in. Reads only. Needs the complete model.
+   */
+  wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff {
+    const helper = "cost.wallFinishBands";
+    if (spec === null || typeof spec !== "object") throw new ScriptRunError(`${helper}(ctx, { bands }) takes the bands of finish to measure.`);
+    assertKnownOptions(spec, WALL_FINISH_BANDS_OPTIONS, helper);
+    // A misspelt height or place must not read as one left out.
+    const check = (item: WallFinishBand | WallCoverRequirement | null, keys: ReadonlySet<string>, what: string): void => {
+      if (!item || typeof item !== "object") return;
+      assertKnownOptions(item, keys, `${helper} ${what}`);
+      for (const face of givenList(item.faces)) if (face && typeof face === "object") assertKnownOptions(face, WALL_BAND_FACE, `${helper} faces`);
+    };
+    for (const band of givenList(spec.bands)) check(band, WALL_FINISH_BAND, "bands");
+    for (const rule of givenList(spec.required)) check(rule, WALL_COVER_REQUIREMENT, "required");
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return wallFinishBands(model, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /**
    * Paint for the wall faces rooms show: each face's net area, the recipe it takes, and the volume and whole containers
    * of every product, rounded once over all the faces that use it. Choose rooms, single faces, or neither for all. A face
    * nothing covers, or that can't be measured, is a row with a `gap` and is left out of the paint. Reads only. Needs the
@@ -417,15 +464,15 @@ export const cost = {
    */
   wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff {
     const helper = "cost.wallPaint";
-    if (spec === null || typeof spec !== "object" || isList(spec)) throw new ScriptRunError(`${helper}(ctx, { recipes }) takes the finish recipes to paint with.`);
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec as unknown)) throw new ScriptRunError(`${helper}(ctx, { recipes }) takes the finish recipes to paint with.`);
     assertKnownOptions(spec, WALL_PAINT_OPTIONS, helper);
-    if (spec.spaceIds !== undefined && !isList(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
-    for (const face of isList(spec.faces) ? (spec.faces ?? []) : []) if (face && typeof face === "object") assertKnownOptions(face, WALL_PAINT_FACE, `${helper} faces`);
-    for (const recipe of isList(spec.recipes) ? spec.recipes : []) {
+    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
+    for (const face of givenList(spec.faces)) if (face && typeof face === "object") assertKnownOptions(face, WALL_PAINT_FACE, `${helper} faces`);
+    for (const recipe of givenList(spec.recipes)) {
       if (!recipe || typeof recipe !== "object") continue;
       assertKnownOptions(recipe, FINISH_RECIPE, `${helper} recipes`);
       // A misspelt figure must not read as one the recipe leaves out.
-      for (const product of isList(recipe.products) ? recipe.products : []) if (product && typeof product === "object") assertKnownOptions(product, FINISH_RECIPE_PRODUCT, `${helper} products`);
+      for (const product of givenList(recipe.products)) if (product && typeof product === "object") assertKnownOptions(product, FINISH_RECIPE_PRODUCT, `${helper} products`);
     }
     return onCompleteWorking(ctx, helper, (model) => {
       try {

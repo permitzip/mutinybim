@@ -7,6 +7,7 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
+- [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
@@ -98,6 +99,71 @@ export default defineScript({
       documents.sheet(ctx, { id: sheetId, number: "G-165", name: "STATION 0 CODE REVIEW", discipline: "general" });
       ctx.edit({ type: "create_text_note", itemId, ownerId: sheetId, at: { x: 41, y: 58 }, width: 650, paragraphs });
     }
+  },
+});
+```
+
+</details>
+
+## checks.drivenMotion
+
+Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.
+
+```ts
+drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
+```
+
+Topics: driven motion, linked rotations, tier fixture, rigid mechanism, gear, arm, replay, G-451
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared G-451 arm and peg. Only the named boxes are checked.
+ * The two rotations cancel, so the stick points east throughout the turn. */
+import { checks, defineScript, type TierFixture } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the declared G-451 arm against its peg." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    const arm = parts.find(p => p.mark === "ARM-A");
+    const peg = parts.find(p => p.mark === "PEG-A");
+    if (!arm || !peg) {
+      ctx.report("Open Showcase", "Use ARM-A and PEG-A beside the door on G-451.");
+      return;
+    }
+    const x = (peg.position.x - arm.position.x) / 1000;
+    const y = (peg.position.y - arm.position.y) / 1000;
+    // Dimensions and axes are the G-451 example's. Only the two plan positions are read from the model.
+    const fixture: TierFixture = {
+      drivers: [{ id: "boom", unit: "deg", range: [0, 90] }],
+      joints: [
+        { id: "base", parent: -1, kind: "R", axis: 2, at: [0, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: 1 }] },
+        { id: "elbow", parent: 0, kind: "R", axis: 2, at: [0.48, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: -1 }] },
+      ],
+      // The peg crosses only the end. Split the 240 mm stick so the end box's
+      // centre can witness an overlap while the two boxes still cover the link.
+      bodies: [
+        { id: "stick", frame: 1, center: [0.11, 0, 0.77], half: [0.11, 0.02, 0.05] },
+        { id: "stick-tip", frame: 1, center: [0.23, 0, 0.77], half: [0.01, 0.02, 0.05] },
+      ],
+      obstacles: [{ id: "PEG-A", min: [x - 0.02, y - 0.02, 0], max: [x + 0.02, y + 0.02, 0.96] }],
+      requirements: [], maxDepth: 8, maxLeaves: 128,
+    };
+    const { witness } = await checks.drivenMotion(fixture);
+    const { check } = await checks.drivenMotion(fixture, { witness });
+    if (check.status === "rejected") {
+      ctx.report("Receipt rejected", check.reason);
+      return;
+    }
+    const { verdict, contact } = check.summary;
+    ctx.report("Declared stick and peg", {
+      verdict, body: contact?.body ?? null, obstacle: contact?.obstacle ?? null, boomRangeDegrees: contact?.at[0] ?? null,
+    });
   },
 });
 ```

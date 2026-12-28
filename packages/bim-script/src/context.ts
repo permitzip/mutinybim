@@ -953,6 +953,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         checkBcfReferences(input.slice, working, plans, "ctx.export (bcf)");
       }
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
+      if (request.schema !== undefined) {
+        if (target !== "ifc" || (request.schema !== "IFC4" && request.schema !== "IFC4X3_ADD2")) throw new ScriptRunError("Use schema IFC4 or IFC4X3_ADD2 with an IFC export.");
+        if (request.schema === "IFC4" && cleanScope.kind !== "model") throw new ScriptRunError("IFC4 requires the whole model.");
+      }
       let recordEvidenceIds: readonly string[] | undefined;
       if (request.recordEvidenceIds !== undefined) {
         if (!acceptsRecordEvidence(target, cleanScope.kind)) throw new ScriptRunError(RECORD_EVIDENCE_SCOPE_ERROR);
@@ -967,6 +971,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         scope: cleanScope,
         label: cleanLabel,
         ...(request.fileName?.trim() ? { fileName: request.fileName.trim().slice(0, 160) } : {}),
+        ...(request.schema !== undefined ? { schema: request.schema } : {}),
         ...(recordEvidenceIds ? { recordEvidenceIds } : {}),
         ...(request.detail !== undefined ? { detail: request.detail } : {}),
         ...(request.centerAtOrigin !== undefined ? { centerAtOrigin: request.centerAtOrigin } : {}),
