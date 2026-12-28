@@ -16,12 +16,16 @@ async function run(script: ScriptDefinition): Promise<ScriptOutput> {
 }
 const at = (x: number, y: number, z: number) => ({ x: m(x), y: m(y), elevation: m(z) });
 /** Ground 100 m square, and a line on it. */
-const drawing = (points: readonly (readonly [number, number, number])[], spec: Partial<CivilSlopeTieInSpec>, twice = false, raised = false) => defineScript({
+const drawing = (points: readonly (readonly [number, number, number])[], spec: Partial<CivilSlopeTieInSpec>, twice = false, raised: boolean | "gap" = false) => defineScript({
   kind: "layout", reads: { all: true }, parameters: {},
   run(ctx) {
     const surface = civil.buildGradingSurface(ctx, { id: "g", name: "Ground", role: "existing", linearUnit: "m", level: "L1", featureLineIds: [], spotPoints: [at(0, 0, 0), at(100, 0, 0), at(100, 100, 0), at(0, 100, 0)] });
     const line = civil.featureLine(ctx, { id: "e", name: "Edge", role: "breakline", level: "L1", vertices: points.map(([x, y, z]) => at(x, y, z)) });
-    if (raised) civil.featureLine(ctx, {
+    if (raised === "gap") for (const [from, to] of [[20, 30], [50, 60]] as const) {
+      civil.featureLine(ctx, { id: `dl-${from}`, name: `Run ${from}`, role: "daylight", level: "L1",
+        parentFeatureLineId: line, targetSurfaceId: surface, vertices: [at(from, 48, 0), at(to, 48, 0)] });
+    }
+    if (raised === true) civil.featureLine(ctx, {
       id: "old", name: "Raised daylight", role: "daylight", level: "L1",
       parentFeatureLineId: line, targetSurfaceId: surface, vertices: [at(20, 48, 1), at(60, 48, 1)],
     });
@@ -48,6 +52,10 @@ describe("civil.slopeTieIn", () => {
     const [first, second] = ((await run(drawing([[20, 50, 1], [60, 50, 1]], {}, true))).report ?? []).map((r) => r.value as { readonly createdIds: readonly string[]; readonly drawnIds: readonly string[]; readonly problems: readonly unknown[] });
     expect(first?.createdIds).toHaveLength(1);
     expect(second).toMatchObject({ createdIds: [], drawnIds: first?.createdIds, problems: [] });
+  });
+
+  it("refuses to reuse two existing runs that omit the middle of the landing", async () => {
+    await expect(run(drawing([[20, 50, 1], [60, 50, 1]], {}, false, "gap"))).rejects.toThrow(/no daylight line was drawn.*Run/);
   });
 
   it("refuses to draw over a daylight line at the right plan position but wrong height", async () => {

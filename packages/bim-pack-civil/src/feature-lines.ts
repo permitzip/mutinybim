@@ -765,7 +765,8 @@ export function projectDaylightToSurface(
     const mode: "cut" | "fill" = diff0 < 0 ? "cut" : "fill";
     const slopeRate = mode === "cut" ? 1 / cutHToV : -1 / fillHToV;
     const gradedZ = (d: number): number => s.elevationMm + (d / s.stretch) * slopeRate;
-    const reach = maxDist * s.stretch;
+    // The valley bisector changes the grade, not the horizontal search radius.
+    const reach = maxDist;
 
     // Intersect each continuous face analytically, in travel order. A coarse
     // probe misses short faces, skips narrow ridges and can bridge terrain gaps.

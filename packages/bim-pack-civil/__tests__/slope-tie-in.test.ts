@@ -52,6 +52,23 @@ describe("slopeTieIn", () => {
     expect(area(run[0]?.points ?? [])).toBeCloseTo(100 + 80 + 4 * 2 * Math.SQRT2, 2);
   });
 
+  it("caps the actual horizontal valley ray even when its grade is stretched", () => {
+    const m = model(ground(), edge([[20, 20, 1], [40, 20, 1], [40, 40, 1]]));
+    const corner = (maxDistanceMm: number) => tie(m, { side: "left", maxDistanceMm }).points.find((p) => p.stationMm === 20_000);
+    expect(corner(2500)).toMatchObject({ to: null, why: "not_reached" });
+    expect(corner(2900)?.distanceMm).toBeCloseTo(Math.hypot(2000, 2000), 0);
+  });
+
+  it("checks the interior of each run while accepting reversed and adjoining legs", () => {
+    const line = edge([[20, 50, 1], [60, 50, 1]]);
+    const portion = (key: string, a: number, b: number) => edge([[a, 48, 0], [b, 48, 0]], false, {
+      id: key, name: key, role: "daylight", parentFeatureLineId: "fl-edge", targetSurfaceId: "gs-eg",
+    });
+    const check = (start: number) => tie(model(ground(), line, portion("west", 30, 20), portion("east", start, 60)));
+    expect(check(50).problems).toMatchObject([{ problem: "line_out_of_date" }]);
+    expect(check(30).problems).toEqual([]);
+  });
+
   it("meets in a valley inside a corner, and leaves out what runs past it", () => {
     // Going east then north, the inside of the turn is on the left.
     const t = tie(model(ground(), edge([[20, 20, 1], [40, 20, 1], [40, 40, 1]])), { side: "left", everyMm: 1000 });

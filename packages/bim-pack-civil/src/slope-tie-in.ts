@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, lengthText, pointSegmentDistanceSquared3, segmentsCross, unitSystemOf, type ElementId, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { asElementId, lengthText, segmentCovered3, segmentsCross, unitSystemOf, type ElementId, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
@@ -97,9 +97,8 @@ const legsOf = (line: readonly Point3[], closed: boolean): Leg[] => line.flatMap
   return b ? [[a, b] as const] : [];
 });
 
-function offLine(points: readonly Point3[], legs: readonly Leg[]): boolean {
-  return points.length === 0 || points.some((p) => !legs.some(([a, b]) =>
-    pointSegmentDistanceSquared3(p, a, b) <= MOVED_MM * MOVED_MM));
+function offLine(path: readonly Leg[], reference: readonly Leg[]): boolean {
+  return path.length === 0 || path.some(([a, b]) => !segmentCovered3(a, b, reference, MOVED_MM));
 }
 
 /** Runs of neighbouring points that all land. One closed run when every point of a closed line does. */
@@ -169,9 +168,9 @@ export function slopeTieIn(model: ModelState, options: SlopeTieInOptions): Slope
   });
   const target = runs.map((r) => ({ closed: r.closed, points: r.points.map((p): Point3 => [p.x, p.y, p.z]) }));
   const landing = target.flatMap((r) => legsOf(r.points, r.closed));
-  const moved = own.filter((l) => l.unknown || offLine(l.points, landing)).map((l) => l.line);
+  const moved = own.filter((l) => l.unknown || offLine(legsOf(l.points, l.line.closed), landing)).map((l) => l.line);
   // A partial drawing can follow the new slope while leaving a stretch out.
-  const missing = drawn.length > 0 && moved.length === 0 && offLine(target.flatMap((r) => r.points), own.flatMap((l) => legsOf(l.points, l.line.closed)));
+  const missing = drawn.length > 0 && moved.length === 0 && offLine(landing, own.flatMap((l) => legsOf(l.points, l.line.closed)));
   const stale = missing ? drawn : moved;
   if (stale.length > 0) problems.push({ problem: "line_out_of_date", stationsMm: [], ids: stale.map((l) => asElementId(l.id)), message: `${stale.map((l) => l.name).join(", ")} ${stale.length === 1 ? "doesn't" : "don't"} follow where these slopes land now. Delete and draw again.` });
 
