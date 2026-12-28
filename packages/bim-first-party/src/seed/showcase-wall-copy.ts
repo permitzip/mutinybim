@@ -63,13 +63,13 @@ export function showcaseWallCopySheet(model: ModelState, leftBehind: readonly Co
     { type: "assign_elements_to_group", ids, groupId },
     view(WALL_COPY_VIEWS.L1, "Wall 1C-N — Level 1 (source)", "Level 1"),
     view(WALL_COPY_VIEWS.L2, "Wall 2C-N — Level 2 (copied)", "Level 2"),
-    { type: "create_sheet", sheetId: WALL_COPY_SHEET, number: "A-1170", name: "COPY A WALL WITH ITS DOOR AND WINDOW TO ANOTHER LEVEL", discipline: "architecture", group: "Architectural", sortOrder: 1170 },
+    { type: "create_sheet", sheetId: WALL_COPY_SHEET, number: "A-1170", name: "WALL & OPENING COPY", discipline: "architecture", group: "Architectural", sortOrder: 1170 },
     { type: "place_viewport", viewportId: "vp-a1170-level-1", sheetId: WALL_COPY_SHEET, viewId: WALL_COPY_VIEWS.L1, center: { x: 212, y: 316 }, scale: 24 },
     { type: "place_viewport", viewportId: "vp-a1170-level-2", sheetId: WALL_COPY_SHEET, viewId: WALL_COPY_VIEWS.L2, center: { x: 598, y: 316 }, scale: 24 },
     {
       type: "create_text_note", itemId: "note-a1170-wall-copy", ownerId: WALL_COPY_SHEET, at: { x: 45, y: 55 }, width: 620,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE: COPY A WALL WITH ITS DOOR AND WINDOW TO ANOTHER LEVEL (PLANS BELOW)", bold: true }] },
+        { runs: [{ text: "SHOWCASE: WALL & OPENING COPY (PLANS BELOW)", bold: true }] },
         { runs: [{ text: "Left, Level 1: wall 1C-N, 24'-0\" long, with door 1C-D1 and windows 1C-W1 and 1C-W2. Right, Level 2: the wall, the door and window 1C-W1, copied in one edit as 2C-N, 2C-D1 and 2C-W1." }] },
         { runs: [{ text: "The copy keeps the wall's plan line, type and height above its level. Each opening keeps its station along the wall and its sill. Ids and marks follow the level token (1c to 2c)." }] },
         { runs: [{ text: `Left behind, as the copy reports it: ${behind}.` }] },
