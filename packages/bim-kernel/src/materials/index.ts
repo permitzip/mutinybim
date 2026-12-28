@@ -49,6 +49,7 @@ export {
   instanceMaterialId,
   fittingsShowingFinishOf,
   assignedMaterialId,
+  constructionMaterialId,
   resolveElementMaterial,
   resolveElementFaceMaterials,
   glazingMaterialOf,
