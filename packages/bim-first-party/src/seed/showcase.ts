@@ -79,6 +79,7 @@ import { showcaseAssetRegister } from "./showcase-asset-register";
 import { showcaseCommissioningSheet } from "./showcase-commissioning";
 import { showcaseInstallProgress } from "./showcase-install-progress";
 import { showcaseInstallSheet } from "./showcase-install-sheet";
+import { showcasePcfLineworkSheet } from "./showcase-pcf-linework";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
@@ -88,6 +89,7 @@ import { showcaseSweptSolids } from "./showcase-swept-solids";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from "./showcase-bucket-cut";
 import { showcaseSiteYield } from "./showcase-site-yield";
+import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
 import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, SEAM_REVIEW_GROUP, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
@@ -298,6 +300,7 @@ import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
+import { showcaseLoadScenariosSheet } from "./showcase-load-scenarios";
 import { EXCLUDE_RATING_SWAP, showcaseRatingSwap } from "./showcase-rating-swap";
 import { showcaseLightingSheetCheck } from "./showcase-lighting-sheet-check";
 import { showcaseGroupedFindingsSheet } from "./showcase-grouped-findings";
@@ -323,6 +326,7 @@ import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elem
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
+import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
@@ -349,7 +353,7 @@ import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseVersionDeltaSheet } from "./showcase-version-delta";
 import { showcaseStageMembershipSheet } from "./showcase-stage-membership";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
-import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
+import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet, showcaseSequenceLimits } from "./showcase-energy-code";
 import { showcaseHiddenServicesSheet } from "./showcase-hidden-services";
 import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseCo2Control, showcaseCo2ControlSheet } from "./showcase-co2-control";
@@ -459,6 +463,7 @@ import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from
 import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } from "./showcase-finding-trace";
 import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
+import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
 import { showcasePlantSpreadNote } from "./showcase-plant-spread";
@@ -9504,6 +9509,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSweptSolids());
   // C-118: the site yield of Parcel B-1 from stated zoning controls; the unverified FAR leaves it not checked.
   m = runCmds(m, showcaseSiteYield(m, CIVIL_C100_SITE_PLAN_HIDE));
+  // C-112: the C-101 grading feature lines as the IFC file states them, as live 3D curves.
+  m = runCmds(m, showcaseFeatureLineExchange());
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());
@@ -9551,6 +9558,8 @@ function buildShowcase(modelId: string): ModelState {
   }
   // G-975: design options side by side, a live block that compares the model with two options each time it is drawn.
   m = runCmds(m, showcaseDesignOptionsSheet());
+  // G-977: a design value report, a live block reading what two recorded decisions changed each time it is drawn.
+  m = runCmds(m, showcaseDesignValueSheet());
   m = runCmds(m, showcaseCaseworkRun());
   m = runCmds(m, [showcaseCaseworkNote(m)]);
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
@@ -10414,6 +10423,8 @@ function buildShowcase(modelId: string): ModelState {
 
   // BA-102, BA-103 and BA-201 to BA-206: sequences of operation from step records and control points.
   for (const stage of SEQUENCE_STAGES) m = runCmds(m, stage(m));
+  // M-313 again: RTU-81's economizer limits, one on its damper and one in its sequence, against the energy code.
+  m = runCmds(m, showcaseSequenceLimits(m));
   // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
   m = runCmds(m, showcaseHvacZonesSheet(m));
   // G-925: what a shared-only script reads of the RPZ-1 decision, and how many private notes the shared view leaves out,
@@ -10437,12 +10448,16 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseInstallProgress(m));
   // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.
   m = runCmds(m, showcaseInstallSheet(m));
+  // P-118 (#2388): straight pipes read from a synthetic PCF as reference linework, live through a hidden linked drawing's frame.
+  m = runCmds(m, showcasePcfLineworkSheet());
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
   m = runCmds(m, showcaseSimilarSpacesSheet());
+  // E-170 (#2323): two declared simultaneous-load scenarios on LP-1's saved circuits, totalled live from the model.
+  m = runCmds(m, showcaseLoadScenariosSheet());
   // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
   m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
@@ -10452,6 +10467,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCo2Control(m));
   // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
   m = runCmds(m, showcaseGroupedRowLocksSheet());
+  // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.
+  m = runCmds(m, showcaseDaylightStudySheet());
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
   m = runCmds(m, showcaseRecordSet(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
