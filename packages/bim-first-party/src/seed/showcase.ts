@@ -3,7 +3,7 @@ import { SEQUENCE_GROUP, SEQUENCE_PART_IDS, SEQUENCE_STAGES } from "./showcase-s
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { lengthLabelText, modelAnchor, OPENING_SHAPE_KEY, OPENING_SILL_KEY, reviewPartition, roundBore } from "@permitzip/bim-kernel";
+import { boxFromAabb, lengthLabelText, modelAnchor, OPENING_SHAPE_KEY, OPENING_SILL_KEY, reviewPartition, roundBore } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -4682,15 +4682,14 @@ function buildShowcase(modelId: string): ModelState {
     // S-002: the structure by itself, second in a structural set after the general notes (structural.sheetSet).
     {
       type: "create_3d_view", viewId: "view-struct-only-3d", name: "3D Structural View", projection: "orthographic", lookFrom: "south_west",
-      fit: { region: { min: { x: Math.round(-5 * FT), y: Math.round(-5 * FT), z: Math.round(-3 * FT) }, max: { x: W_ALL + Math.round(5 * FT), y: D_ALL + Math.round(5 * FT), z: Math.round(28 * FT) } } },
+      // Leave room for the south terrace pads (6½ ft beyond the wall). Fitting to site grids expands the frame past the paper.
+      cropBox: boxFromAabb({ min: { x: Math.round(-5 * FT), y: Math.round(-9 * FT), z: Math.round(-4 * FT) }, max: { x: W_ALL + Math.round(5 * FT), y: D_ALL + Math.round(5 * FT), z: Math.round(30 * FT) } }),
     },
     { type: "set_view_properties", viewId: "view-struct-only-3d", props: {
       discipline: "structure", categoryOverrides: structureOnlyCategoryOverrides(),
-      // The ground slab, its apron and the site paving are slabs, not structure.
-      hiddenElementIds: ["slab-l1-main", "slab-l1-apron", ...["asphalt-south", "asphalt-west", "asphalt-east", "concrete-walk", "mulch-island-w", "mulch-island-e", "mulch-buffer-n"].map((id) => `site-slab-${id}`)],
     } },
     { type: "create_sheet", sheetId: "sheet-s002", number: "S-002", name: "OVERALL 3D VIEW", discipline: "structure", group: "Structural", sortOrder: 350.5 },
-    { type: "place_viewport", viewportId: "vp-struct-only-3d", sheetId: "sheet-s002", viewId: "view-struct-only-3d", center: { x: 402, y: 286 } },
+    { type: "place_viewport", viewportId: "vp-struct-only-3d", sheetId: "sheet-s002", viewId: "view-struct-only-3d", center: { x: 407, y: 297 }, scale: 48 },
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
     { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },

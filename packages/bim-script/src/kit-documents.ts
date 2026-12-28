@@ -93,6 +93,7 @@ import {
   formatSchedulePaperCell,
   formScheduleKinds,
   formScheduleKindLabel,
+  availableViewName,
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
@@ -779,11 +780,8 @@ function formScheduleViewName(model: ModelState, spec: FormScheduleSpec): string
   const equipment = resolvedElementId ? fieldText(model.elements, resolvedElementId, "name").trim() : "";
   const base = (equipment && generatedBoundScheduleName(spec.kind, equipment)) || formScheduleKindLabel(spec.kind);
   const taken = new Set(documentIndex(model).views.map((view) => view.name.trim().toLowerCase()));
-  if (base.length <= 120 && !taken.has(base.toLowerCase())) return base;
-  for (let n = 2; n < 100; n++) {
-    const next = `${base} ${n}`;
-    if (next.length <= 120 && !taken.has(next.toLowerCase())) return next;
-  }
+  const available = availableViewName(base, taken);
+  if (available) return available;
   throw new ScriptRunError(`Every name from "${base}" through "${base} 99" is taken, or the name is too long. Give this schedule a name.`);
 }
 

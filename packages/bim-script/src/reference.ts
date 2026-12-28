@@ -53,7 +53,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.sheetSet",
-    summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans from the foundation to the roof (S-1xx), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan per segment, `levels` picks the levels that get plans. A sheet whose number is taken is left as it is. It creates the sheets and places the 3D view; plan views and details are yours to add. In that 3D view a wall shows only when classed as a structural wall; a slab shows only when it is in the structure discipline, decided when the view is made. Declare `reads: { levels: true, kinds: [\"view\", \"sheet\", \"viewport\", \"slab\"] }`.",
+    summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans from the foundation to the roof (S-1xx), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan for distinct, named segments. Give `levels` as a list of live level ids or unambiguous names. An unknown level or invalid sheet leaves the set unchanged. A sheet whose number is taken keeps its saved number and title. It creates the sheets and places the 3D view; plan views and details are yours to add. Walls, floor decks and roof decks show when their class is structural. Ordinary slabs and site paving stay hidden, including later additions. Declare `reads: { levels: true, kinds: [\"view\", \"sheet\", \"viewport\"] }`.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
     signature: "sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult",
     example: kitExampleSource("structural-sheet-set"),
@@ -3135,7 +3135,7 @@ export interface StructuralSheetSetSpec {
   readonly levels?: readonly string[];
 }
 export interface StructuralSheetSetResult {
-  /** In reading order. \`created\` is false where a sheet already had that number. */
+  /** In reading order. \`created\` is false for a saved sheet. Its number and name are returned as stored. The kind and level describe the planned position. */
   readonly sheets: readonly { readonly number: string; readonly name: string; readonly kind: "general_notes" | "overall_3d" | "plan" | "elevations" | "details"; readonly levelId?: string; readonly sheetId: string; readonly created: boolean }[];
   readonly view3dId: string | null;
 }

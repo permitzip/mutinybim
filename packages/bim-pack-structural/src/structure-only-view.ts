@@ -4,18 +4,15 @@
  * not by element, so it holds as the model changes: a column added later shows
  * and a duct added later does not.
  *
- * A wall shows only when it is classed as a structural wall. Slabs share one class
- * with site paving and architectural floors, so the category stays on and the view
- * hides the slabs outside the structure discipline by id.
+ * Follow the drawing categories: structural decks draw under structure,
+ * even though the object classes inherit from the architectural slab.
  */
 import { activeCategoryRegistry, disciplineCovers, drawnCategories, type CategoryRegistry } from "@permitzip/bim-kernel";
-
-const KEPT_BUILDING_CATEGORIES: ReadonlySet<string> = new Set(["arch.slab"]);
 
 export function structureOnlyCategoryOverrides(categories: CategoryRegistry = activeCategoryRegistry()): Readonly<Record<string, { readonly visible: boolean }>> {
   const structural = (id: string): boolean => {
     const discipline = categories.get(id)?.discipline;
-    return KEPT_BUILDING_CATEGORIES.has(id) || (discipline !== undefined && disciplineCovers("structure", discipline));
+    return discipline !== undefined && disciplineCovers("structure", discipline);
   };
   const drawn = drawnCategories(categories);
   const overrides: Record<string, { visible: boolean }> = {};

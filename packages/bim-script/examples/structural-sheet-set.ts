@@ -13,14 +13,14 @@ import { building, defineScript, structural, units } from "@permitzip/bim-script
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["view", "sheet", "viewport", "slab"] },
+  reads: { levels: true, kinds: ["view", "sheet", "viewport"] },
   parameters: {},
   run(ctx) {
     const ground = building.level(ctx, { name: "Sheet set foundation", elevation: units.ft(0) });
-    building.level(ctx, { name: "Sheet set roof", elevation: units.ft(14) });
+    const roof = building.level(ctx, { name: "Sheet set roof", elevation: units.ft(14) });
     building.column(ctx, { level: ground, at: { x: units.ft(0), y: units.ft(0) }, section: "W10X33", height: units.ft(14) });
 
-    const set = structural.sheetSet(ctx, { materials: ["cmu", "cfs", "steel"] });
+    const set = structural.sheetSet(ctx, { levels: [ground, roof], materials: ["cmu", "cfs", "steel"] });
     ctx.report("Structural sheet set", set.sheets.map((s) => `${s.number} ${s.name}${s.created ? "" : " (already there)"}`));
     ctx.label("Lay out the structural sheet set");
   },

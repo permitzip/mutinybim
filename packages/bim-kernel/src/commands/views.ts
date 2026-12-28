@@ -1,3 +1,4 @@
+import { VIEW_NAME_MAX_CHARS } from "../drawing/view-name";
 import { withDefaultModelStatePacks } from "../packs/scope";
 import { lengthLabelSchema, lengthLabelText } from "../length-label";
 import { lengthText, paperLengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
@@ -161,7 +162,7 @@ const MIN_VIEWPORT_PAPER_MM = 10;
 const id = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
 /** Longest view name (plans, sections, schedules and static tables, drafting views), characters after trimming. */
-export const VIEW_NAME_MAX_CHARS = 120;
+export { VIEW_NAME_MAX_CHARS };
 /** Longest sheet name and sheet number, characters after trimming. */
 export const SHEET_NAME_MAX_CHARS = 200;
 export const SHEET_NUMBER_MAX_CHARS = 40;
