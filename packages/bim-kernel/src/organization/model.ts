@@ -113,12 +113,16 @@ export interface OrganizationSettingsEntry {
   readonly typicalCap?: number;
   /** Sheets print black only (a black-only plotter): colours print black, halftone and fills stay grey. Absent: colour. */
   readonly printBlackOnly?: boolean;
+  /** Print drawing text in capitals. Absent keeps the project's lettering as authored. */
+  readonly printCapitals?: boolean;
   /** Individual model element ids locked against edits (move, parameter change, delete). */
   readonly lockedElementIds?: readonly string[];
   /** View categories locked against edits across the model. */
   readonly lockedCategories?: readonly string[];
 }
 
+/** Peers that can save and lay out capital lettering. */
+export const DOCUMENTS_PRINT_CAPITALS_FEATURE = "documents:print_capitals";
 /** Peers that store the project's black-only printing choice (`set_print_black_only`). */
 export const DOCUMENTS_PRINT_BLACK_ONLY_FEATURE = "documents:print_black_only";
 /** Peers that store per-element and per-category locks (`set_element_locks`, `lock_category`). */
@@ -514,6 +518,7 @@ export interface Organization {
   readonly typicalCap: number;
   /** Sheets print black only (the project's choice; false: colour). */
   readonly printBlackOnly: boolean;
+  readonly printCapitals: boolean;
   /** Individually locked element ids. */
   readonly lockedElementIds: ReadonlySet<string>;
   /** Locked view categories across the model. */
@@ -615,6 +620,7 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
     activePhaseId: phaseIndex.has(settings.activePhaseId) ? settings.activePhaseId : (phases[phases.length - 1]?.id ?? DEFAULT_PHASE_ID),
     typicalCap: settings.typicalCap ?? DEFAULT_TYPICAL_CAP,
     printBlackOnly: settings.printBlackOnly === true,
+    printCapitals: settings.printCapitals === true,
     lockedElementIds: new Set(settings.lockedElementIds ?? []),
     lockedCategories: new Set(settings.lockedCategories ?? []),
     addons: merge<AddonSetupEntry>([], stored, "addon"),
