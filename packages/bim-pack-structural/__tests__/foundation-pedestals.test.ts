@@ -15,7 +15,7 @@ import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/regi
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { to } from "@permitzip/bim-units";
 import { footingFor, foundationCallout } from "../src/foundation-annotation";
-import { FOOTING_SCHEDULE, SPREAD_FOOTING_SHEET_ID, PEDESTAL_SCHEDULE, STRUCTURAL_BODIES, STRUCTURAL_CLASSES, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_SCHEDULE_TEMPLATES, STRUCT_PARAMETER_SET, structuralLoadPath } from "../src";
+import { FOUNDATION_PEDESTAL_TYPE_SCHEDULE, SPREAD_FOOTING_SHEET_ID, STRUCTURAL_BODIES, STRUCTURAL_CLASSES, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_SCHEDULE_TEMPLATES, STRUCT_PARAMETER_SET, structuralLoadPath } from "../src";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -139,7 +139,8 @@ describe("foundation pedestals: geometry", () => {
   it("draws no body, quantity or elevation for a pedestal with no stated positive height", () => {
     const d = el("pd1");
     for (const value of [undefined, 0, -5, Number.NaN, Infinity, "30"]) {
-      const bad = { ...d, values: { mark: "PD1", ...(value === undefined ? {} : { "struct.pedestal_height_mm": value }) } } as BimElement;
+      const { typeId: _typeId, ...untyped } = d as BimElement & { typeId?: string };
+      const bad = { ...untyped, values: { mark: "PD1", ...(value === undefined ? {} : { "struct.pedestal_height_mm": value }) } } as BimElement;
       const elements = { ...model.elements, pd1: bad };
       expect(classSolidsOf(bad, { elements, floorMm: 0 }, activeClassRegistry())).toBeNull();
       expect(measureElement(elements, bad)?.values ?? {}).toEqual({});
@@ -178,14 +179,14 @@ describe("foundation pedestals: quantities and schedules", () => {
     expect(volume("struct.footing_pad")).toBeCloseTo(1.8288 ** 2 * 0.4572, 6);
   });
 
-  it("is in its own schedule and absent from the footing schedule", () => {
-    expect(PEDESTAL_SCHEDULE.source).toEqual({ kind: "classes", classes: ["struct.pedestal"], includeSubclasses: true });
-    expect(FOOTING_SCHEDULE.source).toMatchObject({ classes: ["struct.footing"] });
+  it("is in its own type schedule, and the legacy all-pedestals and all-footings templates are gone", () => {
+    expect(FOUNDATION_PEDESTAL_TYPE_SCHEDULE.source).toEqual({ kind: "classes", classes: ["struct.foundation_type"], includeSubclasses: false });
+    expect(FOUNDATION_PEDESTAL_TYPE_SCHEDULE.filters).toEqual([{ path: "fnd.family", op: "equals", value: "pedestal" }]);
     expect(activeClassRegistry().ancestors("struct.pedestal")).not.toContain("struct.footing");
-    expect(STRUCTURAL_SCHEDULE_TEMPLATES.map((t) => t.item.key)).toContain("pedestal_schedule");
-    // Every column the schedule shows is one the pedestal class (or the quantity reader) answers.
-    const paths = PEDESTAL_SCHEDULE.columns.map((c) => (c.kind === "field" ? c.path : ""));
-    for (const path of paths.filter((p) => !p.startsWith("qto.") && p !== "mark")) expect(STRUCTURAL_FIELD_PROVIDER.fields?.some((f) => f.path === path && f.classes.includes("struct.pedestal"))).toBe(true);
+    const keys = STRUCTURAL_SCHEDULE_TEMPLATES.map((t) => t.item.key);
+    expect(keys).toContain("foundation_pedestal_schedule");
+    expect(keys).not.toContain("pedestal_schedule");
+    expect(keys).not.toContain("footing_schedule");
   });
 
   it("tells a pedestal from a footing in the foundation role field", () => {
@@ -210,7 +211,8 @@ describe("foundation pedestals: plan graphics", () => {
   });
 
   it("draws nothing for a pedestal with no height, as it has no body", () => {
-    const bare = { ...el("pd1"), values: { mark: "PD1" } } as BimElement;
+    const { typeId: _typeId, ...untyped } = el("pd1") as BimElement & { typeId?: string };
+    const bare = { ...untyped, values: { mark: "PD1" } } as BimElement;
     expect(planGraphicsOf(bare, { ...ctx, elements: { ...model.elements, pd1: bare } })).toBeNull();
   });
 });

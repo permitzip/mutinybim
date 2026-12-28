@@ -59,7 +59,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setSection`](#buildingsetsection): Re-section existing columns or beams in place (`PC24X36`, `W8X31`, `IT42/24`, `12DT34`): each is redrawn from the catalogue in the same edit (a precast member's box, a steel member's flange width by depth, a beam's section name) and keeps its id, mark, placement, phase and construction stage — no delete and redraw.
 - [`building.rebarMat`](#buildingrebarmat): Draw independent straight reinforcing bars (struct.rebar) in two perpendicular sets centered on the supplied point. xCount bars parallel to X have cut length xLength, and likewise for Y.
 - [`building.footing`](#buildingfooting): A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: "struct.pile_cap"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.).
-- [`building.foundationType`](#buildingfoundationtype): Creates a foundation construction type (`family`: pad, continuous, pedestal or pier) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`.
+- [`building.foundationType`](#buildingfoundationtype): Creates a foundation construction type (`family`: pad, continuous, pile_cap, pedestal, or pier for piers and piles) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`.
 - [`building.assignFoundationType`](#buildingassignfoundationtype): Gives footings, pedestals or piers a foundation type, so they print its mark and share its schedule row.
 - [`building.duplicateFoundationType`](#buildingduplicatefoundationtype): Copies a foundation type under the next alternate mark (F5.0 becomes F5.0A, then F5.0B) and returns `{ id, mark }`.
 - [`building.renameFoundationType`](#buildingrenamefoundationtype): Renames a foundation type's mark.
@@ -2451,13 +2451,13 @@ export default defineScript({
 
 ## building.foundationType
 
-Creates a foundation construction type (`family`: pad, continuous, pedestal or pier) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Include element_type in reads.kinds to check marks. Omit undecided values.
+Creates a foundation construction type (`family`: pad, continuous, pile_cap, pedestal, or pier for piers and piles) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PC#`, `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Include element_type in reads.kinds to check marks. Omit undecided values. A footing, pile cap, pedestal, pier or pile drawn with no `typeId` takes the type its size and mark already have, or adds one in the same edit, so every one prints a mark and has a schedule row; reinforcement stays blank until typed. Filter a type schedule by `fnd.groups` to limit it to one building or group.
 
 ```ts
 foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string }
 ```
 
-Topics: foundation type, footing type, pad footing schedule, continuous footing schedule, pier schedule, pedestal schedule, footing mark, F5.0, CF5.0-2.5, top reinforcement, bottom reinforcement, alternate type, concrete quantity summary, struct.foundation_type, structure
+Topics: foundation type, footing type, pad footing schedule, continuous footing schedule, pier schedule, pedestal schedule, pile cap schedule, pile cap, pile, footing mark, F5.0, CF5.0-2.5, top reinforcement, bottom reinforcement, alternate type, concrete quantity summary, struct.foundation_type, structure
 
 <details><summary>Example script</summary>
 

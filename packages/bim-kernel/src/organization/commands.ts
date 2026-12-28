@@ -24,6 +24,7 @@ import {
   TAG_LEADER_ENDS,
   TAG_STYLE_BOXES,
   TAG_STYLE_CATEGORIES,
+  TAG_STYLE_CATEGORIES_SLAB,
   TAG_STYLE_ORIENTATIONS,
   TAG_STYLE_UNITS,
   TEXT_STYLE_BACKGROUNDS,
@@ -56,7 +57,7 @@ import {
 import { MAX_TYPICAL_COPIES, arrayCopies } from "./typicals";
 import { ORG_FIELDS, organizationFieldValue } from "./fields";
 import { keepFallbackLine, unresolvableTagStyleFields } from "../annotation/tag-types";
-import { DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, TAG_STYLE_ARROWS, TAG_STYLE_CATEGORIES_B16, TAG_STYLE_CATEGORIES_STRUCTURAL, TYPICALS_MIRROR_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE, type TypicalCopy, type TypicalSpec } from "./model";
+import { DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_SLAB_STYLES_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, TAG_STYLE_ARROWS, TAG_STYLE_CATEGORIES_B16, TAG_STYLE_CATEGORIES_STRUCTURAL, TYPICALS_MIRROR_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE, type TypicalCopy, type TypicalSpec } from "./model";
 import { ORGANIZATION_SETUP_FEATURE, addonSetupId, disciplineSetupId, modelSetupHostPacks, setupProblems, setupWithFirm, setupWithSwitch } from "./setup";
 import { peerReads } from "../elements/feature";
 import { lockOf } from "../elements/read";
@@ -161,6 +162,13 @@ function tagStyleKindsStored(kinds: readonly TagStyleCategory[]): void {
 function tagStyleStructuralKindsStored(kinds: readonly TagStyleCategory[]): void {
   if (kinds.some((k) => TAG_STYLE_CATEGORIES_STRUCTURAL.includes(k)) && !peerReads(TAGS_STRUCTURAL_STYLES_FEATURE)) {
     refuse("invalid_value", "Beam, column and footing tag styles can't be saved yet: the model server this model is open on is an older version. Try again once the server is updated", []);
+  }
+}
+
+/** Slab tag styles are stored only by peers that read them; say so before an older one refuses the shape. */
+function tagStyleSlabKindsStored(kinds: readonly TagStyleCategory[]): void {
+  if (kinds.some((k) => TAG_STYLE_CATEGORIES_SLAB.includes(k)) && !peerReads(TAGS_SLAB_STYLES_FEATURE)) {
+    refuse("invalid_value", "Slab tag styles can't be saved yet: the model server this model is open on is an older version. Try again once the server is updated", []);
   }
 }
 
@@ -814,6 +822,7 @@ export function executeOrganizationCommand(model: ModelState, command: Organizat
       case "create_tag_style": {
         tagStyleKindsStored([...(command.defaultFor ?? []), ...(command.appliesTo ?? [])]);
         tagStyleStructuralKindsStored([...(command.defaultFor ?? []), ...(command.appliesTo ?? [])]);
+        tagStyleSlabKindsStored([...(command.defaultFor ?? []), ...(command.appliesTo ?? [])]);
         tagStyleFieldsKnown(command.lines, command.columns);
         tagStyleKeepLinesStored(command.lines, command.columns);
         tagStyleArrowStored(command.arrow);
@@ -845,6 +854,7 @@ export function executeOrganizationCommand(model: ModelState, command: Organizat
       case "update_tag_style": {
         tagStyleKindsStored([...(command.defaultFor ?? []), ...(command.appliesTo ?? [])]);
         tagStyleStructuralKindsStored([...(command.defaultFor ?? []), ...(command.appliesTo ?? [])]);
+        tagStyleSlabKindsStored([...(command.defaultFor ?? []), ...(command.appliesTo ?? [])]);
         tagStyleFieldsKnown(command.lines, command.columns);
         tagStyleKeepLinesStored(command.lines, command.columns);
         tagStyleArrowStored(command.arrow);

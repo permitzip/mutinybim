@@ -1530,9 +1530,9 @@ export function tagStyleCategoryOf(model: Pick<ModelState, "elements">, el: BimE
     if (cat === "mechanical_equipment" || cat === "electrical_equipment") return "equipment";
     return "part";
   }
-  // Beams, columns and footings: a style names them only when someone made one, so a model with none draws as before.
+  // Beams, columns, slabs and foundations: a pack's default style or one someone made names them. A mat drawn as a slab is a footing.
   const member = memberCategoryOf(el);
-  if (member === "beam" || member === "column" || member === "footing") return member;
+  if (member === "beam" || member === "column" || member === "slab" || member === "footing") return member;
   return addOnTagCategory(el);
 }
 

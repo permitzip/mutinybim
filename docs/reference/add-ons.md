@@ -230,7 +230,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 20 |
+| Add-on library rows | 19 |
 | Block dependencies | 23 |
 | Bodies by class | 24 |
 | Calculation sheets | 25 |
@@ -239,6 +239,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Commands | 6 |
 | Derived-zone rules | 1 |
 | Element classes | 47 |
+| Element completion on drawing | 1 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |
@@ -261,7 +262,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Space-use rates | 1 |
 | Surface faces | 1 |
 | Symbols | 17 |
-| Tag style presets | 6 |
+| Tag style presets | 7 |
 | Values a guest's walk reads | 11 |
 | View graphics | 1 |
 | Zone purposes | 1 |

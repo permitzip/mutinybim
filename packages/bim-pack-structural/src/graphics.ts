@@ -1,3 +1,5 @@
+import { foundationDisplayMark, foundationTypeOf } from "./foundation-types";
+import { deckNoteText, isBareDeck } from "./slab-types";
 import { rectangularTube } from "./hss-designation";
 import { componentPlanOutline, columnSectionHolePlan, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
@@ -124,7 +126,10 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       out.push(...compactColumnKey(el, ctx, { c, hx, hy, mark, secName }));
     } else if (mark && ctx.discipline === "structure") {
       const off = Math.max(hx, hy) + Math.max(180, 2.2 * ctx.scale);
-      out.push({ form: "tag_place", at: { x: c.x + off, y: c.y + off * 0.65 }, rotationDeg: 0, text: mark, heightMm: 2.0, anchor: "start", bold: true });
+      // The same words as the default column tag, the mark over the section. The section takes the lower place, so neither line falls on the column's grid line.
+      const at = { x: c.x + off, y: c.y + off * 0.65 };
+      out.push({ form: "tag_place", at: secName ? { x: at.x, y: at.y + 2.8 * ctx.scale } : at, rotationDeg: 0, text: mark, heightMm: 2.0, anchor: "start", bold: true });
+      if (secName) out.push({ form: "tag_place", at, rotationDeg: 0, text: secName, heightMm: 2.0, anchor: "start" });
     }
     return out;
   },
@@ -352,7 +357,7 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     if (secDisplay) labelParts.push(secDisplay);
     const camber = beamCamberInches(ctx.elements, el);
     if (camber === "unverified") labelParts.push("[VERIFY CAMBER UNITS]");
-    else if (camber !== null) labelParts.push(`[C=${Math.round(camber * 16) / 16}"]`);
+    else if (camber !== null) labelParts.push(`C=${camberInchesText(camber)}"`);
     if (labelParts.length > 0 && len > 1000) {
       const mid = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
       const deg = uprightDeg(Math.atan2(dy, dx));
@@ -437,7 +442,17 @@ export const PRECAST_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
 };
 
 /**
- * A footing's dashed below-grade outline at its plan size and turn, with its mark and size. A strip that butts to pads
+ * The label a foundation prints where no tag is placed: the same type mark its tag and its schedule row carry, whose
+ * row gives the size. One that names no type (an older model) keeps its own mark and its size.
+ */
+function foundationLabel(el: BimElement, ctx: PlanGraphicsContext, sizeText: string): string {
+  const mark = foundationDisplayMark(ctx.elements, el);
+  if (mark !== null && foundationTypeOf(ctx.elements, el)) return mark;
+  return mark ? `${mark} (${sizeText})` : sizeText;
+}
+
+/**
+ * A footing's dashed below-grade outline at its plan size and turn, with its mark. A strip that butts to pads
  * draws the footprint its body has (`footingPlanFootprint`), so plan, 3D, sections and takeoff show the same concrete.
  */
 function footingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): PlanGraphic[] | null {
@@ -452,12 +467,11 @@ function footingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): PlanGrap
     ...footprint.outlines.map((outline): PlanGraphic => ({ form: "polyline", points: outline, closed: true, pen: "medium", dash: "hidden" })),
     ...footprint.edges.map(([a, b]): PlanGraphic => ({ form: "line", a, b, pen: "medium", dash: "hidden" })),
   ];
-  const mark = textVal(el, "mark");
   const extent = outlineExtent(el.values, el.size);
   const sizeText = ctx.unitSystem === "metric"
     ? `${lengthText(extent.x, "metric")} × ${lengthText(extent.y, "metric")}`
     : `${feetInchesCompact(extent.x)}×${feetInchesCompact(extent.y)}`;
-  const text = mark ? `${mark} (${sizeText})` : sizeText;
+  const text = foundationLabel(el, ctx, sizeText);
   // The label sits under the footprint: below its lowest corner (a rectangle's bottom edge, as before).
   const lowest = Math.min(...points.map((p) => p.y));
   const labelOffY = lowest - c.y - Math.max(180, 2.4 * ctx.scale);
@@ -498,9 +512,12 @@ const PILE_CAP_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
 const PILE_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: "struct.pile",
   label: "Pile",
-  planGraphics(el) {
+  planGraphics(el, ctx) {
     if (el.kind !== "component" || !(el.size.x > 0)) return null;
-    return [{ form: "arc", center: el.position, radiusMm: el.size.x / 2, startDeg: 0, sweepDeg: 360, pen: "medium" }];
+    const out: PlanGraphic[] = [{ form: "arc", center: el.position, radiusMm: el.size.x / 2, startDeg: 0, sweepDeg: 360, pen: "medium" }];
+    const mark = foundationTypeOf(ctx.elements, el) ? foundationDisplayMark(ctx.elements, el) : null;
+    if (mark) out.push({ form: "tag_place", at: { x: el.position.x + el.size.x / 2 + 1.2 * ctx.scale, y: el.position.y }, rotationDeg: 0, text: mark, heightMm: 1.9, anchor: "start" });
+    return out;
   },
 };
 
@@ -514,10 +531,9 @@ const PEDESTAL_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     if (!outline) return null;
     const round = pedestalIsRound(ctx.elements, el);
     const out: PlanGraphic[] = [round ? { form: "arc", center: el.position, radiusMm: el.size.x / 2, startDeg: 0, sweepDeg: 360, pen: "medium" } : { form: "polyline", points: outline, closed: true, pen: "medium" }];
-    const mark = textVal(el, "mark");
     const sizeText = round ? `Ø${ctx.unitSystem === "metric" ? lengthText(el.size.x, "metric") : feetInchesCompact(el.size.x)}` : ctx.unitSystem === "metric" ? `${lengthText(el.size.x, "metric")} × ${lengthText(el.size.y, "metric")}` : `${feetInchesCompact(el.size.x)}×${feetInchesCompact(el.size.y)}`;
     const reach = round ? el.size.x / 2 : Math.max(...outline.map((p) => Math.abs(p.y - el.position.y)));
-    out.push({ form: "tag_place", at: { x: el.position.x, y: el.position.y - (reach + Math.max(180, 2.4 * ctx.scale)) }, rotationDeg: 0, text: mark ? `${mark} (${sizeText})` : sizeText, heightMm: 1.9, anchor: "middle" });
+    out.push({ form: "tag_place", at: { x: el.position.x, y: el.position.y - (reach + Math.max(180, 2.4 * ctx.scale)) }, rotationDeg: 0, text: foundationLabel(el, ctx, sizeText), heightMm: 1.9, anchor: "middle" });
     return out;
   },
 };
@@ -529,6 +545,11 @@ function deckPlanGraphics(el: BimElement, ctx: PlanGraphicsContext, kindLabel: s
     for (const hole of el.placement.holes) {
       if (hole.length >= 3) out.push({ form: "polyline", points: hole, closed: true, pen: "thin" });
     }
+  }
+  // A bare steel deck prints its own note, the words of its default tag.
+  if (isBareDeck(ctx.elements, el)) {
+    const middle = centroid(el.outline);
+    deckNoteText(ctx.elements, el).split("\n").forEach((text, i) => out.push({ form: "tag_place", at: { x: middle.x, y: middle.y - i * 2.8 * ctx.scale }, rotationDeg: 0, text, heightMm: 1.9, anchor: "middle" }));
   }
   const spanDeg = el.placement?.kind === "area" ? el.placement.spanDirectionDeg : undefined;
   if (spanDeg !== undefined) {

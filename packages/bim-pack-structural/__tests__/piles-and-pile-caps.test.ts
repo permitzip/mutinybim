@@ -95,7 +95,7 @@ describe("piles and pile caps", () => {
     expect(cap).toContainEqual(expect.objectContaining({ form: "polyline", closed: true, dash: "hidden" }));
     expect(cap).toContainEqual(expect.objectContaining({ form: "tag_place" }));
     for (const [id, x, y] of [["p-1", 609.6, -609.6], ["p-2", -609.6, 609.6]] as const) {
-      expect(planGraphicsOf(el(id), ctx)).toMatchObject([{ form: "arc", center: { x, y }, radiusMm: 203.2, sweepDeg: 360 }]);
+      expect(planGraphicsOf(el(id), ctx)).toMatchObject([{ form: "arc", center: { x, y }, radiusMm: 203.2, sweepDeg: 360 }, { form: "tag_place", text: "P0" }]);
     }
   });
 
@@ -110,7 +110,9 @@ describe("piles and pile caps", () => {
   it("gives a pile cap with no stated thickness no body, thickness or volume: the 18 in. default is the pad's", () => {
     const cap = el("pc-1");
     if (cap.kind !== "component") throw new Error("Expected a footing");
-    const bare: BimElement = { ...cap, values: {} };
+    // No own value and no type: a drawn foundation names a type that states its thickness, so the bare one names none.
+    const { typeId: _typeId, ...untyped } = cap;
+    const bare: BimElement = { ...untyped, values: {} };
     const elements = { ...model.elements, "pc-1": bare };
     const thickness = STRUCTURAL_FIELD_PROVIDER.fields?.find((f) => f.path === "thickness" && f.classes.includes("struct.footing"));
     expect(classSolidsOf(bare, { elements, floorMm: 0 }, activeClassRegistry())).toBeNull();

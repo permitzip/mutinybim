@@ -49,6 +49,7 @@ Contract version: **1.41.0**
 | `kernel.discipline` | 1 | Disciplines |
 | `kernel.drawn_source` | 1 | Drawn-source checks |
 | `kernel.effect_source` | 1 | What follows what |
+| `kernel.element_completion` | 1 | Element completion on drawing |
 | `kernel.element_kind` | 1 | Element kinds |
 | `kernel.existing_conditions` | 1 | Existing conditions |
 | `kernel.export_target` | 1 | Export formats |
@@ -417,13 +418,18 @@ Contract version: **1.41.0**
 - `type EffectSourceRow`
 - `type EffectUse`
 - `ELECTRICAL_MANIFEST`
+- `ELEMENT_COMPLETION_POINT`
 - `ELEMENT_KIND_POINT`
+- `type ElementCompletion`
+- `type ElementCompletionContext`
+- `type ElementCompletionRow`
 - `type ElementFaceMaterials`
 - `type ElementKindIssue`
 - `type ElementKindItem`
 - `type ElementKindShapeFace`
 - `type ElementKindValue`
 - `elementShape`
+- `type ElementTypeCompletion`
 - `elementTypeReadIssue`
 - `emitNotChecked`
 - `END_INVERT_KEY`

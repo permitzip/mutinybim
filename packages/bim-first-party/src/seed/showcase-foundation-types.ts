@@ -11,6 +11,7 @@ import {
   FOUNDATION_TYPE_CLASS,
   PAD_FOOTING_SCHEDULE,
   PIER_SCHEDULE,
+  PILE_CAP_SCHEDULE,
 } from "@permitzip/bim-pack-structural";
 
 /**
@@ -34,8 +35,8 @@ export const FOUNDATION_TYPES_GROUP = "group-s527-foundation-types";
 export const FOUNDATION_TYPES_SHEET = "sheet-s527";
 export const FOUNDATION_TYPES_PLAN_VIEW = "view-s527-plan";
 export const FOUNDATION_TYPES_TAG_STYLE = "ts-s527-foundation-mark";
-export const FOUNDATION_TYPES_ELEMENTS = { pads: ["s527-f1", "s527-f2", "s527-f3"], alternate: "s527-f4", strip: "s527-cf1", piers: ["s527-p1", "s527-p2"], pedestal: "s527-pd1" } as const;
-export const FOUNDATION_TYPE_IDS = { f5: "type-s527-f5", f5a: "type-s527-f5a", cf: "type-s527-cf", p1: "type-s527-p1", pd1: "type-s527-pd1" } as const;
+export const FOUNDATION_TYPES_ELEMENTS = { pads: ["s527-f1", "s527-f2", "s527-f3"], alternate: "s527-f4", strip: "s527-cf1", piers: ["s527-p1", "s527-p2"], pedestal: "s527-pd1", cap: "s527-pc1" } as const;
+export const FOUNDATION_TYPE_IDS = { f5: "type-s527-f5", f5a: "type-s527-f5a", cf: "type-s527-cf", p1: "type-s527-p1", pd1: "type-s527-pd1", pc1: "type-s527-pc1" } as const;
 
 const bars = (row: keyof typeof FND_BARS, designation: string, layout: string) => {
   const keys = FND_BARS[row];
@@ -56,6 +57,8 @@ const pedestalAt = (id: string, x: number, y: number, widthMm: number, typeId: s
 /** The pier schedule's general notes: synthetic demonstration text, not a project's geotechnical or casing notes. */
 export const FOUNDATION_TYPES_PIER_NOTES: readonly string[] = ["1. DEMONSTRATION NOTE: THE ENGINEER WRITES THESE.", "2. NOTES ARE KEPT AS TYPED, LINE FOR LINE."];
 
+/** S-527 lists only the types its own demonstration places; the rest belong to the model-wide schedules. */
+export const onlyDemonstrationTypes = (def: ScheduleDefinitionV2): ScheduleDefinitionV2 => ({ ...def, filters: [...def.filters, { path: "fnd.groups", op: "equals", value: FOUNDATION_TYPES_GROUP }] });
 const view = (viewId: string, name: string, def: ScheduleDefinitionV2): Command => ({ type: "create_view", viewId, name, viewType: "schedule", props: { discipline: "structure", scheduleV2: def } }) as Command;
 
 export function showcaseFoundationTypes(): readonly Command[] {
@@ -64,17 +67,19 @@ export function showcaseFoundationTypes(): readonly Command[] {
     footing(FOUNDATION_TYPES_ELEMENTS.alternate, 30, 0, 5 * FT, 5 * FT, FOUNDATION_TYPE_IDS.f5a, "struct.footing_pad"),
     footing(FOUNDATION_TYPES_ELEMENTS.strip, 10, 14, 20 * FT, 3 * FT, FOUNDATION_TYPE_IDS.cf, "struct.footing"),
     pedestalAt(FOUNDATION_TYPES_ELEMENTS.pedestal, 30, 14, 24 * IN, FOUNDATION_TYPE_IDS.pd1, false),
+    footing(FOUNDATION_TYPES_ELEMENTS.cap, 42, 0, 6 * FT, 6 * FT, FOUNDATION_TYPE_IDS.pc1, "struct.pile_cap"),
     ...FOUNDATION_TYPES_ELEMENTS.piers.map((id, i) => pedestalAt(id, 40 + i * 8, 14, 24 * IN, FOUNDATION_TYPE_IDS.p1, true)),
   ];
   const ids = placed.map((item) => item.elementId);
   const show = { [FOUNDATION_TYPES_GROUP]: "show" as const };
-  const pier: ScheduleDefinitionV2 = { ...PIER_SCHEDULE, footerNotes: [...FOUNDATION_TYPES_PIER_NOTES] };
+  const pier: ScheduleDefinitionV2 = { ...onlyDemonstrationTypes(PIER_SCHEDULE), footerNotes: [...FOUNDATION_TYPES_PIER_NOTES] };
   return [
     type(FOUNDATION_TYPE_IDS.f5, "pad", "F5.0", { [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 18 * IN, ...bars("top", "#6", "OC EW"), ...bars("bottom", "#6", "OC EW") }),
     type(FOUNDATION_TYPE_IDS.f5a, "pad", "F5.0A", { [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 24 * IN, ...bars("top", "#6", "OC EW"), ...bars("bottom", "#7", "OC EW") }),
     type(FOUNDATION_TYPE_IDS.cf, "continuous", "CF3.0-1.5", { [K.widthMm]: 3 * FT, [FND_THICKNESS_KEY]: 1.5 * FT, ...bars("top", "#6", "T&B EW"), ...bars("bottom", "#6", "T&B EW") }),
     type(FOUNDATION_TYPE_IDS.pd1, "pedestal", "PD1", { [K.widthMm]: 24 * IN, [K.depthMm]: 24 * IN, [FND_HEIGHT_KEY]: 30 * IN, [K.vertReinf]: "(4) #6", ...bars("ties", "#3", "OC") }),
     type(FOUNDATION_TYPE_IDS.p1, "pier", "P1", { [K.widthMm]: 24 * IN, [K.penetrationMm]: 3 * FT, [K.vertReinf]: "(6) #6", ...bars("ties", "#3", "OC"), [FND_HEIGHT_KEY]: 36 * IN, "struct.pedestal_shape": "round" }),
+    type(FOUNDATION_TYPE_IDS.pc1, "pile_cap", "PC1", { [K.widthMm]: 6 * FT, [K.depthMm]: 6 * FT, [FND_THICKNESS_KEY]: 36 * IN, ...bars("top", "#8", "OC EW"), ...bars("bottom", "#8", "OC EW") }),
     ...placed,
     { type: "create_group", groupId: FOUNDATION_TYPES_GROUP, name: "S-527 Foundation types", description: "Footings, a pedestal and piers of five types, shown only on S-527.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: FOUNDATION_TYPES_GROUP },
@@ -83,10 +88,11 @@ export function showcaseFoundationTypes(): readonly Command[] {
     ...placed.map(
       (item, i): Command => ({ type: "add_drawing_item", itemId: `tag-s527-${i}`, ownerId: FOUNDATION_TYPES_PLAN_VIEW, shape: "tag", points: [{ x: item.placement.position.x, y: item.placement.position.y + (item.placement.position.y === Y0 ? -4 : 3) * FT }], tag: { elementId: item.elementId, template: "auto", leader: false, styleId: FOUNDATION_TYPES_TAG_STYLE } }) as Command,
     ),
-    view("view-s527-pad", "Pad footing schedule", PAD_FOOTING_SCHEDULE),
-    view("view-s527-cf", "Continuous footing schedule", CONTINUOUS_FOOTING_SCHEDULE),
-    view("view-s527-pd", "Pedestal schedule", FOUNDATION_PEDESTAL_TYPE_SCHEDULE),
-    view("view-s527-pier", "Pier schedule", pier),
+    view("view-s527-pad", "Pad footing schedule", onlyDemonstrationTypes(PAD_FOOTING_SCHEDULE)),
+    view("view-s527-cf", "Continuous footing schedule", onlyDemonstrationTypes(CONTINUOUS_FOOTING_SCHEDULE)),
+    view("view-s527-pd", "Pedestal schedule", onlyDemonstrationTypes(FOUNDATION_PEDESTAL_TYPE_SCHEDULE)),
+    view("view-s527-pier", "Pier and pile schedule", pier),
+    view("view-s527-cap", "Pile cap schedule", onlyDemonstrationTypes(PILE_CAP_SCHEDULE)),
     // The summary covers the whole model; on this sheet it is limited to the demonstration elements so the totals can be checked by hand.
     view("view-s527-qty", "Concrete quantity summary", { ...CONCRETE_QUANTITY_SUMMARY, filters: [...CONCRETE_QUANTITY_SUMMARY.filters, { path: "group_id", op: "equals", value: FOUNDATION_TYPES_GROUP }] }),
     { type: "create_sheet", sheetId: FOUNDATION_TYPES_SHEET, number: "S-527", name: "FOUNDATION TYPES AND SCHEDULES", discipline: "structure", group: "Structural", sortOrder: 371 },
@@ -95,6 +101,7 @@ export function showcaseFoundationTypes(): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-s527-cf", sheetId: FOUNDATION_TYPES_SHEET, viewId: "view-s527-cf", center: { x: 130, y: 120 } },
     { type: "place_viewport", viewportId: "vp-s527-pd", sheetId: FOUNDATION_TYPES_SHEET, viewId: "view-s527-pd", center: { x: 400, y: 70 } },
     { type: "place_viewport", viewportId: "vp-s527-pier", sheetId: FOUNDATION_TYPES_SHEET, viewId: "view-s527-pier", center: { x: 400, y: 125 } },
+    { type: "place_viewport", viewportId: "vp-s527-cap", sheetId: FOUNDATION_TYPES_SHEET, viewId: "view-s527-cap", center: { x: 400, y: 175 } },
     { type: "place_viewport", viewportId: "vp-s527-qty", sheetId: FOUNDATION_TYPES_SHEET, viewId: "view-s527-qty", center: { x: 640, y: 95 } },
   ];
 }

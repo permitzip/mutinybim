@@ -105,6 +105,12 @@ describe("slab tags: one style, two annotation choices", () => {
     expect(tagOf(m, "d")).toEqual(["TOSC EL = 99'-11 3/4\"", '6" CONC SLAB.']);
   });
 
+  it("a slab tag takes the built-in slab note with no style made or chosen", () => {
+    const m = fixture();
+    const lines = withPackSet(PackSet.create([ARCHITECTURE_PACK, STRUCTURAL_PACK]), () => withModelStatePacks(m.head, () => tagLines(m.head, { elementId: "c", template: "auto", leader: true })));
+    expect(lines).toEqual(["TOSC EL = 100'-0\"", '8" CONC SLAB REINF WITH #5 AT 12" OC EW TOP AND BOT ON PREPARED SUBGRADE.']);
+  });
+
   it("defaults to the direct note: TOSC line, the sentence, and no type key", () => {
     const m = fixture();
     expect(tagOf(m, "c")).toEqual(["TOSC EL = 100'-0\"", '8" CONC SLAB REINF WITH #5 AT 12" OC EW TOP AND BOT ON PREPARED SUBGRADE.']);
@@ -268,5 +274,26 @@ describe("slab legend and the existing concrete schedule", () => {
     const before = JSON.stringify(rows(m, concrete(true)).result);
     m.ok({ type: "set_element_values", elementIds: ["t-s1", "t-s2"], values: { [K.annotation]: "mark" } });
     expect(JSON.stringify(rows(m, concrete(true)).result)).toBe(before);
+  });
+});
+
+describe("deck tags", () => {
+  it("a roof deck and a floor deck take the slab note and say what they are, with no concrete words", () => {
+    const m = fixture();
+    m.ok({ type: "create_element", elementId: "rd", kind: "slab", levelId: "L1", classId: "struct.roof_deck", placement: { kind: "area", outline: rect(0, 40 * FT, 10 * FT, 10 * FT) }, size: { thicknessMm: 2 * IN } } as never);
+    const lines = withPackSet(PackSet.create([ARCHITECTURE_PACK, STRUCTURAL_PACK]), () => withModelStatePacks(m.head, () => tagLines(m.head, { elementId: "rd", template: "auto", leader: true })));
+    expect(lines?.join(" ")).toContain("MTL DECK");
+    expect(lines?.join(" ")).not.toContain("CONC");
+    m.ok({ type: "set_element_values", elementIds: ["rd"], values: { "struct.deck_profile": "1.5WR", "struct.deck_gauge": "22", "struct.deck_type": "TYPE \"B\"", "struct.deck_reference": "S0.02" } });
+    const full = withPackSet(PackSet.create([ARCHITECTURE_PACK, STRUCTURAL_PACK]), () => withModelStatePacks(m.head, () => tagLines(m.head, { elementId: "rd", template: "auto", leader: true })));
+    expect(full?.join(" ")).toContain('1.5WR 22 GA TYPE "B" MTL DECK REF GENERAL NOTES ON SHT S0.02');
+  });
+
+  it("a deck made of concrete keeps the concrete slab note", () => {
+    const m = fixture();
+    m.ok({ type: "create_element", elementId: "cd", kind: "slab", levelId: "L1", classId: "struct.floor_deck", placement: { kind: "area", outline: rect(0, 40 * FT, 10 * FT, 10 * FT) }, size: { thicknessMm: 6 * IN }, values: { "material.id": "architecture.concrete_slab" } } as never);
+    const lines = withPackSet(PackSet.create([ARCHITECTURE_PACK, STRUCTURAL_PACK]), () => withModelStatePacks(m.head, () => tagLines(m.head, { elementId: "cd", template: "auto", leader: true })));
+    expect(lines?.join(" ")).toContain("CONC SLAB");
+    expect(lines?.join(" ")).not.toContain("MTL DECK");
   });
 });

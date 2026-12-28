@@ -59,7 +59,6 @@ import { RING_GRID_GROUP, RING_GRID_IDS } from "../src/seed/showcase-ring-grid";
 import { DEFAULT_CROP_GRIDS } from "../src/seed/showcase-default-crops";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { HSS_TUBE_IDS } from "../src/seed/showcase-hss-tubes";
-import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
 import { POST_ON_BEAM_IDS } from "../src/seed/showcase-post-on-beam";
 import { RAFTER_PLATES_IDS } from "../src/seed/showcase-rafter-plates";
 import { STRUCTURAL_ANNOTATION_COLUMNS, STRUCTURAL_ANNOTATION_FOOTINGS } from "../src/seed/showcase-structural-annotation";
@@ -2939,10 +2938,9 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("20&quot;x10&quot;");
       }
       if (sh.number === "S-101") {
-        expect(svg).toContain("FOOTING AND PILE CAP SCHEDULE");
-        expect(svg).toContain("FD-D3DC");
-        expect(svg).toContain("Pile cap");
-        expect(svg).toContain("F1A");
+        expect(svg).toContain("PAD FOOTING SCHEDULE");
+        expect(svg).toContain("BF5.0");
+        expect(svg).toContain("BF6.0");
         expect(svg).toContain("C25B");
       }
       if (sh.number === "S-102") {
@@ -3040,22 +3038,28 @@ describe("createShowcaseDemoModel", () => {
     expect(study.table.evaluated.elementIds.flat().sort()).toEqual([...FOOTING_BODY_IDS].sort());
   });
 
-  it("distinguishes the pile cap from adjacent pads in the S-101 footing schedule", () => {
+  it("lists pads by type on S-101 and keeps the pile cap in its own family", () => {
     const view = model.elements["view-sched-footings"];
     if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing footing schedule");
     const paper = scheduleV2Paper(model, view.props.scheduleV2);
-    if (paper.kind !== "list") throw new Error("Expected a list of footings");
-    const { headings, rows, elementIds } = paper.table.evaluated;
-    expect(headings.slice(0, 2)).toEqual(["MARK", "KIND"]);
-    // The schedule covers all 39 campus foundations and the four S-501 pads.
-    expect(rows).toHaveLength(43);
-    for (const id of [...SHOWCASE_PRECAST_BAY_IDS.footings, ...SHOWCASE_STEEL_BAY_IDS.footings, ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...POST_ON_BEAM_IDS.footings, ...RAFTER_PLATES_IDS.footings, ...STRUCTURAL_ANNOTATION_FOOTINGS, DOUBLE_TEE_TROUGH_IDS.footing, ...FOUNDATION_ANCHORS_IDS.footings, DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...Object.values(FOUNDATION_TYPES_ELEMENTS).flat(), PAD_DESIGN_FOOTING, PAD_HSS_FOOTING, ...STEM_WALLS_FOOTINGS.map((f) => f.id), ...GRAVITY_TRANSFER_IDS.footings, ...LATERAL_SHOWCASE_IDS.footings, ...RESIDENTIAL_DESIGN_IDS.footings, ...HOUSE_IDS.footings, ...MASONRY_IDS.footings, ...MASONRY_SUPPORTS_IDS.footings, ...FOUNDATION_LAYOUT_IDS.footings]) expect(elementIds.flat()).not.toContain(id);
-    expect(rows.filter((row) => row[1] === "Pad")).toHaveLength(42);
-    const entry = (id: string) => rows[elementIds.findIndex((ids) => ids.includes(id))]?.slice(0, 2);
-    for (const n of [1, 2, 3, 4]) expect(entry(`s501-ftg-c${n}`)).toEqual([`F${n}`, "Pad"]);
-    expect(entry("ftg-dh-D3-DC")).toEqual(["FD-D3DC", "Pile cap"]);
-    expect(entry("ftg-dh-D2-DC")).toEqual(["FD-D2DC", "Pad"]);
-    expect(elementIds.flat().filter((id) => id.startsWith("pile-dh-"))).toEqual([]);
+    if (paper.kind !== "list") throw new Error("Expected a list of footing types");
+    const { headings, elementIds } = paper.table.evaluated;
+    expect(headings.slice(0, 2)).toEqual(["MARK", "L × B"]);
+    const cap = model.elements["ftg-dh-D3-DC"];
+    const pad = model.elements["ftg-dh-D2-DC"];
+    if (cap?.kind !== "component" || pad?.kind !== "component") throw new Error("Missing the Data Hall cap or pad");
+    // Every foundation drawn names a type, so none is left out of a schedule for lack of one.
+    expect(cap.typeId).toBeDefined();
+    expect(pad.typeId).toBeDefined();
+    const typeOf = (id: string) => model.elements[id];
+    const capType = typeOf(cap.typeId!);
+    const padType = typeOf(pad.typeId!);
+    if (capType?.kind !== "element_type" || padType?.kind !== "element_type") throw new Error("Missing a foundation type");
+    expect(capType.values?.["struct.fnd_family"]).toBe("pile_cap");
+    expect(padType.values?.["struct.fnd_family"]).toBe("pad");
+    // The pad schedule carries the pad's type and not the cap's.
+    expect(elementIds.flat()).toContain(padType.id);
+    expect(elementIds.flat()).not.toContain(capType.id);
   });
 
   it("keeps the S-151 pile note consistent with the S-101 cap mark in metric", () => {
@@ -3066,34 +3070,6 @@ describe("createShowcaseDemoModel", () => {
     expect(text).toContain("406 mm diameter piles");
     expect(text).toContain("12.192 m long");
     expect(sheetProof(metric, "sheet-s151", { projectName: "Showcase" }).counts.unit_leak).toBe(0);
-  });
-
-  it.each([
-    ["S-601", SHOWCASE_PRECAST_BAY_IDS.footings[0], "PF-1"],
-    ["S-602", SHOWCASE_STEEL_BAY_IDS.footings[0], "SF-1"],
-    ["S-508", POST_ON_BEAM_IDS.footings[0], "TF-1"],
-    ["S-603", DOUBLE_TEE_TROUGH_IDS.footing, "F-5"],
-    ["S-527", FOUNDATION_TYPES_ELEMENTS.pads[0], "F5.0"],
-    ["S-532", MEMBER_COPY_IDS.footingWest, "MV-F1"],
-    ["P-109", DOOR_CLEARANCE_IDS.footing, "P109-F1"],
-  ] as const)("keeps S-101 foundation membership when the pile cap and a %s pad swap marks", (_sheet, padId, padMark) => {
-    const view = model.elements["view-sched-footings"];
-    const cap = model.elements["ftg-dh-D3-DC"];
-    const pad = model.elements[padId];
-    if (view?.kind !== "view" || !view.props?.scheduleV2 || cap?.kind !== "component" || pad?.kind !== "component") {
-      throw new Error("Missing foundation schedule, cap or study pad");
-    }
-    const swapped = { ...model, elements: {
-      ...model.elements,
-      [cap.id]: { ...cap, values: { ...cap.values, mark: padMark } },
-      [pad.id]: { ...pad, values: { ...pad.values, mark: "FD-D3DC" } },
-    } };
-    const paper = scheduleV2Paper(swapped, view.props.scheduleV2);
-    if (paper.kind !== "list") throw new Error("Expected a list of footings");
-    const { elementIds, rows } = paper.table.evaluated;
-    expect(rows).toHaveLength(43);
-    expect(elementIds.flat()).not.toContain(pad.id);
-    expect(rows[elementIds.findIndex(ids => ids.includes(cap.id))]?.slice(0, 2)).toEqual([padMark, "Pile cap"]);
   });
 
   it("checks the full column head at C2B-2 on S-301 and notices a lowered deck", () => {
@@ -3167,6 +3143,8 @@ describe("createShowcaseDemoModel", () => {
     expect(studyPads).toHaveLength(6);
     for (const pad of studyPads) expect(pad.load.total).toBeGreaterThan(0);
     for (const id of studyIds) bay.add(id);
+    // S-527 draws its pile cap to show the type; no column stands on it.
+    bay.add(FOUNDATION_TYPES_ELEMENTS.cap);
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.

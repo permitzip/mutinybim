@@ -13,7 +13,8 @@ import {
 import { sectionNameOf } from "./frame";
 import { sectionById } from "./sections";
 import { statedFootingThicknessMm } from "./bodies";
-import { foundationFamilyOf, foundationDifferences, foundationTypeOf } from "./foundation-types";
+import { FND_KEYS, foundationFamilyOf, foundationDifferences, foundationTypeOf } from "./foundation-types";
+import { foundationCompletion } from "./foundation-autotype";
 import { padDesignSizesOf, type PadAssemblyDetail } from "./pad-assembly";
 import type { PadFootingAssemblyInput } from "./pad-assembly-input";
 import { padCalcRecordCommand, type SavePadCalcCommand } from "./pad-calc-record";
@@ -398,7 +399,11 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     let newSize = size;
     const resize = Math.abs(size.x - widthMm) > 0.5 || Math.abs(size.y - depthMm) > 0.5;
     const scope = typeScope(find, ftg);
-    const type = foundationTypeOf(scope, ftg);
+    const foundationType = foundationTypeOf(scope, ftg);
+    // A type made when the footing was drawn (its values came from the model) is not one an engineer scheduled: a design
+    // may retype the footing to the type its new size and thickness give. A type an engineer made or edited stays theirs.
+    const autoType = foundationType !== null && (foundationType as { values?: Record<string, unknown> }).values?.[FND_KEYS.source] === "model";
+    const type = autoType ? null : foundationType;
     if (type) {
       const thickness = statedFootingThicknessMm(scope, ftg);
       if (foundationFamilyOf(type) !== "pad" || resize || thickness === null || Math.abs(thickness - thicknessMm) > 0.001 || foundationDifferences(scope, ftg).length) {
@@ -409,9 +414,21 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     }
     if (resize) {
       if (spec.allowFootingResize === false) throw new PadModelError(`Footing ${ftg.id} is ${dimensions(size.x, size.y)} and the design is ${dimensions(widthMm, depthMm)}; resizing was not allowed.`);
-      const typed = sizeType(ftg, PAD_SIZE_TYPE_PREFIX, widthMm, depthMm, "Footing");
+      const typed = autoType ? "" : sizeType(ftg, PAD_SIZE_TYPE_PREFIX, widthMm, depthMm, "Footing");
       newSize = { x: r1(widthMm), y: r1(depthMm) };
       written.push(`footing ${ftg.id} resized in place to ${dimensions(widthMm, depthMm)} (id, values, anchor, supports and links unchanged${typed})`);
+    }
+    if (autoType && (resize || Math.abs((statedFootingThicknessMm(scope, ftg) ?? 0) - thicknessMm) > 0.001)) {
+      const redrawn = { ...ftg, typeId: undefined, size: { x: widthMm, y: depthMm }, values: { ...(ftg.kind === "component" ? ftg.values : {}), "struct.footing_thickness_mm": thicknessMm } } as BimElement;
+      const next = foundationCompletion({ elements: scope, added: [] }, redrawn);
+      const named = next?.type;
+      if (typeof named === "string") commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId: named });
+      else if (named) {
+        const typeId = spec.newId("fnd-type");
+        commands.push({ type: "create_element_type", typeId, name: named.name, forKinds: [...named.forKinds], ...(named.classId ? { classId: named.classId } : {}), values: { ...named.values } });
+        commands.push({ type: "set_element_values", elementIds: [ftg.id], values: { "struct.footing_thickness_mm": thicknessMm } }, { type: "set_element_type", elementIds: [ftg.id], typeId });
+      }
+      written.push(`footing ${ftg.id} retyped to ${typeof named === "string" ? "the matching type" : (named?.name ?? "its new type")}`);
     }
     footingAt = { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: newSize.x, d: newSize.y, off: at.offsetMm ?? 0 };
   } else {

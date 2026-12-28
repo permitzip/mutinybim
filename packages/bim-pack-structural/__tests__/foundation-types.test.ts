@@ -128,7 +128,7 @@ describe("types, not instances, are the rows", () => {
     expect(rows(m, PIER_SCHEDULE).result.elementIds).toHaveLength(1);
     expect(PAD_FOOTING_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "L × B", "THICKNESS", "TOP REINF.", "BOTTOM REINF."]);
     expect(CONTINUOUS_FOOTING_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "WIDTH", "DEPTH", "TOP REINF.", "BOTTOM REINF."]);
-    expect(PIER_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "PIER DIAMETER", "PENETR", "VERT REINF", "HOOP TIES"]);
+    expect(PIER_SCHEDULE.columns.map((c) => c.heading)).toEqual(["MARK", "DIAMETER", "LENGTH / PENETR", "VERT REINF", "HOOP TIES"]);
   });
 
   it("per-element area and volume are not columns of the four type schedules", () => {
@@ -416,6 +416,9 @@ describe("editing, duplicating, assigning, deleting and migrating", () => {
     for (let i = 0; i < 3; i++) pad(m, `a${i}`, i * 10 * FT, 0, 5 * FT, undefined, { mark: `F-${i + 1}` });
     pad(m, "b", 40 * FT, 0, 6 * FT, undefined, { mark: "F-9" });
     m.ok({ type: "create_element", elementId: "strip", levelId: "L1", kind: "component", category: "footing", classId: "struct.footing", placement: { kind: "point", position: { x: 0, y: 30 * FT } }, size: { widthMm: 20 * FT, depthMm: 3 * FT }, values: { [FND_THICKNESS_KEY]: 18 * IN } } as never);
+    // A file saved before types: drawing now names a type at once, so take them back out as that file never had them.
+    const legacy = Object.fromEntries(Object.entries(m.head.elements).filter(([, e]) => e.kind !== "element_type").map(([id, e]) => [id, "typeId" in e ? { ...e, typeId: undefined } : e]));
+    m.head = { ...m.head, elements: legacy as ModelState["elements"] };
     const before = JSON.stringify(m.head.elements);
     const proposals = proposeFoundationTypes(m.head.elements);
     expect(JSON.stringify(m.head.elements)).toBe(before);

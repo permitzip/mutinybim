@@ -3262,7 +3262,7 @@ export default defineScript({
 
 ## documents.tagStyles
 
-Lists both built-in (`builtIn: true`) and saved project (`builtIn: false`) tag styles (`id`, `name`, `builtIn`, `lines`, `columns`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can inspect, reuse, or update them.
+Lists both built-in (`builtIn: true`) and saved project (`builtIn: false`) tag styles (`id`, `name`, `builtIn`, `lines`, `columns`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can inspect, reuse, or update them. Beams, columns, foundations and slabs have built-in defaults (size and camber; mark and section; type mark; slab or steel deck note). A project style with the same `defaultFor` replaces one. To print beam or column piece marks instead, make a style with `lines: ["{mark}"]` and name it when tagging. A steel deck's note reads `struct.deck_profile`, `struct.deck_gauge`, `struct.deck_type`, `struct.deck_reference` and `struct.deck_instructions` from the deck.
 
 ```ts
 tagStyles(ctx: ScriptContext): readonly TagStyleSummary[]

@@ -1,4 +1,5 @@
 import { assignedMaterialId, elevationText, paperLengthText, slabTop, type BimElement, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
+import { bareDeckNote } from "./plan-symbols";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 
 /**
@@ -112,8 +113,23 @@ export function slabToscText(els: Elements, slab: Slab, units: UnitSystem): stri
   return `TOSC EL = ${elevationText(level.elevationMm + slabTop(slab).topMm, units)}`;
 }
 
+/** A roof or floor deck that is bare steel: no concrete, no layered assembly, and no other material than steel or metal. */
+export function isBareDeck(els: Elements, slab: Slab): boolean {
+  if (slab.classId !== "struct.roof_deck" && slab.classId !== "struct.floor_deck") return false;
+  if (concreteMaterial(els, slab) || text(value(els, slab, "material.layer_set"))) return false;
+  const material = text(assignedMaterialId(els, slab));
+  return material === null || /steel|metal/i.test(material);
+}
+
+/** The bare steel deck note, as the plan symbol words it, from what the engineer entered on the deck; `MTL DECK` when nothing was. */
+export function deckNoteText(els: Elements, deck: BimElement): string {
+  const v = (k: string): string | undefined => text(value(els, deck, `struct.deck_${k}`)) ?? undefined;
+  return bareDeckNote({ profile: v("profile"), gauge: v("gauge"), deckType: v("type"), reference: v("reference"), instructions: v("instructions") }) || "MTL DECK";
+}
+
 /** The direct note: `8" CONC SLAB REINF WITH #5 AT 12" OC EW TOP AND BOT ON PREPARED SUBGRADE.` Reinforcement and notes appear only when entered. */
 export function slabNoteText(els: Elements, slab: Slab, units: UnitSystem): string {
+  if (isBareDeck(els, slab)) return deckNoteText(els, slab);
   if (!concreteMaterial(els, slab)) return `${slabThicknessText(slab, units)} SLAB.`;
   const reinf = slabReinforcementText(els, slab, units, "note");
   const parts = [`${slabThicknessText(slab, units)} CONC SLAB`, reinf === null ? null : `REINF WITH ${reinf}`, slabTypeNotes(els, slab)].filter((p) => p !== null);
