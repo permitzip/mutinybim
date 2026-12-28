@@ -74,6 +74,11 @@ describe("ratedOpenings", () => {
     expect(review(h).problems).toEqual([{ problem: "no_row", elementIds: ["d", "e"], message: "Give what Example asks of a door in a 3 hr wall." }]);
   });
 
+  it("does not round a different duration into a passing rule", () => {
+    expect(found(review(new Hall(), { rows: [{ wall: "59.6 min", door: "45 min" }] }))).toEqual([["no_row", "d"]]);
+    expect(() => review(new Hall(), { rows: [{ wall: "1 hr", door: 45 }] })).toThrow(/text with units/);
+  });
+
   it("adds up the width of a wall's openings: 3 + 4.5 ft of 30 is 25%", () => {
     const h = new Hall().opening("g", "window", 13, 4.5, "45 min");
     expect(found(review(h, { maxWidthPercent: 25 }))).toEqual([]);
@@ -89,6 +94,8 @@ describe("ratedOpenings", () => {
     expect(spec.reads).toEqual(expect.arrayContaining(["w", "plain", "d", "plain-door", "t-1hr"]));
     const added = new Hall().wall("new", 20, {}).head.elements["new"] as Wall;
     expect(RATED_OPENINGS_SHEET.additionalReads?.(head, { subjectId: asElementId("L1") })(added)).toBe(true);
+    const later = new Hall().opening("later", "door", 13, 3).head.elements["later"];
+    expect(later && RATED_OPENINGS_SHEET.additionalReads?.(head, { subjectId: asElementId("L1") })(later)).toBe(true);
     expect(block({ source: "Example" })).toMatchObject({ refused: expect.stringContaining("rows") });
     expect(block({ source: "Example", rows: "1 hr" })).toMatchObject({ refused: expect.stringContaining("rows is text") });
     expect(block({ source: "Example", rows: "tall/45 min" })).toMatchObject({ refused: expect.stringContaining('"tall"') });

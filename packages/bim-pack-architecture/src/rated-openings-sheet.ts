@@ -77,6 +77,6 @@ export const RATED_OPENINGS_SHEET: CalcSheetTemplateRow = {
   discipline: "architecture",
   subjectKinds: ["level"],
   build: (model, request) => ratedOpeningsSheetSpec(model, request),
-  // A wall added to the level has no id to watch yet.
-  additionalReads: (model, request) => (el) => el.kind === "wall" && elementLevel(model.elements, el)?.id === request.subjectId,
+  // A wall or opening added to the level has no id to watch yet.
+  additionalReads: (model, request) => (el) => (el.kind === "wall" || el.kind === "opening") && elementLevel(model.elements, el)?.id === request.subjectId,
 };

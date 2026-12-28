@@ -66,7 +66,7 @@ const TOP = FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4;
 const NONE = /^(?:-|nr|n\/a|na|none|no|(?:un|non[- ]?|not )rated|0+(?:\.0+)?(?:\s*(?:min(?:utes?)?|h(?:rs?|ours?)?))?)$/i;
 const MISSING_ROW = "not allowed";
 
-export const ratingWords = (hours: number): string => (hours < 1 ? `${Math.round(hours * 60)} min` : `${Number(hours.toFixed(2))} hr`);
+export const ratingWords = (hours: number): string => (hours < 1 ? `${Number((hours * 60).toFixed(3))} min` : `${Number(hours.toFixed(4))} hr`);
 
 /** A rating as hours, the text that doesn't read as one, or null when none is written. "90" with no unit is 90 hours: not one. */
 function written(elements: Elements, el: BimElement): { readonly hours: number } | { readonly raw: string } | null {
@@ -82,6 +82,8 @@ function written(elements: Elements, el: BimElement): { readonly hours: number }
 function readRows(rows: readonly RatedOpeningsRow[]): Map<number, { readonly door?: number | null; readonly window?: number | null }> | string {
   const out = new Map<number, { readonly door?: number | null; readonly window?: number | null }>();
   for (const row of rows) {
+    if (!row || typeof row.wall !== "string" || (row.door !== undefined && typeof row.door !== "string") || (row.window !== undefined && typeof row.window !== "string"))
+      return "Write the wall, door and window ratings as text with units.";
     const wall = ratingHours(row.wall);
     if (wall === null || wall <= 0 || wall > TOP) return `"${row.wall}" doesn't read as a wall rating. Write it like 1 hr or 45 min.`;
     const need = (text: string | undefined): number | null | undefined | string => {
@@ -93,14 +95,11 @@ function readRows(rows: readonly RatedOpeningsRow[]): Map<number, { readonly doo
     const [door, window] = [need(row.door), need(row.window)];
     if (typeof door === "string") return door;
     if (typeof window === "string") return window;
-    const key = keyOf(wall);
-    if (out.has(key)) return `Two rows are for a ${ratingWords(wall)} wall. Keep one.`;
-    out.set(key, { ...(door === undefined ? {} : { door }), ...(window === undefined ? {} : { window }) });
+    if (out.has(wall)) return `Two rows are for a ${ratingWords(wall)} wall. Keep one.`;
+    out.set(wall, { ...(door === undefined ? {} : { door }), ...(window === undefined ? {} : { window }) });
   }
   return out;
 }
-/** Ratings in whole minutes, so 0.75 hr and 45 min are one row. */
-const keyOf = (hours: number): number => Math.round(hours * 60);
 
 /** The walls that stand on a level. */
 export const wallsOn = (elements: Elements, levelId: ElementId): Wall[] => elementsOfKind(elements, "wall").filter((w) => elementLevel(elements, w)?.id === levelId);
@@ -111,8 +110,8 @@ const kindOf = (o: Opening): RatedOpeningKind => (o.openingType === "door" ? "do
 export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): RatedOpenings | { readonly refused: string } {
   const level = elements[rule.levelId];
   if (level?.kind !== "level") return { refused: `${rule.levelId} is not a level in this model.` };
-  if (rule.source.trim() === "") return { refused: "Say where the ratings come from in source: the code, its edition and table." };
-  if (rule.rows.length === 0) return { refused: "Give at least one row, such as { wall: \"1 hr\", door: \"45 min\", window: \"45 min\" }." };
+  if (typeof rule.source !== "string" || rule.source.trim() === "") return { refused: "Say where the ratings come from in source: the code, its edition and table." };
+  if (!Array.isArray(rule.rows) || rule.rows.length === 0) return { refused: "Give at least one row, such as { wall: \"1 hr\", door: \"45 min\", window: \"45 min\" }." };
   const most = rule.maxWidthPercent;
   if (most !== undefined && !(Number.isFinite(most) && most > 0 && most <= 100)) return { refused: "maxWidthPercent is a share of the wall's length, above 0 and at most 100." };
   const rows = readRows(rule.rows);
@@ -131,7 +130,7 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
       say("wall_rating_not_read", [wall.id], `Wall ${name}'s fire rating says "${state.raw}", which isn't a time up to ${TOP} hours.`);
       continue;
     }
-    const need = rows.get(keyOf(state.hours));
+    const need = rows.get(state.hours);
     let openingsMm = 0;
     for (const id of hostedIds(elements, wall.id)) {
       const o = elements[id];
