@@ -907,6 +907,12 @@ export const markups = {
     }
     assertKnownOptions(opts, CLEAR_OPTIONS, "markups.clear");
     const status = opts.status;
+    // A Map and an inherited filter both have no enumerable own keys. Only an
+    // empty options record or an omitted argument can mean "clear the sheet".
+    const prototype = Object.getPrototypeOf(opts) as object | null;
+    if (status === undefined && (Reflect.ownKeys(opts).length > 0 || (prototype !== null && Object.getPrototypeOf(prototype) !== null))) {
+      throw new ScriptRunError("markups.clear needs a status in the filter. Omit the options to clear every markup on the sheet.");
+    }
     if (status !== undefined && !MARKUP_STATUSES.includes(status)) {
       throw new ScriptRunError(`markups.clear expects status to be one of ${MARKUP_STATUSES.join(", ")}. Omit it to clear every markup on the sheet.`);
     }

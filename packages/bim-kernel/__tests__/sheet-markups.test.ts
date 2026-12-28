@@ -7,6 +7,8 @@ import {
   DEFAULT_SETTINGS,
   SHEET_MARKUPS_FEATURE,
   buildSheetSceneFor,
+  commandRequestSchema,
+  commandSchema,
   documentIndex,
   executeCommand,
   gatedRecordFeatures,
@@ -47,6 +49,31 @@ function modelWithSheet(): ModelState {
 }
 
 describe("sheet review markups", () => {
+  it("validates the raw command, batch and envelope before a filter can be lost", () => {
+    const base = { type: "clear_sheet_markups", sheetId: "sheet-m101" } as const;
+    const request = { idempotencyKey: "review-clear", baseRevision: 0, actor: { kind: "agent", id: "agent:review", name: "Tester" }, cites: ["test"], clientSessionId: "reviewer" };
+    for (const fields of [{ status: "open" }, { statuses: ["unsupported"] }, { statuses: [] }, { statuses: null }]) {
+      const wrong = { ...base, ...fields };
+      expect(commandSchema.safeParse(wrong).success).toBe(false);
+      expect(commandSchema.safeParse({ type: "batch_edits", commands: [wrong] }).success).toBe(false);
+      expect(commandRequestSchema.safeParse({ ...request, command: wrong }).success).toBe(false);
+    }
+    for (const command of [base, { ...base, statuses: ["open", "addressed"] }]) {
+      expect(commandRequestSchema.parse({ ...request, command })).toEqual({ ...request, command });
+    }
+  });
+
+  it("refuses malformed filters supplied to the typed execution API", () => {
+    const model = run(modelWithSheet(), {
+      type: "add_sheet_markup", itemId: "keep", sheetId: "sheet-m101", points: [{ x: 80, y: 20 }], markup: { status: "open" },
+    });
+    const base = { type: "clear_sheet_markups", sheetId: "sheet-m101" } as const;
+    for (const invalid of [{ ...base, status: "resolved" }, { ...base, statuses: undefined }]) {
+      const result = withUpgradePolicy((f) => f === SHEET_MARKUPS_FEATURE, () => executeCommand(model, invalid));
+      expect(result).toMatchObject({ ok: false, error: { code: "invalid_value" } });
+    }
+  });
+
   it("indexes a redone stroke once after undo removes its record", () => {
     const drawn = run(modelWithSheet(), {
       type: "add_sheet_markup", itemId: "stroke", sheetId: "sheet-m101",

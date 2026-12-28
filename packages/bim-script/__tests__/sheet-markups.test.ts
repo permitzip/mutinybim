@@ -45,6 +45,25 @@ describe("bim-script markups kit & ctx.render", () => {
     },
   );
 
+  it.each([
+    ["Map", new Map([["status", "resolved"]])],
+    ["Set", new Set(["resolved"])],
+    ["inherited key", Object.create({ statuses: ["open"] }) as unknown],
+    ["undefined status", { status: undefined }],
+    ["undefined unsupported option", { statuses: undefined }],
+  ] as const)(
+    "refuses a filter with %s before staging a sheet-wide deletion", async (_description, danger) => {
+      const script = defineScript({
+        kind: "layout", reads: { all: true }, parameters: {},
+        run(ctx) {
+          markups.clear(ctx, "M-101", danger as { status?: "resolved" });
+        },
+      });
+      await expect(runScript(script, { slice: sliceModel(makeModel(), script.manifest.reads, [], FEATURES), values: {}, scriptHash: "bad-options" }))
+        .rejects.toThrow(/markups\.clear/);
+    },
+  );
+
   it("keeps a valid clear filter scoped and still allows an explicit sheet-wide clear", async () => {
     const model = runCmd(makeModel(), { type: "add_sheet_markup", itemId: "done", sheetId: "sheet-m101",
       points: [{ x: 40, y: 30 }], markup: { status: "resolved" } });
