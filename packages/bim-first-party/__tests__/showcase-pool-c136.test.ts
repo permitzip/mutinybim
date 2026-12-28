@@ -5,7 +5,7 @@ import { poolReport } from "@permitzip/bim-pack-civil";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { POOL_SHOWCASE } from "../src/seed/showcase-pool";
 
-describe("Showcase C-133 pool", () => {
+describe("Showcase C-136 pool", () => {
   const model = createShowcaseDemoModel();
 
   it("lays out seven parts with nothing left to sort out", () => {

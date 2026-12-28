@@ -3,7 +3,9 @@ import {
   DEFAULT_HIGHLIGHTER_WIDTH_MM,
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
+  MARKUP_STATUSES,
   buildSheetBaseScene,
+  copyPlainData,
   documentIndex,
   layoutMarkupLabels,
   markupBounds,
@@ -28,9 +30,13 @@ import {
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { MAX_MARKUP_CROP_IDS, MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { resolveSheetElement } from "./sheet-reference";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { comparingResults, onCompleteWorking, onWorking, queuedRenderCount, queueWorkingRender, reportKeys, sliceOf } from "./working";
+
+type ClearOptions = { readonly status?: MarkupStatus };
+const CLEAR_OPTIONS = knownOptionKeys<ClearOptions>({ status: true });
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -151,6 +157,8 @@ export interface SheetMarkupSummary {
   readonly revision?: MarkupRevisionSpec;
   readonly revisionStatus?: MarkupRevisionStatus;
   readonly pointCount: number;
+  /** All stored stroke points in drawing order, in paper mm, when includePaperPoints is true. */
+  readonly paperPointsMm?: readonly Vec2[];
   readonly boundsMm: { readonly min: Vec2; readonly max: Vec2 } | null;
   readonly boundsIn: { readonly min: Vec2; readonly max: Vec2 } | null;
   readonly viewports: readonly {
@@ -483,7 +491,7 @@ export const markups = {
   },
 
   /** Lists review markups on one sheet (by id or sheet number), including sampled model coordinates for each viewport the ink touches. */
-  list(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus | "all" } = {}): readonly SheetMarkupSummary[] {
+  list(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus | "all"; readonly includePaperPoints?: boolean } = {}): readonly SheetMarkupSummary[] {
     const status = opts.status ?? "all";
     return onWorking(ctx, "markups.list", (model) => {
       const sheet = resolveSheet(ctx, model, sheetRef);
@@ -534,6 +542,7 @@ export const markups = {
           ...(spec?.revision ? { revision: spec.revision } : {}),
           ...(spec?.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
           pointCount: item.points.length,
+          ...(opts.includePaperPoints === true ? { paperPointsMm: item.points.map(({ x, y }) => ({ x, y })) } : {}),
           boundsMm: b ? { min: { x: r1(b.min.x), y: r1(b.min.y) }, max: { x: r1(b.max.x), y: r1(b.max.y) } } : null,
           boundsIn,
           viewports: hits,
@@ -895,12 +904,26 @@ export const markups = {
   },
 
   /** Deletes review markups on `sheetRef`, optionally only those matching `status` ("open" | "addressed" | "resolved"). */
-  clear(ctx: ScriptContext, sheetRef: string, opts: { readonly status?: MarkupStatus } = {}): void {
+  clear(ctx: ScriptContext, sheetRef: string, opts: ClearOptions = {}): void {
+    // The kernel treats an omitted statuses list as permission to clear every mark.
+    if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+      throw new ScriptRunError("markups.clear expects an options object. Omit it to clear every markup on the sheet.");
+    }
+    // A Map can have no enumerable keys despite containing a filter. Validate
+    // the script's record across realms and only read the inspected data.
+    const filter = copyPlainData(opts, () => {
+      throw new ScriptRunError("markups.clear expects a plain options record. Omit it to clear every markup on the sheet.");
+    });
+    assertKnownOptions(filter, CLEAR_OPTIONS, "markups.clear");
+    const status = filter.status;
+    if (status !== undefined && !MARKUP_STATUSES.includes(status)) {
+      throw new ScriptRunError(`markups.clear expects status to be one of ${MARKUP_STATUSES.join(", ")}. Omit it to clear every markup on the sheet.`);
+    }
     const sheetId = onWorking(ctx, "markups.clear", (model) => resolveSheet(ctx, model, sheetRef).id);
     ctx.edit({
       type: "clear_sheet_markups",
       sheetId,
-      ...(opts.status ? { statuses: [opts.status] } : {}),
+      ...(status === undefined ? {} : { statuses: [status] }),
     });
   },
 };
