@@ -8970,7 +8970,7 @@ A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insula
 formSchedule(ctx: ScriptContext, spec: FormScheduleSpec): string
 ```
 
-Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, pipe insulation schedule, insulation schedule, schedule a panel, table graphics
+Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, pipe insulation schedule, insulation schedule, schedule a panel, table graphics, fp_minimum_demand, sprinkler schedule
 
 <details><summary>Example script</summary>
 

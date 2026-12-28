@@ -177,6 +177,7 @@ export * from "./wood-order";
 export * from "./lumber-order";
 export * from "./wood-panels";
 export * from "./wood-purchase";
+export * from "./wood-fabrication";
 export * from "./wood-engineering";
 export * from "./wood-house";
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
@@ -199,3 +200,4 @@ export * from "./house-framing";
 export {
   STRUCTURAL_PART_VISUALS, STRUCTURAL_VISUAL_ASSETS, STRUCTURAL_VISUAL_PART_TYPES, STRUCTURAL_VISUAL_PIECES, structuralPartTypeId, structuralVisualId,
 } from "./visual-assets";
+export { comparedOn, type CatalogSource, type CatalogVerification } from "./catalog-source";
