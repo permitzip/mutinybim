@@ -15,6 +15,14 @@ describe("fillPoints", () => {
   describe("scatter", () => {
     const scatter = { distanceMm: 200, seed: 7 };
 
+    it("matches a direct scan across cell edges and preserves the first equally near neighbour", () => {
+      const local = [{ id: "first", at: { x: -10, y: 500 } }, { id: "next", at: { x: 1010, y: 500 } }];
+      const standing = [...local, ...Array.from({ length: 1000 }, (_, x) => ({ id: String(x), at: { x, y: -5000 } }))];
+      const outline = rect(0, 0, 6000, 6000);
+      expect(points({ outline, standing })[0]?.takenBy).toBe("first");
+      expect(points({ outline, standing, scatter })).toEqual(points({ outline, standing: local, scatter }));
+    });
+
     it("gives the same places for one seed and others for another", () => {
       expect(points({ scatter })).toEqual(points({ scatter }));
       expect(points({ scatter: { ...scatter, seed: 8 } })).not.toEqual(points({ scatter }));

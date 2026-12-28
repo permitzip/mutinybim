@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { distance, distanceToOutline, pointInOutline } from "../geometry";
+import { OutlineGrid } from "../outline-grid";
 import type { Vec2 } from "../types";
 import { areaRingsProblem } from "./area-holes";
 
@@ -87,7 +88,8 @@ export function fillPoints(spec: FillPointsSpec): FillPointsResult {
   if (!Number.isFinite(setbackMm) || setbackMm < 0) return bad("the setback can't be negative");
   if (!Number.isFinite(angleDeg)) return bad("the row angle must be a number");
   if (!Number.isInteger(maxPoints) || maxPoints < 1) return bad("the limit must be a whole number of at least 1");
-  if (scatter) {
+  if (scatter !== undefined) {
+    if (!scatter || typeof scatter !== "object") return bad("scatter requires a distance and seed");
     if (!Number.isFinite(scatter.distanceMm) || scatter.distanceMm <= 0) return bad("the scatter distance must be more than zero");
     if (scatter.distanceMm > spacingMm / 4) return bad("the scatter distance can be at most a quarter of the spacing");
     if (!Number.isSafeInteger(scatter.seed) || scatter.seed < 0) return bad("the seed must be a whole number, zero or more");
@@ -113,9 +115,13 @@ export function fillPoints(spec: FillPointsSpec): FillPointsResult {
       return away >= setbackMm - SLACK_MM && !within(p, ring, away, false);
     });
   };
+  // Index existing points once for large fills. Candidates stay in input order for equal-distance ties.
+  const occupied = standing.length > 64 && rows * columns > 16
+    ? new OutlineGrid(apartMm, () => false, standing.map(({ id, at }) => ({ id, at, outline: [at] })))
+    : undefined;
   const nearest = (p: Vec2): string | undefined => {
     let best: { readonly id: string; readonly d: number } | undefined;
-    for (const q of standing) {
+    for (const q of occupied?.candidates([p], apartMm) ?? standing) {
       const d = distance(p, q.at);
       if (d < apartMm - TAKEN_SLACK_MM && d < (best?.d ?? Infinity)) best = { id: q.id, d };
     }

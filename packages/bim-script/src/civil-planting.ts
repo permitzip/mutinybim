@@ -228,8 +228,12 @@ export function plantingLayout(
   if (!Number.isInteger(maxPlants) || maxPlants < 1 || maxPlants > HARD_MAX) throw new ScriptRunError(`${HELPER}: maxPlants is a whole number from 1 to ${HARD_MAX}.`);
   const spacingMm = lengthMm(spec.spacing, "spacing");
   const edgeSetbackMm = lengthMm(spec.edgeSetback, "edgeSetback");
-  if (spec.scatter) assertKnownOptions(spec.scatter, SCATTER_OPTIONS, `${HELPER}.scatter`);
-  const scatter = spec.scatter && { distanceMm: lengthMm(spec.scatter.distance, "scatter.distance"), seed: spec.scatter.seed };
+  const offset = spec.scatter;
+  if (offset !== undefined) {
+    if (!offset || typeof offset !== "object") throw new ScriptRunError(`${HELPER}: scatter requires a distance and seed.`);
+    assertKnownOptions(offset, SCATTER_OPTIONS, `${HELPER}.scatter`);
+  }
+  const scatter = offset && { distanceMm: lengthMm(offset.distance, "scatter.distance"), seed: offset.seed };
   const exclusions = (spec.exclusions ?? []).map((ring) => ring.map((p) => ({ x: lengthMm(p.x, "an exclusion's x"), y: lengthMm(p.y, "an exclusion's y") })));
   const name = slug(spec.name ?? spec.plant?.species ?? "mix");
   if (!name) throw new ScriptRunError(`${HELPER}: name needs a letter or a digit.`);

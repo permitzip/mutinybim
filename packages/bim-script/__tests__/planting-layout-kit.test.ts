@@ -103,6 +103,7 @@ describe("civil.plantingLayout", () => {
     const planted = await apply(null, (ctx) => { zoneBed(ctx); first = civil.plantingLayout(ctx, scattered).created.length; });
     expect(grass(planted)).toHaveLength(first);
     await apply(planted, (ctx) => {
+      expect(() => civil.plantingLayout(ctx, { ...scattered, scatter: null as unknown as typeof scattered.scatter })).toThrow(/scatter/);
       expect(civil.plantingLayout(ctx, scattered)).toMatchObject({ created: [], outOfPlace: [], taken: first });
       const id = grass(planted)[0]!.id;
       ctx.edit({ type: "delete_elements", ids: [id], policy: "refuse" });
