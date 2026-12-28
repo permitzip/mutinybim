@@ -96,6 +96,24 @@ describe("a pool in the model", () => {
     expect(quantities(laid, "pool-f1")).toMatchObject({ "qto.area": expect.closeTo(1.8, 9), "qto.volume": expect.closeTo(0.9, 9) });
   });
 
+  it("keeps each part's group and phase, and moves them all to the new level", () => {
+    const UPPER = { type: "create_level", levelId: "upper", name: "Roof deck", elevationMm: 104 * M };
+    const authored = ["pool", ...PARTS].reduce((m, id) => commit(m, { type: "assign_elements_to_group", groupId: "g-pool", ids: [id] }),
+      commit(commit(commit(commit(laid, UPPER), { type: "create_group", groupId: "g-pool", name: "Pool" }), { type: "create_phase", phaseId: "ph-later", name: "Later" }), { type: "set_element_phases", ids: ["pool-deck"], phaseCreated: "ph-later" }));
+    const moved = commit(authored, { ...POOL, levelId: "upper", replace: true });
+    for (const id of ["pool", ...PARTS]) {
+      expect(moved.elements[asElementId(id)]).toMatchObject({ partition: { level: "Roof deck" }, groupId: "g-pool" });
+    }
+    expect(moved.elements[asElementId("pool-deck")]).toMatchObject({ phaseCreated: "ph-later" });
+    expect(moved.elements[asElementId("pool-coping")]?.phaseCreated).toBeUndefined();
+    expect(report(moved).waterVolumeM3).toBeCloseTo(VOLUME, 9);
+    // A part the layout no longer has leaves the totals.
+    const { deck: _deck, ...noDeck } = POOL;
+    const dropped = commit(moved, { ...noDeck, levelId: "upper", replace: true });
+    expect(dropped.elements[asElementId("pool-deck")]).toBeUndefined();
+    expect(report(dropped).waterVolumeM3).toBeCloseTo(VOLUME, 9);
+  });
+
   it("follows a change, and drops parts it no longer has", () => {
     const { deck: _deck, ...noDeck } = POOL;
     const changed = commit(laid, { ...noDeck, features: [], depths: [{ alongMm: 0, depthMm: 1500 }], replace: true });

@@ -28,6 +28,33 @@ function blockVolumeMm3(blocks: readonly PoolBlock[]): number {
   return total;
 }
 
+describe("a floor that changes depth at a corner", () => {
+  const DIAMOND = [{ x: 0, y: 2 * M }, { x: 5 * M, y: 0 }, { x: 10 * M, y: 2 * M }, { x: 5 * M, y: 4 * M }];
+  const along = (...depths: readonly (readonly [number, number])[]): PoolShapeInput => ({ ...LEVEL, outline: DIAMOND, depthLine: { from: { x: 0, y: 0 }, to: { x: M, y: 0 } }, depths: depths.map(([a, d]) => ({ alongMm: a * M, depthMm: d * M })) });
+
+  it("counts a break that runs through two vertices once", () => {
+    // 1 m deep at 0 and 5 m, 2 m deep at 10 m: the 4 m break at x = 5 m goes from one corner to the other.
+    const s = ok(along([0, 1], [5, 1], [10, 2]));
+    expect(s.breaks).toHaveLength(1);
+    expect(s.breaks[0]?.depthMm).toBe(1000);
+    expect([s.breaks[0]?.a, s.breaks[0]?.b].map((p) => p?.x)).toEqual([5 * M, 5 * M]);
+    expect(Math.abs((s.breaks[0]?.a.y ?? 0) - (s.breaks[0]?.b.y ?? 0))).toBeCloseTo(4 * M, 6);
+    expect(m3(s.quantities.waterVolumeMm3)).toBeGreaterThan(0);
+  });
+
+  it("does not count a corner that only touches the break", () => {
+    // The corner at (10, 2) m lies on x = 10 m, but the pool stays on one side of it.
+    expect(ok(along([0, 1], [10, 1], [12, 2])).breaks).toEqual([]);
+  });
+});
+
+describe("a deck", () => {
+  it("refuses an outline that leaves no deck round a pool with no coping, and keeps an outline that does", () => {
+    expect(refused({ ...LEVEL, deck: { outline: LEVEL.outline, thicknessMm: 100 } })).toMatch(/deck has no area/);
+    expect(m2(ok({ ...LEVEL, deck: { outline: rect(12 * M, 7 * M, -M, -M), thicknessMm: 100 } }).quantities.deckAreaMm2)).toBeCloseTo(12 * 7 - 50, 9);
+  });
+});
+
 describe("a level pool", () => {
   it("is length times width times depth", () => {
     const { quantities: q } = ok(LEVEL);

@@ -411,13 +411,16 @@ function layoutPool(model: ModelState, command: PackCommand): ExecuteResult {
   for (const m of [...Object.values(materials), ...features.map((f) => f.materialId)]) if (m !== undefined && !materialIn(working, m)) refuse("invalid_value", `There's no material ${m} in this model or its add-ons.`);
 
   const touched: ElementId[] = [];
-  const partition = before?.partition ?? { level: level.name, zone: "Z1", discipline: "civil" };
+  // Each element keeps the organization it was given, such as a phase. Only the level follows the pool when it moves.
+  const partitionOf = (was: BimElement | undefined): NonNullable<BimElement["partition"]> => ({ ...(was?.partition ?? before?.partition ?? { zone: "Z1", discipline: "civil" }), level: level.name });
   // What this layout doesn't state goes; anything else someone put on an element stays.
   const write = (row: ElementKindItem, elementId: ElementId, was: BimElement | undefined, content: object, classId: string, materialId: string | undefined): void => {
     const kept = (row.kind === POOL_KIND ? readPool(was) : readPoolPart(was))?.values ?? {};
     const { [MATERIAL_ID_KEY]: _old, ...others } = kept, now = { ...others, ...(materialId !== undefined ? { [MATERIAL_ID_KEY]: materialId } : {}) };
+    // Group and phases are authored on each element, so each keeps its own.
     const groupId = was && "groupId" in was && typeof was.groupId === "string" ? { groupId: was.groupId } : {};
-    working[elementId] = packElementRecord([row], { id: elementId, kind: row.kind, version: was?.version ?? 0, authoredRev: was?.authoredRev ?? {}, partition, classId, ...groupId, ...content, ...(Object.keys(now).length > 0 ? { values: now } : {}) });
+    const phases = { ...(was?.phaseCreated !== undefined ? { phaseCreated: was.phaseCreated } : {}), ...(was?.phaseDemolished !== undefined ? { phaseDemolished: was.phaseDemolished } : {}) };
+    working[elementId] = packElementRecord([row], { id: elementId, kind: row.kind, version: was?.version ?? 0, authoredRev: was?.authoredRev ?? {}, partition: partitionOf(was), classId, ...groupId, ...phases, ...content, ...(Object.keys(now).length > 0 ? { values: now } : {}) });
     touched.push(elementId);
   };
   write(POOL_KIND_ROW, at, before, fields, POOL_CLASS.water, CIVIL_MATERIAL.waterPool);

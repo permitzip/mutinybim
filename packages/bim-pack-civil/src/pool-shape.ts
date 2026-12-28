@@ -221,10 +221,27 @@ function placeTreads(input: PoolShapeInput, ring: readonly Vec2[], sides: readon
   return treads;
 }
 
-const crossings = (ring: readonly Vec2[], along: (p: Vec2) => number, s: number): Vec2[] => !Number.isFinite(s) ? [] : ring.flatMap((p, i) => {
-  const q = at(ring, i + 1), a = along(p) - s, b = along(q) - s;
-  return (a < 0 && b > 0) || (a > 0 && b < 0) ? [add(p, sub(q, p), a / (a - b))] : [];
-});
+/**
+ * Where `ring` crosses the line `along` = `s`. An edge that changes sides crosses once. A vertex on the line counts
+ * once when the ring passes through it, and not when it only touches the line or runs along it.
+ */
+const crossings = (ring: readonly Vec2[], along: (p: Vec2) => number, s: number): Vec2[] => {
+  if (!Number.isFinite(s)) return [];
+  const n = ring.length;
+  const d = ring.map((p) => { const v = along(p) - s; return Math.abs(v) < 1e-6 ? 0 : v; });
+  const out: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = d[i] ?? 0, b = d[(i + 1) % n] ?? 0, p = at(ring, i);
+    if ((a < 0 && b > 0) || (a > 0 && b < 0)) out.push(add(p, sub(at(ring, i + 1), p), a / (a - b)));
+    else if (a === 0 && (d[(i + n - 1) % n] ?? 0) !== 0) {
+      // First vertex of a run on the line: it is crossed when the sides before and after the run differ.
+      let q = (i + 1) % n;
+      for (let k = 0; k < n && d[q] === 0; k++) q = (q + 1) % n;
+      if ((d[(i + n - 1) % n] ?? 0) * (d[q] ?? 0) < 0) out.push(p);
+    }
+  }
+  return out;
+};
 
 /** What part of `ring` lies in a convex, counterclockwise `clip`. Exact in area even where a concave ring leaves a seam. */
 function clipTo(ring: readonly Vec2[], clip: readonly Vec2[]): Vec2[] {
@@ -399,6 +416,8 @@ function solve(input: PoolShapeInput, origin: Vec2, say: Say): PoolShape {
   }
   const deckPieces = deckRings && uncoveredPolygonPieces(deckRings.outer, [deckRings.inner]);
   if (deckRings && !deckPieces) fail("its deck can't be cut round the pool");
+  // An outline the same as the pool's, or the coping's, leaves nothing to pave.
+  if (deckRings && deckPieces?.length === 0) fail("its deck has no area outside the pool and its coping. Give it a wider outline");
 
   const depthsHere = [...ring, ...floor.bands.flatMap((b) => crossings(ring, floor.along, b.to))].map((p) => floor.depthAt(p));
   const breaks = floor.bands.slice(0, -1).flatMap((b) => {
