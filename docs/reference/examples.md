@@ -6043,7 +6043,7 @@ import { checks, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "load_point"] },
   parameters: {},
   run(ctx) {
     const hits = checks.clashes(ctx, { onlyRules: ["water-straight-drop"], minSeverity: "info" });
