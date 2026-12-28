@@ -340,7 +340,7 @@ it("reads the controller from a sensor's own link, which runs the other way", ()
   expect(findings(m.head).filter(([, , message]) => /ZT9|TS-9/.test(message ?? ""))).toEqual([]);
 });
 
-it.each(["assignment", "control point"])("requires a placed room sensor to confirm an RTU by %s", source => {
+it.each(["assignment", "control point", "both"])("requires a placed room sensor to confirm an RTU by %s", source => {
   const m = new K15Model();
   const signal: PartConnector = { id: "signal", label: "Signal", domain: "electrical", systemKind: "electrical.controls",
     shape: "none", position: [0, 0, 0], direction: [1, 0, 0] };
@@ -354,20 +354,42 @@ it.each(["assignment", "control point"])("requires a placed room sensor to confi
   m.place("sensor", sensor, 500, 500, 1400, "TS");
   // The room contains the origin, where unplace_part leaves placeholder coordinates.
   const outline = [{ x: -2000, y: -2000 }, { x: 2000, y: -2000 }, { x: 2000, y: 2000 }, { x: -2000, y: 2000 }];
-  m.ok({ type: "create_space", spaces: [{ spaceId: "room", levelId: "lvl-1", number: "1", name: "Office", outline, ceilingHeightMm: 2700 }] });
-  m.ok({ type: "create_zone", zoneId: "zone", name: "Zone", purpose: "thermal", spaceIds: ["room"], servedBy: "unit" });
+  m.ok({ type: "create_space", spaces: [
+    { spaceId: "room", levelId: "lvl-1", number: "1", name: "Office", outline, ceilingHeightMm: 2700 },
+    { spaceId: "second", levelId: "lvl-1", number: "2", name: "Lab", outline: outline.map(({ x, y }) => ({ x: x + 5000, y })), ceilingHeightMm: 2700 },
+  ] });
+  m.ok({ type: "create_zone", zoneId: "zone", name: "Zone", purpose: "thermal", spaceIds: ["room", "second"], servedBy: "unit" });
   m.ok({ type: "create_service_link", linkId: "wire", adapter: "mechanical", sourceId: "sensor", sourcePort: "signal",
     members: [{ elementId: "unit", connector: "signal" }], design: { mechanical: { kind: "signal", service: "electrical.controls" } } });
   const confirm = { type: "mechanical.configure_rtu", equipmentId: "unit", controllerId: "unit", changes: { sensorId: "sensor", spaceId: "room" } } as const;
-  if (source === "assignment") m.ok(confirm);
-  else m.ok(create({ id: "zt", hostId: "sensor", sectionId: "room", servesId: "unit", purpose: "space.temperature", name: "Temperature", tag: "ZT", type: "AI", terminal: "AI1" }));
-  const review = () => reviewRtu(m.head.elements, "unit");
-  expect(review()).toMatchObject({ confirmed: true, sensors: [{ id: "sensor", eligible: true, spaceId: "room" }] });
-  m.ok({ type: "unplace_part", partId: "sensor" });
-  expect(review()).toMatchObject({ confirmed: false, sensors: [{ id: "sensor", eligible: false, spaceId: null }] });
+  if (source !== "control point") m.ok(confirm);
+  if (source !== "assignment") m.ok(create({ id: "zt", hostId: "sensor", sectionId: "room", servesId: "unit", purpose: "space.temperature", name: "Temperature", tag: "ZT", type: "AI", terminal: "AI1" }));
+  const check = (located: string | null, confirmed: string | null, label: string) => {
+    const review = reviewRtu(m.head.elements, "unit");
+    expect(review).toMatchObject({
+      confirmed: confirmed !== null, sensorId: confirmed ? "sensor" : null, spaceId: confirmed,
+      sensors: [{ id: "sensor", eligible: located !== null, spaceId: located }],
+    });
+    if (source === "assignment") return;
+    const row = review?.csv.split("\r\n").find(line => line.includes('"AI1","sensor"'));
+    expect(row).toBeDefined();
+    expect(row?.split('","')[9]).toBe(label);
+  };
+  const place = (x: number) => m.ok({ type: "place_planned_part", partId: "sensor", levelId: "lvl-1", position: { x, y: 500 }, offsetMm: 1400 });
+  const unplace = () => m.ok({ type: "unplace_part", partId: "sensor" });
+  check("room", "room", "1 Office");
+  unplace();
+  check(null, null, "");
   expect(m.refused(confirm)).toMatch(/Confirm a linked room sensor/);
-  m.ok({ type: "place_planned_part", partId: "sensor", levelId: "lvl-1", position: { x: 500, y: 500 }, offsetMm: 1400 });
-  expect(review()).toMatchObject({ confirmed: true, sensors: [{ id: "sensor", eligible: true, spaceId: "room" }] });
+  place(5500);
+  check("second", source === "assignment" ? null : "second", "2 Lab");
+  expect(m.refused(confirm)).toMatch(/Confirm a linked room sensor/);
+  unplace();
+  place(12000);
+  check(null, null, "");
+  unplace();
+  place(500);
+  check("room", "room", "1 Office");
   m.ok(confirm);
 });
 
