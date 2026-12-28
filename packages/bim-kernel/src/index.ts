@@ -62,6 +62,8 @@ export * from "./reference-display";
 export * from "./drawing/sheet";
 export { rectangleLinework, type LineworkRectangle, type FlatLineworkSegment } from "./drawing/rectangle-linework";
 export * from "./drawing/svg";
+export { drawingCaps, drawingText, unitSymbolRanges, withDrawingCapitals } from "./annotation/drawing-caps";
+export { printedScene } from "./drawing/printed-scene";
 export * from "./documents";
 export * from "./section-cut";
 export * from "./documents/component-catalog";
@@ -215,7 +217,7 @@ export { phaseStandingOf, type PhaseStanding, type Standing } from "./organizati
 export { explicitGroupMemberIds } from "./organization/members";
 export * from "./organization/rules";
 export * from "./organization/existing-conditions";
-export { laterPhaseWork, laterPhaseWorkWarning, type PhaseWork } from "./organization/phase-order";
+export { phaseOrderProblem, laterPhaseWork, laterPhaseWorkWarning, type PhaseWork } from "./organization/phase-order";
 export * from "./organization/commands";
 export * from "./organization/setup";
 export * from "./organization/interop";
@@ -356,6 +358,8 @@ export * from "./spaces/boundary-facts";
 export * from "./spaces/similar-spaces";
 export * from "./spaces/space-assemblies";
 export * from "./export/ifc-relation-point";
+// IFC GlobalIds: the IFC writer gives them, the BCF import preview matches them (#2273).
+export * from "./ifc-ids";
 export * from "./connections/connector-faces";
 export * from "./catalog/connection-field-point";
 export * from "./networks/outfall-point";
