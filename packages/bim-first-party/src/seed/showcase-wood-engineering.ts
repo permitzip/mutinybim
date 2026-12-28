@@ -31,10 +31,10 @@ const W = 360;
 const D = 288;
 const T = 2.75;
 
-export const WOOD_ENGINEERING_SHEETS = { member: "sheet-s643-member-checks", truss: "sheet-s644-truss-analysis", lateral: "sheet-s645-floor-opening" } as const;
+export const WOOD_ENGINEERING_SHEETS = { member: "sheet-s643-member-checks", truss: "sheet-s644-truss-analysis", lateral: "sheet-s645-floor-opening", fabrication: "sheet-s652-truss-fabrication" } as const;
 export const WOOD_ENGINEERING_GROUP = "group-s643-wood-engineering";
 export const WOOD_ENGINEERING_IDS = {
-  joist: "s643-joist-check", bolts: "s643-bolt-group", analysis: "s644-analysis", trussType: "s644-t3", truss: "s644-truss", trussWalls: ["s644-w1", "s644-w2"],
+  joist: "s643-joist-check", bolts: "s643-bolt-group", analysis: "s644-analysis", fabrication: "s652-fabrication", trussType: "s644-t3", truss: "s644-truss", trussWalls: ["s644-w1", "s644-w2"],
   floor: "s645-floor", walls: ["s645-south", "s645-north", "s645-west", "s645-east"], lateral: "s645-lateral", footings: ["s645-f1", "s645-f2", "s645-f3", "s645-f4"],
   joistView: "view-s643-joist", trussView: "view-s644-truss", plan: "view-s645-plan",
 } as const;
@@ -138,7 +138,14 @@ export function showcaseWoodEngineeringChecks(model: ModelState): readonly Comma
     }),
     check(ids.bolts, 24, { kind: "fastener_group", name: "Seat plate bolts", revision: "A", input: without(WOOD_FASTENER_GROUP_EXAMPLE, "nds", "mark") }),
     check(ids.analysis, 48, { kind: "truss_analysis", name: "Truss T3", revision: "A", input: king }),
-    { type: "assign_elements_to_group", groupId: WOOD_ENGINEERING_GROUP, ids: [ids.joist, ids.bolts, ids.analysis] },
+    check(ids.fabrication, 72, { kind: "truss_fabrication", name: "T3 fabrication layout", revision: "A", input: {
+      analysis: king,
+      pieces: king.members.map((m) => ({ member: m.id, start_inset_in: 0, end_inset_in: 0, start_angle_deg: 0, end_angle_deg: 0 })),
+      plates: king.joints.flatMap((j) => (["near", "far"] as const).map((face) => ({
+        joint: j.id, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 6, height_in: 6, dx_in: 0, dy_in: 0, angle_deg: 0,
+      }))),
+    } }),
+    { type: "assign_elements_to_group", groupId: WOOD_ENGINEERING_GROUP, ids: [ids.joist, ids.bolts, ids.analysis, ids.fabrication] },
   ];
 }
 
@@ -168,6 +175,13 @@ export function showcaseWoodEngineeringSheets(model: ModelState): readonly Comma
     { type: "create_view", viewId: ids.trussView, name: "Truss T3", viewType: "section", crop: { min: { x: -FT, y: 0 }, max: { x: 26 * FT, y: 17 * FT } }, props: { ...show, scale: 32, section: { start: at(-12, -12), end: at(SPAN + 12, -12), depthMm: 3 * FT, direction: 1 } } } as Command,
     { type: "create_view", viewId: ids.plan, name: "Floor with a Stair Opening", viewType: "floor_plan", crop: { min: at(BOX - 24, -24), max: at(BOX + W + 24, D + 24) }, props: { ...show, level: "Level 2", scale: 48 } } as Command,
     sheet(s.member, "S-643", "WOOD MEMBER AND FASTENER CHECKS", 367.9999989), sheet(s.truss, "S-644", "WOOD TRUSS ANALYSIS", 367.9999990), sheet(s.lateral, "S-645", "FLOOR WITH A STAIR OPENING, SEMI-RIGID", 367.9999991),
+    sheet(s.fabrication, "S-652", "TRUSS FABRICATION HANDOFF", 367.9999992),
+    block("calc-s652-fabrication", s.fabrication, 24, 24, ids.fabrication, "T3 CUT AND PLATE LAYOUT (SYNTHETIC)"),
+    note("note-s652-basis", s.fabrication, 250, [
+      "1. CUTS AND PLATES ARE SAMPLE LAYOUT INPUTS. THE EXTERNAL DESIGN RECORD IS MISSING.",
+      "2. EXPORT IS REFUSED UNTIL THE RECORD MATCHES THIS LAYOUT AND ALL CHECKS ARE WITHIN LIMITS.",
+      "3. METAL PLATES, BRACING AND ERECTION ARE DESIGNED OUTSIDE THIS HANDOFF. NOT FOR CONSTRUCTION.",
+    ]),
     { type: "place_viewport", viewportId: "vp-s643-joist", sheetId: s.member, viewId: ids.joistView, center: { x: 180, y: 90 } },
     block("calc-s643-joist", s.member, 400, 24, ids.joist, "JOIST AT ITS PIPES (SYNTHETIC)"), block("calc-s643-bolts", s.member, 24, 250, ids.bolts, "BOLTS LOADED BESIDE THEIR CENTRE (SYNTHETIC)"),
     note("note-s643-basis", s.member, 160, [

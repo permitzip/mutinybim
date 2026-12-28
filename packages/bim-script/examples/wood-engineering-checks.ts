@@ -108,6 +108,24 @@ export default defineScript({
     const plates = Object.entries(meets).flatMap(([joint, on]) => on.map((id) => ({ joint, member: id, capacity_lb: 2400, source: "SAMPLE plate value, not a maker's" })));
     const analysis = structural.woodEngineering(ctx, { ...spec, revision: "A", level: l2, input: truss(plates) });
     ctx.report("4. With stated plate values", { ...say(analysis), reactions: structural.woodEngineeringOf(ctx, analysis).reactions });
+    // This is a layout example only. A real handoff needs the actual end cuts,
+    // plate placement and matching external design records for this revision.
+    const fabrication = structural.woodEngineering(ctx, {
+      kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
+      input: {
+        analysis: truss(plates),
+        pieces: ["TC1", "TC2", "BC", "W1", "W2", "W3"].map((member) => ({
+          member, start_inset_in: 0, end_inset_in: 0, start_angle_deg: 0, end_angle_deg: 0,
+        })),
+        plates: Object.keys(meets).flatMap((joint) => (["near", "far"] as const).map((face) => ({
+          joint, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 6, height_in: 6, dx_in: 0, dy_in: 0, angle_deg: 0,
+        }))),
+      },
+    });
+    ctx.report("4. Fabrication without external design records", {
+      status: structural.woodEngineeringOf(ctx, fabrication).status,
+      schedule: structural.trussFabricationSchedule(ctx, fabrication),
+    });
     const type = building.woodTruss(ctx, {
       mark: "T1", configuration: "king_post", span: ft(24), pitch: 6, heel: inch(6), spacing: inch(24),
       lumber: { topChord: { size: "2x6" }, bottomChord: { size: "2x6" }, webs: { size: "2x4" } }, plates: [],
