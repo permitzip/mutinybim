@@ -10981,6 +10981,7 @@ export interface SheetMarkupSummary {
   readonly markupKind?: ${REFERENCE_SOURCE.markupKinds.map(kind => JSON.stringify(kind)).join(" | ")};
   readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
   readonly pointCount: number;
+  readonly paperPointsMm?: readonly { readonly x: number; readonly y: number }[];
   readonly boundsMm: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } } | null;
   readonly boundsIn: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } } | null;
   readonly viewports: readonly {
