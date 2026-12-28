@@ -223,7 +223,7 @@ export function showcaseStructuralVisuals(): readonly Command[] {
     ...three(views.plain, "Framed Slice, Plain Bodies", [-19 * FT, -24 * FT, 18 * FT], [7.5 * FT, 11 * FT, 8.5 * FT], 38, whole, { visualStyle: "hidden_line" }),
     ...three(views.connectors, "Beam, Hangers and Post Cap", [4.2 * FT, 7.2 * FT, 3.6 * FT], [1.5 * FT, 11.8 * FT, 4.6 * FT], 46, null, { visualStyle: "realistic" }),
     ...three(views.pieces, "One of Every Piece", [30 * FT, 22 * FT, 13 * FT], [30 * FT, 52 * FT, 1 * FT], 72, null, { visualStyle: "realistic" }, showPieces),
-    ...three(views.masonry, "Masonry, Bar and Cold-formed Steel", [-2.5 * FT, -14 * FT, 9 * FT], [8 * FT, 2.5 * FT, 1.5 * FT], 70, null, { visualStyle: "realistic" }, showMasonry),
+    ...three(views.masonry, "Masonry, Bar and Cold-formed Steel", [MX + 4 * FT, -19 * FT, 16 * FT], [MX + 10.5 * FT, 0.5 * FT, FT], 64, null, { visualStyle: "realistic" }, showMasonry),
     { type: "create_sheet", sheetId: STRUCTURAL_VISUALS_SHEET, number: "S-660", name: "STRUCTURAL VISUAL LIBRARY", discipline: "structure", group: "Structural", sortOrder: 367.99999895 },
     { type: "place_viewport", viewportId: "vp-s660-plain", sheetId: STRUCTURAL_VISUALS_SHEET, viewId: views.plain, center: { x: 200, y: 150 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-s660-plan", sheetId: STRUCTURAL_VISUALS_SHEET, viewId: views.plan, center: { x: 470, y: 150 } },

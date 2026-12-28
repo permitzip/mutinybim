@@ -2877,7 +2877,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { report, model } = await run("structural-visual-assets");
     const value = (label: string) => report?.find((r) => r.label === label)?.value;
     expect(value("Placed")).toMatchObject({ parts: 15, joists: 5 });
-    expect(value("Structural pieces by category")).toMatchObject({ "Dimensional lumber": 22, Trusses: 5, "Connection hardware": 14 });
+    expect(value("Structural pieces by category")).toMatchObject({
+      "Dimensional lumber": 22, Trusses: 5, "Connection hardware": 14,
+      Masonry: 8, Reinforcement: 5, "Cold-formed steel": 7,
+    });
     expect(value("Refused")).toMatch(/can't show "Post cap"/);
     expect(ofKind(model, "part")).toHaveLength(15);
   }, 120_000);

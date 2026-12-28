@@ -192,4 +192,3 @@ export const COLD_FORMED_PIECES: readonly Piece[] = [
     },
   },
 ];
-

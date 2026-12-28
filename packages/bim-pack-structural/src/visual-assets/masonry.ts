@@ -373,4 +373,3 @@ export const REINFORCEMENT_PIECES: readonly Piece[] = [
     },
   },
 ];
-
