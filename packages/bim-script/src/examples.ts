@@ -360,6 +360,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
   { name: "room-area-totals", title: "Room area totals", builds: "Schedules two 20 square metre rooms and reads their combined area using string columns.",
     topics: ["schedule", "area", "totals", "room", "quantity"] },
+  { name: "panel-load-scenarios", title: "Declared panel load scenarios",
+    builds: "Totals declared simultaneous-load scenarios on a panel's circuits (connected VA x a declared coincidence + a declared starting load, and the equivalent line current) and names the largest, leaving a missing or unloaded circuit unresolved with the reason. On the Showcase it reads LP-1's saved circuits and changes nothing; elsewhere it builds a sample panel and places the same scenarios on sheet E-171 as a live block. Totals of declared assumptions, not a code demand calculation: no rating is chosen.",
+    topics: ["load scenario", "simultaneous load", "coincidence", "starting load", "inrush", "what if circuits run together", "panel", "circuit", "declared assumptions", "equivalent line current"] },
   { name: "effective-device-load", title: "Effective device load", fixture: "showcase",
     builds: "Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.",
     topics: ["device load", "circuit load", "connection type", "receptacle"] },
@@ -1683,6 +1686,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
   },
   {
+    name: "feature-line-ifc-curves",
+    title: "Grading feature lines as IFC 3D curves (C-112)",
+    fixture: "showcase",
+    builds: "Reads which Showcase feature lines an IFC file writes as 3D curves, adds a swale with a point left without a height and reads why it has no curve, places the live table on a new sheet, and queues the IFC export.",
+    topics: ["civil.featureLineExchange", "civil.placeFeatureLineExchange", "civil.featureLine", "documents.exportModel", "feature line", "ifc", "3d curve", "C-112"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
@@ -2056,8 +2066,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "hvac-energy-code-check",
     title: "Rooftop units checked against the energy code",
-    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
-    topics: ["energy code", "IECC 2021", "C403", "economizer", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-313"],
+    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation. The 7.5 ton unit's enthalpy limit is set in its sequence of operation, and the check reads it with the dry bulb limit on its type.",
+    topics: ["energy code", "IECC 2021", "C403", "economizer", "economizer.high_limit_enthalpy", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-313"],
   },
   {
     name: "energy-code-local-amendment",
@@ -2965,6 +2975,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Find the largest turning circle in a room",
     builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
     topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
+  },
+  {
+    name: "daylight-study",
+    title: "Daylight study of three rooms, overcast and sunny",
+    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
   },
   {
     name: "staged-unit-run",
