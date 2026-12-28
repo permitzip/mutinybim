@@ -490,7 +490,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
+  { name: "rated-openings", title: "Check the openings in a fire-rated wall", builds: "A sample 1-hour wall with a rated door, a window with no rating and an open passage. The review finds the last two, and prints on a new sheet as a live block.", topics: ["fire rating", "fire window", "fire door", "rated wall", "opening protective", "unprotected opening", "live block", "A-1136"] },
   { name: "room-finish-schedule", title: "List each room's finishes", builds: "A washroom and an office with floor, wall and ceiling finishes, and a new sheet that lists them as a live block. The office ceiling has no material, and the schedule says so.", topics: ["room finish schedule", "finish schedule", "floor finish", "ceiling finish", "wall finish", "interior finishes", "live block", "A-1137"] },
   { name: "eave-drain", title: "Gutter and downpipe on one roof eave",
     builds: "Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.",
@@ -507,6 +509,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
+  { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
+  { name: "check-loaded-handover", title: "Check a crate handover between two supports", fixture: "showcase", builds: "On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.", topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
@@ -885,6 +889,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "As-built record set and its live check",
     builds: "Draws two record sheets, plans an as-built record set (each page's sha384 fingerprint as it prints now) and places a live record set check on a third sheet. Signing is the host's step with ML-DSA-87; documents.verifyRecordSet checks an issued set.",
     topics: ["record set", "record drawings", "as built", "closeout", "issue", "signature", "ml-dsa-87", "verification"],
+  },
+  {
+    name: "inspection-checklist",
+    title: "Inspection checklist from the model",
+    builds: "Places two fire dampers and a volume damper on Level 1 (one outside the corridor) and a damper on Level 2, then reads an above-ceiling checklist for Level 1's dampers (one row per damper per check, with tag, room and sheet, and what the model lacks) and creates a live checklist schedule with a box per check.",
+    topics: ["checklist", "inspection", "quality", "qa/qc", "close-in", "above ceiling", "fire damper", "schedule", "site walk"],
   },
   {
     name: "install-progress",
@@ -1765,6 +1775,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
+  { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   {
     name: "site-yield-sheet",
     title: "Live site yield block on a sheet (C-118)",
@@ -1907,6 +1918,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Lay a house's sheathing, count its nails and price what to buy",
     builds: "A framed two-story 40 ft x 24 ft house with doors and windows, then its wall, floor and roof panels laid on the framing (structural.woodPanels), with cuts, joints and nails; the nailing between members and one purchase list (structural.woodPurchase); SAMPLE prices, one a quotation that goes out of date when a window is widened. A list to CSV and back.",
     topics: ["structural", "wood", "sheathing", "panel", "plywood", "nails", "fasteners", "purchase", "price", "quote", "takeoff", "CSV", "house", "residential"],
+  },
+  {
+    name: "wood-pieces",
+    title: "List and draw the pieces to cut for a hip roof and its walls",
+    builds: "A framed 30 ft x 22 ft building with a hip roof, then the pieces a shop cuts (structural.woodPieces): marks, saw angles for plumb, cheek and seat cuts, hip backing, and the stick each comes from; one register of members, sheathing and the rest (structural.woodSchedulesOf); an issue, and what it says when a rafter size changes. SAMPLE lumber.",
+    topics: ["structural", "wood", "fabrication", "shop drawing", "cut list", "birdsmouth", "plumb cut", "cheek cut", "hip roof", "jack rafter", "piece mark", "schedule", "revision", "residential"],
+  },
+  {
+    name: "residential-whole-house",
+    title: "Take one wood house through every stage, then change it",
+    builds: "A two-story 40 ft x 24 ft house with a wing, a stair, I-joists, a cross gable on valley rafters and a trussed garage: framing, gravity and stud packs, wind and seismic by SDPWS, connectors, fire blocking, services and other ways for them, lumber, panels, one purchase list and pieces to cut, issued. Then a wider window, a heavier girder truss and a new rafter spacing, and what is out of date. SAMPLE values.",
+    topics: ["structural", "wood", "house", "residential", "whole house", "framing", "load path", "shear wall", "connector", "fire blocking", "services", "purchase", "cut list", "status", "stale"],
   },
   {
     name: "wood-house-status",
@@ -2340,6 +2363,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.",
     topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
+  },
+  {
+    name: "metrics-package",
+    title: "Metrics package for a performance-based contract",
+    fixture: "showcase",
+    builds: "Computes an agreed metric set on the saved revision (slab plan area, rooms, open questions, a saved RTU-1 analysis value and the site's energy use intensity), each value with its unit, source and state, and the set and result digests both parties can compare; writes the package as a JSON file (G-997 on Showcase). The site EUI has no saved run, so it reads not_available with the reason, never filled in.",
+    topics: ["metrics package", "metrics", "kpi", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "agreed metrics", "digest", "sha512", "metrics-json", "documents.metricsPackage", "G-997"],
   },
   {
     name: "bcf-import",

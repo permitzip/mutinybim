@@ -1,5 +1,5 @@
 import type { ModelState } from "@permitzip/bim-kernel";
-import type { JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer } from "@permitzip/bim-moves";
+import type { HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -192,4 +192,29 @@ export async function drivenMotion(fixture: TierFixture, replay?: { witness: unk
   const witness = replay === undefined ? paveTier(fixture).witness : replay.witness;
   const check = checkDeclaredTierWitness(witness, fixture);
   return { witness: check.status === "ok" ? witness : null, check };
+}
+
+export type HeldTrackCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not proven"; readonly checkedRange: readonly [number, number] | null }
+  | { readonly ok: false; readonly reason: string };
+
+export async function heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }> {
+  const { proveHeldTrack, checkDeclaredHeldTrackWitness } = await import("@permitzip/bim-moves");
+  const witness = replay === undefined ? proveHeldTrack(input) : replay.witness;
+  const check = checkDeclaredHeldTrackWitness(witness, input);
+  return { witness: check.ok ? witness : null, check };
+}
+
+export type LoadedHandoverCheck =
+  | { readonly accepted: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: string | null }
+  | { readonly accepted: false; readonly reason: string | null };
+
+export async function loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }> {
+  const { proveLoadedHandover, checkLoadedHandoverForRequest } = await import("@permitzip/bim-moves");
+  const current = proveLoadedHandover(input);
+  const witness = replay === undefined ? current : replay.witness;
+  const checked = checkLoadedHandoverForRequest(witness, input);
+  if (!checked.accepted) return { witness: null, check: { accepted: false, reason: checked.reason } };
+  const { verdict, stop } = current.result;
+  return { witness, check: { accepted: true, verdict, stop } };
 }

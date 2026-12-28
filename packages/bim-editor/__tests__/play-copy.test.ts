@@ -286,6 +286,9 @@ const SHARED: readonly RegExp[] = [
   /\.values\.opening\.\w+$/, /\.values\.host\.side$/, /\.values\.link$/, /^part_type\.definition\.typeValues\.material_id$/,
   /\.values\.architecture\.(?:mullion_\w+|transom_heights|wall_function|sectional_lift_type|door_\w+|glaz\w+|window_partitioning|railing_\w+|sweep_\w+|roof_id|rafter_[ab]|frame_\w+)$/,
   /\.values\.struct\.(?:section|blockouts|pedestal_shape|footing_\w+|rod_\w+)$/,
+  // The verified centreline ID and two closed choices that draw the strip.
+  // The Civil guest tests also inject arbitrary text in each of these fields.
+  /^civil\.road_strip\.(?:alignmentId|use|side)$/,
   /^architecture\.\w+\.(?:form|turn|style|path|section|roofId)\b/, /^civil\.\w+\.(?:linearUnit|role|surfaceId)$/,
   /^ceiling\.(?:form|reference)\b/, /^column\.material$/, /^component\.category$/, /^opening\.openingType$/, /^slab\.edgeThickenings\b/,
   /^mep_system\.(?:systemKind|domain|graphics\.colour)$/, /^run_\w+\.(?:domain|size\.\w+|family|fittingType|params\.\w+|widthAxis)\b/, /^riser_segment\.(?:service|profile)\b/,

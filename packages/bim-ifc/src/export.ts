@@ -136,6 +136,7 @@ import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEv
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
 import {
   type AlignmentProjection,
+  stationedAlignment,
   writeAlignmentCurveRepresentation,
   writeAlignmentSemanticDecomposition,
   writeLinearPlacement,
@@ -1664,8 +1665,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     const profile = system?.kind === "mep_system" ? services.byId.get(system.systemKind)?.ifc.routeProfile : undefined;
     const routeHint = el.kind === "run_segment" ? profile?.segment : el.kind === "run_fitting" && el.fittingType === "elbow" ? profile?.elbow : undefined;
     const resolved = resolveIfcClass(registry, index, el, el.kind === "part" ? (partTypeOf(el)?.definition ?? null) : null, routeHint);
+    // An explicit alignment has an axis, even if a generic component class
+    // also matches it. Keep its entity consistent with the segment hierarchy.
+    const isAxis = el.kind === "component" && el.category === "alignment" && projections.get(el.id)?.alignment;
     // A separation line bounds rooms and is never built.
     let cls: ResolvedIfcClass = el.kind === "space_separator" ? { ...resolved, entity: "IfcVirtualElement", predefinedType: "BOUNDARY", note: null } : resolved;
+    if (isAxis) cls = { ...resolved, entity: "IfcAlignment", typeEntity: null, predefinedType: null, objectType: null, note: null };
     // For type ownership alone, only the first successful occurrence needs geometry.
     // Failed occurrences release their type in the rollback below.
     if (pass?.mode === "identities" && !pass.competingIds.has(el.id)) {
@@ -2451,9 +2456,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const axes: BimElement[] = [];
   for (const el of elements) {
     const project = kindRowOf(el.kind)?.ifcAlignment;
-    if (!project) continue;
+    const path = el.kind === "component" && el.category === "alignment" && el.placement?.kind === "path" ? el.placement : null;
+    if (!project && !path) continue;
     try {
-      const projection = project(el);
+      const native = project?.(el);
+      const spec = !native && path ? stationedAlignment(path, levelElevations.get(path.levelId) ?? 0) : null;
+      const projection = native ?? (spec ? { alignment: spec } : null);
       if (projection) projections.set(el.id, projection);
       if (projection?.alignment) axes.push(el);
     } catch {
