@@ -4,7 +4,7 @@ import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { clashComparisonKey, findingId, groupFindingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
+import { clashComparisonKey, findingAccepted, findingId, groupFindingKeys, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape, openingVoidBox } from "./shapes";
@@ -559,7 +559,7 @@ export class LintEngine {
       }
     }
 
-    let out = [...found.values()].filter((f) => opts.includeAccepted || !opts.accepted?.has(f.id));
+    let out = [...found.values()].filter((f) => opts.includeAccepted || !findingAccepted(f, opts.accepted));
     // A finding whose severity a setting changed says so, and by whom: a departure from the shipped rule is never silent.
     if (out.some((f) => f.severityFrom !== undefined)) {
       const sources = ruleSettingSources(model, given.config);
@@ -839,10 +839,11 @@ export class LintEngine {
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
         const { subject: said, group, ...rest } = f;
         const subject = said?.trim();
-        const id = group ? groupFindingId(f.rule, group, linked, subject) : findingId(f.rule, elementIds, linked ?? [], subject);
+        const keys = group ? groupFindingKeys(f.rule, group, linked, subject) : { id: findingId(f.rule, elementIds, linked ?? [], subject) };
+        const { id } = keys;
         const key = linked?.length ? clashComparisonKey({ id, linked, ruleVersion: f.ruleVersion }) : id;
         if (found.has(key)) return;
-        found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
+        found.set(key, { ...rest, ...keys, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
       },
     };
     return ctx;
