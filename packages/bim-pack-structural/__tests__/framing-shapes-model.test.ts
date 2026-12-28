@@ -5,7 +5,7 @@
  * raked top, and what stands on a roof (a dormer's face and cheek, a point load). Every number is worked by hand.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, measuredValue, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameFloorSpec, type FrameWallSpec, type GravityTransferSpec, type ScriptContext } from "@permitzip/bim-script";
 import { floorFramingOf, gravityTransferOf, lateralSystemOf, roofFramingOf, savedRoofPartIds, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
 
@@ -304,6 +304,26 @@ describe("a wall with a raked top", () => {
     expect(base).toBeCloseTo((480 * 15 + 192 * 10 / 2) * 0.1, 0);
     expect(force(model)).toBeCloseTo((480 * 15 + 264 * 10 / 2) * 0.1, 0);
     expect(force(await build(true))).toBeCloseTo((480 * 15 + (264 - 21) * 10 / 2) * 0.1, 1);
+
+    // A separate 8 ft radius quarter circle under RF contributes weight without resisting on line A.
+    const curved = (x: number) => {
+      const start = { x: (x + 96) * IN, y: 48 * IN }, end = { x: x * IN, y: 144 * IN };
+      const placement = { kind: "path" as const, levelId: asElementId("L1"), start, segments: [{ kind: "arc" as const, to: end, bulge: Math.tan(Math.PI / 8) }], startStationMm: 5000, offsetMm: 0, lateral: "center" as const };
+      const arc = { ...flat, id: asElementId("arc"), start, end, height: 96 * IN, placement };
+      return { ...model, elements: { ...model.elements, arc } } satisfies ModelState;
+    };
+    const local = curved(48);
+    expect(force(local)).toBeCloseTo(852 + 16 * Math.PI, 1);
+    expect(measuredValue(local.elements, "arc", "qto.area_net")).toBeCloseTo(32 * Math.PI * 0.3048 ** 2, 5);
+    expect(read(local).dependsOn).toContain("arc");
+    const remote = curved(1200);
+    expect(force(remote)).toBeCloseTo(852, 1);
+    expect(read(remote).dependsOn).not.toContain("arc");
+    const badProfile = { ...local, elements: { ...local.elements, arc: { ...local.elements.arc, bodyProfile: [
+      { atMm: 0, baseMm: 0, topMm: 96 * IN }, { atMm: 500, baseMm: 0, topMm: 96 * IN },
+    ] } } };
+    expect(force(badProfile)).toBeUndefined();
+    expect(read(badProfile).findings).toContainEqual(expect.objectContaining({ code: "loads-wall-unmeasured", ids: ["arc"] }));
   });
   it("slopes its plates, mitred at the peak, and bevels each stud to them", async () => {
     const model = await gable();

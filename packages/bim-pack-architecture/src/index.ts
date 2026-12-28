@@ -13,10 +13,11 @@ export { checkStairArrival, type StairArrivalResult } from "./stair-arrival";
 export { STAIR_ARRIVAL_RULE } from "./stair-arrival-rule";
 export { planEaveDrain, type EaveDrainSpec, type EaveDrainResult } from "./eave-drain";
 export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulation";
-export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
+export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, DOOR_LANDING_SIDE_RULE, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
 export { CONSTRUCTABILITY_SHEET, CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "./constructability-sheet";
 export { GROUPED_FINDINGS_SHEET, GROUPED_FINDINGS_SHEET_ID, groupedFindingsSheetSpec } from "./grouped-findings-sheet";
 export { LAYER_PACKAGES_SHEET, LAYER_PACKAGES_SHEET_ID, layerPackagesSheetSpec } from "./layer-packages-sheet";
+export { OPTION_VS_BASE_SHEET, OPTION_VS_BASE_SHEET_ID, OPTION_VS_BASE_KEYS, optionVsBaseSheetOptions, optionVsBaseSheetSpec, type OptionVsBaseOption } from "./option-vs-base-sheet";
 export { RATING_SWAP_SHEET, RATING_SWAP_SHEET_ID, ratingSwapSheetSpec } from "./rating-swap-sheet";
 export {
   BUILDING_CODE_CHECKS, CODE_EDITION, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
@@ -28,6 +29,7 @@ export { fallHazards, FALL_HAZARD_NOTE, type FallHazardEdge, type FallHazardNear
 export { SIMILAR_SPACES_FORM, SIMILAR_SPACES_FORM_WEIGHTS } from "./similar-spaces-form";
 export { roomConstraints, roomConstraintName, type RoomConstraints, type RoomConstraintsQuery, type RoomDoor, type RoomDoorLeaf, type RoomKeepOut, type RoomObstruction, type RoomWindow } from "./room-constraints";
 export { ROOM_CONSTRAINTS_FORM, ROOM_CONSTRAINTS_FORM_KIND } from "./room-constraints-form";
+export { DESIGN_METRICS_FORM } from "./design-metrics-form";
 export { BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, reviewBuildingCode, type BuildingCodeReviewOptions } from "./building-code-rules";
 export { lintScene, modelScene, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
 export { ARCHITECTURE_PACK, ARCHITECTURE_CONTRIBUTIONS, ARCHITECTURE_KIND_ROWS } from "./pack";
@@ -99,6 +101,6 @@ export {
 } from "./hollow-metal";
 export { HOLLOW_METAL_BODY, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_FRAME_GROUP, hollowMetalApartType, hollowMetalOpeningType, readHollowMetal } from "./hollow-metal-part";
 export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, hollowMetalTypeIs, type HollowMetalPieceType } from "./hollow-metal-pieces";
-export { hollowMetalWallChange, type HollowMetalFrameChange, type HollowMetalWallChange } from "./hollow-metal-follow";
+export { frameWallChain, hollowMetalWallChange, standsInWall, type HollowMetalFrameChange, type HollowMetalWallChange } from "./hollow-metal-follow";
 export { HOLLOW_METAL_WALL_RULE } from "./hollow-metal-rule";
 export { HOLLOW_METAL_APART_X, HOLLOW_METAL_SHEET_DEEPEST, hollowMetalSheetCommands, hollowMetalSheetId, hollowMetalViewIds, type HollowMetalSheetCommands, type HollowMetalSheetPlace } from "./hollow-metal-sheet";

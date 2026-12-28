@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, hostedIds, lengthText, levelOf, measuredValue, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { elementPlacementOf, elementsOfKind, hostedIds, lengthText, levelOf, measuredValue, pathLength, planHostHoles, pointAtStation, profileElevationAt, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { resolveStructuralEdition } from "@permitzip/bim-pack/runtime";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { frameSupportsOf, type FrameFooting } from "../frame";
@@ -438,12 +438,23 @@ function workedForces(elements: Elements, settings: LateralSettings, dependsOn: 
   const bases: number[] = [];
   const unmeasured: string[] = [];
   const walls = elementsOfKind(elements, "wall").flatMap((w) => {
-    if (w.kind !== "wall" || (w.placement && w.placement.kind !== "line")) return [];
+    if (w.kind !== "wall") return [];
     const g = wallGeom(elements, w);
-    if (listed.has(w.id)) bases.push(g.baseZ);
-    const at = { x: (w.start.x + w.end.x) / 2, y: (w.start.y + w.end.y) / 2 };
+    if (listed.has(w.id) && (!w.placement || w.placement.kind === "line")) bases.push(g.baseZ);
+    if (!weighs) return [];
+    // A curved wall still weighs on the diaphragm, even though only straight walls resist.
+    // Locate its carrier halfway along the actual path, including any station origin.
+    const path = w.placement?.kind === "path" ? elementPlacementOf(elements, w)?.placement : undefined;
+    let at = { x: (w.start.x + w.end.x) / 2, y: (w.start.y + w.end.y) / 2 };
+    if (path?.kind === "path") {
+      const station = (path.startStationMm ?? 0) + pathLength(path) / 2;
+      at = pointAtStation(path, station)?.point ?? at;
+      const offset = profileElevationAt(path, station);
+      g.baseZ += offset;
+      g.topZ += offset;
+    }
     // Another building's walls weigh nothing here, and a change to one is no change to these forces.
-    if (!weighs || wallCarriers(diaphragms, { at, ...g }).length === 0) return [];
+    if (wallCarriers(diaphragms, { at, ...g }).length === 0) return [];
     dependsOn.add(w.id);
     for (const h of hostedIds(elements, w.id)) dependsOn.add(h);
     // The common panel height locates the carriers. Weight follows the whole

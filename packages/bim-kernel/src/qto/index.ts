@@ -12,8 +12,10 @@ export * from "./delta";
 export * from "./delta-reads";
 export * from "./delta-price";
 export * from "./takeoff";
+export * from "./design-metrics";
 export * from "./handoff";
 export * from "./coating-quantities";
+export * from "./wall-paint-takeoff";
 export * from "./fields";
 export * from "./feature";
 export * from "../classification/registry";
@@ -31,6 +33,7 @@ export { priceTakeoff, priceTakeoffWithScope, pricingCoverage } from "../cost/pr
 export type { DerivedTotalProvenance, ExistingLine, NoRateLine, PricedBreakdownTotals, PricedLine, PricedTakeoff, PricedTwice, PriceTakeoffOptions, PricingCoverage, PricingCoverageStatus, TemporaryWork, UnpricedLine } from "../cost/price";
 export * from "../cost/reconciliation";
 export * from "../cost/integrity";
+export * from "../cost/bid-packages";
 export { prepareCurrencyEvidence, reopenCurrencyEvidence, type CurrencyEvidenceReceipt } from "../cost/currency-evidence";
 export * from "../schedules/templates/takeoff";
 export * from "./bill-of-materials";

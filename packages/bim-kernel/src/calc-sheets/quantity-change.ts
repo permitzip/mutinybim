@@ -117,7 +117,8 @@ export function quantityChangeOf(model: Pick<ModelState, "elements" | "settings"
 
 const MEASURE_WORDS: Readonly<Record<string, string>> = { "qto.count": "Count", "qto.length": "Length", "qto.area": "Area", "qto.volume": "Volume", "qto.weight": "Weight" };
 
-function measureWord(measure: string): string {
+/** A measure key in words for a sheet row: "Count", "Length", "Net face area". */
+export function quantityMeasureWord(measure: string): string {
   const known = MEASURE_WORDS[measure];
   if (known) return known;
   const bare = measure.replace(/^qto\./, "").replace(/_/g, " ");
@@ -143,7 +144,7 @@ function quantityChangeReads(elements: Elements, added: readonly string[]): read
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
 export function quantityChangeSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: QuantityChangeInput): CalcSheetSpec {
   const change = quantityChangeOf(model, input.added);
-  const rows = change.lines.map((l) => [l.label, measureWord(l.measure), (l.contributors ?? []).map((c) => markOf(model.elements, c.elementId)).join(", ")]);
+  const rows = change.lines.map((l) => [l.label, quantityMeasureWord(l.measure), (l.contributors ?? []).map((c) => markOf(model.elements, c.elementId)).join(", ")]);
   const named = change.present.length + change.missing.length;
   const basis = [
     `${change.present.length} of the ${named} element${named === 1 ? "" : "s"} ${input.to} added, as they are in the model now`,
