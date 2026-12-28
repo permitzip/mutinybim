@@ -250,7 +250,7 @@ export interface BuildingModelRibbonContext {
   /** Manage › Coordination: clashes and coordination findings (components/building-model/coordination). */
   readonly coordination?: { readonly open: () => void }
   /** Manage › Versions & sign-off (round 8b): saved versions and branches, who is responsible, change orders. Absent: not offered (tests, read-only hosts). */
-  readonly history?: { readonly openVersions: () => void; readonly openResponsibilities: () => void; readonly openChangeOrders: () => void; /** Manage › Copies (contractor and shop copies); absent when the model server isn't connected. */ readonly openCopies?: () => void }
+  readonly history?: { readonly openVersions: () => void; readonly openResponsibilities: () => void; /** Absent when the host keeps no change orders. */ readonly openChangeOrders?: () => void; /** Manage › Copies (contractor and shop copies); absent when the model server isn't connected. */ readonly openCopies?: () => void }
   /** Route duct / Route pipe: start the Route tool on duct or pipe. Absent: Route starts on whatever was routed last. */
   readonly routeAs?: (kind: 'duct' | 'pipe') => void
   /** What the Route tool is drawing while it is on. */
@@ -769,9 +769,9 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
                 id: 'versions-signoff',
                 label: 'Versions & sign-off',
                 commands: [
-                  { id: 'manage-versions', label: 'Versions', icon: GitBranch, description: 'Saved versions and issued sets: save one, start a branch from one, say what kind of change it was', keywords: ['version', 'branch', 'history', 'save version', 'issued set', 'option', 'what kind of change'], run: ctx.history.openVersions, testId: 'ribbon-manage-versions' },
+                  { id: 'manage-versions', label: 'Versions', icon: GitBranch, description: `Saved versions and issued sets: save one, start a branch from one${ctx.history.openChangeOrders ? ', say what kind of change it was' : ''}`, keywords: ['version', 'branch', 'history', 'save version', 'issued set', 'option', ...(ctx.history.openChangeOrders ? ['what kind of change'] : [])], run: ctx.history.openVersions, testId: 'ribbon-manage-versions' },
                   { id: 'manage-responsibilities', label: 'Responsibilities', icon: UserCheck, description: 'Who is responsible for each discipline and part of it; they accept, and approve merges of their parts', keywords: ['responsible', 'engineer of record', 'approve', 'merge', 'sign-off', 'architect of record'], run: ctx.history.openResponsibilities, testId: 'ribbon-manage-responsibilities' },
-                  { id: 'manage-change-orders', label: 'Change orders', icon: FilePen, description: 'Open a change order since a version or for a branch, addressed to a contact or company; they accept, refuse or mark it no cost', keywords: ['change order', 'co', 'refuse', 'no cost', 'owner requested', 'quantity change'], run: ctx.history.openChangeOrders, testId: 'ribbon-manage-change-orders' },
+                  ...(ctx.history.openChangeOrders ? [{ id: 'manage-change-orders', label: 'Change orders', icon: FilePen, description: 'Open a change order since a version or for a branch, addressed to a contact or company; they accept, refuse or mark it no cost', keywords: ['change order', 'co', 'refuse', 'no cost', 'owner requested', 'quantity change'], run: ctx.history.openChangeOrders, testId: 'ribbon-manage-change-orders' }] : []),
                   ...(ctx.history.openCopies ? [{ id: 'manage-copies', label: 'Copies', icon: Copy, description: 'Contractor and shop-drawing copies: name who works in each, review what they changed, accept chosen records back', keywords: ['contractor', 'shop drawings', 'submittal', 'coordination', 'accept back', 'review', 'copy', 'people'], run: ctx.history.openCopies, testId: 'ribbon-manage-copies' }] : []),
                 ],
               },

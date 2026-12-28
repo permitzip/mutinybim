@@ -3,7 +3,7 @@ export {
 } from "./moves";
 export { checkTurnMove, type TurnBracket, type TurnMove, type TurnMoveAnswer } from "./move-turn";
 export {
-  checkVehicleMove, type DeclaredObstacle, type DriveSegment, type SteeredVehicle, type VehicleContact, type VehicleMove, type VehicleMoveAnswer, type VehiclePiece,
+  checkVehicleMove, checkVehiclePair, type DeclaredObstacle, type DriveSegment, type SteeredVehicle, type VehicleContact, type VehicleMove, type VehicleMoveAnswer, type VehiclePiece,
 } from "./move-vehicle";
 export { openDrive, type DriveCheck, type DriveStop } from "./move-drive";
 export type { DriveForks, ForkScene, ForksUnder, LoadShift } from "./move-load";
@@ -18,6 +18,8 @@ export type { JointPathMove, PinAllowance } from "./joint-path-model";
 export { solveVehicleSteer, type VehicleSteerWitness } from "./geometry/steering/vehicle-steer";
 export { checkVehicleSteerWitness, readVehicleSteerWitness, type VehicleSteerWitnessCheck, type VehicleSteerWitnessError } from "./geometry/steering/vehicle-steer-witness";
 export type { VehicleSteerInput, RoadCrabInput, RoadHingeInput, DifferentialInput, MecanumInput, SteerRect, WheelRates } from "./geometry/steering/vehicle-steer-types";
+export { inspectRoutedTension, readRoutedTension, solveRoutedTension, type RoutedTensionFixture, type RoutedTensionReceipt } from "./geometry/routed-tension";
+export type { RoutedTensionMember, TensionAnchor, TensionRoute } from "./geometry/routed-tension-witness";
 export { checkDeclaredTierWitness, paveTier, tierPoseAt, type TierAnswer } from "./geometry/tier-pave";
 export {
   tierProblem, type TierBody, type TierCheck, type TierDrive, type TierDriver,
@@ -25,3 +27,7 @@ export {
   type TierResult, type TierRow, type TierStop, type TierSummary, type TierTravel, type TierVerdict, type TierWitness,
 } from "./geometry/tier-pave-witness";
 export { checkDeclaredHeldTrackWitness, proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "./geometry/held-track";
+export {
+  proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
+} from "./geometry/loaded-handover";
+export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";

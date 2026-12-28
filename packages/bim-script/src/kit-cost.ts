@@ -39,8 +39,14 @@ import {
   isMaterialLayerFunction,
   type LayerTakeoff,
   type LayerTakeoffOptions,
+  tileFaceOf,
+  tileLayout,
+  type TileLayout,
   roomTrimTakeoff,
+  type RoomTrimOptions,
   type RoomTrimTakeoff,
+  trimStockTakeoff,
+  type TrimStockTakeoff,
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
@@ -110,14 +116,20 @@ export type {
   LayerPackageTakeoff,
   LayerTakeoffOptions,
   LayerThicknessMismatch,
+  TileCut,
+  TileLayout,
   RoomNotMeasuredReason,
   RoomTrim,
   RoomTrimTakeoff,
   TrimBand,
+  TrimCut,
   TrimIssue,
   TrimOpening,
+  TrimPiece,
   TrimProblem,
   TrimRun,
+  TrimStockLine,
+  TrimStockTakeoff,
   AssemblyPattern,
   AssemblyTakeoff,
   AuditPricingIntegrityOptions,
@@ -316,9 +328,30 @@ export interface LayerPackagesSpec {
 }
 const LAYER_PACKAGES_OPTIONS = knownOptionKeys<LayerPackagesSpec>({ products: true, elementIds: true });
 const LAYER_PRODUCT_OPTIONS = knownOptionKeys<LayerProductSpec>({ materialId: true, thickness: true, covers: true, waste: true });
+/** A tile laid in rows. Every size is yours. */
+export interface TileLayoutSpec {
+  /** A slab, a room, or a floor finish drawn as an area. */
+  readonly target: string;
+  /** `length` runs along the rows. */
+  readonly tile: { readonly length: Measure; readonly width: Measure; readonly joint: Measure };
+  /** A corner of one tile, in plan. */
+  readonly start: { readonly x: Measure; readonly y: Measure };
+  /** Direction of the rows, counter-clockwise from +X, in degrees. Left out: 0. */
+  readonly angle?: number;
+  /** How far each row steps along from the last, as a ratio of a tile and its joint: units.of("ratio", 50, "%"). Left out: 0. */
+  readonly rowOffset?: Measure;
+  /** Extra tiles, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  readonly perBox?: number;
+  /** Count the cuts with a side shorter than this. */
+  readonly minCut?: Measure;
+}
+const TILE_LAYOUT_OPTIONS = knownOptionKeys<TileLayoutSpec>({ target: true, tile: true, start: true, angle: true, rowOffset: true, waste: true, perBox: true, minCut: true });
+const TILE_OPTIONS = knownOptionKeys<TileLayoutSpec["tile"]>({ length: true, width: true, joint: true });
 const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
 const VERSION_DELTA_OPTIONS = knownOptionKeys<VersionDeltaSpec>({ from: true, to: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
+const TRIM_STOCK_OPTIONS = knownOptionKeys<TrimStockSpec>({ spaceIds: true, baseboardHeight: true, crown: true, stockLengths: true, kerf: true, allowance: true, shortestJoined: true });
 const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
@@ -343,6 +376,37 @@ const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ space
  * bids, capture baselines, make edits, and audit pricing drift in one run without
  * ever storing money in the shared BIM model.
  */
+/** What `cost.trimStock` buys and cuts: the trim `cost.roomTrim` measures, and the lengths on offer. */
+export interface TrimStockSpec extends RoomTrimSpec {
+  /** The lengths that can be bought. */
+  readonly stockLengths: readonly Measure[];
+  /** The width one saw cut takes out. */
+  readonly kerf: Measure;
+  /** Added to every piece for mitres and trimming to fit. Default 0. */
+  readonly allowance?: Measure;
+  /** Join a stretch longer than every stock length, from pieces at least this long. Left out, it is reported instead. */
+  readonly shortestJoined?: Measure;
+}
+/** Checked trim heights in mm, for `helper`. */
+function trimOptions(helper: string, spec: RoomTrimSpec): { readonly options: RoomTrimOptions; readonly lengthMm: (m: Measure, what: string) => number } {
+  if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
+  if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, `${helper}.crown`);
+  const lengthMm = (m: Measure, what: string): number => {
+    try {
+      return measureIn(m, "mm");
+    } catch {
+      throw new ScriptRunError(`${helper}: ${what} must be a length, like units.mm(100).`);
+    }
+  };
+  return {
+    lengthMm,
+    options: {
+      ...(spec.spaceIds ? { spaceIds: spec.spaceIds } : {}),
+      ...(spec.baseboardHeight ? { baseboardHeightMm: lengthMm(spec.baseboardHeight, "baseboardHeight") } : {}),
+      ...(spec.crown ? { crown: { topMm: lengthMm(spec.crown.top, "crown.top"), ...(spec.crown.height ? { heightMm: lengthMm(spec.crown.height, "crown.height") } : {}) } } : {}),
+    },
+  };
+}
 /** What `cost.roomTrim` measures. Heights are above the room's level. Give a baseboard, a crown, or both. */
 export interface RoomTrimSpec {
   /** Space ids. Default: every space in the model. */
@@ -391,6 +455,40 @@ export const cost = {
     assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
     if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
     return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
+  /**
+   * Lay a tile pattern over a slab, a room or a floor finish: whole tiles, cut tiles by size, the smallest cut, and how
+   * many tiles and boxes to order. Each cut takes a new tile. Areas are m², sizes mm. Reads only, no prices.
+   */
+  tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout {
+    const helper = "cost.tileLayout";
+    if (spec) assertKnownOptions(spec, TILE_LAYOUT_OPTIONS, helper);
+    if (!spec?.tile || !spec.start || !spec.waste || typeof spec.target !== "string") throw new ScriptRunError(`${helper} needs target, tile, start and waste.`);
+    assertKnownOptions(spec.tile, TILE_OPTIONS, `${helper}.tile`);
+    const inUnit = (m: Measure, unit: "mm" | "1", what: string): number => {
+      try {
+        return measureIn(m, unit);
+      } catch {
+        throw new ScriptRunError(`${helper}: ${what}.`);
+      }
+    };
+    const long = (m: Measure, what: string): number => inUnit(m, "mm", `${what} must be a length`);
+    const ratio = (m: Measure, what: string): number => inUnit(m, "1", `give ${what} as a ratio, such as units.of("ratio", 10, "%")`);
+    const pattern = {
+      lengthMm: long(spec.tile.length, "tile.length"), widthMm: long(spec.tile.width, "tile.width"), jointMm: long(spec.tile.joint, "tile.joint"),
+      start: { x: long(spec.start.x, "start.x"), y: long(spec.start.y, "start.y") }, wasteRatio: ratio(spec.waste, "waste"),
+      ...(spec.angle === undefined ? {} : { angleDeg: spec.angle }), ...(spec.rowOffset ? { rowOffset: ratio(spec.rowOffset, "rowOffset") } : {}),
+      ...(spec.perBox === undefined ? {} : { perBox: spec.perBox }), ...(spec.minCut ? { minCutMm: long(spec.minCut, "minCut") } : {}),
+    };
+    return onCompleteWorking(ctx, helper, (model) => {
+      const face = tileFaceOf(model.elements, spec.target);
+      if ("refused" in face) throw new ScriptRunError(`${helper}: ${face.refused}`);
+      try {
+        return tileLayout(face, pattern);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /**
    * Finishes that cover only some heights of a wall face, such as tile to 1.2 m: each band's area, what it leaves to the
@@ -483,26 +581,38 @@ export const cost = {
    */
   roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff {
     if (!spec) throw new ScriptRunError("cost.roomTrim needs a baseboard height, a crown, or both.");
-    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomTrim: spaceIds must be a list of space ids.");
     assertKnownOptions(spec, ROOM_TRIM_OPTIONS, "cost.roomTrim");
-    if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, "cost.roomTrim.crown");
-    const lengthMm = (m: Measure, what: string): number => {
-      try {
-        return measureIn(m, "mm");
-      } catch {
-        throw new ScriptRunError(`cost.roomTrim: ${what} must be a length, like units.mm(100).`);
-      }
-    };
-    const options = {
-      ...(spec.spaceIds ? { spaceIds: spec.spaceIds } : {}),
-      ...(spec.baseboardHeight ? { baseboardHeightMm: lengthMm(spec.baseboardHeight, "baseboardHeight") } : {}),
-      ...(spec.crown ? { crown: { topMm: lengthMm(spec.crown.top, "crown.top"), ...(spec.crown.height ? { heightMm: lengthMm(spec.crown.height, "crown.height") } : {}) } } : {}),
-    };
+    const { options } = trimOptions("cost.roomTrim", spec);
     return onCompleteWorking(ctx, "cost.roomTrim", (model) => {
       try {
         return roomTrimTakeoff(model.elements, options);
       } catch (error) {
         throw new ScriptRunError(`cost.roomTrim: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /**
+   * Baseboard and crown to buy and how to cut them: the unbroken stretches of `cost.roomTrim`, each cut whole from the
+   * lengths you can buy. The least total length applies to the chosen cuts and joint positions. Lengths are mm. A stretch no length covers is in `tooLong` unless
+   * `shortestJoined` lets it be joined. Reads only, no prices. Needs the complete model.
+   */
+  trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff {
+    const helper = "cost.trimStock";
+    if (!spec) throw new ScriptRunError(`${helper} needs a baseboard height, a crown, or both, with stockLengths and kerf.`);
+    assertKnownOptions(spec, TRIM_STOCK_OPTIONS, helper);
+    if (!Array.isArray(spec.stockLengths as unknown)) throw new ScriptRunError(`${helper}: stockLengths must be a list of lengths, like [units.m(2.4), units.m(4.8)].`);
+    if (!spec.kerf) throw new ScriptRunError(`${helper}: give kerf, the width one saw cut takes out.`);
+    const { options, lengthMm } = trimOptions(helper, spec);
+    const cutting = {
+      ...options, stockMm: spec.stockLengths.map((m) => lengthMm(m, "each stock length")), kerfMm: lengthMm(spec.kerf, "kerf"),
+      ...(spec.allowance ? { allowanceMm: lengthMm(spec.allowance, "allowance") } : {}),
+      ...(spec.shortestJoined ? { shortestJoinedMm: lengthMm(spec.shortestJoined, "shortestJoined") } : {}),
+    };
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return trimStockTakeoff(model.elements, cutting);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
       }
     });
   },
