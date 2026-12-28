@@ -1038,9 +1038,31 @@ function seedPartLabelObstacles(
  * Placed explicit tags follow Drafting categories `drafting:tags` on their own.
  * Callouts are a separate drafting category.
  */
-function generatedTagsShown(view: ViewElement): boolean {
+function generatedTagsShown(view: Pick<ViewElement, "props">): boolean {
   return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
 }
+
+/**
+ * Whether a plan prints the labels it makes itself, the same for the printed and the live plan: not with the view's tags
+ * off, and not on an element this view already tags (a tag on another view says nothing here).
+ */
+export function planGeneratedLabels(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, taggedHere: ReadonlySet<string>) {
+  const tagsShown = generatedTagsShown(view);
+  const openingTagsShown = tagsShown && categoryLook(view, "opening_tags").visible;
+  return {
+    /** A label among an element's plan graphics. */
+    label: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => {
+      const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
+      return (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
+    },
+    /** An element's plan key, with its leader and box. */
+    key: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => tagsShown && !taggedHere.has(el.id) && !planKeyHidden(model, view, el, look),
+  };
+}
+
+/** The elements a view's own tags name. */
+export const taggedInView = (model: ModelState, viewId: string): ReadonlySet<string> =>
+  new Set((documentIndex(model).itemsByOwner.get(viewId as ElementId) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
 
 function runLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "run_labels").visible;
@@ -1183,6 +1205,7 @@ function drawPlan(
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   // Auto-tag asks how the plan prints once these carry tags: their own labels give way.
   if (assumeTagged) for (const id of assumeTagged) taggedHere.add(id);
+  const generated = planGeneratedLabels(model, view, taggedHere);
   const pending: PendingLine[] = [];
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
   const labels = planRunLabels(p, takenPartBoxes);
@@ -1406,7 +1429,7 @@ function drawPlan(
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
     const elGraphicsCtx = look.detailLevel ? { ...graphicsCtx, detail: look.detailLevel } : graphicsCtx;
-    if (tagsShown && !isUnderlayBelow && !taggedHere.has(el.id) && !aboveCut?.(el) && !planKeyHidden(model, view, el, look)) {
+    if (!isUnderlayBelow && !aboveCut?.(el) && generated.key(el, look)) {
       const key = planKeyOf(el, elGraphicsCtx);
       if (key && key.length > 0) planKeys.push({ el, key });
     }
@@ -1419,9 +1442,7 @@ function drawPlan(
       if (body) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
-      const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
-      const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
-      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, showLabel, look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
+      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
     if (body) bodies.push(el);

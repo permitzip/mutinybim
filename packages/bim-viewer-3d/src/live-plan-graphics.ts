@@ -8,7 +8,7 @@
  * whose class adds no symbol are left to the cut. Pure, no three.js: plan
  * model millimetres in, segments and texts out.
  */
-import { activeClassRegistry, classPlanGraphicsFace, drawViewGraphics, elementValues, graphicSegments, kindRowOf, planCutHeights, planGraphicsContext, planGraphicsOf, planKeyHidden, planKeyOf, referenceMemberLabelHidden, resolveViewProps, type BimElement, type ElementId, type ModelState, type PartInstance, type PlanGraphic, type PlanPen, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { taggedInView, viewModelLevel, activeClassRegistry, classPlanGraphicsFace, drawViewGraphics, elementValues, graphicSegments, kindRowOf, planCutHeights, planGraphicsContext, planGraphicsOf, planGeneratedLabels, planKeyOf, resolveViewProps, type BimElement, type ElementId, type ModelState, type PartInstance, type PlanGraphic, type PlanPen, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { kernelToScene } from "./coords";
 
 export interface LivePlanSegment {
@@ -96,8 +96,11 @@ function take(g: PlanGraphic, owner: string, segments: LivePlanSegment[], texts:
 /** The plan symbols the live plan draws over its cut, for the records on its levels. */
 export function livePlanSymbols(model: ModelState, opts: LivePlanOptions): LivePlanSymbols {
   const props = opts.view && resolveViewProps(model.elements, opts.view).props;
+  // A view stores its level by name or id; a plan face reads the id, as the printed plan resolves it.
+  const levelId = viewModelLevel(model, opts.levelId, props?.levelElevationMm)?.id ?? opts.levelId;
+  const generated = props && planGeneratedLabels(model, { props }, opts.view?.id ? taggedInView(model, opts.view.id) : new Set());
   const ctx = {
-    ...planGraphicsContext(model, { scale: opts.scale, levelId: opts.levelId, detail: opts.detail, drawing: "view", ...(opts.lookingUp !== undefined ? { lookingUp: opts.lookingUp } : {}), ...(props ? { viewHints: props } : {}), ...(props?.discipline ? { discipline: props.discipline } : {}), ...(opts.view?.id ? { viewId: opts.view.id } : {}) }),
+    ...planGraphicsContext(model, { scale: opts.scale, levelId, detail: opts.detail, drawing: "view", ...(opts.lookingUp !== undefined ? { lookingUp: opts.lookingUp } : {}), ...(props ? { viewHints: props } : {}), ...(props?.discipline ? { discipline: props.discipline } : {}), ...(opts.view?.id ? { viewId: opts.view.id } : {}) }),
     ...(props ? planCutHeights(model, { viewType: opts.lookingUp ? "ceiling_plan" : "floor_plan", props }) : {}),
   };
   const segments: LivePlanSegment[] = [];
@@ -105,9 +108,9 @@ export function livePlanSymbols(model: ModelState, opts: LivePlanOptions): LiveP
   for (const el of elementValues(model.elements)) {
     if (opts.levels && !opts.levels.has(levelOf(el))) continue;
     if (opts.hidden?.(el.id)) continue;
-    const labelHidden = props !== undefined && referenceMemberLabelHidden(model, { props }, el);
+    const labelHidden = generated !== undefined && !generated.label(el);
     // The printed plan's rule for a key: with its label, leader and box together.
-    if (props === undefined || !planKeyHidden(model, { props }, el)) for (const g of planKeyOf(el, ctx) ?? []) take(g, el.id, segments, texts);
+    if (generated === undefined || generated.key(el)) for (const g of planKeyOf(el, ctx) ?? []) take(g, el.id, segments, texts);
     if (!drawsSymbols(el, model, opts)) continue;
     const graphics = planGraphicsOf(el, ctx);
     if (!graphics) continue;
