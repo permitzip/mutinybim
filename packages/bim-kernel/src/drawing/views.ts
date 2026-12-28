@@ -70,6 +70,7 @@ import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, pla
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
 import { activeClassRegistry } from "../registry";
+import { classSolidsFace, hasClassSolids } from "../kinds/class-solids-point";
 import { classPlanKeyDiscipline } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic } from "../registry/kind-row-faces";
@@ -2885,7 +2886,8 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       if (shown.dashed) dashed.add(el.id);
       continue;
     }
-    if (el.kind === "slab") {
+    // A class with a body of its own (a fluted deck) is cut as that body, below; its outline pushed down would be a plate.
+    if (el.kind === "slab" && !(hasClassSolids() && classSolidsFace(el, model.elements, activeClassRegistry()))) {
       const into: BuildingCut[] = resolveElementMaterial(model, el)?.pattern === "water" ? waterCuts : slabCuts;
       const polys = slabSectionCuts(el, cut, ownFloor(model, el, floor));
       const materials = polys.length > 0 ? materialsOf(el) : [];

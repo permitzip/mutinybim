@@ -12,6 +12,8 @@ import type { Command } from "@permitzip/bim-kernel";
 
 const FT = 304.8;
 const IN = 25.4;
+/** Level 2, where both decks and their beams are. */
+const DECK_TOP = Math.round(12 * FT);
 const X0 = 1_020_000;
 const Y0 = 1_020_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
@@ -19,7 +21,7 @@ const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 export const METAL_DECK_GROUP = "group-s658-metal-deck";
 export const METAL_DECK_SHEET = "sheet-s658";
 export const METAL_DECKS = { roof: "s658-deck-roof", canopy: "s658-deck-canopy" } as const;
-export const METAL_DECK_VIEWS = { plan: "view-s658-plan", iso: "view-s658-3d" } as const;
+export const METAL_DECK_VIEWS = { plan: "view-s658-plan", iso: "view-s658-3d", section: "view-s658-section" } as const;
 
 const VALUES = {
   "struct.occupancy": "struct.roof_ordinary", "struct.deck_profile": "1.5B", "struct.deck_gauge": "22", "struct.deck_self_weight": 2,
@@ -63,15 +65,18 @@ export function showcaseMetalDeck(): readonly Command[] {
     // The crop box holds the 3D view to these two decks and what carries them.
     { type: "create_view", viewId: METAL_DECK_VIEWS.iso, name: "Metal deck roof bay and canopy", viewType: "three_d", crop: { min: at(-4, -4), max: at(52, 24) }, props: { discipline: "structure", scale: 96, groupDisplay: show } },
     { type: "set_3d_crop_box", viewId: METAL_DECK_VIEWS.iso, box: { center: { ...at(24, 10), z: 7 * FT }, halfSize: { x: 27 * FT, y: 14 * FT, z: 10 * FT }, rotationDeg: 0 } },
+    // Three feet cut across the ribs, so the sheet's folds show.
+    { type: "create_view", viewId: METAL_DECK_VIEWS.section, name: "1.5B deck profile", viewType: "section", crop: { min: { x: 0, y: DECK_TOP - 0.5 * FT }, max: { x: 3 * FT, y: DECK_TOP + 0.25 * FT } }, props: { scale: 8, discipline: "structure", groupDisplay: show, section: { start: at(5, 8), end: at(5, 11), depthMm: 0.5 * FT, direction: 1, showInDisciplines: ["documentation"] } } },
     { type: "create_sheet", sheetId: METAL_DECK_SHEET, number: "S-658", name: "STEEL ROOF DECK", discipline: "structure", group: "Structural", sortOrder: 398 },
     { type: "place_viewport", viewportId: "vp-s658-plan", sheetId: METAL_DECK_SHEET, viewId: METAL_DECK_VIEWS.plan, center: { x: 340, y: 160 } },
     { type: "place_viewport", viewportId: "vp-s658-3d", sheetId: METAL_DECK_SHEET, viewId: METAL_DECK_VIEWS.iso, center: { x: 340, y: 390 } },
+    { type: "place_viewport", viewportId: "vp-s658-section", sheetId: METAL_DECK_SHEET, viewId: METAL_DECK_VIEWS.section, center: { x: 640, y: 160 } },
     {
       type: "create_text_note", itemId: "note-s658-basis", ownerId: METAL_DECK_SHEET, at: { x: 560, y: 390 }, width: 180, textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "STEEL DECK BASIS", bold: true }] },
         { runs: [{ text: "1. THE DECK IS ITS OWN ELEMENT, NOT A SLAB. ITS LOAD GOES TO THE BEAMS, THEN THE GIRDERS, COLUMNS AND FOOTINGS." }] },
-        { runs: [{ text: "2. DECK WEIGHT, ALLOWABLE LOAD AND SPAN ARE INVENTED VALUES ENTERED ON THE DECK. WIND UPLIFT AND DIAPHRAGM SHEAR ARE NOT CHECKED." }] },
+        { runs: [{ text: "2. THE 1.5B SECTION IS A NOMINAL SHAPE, NOT A MAKER'S DRAWING. DECK WEIGHT, ALLOWABLE LOAD AND SPAN ARE INVENTED VALUES ENTERED ON THE DECK. WIND UPLIFT AND DIAPHRAGM SHEAR ARE NOT CHECKED." }] },
       ],
     },
   ];
