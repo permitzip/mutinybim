@@ -16,6 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.terrainWallContact`](#civilterrainwallcontact): Declares which terrain must reach the left or right face of a straight wall, between two plan points along it.
 - [`civil.terrainWallFindings`](#civilterrainwallfindings): Checks one saved terrain-to-wall contact with a length tolerance.
 - [`civil.buildGradingSurface`](#civilbuildgradingsurface): Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing.
+- [`civil.slopeTieIn`](#civilslopetiein): Runs cut and fill slopes out from a graded edge (a road's edge, a pad, any feature line) to a grading surface, and says where each lands, how far out, whether it is cut or fill, and which never land.
 - [`civil.earthwork`](#civilearthwork): Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with topsoil strip, cut shrink / fill swell factors, subgrade strata, and phase/zone breakdowns.
 - [`civil.gradingDiagnostics`](#civilgradingdiagnostics): Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`).
 - [`civil.timeOfConcentration`](#civiltimeofconcentration): Computes catchment Time of Concentration using Kirpich or multi-segment TR-55 (sheet, shallow concentrated, open channel) with optional IDF rainfall intensity and composite C (`civil.time_of_concentration`).
@@ -346,6 +347,66 @@ export default defineScript({
     // A walk with its top at grade shows over the surface.
     building.floor(ctx, { level: "L1", points: [{ x: units.ft(5), y: units.ft(5) }, { x: units.ft(9), y: units.ft(5) }, { x: units.ft(9), y: units.ft(25) }, { x: units.ft(5), y: units.ft(25) }], thickness: units.in(4), baseOffset: units.ft(100) });
     ctx.report("Proposed TIN", { fg });
+  },
+});
+```
+
+</details>
+
+## civil.slopeTieIn
+
+Runs cut and fill slopes out from a graded edge (a road's edge, a pad, any feature line) to a grading surface, and says where each lands, how far out, whether it is cut or fill, and which never land. Give both slopes as run for each 1 of rise; none is assumed. Slopes fan round outside corners and meet in a valley inside corners. Give spacing where the ground isn't one flat plane. draw: true also draws the daylight line (role daylight), one for each unbroken run, and refuses when slopes run into each other. A drawn line that no longer fits is listed. It changes no surface: build the slopes with civil.buildGradingSurface from the edge and the daylight line, then civil.earthwork for the volumes. Whether the soil stands at a slope isn't checked. For a live table: documents.placeCalcBlock(ctx, sheet, "civil.slope_tie_in", at, { subjectId: line, options: { surfaceId, side: "right", cutRun: 3, fillRun: 3, maxDistanceMm: 30000 } }).
+
+```ts
+slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn
+```
+
+Topics: civil, grading, daylight, daylight line, tie-in, tie into existing ground, side slope, cut slope, fill slope, embankment, catch point, road edge, pad, earthwork, C-126
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Slope a pad's edge out to existing ground, see where it lands, then draw the daylight line, build the slopes and
+ * count the fill.
+ *
+ * The pad is 10 x 10 m and stands 1 m above level ground, with 2:1 slopes. By hand: 100 m3 under the pad, 40 under four
+ * straight slopes, and 3.8 at the corners (four, each two triangles of 2 x 2 x sin 45 / 2 m2, a third of 1 m high).
+ * That is 143.8 m3.
+ *
+ * Run it: `npm run example -- slope-tie-in`.
+ */
+import { building, civil, defineScript, documents, units, type CivilSlopeTieIn } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+const at = (x: number, y: number, z: number) => ({ x: m(1000 + x), y: m(460 + y), elevation: m(z) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "C-127", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Slope a sample pad out to level ground, draw where it lands and count the fill." });
+    const level = building.level(ctx, { name: "Tie-in ground", elevation: m(0) });
+    const ground = civil.buildGradingSurface(ctx, { id: "tie-in-ground", name: "Tie-in ground", role: "existing", linearUnit: "m", level, featureLineIds: [], spotPoints: [at(-10, -10, 0), at(20, -10, 0), at(20, 20, 0), at(-10, 20, 0)] });
+    const pad = civil.featureLine(ctx, { id: "tie-in-pad", name: "Pad edge", role: "building_pad", closed: true, level, vertices: [at(0, 0, 1), at(10, 0, 1), at(10, 10, 1), at(0, 10, 1)] });
+
+    // Drawn counterclockwise, so the ground is on the right.
+    const spec = { line: pad, surface: ground, side: "right", cutSlope: 3, fillSlope: 2 } as const;
+    const tell = (title: string, t: CivilSlopeTieIn) => ctx.report(title, { lands: t.points.filter((p) => p.to).length, of: t.points.length, furthestFillMm: Math.round(t.furthestFillMm), toSortOut: t.problems.map((p) => p.message) });
+    // Too short a reach leaves every slope open, and says so.
+    tell("Looking 1.5 m out", civil.slopeTieIn(ctx, { ...spec, maxDistance: m(1.5) }));
+    const tie = civil.slopeTieIn(ctx, { ...spec, maxDistance: m(10), draw: true, level });
+    tell("Looking 10 m out", tie);
+
+    const lands = (tie.runs[0]?.points ?? []).map((p) => ({ x: mm(p.x), y: mm(p.y) }));
+    const graded = civil.buildGradingSurface(ctx, { id: "tie-in-graded", name: "Pad and slopes", role: "proposed", linearUnit: "m", level, featureLineIds: [pad, ...tie.createdIds], outerBoundary: lands });
+    const volume = civil.earthwork(ctx, { existingId: ground, proposedId: graded, cutShrinkFactor: 1, fillSwellFactor: 1 });
+    ctx.report("Earthwork", volume.ok ? volume.run.values.filter((v) => ["compacted_fill_m3", "bank_cut_m3"].includes(v.key)).map((v) => `${v.label}: ${typeof v.value === "number" ? v.value.toFixed(2) : v.value} ${v.unit}`) : volume.reason);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SLOPE TIE-IN", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, "civil.slope_tie_in", { x: mm(20), y: mm(20) }, { subjectId: pad, title: "PAD EDGE: SLOPES", options: { surfaceId: ground, side: "right", cutRun: 3, fillRun: 2, maxDistanceMm: 10_000 } });
   },
 });
 ```

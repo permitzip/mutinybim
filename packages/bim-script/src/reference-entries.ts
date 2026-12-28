@@ -7199,6 +7199,13 @@ export default defineScript({
     topics: ["civil", "grading", "tin", "delaunay", "surface", "breakline", "composite", "contours"],
   },
   {
+    name: "civil.slopeTieIn",
+    summary: "Runs cut and fill slopes out from a graded edge (a road's edge, a pad, any feature line) to a grading surface, and says where each lands, how far out, whether it is cut or fill, and which never land. Give both slopes as run for each 1 of rise; none is assumed. Slopes fan round outside corners and meet in a valley inside corners. Give spacing where the ground isn't one flat plane. draw: true also draws the daylight line (role daylight), one for each unbroken run, and refuses when slopes run into each other. A drawn line that no longer fits is listed. It changes no surface: build the slopes with civil.buildGradingSurface from the edge and the daylight line, then civil.earthwork for the volumes. Whether the soil stands at a slope isn't checked. For a live table: documents.placeCalcBlock(ctx, sheet, \"civil.slope_tie_in\", at, { subjectId: line, options: { surfaceId, side: \"right\", cutRun: 3, fillRun: 3, maxDistanceMm: 30000 } }).",
+    signature: "slopeTieIn(ctx: ScriptContext, spec: CivilSlopeTieInSpec): CivilSlopeTieIn",
+    topics: ["civil", "grading", "daylight", "daylight line", "tie-in", "tie into existing ground", "side slope", "cut slope", "fill slope", "embankment", "catch point", "road edge", "pad", "earthwork", "C-126"],
+    example: kitExampleSource("slope-tie-in"),
+  },
+  {
     name: "civil.earthwork",
     summary: "Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with topsoil strip, cut shrink / fill swell factors, subgrade strata, and phase/zone breakdowns.",
     signature: "earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult",
