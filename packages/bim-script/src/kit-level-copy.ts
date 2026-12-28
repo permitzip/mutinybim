@@ -161,6 +161,12 @@ export function copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyTo
   if (!isReadonlyArray(spec.levels) || spec.levels.length === 0) throw new ScriptRunError("building.copyToLevels needs levels: the level ids or names to copy to.");
   const firstId = ids[0] as string;
   const source = onWorking(ctx, "building.copyToLevels", (model) => {
+    // A partial read can hide a conflicting target wall or omit items from leftBehind.
+    if (slice && ids.some((id) => model.elements[id]?.kind === "wall" || model.elements[id]?.kind === "opening")) {
+      if (slice.areaOnly) throw new ScriptReadError("building.copyToLevels needs all walls and related records. Run without a level or zone filter.");
+      const missing = ["wall", "opening", "part", "drawing_item"].filter((kind) => !sliceHoldsAll(slice, kind));
+      if (missing.length) throw new ScriptReadError(`building.copyToLevels needs all walls and related records to check the target and report what stays behind. Add ${missing.join(", ")} to reads.kinds.`);
+    }
     const el = model.elements[firstId];
     const levelId = el ? copySourceLevelId(model.elements, el) : null;
     const level = levelId ? model.elements[levelId] : undefined;
