@@ -67,7 +67,7 @@ function MainLink({ id }: { id: string }) {
   if (target.branch !== "main") return <span>Opens a branch if shared · <a className="underline" href={`/m/${id}?view=plan`}>Open Main</a> · </span>;
   if (target.sheet === "ifc") return <span>Linked IFC · Opens in 3D · </span>;
   if (target.sheet === "level") return <span>Source contains only a level · </span>;
-  return <span>Opens sheet {target.sheet} · <a className="underline" href={`/m/${id}?view=3d`}>3D</a> · </span>;
+  return <span>Opens sheet {target.sheet} · <a className="underline" href={`/m/${id}?view=3d&opening=1`}>3D</a> · </span>;
 }
 
 /** One sheet in the grid: paper, then its name with what you can do, then a line about it. */

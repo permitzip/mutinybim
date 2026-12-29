@@ -14,7 +14,7 @@ export function openingSheet(id: string, entries = process.env.MUTINYBIM_WEB_OPE
 export function openHref(id: string, entries?: string) {
   const target = openingSheet(id, entries);
   const copy = target && target.branch !== "main" ? `branch=${target.branch}&` : "";
-  const view = !target || target.sheet === "level" ? "plan" : target.sheet === "ifc" ? "3d" : `sheet&sheet=${target.sheet}`;
+  const view = !target || target.sheet === "level" ? "plan" : target.sheet === "ifc" ? "3d&opening=1" : `sheet&sheet=${target.sheet}`;
   return `/m/${id}?${copy}view=${view}`;
 }
 
