@@ -15,6 +15,9 @@ Why the [structural graphics standard](../STRUCTURAL-GRAPHICS.md) is implemented
 | G7 | A new structural detail view stores the profile when created; existing views never gain it; `graphicsProfile: null` declines | Agents do not adopt an optional standard, and stored drawings must not move | `commands/views.ts` (`create_view`), `defaultForDisciplines` | Directed by the owner; replaces an earlier plan to enable this last. Awaiting review | Ordinary drawings look worse without role styles |
 | G8 | Values may change until the print test passes; then a change is a new id | Avoids migration code during tuning. Views on `usgs-1` move when values change | pack | Approved | Print test passes |
 | G9 | A peer that cannot read the field refuses an explicit choice; the default is left off instead. Printing is refused if no loaded add-on provides the named profile | No silent loss, and no silently wrong print | `commands/views.ts`, `bim-sync/src/protocol-version.ts`, `bim-sheets/src/pdf-core.ts` | Built; not separately approved | |
+| G11 | Built-in styles are add-on rows merged into the organization's styles, like built-in tag styles. Each sets only a line role | Nothing is written into a project. A style with a pen would refuse to print on either a line or a region, and would change unprofiled drawings | `bim-pack-structural/src/graphics-profile.ts`, `bim-kernel/src/organization/model.ts` | Built; not separately approved | A role needs a look as well as a width |
+| G12 | A region styled only by role, with no fill of its own, draws its outline only | Unhatched concrete stays valid, and no material is drawn that the author did not give | `drawing/graphic-style-items.ts` | Built; not separately approved | Authors expect the old grey fill |
+| G13 | The profile also carries dimension and leader end sizes and the placed view's title form. A project text style for view titles, or a dimension's named units, wins | These are paper shapes, like widths, so the existing painters read them; no second renderer | `drawing/graphics-profile.ts`, `annotation/annotations.ts`, `annotation/callouts.ts` | Built; not separately approved | A project needs these sizes apart from the widths |
 | G10 | Note arrangement stays an explicit, previewed step | Styling must not move a person's notes | `composeNotes` | Approved | |
 
 ## Why each width
@@ -34,6 +37,7 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - The model records no origin for a `weight`, so a helper's stamp looks like an author's choice. `drafting.detailTitle` stamps `wide` on its underline (0.50).
 - `drafting.elevationMarker` and `drafting.chain` draw ordinary lines: 0.35 unweighted, 0.25 with `thin`, 0.13 only with an annotation-role style.
 - Components' internal lines follow pens, not roles.
+- A detail holding a styled item still can't be saved to the detail library, built-in styles included.
 - **Plans are deferred.** Profiles apply to detail views only, so primary plan members at 0.50 are unbuilt.
 - **Activation covers new detail views with discipline `structure` only.** Changing an existing view's discipline does not add it, and views with no discipline get none.
 - **Print verification is required** before the values are frozen: print at actual size and at half size, and check that 0.13 leaders and 0.09 hatch stay continuous. If not, use 0.18 and 0.13. No print has been made.

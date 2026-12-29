@@ -33853,19 +33853,19 @@ export default defineScript({
 
 ## Structural details under graphic styles
 
-A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.
+A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name graphic styles: the built-in structural styles for cut concrete outlines, earth and the grade line, and one stored style for the centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.
 
 Run it: `npm run example -- structural-detail-styles`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-detail-styles.ts`](../../packages/bim-script/examples/structural-detail-styles.ts).
 
 ```ts
 /**
- * Structural details under graphic styles: a pad footing, a wall on a strip footing, and a slab on grade, each drawn as
- * native regions that name a stored graphic style, placed on sheet S-501.
+ * Structural details under graphic styles: a pad footing, a wall on a strip footing, and a slab on grade, placed on
+ * sheet S-501. Each item names a style that says what it is, and no line width is given.
  *
- * `drafting.graphicStyle` stores two styles once: cast-in-place concrete (opaque white under a heavy cut outline)
- * and earth fill (a hatch under a medium outline). Items name a style with `style`. An item's own `weight`, `pattern`,
- * `tone` or fill still wins over the style; an item that names no style draws as it always did. The projection pen
- * styles the grade line and the centerline. Run with `npm run example -- structural-detail-styles`.
+ * The built-in structural styles (`struct.cut-outline`, `struct.finished-grade`, `struct.secondary`, ...) need no
+ * `drafting.graphicStyle` call. Store a style only for a look they don't have, such as the centerline here, and give
+ * it a `lineRole` so it still takes a profile width. An item's own `weight`, `pattern`, `tone` or fill wins over its
+ * style. Run with `npm run example -- structural-detail-styles`.
  */
 import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
 
@@ -33877,30 +33877,31 @@ export default defineScript({
   reads: {},
   parameters: {},
   run(ctx) {
-    const concrete = drafting.graphicStyle(ctx, { name: "Cast-in-place concrete", fill: "opaque", cutPen: "heavy" });
-    const earth = drafting.graphicStyle(ctx, { name: "Earth", fill: "hatch", hatch: "earth", cutPen: "medium", tone: "halftone" });
-    const grade = drafting.graphicStyle(ctx, { name: "Grade line", projectionPen: "wide" });
-    const center = drafting.graphicStyle(ctx, { name: "Centerline", projectionPen: "thin", linePattern: "center" });
+    const center = drafting.graphicStyle(ctx, { name: "Centerline", projectionPen: "thin", linePattern: "center", lineRole: "annotation" });
+    // Cast-in-place concrete: the built-in cut outline over an opaque white fill the region states itself.
+    const concrete = { style: "struct.cut-outline", hatch: "solid", grey: 1 } as const;
+    const earth = { style: "struct.secondary", hatch: "earth", tone: "halftone" } as const;
+    const grade = "struct.finished-grade";
 
     // 1. Pad footing with a pedestal: two regions, each its own outline.
     const pad = drafting.view(ctx, { name: "PAD FOOTING WITH PEDESTAL", scale: 24, discipline: "structure" });
-    drafting.region(ctx, { view: pad, rect: { at: pt(-30, -30), width: inch(60), height: inch(30) }, style: earth });
-    drafting.region(ctx, { view: pad, rect: { at: pt(-24, -18), width: inch(48), height: inch(18) }, style: concrete });
-    drafting.region(ctx, { view: pad, rect: { at: pt(-9, 0), width: inch(18), height: inch(30) }, style: concrete });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-30, -30), width: inch(60), height: inch(30) }, ...earth });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-24, -18), width: inch(48), height: inch(18) }, ...concrete });
+    drafting.region(ctx, { view: pad, rect: { at: pt(-9, 0), width: inch(18), height: inch(30) }, ...concrete });
     drafting.line(ctx, { view: pad, from: pt(-40, 0), to: pt(-9, 0), style: grade });
     drafting.line(ctx, { view: pad, from: pt(0, -34), to: pt(0, 36), style: center });
 
     // 2. Wall on a strip footing: the wall and footing keep their own outlines at the interface.
     const wall = drafting.view(ctx, { name: "WALL ON STRIP FOOTING", scale: 24, discipline: "structure" });
-    drafting.region(ctx, { view: wall, rect: { at: pt(-18, -12), width: inch(36), height: inch(12) }, style: concrete });
-    drafting.region(ctx, { view: wall, rect: { at: pt(-6, 0), width: inch(12), height: inch(36) }, style: concrete });
+    drafting.region(ctx, { view: wall, rect: { at: pt(-18, -12), width: inch(36), height: inch(12) }, ...concrete });
+    drafting.region(ctx, { view: wall, rect: { at: pt(-6, 0), width: inch(12), height: inch(36) }, ...concrete });
     drafting.line(ctx, { view: wall, from: pt(-30, 0), to: pt(-6, 0), style: grade });
     drafting.line(ctx, { view: wall, from: pt(6, 0), to: pt(30, 0), style: grade });
 
     // 3. Slab on grade over compacted fill, with one explicit override: this slab edge is drawn at the item's own weight.
     const slab = drafting.view(ctx, { name: "SLAB ON GRADE", scale: 12, discipline: "structure" });
-    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -12), width: inch(72), height: inch(8) }, style: earth });
-    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -4), width: inch(72), height: inch(5) }, style: concrete, weight: "wide" });
+    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -12), width: inch(72), height: inch(8) }, ...earth });
+    drafting.region(ctx, { view: slab, rect: { at: pt(-36, -4), width: inch(72), height: inch(5) }, ...concrete, weight: "wide" });
 
     for (const view of [pad, wall, slab]) drafting.fitCrop(ctx, view, { margin: inch(0.35) });
 
@@ -33921,12 +33922,13 @@ Run it: `npm run example -- structural-graphics-profile`, or paste it to an assi
 
 ```ts
 /**
- * A pad footing drawn with the structural graphics profile: a new structural detail view takes `struct.usgs-1`, and each graphic
- * style says what its items are with `lineRole`, so the paper widths come from the profile.
+ * A pad footing drawn with the structural graphics profile: a new structural detail view takes `struct.usgs-1`, and
+ * each item names a built-in style that says what it is (`struct.cut-outline`, `struct.reinforcement`, ...), so the
+ * paper widths come from the profile. No style is created and no width is given.
  *
  * With the profile, bars print 0.50, cut concrete 0.35, finished grade 0.35, the dimension and leaders 0.13 and the
  * earth hatch 0.09 mm. Without it (`drafting.graphicsProfile(ctx, { view, profile: null })`) the same items print at
- * their styles' pens. The profile changes widths only. The sizes drawn are illustrations, not a design.
+ * their usual pens. The profile changes widths only. The sizes drawn are illustrations, not a design.
  * Run with `npm run example -- structural-graphics-profile`.
  */
 import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
@@ -33939,19 +33941,14 @@ export default defineScript({
   reads: {},
   parameters: {},
   run(ctx) {
-    const concrete = drafting.graphicStyle(ctx, { name: "Cut concrete", fill: "opaque", cutPen: "medium", lineRole: "cut_outline" });
-    const earth = drafting.graphicStyle(ctx, { name: "Earth under footing", fill: "hatch", hatch: "earth", cutPen: "thin", tone: "halftone", lineRole: "secondary" });
-    const bar = drafting.graphicStyle(ctx, { name: "Footing bar", projectionPen: "wide", lineRole: "reinforcement" });
-    const grade = drafting.graphicStyle(ctx, { name: "Grade", projectionPen: "medium", lineRole: "finished_grade" });
-
     const view = drafting.view(ctx, { name: "PAD FOOTING ON PROFILE", scale: 24, discipline: "structure" });
-    drafting.region(ctx, { view, rect: { at: pt(-48, -30), width: inch(96), height: inch(30) }, style: earth });
-    drafting.region(ctx, { view, rect: { at: pt(-36, -18), width: inch(72), height: inch(18) }, style: concrete });
-    drafting.region(ctx, { view, rect: { at: pt(-12, 0), width: inch(24), height: inch(30) }, style: concrete });
-    drafting.line(ctx, { view, from: pt(-60, 0), to: pt(-12, 0), style: grade });
-    drafting.line(ctx, { view, from: pt(12, 0), to: pt(60, 0), style: grade });
-    drafting.path(ctx, { view, points: [pt(-33, -15), pt(33, -15)], style: bar });
-    for (const x of [-9, 9]) drafting.path(ctx, { view, points: [pt(x, 27), pt(x, -13), pt(x < 0 ? -24 : 24, -13)], bendRadius: inch(3), style: bar });
+    drafting.region(ctx, { view, rect: { at: pt(-48, -30), width: inch(96), height: inch(30) }, hatch: "earth", tone: "halftone", style: "struct.secondary" });
+    drafting.region(ctx, { view, rect: { at: pt(-36, -18), width: inch(72), height: inch(18) }, style: "struct.cut-outline" });
+    drafting.region(ctx, { view, rect: { at: pt(-12, 0), width: inch(24), height: inch(30) }, style: "struct.cut-outline" });
+    drafting.line(ctx, { view, from: pt(-60, 0), to: pt(-12, 0), style: "struct.finished-grade" });
+    drafting.line(ctx, { view, from: pt(12, 0), to: pt(60, 0), style: "struct.finished-grade" });
+    drafting.path(ctx, { view, points: [pt(-33, -15), pt(33, -15)], style: "struct.reinforcement" });
+    for (const x of [-9, 9]) drafting.path(ctx, { view, points: [pt(x, 27), pt(x, -13), pt(x < 0 ? -24 : 24, -13)], bendRadius: inch(3), style: "struct.reinforcement" });
     drafting.dimension(ctx, { view, from: pt(-36, -30), to: pt(36, -30), offset: inch(0.4), kind: "linear" });
     drafting.note(ctx, { view, at: pt(84, 24), width: inch(1.6), text: "CAST-IN-PLACE CONCRETE PEDESTAL", leaders: [{ to: pt(12, 21), arrow: "filled_arrow" }] });
     drafting.note(ctx, { view, at: pt(84, -6), width: inch(1.6), text: "BOTTOM BARS, SEE SCHEDULE", leaders: [{ to: pt(27, -15), arrow: "filled_arrow" }] });

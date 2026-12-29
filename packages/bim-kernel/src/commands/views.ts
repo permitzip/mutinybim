@@ -19,7 +19,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, newViewGraphicsProfile } from "../drawing/graphics-profile";
+import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, isBuiltInGraphicStyle, newViewGraphicsProfile } from "../drawing/graphics-profile";
 import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
@@ -1638,6 +1638,8 @@ function checkGraphicStyleRef(model: ModelState, shape: DrawingItem["shape"], pa
   if (next === before) return;
   if (next !== undefined && !STYLED_ITEM_SHAPES.has(shape)) fail(`A ${shape} can't take a graphic style. Styles apply to lines, rectangles, circles, arcs, polylines, splines and regions.`, [itemId], "invalid_value");
   if (!peerReads(GRAPHIC_STYLES_FEATURE)) fail(GRAPHIC_STYLES_OLD_PEER, [itemId]);
+  // A built-in style is stored nowhere, so a peer without it could not draw the reference.
+  if (next !== undefined && isBuiltInGraphicStyle(next) && !peerReads(DRAFTING_GRAPHICS_PROFILE_FEATURE)) fail(GRAPHICS_PROFILE_UNREAD, [itemId]);
   if (next !== undefined && !organizationOf(model).graphicStyleById.has(next)) fail(`There is no graphic style "${next}". Create it first.`, [itemId], "element_not_found");
 }
 

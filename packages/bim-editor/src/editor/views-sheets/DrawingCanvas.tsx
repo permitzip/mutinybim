@@ -5318,9 +5318,9 @@ function SectionMarkerLinks({
       readonly backLabel: string | null
       readonly northCenter: Vec2 | null
     }> = []
-    const titleLook = viewTitleLook(model)
     for (const { view, frame, viewport } of views) {
       if (!viewport || view.viewType === 'schedule') continue
+      const titleLook = viewTitleLook(model, view)
       const backRef = referencingSheet(model, view)
       const layout = viewportTitleLayout(frame, viewport, view.name, !!backRef, titleLook, viewScaleText(model, viewport, view))
       const srcView = backRef ? model.elements[backRef.sourceViewId] : undefined

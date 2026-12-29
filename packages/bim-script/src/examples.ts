@@ -2026,7 +2026,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-detail-styles",
     title: "Structural details under graphic styles",
-    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name graphic styles: the built-in structural styles for cut concrete outlines, earth and the grade line, and one stored style for the centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
     topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
   },
   {
