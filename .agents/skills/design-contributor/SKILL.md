@@ -17,6 +17,14 @@ missing or inconsistent, flag the affected item and continue verified work.
 Compare a rendered plan and the exported legend with the reference before
 handoff. For electrical plans run the electrical-plan-symbols example too.
 
+**Check domestic water plans on every project.** Before routing, after
+editing and before handoff, follow the [pressure plan review](references/pressure-plans/README.md).
+Run the read-only plan and supply checks. Verify fixture marks, distinct
+service lines, native drops, shared takeoffs, wall alignment, supports and
+equipment views at print scale. Preserve evidence and unresolved items with
+the design. Reuse the checks across projects. Get dimensions, clearances,
+scope and exceptions from the current job.
+
 **Check a suspected gap.** Confirm the intended behavior and installed version.
 Check permissions, view settings, model data and the available commands and
 examples in `bim_script_reference`. For example, if a door disappears, inspect
