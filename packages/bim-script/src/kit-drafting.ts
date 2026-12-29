@@ -154,8 +154,8 @@ export interface DetailViewSpec {
   readonly scale?: number;
   readonly discipline?: string;
   readonly crop?: { readonly from: DraftPoint; readonly to: DraftPoint };
-  /** A graphics profile the view draws its line widths from, such as `struct.usgs-1` (`drafting.graphicsProfile`). */
-  readonly graphicsProfile?: string;
+  /** The graphics profile the view's line widths come from. Left out, a structural detail takes `struct.usgs-1`; `null` takes none. */
+  readonly graphicsProfile?: string | null;
   readonly id?: string;
 }
 
@@ -1004,7 +1004,7 @@ export const drafting = {
       props: {
         scale: spec.scale ?? 16,
         ...(spec.discipline ? { discipline: spec.discipline } : {}),
-        ...(spec.graphicsProfile ? { graphicsProfile: spec.graphicsProfile } : {}),
+        ...(spec.graphicsProfile !== undefined ? { graphicsProfile: spec.graphicsProfile } : {}),
       },
     });
     return viewId;

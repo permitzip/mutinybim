@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The structural graphics profile: opt-in on a detail view, widths only. What decides a width, what stays as it was,
+ * The structural graphics profile: the default for new structural detail views, widths only. What decides a width, what stays as it was,
  * and that the screen, SVG and PDF agree.
  */
 import { inflateSync } from "node:zlib";
@@ -24,7 +24,7 @@ const EMPTY: ModelState = { modelId: "gp", revision: asRevision(0), elements: {}
 
 /** One detail with a line of each sort the width rules tell apart. */
 function detail(graphicsProfile?: string): ModelState {
-  let m = run(EMPTY, { type: "create_view", viewId: "v", name: "DETAIL", viewType: "detail", props: { scale: 16, discipline: "structure", ...(graphicsProfile ? { graphicsProfile } : {}) } });
+  let m = run(EMPTY, { type: "create_view", viewId: "v", name: "DETAIL", viewType: "detail", props: { scale: 16, discipline: "structure", graphicsProfile: graphicsProfile ?? null } });
   m = run(m, { type: "create_graphic_style", styleId: "gs-bar", name: "Bar", projectionPen: "wide", lineRole: "reinforcement" });
   m = run(m, { type: "create_graphic_style", styleId: "gs-cut", name: "Cut", fill: "opaque", cutPen: "heavy", lineRole: "cut_outline" });
   m = run(m, { type: "create_graphic_style", styleId: "gs-plain", name: "Plain", projectionPen: "wide" });
@@ -105,6 +105,28 @@ describe("the structural graphics profile", () => {
     expect(attempt(m, { type: "set_view_properties", viewId: "p", props: { graphicsProfile: ID } })).toMatchObject({ ok: false, error: { message: expect.stringContaining("detail views only") } });
     expect(attempt(m, { type: "set_view_properties", viewId: "v", props: { graphicsProfile: "struct.nope" } })).toMatchObject({ ok: false, error: { message: expect.stringContaining(ID) } });
     expect(attempt(m, { type: "create_graphic_style", styleId: "gs-x", name: "X", projectionPen: "thin", lineRole: "nope" })).toMatchObject({ ok: false });
+  });
+
+  it("is stored on a new structural detail view unless the view declines it", () => {
+    const stored = (props: Record<string, unknown>, viewType = "detail", upgraded = true): unknown => {
+      const r = attempt(EMPTY, { type: "create_view", viewId: "n", name: "N", viewType, props }, upgraded);
+      if (!r.ok) throw new Error(r.error.message);
+      const view = r.model.elements[asElementId("n")];
+      return view?.kind === "view" ? view.props?.graphicsProfile : "no view";
+    };
+    expect(stored({ discipline: "structure" })).toBe(ID);
+    expect(stored({ discipline: "structure", graphicsProfile: null })).toBeUndefined();
+    expect(stored({ discipline: "mechanical" })).toBeUndefined();
+    expect(stored({})).toBeUndefined();
+    expect(stored({ discipline: "structure", level: "1" }, "floor_plan")).toBeUndefined();
+    // An older peer would drop the field, so creating the view still works and stores none.
+    expect(stored({ discipline: "structure" }, "detail", false)).toBeUndefined();
+  });
+
+  it("never gives an existing view the profile", () => {
+    const m = run(detail(), { type: "set_view_properties", viewId: "v", props: { discipline: "structure", scale: 12 } });
+    const view = m.elements[asElementId("v")];
+    expect(view?.kind === "view" ? view.props?.graphicsProfile : "no view").toBeUndefined();
   });
 
   it("is refused while a peer can't read it", () => {

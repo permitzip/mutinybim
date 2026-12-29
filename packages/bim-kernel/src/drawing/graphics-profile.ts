@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Graphics profiles: the paper line widths a view draws with when it opts in (`ViewProps.graphicsProfile`).
+ * Graphics profiles: the paper line widths a view draws with when it names one (`ViewProps.graphicsProfile`).
  * An add-on contributes a profile; the kernel holds no values and names no line role. A view without a profile
  * draws exactly as it always did: the painters only write `widthMm` when a profile is selected.
+ *
+ * A profile may be the default for a discipline. A new detail view of that discipline stores its id when it
+ * is created (`newViewGraphicsProfile`); views that already exist are never given one. `graphicsProfile: null`
+ * on the new view declines it.
  *
  * What decides a line's width on a profiled view, first match wins:
  *   1. the item's own `lineStyle.weight`, measured by the profile's `penMm`;
@@ -15,13 +19,13 @@
  * Only detail views draw with a profile.
  */
 import { detailComponent } from "../annotation/detailing";
-import type { DrawingItem } from "../documents";
+import type { DrawingItem, ViewProps } from "../documents";
 import { resolveViewProps } from "../documents";
 import { organizationOf } from "../organization/model";
 import { elementsOfKind } from "../store";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
-import type { ModelState, ViewElement } from "../types";
+import type { Discipline, ModelState, ViewElement } from "../types";
 import type { Pen, Primitive } from "./sheet";
 
 /** Peers that store `ViewProps.graphicsProfile` and a graphic style's `lineRole`. */
@@ -31,6 +35,8 @@ export interface GraphicsProfile {
   /** `<add-on>.<name>`, carrying its major version: a change that moves existing drawings is a new id. */
   readonly id: string;
   readonly label: string;
+  /** View disciplines whose new detail views take this profile unless they say otherwise. */
+  readonly defaultForDisciplines?: readonly Discipline[];
   /** What each pen measures for authored linework, paper mm. */
   readonly penMm: Readonly<Record<Pen, number>>;
   /** What each named line role measures; a graphic style picks one with `lineRole`. */
@@ -73,6 +79,17 @@ export function graphicsLineRoles(): string[] {
 }
 
 type DrawnView = Pick<ViewElement, "props" | "viewType">;
+
+/**
+ * The profile a view being created takes by default, or undefined. `resolved` is its props with any template
+ * applied. A diagram is not a drawing of construction, so it takes none. The first id wins if two claim a
+ * discipline, whatever order the add-ons loaded in.
+ */
+export function newViewGraphicsProfile(viewType: ViewElement["viewType"], resolved: ViewProps): string | undefined {
+  const { discipline, diagram, graphicsProfile } = resolved;
+  if (viewType !== "detail" || diagram || !discipline || graphicsProfile !== undefined) return undefined;
+  return graphicsProfiles().filter((p) => p.defaultForDisciplines?.includes(discipline)).map((p) => p.id).sort()[0];
+}
 
 /** The profile a view draws with (its template's lock applied), or null. */
 export function graphicsProfileOf(model: Pick<ModelState, "elements">, view: DrawnView): GraphicsProfile | null {

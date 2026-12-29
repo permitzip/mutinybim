@@ -10554,7 +10554,7 @@ export interface StructuralSymbolLink {
   readonly stated: string | null; readonly current: string | null;
 }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
-export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; graphicsProfile?: string; id?: string }
+export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; graphicsProfile?: string | null; id?: string }
 /** A target for a note leader to follow on a plan, section, elevation or detail; made by drafting.follow. */
 export interface DraftFollow { follows: string; anchor?: string; index?: number }
 /** Where a reference stands in a view: ok carries the point in view mm; the others say why not. */

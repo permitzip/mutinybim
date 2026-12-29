@@ -32,7 +32,8 @@ function run(model: ModelState, command: unknown): ModelState {
 function detail(discipline: (typeof DISCIPLINES)[number]): ModelState {
   let m: ModelState = { modelId: `iso-${discipline}`, revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const v = "v";
-  m = run(m, { type: "create_view", viewId: v, name: "DETAIL", viewType: "detail", props: { scale: 16, discipline } });
+  // Declined, so a discipline with a default profile is still measured without one.
+  m = run(m, { type: "create_view", viewId: v, name: "DETAIL", viewType: "detail", props: { scale: 16, discipline, graphicsProfile: null } });
   m = run(m, { type: "create_graphic_style", styleId: "gs-bar", name: "Bar", projectionPen: "wide" });
   m = run(m, { type: "create_graphic_style", styleId: "gs-cut", name: "Cut", fill: "opaque", cutPen: "heavy" });
   const add = (itemId: string, shape: string, points: ReadonlyArray<readonly [number, number]>, extra: Record<string, unknown> = {}) => {

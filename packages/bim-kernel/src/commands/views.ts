@@ -19,7 +19,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles } from "../drawing/graphics-profile";
+import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, newViewGraphicsProfile } from "../drawing/graphics-profile";
 import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
@@ -2519,7 +2519,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           }
         }
         const given = withCanonicalLevel(model, defaultViewProps(command.viewType, command.props));
-        const props: ViewProps = { ...given, ...newViewGraphicsHints(command.viewType, resolveViewProps(model.elements, { props: given }).props) };
+        const resolved = resolveViewProps(model.elements, { props: given }).props;
+        // Stored at creation, like the other new-view settings, so an existing view never changes how it prints.
+        const profile = command.props?.graphicsProfile === null || !peerReads(DRAFTING_GRAPHICS_PROFILE_FEATURE)
+          ? undefined
+          : newViewGraphicsProfile(command.viewType, resolved);
+        const props: ViewProps = { ...given, ...newViewGraphicsHints(command.viewType, resolved), ...(profile ? { graphicsProfile: profile } : {}) };
         checkProps(command.viewType, props, command.viewId, unitSystemOf(model));
         checkGraphicStyleSetChange(model, undefined, props.graphicStyleSetId, command.viewId);
         refuseArcGridHeads(model, command.props);

@@ -565,7 +565,7 @@ export default defineScript({
 
 ## drafting.graphicsProfile
 
-Sets or clears the graphics profile of a detail view, which fixes the paper line widths it prints: authored linework by its pen, notes, dimensions, leaders and callouts at annotation width, hatch at pattern width. `struct.usgs-1` (structural, provisional): thin 0.25, medium 0.35, wide and heavy 0.50, annotation 0.13, hatch 0.09 mm. A `drafting.graphicStyle` with a `lineRole` (`reinforcement`, `primary_member`, `cut_outline`, `finished_grade`, `secondary`, `annotation`, `material`) gives its items that role's width; an item's own `weight` wins. Widths only: geometry, wording, symbol sizes and text stay as they are. A view without a profile draws as before. Detail views only for now. `drafting.view` also takes `graphicsProfile`.
+Sets or clears the graphics profile of a detail view, which fixes the paper line widths it prints: authored linework by its pen, notes, dimensions, leaders and callouts at annotation width, hatch at pattern width. `struct.usgs-1` (structural, provisional): thin 0.25, medium 0.35, wide and heavy 0.50, annotation 0.13, hatch 0.09 mm. A `drafting.graphicStyle` with a `lineRole` (`reinforcement`, `primary_member`, `cut_outline`, `finished_grade`, `secondary`, `annotation`, `material`) gives its items that role's width; an item's own `weight` wins. Widths only: geometry, wording, symbol sizes and text stay as they are. A new detail view with `discipline: "structure"` takes `struct.usgs-1` by default; pass `graphicsProfile: null` to `drafting.view` to decline it. Existing views keep what they have, and a view without a profile draws as before. Detail views only for now.
 
 ```ts
 graphicsProfile(ctx: ScriptContext, spec: { view: string; profile: string | null }): void
@@ -579,7 +579,7 @@ Search phrases: structural drawing line weights, graphics profile, USGS profile,
 
 ```ts
 /**
- * A pad footing drawn with the structural graphics profile: the detail view selects `struct.usgs-1`, and each graphic
+ * A pad footing drawn with the structural graphics profile: a new structural detail view takes `struct.usgs-1`, and each graphic
  * style says what its items are with `lineRole`, so the paper widths come from the profile.
  *
  * With the profile, bars print 0.50, cut concrete 0.35, finished grade 0.35, the dimension and leaders 0.13 and the
@@ -602,7 +602,7 @@ export default defineScript({
     const bar = drafting.graphicStyle(ctx, { name: "Footing bar", projectionPen: "wide", lineRole: "reinforcement" });
     const grade = drafting.graphicStyle(ctx, { name: "Grade", projectionPen: "medium", lineRole: "finished_grade" });
 
-    const view = drafting.view(ctx, { name: "PAD FOOTING ON PROFILE", scale: 24, discipline: "structure", graphicsProfile: "struct.usgs-1" });
+    const view = drafting.view(ctx, { name: "PAD FOOTING ON PROFILE", scale: 24, discipline: "structure" });
     drafting.region(ctx, { view, rect: { at: pt(-48, -30), width: inch(96), height: inch(30) }, style: earth });
     drafting.region(ctx, { view, rect: { at: pt(-36, -18), width: inch(72), height: inch(18) }, style: concrete });
     drafting.region(ctx, { view, rect: { at: pt(-12, 0), width: inch(24), height: inch(30) }, style: concrete });

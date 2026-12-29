@@ -2,9 +2,9 @@
 import type { Command } from "@permitzip/bim-kernel";
 
 /**
- * S-543: the structural graphics profile. One pad footing with a pedestal, on a detail view that selects
+ * S-543: the structural graphics profile. One pad footing with a pedestal, on a detail view that takes
  * `struct.usgs-1`: its graphic styles name line roles, so bars print 0.50, cut concrete and grade 0.35, the dimension
- * and leaders 0.13 and the earth hatch 0.09 mm. The same detail beside it selects no profile, for comparison.
+ * and leaders 0.13 and the earth hatch 0.09 mm. The same detail beside it declines the profile, for comparison.
  * Geometry and wording are illustrations, not a design.
  */
 export const STRUCTURAL_GRAPHICS_SHEET = "sheet-s543";
@@ -19,13 +19,13 @@ const rect = (x: number, y: number, w: number, h: number) => [pt(x, y), pt(x + w
 export function showcaseStructuralGraphics(): readonly Command[] {
   const S = STRUCTURAL_GRAPHICS_STYLES;
   /** The same detail on a view of its own, so the sheet shows what the profile changes: widths, nothing else. */
-  const detail = (v: string, suffix: string, name: string, graphicsProfile?: string): Command[] => {
+  const detail = (v: string, suffix: string, name: string, graphicsProfile?: string | null): Command[] => {
     const item = (itemId: string, shape: "region" | "line" | "polyline", points: ReadonlyArray<{ x: number; y: number }>, styleRef: string): Command =>
       ({ type: "add_drawing_item", itemId: itemId + suffix, ownerId: v, shape, points, styleRef }) as Command;
     const note = (itemId: string, at: { x: number; y: number }, text: string, to: { x: number; y: number }): Command =>
       ({ type: "create_text_note", itemId: itemId + suffix, ownerId: v, at, width: 40, textSize: 2.38, paragraphs: [{ runs: [{ text }] }], leaders: [{ to, arrow: "filled_arrow" }] }) as Command;
     return [
-      { type: "create_view", viewId: v, name, viewType: "detail", props: { scale: 24, discipline: "structure", ...(graphicsProfile ? { graphicsProfile } : {}) }, crop: { min: pt(-64, -38), max: pt(132, 44) } } as Command,
+      { type: "create_view", viewId: v, name, viewType: "detail", props: { scale: 24, discipline: "structure", ...(graphicsProfile !== undefined ? { graphicsProfile } : {}) }, crop: { min: pt(-64, -38), max: pt(132, 44) } } as Command,
       item("it-s543-earth", "region", rect(-48, -30, 96, 30), S.earth),
       item("it-s543-footing", "region", rect(-36, -18, 72, 18), S.concrete),
       item("it-s543-pedestal", "region", rect(-12, 0, 24, 30), S.concrete),
@@ -47,7 +47,7 @@ export function showcaseStructuralGraphics(): readonly Command[] {
     { type: "create_graphic_style", styleId: S.bar, name: "Footing bar", projectionPen: "wide", lineRole: "reinforcement" },
     { type: "create_graphic_style", styleId: S.grade, name: "Finished grade", projectionPen: "medium", lineRole: "finished_grade" },
     ...detail(STRUCTURAL_GRAPHICS_VIEW, "", "PAD FOOTING ON THE STRUCTURAL GRAPHICS PROFILE", "struct.usgs-1"),
-    ...detail(STRUCTURAL_GRAPHICS_PLAIN_VIEW, "-plain", "THE SAME FOOTING WITHOUT THE PROFILE"),
+    ...detail(STRUCTURAL_GRAPHICS_PLAIN_VIEW, "-plain", "THE SAME FOOTING WITHOUT THE PROFILE", null),
     { type: "create_sheet", sheetId: STRUCTURAL_GRAPHICS_SHEET, number: "S-543", name: "STRUCTURAL GRAPHICS PROFILE", discipline: "structure", group: "Structural", sortOrder: 543 },
     { type: "place_viewport", viewportId: "vp-s543-pad", sheetId: STRUCTURAL_GRAPHICS_SHEET, viewId: STRUCTURAL_GRAPHICS_VIEW, center: { x: 230, y: 250 } },
     { type: "place_viewport", viewportId: "vp-s543-plain", sheetId: STRUCTURAL_GRAPHICS_SHEET, viewId: STRUCTURAL_GRAPHICS_PLAIN_VIEW, center: { x: 590, y: 250 } },
