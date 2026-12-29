@@ -20643,7 +20643,7 @@ Run it: `npm run example -- asset-generation`, or paste it to an assistant conne
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -20693,6 +20693,16 @@ const distribution: Basis = {
     { id: "brace", label: "Graded diagonal", a: { x: "x1", y: "y1", height: 6 }, b: { x: "x2", y: "y2", height: 10 }, section: { width: 0.375, depth: 0.5 }, reference: specified },
   ],
   sections: [{ id: "depot-cut", axis: "y", station: "y1" }],
+  // A gable over the depot as two declared roof planes. The ridge sits on D-Y2, 24 ft from the south eave and 28 ft
+  // from the north one, so the south plane is steeper: 24 × 0.35 = 28 × 0.30 = 8.4 ft, and both meet at the ridge.
+  envelopes: [
+    { id: "depot-roof", label: "Depot gable roof", surface: "multi_plane_cover", underside: 16, thickness: 0.75, reference: specified,
+      outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }],
+      planes: [
+        { id: "south", outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y1" }, { x: "x1", y: "y1" }], grade: { axis: "y", toward: "positive", rise: 0.35 } },
+        { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
+      ] },
+  ],
 };
 
 export default defineScript({
@@ -20713,7 +20723,7 @@ export default defineScript({
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
-      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
@@ -20741,7 +20751,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -30517,6 +30527,76 @@ export default defineScript({
     ctx.report("Projecting exit D3 only", { pads: pads(entrance), lighting: lighting(entrance), exitDoors: entrance.coverage.exitDoors, unchecked: entrance.coverage.uncheckedRoutes });
     ctx.report("Automatic exit discharge without designations", pads(all));
     ctx.report("Exit discharge sampled at the designated exit only", { pads: pads(designated), lighting: lighting(designated), exitDoors: designated.coverage.exitDoors, unchecked: designated.coverage.uncheckedRoutes });
+  },
+});
+```
+
+## Leave a blank mark blank instead of printing the type mark
+
+Two unit heaters of one type marked UH: one is UH-1, the other has no mark of its own. One plan sets typeMarkFallback: false and prints only UH-1. A second plan keeps the default and prints UH on the unmarked heater.
+
+Run it: `npm run example -- leave-blank-marks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/leave-blank-marks.ts`](../../packages/bim-script/examples/leave-blank-marks.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Leave a blank mark blank.
+ *
+ * A part with no mark of its own prints its type's mark on a plan. Where a
+ * blank mark is meant to be blank, set `typeMarkFallback: false` on the view:
+ *
+ * - a part's own mark still prints;
+ * - a tag somebody placed still prints what it says;
+ * - other views keep printing the type mark.
+ *
+ * `typeMarkFallback: true` puts it back. A view template that locks
+ * `annotations` can carry it.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- leave-blank-marks`.
+ */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(1800 + x), y: ft(1600 + y) });
+const crop = { from: at(-6, -4), to: at(20, 16) };
+const TYPE = "example.unit-heater";
+const BODY: [number, number][] = [[-300, -250], [300, -250], [300, 250], [-300, 250]];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Print no mark on the heater whose own mark is blank." },
+  reads: { levels: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "A unit heater whose type mark is UH",
+      types: [{
+        typeId: TYPE,
+        definition: {
+          familyName: "Unit heater", typeName: "Example, 600 x 500", category: "mechanical_equipment", typeMark: "UH",
+          typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+          geometry: [{ kind: "extrusion", profile: BODY, z: 0, height: 500 }],
+          symbol: [{ kind: "polyline", points: BODY, closed: true }],
+          tagFields: ["mark"],
+          source: { kind: "script", key: "leave-blank-marks" },
+        },
+      }],
+    });
+    equipment.place(ctx, { level, type: TYPE, at: at(3, 5), height: ft(8), mark: "UH-1" });
+    equipment.place(ctx, { level, type: TYPE, at: at(11, 5), height: ft(8), mark: "" });
+
+    const own = documents.planView(ctx, { level, name: "Level 1 - Own marks only", scale: 48, typeMarkFallback: false, crop });
+    const usual = documents.planView(ctx, { level, name: "Level 1 - Type marks", scale: 48, crop });
+
+    const sheet = documents.sheet(ctx, { number: "M-901", name: "Blank marks" });
+    documents.place(ctx, sheet, own, { x: units.mm(200), y: units.mm(200) });
+    documents.place(ctx, sheet, usual, { x: units.mm(500), y: units.mm(200) });
+
+    ctx.label("One plan leaves the unmarked heater blank; the other prints its type mark, UH");
   },
 });
 ```
@@ -57511,7 +57591,7 @@ export default defineScript({
 
 ## Compare local tracer concentrations on a floor plan
 
-Plot a synthetic masked grid as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.
+Play synthetic masked tracer snapshots as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.
 
 Run it: `npm run example -- tracer-slice`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/tracer-slice.ts`](../../packages/bim-script/examples/tracer-slice.ts).
 
@@ -57546,7 +57626,14 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "M-793", name: "Air tracer sample only" });
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(230) });
     // A later run needs only this update with its own provenance and cell values.
-    thermal.setTracerSlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows: samples(0.12) });
+    // Only test data. For a real run, import solved grids with their own timestamps.
+    const rows = samples(0.12);
+    thermal.setTracerSlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows,
+      playback: { stopSeconds: 300, outlets: [{ label: "Demo vent", removedFractions: [0, 0.2, 0.6, 0.88] }], frames: [
+        { seconds: 0, rows: samples(0) }, { seconds: 300, rows: samples(1.1) },
+        { seconds: 600, rows: samples(0.4) }, { seconds: 900, rows },
+      ] },
+    });
     ctx.report("Synthetic tracer field", { spaceId, plan, sheet, runId: "sample-B" });
     ctx.label("Refresh synthetic tracer overlay on M-793");
   },
