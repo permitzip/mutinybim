@@ -8,7 +8,8 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { frameForViewport, withUpgradePolicy, type Viewport, type ViewElement } from "@permitzip/bim-kernel";
+import { serverProtocol } from "@permitzip/bim-sync";
+import { frameForViewport, type Viewport, type ViewElement } from "@permitzip/bim-kernel";
 import { controls, defineScript, documents, runScript, searchReference, sliceModel, units, type PrintedSize } from "../src";
 
 installFirstPartyAddOns();
@@ -16,7 +17,7 @@ const showcase = createShowcaseDemoModel("printed-size");
 
 async function runOn(run: (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0]) => void) {
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run });
-  return withUpgradePolicy(() => true, () => runScript(script, { slice: sliceModel(showcase, script.manifest.reads, []), values: {}, scriptHash: "printed-size" }));
+  return runScript(script, { slice: sliceModel(showcase, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "printed-size" });
 }
 
 describe("documents.printedSize", () => {
