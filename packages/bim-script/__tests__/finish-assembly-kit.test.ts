@@ -63,7 +63,21 @@ describe("cost.finishAssembly", () => {
       const layered = building.wall(ctx, { level, from: p(0, 8), to: p(4, 8), thickness: mm(120), height: m(3), values: { "material.layer_set": "project.s" } });
       const layer = (materialId: string, thickness?: ReturnType<typeof mm>) => line({ kind: "layer", materialId, ...(thickness ? { thickness } : {}) }, { component: materialId, name: materialId });
       expect(cost.finishAssembly(ctx, spec([layered], layer("project.b"), layer("project.w"))).lines.map((l) => l.installed)).toEqual([24, 12]);
+      for (const thickness of [0 as never, mm(0), mm(-1)]) {
+        const driver = { kind: "layer", materialId: "project.b", thickness } as const;
+        expect(() => cost.finishAssembly(ctx, spec([layered], line(driver)))).toThrow(/thickness/);
+      }
       expect(cost.finishAssembly(ctx, spec([layered], layer("project.b", mm(12)))).notMeasured).toEqual([{ recipeId: "r", component: "project.b", elementId: layered, reason: "no_such_layer" }]);
+    });
+  });
+
+  it.each([0.5, 4.5])("counts only the jamb in the wall for a door at %s m", async (station) => {
+    await make((ctx, _level, wall) => {
+      building.door(ctx, { wall, along: m(station), width: m(1), height: m(2) });
+      const got = cost.finishAssembly(ctx, spec([wall], line(EDGES)));
+      // One metre of head and two metres of jamb, with no return at the free end.
+      expect(got.lines[0]?.installed).toBe(3);
+      expect(got.notMeasured).toEqual([]);
     });
   });
 

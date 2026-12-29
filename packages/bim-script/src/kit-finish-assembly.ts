@@ -77,7 +77,7 @@ function driverOf(line: FinishAssemblyLine, what: string): FinishDriver {
   assertKnownOptions(d, options, `${what} driver`);
   if (d.kind === "face" && d.faces !== undefined && d.faces !== 1 && d.faces !== 2) return fail(`${what}: faces is 1 or 2.`);
   if (d.kind === "layer") {
-    return { kind: "layer", materialId: text(d.materialId, `${what}: materialId`), ...(d.thickness ? { thicknessMm: read(d.thickness, "mm", `${what}: thickness must be a length.`) } : {}) };
+    return { kind: "layer", materialId: text(d.materialId, `${what}: materialId`), ...(d.thickness !== undefined ? { thicknessMm: read(d.thickness, "mm", `${what}: thickness must be a length.`) } : {}) };
   }
   if (d.kind === "opening_edges" && !isEdgeList(d.edges)) return fail(`${what}: edges is a list of "head", "jambs" and "sill".`);
   return d;

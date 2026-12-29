@@ -123,13 +123,23 @@ function openingEdgesMm(elements: Elements, el: BimElement, edges: readonly Fini
     if (!box) return "opening_shape";
     boxes.push(box);
   }
+  if (!boxes.length) return 0;
+  // Use the same developed length as the net wall face, including a curved path.
+  const lengthM = measureElement(elements, el)?.values["qto.length"];
+  if (lengthM === undefined || !Number.isFinite(lengthM) || lengthM <= 0) return "opening_shape";
+  const length = lengthM * 1000;
   // Two openings that touch share an edge that isn't there.
   const touch = boxes.some((a, i) => boxes.slice(i + 1).some((b) => a.minX <= b.maxX + SAME_MM && b.minX <= a.maxX + SAME_MM && a.minY <= b.maxY + SAME_MM && b.minY <= a.maxY + SAME_MM));
   if (touch) return "opening_shape";
   return boxes.reduce((sum, b) => {
     const top = Math.min(b.maxY, el.height), bottom = Math.max(b.minY, 0);
-    if (top <= bottom) return sum;
-    return sum + (edges.includes("head") && b.maxY < el.height - SAME_MM ? b.maxX - b.minX : 0) + (edges.includes("sill") && b.minY > SAME_MM ? b.maxX - b.minX : 0) + (edges.includes("jambs") ? 2 * (top - bottom) : 0);
+    const start = Math.max(0, b.minX), end = Math.min(b.maxX, length);
+    if (top <= bottom || end <= start) return sum;
+    // A cut flush with the end has no jamb there, just as a door has no sill at the floor.
+    const jambs = Number(start > SAME_MM) + Number(end < length - SAME_MM);
+    return sum + (edges.includes("head") && top < el.height - SAME_MM ? end - start : 0)
+      + (edges.includes("sill") && bottom > SAME_MM ? end - start : 0)
+      + (edges.includes("jambs") ? jambs * (top - bottom) : 0);
   }, 0);
 }
 
@@ -188,6 +198,7 @@ function check(assignments: readonly FinishAssignment[]): void {
       if (!(Number.isFinite(line.wasteRatio) && line.wasteRatio >= 0 && line.wasteRatio <= 10)) throw new RangeError(`${what}: waste must be 0 to 1000 %.`);
       if (line.times !== undefined && !(Number.isFinite(line.times) && line.times > 0)) throw new RangeError(`${what}: times must be more than 0.`);
       if (line.coversPerPackage !== undefined && !(Number.isFinite(line.coversPerPackage) && line.coversPerPackage > 0)) throw new RangeError(`${what}: what one package covers must be more than 0.`);
+      if (line.driver.kind === "layer" && line.driver.thicknessMm !== undefined && !(Number.isFinite(line.driver.thicknessMm) && line.driver.thicknessMm > 0)) throw new RangeError(`${what}: layer thickness must be more than 0.`);
       if (line.driver.kind === "opening_edges" && line.driver.edges.length === 0) throw new RangeError(`${what}: name the edges: head, jambs or sill.`);
       const first = byComponent.get(line.component);
       if (first && (first.name !== line.name || UNIT[first.driver.kind] !== UNIT[line.driver.kind] || first.coversPerPackage !== line.coversPerPackage || first.packageName !== line.packageName || first.wasteRatio !== line.wasteRatio))
