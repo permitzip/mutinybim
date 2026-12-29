@@ -32,7 +32,7 @@ export const cfsWallInputsRule = (pack: string): RuleDef => ({
   id: CFS_WALL_INPUTS_RULE_ID, version: 1, pack, severity: "error",
   title: "Steel wall framing that can't be framed, or a member over its strength",
   scope: "element", kinds: ["component"], reads, dependencyIds,
-  limits: "Only the walls, sizes and loads an engineer states. Strength covers what struct.cfs_member and the systems stated for the wall check, to AISI S100-16, S240-15 and S400-15.",
+  limits: "Only the walls, sizes and loads an engineer states. Strength covers what struct.cfs_member and the systems stated for the wall check, to AISI S100-16 and the recorded edition of S240 and S400, 2015 or 2020.",
   run: run("error", CFS_WALL_INPUTS_RULE_ID),
 });
 export const cfsWallReviewRule = (pack: string): RuleDef => ({

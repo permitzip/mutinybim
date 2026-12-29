@@ -30,18 +30,19 @@ Beside it:
 
 - [matrix.csv](matrix.csv): every comparison, one row each, with the reference,
   both numbers, the tolerance and what it leaves out. `matrix.mts` writes it.
-- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change.
-- [SWAY.md](SWAY.md): what a strap wall says of the building's lean (B2), what the
-  program does with it, and what sheathed walls would need.
+- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change, clause
+  by clause, and what the program does with each.
+- [SWAY.md](SWAY.md): what a wall says of the building's lean (B2), and what the
+  program does with it.
 - [S400-20-WALLS.md](S400-20-WALLS.md): which force each part of an S400-20 wall
-  has to hold, and which walls its rule fits.
+  has to hold, and how its rule is applied to each kind of wall.
 - [EXTERNAL-PROGRAMS.md](EXTERNAL-PROGRAMS.md): the outside projects looked at,
   their licenses and what each was used for.
 
 ## Editions and sources
 
-The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15,
-S400-15 and S230-19. The published numbers come from:
+The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15 or -20,
+S400-15 or -20, and S230-19. The published numbers come from:
 
 | Source | Used for | Read |
 | --- | --- | --- |
@@ -205,7 +206,10 @@ not a calculation, and it doesn't show that a clause was the right one to use.
 | S400-15 E1.3, E2.3, E6.3 | seismic factors and expected strength | agree |
 | S400-15 E3.4.1 | strap walls: grade, net section, height limit | agree |
 
-Not read this way: S230-19, S240-15's L-headers and B1.2.2, S400-15's strength
+S240-20 and S400-20 were then read beside the 2015 ones, for every clause the program
+checks. [EDITIONS.md](EDITIONS.md) says which changed. The other clauses are the same.
+
+Not read this way: S230-19, S240-15's L-headers, S400's strength
 tables (the program has none: they are typed in), and S100 clauses not listed.
 
 ## Checked elsewhere, by hand arithmetic in the tests

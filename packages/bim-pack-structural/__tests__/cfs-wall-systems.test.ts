@@ -180,3 +180,21 @@ it("checks a seismic panel only under a recorded AISI S400-15", async () => {
   // A wind panel never asks for it.
   expect(row((await frame(full)).info, "Sheathed panel").status).toBe("ok");
 });
+
+it("works every system out under S240-20 with no S400 record, and cites no 2015 clause", async () => {
+  const at2020 = await run(base.model, (ctx) => ctx.edit({
+    type: "supersede_determination", determinationId: "det-aisi_s240", newDeterminationId: "det-aisi_s240-20", title: "AISI S240", value: "AISI S240-2020",
+    inputs: [{ key: "instrument", value: "AISI S240" }, { key: "edition", value: "2020" }, { key: "source_reference", value: "Synthetic test record" }], reasoning: "Synthetic.", decidedBy: "Test", decidedAt: "2026-12-27T00:00:00Z", edition: "2020", confidence: "high",
+  }));
+  const said = { ...full, panels: [sheathed({ sway: { kind: "included", source: S } })] };
+  const [old, now] = [(await frame(said)).info, (await frame(said, {}, at2020)).info];
+  expect(now).toMatchObject({ engineering: "complete", editions: { s240: "2020", s400: null } });
+  const clauses = (i: SteelWallInfo) => i.design.flatMap((d) => d.checks.map((c) => `${d.target}: ${c.clause}`));
+  expect(clauses(now).filter((c) => /S[24][04]0-15/.test(c))).toEqual([]);
+  // Every check that named S240-15 names S240-20, the wind panel's and the header's among them.
+  expect(clauses(now)).toEqual(clauses(old).map((c) => c.replaceAll("S240-15", "S240-20")));
+  expect(row(now, "Sheathed panel").checks.map((c) => c.clause).join()).toMatch(/S240-20 B5\.2/);
+  expect(row(now, "Header").checks.map((c) => c.clause).join()).toMatch(/S240-20 B3\.3/);
+  // Nobody has said how the lean gets into the shear: 2020 leaves the panel open and 2015 doesn't.
+  expect([row((await frame(full)).info, "Sheathed panel").status, row((await frame(full, {}, at2020)).info, "Sheathed panel").status]).toEqual(["ok", "not_checked"]);
+});

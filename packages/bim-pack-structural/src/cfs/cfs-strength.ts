@@ -428,12 +428,17 @@ export type StudPlace = "interior" | "opening_lips" | "opening_web";
 /** Table B3.2.5.1-1, single studs: away from an opening, with the lips facing it, and with the web facing it. */
 const STUD_PLACE: Readonly<Record<StudPlace, number>> = { interior: 3.7, opening_lips: 2.78, opening_web: 1.85 };
 
+/** Track leg a seated stud bears on: the least, and the most S240-20 Eq. B3.2.5.1-1 counts. */
+const SEAT_IN = 1.25;
+const SEAT_MOST_IN = 2.375;
+export interface SeatTrack { readonly thicknessIn: number; readonly fuKsi: number; /** Its leg, which only S240-20 counts. */ readonly flangeIn?: number | undefined; /** Two studs side by side are not the single stud its longer leg and lower safety factor are for. Counted under S240-20 only. */ readonly studs?: number }
+
 /**
  * A stud's end seated in track, both flanges fastened, AISI S240-15 Eq.
  * B3.2.5.1-1. A stud beside an opening has a lower coefficient, and lower
  * again where its web faces the opening. Outside the tested range it is refused.
  */
-export function studInTrack(s: CfsShape, m: CfsMaterial, track: { thicknessIn: number; fuKsi: number }, at: StudPlace = "interior"): CfsStrength {
+export function studInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: StudPlace = "interior", edition: "2015" | "2020" = "2015"): CfsStrength {
   const clause = "S240-15 B3.2.5.1";
   const no = blocked(s, m, {}, clause);
   if (no) return no;
@@ -443,14 +448,21 @@ export function studInTrack(s: CfsShape, m: CfsMaterial, track: { thicknessIn: n
   }
   if (track.thicknessIn < 0.0346 || track.thicknessIn > 0.077) return { ok: false, clause, reason: "The track is outside the tested thickness range." };
   if (at !== "interior" && track.thicknessIn < t) return { ok: false, clause, reason: "Track thinner than a stud beside an opening is not covered." };
-  let nominal = cripplingForce(s, m.fyKsi, 1.25, STUD_PLACE[at], 0.19, 0.74, 0.019);
+  // S240-20 lets a stud away from openings count the whole track leg. S240-15 counts 1-1/4 in of it anywhere.
+  const leg = edition === "2020" ? track.flangeIn : undefined;
+  if (leg !== undefined && (leg < SEAT_IN - 1e-9 || leg > SEAT_MOST_IN + 1e-9)) return { ok: false, clause, reason: `The track's leg is ${leg} in. The tested range is ${SEAT_IN} to ${SEAT_MOST_IN} in.` };
+  const pair = edition === "2020" && track.studs === 2;
+  if (pair && track.thicknessIn < t) return { ok: false, clause, reason: "Track thinner than a pair of studs is not covered." };
+  const bearing = at === "interior" && !pair ? leg ?? SEAT_IN : SEAT_IN;
+  let nominal = cripplingForce(s, m.fyKsi, bearing, STUD_PLACE[at], 0.19, 0.74, 0.019);
   let mode = "stud web crippling in the track";
   if (track.thicknessIn < t) {
     const tear = 0.6 * track.thicknessIn * (20 * track.thicknessIn + 0.56) * track.fuKsi;
     if (tear < nominal) { nominal = tear; mode = "track tear-through"; }
   }
-  const inside = at === "interior";
-  return { ok: true, nominal, safety: inside ? 1.7 : 1.9, phi: inside ? 0.9 : 0.85, mode, clause, notes: [] };
+  const inside = at === "interior" && !pair;
+  const notes = edition === "2015" ? [] : [bearing > SEAT_IN ? `bearing on ${bearing} in of track leg` : `bearing on ${SEAT_IN} in${inside && leg === undefined ? ", the least, because the track's leg isn't stated (flangeIn)" : ""}`];
+  return { ok: true, nominal, safety: inside ? 1.7 : 1.9, phi: inside ? 0.9 : 0.85, mode, clause, notes };
 }
 
 /** The most axial load a curtain wall stud may have, kips: AISI S240-15's own definition. The tested track rule is written for those studs only. */
@@ -462,8 +474,8 @@ export const CURTAIN_WALL_KIP = 0.2;
  * words, so it takes the lower of it (where its range holds) and Section G5
  * over a 1-1/4 in track leg.
  */
-export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: { thicknessIn: number; fuKsi: number }, at: StudPlace, axialKip: number, hole?: CfsHole): CfsStrength {
-  const tested = studInTrack(s, m, track, at);
+export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: StudPlace, axialKip: number, hole?: CfsHole, edition: "2015" | "2020" = "2015"): CfsStrength {
+  const tested = studInTrack(s, m, track, at, edition);
   if (axialKip <= CURTAIN_WALL_KIP) return tested;
   const general = webCrippling(s, m, 1.25, "end-one-flange", { hole });
   if (!general.ok) return general;

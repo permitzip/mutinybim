@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command } from "@permitzip/bim-kernel";
 import {
-  CFS_SHEET_ID, CFS_STRAP_WALL_SHEET_ID, CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsWallValues, FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, floorSettingValues, FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, type CfsWallSettingsInput,
+  CFS_SHEAR_WALL_SHEET_ID, CFS_SHEET_ID, CFS_STRAP_WALL_SHEET_ID, CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsWallValues, FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, floorSettingValues, FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, type CfsWallSettingsInput,
 } from "@permitzip/bim-pack-structural";
 
 /**
@@ -63,6 +63,15 @@ const STRAP_2020 = {
   "strap.widthIn": 4, "strap.thicknessIn": 0.0566, "strap.fyKsi": 50, "strap.fuKsi": 65, "strap.faces": 1, "strap.ry": 1.1, "strap.rt": 1.1, "strap.source": SYN, "strapEnd.kind": "welded", "strapEnd.availableLb": 13_000, "strapEnd.source": SYN,
   "chord.designation": "600S250-97", "chord.count": 2, "chord.fyKsi": 50, "chord.fuKsi": 65, "chord.materialSource": SYN, "chord.gravityLb": 1500, "chord.leastGravityLb": 800, "chord.lyIn": 54, "chord.ltIn": 54, "chord.bracingSource": SYN, "chord.end.kind": "connector", "chord.end.source": SYN,
   "holdDown.availableLb": 14_000, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 12_000, "shearAnchorage.source": SYN, "drift.amplify": 3.5, "drift.limitIn": 2.7, "drift.source": SYN,
+};
+/** A sheathed wall by itself, under the same edition: finish on its other face, and a B2 of its own. */
+const SHEATHED_2020 = {
+  edition: "2020", basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 2800, combination: "1.2D + 1.0E", loadSource: SYN, "sway.kind": "factor", "sway.b2": 1.08, "sway.method": "LRFD", "sway.source": SYN, "finish.kind": "stated", "finish.meanPlf": 220, "finish.source": SYN,
+  "sheathing.material": "wood", "sheathing.nominalPlf": 900, "sheathing.table.document": "Synthetic, not a standard's value", "sheathing.table.table": "Synthetic table", "sheathing.table.row": "Synthetic row, 6 in edges", "sheathing.table.maxAspect": 2, "sheathing.table.minMils": 33,
+  "sheathing.blocked": true, "sheathing.edgeScrewIn": 6, "sheathing.stiffness.thicknessIn": 0.4375, "sheathing.stiffness.panel": "osb", "sheathing.stiffness.gKsi": 200, "sheathing.stiffness.source": SYN, "sheathing.detail": SYN,
+  "framing.stud": "600S162-54", "framing.track": "600T125-54", "framing.fyKsi": 50, "framing.spacingIn": 16,
+  "chord.designation": "600S162-68", "chord.count": 2, "chord.fyKsi": 50, "chord.fuKsi": 65, "chord.materialSource": SYN, "chord.gravityLb": 1500, "chord.leastGravityLb": 800, "chord.lyIn": 48, "chord.ltIn": 48, "chord.bracingSource": SYN, "chord.end.kind": "connector", "chord.end.source": SYN,
+  "holdDown.availableLb": 14_000, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 12_000, "shearAnchorage.source": SYN, "collector.share": 0.5, "collector.availableLb": 6000, "collector.source": SYN, "drift.amplify": 4, "drift.limitIn": 2.7, "drift.source": SYN,
 };
 type Ends = readonly [readonly [number, number], readonly [number, number]];
 type Side = readonly [string, Ends];
@@ -145,6 +154,10 @@ export function showcaseSteelFramingSheet(): readonly Command[] {
       block: { template: "Strap-braced steel wall (AISI S400, S240)", title: "STRAP WALL UNDER S400-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_STRAP_WALL_SHEET_ID, options: { ...STRAP_2020 } } },
     } as Command,
     {
+      type: "add_field_block", itemId: "calc-s631-sheathed-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 560, y: 380 }, textSize: 1.4,
+      block: { template: "Sheathed steel shear wall (AISI S400, S240)", title: "SHEATHED WALL UNDER S400-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_SHEAR_WALL_SHEET_ID, options: { ...SHEATHED_2020 } } },
+    } as Command,
+    {
       type: "create_text_note", itemId: "note-s631-basis", ownerId: STEEL_FRAMING_SHEET, at: { x: 560, y: 24 }, width: 200, textSize: 2.1,
       paragraphs: [{ runs: [{ text: "STEEL FRAMING WORKED OUT FROM THE WALLS", bold: true }] }, ...[
         "1. THE ENGINEER STATES STUD, TRACK, SPACING, HEADER, PUNCHOUTS, BRIDGING, BEARING AND LOADS. THE MEMBERS FOLLOW THE WALL AND ITS OPENINGS, AND CHANGE WITH THEM.",
@@ -152,7 +165,7 @@ export function showcaseSteelFramingSheet(): readonly Command[] {
         "3. THE WEST WALL IS WOOD. STEEL TRACK AND WOOD PLATES BUTT AT THE CORNERS AND ARE NEVER LAPPED.",
         "4. BRIDGING COUNTS AS BRACING ONLY FOR THE STRENGTH, STIFFNESS AND ANCHORAGE STATED FOR IT.",
         "5. PASSING MEMBERS DO NOT MAKE A FINISHED DESIGN. THE SOUTH WALL'S TRACK, HEADERS, UPLIFT, ANCHORS AND STRAPPED BAY ARE WORKED OUT FROM THE WALL AS WELL, FROM STATED LOADS AND CONNECTION STRENGTHS. ITS CHORDS AND HOLD-DOWN ALSO TAKE WHAT A STATED WALL ABOVE BRINGS. THE OTHER WALLS LEAVE UPLIFT AND THE LATERAL SYSTEM OPEN.",
-        "6. THE STRAPPED BAY STAYS NOT CHECKED: NOTHING SAYS WHETHER ITS SHEAR HAS THE BUILDING'S LEAN IN IT (S100 C1.2.1.1). THE S400-20 WALL BESIDE GIVES A B2 FOR ITS OWN.",
+        "6. THE STRAPPED BAY STAYS NOT CHECKED: NOTHING SAYS WHETHER ITS SHEAR HAS THE BUILDING'S LEAN IN IT (S100 C1.2.1.1). THE TWO S400-20 WALLS BESIDE GIVE A B2 FOR THEIR OWN.",
         "SYNTHETIC LOADS AND STRENGTHS. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,

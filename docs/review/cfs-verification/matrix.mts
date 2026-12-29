@@ -125,8 +125,31 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts
   const row = { f: "cfs-sway.ts", i: "3000 lb x 1.15, 9 x 8 ft, chord gravity 1500 and 800 lb", r: "Hand arithmetic", t: "Same agent", tol: "0.5", why: "worked to four figures", ls: "lateral load", lim: "Shows the rule is built as read, not that it is read right. The B2 is stated, not worked out", e: `${S100} C1.2.1.1, CFS-P2-13` };
   for (const [what, w, g] of [["chord axial, lb", 5381.25, got.chordCompressionLb], ["uplift, lb", 3081.25, got.upliftLb], ["chord moment, lb-ft", 970.3, got.checks.find((c: { key: string }) => c.key === "chord_bending").demand]] as const) add({ ...row, c: `Strap wall with a stated B2: ${what}`, w, g, d: Math.abs(g - w) < 0.5 ? "PASS" : "FAIL" });
 }
+// S400-20 E1.3.3 and E2.3.3 on sheathed walls, and S240-20 B3.2.5.1, by hand from the clauses. The table strength is synthetic.
+{
+  const { cfsShearWallSchema, checkCfsShearWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-shear-wall.ts"));
+  const { cfsMemberSchema, checkCfsMember } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-member.ts"));
+  const s = "case", none = { kind: "none", source: s }, plf = (meanPlf: number) => ({ kind: "stated", meanPlf, source: s });
+  const wall = (o: object, b: object) => checkCfsShearWall(cfsShearWallSchema.parse({ edition: "2020", finish: plf(220), sway: { kind: "included", source: s }, basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 2500, combination: s, loadSource: s, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
+    sheathing: { material: "wood", nominalPlf: 900, table: { document: s, table: s, row: s, maxAspect: 4, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: s, ...b }, chord: { designation: "600S162-68", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 1500, leastGravityLb: 800, lyIn: 48, ltIn: 48, bracingSource: s, end: { kind: "connector", source: s } }, ...o }));
+  const plain = "S400-20 E1.3.3, B3", chosen = `${plain}, CFS-P2-17`, steelSheet = "S400-20 E2.3.3, B3, CFS-P2-18", read = "Shows the rule is built as read, not that it is read right";
+  const walls: [string, object, object, number, string, string][] = [
+    ["bare", { finish: none }, {}, 8640, plain, read], ["finish 220 plf", {}, {}, 9680, plain, read], ["exactly 2 to 1", { lengthFt: 4.5 }, {}, 5445, plain, read], ["finish 900 plf, at the 1.8 limit", { finish: plf(900) }, {}, 12960, plain, read],
+    ["2.25 to 1", { lengthFt: 4 }, {}, 4400, chosen, `${read}. The clause doesn't say which strength divides the finish; the least is used`], ["both faces", {}, { faces: 2 }, 19360, chosen, `${read}. The finish is divided by one face's strength`],
+    ["steel sheet", {}, { material: "steel" }, 9680, steelSheet, `${read}. The clause names the wood panels' table`], ["steel sheet, unblocked, bare", { finish: none }, { material: "steel", blocked: false }, 6264, `${steelSheet}, P2-17`, `${read}. The finish is divided by the reduced strength`],
+    ["gypsum", { finish: undefined, lengthFt: 10 }, { material: "gypsum" }, 13500, "S400-20 E6.3.3, B3", read],
+  ];
+  for (const [name, o, b, w, e, lim] of walls) add({ c: `S400-20 sheathed wall, ${name}: expected strength, lb`, f: "cfs-shear-wall.ts", i: "900 lb/ft synthetic, 9 ft tall, 8 ft long unless said; cfs-2020.test.ts", r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to the pound", ls: "expected strength", e, lim, w, g: wall(o, b).expectedLb, d: Math.abs(wall(o, b).expectedLb - w) < 1 ? "PASS" : "FAIL" });
+  for (const [edition, flangeIn, w] of [["2015", 2, 969], ["2020", 1.25, 969], ["2020", 2, 1168], ["2020", 2.375, 1254]] as const) {
+    const g = checkCfsMember(cfsMemberSchema.parse({ edition, designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: s, method: "ASD", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb: 0, uniformPlf: 60, combination: s, loadSource: s, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, flangeIn } })).checks.find((c: { key: string }) => c.key === "end").capacity;
+    add({ c: `Stud end in track, S240-${edition.slice(2)}, ${flangeIn} in leg, lb`, f: "cfs-strength.ts studInTrack", e: `S240-${edition.slice(2)} B3.2.5.1`, i: "600S162-54, Fy 50, ASD", r: "Hand arithmetic", t: "Same agent", w, g, tol: "1 lb", why: "worked to four figures", ls: "web crippling", d: Math.abs(g - w) < 1 ? "PASS" : "FAIL", lim: read });
+  }
+}
 un("B2 from a story's gravity load and drift", "cfs-sway.ts", `${S100} C1.2.1.2`, "UNSUPPORTED", "The engineer states it, CFS-P2-13");
-un("Building's lean on sheathed walls (P-Delta)", "cfs-shear-wall.ts", `${S100} C1.2.1.1`, "UNSUPPORTED", "Not said by the result, CFS-P2-15");
+un("Drift of Type II, unblocked, gypsum and fiberboard walls", "cfs-shear-wall.ts", "S400-20 E1.4.2.3, E2.4.2.3, E6.4.1.4", "UNSUPPORTED", "No equation in the standard. A test or analysis is stated");
+un("Openings inside a Type I wall", "cfs-shear-wall.ts", "S400-20 E1.4.1", "UNSUPPORTED", "Force transfer around them isn't worked out");
+un("Webs with h/t from 200 to 260", "cfs-strength.ts webCrippling", "S240-20 B1.6", "UNSUPPORTED", "Refused in both editions, CFS-P2-22");
+un("15% more bending in floor joists", "cfs-deck-design.ts", "S240-20 B2.2.1", "UNSUPPORTED", "Optional and left out, CFS-P2-22");
 const q = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
 writeFileSync(join(import.meta.dirname, "matrix.csv"), [cols, ...rows].map((r) => r.map(q).join(",")).join("\n") + "\n");
 const by: Record<string, number> = {}; rows.forEach((r) => (by[r[14]!] = (by[r[14]!] ?? 0) + 1)); console.log(rows.length, by);

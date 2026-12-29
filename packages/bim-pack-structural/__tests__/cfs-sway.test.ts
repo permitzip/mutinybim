@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  *
- * How the building's lean (P-Delta, S100 C1.2.1.1's B2) gets into a strap wall.
- * Every seismic wall has to say. The hand case was worked from the clause's own
+ * How the building's lean (P-Delta, S100 C1.2.1.1's B2) gets into a strap or
+ * sheathed wall. Every seismic strap wall has to say, and every wall under 2020. The hand case was worked from the clause's own
  * two sums before the program had the rule, by the same agent that wrote it.
  */
 import { CFS_STRAP_WALL_CALC, cfsStrapWallSchema, checkCfsStrapWall, type CfsStrapWallInput } from "@permitzip/bim-pack-structural";
@@ -43,10 +43,12 @@ describe("a strap wall has to say how the building's lean gets into its shear", 
       // Saying it, or a B2 of 1, moves no number.
       for (const sway of [included, factor(1)]) expect(numbers(wall({ ...o, sway }))).toBe(numbers(r));
     }
-    // A wind wall with nothing to bend its chords keeps its line, and can still say.
+    // A 2015 wind wall with nothing to bend its chords keeps its line, and can still say. Under 2020 it has to.
     const quiet = wall({ ...wind, strap: both });
     expect([quiet.passes, at(quiet, "sway"), quiet.external.some((x) => x.includes("P-Delta"))]).toEqual([true, undefined, true]);
     expect(at(wall({ ...wind, strap: both, sway: included }), "sway").status).toBe("ok");
+    const now = wall({ ...wind, strap: both, edition: "2020" });
+    expect([now.passes, at(now, "sway").status, now.external.some((x) => x.includes("P-Delta"))]).toEqual([false, "not_checked", false]);
   });
   it("never asks for a shear with the lean and says the ratio is higher at once", () => {
     for (const sway of [undefined, included, factor(1.1), small(0.05)]) {
@@ -121,10 +123,11 @@ describe("a chord that bends where the wall already yields", () => {
 });
 
 describe("the lean left out by the building code", () => {
-  it("is taken for a seismic wall up to a coefficient of 0.1, with a caution, and no number moves", () => {
+  it("is recorded for a seismic wall up to a coefficient of 0.1, and doesn't close S100's own rule", () => {
     const r = wall({ sway: small(0.1) });
-    expect(at(r, "sway")).toMatchObject({ status: "ok", caution: expect.stringMatching(/S100 C1\.2\.1\.1 has no such limit.*12% more/) as string });
-    expect(r).toMatchObject({ passes: true, sway: { kind: "not_required", b2: null, shearLb: 3000 } });
+    // 1 / (1 - 0.1) = 1.11.
+    expect(at(r, "sway")).toMatchObject({ status: "not_checked", how: expect.stringMatching(/doesn't set aside S100 C1\.2\.1\.1.*about 1\.11/) as string });
+    expect(r).toMatchObject({ passes: false, complete: false, sway: { kind: "not_required", b2: null, shearLb: 3000 } });
     expect(numbers(r)).toBe(numbers(wall()));
     expect(why({ sway: small(0.11) })).toMatch(/over 0\.1/);
     expect(why({ ...wind, sway: small(0.05) })).toMatch(/Only a seismic design/);
@@ -138,9 +141,9 @@ it("prints the shear before and after in the calculation", () => {
   expect([run({}), run({ sway: included })].map((v) => v[0]!.value)).toEqual(["incomplete", "passes"]);
 });
 
-it("is for strap panels: a sheathed one refuses it", () => {
+it("is an input of both kinds of panel", () => {
   const place = { name: "A", fromMm: 0, toMm: 2438, shearLb: 1000, combination: S, loadSource: S, basis: "seismic", chord: { count: 2, gravityLb: 0, leastGravityLb: 0, lyIn: 48, ltIn: 48, bracingSource: S }, sway: included } as const;
   expect(cfsWallSystemsSchema.safeParse({ panels: [{ ...place, kind: "strap", strap }] }).success).toBe(true);
   const issues = cfsWallSystemsSchema.safeParse({ panels: [{ ...place, kind: "sheathed", sheathing: {} }] }).error?.issues ?? [];
-  expect(JSON.stringify(issues)).toMatch(/sway/);
+  expect(JSON.stringify(issues)).not.toMatch(/sway/);
 });

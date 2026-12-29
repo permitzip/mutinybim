@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { availableStrength, factorText, type CfsCheck } from "./cfs-check";
+import { cfsEditionOf, cfsFramingEditionSchema, underEdition } from "./cfs-edition";
 import { coldWorkYield } from "./cfs-cold-work";
 import { parseCfsDesignation, cfsGross, type CfsShape } from "./cfs-section";
 import {
@@ -29,6 +30,8 @@ const words = z.string().trim().min(3).max(300);
 export const cfsEndSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("track"), thicknessIn: inches, fuKsi: inches, place: z.enum(["interior", "opening_lips", "opening_web"]).default("interior"),
+    /** The track's leg. S240-20 counts all of it under a single stud away from openings. Left out, 1-1/4 in counts. */
+    flangeIn: inches.optional(),
     /** Under an axial load: the largest gap allowed between the stud's cut end and the track's web, and where that is specified. */
     seat: z.strictObject({ gapIn: z.number().finite().nonnegative().max(0.5), source: words }).optional(),
   }),
@@ -41,6 +44,8 @@ export type CfsEnd = z.output<typeof cfsEndSchema>;
 export const cfsHoleSchema = z.strictObject({ depthIn: inches, lengthIn: inches, spacingIn: inches, endClearIn: inches });
 
 export const cfsMemberSchema = z.strictObject({
+  /** The edition of S240 its ends, sheathing and framing rules come from. Left out: 2015. S100 is the same for both. */
+  edition: cfsFramingEditionSchema.optional(),
   designation: z.string().trim().min(6).max(20),
   /** From the maker's own literature, where they differ from the trade's usual ones. */
   dimensions: z.strictObject({ webIn: inches.optional(), flangeIn: inches.optional(), lipIn: inches.optional(), radiusIn: inches.optional(), thicknessIn: inches.optional(), source: words }).optional(),
@@ -124,6 +129,14 @@ export function shapeOf(input: Pick<CfsMemberParsed, "designation" | "dimensions
 }
 
 export function checkCfsMember(input: CfsMemberParsed): CfsMemberResult | { refused: string } {
+  const r = memberChecks(input);
+  if ("refused" in r || cfsEditionOf(input) === "2015") return r;
+  const checks = underEdition(r.checks, cfsEditionOf(input));
+  const lost = checks.some((c, k) => c.status !== r.checks[k]?.status);
+  return { ...r, checks, ...(lost ? { complete: false, passes: false } : {}) };
+}
+
+function memberChecks(input: CfsMemberParsed): CfsMemberResult | { refused: string } {
   const parsed = shapeOf(input);
   if (!parsed.ok) return { refused: parsed.reason };
   const { shape } = parsed;
@@ -303,7 +316,7 @@ export function checkCfsMember(input: CfsMemberParsed): CfsMemberResult | { refu
       const label = `Reaction on the web, ${where}`;
       if (!end) open("", label, shear, "G5", "State how the ends are held: in track, on a bearing or by a connector.");
       else if (end.kind === "connector") { external.push(`${label}: ${end.source}`); open("", label, shear, "-", `The reaction leaves through a connector: ${end.source}. Check it there.`); }
-      else if (end.kind === "track") add(key, label, "lbf", shear, studEndInTrack(shape, m, end, end.place, Math.max(0, axial), hole));
+      else if (end.kind === "track") add(key, label, "lbf", shear, studEndInTrack(shape, m, { ...end, studs: count }, end.place, Math.max(0, axial), hole, cfsEditionOf(input)));
       else if (end.kind === "slip_track") add(key, label, "lbf", shear, studInSlipTrack(shape, m, end, Math.max(0, axial)));
       else add(key, label, "lbf", shear, webCrippling(shape, m, end.lengthIn, "end-one-flange", { hole }));
     }
@@ -332,7 +345,7 @@ export function checkCfsMember(input: CfsMemberParsed): CfsMemberResult | { refu
     if (!sheet.bare) checks.push({ key: "bare", label: "The stud with its sheathing gone", status: "not_checked", demand: null, capacity: null, unit: "1", ratio: null, clause: "S240-15 B1.2.2.4", how: "State the loads of 1.2D + (0.5L or 0.2S) + 0.2W." });
     else if (sheet.bare.axialLb > 0 || sheet.bare.uniformPlf > 0) {
       const { sheathing: _s, service: _v, twist: _t, weakAxis: _w, concentrated: _c, coldWork: _k, ...rest } = input;
-      const bare = checkCfsMember({ ...rest, method: "LRFD", axialLb: sheet.bare.axialLb, uniformPlf: sheet.bare.uniformPlf, momentLbFt: 0, flangeBraced: false, loadSource: sheet.bare.source });
+      const bare = memberChecks({ ...rest, method: "LRFD", axialLb: sheet.bare.axialLb, uniformPlf: sheet.bare.uniformPlf, momentLbFt: 0, flangeBraced: false, loadSource: sheet.bare.source });
       if ("refused" in bare) checks.push({ key: "bare", label: "The stud with its sheathing gone", status: "unsupported", demand: null, capacity: null, unit: "1", ratio: null, clause: "S240-15 B1.2.2.4", how: bare.refused });
       else for (const c of bare.checks) if (["bending", "compression", "axial_bending"].includes(c.key)) checks.push({ ...c, key: `bare_${c.key}`, label: `Without its sheathing: ${c.label.toLowerCase()}`, clause: `S240-15 B1.2.2.4, S100 ${c.clause}` });
     }

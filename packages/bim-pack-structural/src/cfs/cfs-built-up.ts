@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { availableStrength, CheckList, type CfsCheck } from "./cfs-check";
+import { cfsEditionOf, underEdition } from "./cfs-edition";
 import { cfsHoleSchema, cfsMemberSchema, shapeOf } from "./cfs-member";
 import { cfsGross, type CfsShape } from "./cfs-section";
 import { axialCompression, CFS_E, CFS_G, effectiveArea, effectiveBending, lateralStress, serviceInertia, shortColumnCaution, strongAxisBending, webCrippling, webShear, type CfsMaterial, type CfsStrength } from "./cfs-strength";
@@ -19,7 +20,7 @@ import { axialCompression, CFS_E, CFS_G, effectiveArea, effectiveBending, latera
 const plus = z.number().finite().positive();
 const words = z.string().trim().min(3).max(300);
 const member = cfsMemberSchema.shape;
-const steel = { designation: member.designation, dimensions: member.dimensions, fyKsi: member.fyKsi, fuKsi: member.fuKsi, materialSource: words, method: member.method, combination: words, loadSource: words };
+const steel = { edition: member.edition, designation: member.designation, dimensions: member.dimensions, fyKsi: member.fyKsi, fuKsi: member.fuKsi, materialSource: words, method: member.method, combination: words, loadSource: words };
 
 export const cfsBuiltUpColumnSchema = z.strictObject({
   ...steel,
@@ -57,6 +58,12 @@ export interface CfsBuiltUpColumn {
   readonly slendernessTogether: number;
 }
 
+/** Whether a finished list is complete and passes, read again after an edition may have opened one of its checks. */
+const judged = (checks: readonly CfsCheck[]) => {
+  const complete = checks.length > 0 && checks.every((c) => c.status === "ok" || c.status === "over");
+  return { checks, complete, passes: complete && checks.every((c) => c.status === "ok") };
+};
+
 /** Two C-sections back to back, each about its own web's outer face where they touch. */
 export function backToBack(s: CfsShape) {
   const g = cfsGross(s);
@@ -73,6 +80,11 @@ export function backToBack(s: CfsShape) {
 }
 
 export function checkBuiltUpColumn(i: z.output<typeof cfsBuiltUpColumnSchema>): CfsBuiltUpColumn | { refused: string } {
+  const r = pairChecks(i);
+  return "refused" in r ? r : { ...r, ...judged(underEdition(r.checks, cfsEditionOf(i))), why: r.why.map((x) => x.replaceAll("S240-15", `S240-${cfsEditionOf(i).slice(2)}`)) };
+}
+
+function pairChecks(i: z.output<typeof cfsBuiltUpColumnSchema>): CfsBuiltUpColumn | { refused: string } {
   const p = shapeOf(i);
   if (!p.ok) return { refused: p.reason };
   const s = p.shape;
@@ -169,6 +181,11 @@ export interface CfsHeader { readonly shape: CfsShape; readonly checks: readonly
 
 /** A back-to-back or box header to S240-15 B3.3.1 and B3.3.2: no lateral buckling once it is assembled as the standard's figures show. */
 export function checkCfsHeader(i: z.output<typeof cfsHeaderSchema>): CfsHeader | { refused: string } {
+  const r = headerChecks(i);
+  return "refused" in r ? r : { ...r, ...judged(underEdition(r.checks, cfsEditionOf(i))) };
+}
+
+function headerChecks(i: z.output<typeof cfsHeaderSchema>): CfsHeader | { refused: string } {
   const p = shapeOf(i);
   if (!p.ok) return { refused: p.reason };
   const s = p.shape;

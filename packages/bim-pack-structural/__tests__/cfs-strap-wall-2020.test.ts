@@ -149,13 +149,12 @@ describe("a strap wall under S400-20", () => {
 
   it("refuses what it can't work out, by name", () => {
     expect(why({ finish: undefined })).toMatch(/State the finish's mean shear strength/);
-    expect(why({ basis: "other", finish: undefined })).toMatch(/S240-20 B5\.3 is not worked out here yet/);
+    expect(why({ basis: "other" })).toMatch(/doesn't count the finish in a wall that isn't seismic/);
+    expect(why({ basis: "other", finish: undefined })).toBe("not refused");
     expect(why({ method: "ASD" })).toMatch(/LRFD/);
     expect(why({ strap: { ...G50, ry: undefined } })).toMatch(/S400-20 Table A3\.2-1/);
     expect(why({ strap: { ...G50, ry: STRAP_RY_MOST } })).toBe("not refused");
     expect(why({ strap: { ...G50, ry: 1.61 } })).toMatch(/stops at 1\.5/);
-    expect(why({ chord: { ...chord, end: undefined } })).toMatch(/S240-20 B3\.2\.5/);
-    expect(why({ chord: { ...chord, end: { kind: "track", thicknessIn: 0.0713, fuKsi: 65 } } })).toMatch(/S240-20 B3\.2\.5/);
     for (const meanPlf of [0, -10]) expect(() => wall({ finish: { kind: "stated", meanPlf, source: S } })).toThrow();
   });
 
