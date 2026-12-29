@@ -1,4 +1,5 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { refuseExtraUnit } from "./length-option";
 import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type ParamValue, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -12,10 +13,12 @@ import { reviewEquipmentSupply } from "./kit-equipment-supply";
 export type { EquipmentSupplyReview, EquipmentSupplySpec } from "./kit-equipment-supply";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
+import { loadBasis } from "./kit-load-basis";
 import { documents } from "./kit-documents";
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
+export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -272,15 +275,18 @@ export interface InsertDisconnectResult {
 
 function asFt(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "ft");
 }
 
 function asIn(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "in");
 }
 
 function asMm(value: Measure | number): number {
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "mm");
 }
 
@@ -479,6 +485,7 @@ export const electrical = {
   powerScenario,
   reviewEquipmentSupply,
   comparePowerVariants,
+  loadBasis,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);
