@@ -198,6 +198,8 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     await waitFor(() => {
       expect(board.confirmDecision).toHaveBeenCalledWith('dec-1', 'confirmed', 5, '', undefined)
     })
+    // The confirmed card leaves the list, so the keyboard stays in the panel.
+    await waitFor(() => expect(screen.getByTestId('coordination-tab-work')).toHaveFocus())
 
     // Keyboard tab navigation (ArrowRight -> changes -> ArrowRight -> decisions -> Home -> work)
     const workTab = screen.getByTestId('coordination-tab-work')

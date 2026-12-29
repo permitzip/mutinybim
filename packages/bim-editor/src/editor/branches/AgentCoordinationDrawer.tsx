@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import {
   AlertTriangle,
@@ -107,6 +107,9 @@ const SOURCE_KIND_LABEL: Readonly<Record<DecisionSourceKind, string>> = {
   other: 'Reference',
 }
 
+/** How many "Needs you" items show before "Show more", so the tab below stays in reach. */
+const ATTENTION_FIRST = 3
+
 function DecisionConfirmationCard({
   decision,
   canEdit,
@@ -126,6 +129,12 @@ function DecisionConfirmationCard({
   const [busy, setBusy] = useState<'confirmed' | 'rejected' | null>(null)
   const noteId = useId()
   const shareId = useId()
+  const formRef = useRef<HTMLDivElement>(null)
+
+  // Opening the review brings Confirm and Reject into sight, however long the source is.
+  useEffect(() => {
+    if (expanded) formRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [expanded])
 
   const act = async (outcome: 'confirmed' | 'rejected') => {
     setBusy(outcome)
@@ -207,7 +216,7 @@ function DecisionConfirmationCard({
       </div>
 
       {decision.canConfirm && canEdit && expanded ? (
-        <div className="flex flex-col gap-2 pt-1">
+        <div ref={formRef} className="flex scroll-mb-3 flex-col gap-2 pt-1">
           <Field>
             <Label htmlFor={noteId} className="sr-only">Confirmation note (optional)</Label>
             <Input
@@ -492,6 +501,7 @@ export function AgentCoordinationDrawer({
   const [tab, setTab] = useState<TabId>('work')
   const [search, setSearch] = useState('')
   const [attentionOpen, setAttentionOpen] = useState(true)
+  const [attentionAll, setAttentionAll] = useState(false)
   const [claimFormOpen, setClaimFormOpen] = useState(false)
   const [depFormOpen, setDepFormOpen] = useState(false)
   const [decisionFormOpen, setDecisionFormOpen] = useState(false)
@@ -569,6 +579,13 @@ export function AgentCoordinationDrawer({
   const attention = useMemo(() => (ready ? needsYou(ready.view) : { dependencies: [], updates: [], decisions: [] }), [ready])
   // The Changes tab already lists its own dependencies and updates in full.
   const pinned = tab === 'changes' ? { ...attention, dependencies: [], updates: [] } : attention
+  const pinnedCount = pinned.dependencies.length + pinned.updates.length + pinned.decisions.length
+  const room = attentionAll ? pinnedCount : ATTENTION_FIRST
+  const shown = {
+    dependencies: pinned.dependencies.slice(0, room),
+    updates: pinned.updates.slice(0, Math.max(0, room - pinned.dependencies.length)),
+    decisions: pinned.decisions.slice(0, Math.max(0, room - pinned.dependencies.length - pinned.updates.length)),
+  }
   const unseenCount = attention.updates.length
   const filteredDependencies = useMemo(() => {
     if (!ready) return []
@@ -859,15 +876,15 @@ export function AgentCoordinationDrawer({
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden pr-0.5">
-          {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, collapsible & height-bounded so tab content stays above the fold */}
-          {pinned.decisions.length > 0 || pinned.updates.length > 0 || pinned.dependencies.length > 0 ? (
+          {/* What needs this person, first. It scrolls with the rest of the panel, and a long list starts short. */}
+          {pinnedCount > 0 ? (
             <section className="flex flex-col gap-2" aria-label="Needs your attention" data-testid="coordination-attention">
               <div className="flex items-center justify-between gap-1.5">
                 <h3 className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-(--mutiny-text)">
                   <Sparkles className="size-3.5 shrink-0 text-(--mutiny-text)" aria-hidden />
                   Needs you
                   <Badge variant="default" className="tabular-nums">
-                    {pinned.decisions.length + pinned.updates.length + pinned.dependencies.length}
+                    {pinnedCount}
                   </Badge>
                 </h3>
                 <div className="flex shrink-0 items-center gap-0.5">
@@ -886,8 +903,8 @@ export function AgentCoordinationDrawer({
               </div>
 
               {attentionOpen ? (
-                <div className="flex max-h-60 flex-col gap-2 overflow-y-auto pr-0.5">
-                  {pinned.dependencies.map((dep) => (
+                <div className="flex flex-col gap-2">
+                  {shown.dependencies.map((dep) => (
                     <div
                       key={`attn-dep-${dep.id}`}
                       className="flex flex-col gap-1.5 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-2.5"
@@ -916,7 +933,7 @@ export function AgentCoordinationDrawer({
                     </div>
                   ))}
 
-                  {pinned.updates.map((item) => (
+                  {shown.updates.map((item) => (
                     <RelevantChangeCard
                       key={`${item.event.seq}:${item.matchKind}`}
                       item={item}
@@ -929,7 +946,7 @@ export function AgentCoordinationDrawer({
                     />
                   ))}
 
-                  {pinned.decisions.map((dec) => (
+                  {shown.decisions.map((dec) => (
                     <DecisionConfirmationCard
                       key={`${dec.id}:${dec.seq}`}
                       decision={dec}
@@ -937,11 +954,25 @@ export function AgentCoordinationDrawer({
                       defaultExpanded={false}
                       onConfirm={async (id, outcome, expectedSeq, note, shareSource) => {
                         const got = await board.confirmDecision(id, outcome, expectedSeq, note, shareSource)
+                        // The card leaves the list, so keep the keyboard in the panel.
+                        tabRefs.current[tab]?.focus()
                         return got.message
                       }}
                       onSelectElements={onSelectElements}
                     />
                   ))}
+                  {pinnedCount > ATTENTION_FIRST ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="self-start"
+                      aria-expanded={attentionAll}
+                      onClick={() => setAttentionAll((v) => !v)}
+                      data-testid="coordination-attention-more"
+                    >
+                      {attentionAll ? 'Show fewer' : `Show ${pinnedCount - ATTENTION_FIRST} more`}
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
               <Separator />
