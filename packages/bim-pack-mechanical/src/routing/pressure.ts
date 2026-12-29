@@ -4,10 +4,10 @@ import {
   elbowFrame,
   fittingBody,
   frictionFactor,
-  isLiveElement,
   isSourceNode,
   len3,
   lengthText,
+  livePartType,
   loadPointLoad,
   partLabelOf,
   resolveCoefficient,
@@ -540,8 +540,8 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
   /** The drop entered for a part at the airflow it carries here, or null (and a note for the report) when nothing is entered. */
   const partDrop = (part: PartInstance, connectorId: string, cfm: number, position: PartPressure["position"]): PartPressure | null => {
     const entry = partPressureEntry(elements, part);
-    const type = elements[part.typeId];
-    const connector = type?.kind === "part_type" && isLiveElement(type) ? resolveConnectors(type.definition, part.values).find((c) => c.id === connectorId) : undefined;
+    const type = livePartType(elements, part);
+    const connector = type ? resolveConnectors(type.definition, part.values).find((c) => c.id === connectorId) : undefined;
     const size: RunSize | null =
       connector?.shape === "round" && connector.diameter ? { shape: "round", diameter: connector.diameter } : connector?.shape === "rect" && connector.width && connector.height ? { shape: "rect", width: connector.width, height: connector.height } : null;
     const at = size ? flowing(cfm, size, air) : { velocityMps: 0, velocityFpm: 0, vpPa: 0 };

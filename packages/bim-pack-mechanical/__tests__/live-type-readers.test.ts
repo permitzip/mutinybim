@@ -15,6 +15,7 @@ import {
   builtinPartType,
   insertPartOnRun,
   planCommit,
+  resolveField,
   withUpgradePolicy,
   type BimElement,
   type Command,
@@ -248,6 +249,10 @@ describe("multi-zone ventilation and recirculation with soft-deleted part types"
       outdoorCfm: 600,
       minimumOutdoorCfm: null,
     });
+    // Fields in a schedule must agree with the airflow calculation, including an instance override.
+    expect(resolveField(deleted, unit.id, "param.supply_cfm").value).toBeNull();
+    expect(resolveField(deleted, unit.id, "param.outdoor_cfm").value).toBe(600);
+    expect(resolveField(restored, unit.id, "param.supply_cfm").value).toBe(2000);
     expect(scheduledUnitAirflows(deleted, unit)).toEqual(scheduledUnitAirflows(missing, unit));
     expect(scheduledUnitAirflows(restored, unit)).toEqual(scheduledUnitAirflows(live, unit));
   });
@@ -389,6 +394,7 @@ describe("multi-zone ventilation and recirculation with soft-deleted part types"
     const deletedOther = softDelete(live, "t-other");
     expect(zoned(deletedOther).notes.some((n) => n.includes("RTU-2"))).toBe(false);
     expect(systemZoneReads(deletedOther, asElementId("rtu-1"))).toContain("t-other");
+    expect(systemZoneReads(omitElement(live, "t-other"), asElementId("rtu-1"))).toContain("t-other");
     expect(zoned(restoreElement(deletedOther, live, "t-other")).notes.some((n) => n.includes("RTU-2"))).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import {
   elementsOfKind,
   isLiveElement,
   leafSpaceIndex,
+  livePartType,
   resolveConnectors,
   spaceOf,
   spacesOfZone,
@@ -107,8 +108,7 @@ const list = (names: readonly string[]): string => (names.length <= 1 ? (names[0
 const markOf = (el: BimElement): string => ("mark" in el && typeof el.mark === "string" && el.mark.trim() !== "" ? el.mark.trim() : el.id);
 
 function definitionOf(elements: Elements, part: PartInstance): PartTypeDefinition | null {
-  const type = elements[part.typeId];
-  return type?.kind === "part_type" && isLiveElement(type) ? type.definition : null;
+  return livePartType(elements, part)?.definition ?? null;
 }
 
 /** Air handlers and other sources with a supply outlet: the parts a diffuser's air can come from. */
@@ -429,7 +429,12 @@ export function systemZoneReads(elements: Elements, unitId: ElementId): readonly
   }
   for (const part of elementsOfKind(elements, "part")) {
     const type = elements[part.typeId];
-    if (type?.kind !== "part_type") continue;
+    // Track an absent type too. Restoring it alone can add a source or diffuser to the room index.
+    if (!type) {
+      out.add(part.typeId);
+      continue;
+    }
+    if (type.kind !== "part_type") continue;
     // A duct-only source disappears from the room index until its type is restored.
     // Watch the type once, even when no zone names the unit.
     const def = type.definition;
