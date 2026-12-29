@@ -41,6 +41,18 @@ describe("what counts as a change", () => {
     expect(saved.view.dependencies[0]).toMatchObject({ status: "changed", baselineDrifts: [{ previous: 3000, next: 3300 }] });
   });
 
+  test("saving without an id says which one it is, what already differs and what it replaces", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.edit("Mechanical", roofAt(3300));
+    const first = await s.save("Structural", watchRoof("", { id: undefined }));
+    const [dep] = first.view.dependencies;
+    expect(first.message).toContain(`Its id is ${dep?.id}.`);
+    expect(first.message).toContain(`already differs on "Mechanical"`);
+    const again = await s.save("Structural", watchRoof("", { id: undefined, assumption: "Drains sized for this roof height" }));
+    expect(again.message).toContain('replaces "Framing sized for this roof height"');
+    expect(again.message).toContain(`already differs on "Mechanical"`);
+  });
+
   test("pulling Main in doesn't review what Main changed", async () => {
     const s = await Stage.open("Structural");
     await s.save("Structural", watchRoof("roof"));

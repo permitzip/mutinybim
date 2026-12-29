@@ -1154,6 +1154,7 @@ export class BranchService {
       if ([...readable.keys()].some((id) => !stillReadable.has(id))) throw new BranchRefusal("Your access changed while this was being saved. Try again.");
 
       let count = 0;
+      let savedIds: readonly string[] = [];
       let removed = 0;
       let refusal: string | null = null;
       let overtaken = false;
@@ -1181,6 +1182,7 @@ export class BranchService {
           return current;
         }
         count = saved.saved.length;
+        savedIds = saved.saved.map((dep) => dep.id);
         return saved.state;
       });
       if (refusal) throw new BranchRefusal(refusal);
@@ -1192,13 +1194,12 @@ export class BranchService {
       const where = this.branch ? `branch "${this.branch.name}"` : "Main";
       const words = (n: number) => `${n} dependenc${n === 1 ? "y" : "ies"} on ${where}.`;
       const parts = [...(count > 0 ? [`Recorded ${words(count)}`] : []), ...(removed > 0 ? [`Removed ${words(removed)}`] : []), ...planned.flatMap((each) => each.notes)];
-      const before = new Set(state.dependencies.map((dep) => dep.id));
-      const plain = new Set(items.flatMap((item) => (item.id !== undefined && item.reviewFromLine === undefined ? [item.id] : [])));
-      const isNew = (dep: { readonly id: string; readonly line: string; readonly assumption: string }) => !before.has(dep.id) && dep.line === line && items.some((item) => item.assumption.trim() === dep.assumption);
+      if (savedIds.length > 0 && items.some((item) => item.id === undefined)) parts.push(`${savedIds.length === 1 ? "Its id is" : "Their ids are"} ${savedIds.join(", ")}.`);
+      const plain = new Set(savedIds.filter((_, i) => items[i]?.reviewFromLine === undefined && items[i]?.expectedAssumption === undefined));
       const answer = await this.coordinationAnswer(requestId, who, next, { message: parts.join(" ") || `Updated dependencies on ${where}.` });
       // Saving a dependency accepts only this branch's values, so say what already differs elsewhere and how to review it.
       const waiting = answer.view.dependencies.flatMap((dep) => {
-        const [source] = (plain.has(dep.id) || isNew(dep)) && dep.status === "changed" ? (dep.sources ?? []) : [];
+        const [source] = plain.has(dep.id) && dep.status === "changed" ? (dep.sources ?? []) : [];
         return source ? [`"${dep.assumption}" (${dep.id}) already differs on "${source.lineName}". Review it: branches.reviewDependency(ctx, { id: "${dep.id}", from: "${source.lineName}", accept: "theirs" | "ours" }).`] : [];
       });
       return waiting.length > 0 ? { ...answer, message: [answer.message, ...waiting].join(" ") } : answer;

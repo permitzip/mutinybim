@@ -103,6 +103,8 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const watch = watchOf(input);
   const preserve = existing ? { preserveBaselineSeq: true } : {};
 
+  if (existing && item.id === undefined && existing.assumption !== item.assumption.trim()) notes.push(`Note: this replaces "${existing.assumption}", recorded for the same thing. To keep both, give each its own id.`);
+
   // Someone may have changed this since its reader looked. Their change stays, and the reader looks again.
   const reviewing = expectedAssumption !== undefined || (existing !== undefined && (reviewFromLine !== undefined || expectedBaseline !== undefined || expectedPresence !== undefined));
   if (reviewing && !existing) throw new BranchRefusal("This dependency was removed since you read it, so there is nothing to review. Read the board again.");
