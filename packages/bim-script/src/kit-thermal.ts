@@ -27,6 +27,9 @@ import {
   EPJSON_VERSION,
   designDayImport,
   designDayImportKeys,
+  type VelocityPlaybackInput,
+  velocityPlaybackKeys,
+  velocityPlaybackCommand,
   type DesignDayImport,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
@@ -108,6 +111,7 @@ import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy
 import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
 
 export type {
+  VelocityPlaybackInput,
   TracerSliceInput,
   VelocitySliceInput,
   CompiledRoomCapacitance,
@@ -991,6 +995,20 @@ export const thermal = {
     });
   },
 
+  /** Store supplied XYZ samples on a dedicated plan. Scrubbing in Thermal Loads leaves the print selection unchanged. */
+  importVelocityFrames(ctx: ScriptContext, viewId: string, spec: VelocityPlaybackInput): void {
+    const what = "thermal.importVelocityFrames";
+    assertKnownOptions(spec, new Set(velocityPlaybackKeys), what);
+    const command = onCompleteWorking(ctx, what, model => {
+      try {
+        return velocityPlaybackCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the samples."}`);
+      }
+    });
+    ctx.edit(command);
+  },
+
   /**
    * Import one external EnergyPlus design day. Give an unquoted two-column
    * extract of eplusout.csv, Date/Time and one KEY:Variable [unit](TimeStep)
@@ -1094,7 +1112,7 @@ export const thermal = {
     ctx.edit(cmd);
   },
 
-  /** Plot externally calculated local concentration divided by a fixed reference after release stops. */
+  /** Plot a local concentration snapshot and optionally play measured grids from the same run. */
   setTracerSlice(ctx: ScriptContext, viewId: string, spec: TracerSliceInput): void {
     const what = "thermal.setTracerSlice";
     assertKnownOptions(spec, TRACER_SLICE_OPTIONS, what);
