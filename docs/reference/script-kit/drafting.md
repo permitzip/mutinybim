@@ -49,7 +49,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.leaderRouting`](#draftingleaderrouting): Turns automatic routing on or off for a note's leaders (all of them, or the positions in `leaders`).
 - [`drafting.leaderRoutes`](#draftingleaderroutes): Read-only: every automatically routed leader in a view, as it draws now.
 - [`drafting.composeNotes`](#draftingcomposenotes): Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each other and of the view's other annotation.
-- [`drafting.arrangeNotes`](#draftingarrangenotes): The usual last step on a structural detail: lays out every note whose leaders route automatically, in one call.
+- [`drafting.arrangeNotes`](#draftingarrangenotes): Lays out every note whose leaders route automatically, in one call.
 - [`drafting.applyComposition`](#draftingapplycomposition): Makes the moves a `drafting.composeNotes` proposal lists, as ordinary note moves: each one undoes on its own, and no tip or reference changes.
 
 ## drafting.view
@@ -1397,7 +1397,7 @@ export default defineScript({
 
 ## drafting.arrangeNotes
 
-The usual last step on a structural detail: lays out every note whose leaders route automatically, in one call. It makes room round the drawing, composes (see `drafting.composeNotes`), applies the moves and fits the crop again. On a view with the structural graphics profile, `drafting.note` leaders are automatic unless you give an elbow, and this call also re-routes the `drafting.calloutStack` notes made earlier in the same script. So draw the work, add the notes, then call this. An elbow you gave yourself, a stack saved by an earlier run, and a note in `lock` stay put. Read the result: `status` `unresolved` means something still collides, and each note's `outcome` and `reason` say which. Look at the preview before applying.
+Lays out every note whose leaders route automatically, in one call. It is a heuristic and it is slow: with about ten or more notes it can run past the script time limit or leave long leaders, and placing notes by hand with `elbow` is then the better way. It makes room round the drawing, composes (see `drafting.composeNotes`), applies the moves and fits the crop again. On a view with the structural graphics profile, `drafting.note` leaders are automatic unless you give an elbow, and this call also re-routes the `drafting.calloutStack` notes made earlier in the same script. So draw the work, add the notes, then call this. An elbow you gave yourself, a stack saved by an earlier run, and a note in `lock` stay put. Read the result: `status` `unresolved` means something still collides, and each note's `outcome` and `reason` say which. Look at the preview before applying.
 
 ```ts
 arrangeNotes(ctx: ScriptContext, spec: { view: string; lock?: string[]; only?: string[] }): ViewComposition

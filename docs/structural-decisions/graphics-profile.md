@@ -55,6 +55,7 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - A detail holding a styled item still can't be saved to the detail library, built-in styles included.
 - Breaks do not cut components, notes or dimensions. A member drawn as a component keeps its lines past a break.
 - Components are sized in model units, so a weld symbol must be sized for the view's scale.
+- **Automatic layout did not carry the independent test.** Six fresh sessions drew six details on one revision; none of the final drawings used it. Two reported runs past the 30 s script limit, two rejected long or bent leaders, and two never reached for it. All six placed notes by hand. Whether to make it fast or remove `arrangeNotes` is open.
 - `composeNotes` keeps notes inside the view's crop; `arrangeNotes` widens the crop first. A note with no clear place stays where it was written and is reported.
 - The side is chosen from the middle of the cut work, or of all linework when nothing is filled. A drawing that reaches far past its cut work, as a wall with its grades does, gets long leaders.
 - Layout of ten or more notes can still leave one unresolved or a leader passing within 1 mm of a line, and can take several seconds.
