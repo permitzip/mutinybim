@@ -36,6 +36,8 @@ describe("Showcase A-1159 FF&E schedule", () => {
     const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
     expect(svg).toContain("Items with a blank: item code 1, fabric 2.");
     expect(svg).toContain("TC-200");
+    expect(svg).toContain("LEAD TIME");
+    expect(svg).toContain("DK-1 is stale: it uses Example quote Q-204 rev. A, and rev. B is current.");
     expect(svg.match(/\(VENDOR\)/g)).toHaveLength(3);
     expect(sheetProof(switched, SHEET).findings).toEqual([]);
   });
