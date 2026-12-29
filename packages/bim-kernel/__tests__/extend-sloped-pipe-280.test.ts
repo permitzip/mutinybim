@@ -4,7 +4,7 @@
  * Extending a sloped pipe by a free end keeps its grade (#280). A level drag of the end used to keep
  * the end's old height, so a drain at its least grade went flatter and the slope check refused it.
  */
-import { DEFAULT_SETTINGS, dragLimit, executeCommand, slopeInPerFt, type Command, type ModelState, type RunPoint, type RunSegment } from "../src";
+import { DEFAULT_SETTINGS, dragLimit, executeCommand, slopeInPerFt, withUpgradePolicy, type Command, type ModelState, type RunPoint, type RunSegment } from "../src";
 
 const FT = 304.8;
 const SAN = { id: "sys-san", kind: "sanitary" as const, name: "Sanitary" };
@@ -56,6 +56,27 @@ describe("extending a sloped pipe by a free end", () => {
     expect(moved.end).toEqual({ ...before.end, y: 15 * FT });
   });
 
+  it("a long pull keeps a small sideways shift at both ends", () => {
+    const moved = seg(commit(m, drag("end", 10 * FT, 0, 3)), "d-s1");
+    expect(moved.start).toEqual({ ...before.start, y: 3 });
+    expect(moved.end).toMatchObject({ x: 30 * FT, y: 3 });
+    expect(moved.end.z).toBeCloseTo(before.end.z - FALL, 4);
+  });
+
+  it("a rounded fall on a start extension leaves hosted cleanouts in place", () => {
+    const short = drain([{ x: 0, y: 0 }, { x: 2005, y: 0 }]);
+    const hosted = commit(short, { type: "place_run_accessory", accessoryId: "co", segmentId: "d-s1", atMm: 1000, family: "dwv.cleanout_wye" });
+    const original = hosted.elements.co;
+    if (original?.kind !== "run_fitting") throw new Error("missing cleanout");
+    const next = commit(hosted, drag("start", -6015));
+    const moved = seg(next, "d-s1");
+    expect(moved.end).toEqual(seg(hosted, "d-s1").end);
+    expect(moved.start.z - moved.end.z).toBeCloseTo(83.542, 4);
+    expect(next.elements.co).toMatchObject({ position: original.position });
+    const restored = commit(next, drag("start", 6015));
+    expect(restored.elements.co).toMatchObject({ position: original.position, host: original.host });
+  });
+
   it("a rounded minimum fall is not magnified into a flatter drain", () => {
     const short = drain([{ x: 0, y: 0 }, { x: 2005, y: 0 }]);
     const longer = seg(commit(short, drag("end", 6015)), "d-s1");
@@ -72,6 +93,18 @@ describe("extending a sloped pipe by a free end", () => {
 
   it("the drag limit allows the whole pull", () => {
     expect(dragLimit(m, drag("end", 10 * FT) as Parameters<typeof dragLimit>[1])).toMatchObject({ fraction: 1, binding: null });
+  });
+
+  it("replaying the accepted drag keeps an explicit rise below the coordinate grid", () => {
+    const command = { type: "drag_run", elementId: "d-s1", grip: "end", delta: { x: -150, y: 0, z: 0.0001 } } as const;
+    const intended = seg(commit(m, command), "d-s1");
+    expect(intended.end.z).toBe(before.end.z);
+    const limit = dragLimit(m, command);
+    expect(limit.fraction).toBe(1);
+    if (!limit.accepted) throw new Error("expected a replayable drag");
+    const replay = seg(commit(m, { ...command, delta: limit.accepted }), "d-s1");
+    expect(replay.end).toEqual(intended.end);
+    expect(replay.start).toEqual(intended.start);
   });
 
   it("a cap on the end moves with it", () => {
@@ -114,5 +147,35 @@ describe("a connected end", () => {
     const next = commit(m, drag("start", -10 * FT));
     expect(slopeInPerFt(seg(next, "d-s1"))).toBeCloseTo(0.125, 3);
     expect(seg(next, "d-s2")).toEqual(seg(m, "d-s2"));
+  });
+});
+
+describe("drag_run in a mixed-version session", () => {
+  const m = drain();
+  const shorten = { type: "drag_run", elementId: "d-s1", grip: "end", delta: { x: -FT, y: 0, z: 0 } } as const;
+  const legacy = (feature: string) => feature !== "routing:drag_grade";
+  it("keeps a legacy writer's zero rise exact, including in a preview", () => {
+    const before = seg(m, "d-s1").end;
+    const old = withUpgradePolicy(legacy, () => commit(m, shorten));
+    expect(seg(old, "d-s1").end.z).toBe(before.z);
+    const modern = withUpgradePolicy(legacy, () => commit(m, shorten), () => true);
+    expect(seg(modern, "d-s1").end.z).toBeCloseTo(before.z + 3.175, 3);
+  });
+
+  it.each([true, false])("does not offer an unsupported exactDelta=%s through the drag limit", (exactDelta) => {
+    const command = { ...shorten, exactDelta };
+    const result = withUpgradePolicy(legacy, () => executeCommand(m, command));
+    if (result.ok) throw new Error("expected an unsupported option");
+    const limit = withUpgradePolicy(legacy, () => dragLimit(m, command));
+    expect(limit).toEqual({ accepted: null, fraction: 0, binding: result.error, flipsAt: null });
+    expect(withUpgradePolicy(legacy, () => dragLimit(m, command), () => true).fraction).toBe(1);
+  });
+
+  it("withholds the explicit key from an older server even inside a batch", () => {
+    const cmd = { ...shorten, exactDelta: true };
+    const result = withUpgradePolicy(legacy, () => executeCommand(m, { type: "batch_edits", commands: [cmd] }));
+    expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/server.*exactDelta/) } });
+    const exact = withUpgradePolicy(() => true, () => commit(m, cmd));
+    expect(seg(exact, "d-s1").end.z).toBe(seg(m, "d-s1").end.z);
   });
 });

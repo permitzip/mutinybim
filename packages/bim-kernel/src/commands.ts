@@ -25,7 +25,6 @@ import { directEdits, finish, guard, registerCommandParser, withReportingSetting
 import { executePartCommand, partCommandSchemas, type CommandContext, type PartCommand } from "./part-commands";
 import { executeViewCommand, isViewCommand, viewCommandSchemas } from "./commands/views";
 import { executeRoutingCommand, isRoutingCommand, resizeRoutedRun, routingCommandSchemas, slideRoutedBranch } from "./routing/commands";
-import { dragAtGrade } from "./routing/trim-end";
 import { connectCommandSchemas, executeConnectCommand, executeSplitDrag, isConnectCommand, splitDragRun } from "./routing/connect-commands";
 import { executeTrimAlignCommand, isTrimAlignCommand, trimAlignCommandSchemas } from "./routing/trim-align-commands";
 import { executePipeSizeCommand, isPipeSizeCommand, pipeSizeCommandSchemas } from "./routing/pipe/size-commands";
@@ -744,8 +743,10 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
   if (isPipeSizeCommand(command)) return guard(() => executePipeSizeCommand(model, command, executeCommand));
   if (command.type === "drag_run") {
     // Along a piece and square to it at once is two drags; they save as one.
-    const split = splitDragRun(model, dragAtGrade(model, command));
-    if (split) return guard(() => executeSplitDrag(model, split, executeCommand));
+    return guard(() => executeStretchCommand(model, command, (adjusted) => {
+      const split = splitDragRun(model, adjusted);
+      return split ? executeSplitDrag(model, split, executeCommand) : null;
+    }));
   }
   if (isFittingCommand(command)) return guard(() => executeFittingCommand(model, command));
   if (isStretchCommand(command)) return guard(() => executeStretchCommand(model, command));

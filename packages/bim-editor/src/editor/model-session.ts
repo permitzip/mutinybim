@@ -2855,8 +2855,10 @@ export class ModelSession {
     }
     // Projecting a plan pull onto a pitched axis gives it an incidental Z.
     // Leave the fall to the same command used by scripts and the drag limit.
+    const features = this.serverFeatures()
+    const previewDrag = <T>(run: () => T): T => features ? kernel.withUpgradePolicy((key) => features.includes(key), run) : run()
     let delta = snapped.delta
-    if (!exact && raw.z === 0 && d.kind === 'end' && effectiveGrip && draggedEl?.kind === 'run_segment' &&
+    if ((!features || features.includes(kernel.ROUTING_DRAG_GRADE_FEATURE)) && !exact && raw.z === 0 && d.kind === 'end' && effectiveGrip && draggedEl?.kind === 'run_segment' &&
         draggedEl.domain === 'pipe' && !draggedEl.flex && kernel.isPitchedOrLevel(draggedEl)) delta = { ...delta, z: 0 }
     const cmd = { type: 'drag_run' as const, elementId: d.id, delta, ...(effectiveGrip ? { grip: effectiveGrip } : {}) }
     // Evaluate live geometric drag preview with strictProvenance relaxed so the user sees the preview
@@ -2864,20 +2866,21 @@ export class ModelSession {
     const pv = this.previewViewOf(view)
     const preservesVertical = (result: ReturnType<typeof kernel.executeCommand>) =>
       result.ok && (draggedEl?.kind !== 'run_segment' || isSegmentStillVertical(draggedEl, result.model.elements[d.id]))
-    let res = kernel.executeCommand(pv, cmd)
+    let res = previewDrag(() => kernel.executeCommand(pv, cmd))
     let rerouted = false
     let rerouteRefusal: string | null = null
     let stopped: { message: string; canFlip: boolean } | null = null
     if ((!res.ok || !preservesVertical(res)) && !strict) {
-      const flipped = kernel.executeCommand(pv, { ...cmd, reroute: true })
+      const flipped = previewDrag(() => kernel.executeCommand(pv, { ...cmd, reroute: true }))
       if (flipped.ok && preservesVertical(flipped)) {
         res = flipped
         rerouted = true
       } else if (!flipped.ok) rerouteRefusal = flipped.error.message
     }
     if (!res.ok || !preservesVertical(res)) {
-      const limit = kernel.dragLimit(pv, cmd)
-      const at = limit.accepted && limit.binding ? kernel.executeCommand(pv, { ...cmd, delta: limit.accepted }) : null
+      const limit = previewDrag(() => kernel.dragLimit(pv, cmd))
+      const accepted = limit.accepted
+      const at = accepted && limit.binding ? previewDrag(() => kernel.executeCommand(pv, { ...cmd, delta: accepted })) : null
       if (at?.ok && preservesVertical(at) && limit.accepted && limit.binding) {
         res = at
         delta = limit.accepted
@@ -2996,7 +2999,12 @@ export class ModelSession {
     if (!(lengthMm > 0)) return 'Type a length longer than zero, like 12\'6" or 12.5.'
     const len = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z)
     const k = (lengthMm - len) * (d.grip === 'end' ? 1 : -1)
-    return this.previewRunDragBy({ x: d.axis.x * k, y: d.axis.y * k, z: d.axis.z * k }, true, false, true)
+    // A typed length supplies no independent elevation. The axis gives
+    // the plan shift, but rounding its fall to tenths can flatten a drain.
+    const features = this.serverFeatures()
+    const atGrade = el.domain === 'pipe' && !el.flex && el.start.z !== el.end.z && this.kernel?.isPitchedOrLevel(el) &&
+      (!features || features.includes(this.kernel.ROUTING_DRAG_GRADE_FEATURE))
+    return this.previewRunDragBy({ x: d.axis.x * k, y: d.axis.y * k, z: atGrade ? 0 : d.axis.z * k }, true, false, true)
   }
 
   endRunDrag(commit: boolean): string | null {

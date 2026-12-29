@@ -1,5 +1,7 @@
 // @mutinybim-bare-kernel
 import '@testing-library/jest-dom'
+import * as kernel from '@permitzip/bim-kernel'
+import { ModelSession, type SessionEvents } from '../src/editor/model-session'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   DEFAULT_SETTINGS,
@@ -211,6 +213,26 @@ describe('WS-7 Step 2: Vertical pipe stretch, horizontal-to-vertical auto-tee, a
       expect(next.elements[pipe.id]).toMatchObject({ start: pipe.start, end: { x: 9144, z: 804.75 } })
       expect(next.elements[pipe.links.end.elementId]).toMatchObject({ position: { x: 9144, z: 804.75 } })
     }
+  })
+
+  test('a typed pipe length keeps the grade without rounding the fall to tenths', () => {
+    const m = run(modelWithLevel(), {
+      type: 'route_run', idPrefix: 'drain', levelId: 'lvl-1', domain: 'pipe', capEnd: true,
+      size: { shape: 'pipe', nominalMm: 101.6, material: 'pvc' }, elevationMm: 900,
+      system: { id: 'san', kind: 'sanitary', name: 'Sanitary' }, slopeInPerFt: 0.125,
+      points: [{ x: 0, y: 0 }, { x: 6096, y: 0 }],
+    })
+    const pipe = m.elements['drain-s1']
+    if (pipe?.kind !== 'run_segment' || !pipe.links.end) throw Error('Missing capped pipe')
+    const cap = m.elements[pipe.links.end.elementId]
+    if (cap?.kind !== 'run_fitting' || cap.fittingType !== 'cap') throw Error('Missing end cap')
+    const session = new ModelSession(document.createElement('div'), { id: 'p', name: 'Priya', kind: 'human' }, {} as SessionEvents, async () => null)
+    Object.assign(session, { view: m, kernel, client: { serverProtocolOf: () => ({ features: [kernel.ROUTING_DRAG_GRADE_FEATURE] }) } })
+    expect(session.beginRunDragOn(cap.id, pipe.end)).toMatch(/Dragging/)
+    withPackSet(PLUMBING_SET, () => session.runDragToLength(Math.hypot(6196, 6196 / 96)))
+    const preview = session.runDragPreview()
+    expect(preview?.elements[pipe.id]).toMatchObject({ start: pipe.start, end: { x: 6196, z: 835.458 } })
+    expect(preview?.elements[cap.id]).toMatchObject({ position: { x: 6196, z: 835.458 } })
   })
 
   test('vertical pipe open end is grabbed as plumb end and stretches along Z in kernel', () => {
