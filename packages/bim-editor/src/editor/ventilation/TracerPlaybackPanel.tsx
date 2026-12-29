@@ -1,6 +1,7 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useSampleClock } from '../use-sample-clock'
 import { elementsOfKind, fineLengthText, isLiveElement, unitSystemOf, type ModelState } from '@permitzip/bim-kernel'
 import { readTracerPlayback, TRACER_BANDS } from '@permitzip/bim-pack-thermal'
 import { Button } from '../../ui/button'
@@ -40,33 +41,7 @@ type Series = Exclude<ReturnType<typeof readTracerPlayback>, string>
 
 function Player({ model, series }: { model: ModelState; series: Series }) {
   const { frames, stopSeconds } = series.playback
-  const [index, setIndex] = useState(0)
-  const [playing, setPlaying] = useState(false)
-  const [rate, setRate] = useState(120)
-  const last = frames.length - 1
-  const frame = frames[index]
-  // Retain progress within an interval on pause or rate change. Seeking starts a new clock.
-  const clock = useRef({ elapsed: 0 })
-  const seek = (i: number) => {
-    clock.current = { elapsed: 0 }
-    setIndex(i)
-  }
-  useEffect(() => {
-    const next = frames[index + 1]
-    if (!playing || !frame || !next) return
-    const interval = clock.current
-    const start = performance.now()
-    const remaining = 1000 * (next.seconds - frame.seconds) - interval.elapsed
-    const timer = window.setTimeout(() => {
-      if (clock.current !== interval) return
-      seek(index + 1)
-      if (index + 1 === last) setPlaying(false)
-    }, Math.max(0, Math.ceil(remaining / rate)))
-    return () => {
-      window.clearTimeout(timer)
-      interval.elapsed += (performance.now() - start) * rate
-    }
-  }, [playing, index, frame, frames, last, rate])
+  const { index, frame, last, rate, setRate, playing, setPlaying, seek } = useSampleClock(frames, 120)
   if (!frame) return null
   const { dxMm: dx, dyMm: dy, sourceColumn, sourceRow } = series
   const width = dx * (frame.rows[0]?.length ?? 0), height = dy * frame.rows.length

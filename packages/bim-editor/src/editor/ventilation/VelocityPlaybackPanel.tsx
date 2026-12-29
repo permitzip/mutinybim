@@ -1,6 +1,7 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useSampleClock } from '../use-sample-clock'
 import { elementsOfKind, fineLengthText, isLiveElement, unitSystemOf, type ModelState } from '@permitzip/bim-kernel'
 import { readVelocityPlayback, velocityGlyphs, type VelocityPlayback } from '@permitzip/bim-pack-thermal'
 import { Button } from '../../ui/button'
@@ -38,37 +39,10 @@ export function VelocityPlaybackPanel({ model }: { model: ModelState }) {
 
 function Player({ series, model }: { series: VelocityPlayback; model: ModelState }) {
   const { frames, grid, solver, runId, ranAt } = series
-  const [index, setIndex] = useState(0)
+  const { index, frame, last, rate, setRate, playing, setPlaying, seek } = useSampleClock(frames, 1)
   const [layer, setLayer] = useState(series.printLayer)
-  const [playing, setPlaying] = useState(false)
-  const [rate, setRate] = useState(1)
   const [probe, setProbe] = useState(0)
-  // Keep the elapsed simulation time through pause and speed changes. A seek
-  // gets a new clock so the old timer cleanup cannot move the new position.
-  const clock = useRef({ elapsedMs: 0 })
-  const seek = (position: number) => {
-    clock.current = { elapsedMs: 0 }
-    setIndex(position)
-  }
-  const last = frames.length - 1
-  const frame = frames[index]
   const symbols = useMemo(() => velocityGlyphs(series, index, layer), [series, index, layer])
-  useEffect(() => {
-    const next = frames[index + 1]
-    if (!playing || !frame || !next) return
-    const interval = clock.current
-    const start = performance.now()
-    const remainingMs = (next.seconds - frame.seconds) * 1000 - interval.elapsedMs
-    const timer = window.setTimeout(() => {
-      if (clock.current !== interval) return
-      seek(index + 1)
-      if (index + 1 === last) setPlaying(false)
-    }, Math.max(0, Math.ceil(remainingMs / rate)))
-    return () => {
-      window.clearTimeout(timer)
-      interval.elapsedMs += (performance.now() - start) * rate
-    }
-  }, [playing, index, frame, frames, last, rate])
   if (!frame) return null
   const units = unitSystemOf(model)
   const z = (i: number) => fineLengthText(grid.zMm[i] ?? 0, units)
