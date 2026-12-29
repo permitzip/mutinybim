@@ -13698,6 +13698,7 @@ export interface VentilationMultiZoneSpec {
   readonly zones?: readonly MultiZoneVentilationZoneSpec[];
 }
 export interface VentilationMultiZoneResult {
+  /** False when the calculation refused to run or \`issues\` has an error. Warnings leave it true. */
   readonly ok: boolean;
   readonly ev: number | null;
   readonly xs: number | null;
