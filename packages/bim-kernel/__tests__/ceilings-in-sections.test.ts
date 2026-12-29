@@ -8,6 +8,7 @@
  * Fails on the previous code: a section drew no ceiling but a flat four-corner room cloud, so only the walls showed.
  */
 import { buildViewPickIndex, buildViewScene, pickAt, pickInBox, type ModelState, type Primitive, type Vec2, type ViewElement } from "../src";
+import { structureAboveAt } from "../src/surfaces/surfaces-at";
 import { elementInCrop } from "../src/drawing/element-in-crop";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
 
@@ -149,6 +150,24 @@ describe("a soffit in a section", () => {
       expect(pickAt(index, { x: x + 1000, y: top - 25 }, 2)).toContain("clg");
       expect(pickAt(index, { x: x + 1000, y: top + 25 }, 2)).not.toContain("clg");
       expect([2690, 2710].map(y => filled(m.head, x, y))).toEqual([false, true]);
+    }
+  });
+
+  it("fits a close pitched roof even at the standing tolerance", () => {
+    const m = room(soffit);
+    // The underside is 2750 at the middle, exactly 50 above the soffit's underside.
+    // Even its low end clears the top of the 32 mm board.
+    m.ok({
+      type: "create_element", elementId: "roof", kind: "architecture.roof", levelId: "L2",
+      placement: { kind: "area", outline: rect(0, 0, 6000, 4000) },
+      values: { "architecture.base_offset_mm": -1265, "architecture.slope_rise": 0.005, "architecture.slope_direction_deg": 0 },
+    });
+    // An ordinary standing probe keeps its tolerance.
+    expect(structureAboveAt(m.head, { x: 3000, y: 2000 }, 2700)).toBeNull();
+    const index = buildViewPickIndex(m.head, viewOf(m.head));
+    for (const [x, top] of [[1000, 2740], [5000, 2760]] as const) {
+      expect(pickAt(index, { x: x + 1000, y: top - 4 }, 1)).toContain("clg");
+      expect(pickAt(index, { x: x + 1000, y: top + 25 }, 1)).not.toContain("clg");
     }
   });
 

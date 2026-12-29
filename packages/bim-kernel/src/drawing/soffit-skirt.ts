@@ -20,7 +20,7 @@ export function soffitSkirtBodies(model: ModelState | undefined, c: Ceiling, bod
   if (ceilingForm(c) !== "soffit") return [];
   const n = c.outline.length;
   const middle = c.outline.reduce((s, q) => ({ x: s.x + q.x / n, y: s.y + q.y / n }), { x: 0, y: 0 });
-  const above = model && structureAboveAt(model, middle, body.z0);
+  const above = model && structureAboveAt(model, middle, body.z0, undefined, undefined, "exact");
   const top = above?.elevationMm ?? (model && nextStoryLevel(modelLevels(model), body.z0)?.elevationMm) ?? fallbackMm;
   const skirt = top === undefined ? null : soffitSkirtBody(c, body, top);
   if (!skirt) return [];
