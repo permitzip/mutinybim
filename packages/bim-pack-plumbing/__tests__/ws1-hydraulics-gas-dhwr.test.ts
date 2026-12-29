@@ -786,6 +786,24 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(prop!.velocityFps!).toBeLessThanOrEqual(3 + 1e-6);
   });
 
+  it("charges a return shutoff for its pressure loss without adding another loop of flow", () => {
+    const base = buildDhwr(25, { designFlowGpm: 2 });
+    const valved = apply(base, [
+      { type: "place_run_accessory", accessoryId: "shutoff", segmentId: "dhwr-s1", atMm: 50 * FT, family: "pipe.valve.ball" },
+    ]);
+    const before = pipeSystemReportOf(base.elements, "sys-dhwr");
+    const after = pipeSystemReportOf(valved.elements, "sys-dhwr");
+    if (before?.kind !== "water" || after?.kind !== "water") throw new Error("Expected return reports");
+    expect(after.dhwr?.designFlowGpm).toBe(2);
+    expect(after.segments.map((s) => s.gpm)).toEqual([2]);
+    const barePipe = before.segments[0];
+    const valvedPipe = after.segments[0];
+    const valvePath = after.fittings.find((f) => f.elementId === "shutoff")?.paths[0];
+    if (!barePipe || !valvedPipe || !valvePath) throw new Error("Expected both pipe segments and the shutoff path");
+    expect(valvedPipe.frictionPsi).toBeCloseTo(barePipe.frictionPsi, 4);
+    expect(valvePath.loss).toBeGreaterThan(0);
+  });
+
   it("supports explicit GPM and flags pump_undersized when pump curve falls below loop head", () => {
     const m = buildDhwr(0.5, { designFlowGpm: 5, maxVelocityFps: 3 });
     const sizing = runSizeSystem(m, "sys-dhwr");

@@ -1170,6 +1170,11 @@ function pressureWalk(
   const exitLoad = (k: RunGraphNode, p: RunGraphNode): number => {
     const factor = typicalEdgeFactor(elements, k, p);
     const raw = (load.get(k) ?? 0) * factor;
+    if (isDhwr && raw === 0) {
+      // A hosted inline accessory adds loss to the through flow but draws no loop flow of its own.
+      const child = elements[idOf(k)];
+      if (child?.kind === "run_fitting" && child.fittingType === "accessory" && child.host?.segmentId === idOf(p)) return 0;
+    }
     return isDhwr && dhwrLoopGpm > 0 ? Math.max(raw, dhwrLoopGpm) : raw;
   };
 
