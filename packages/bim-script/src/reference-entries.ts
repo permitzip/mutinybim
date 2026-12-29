@@ -2543,6 +2543,7 @@ export default defineScript({
     summary: "Create a vertical reference plane from two distinct plan points. Tools snap to it only on its level. Repeat on each floor that needs the same face. Returns the plane id for use with documents.linkCad. Read it with reads.kinds including `reference_plane`. A plane adds no wall or scheduled quantity.",
     signature: "referencePlane(ctx: ScriptContext, spec: ReferencePlaneSpec): string",
     example: layout(`    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Ground", elevation: units.mm(0) });
+    ctx.note({ publicNote: "Set out the finish face as a snap guide on this level." });
     const face = building.referencePlane(ctx, { level, name: "Finish face", from: { x: units.mm(150), y: units.mm(0) }, to: { x: units.mm(150), y: units.m(4) } });
     ctx.report("Finish face", face);`, "{ levels: true }"),
     searchPhrases: ["reference plane", "reference planes", "create a reference plane", "reference line", "snap datum"],
