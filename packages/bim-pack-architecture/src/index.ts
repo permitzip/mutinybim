@@ -36,6 +36,8 @@ export { LAYER_THICKNESS_RULE, layerThicknessRule } from "./layer-thickness-rule
 export { fallHazards, FALL_HAZARD_NOTE, type FallHazardEdge, type FallHazardNearby, type FallHazardOpening, type FallHazardReport, type FallHazardSpec, type FallHazardSurface } from "./fall-hazards";
 export { SIMILAR_SPACES_FORM, SIMILAR_SPACES_FORM_WEIGHTS } from "./similar-spaces-form";
 export { roomConstraints, roomConstraintName, type RoomConstraints, type RoomConstraintsQuery, type RoomDoor, type RoomDoorLeaf, type RoomKeepOut, type RoomObstruction, type RoomWindow } from "./room-constraints";
+export { checkRoomLayout, type LayoutClash, type LayoutClashKind, type LayoutPiece, type LayoutPieceCheck, type LayoutStatus, type RoomLayoutCheck, type RoomLayoutQuery } from "./room-layout";
+export { ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID } from "./room-layout-sheet";
 export { furnitureList, type FurnitureList, type FurnitureListLine, type FurnitureListOptions, type FurnitureProblem, type FurnitureProblemKind, type FurnitureRow } from "./furniture-list";
 export * from "./ffe-schedule";
 export { FURNITURE_LIST_SHEET, FURNITURE_LIST_SHEET_ID, parseFurnitureLines } from "./furniture-list-sheet";
@@ -79,6 +81,8 @@ export { SWEEP_KIND, SWEEP_KIND_ROW, SWEEP_PATH_KEY, SWEEP_SECTION_KEY, SWEEP_SE
 export { roofShapeZones, type RoofShape } from "./roof-shapes";
 export { SLOPE_ZONE_KEY_PREFIX, MAX_SLOPE_ZONES, type RoofSlopeZone } from "./roof-zones";
 export { CREATION_ONLY_VALUES, creationOnlyValueRefusal } from "./creation-only";
+export { ratedCrossings, type RatedCrossing, type RatedCrossingHost, type RatedCrossingOptions, type RatedCrossingReport, type RatedCrossingStatus, type RatedCrossingWay } from "./rated-crossings";
+export { RATED_CROSSING_SHEET, RATED_CROSSING_SHEET_ID, ratedCrossingSheetSpec } from "./rated-crossings-sheet";
 export { RATED_OPENINGS_SHEET, RATED_OPENINGS_SHEET_ID, ratedOpeningsSheetSpec } from "./rated-openings-sheet";
 export { ratedOpenings, type RatedOpening, type RatedOpeningKind, type RatedOpenings, type RatedOpeningsProblem, type RatedOpeningsRow, type RatedOpeningsRule, type RatedWall } from "./rated-openings";
 export { ROOM_FINISHES_SHEET, ROOM_FINISHES_SHEET_ID, roomFinishesSheetSpec } from "./finish-schedule-sheet";

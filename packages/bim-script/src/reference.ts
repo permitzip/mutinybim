@@ -1329,6 +1329,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("unit-operating-model"),
   },
   {
+    name: "thermal.importDesignDay",
+    summary: "Save one external EnergyPlus design day on placed equipment. Use reads: { all: true }. Pass an unquoted two-column eplusout.csv extract with Date/Time and one KEY:Variable [unit](TimeStep) column (W, C, m3/s, %, or empty), 96 rows MM/DD HH:MM:00 ending 00:15 through 24:00. controllerId defaults to equipmentId and must own sequenceId (a step). Create a chart once using the returned data with hour and value fields. Reimport the same equipment, controller, step and seriesId to refresh in place. Use separate seriesIds for summer, winter or other variables. Keep the same EnergyPlus object, variable and units on refresh. The external run and its mapping are supplied by you. Only linked inputs and site changes since import are checked.",
+    topics: ["thermal", "energyplus", "design day", "thermal.design_day", "chart", "eplusout.csv", "sequence"],
+    searchPhrases: ["import external energyplus results", "external energyplus results", "quarter hourly fan power", "refresh a design day"],
+    signature: "importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec",
+    example: kitExampleSource("design-day-chart"),
+  },
+  {
     name: "thermal.unitAirStates",
     summary: "Read the saved EnergyPlus result of one packaged unit. Use `reads: { all: true }` to check the saved inputs against the whole model. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
     topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
@@ -5398,6 +5406,40 @@ export interface ProcurementScopeSet {
       readonly eventId: string; readonly exclusion: ProcurementLedger["rows"][number]["scope"];
       readonly purchasedQuantity: ProcuredQuantity | null; readonly phaseStanding: ProcurementPhaseStanding }[] }[];
 }
+/** A document, decision or contract cited by id, revision and digest (sha256, sha384 or sha512). */
+export interface MilestoneCited { readonly id: string; readonly revision: string; readonly digest: string; readonly sourceLine?: string }
+export type MilestoneTrigger = "advance" | "delivery" | "commissioning" | "acceptance";
+/** cost.reviewMilestones plan (#2347): per milestone its trigger, its share of the scope in basis points, the decision that set it and the document slots it needs. */
+export interface MilestonePlan {
+  readonly scopeId: string; readonly contract: MilestoneCited;
+  readonly milestones: readonly { readonly id: string; readonly trigger: MilestoneTrigger; readonly shareBasisPoints: number; readonly decision: MilestoneCited; readonly documents: readonly string[] }[];
+}
+/** The documents received per slot, each pinned, with an optional cited accept or reject review. Dates are YYYY-MM-DD. */
+export interface MilestoneRegister {
+  readonly entries: readonly { readonly milestoneId: string; readonly slot: string; readonly document: MilestoneCited; readonly receivedOn: string;
+    readonly review?: { readonly decision: "accepted" | "rejected"; readonly on: string; readonly source: MilestoneCited } }[];
+}
+/** A digest the script observed for a document revision. A difference from the pinned digest reads evidence_changed. */
+export interface MilestoneObservedDocument { readonly id: string; readonly revision: string; readonly digest: string }
+export type MilestoneStatus = "evidence_changed" | "rejected" | "documents_missing" | "awaiting_decision" | "accepted_evidence_recorded";
+export type MilestoneSlotStatus = "missing" | "received" | "accepted" | "rejected" | "changed";
+export interface MilestoneSlotRow {
+  readonly slot: string; readonly status: MilestoneSlotStatus; readonly document: MilestoneCited | null; readonly receivedOn: string | null;
+  readonly review: { readonly decision: "accepted" | "rejected"; readonly on: string; readonly source: MilestoneCited } | null; readonly changed: readonly string[];
+}
+/** One milestone. invoiceCreated, milestoneMarkedComplete and amountWorkedOut are always false: a document check, not a payment tool. */
+export interface MilestoneRow {
+  readonly id: string; readonly trigger: MilestoneTrigger; readonly shareBasisPoints: number; readonly decision: MilestoneCited;
+  readonly status: MilestoneStatus; readonly documents: readonly MilestoneSlotRow[]; readonly missing: readonly string[]; readonly words: string;
+  readonly invoiceCreated: false; readonly milestoneMarkedComplete: false; readonly amountWorkedOut: false;
+}
+/** cost.reviewMilestones: one row per milestone, the shares against the whole scope, and totals per status. Reads no model. */
+export interface MilestoneReview {
+  readonly scopeId: string; readonly contract: MilestoneCited; readonly rows: readonly MilestoneRow[];
+  readonly shares: { readonly totalBasisPoints: number; readonly overScope: boolean; readonly words: string };
+  readonly totals: { readonly milestones: number; readonly evidence_changed: number; readonly rejected: number; readonly documents_missing: number; readonly awaiting_decision: number; readonly accepted_evidence_recorded: number };
+  readonly observedNotCited: readonly string[]; readonly limits: readonly string[];
+}
 export type CostComparisonStatus = "match" | "within_rounding" | "material_difference";
 export interface CostLineComparison {
   readonly category: string; readonly line: string; readonly status: CostComparisonStatus | "missing_budget" | "missing_estimate";
@@ -5498,6 +5540,17 @@ export interface SlabAnnotationSpec {
 }
 export interface DeckAnnotationSpec {
   readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
+  readonly selfWeightPsf?: number | null; readonly superimposedDeadPsf?: number | null; readonly allowableLoadPsf?: number | null; readonly maxSpan?: Measure | null; readonly capacitySource?: string | null;
+}
+export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg"> {
+  readonly level: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg: number;
+  readonly depth?: Measure; readonly occupancy?: string; readonly baseOffset?: Measure; readonly id?: string; readonly mark?: string;
+}
+export interface MetalDeckCheck {
+  readonly deckId: string; readonly label: string; readonly status: "ok" | "over" | "not_checked"; readonly why: string;
+  readonly spanMm: number | null; readonly overhangMm: number; readonly unsupported: boolean;
+  readonly selfWeightPsf: number | null; readonly superimposedDeadPsf: number | null; readonly liveLoadPsf: number | null; readonly totalPsf: number | null;
+  readonly allowablePsf: number | null; readonly maxSpanMm: number | null; readonly source: string | null;
 }
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
@@ -5880,6 +5933,15 @@ type FirePerformance =
 type RecordedFirePerformance =
   | { readonly kind: "resistance"; readonly duration: HandoffValue<"time">; readonly criteria: string }
   | Extract<FirePerformance, { kind: "reaction_to_fire" }>;
+/** One reference measurement as stored on its linked PDF page (documents.referenceMeasurement). */
+export interface ReferenceMeasurementReading {
+  readonly id: string; readonly label: string; readonly kind: "count" | "length" | "area";
+  /** For an area with deductions, the outlines' area less them. */
+  readonly quantity: Measure;
+  readonly gross: Measure | null; readonly deducted: Measure | null;
+  readonly outlines: number; readonly deductions: number;
+  readonly review: "pending" | "accepted" | "omitted"; readonly reviewNote: string | null;
+}
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
   readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
@@ -8165,6 +8227,18 @@ export interface DemandProfileItem {
   readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
   readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
+export interface OfficeReceptacleMinimum {
+  readonly areaFt2: number;
+  readonly vaPerFt2: number;
+  readonly areaVa: number;
+  readonly areaCitation: string;
+  readonly yokes: number;
+  readonly vaPerYoke: number;
+  readonly yokeVa: number;
+  readonly yokeCitation: string;
+  readonly minimumVa: number;
+  readonly verified: boolean;
+}
 export interface SchoolLightingMinimum {
   readonly areaFt2: number;
   readonly vaPerFt2: number;
@@ -8719,16 +8793,20 @@ export interface StarterTraceRow { readonly starter: string; readonly key: strin
 /** starters.read: the stamped traces; problems lists stamps that can't be read (never dropped). */
 export interface StarterRead { readonly entries: readonly StarterTraceEntry[]; readonly rows: readonly StarterTraceRow[]; readonly problems: readonly { readonly elementId: string; readonly problem: string }[]; readonly totals: { readonly elements: number; readonly fields: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number }; }
 /** checks.fallHazards: the guard height and the drop are the person's to supply; no height is assumed. Lengths as units.in(42), units.ft(10). */
-export interface FallHazardsSpec { readonly guardHeight: Measure; readonly minDrop: Measure; readonly levels?: readonly string[]; readonly ids?: readonly string[]; readonly nearEquipment?: Measure; readonly minOpening?: Measure; readonly reach?: Measure; readonly band?: Measure; readonly maxGap?: Measure; readonly maxItems?: number; }
+export interface FallHazardsSpec { readonly guardHeight: Measure; readonly minDrop: Measure; readonly levels?: readonly string[]; readonly ids?: readonly string[]; readonly nearEquipment?: Measure; readonly minOpening?: Measure; readonly reach?: Measure; readonly band?: Measure; readonly maxGap?: Measure; readonly maxItems?: number; readonly stages?: boolean; }
+/** A construction stage by id and name. */
+export interface FallHazardStage { readonly id: string; readonly name: string; }
+/** A construction-only run or opening: open from the surface's own stage until the latest stage among laterIds, the guard or cover pieces built later. */
+export interface FallHazardOpenWhile { readonly from: FallHazardStage; readonly until: FallHazardStage; readonly laterIds: readonly string[]; }
 /** A part, or another opening of the same surface, near an unguarded run. */
 export interface FallHazardNearby { readonly id: string; readonly kind: string; readonly distanceMm: number; }
-/** One unguarded run of a slab or roof outer edge (openings are reported as openings): guard "none" (nothing over 25 mm) or "low" (guardMm above the walking surface). Tag FH-n for a plan; points in mm. */
-export interface FallHazardEdge { readonly tag: string; readonly surfaceId: string; readonly surfaceKind: "slab" | "roof"; readonly levelId: string | null; readonly edge: number; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly lengthMm: number; readonly dropMm: number; readonly elevationMm: number; readonly guard: "none" | "low"; readonly guardMm?: number; readonly guardIds: readonly string[]; readonly nearby: readonly FallHazardNearby[]; }
-/** One opening in a slab or roof: size, drop, covered (something modelled fills it), guarded all, partly, none or not_needed; hazard when the drop is over the limit and it is neither covered nor guarded all round. Tag FO-n. */
-export interface FallHazardOpening { readonly tag: string; readonly surfaceId: string; readonly surfaceKind: "slab" | "roof"; readonly levelId: string | null; readonly opening: number; readonly center: { readonly x: number; readonly y: number }; readonly widthMm: number; readonly depthMm: number; readonly areaM2: number; readonly dropMm: number; readonly covered: boolean; readonly coverIds: readonly string[]; readonly guarded: "all" | "partly" | "none" | "not_needed"; readonly unguardedMm: number; readonly hazard: boolean; }
+/** One unguarded run of a slab or roof outer edge (openings are reported as openings): guard "none" (nothing over 25 mm) or "low" (guardMm above the walking surface). timing "permanent" (open in the finished model) or "construction_only" (the finished model guards it with a piece from a later construction stage; guard and guardIds then say what stands there while the surface is built, openWhile which stages). Tag FH-n for a plan; points in mm. */
+export interface FallHazardEdge { readonly tag: string; readonly surfaceId: string; readonly surfaceKind: "slab" | "roof"; readonly levelId: string | null; readonly edge: number; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly lengthMm: number; readonly dropMm: number; readonly elevationMm: number; readonly guard: "none" | "low"; readonly guardMm?: number; readonly guardIds: readonly string[]; readonly nearby: readonly FallHazardNearby[]; readonly timing: "permanent" | "construction_only"; readonly openWhile?: FallHazardOpenWhile; }
+/** One opening in a slab or roof: size, drop, covered (something modelled fills it), guarded all, partly, none or not_needed; hazard when the drop is over the limit and it is neither covered nor guarded all round. timing "permanent" when it is a hazard, "construction_only" when only a later stage's cover or guards close it; absent when it never is. Tag FO-n. */
+export interface FallHazardOpening { readonly tag: string; readonly surfaceId: string; readonly surfaceKind: "slab" | "roof"; readonly levelId: string | null; readonly opening: number; readonly center: { readonly x: number; readonly y: number }; readonly widthMm: number; readonly depthMm: number; readonly areaM2: number; readonly dropMm: number; readonly covered: boolean; readonly coverIds: readonly string[]; readonly guarded: "all" | "partly" | "none" | "not_needed"; readonly unguardedMm: number; readonly hazard: boolean; readonly timing?: "permanent" | "construction_only"; readonly openWhile?: FallHazardOpenWhile; }
 /** One walked slab or roof: its edge length with a drop over the limit, and how much of that is guarded and by what. */
-export interface FallHazardSurface { readonly id: string; readonly kind: "slab" | "roof"; readonly levelId: string | null; readonly dropEdgeMm: number; readonly guardedMm: number; readonly unguardedMm: number; readonly guardIds: readonly string[]; }
-export interface FallHazardReport { readonly basis: { readonly guardHeightMm: number; readonly minDropMm: number; readonly reachMm: number; readonly bandMm: number; readonly maxGapMm: number; readonly minOpeningMm: number; readonly nearMm?: number }; readonly checked: readonly string[]; readonly surfaces: readonly FallHazardSurface[]; readonly skipped: readonly { readonly id: string; readonly reason: string }[]; readonly summary: { readonly runs: number; readonly unguardedMm: number; readonly noGuardMm: number; readonly lowGuardMm: number; readonly openings: number; readonly openingHazards: number; readonly smallOpenings: number }; readonly edges: readonly FallHazardEdge[]; readonly openings: readonly FallHazardOpening[]; readonly truncated: boolean; readonly note: string; }
+export interface FallHazardSurface { readonly id: string; readonly kind: "slab" | "roof"; readonly levelId: string | null; readonly dropEdgeMm: number; readonly guardedMm: number; readonly unguardedMm: number; readonly constructionOnlyMm: number; readonly guardIds: readonly string[]; }
+export interface FallHazardReport { readonly basis: { readonly guardHeightMm: number; readonly minDropMm: number; readonly reachMm: number; readonly bandMm: number; readonly maxGapMm: number; readonly minOpeningMm: number; readonly nearMm?: number; readonly stages: boolean }; readonly checked: readonly string[]; readonly surfaces: readonly FallHazardSurface[]; readonly skipped: readonly { readonly id: string; readonly reason: string }[]; readonly unstaged: readonly string[]; readonly summary: { readonly runs: number; readonly unguardedMm: number; readonly noGuardMm: number; readonly lowGuardMm: number; readonly constructionOnlyRuns: number; readonly constructionOnlyMm: number; readonly openings: number; readonly openingHazards: number; readonly constructionOnlyOpenings: number; readonly smallOpenings: number }; readonly edges: readonly FallHazardEdge[]; readonly openings: readonly FallHazardOpening[]; readonly truncated: boolean; readonly note: string; }
 /** The kinds of detail the constructability rule set counts, in this order. */
 export type ConstructabilityCategory = "gap at structure" | "through the shell" | "opening conflict" | "no service clearance" | "blocked door" | "unsupported" | "open end";
 /** checks.constructability: levels (names or ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), includeLinked. An empty levels or categories list is refused. */
@@ -9797,7 +9875,7 @@ export interface ServiceWay {
 }
 
 export interface ServiceCallSpec {
-  /** The 3D view that holds the game. Default: made from the name, so the same name brings the same game up to date. */
+  /** The 3D view that holds the game. Default: made from the name. Rerun only after reviewing and explicitly cleaning up any previously claimed props; choose another name for a new game. */
   readonly id?: string;
   readonly name: string;
   readonly title?: string;
@@ -10012,6 +10090,27 @@ export type VehicleSteerWitnessCheck =
   | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
       readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
   | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
+type FlexPaveBox = readonly [readonly [number, number], readonly [number, number]];
+type FlexMeasureBox = readonly [readonly [Measure, Measure], readonly [Measure, Measure]];
+type FlexPaveBase = {
+  readonly obstacles: readonly FlexMeasureBox[];
+  readonly folds: number;
+  readonly layer: Measure;
+  readonly foldReach: Measure;
+  readonly deployed: Measure;
+  readonly halfDepth: Measure;
+  readonly allowance: Measure;
+  readonly heightLimit: Measure;
+  readonly maxDepth: number;
+};
+/** Caller-declared guided blind or pleated shade, in a typed 2D section. */
+export type FlexPaveInput = FlexPaveBase & (
+  | { readonly kind: "blind"; readonly driver: FlexPaveBox }
+  | { readonly kind: "shade"; readonly driver: FlexMeasureBox }
+);
+export type FlexPaveCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: "certified" | "height-violation" | "rail-order" | "outer-overlap" | "interval-limit" | "invalid-input" }
+  | { readonly ok: false; readonly reason: "shape" | "stale" | "proof" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
@@ -10300,6 +10399,40 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBefo
   closest: { obstacleId: string; piece: string; gapMm: number } | null;
   halt: { reason: "invalid-input" | "steering-lock"; segment: number | null; detail: string } | null;
   assumes: string;
+}
+/** checks.clearanceEvidence input (#2316). */
+export interface ClearanceEvidenceSpec {
+  readonly first: string;
+  readonly second: string;
+  /** Between services (default 1 in.). */
+  readonly softClearance?: Measure;
+  /** To architecture and structure (default 2 in.). */
+  readonly structureClearance?: Measure;
+}
+/** How one body of the pair was measured. */
+export interface ClearanceEvidenceBody {
+  readonly id: string;
+  readonly name: string;
+  readonly role: "structure" | "service" | null;
+  /** exact | sampled (round or oval on 12 corners on its curve) | mesh | envelope (round its lofts) | box (box only) | unread | none (no body). */
+  readonly read: "exact" | "sampled" | "mesh" | "envelope" | "box" | "unread" | "none";
+  /** With sampled: how far its real surface can stand outside the corners. */
+  readonly facet?: Measure;
+}
+/** The numbers behind one pair's clearance. It tests nothing: compare least with clearance. */
+export interface ClearanceEvidence {
+  readonly status: "measured" | "broad_phase_only" | "unread" | "unsupported";
+  readonly first: ClearanceEvidenceBody;
+  readonly second: ClearanceEvidenceBody;
+  /** The clearance the soft clash check holds this pair to; null when not measured. */
+  readonly clearance: Measure | null;
+  /** measured: on the solids, the most the real gap can be. broad_phase_only: between boxes or envelopes, the least it can be. */
+  readonly gap?: Measure;
+  /** measured: the least the real gap can be; equal to gap when both bodies are exact. */
+  readonly least?: Measure;
+  /** measured: how deep the solids overlap, when they do. */
+  readonly overlap?: Measure;
+  readonly note: string;
 }
 export interface ClashReport {
   /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
@@ -10639,7 +10772,7 @@ export interface StructuralSymbolLink {
   readonly stated: string | null; readonly current: string | null;
 }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
-export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
+export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; graphicsProfile?: string | null; id?: string }
 /** A target for a note leader to follow on a plan, section, elevation or detail; made by drafting.follow. */
 export interface DraftFollow { follows: string; anchor?: string; index?: number }
 /** Where a reference stands in a view: ok carries the point in view mm; the others say why not. */
@@ -10913,7 +11046,7 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen slabs and run segments with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
@@ -11261,6 +11394,31 @@ export interface UnderlayControlReview {
     readonly residualMm?: number;
   }[];
 }
+/** A change from the exemplar that a script must allow before a copy counts. Moving a mark always counts. */
+export type VectorMarkTransform = "quarter_turn" | "uniform_scale" | "mirror";
+export interface VectorMarkReviewSpec {
+  readonly underlayId: string;
+  /** Indexes into the PDF underlay's vectors.segments, 2 to 16, joined end to end on one layer, in any order. */
+  readonly exemplar: readonly number[];
+  readonly candidate: readonly number[];
+  /** Transforms that still count as a match. Default none. */
+  readonly allow?: readonly VectorMarkTransform[];
+}
+export interface VectorMarkFit {
+  readonly transform: "exact" | VectorMarkTransform | "combined";
+  readonly transforms: readonly VectorMarkTransform[];
+  /** Counterclockwise on the page (PDF y is up); 0 when mirrored. */
+  readonly turnDeg: 0 | 90 | 180 | 270;
+  readonly mirrorAxisDeg?: 0 | 45 | 90 | 135;
+  /** Candidate size over exemplar size, 0.5 to 2. */
+  readonly scale: number;
+  readonly corners: number;
+  readonly closed: boolean;
+}
+/** unavailable (raster, no stored vectors, a bad pick) never means "no match". */
+export type VectorMarkReview =
+  | ({ readonly status: "match" | "needs_opt_in"; readonly reason: string } & VectorMarkFit)
+  | { readonly status: "no_match" | "unavailable"; readonly reason: string };
 export interface ReadDrawingScheduleSpec {
   /** Source units, as linked. Give strictly increasing x boundaries and exclude the header. */
   readonly edges: readonly number[];
@@ -11444,6 +11602,16 @@ export interface UnderlayOpeningImpactReport {
     readonly removedExample?: UnderlayLineworkComparison["removed"][number];
   }[];
 }
+export type PdfMarkupStyle = "highlight" | "rect" | "arrow";
+export type PdfMarkupEvidence = DocumentEvidenceAnchor & { readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region: EvidenceRegion } };
+export interface PdfMarkupSpec {
+  readonly elementIds: readonly string[]; readonly note: string; readonly style: PdfMarkupStyle; readonly evidence: DocumentEvidenceAnchor;
+}
+export interface PdfMarkup extends PdfMarkupSpec {
+  readonly id: string; readonly version: number; readonly status: "open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope";
+  readonly evidence: PdfMarkupEvidence;
+}
+export interface PdfMarkupFilter { readonly assetRef?: string; readonly digest?: string; readonly page?: number; readonly elementId?: string }
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
@@ -11834,6 +12002,20 @@ export interface BranchWireResult {
   readonly minimum: string;
   readonly tableGround: string;
   readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
+}
+
+/** Check one rectangular section. Include non-current-carrying conductors in the inventory. */
+export interface WirewayFillSpec {
+  readonly necEdition?: "2020" | "2023";
+  readonly enclosure: "metal_wireway" | "sheet_metal_auxiliary_gutter";
+  readonly clearHeight: Measure;
+  readonly clearDepth: Measure;
+  readonly conductors: readonly { readonly size: string; readonly insulation: "THHN" | "XHHW-2"; readonly count: number }[];
+  readonly currentCarrying: number;
+  /** Occupied area beyond the conductors at this section. Give zero for no splices or taps. */
+  readonly additionalSpliceArea: Measure;
+  /** Optional tighter conductor fill target in percent, at most 20. */
+  readonly targetPct?: number;
 }
 
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
@@ -13635,6 +13817,16 @@ export interface DuctCutListSettings {
   };
   /** Finished length of a full joint of straight duct. The last joint takes what is left. */
   readonly jointLength: Measure;
+  /** Opt in for rolled round straights only. Both seam additions must be positive.
+   * Use separate couplings, zero connector allowance and zero corner notch.
+   * The neutral surface is at mid-thickness. jointLength is the longest piece. */
+  readonly round?: {
+    readonly seam: "longitudinal";
+    readonly diameter: "inside" | "neutral" | "outside";
+    readonly ends: "plain";
+    readonly minimumJointLength: Measure;
+    readonly maxBlankWidth: Measure;
+  };
   readonly seam: {
     readonly name: string;
     /** Sheet added along the edge with the pocket half of the seam. */
@@ -13654,7 +13846,9 @@ export interface DuctCutListSettings {
 export interface DuctBlankRow {
   readonly mark: string;
   readonly qty: number;
-  /** "Straight joint", or the sides of a transition this shape is cut for. */
+  /** Diameter of the developed mid-surface, for round joints only. */
+  readonly neutralDiameter?: Measure;
+  /** A straight, round or transition blank. */
   readonly piece: string;
   readonly size: string;
   readonly length: Measure;
@@ -15155,6 +15349,75 @@ export interface RoadSpec {
   readonly replace?: boolean;
 }
 
+export type PoolFeatureKind = "steps" | "bench" | "ledge";
+export type PoolPartUse = "floor_finish" | "wall_finish" | "feature" | "coping" | "deck";
+
+/** Steps, a bench or a ledge standing off one straight side, for civil.pool. */
+export interface PoolFeatureSpec {
+  readonly kind: PoolFeatureKind;
+  readonly name: string;
+  /** 0 runs from the outline's first point to its second. A rectangle's sides are 0 bottom, 1 right, 2 top, 3 left. */
+  readonly side: number;
+  /** From where the straight part of that side starts. Default 0. */
+  readonly from?: Measure;
+  /** Along the side. */
+  readonly length: Measure;
+  /** Outward from the side. Each is a flat top, this deep under water, and deeper than the one before. */
+  readonly treads: readonly { readonly run: Measure; readonly depth: Measure }[];
+  readonly material?: string;
+}
+
+/** One pool, for civil.pool. */
+export interface PoolSpec {
+  readonly name: string;
+  readonly id?: string;
+  readonly level: string;
+  /** Give this or outline. at is the lower left corner of the water. */
+  readonly rectangle?: { readonly at: PlanPoint; readonly length: Measure; readonly width: Measure };
+  /** The water's edge, corner by corner. A corner with a radius is rounded by a tangent curve. */
+  readonly outline?: readonly (PlanPoint & { readonly radius?: Measure })[];
+  /** Top of the coping above the level. Default 0. */
+  readonly copingTop?: Measure;
+  /** From the top of the coping down to the water. */
+  readonly waterBelow: Measure;
+  /** Water depth of a level floor. Give this or floor. */
+  readonly depth?: Measure;
+  /** Water depths along a line from one point toward another. The floor is straight between them, and they must reach both ends of the pool. */
+  readonly floor?: { readonly from: PlanPoint; readonly toward: PlanPoint; readonly depths: readonly { readonly along: Measure; readonly depth: Measure }[] };
+  readonly features?: readonly PoolFeatureSpec[];
+  /** The interior finish. The outline and depths are to its face. */
+  readonly finish?: { readonly thickness: Measure; readonly floorMaterial?: string; readonly wallMaterial?: string };
+  /** overhang is how far it reaches over the water. Default 0. */
+  readonly coping?: { readonly width: Measure; readonly thickness: Measure; readonly overhang?: Measure; readonly material?: string };
+  /** Give a width out from the coping, or the deck's own outline. */
+  readonly deck?: { readonly thickness: Measure; readonly width?: Measure; readonly outline?: readonly PlanPoint[]; readonly material?: string };
+  /** Change the pool with this id. Default false: an existing pool is refused. */
+  readonly replace?: boolean;
+}
+
+export interface PoolReport {
+  readonly poolId: string; readonly name: string; readonly levelId: string;
+  /** Heights above project zero. Null when its level is gone. */
+  readonly copingTopElevationMm: number | null; readonly waterElevationMm: number | null; readonly deepestFloorElevationMm: number | null;
+  readonly shallowestMm: number; readonly deepestMm: number;
+  readonly waterAreaM2: number; readonly waterVolumeM3: number; readonly perimeterM: number;
+  /** The floor along the depth line. fall is the drop for a run of 1, below zero when it rises. */
+  readonly floor: readonly { readonly fromMm: number | null; readonly toMm: number | null; readonly fromDepthMm: number; readonly toDepthMm: number; readonly fall: number; readonly planAreaM2: number }[];
+  readonly parts: readonly {
+    readonly elementId: string; readonly name: string; readonly part: PoolPartUse;
+    readonly materialId: string | null; readonly materialName: string | null;
+    readonly areaM2: number; readonly volumeM3: number; readonly lengthM: number | null;
+  }[];
+  /** What finish covers inside the pool: each face once. */
+  readonly interiorM2: { readonly floor: number; readonly walls: number; readonly stepTops: number; readonly stepFaces: number; readonly total: number };
+  readonly steps: readonly { readonly name: string; readonly kind: PoolFeatureKind; readonly risers: readonly { readonly from: string; readonly minMm: number; readonly maxMm: number }[] }[];
+  readonly problems: readonly { readonly problem: "no_level" | "part_missing" | "no_finish" | "no_material" | "unknown_material"; readonly elementIds: readonly string[]; readonly message: string }[];
+  readonly notChecked: readonly string[];
+}
+
+/** civil.poolReport: a pool's id. */
+export interface PoolReportSpec { readonly pool: string }
+
 /** civil.roadReport: a road's id, and stations to cut a section at. */
 export interface RoadReportSpec {
   readonly road: string;
@@ -15685,6 +15948,12 @@ export interface InstallProgress {
 }
 /** Pass template and options to documents.placeCalcBlock. */
 export interface ProgressBlock { readonly template: string; readonly options: Readonly<Record<string, string | number>> }
+/** A class of the installed-status view filter, in legend order. late: its stage's planned finish has passed by the day with no install counted. unreadable: its stored record can't be read. */
+export type InstallFilterClass = "inspected" | "installed" | "late" | "not_started" | "unreadable";
+/** One class with its element ids (sorted). Empty classes are kept so a legend keeps its order. */
+export interface InstallFilterGroup { readonly status: InstallFilterClass; readonly label: string; readonly elementIds: readonly string[] }
+/** schedule.installStatusFilter: the classes the editor colours the live model by on a day. Only staged or recorded elements are classed. problems: why each unreadable record can't be read. */
+export interface InstallStatusFilter { readonly on: string; readonly groups: readonly InstallFilterGroup[]; readonly classed: number; readonly problems: readonly { readonly elementId: string; readonly message: string }[] }
 export interface CascadeShiftItem {
   readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
   readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
@@ -15827,6 +16096,68 @@ export interface AssemblyPattern {
   readonly stockLength: Measure;
   /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
   readonly allowancePct: number;
+}
+
+/** A piece to try in a room before you place it: a box turned about its middle. */
+export interface RoomLayoutPieceSpec {
+  /** What you call it. Two pieces can't share a label. */
+  readonly label: string;
+  readonly at: PlanPoint;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  /** Its bottom above the floor, for a wall cabinet. Default 0. */
+  readonly baseOffset?: Measure;
+  readonly rotationDeg?: number;
+}
+
+export interface RoomLayoutSpec {
+  /** The room, by id or number. */
+  readonly space: string;
+  /** Pieces to try. Leave out to check the furniture and casework standing in the room, and what also names. */
+  readonly pieces?: readonly RoomLayoutPieceSpec[];
+  /** Placed parts to treat as pieces too, by id, such as a sofa placed from the part library. */
+  readonly also?: readonly string[];
+  /** Ids to read as not there: a piece you are about to move, or something a person looked at and says isn't in the way. */
+  readonly setAside?: readonly string[];
+  /** How deep a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
+  readonly approach?: Measure;
+  /** How far a piece may overlap something and still only touch it. Default 1 mm, at most 50 mm. */
+  readonly touch?: Measure;
+}
+
+/** Something a piece runs into. */
+export interface RoomLayoutClash {
+  readonly kind: "outside_room" | "body" | "piece" | "door_swing" | "door_path" | "part_clearance";
+  /** The element, the other piece, or the door or part whose clear zone it stands in. Null outside the room. */
+  readonly with: string | null;
+  readonly label: string;
+  /** Floor the two share, or floor outside the room. */
+  readonly overlap: Measure;
+}
+
+export interface RoomLayoutPieceResult {
+  /** The element's id. A piece being tried has its label here. */
+  readonly id: string;
+  readonly label: string;
+  /** False for a piece being tried. */
+  readonly placed: boolean;
+  /** clear: nothing found. clash: see clashes. unknown: nothing found, but something couldn't be read exactly. */
+  readonly status: "clear" | "clash" | "unknown";
+  readonly footprint: readonly PlanPoint[];
+  readonly clashes: readonly RoomLayoutClash[];
+  /** Bodies read only as a hull larger than they are, which this piece may or may not touch. */
+  readonly unsure: readonly string[];
+}
+
+export interface RoomLayoutResult {
+  readonly space: string;
+  readonly number: string;
+  readonly name: string;
+  readonly approach: Measure;
+  readonly pieces: readonly RoomLayoutPieceResult[];
+  /** Elements on the level whose body couldn't be read. While any is listed, no piece is called clear. */
+  readonly unread: readonly string[];
 }
 
 /** A hole through the top: a box centred at at, or its own corners. */
@@ -15980,6 +16311,62 @@ export interface CompartmentReport {
   readonly shared: readonly { readonly between: readonly [string, string]; readonly elementIds: readonly string[] }[];
   /** Rooms on the same levels that no compartment of this purpose holds. */
   readonly unassignedRoomIds: readonly string[];
+}
+
+export interface RatedCrossingSpec {
+  /** Only these walls and floors. Default: every one with a fire rating. */
+  readonly hostIds?: readonly string[];
+  /** The parameter that holds each crossing's firestop note, on the opening or on the run. */
+  readonly evidenceKey?: string;
+}
+
+/** documented: a note is given. missing: none is. not_assessed: no evidenceKey was given, so none was looked for. */
+export type RatedCrossingStatus = "documented" | "missing" | "not_assessed";
+/** through: in one face and out of another. inside: it ends or runs along in there. edge: part of its section is, and its middle isn't. */
+export type RatedCrossingWay = "through" | "inside" | "edge";
+
+export interface RatedCrossing {
+  readonly runId: string;
+  /** pipe, duct, conduit or profile (cable tray, busway). */
+  readonly domain: string;
+  readonly system: string | null;
+  readonly size: string;
+  readonly insulated: boolean;
+  readonly way: RatedCrossingWay;
+  /** Where its middle is inside, model coordinates, mm. */
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  /** The modeled hole it goes through. Null when none is modeled there. */
+  readonly opening: {
+    /** Null for a hole drawn in the floor itself. */
+    readonly id: string | null;
+    /** What fills it: nothing, or a door, window or other part. */
+    readonly filled: boolean;
+    /** The least space between the run, insulation included, and the hole's edge, mm. Below 0 it doesn't fit. Null when the full crossing cannot be checked. */
+    readonly spaceMm: number | null;
+  } | null;
+  readonly status: RatedCrossingStatus;
+  readonly evidence: string | null;
+  /** The element the note is on. */
+  readonly evidenceOn: string | null;
+}
+
+export interface RatedCrossingHost {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "wall" | "slab";
+  readonly hours: number;
+  readonly crossings: readonly RatedCrossing[];
+}
+
+export interface RatedCrossingReport {
+  /** Rated walls and floors something goes through, most hours first. */
+  readonly hosts: readonly RatedCrossingHost[];
+  /** Rated walls and floors read, those nothing goes through included. */
+  readonly ratedCount: number;
+  readonly count: number;
+  /** Notes on a run that goes through more than one: check it covers each. */
+  readonly sharedNotes: readonly { readonly runId: string; readonly hostIds: readonly string[] }[];
+  readonly notRead: readonly { readonly id: string; readonly reason: string }[];
 }
 
 /** One line of a furniture list to compare with. */

@@ -10,11 +10,12 @@ import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, t
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { lengthOptionIn } from "./length-option";
+import { lengthOptionIn, refuseExtraUnit } from "./length-option";
 import { levelOf } from "./levels";
 import { CADASTRAL_PARCEL_OPTIONS, CadastralParcelRefusal, reviewParcelFile, type CivilCadastralParcel, type CivilCadastralParcelSpec } from "./civil-parcel-file";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, sliceOf } from "./working";
+import { layPool, reportPool, type PoolReport, type PoolReportSpec, type PoolSpec } from "./kit-pools";
 import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec, joinRoads, type JunctionSpec, type RoadJunctionReport, type RoadNetwork } from "./kit-roads";
 import { markSafetyZone, safetyZoneSeries, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSeries, type SafetyZoneSeriesSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
@@ -1247,6 +1248,7 @@ const YIELD_OPTIONS = knownOptionKeys<CivilYieldStudySpec>({ display: true, cont
 
 function yieldLength(value: Measure, what: string, fn = "civil.yieldStudy"): number {
   if (value?.kind !== "length") throw new ScriptRunError(`${fn}: ${what} must be a length measure such as units.ft(10.5).`);
+  refuseExtraUnit(value, `${fn}: ${what}`);
   return measureIn(value, "mm");
 }
 
@@ -1334,6 +1336,7 @@ function yieldSheetOptions(input: YieldReadInput): Record<string, string | numbe
 
 function evidenceLength(value: Measure, what: string): number {
   if (value?.kind !== "length") throw new ScriptRunError(what + " must be a length measure.");
+  refuseExtraUnit(value, what);
   return measureIn(value, "mm");
 }
 
@@ -1812,6 +1815,19 @@ export const civil = {
    */
   gradeRoad(ctx: ScriptContext, spec: GradeRoadSpec): string {
     return gradeRoadSurface(ctx, spec);
+  },
+
+  /**
+   * Lays out a pool from its outline, depths, steps, finishes, coping and deck. Each part is an element with its own
+   * material and quantities, worked out from the pool each time. Returns the pool's id.
+   */
+  pool(ctx: ScriptContext, spec: PoolSpec): string {
+    return layPool(ctx, spec);
+  },
+
+  /** A pool's depths, water, inside faces, steps, coping and deck, and what is missing. Edits nothing. */
+  poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport {
+    return reportPool(ctx, spec);
   },
 
   /**

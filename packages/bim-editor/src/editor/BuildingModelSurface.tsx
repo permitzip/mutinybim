@@ -112,6 +112,7 @@ const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDia
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
 const CopiesDialog = dynamic(() => import('./copies/CopiesDialog').then((m) => m.CopiesDialog), { ssr: false })
 import { ConstructionPlaybackBar, firstPlannedDate } from './construction/ConstructionPlaybackBar'
+import { InstallStatusFilterBar } from './construction/InstallStatusFilterBar'
 const ConstructionStagesDialog = dynamic(() => import('./construction/ConstructionStagesDialog').then((m) => m.ConstructionStagesDialog), { ssr: false })
 // Round 10 S10 (`ui.first_chunk.kb`): opened on demand, so off the page's first download.
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
@@ -564,6 +565,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [freeDisplay, setFreeDisplay] = useState<DisplayContext>({ phaseFilterId: 'pf-complete' })
   /** 4D playback: the planned day the live model shows (Manage, then Play 4D schedule); null when playback is closed. */
   const [playback, setPlayback] = useState<{ scope: string; date: string; followPhase: boolean } | null>(null)
+  /** Colour by installed status: the day the live model is coloured by (Manage, then Colour by installed status); null when closed. */
+  const [installFilter, setInstallFilter] = useState<{ scope: string; on: string } | null>(null)
   // Start with the same visible geometry the first view will show, even on reconnect.
   const freeDisplayRef = useRef(freeDisplay)
   freeDisplayRef.current = freeDisplay
@@ -1106,7 +1109,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
     lastAnnouncedApprovalCountRef.current = pendingMergeApprovals.count
   }, [pendingMergeApprovals.count])
-  const reviewRailActive = !!publishedReview || !redlineReview && (reviewDrawer === 'approval' || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
+  const reviewRailActive = !!publishedReview || !redlineReview && ((reviewDrawer === 'approval' && !!branchReview) || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
   const gameWalking = useWalking(viewer)
   const propertiesOpen = !gameWalking && (reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null))
@@ -1344,6 +1347,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useEffect(() => {
     if (playback && !frame) setPlayback(null)
   }, [playback, frame])
+  const installFrame = installFilter?.scope === scope ? installFilter : null
+  useEffect(() => {
+    if (installFilter && !installFrame) setInstallFilter(null)
+  }, [installFilter, installFrame])
+  const setViewerTints = useCallback((tints: Parameters<ModelViewer3D['setElementTints']>[0]) => viewer?.setElementTints(tints), [viewer])
   const displayContext = useMemo<DisplayContext>(() => {
     const base = openView ? displayContextOf(openView) : freeDisplay
     return frame ? { ...base, plannedDate: frame.date, followPlannedPhase: frame.followPhase } : base
@@ -1684,6 +1692,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const openedReview = useRef<string | null>(null)
   useEffect(() => {
+    // A freshness check can temporarily remove the review. Keep the user's
+    // sheet and drawer choice while the same copy stays connected.
+    if (!branchReview && socketLive && connectedId === openedReview.current) return
     if (!branchReview || connectedId !== branchReview.branchId || !socketLive) {
       if (openedReview.current) {
         openedReview.current = null
@@ -4064,6 +4075,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const date = (model ? firstPlannedDate(model) : null) ?? new Date().toISOString().slice(0, 10)
         setPlayback(frame ?? { scope: live3d ? scope : playbackScope('model:3d'), date, followPhase: false })
       },
+      openInstallStatusFilter: () => {
+        const live3d = !showDrawing && ((open.kind === 'model' && open.mode === '3d') || openView?.viewType === 'three_d')
+        if (!live3d) openItem({ kind: 'model', mode: '3d' })
+        const on = frame?.date ?? new Date().toISOString().slice(0, 10)
+        setInstallFilter(installFrame ?? { scope: live3d ? scope : playbackScope('model:3d'), on })
+      },
       openPricing: () => openItem({ kind: 'hub', section: 'pricing' }),
       openAddons: () => setOrganizationDialog('addons'),
       openCodes: () => openItem({ kind: 'hub', section: 'governance' }),
@@ -4983,6 +5000,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 onDate={(date) => setPlayback({ ...frame, date })} onFollowPhase={(followPhase) => setPlayback({ ...frame, followPhase })} onClose={() => setPlayback(null)} />}
             </ModelFromStore>
           )}
+          {installFrame && !showDrawing && (
+            <ModelFromStore store={modelStore}>
+              {(shown) => shown && <InstallStatusFilterBar model={shown} on={installFrame.on} rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
+                onDate={(on) => setInstallFilter({ ...installFrame, on })} onTints={setViewerTints} onClose={() => setInstallFilter(null)} />}
+            </ModelFromStore>
+          )}
           {pickingNorth && !showDrawing && (
             <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-md border bg-background/95 p-1.5 shadow-sm" data-testid="true-north-bar">
               <span className="px-1 text-xs text-muted-foreground">Set true north: click a point, then a second point toward true north.</span>
@@ -5222,6 +5245,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   return (
                     <>
                       <ViewProperties
+                        model={shownModel}
                         units={unitSystem}
                         view={view}
                         canEdit={canEdit}
@@ -5263,6 +5287,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   const inspectedLevelId = viewModelLevel(shownModel, inspectedView.props?.level, inspectedView.props?.levelElevationMm)?.id ?? viewLevelId
                   return (
                     <ViewProperties
+                      model={shownModel}
                       units={unitSystem}
                       view={inspectedView}
                       canEdit={canEdit}
@@ -5855,6 +5880,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 if (!inspectedView) return null
                 return (
                   <ViewProperties
+                    model={model}
                     units={unitSystem}
                     view={inspectedView}
                     canEdit={canEdit}

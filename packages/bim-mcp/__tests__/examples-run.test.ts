@@ -322,6 +322,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect((report["Submittal coverage"] as { notInDesign: string[] }).notInDesign).toEqual([expect.stringMatching(/^Duct heater DH-1 names .*, which the model doesn't have$/)]);
   }, 120_000);
 
+  // #2347: milestones read from their documents and reviews; a changed digest outranks an accepted review.
+  it("contract-milestones lists each milestone's documents and reviews and never creates an invoice", async () => {
+    const result = await run("contract-milestones");
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Milestones"]).toEqual({ milestones: 4, evidence_changed: 1, rejected: 1, documents_missing: 1, awaiting_decision: 1, accepted_evidence_recorded: 0 });
+    expect(report["Rows"]).toEqual([
+      { id: "Advance", trigger: "advance", status: "evidence_changed", missing: [], invoiceCreated: false },
+      { id: "Delivery", trigger: "delivery", status: "documents_missing", missing: ["test report"], invoiceCreated: false },
+      { id: "Commissioning", trigger: "commissioning", status: "rejected", missing: [], invoiceCreated: false },
+      { id: "Acceptance", trigger: "acceptance", status: "awaiting_decision", missing: [], invoiceCreated: false },
+    ]);
+    expect(report["Shares"]).toBe("The shares add up to 100 % of pump-supply");
+  }, 120_000);
+
   // #2346: one submittal's lines against the selected parts and the catalog ratings; the cover's disagreement is listed.
   it("supplier-submittal reads each line against the selection and its rating at the design condition", async () => {
     const result = await run("supplier-submittal");
@@ -923,6 +937,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-area-deductions records the G-929 floor plate as two wings less the shaft", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-area-deductions"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // The measurement and its Storybook note.
+    expect(result.steps).toBe(2);
+    expect(result.report).toMatchObject([
+      { label: "Floor plate from the page", value: { outlines: 2, deductions: 1, grossM2: 200, deductedM2: 6, netM2: 194, review: "pending" } },
+    ]);
+    const page = result.model.elements["underlay-g929-floor-plate"] as { referenceMeasurements?: readonly { label: string; deductions?: unknown[]; review: string }[] } | undefined;
+    expect(page?.referenceMeasurements?.map((r) => [r.label, r.deductions?.length ?? 0, r.review])).toEqual([
+      ["Level 2 floor plate less the shaft", 1, "accepted"], ["Floor plate less the shaft (script)", 1, "pending"],
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -1401,9 +1428,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = run.preview?.report as { label: string; value: unknown }[];
     const edges = report.find((r) => r.label === "Fall hazards: unguarded edges")?.value as { edges: string[]; note: string };
     // The roof and its deck have different holes. Keep both sets of measurements.
-    expect(edges.edges).toHaveLength(6);
-    expect(edges.edges.filter(e => e.includes("roof-east-flat") && e.includes("guard 25 in"))).toHaveLength(3);
-    expect(edges.edges.filter(e => e.includes("deck-roof-east") && e.includes("guard 36 in"))).toHaveLength(3);
+    expect(edges.edges).toHaveLength(9);
+    expect(edges.edges.filter(e => e.includes("roof-east-flat") && e.includes("guard 25 in") && e.endsWith("; permanent"))).toHaveLength(3);
+    expect(edges.edges.filter(e => e.includes("deck-roof-east") && e.includes("guard 36 in") && e.endsWith("; permanent"))).toHaveLength(3);
+    // The terrace guard goes up in a later stage than the terrace: its three edges are open only during construction.
+    expect(edges.edges.filter(e => e.includes("slab-l2-terrace") && e.includes("open during construction") && e.includes("(rail-l2-balcony)"))).toHaveLength(3);
     expect(edges.edges.some((e) => e.includes("rtu-1"))).toBe(true);
     expect(edges.note).toContain("not a code compliance check");
     const surfaces = report.find((r) => r.label === "Fall hazards: guarded length per surface")?.value as { surface: string; unguarded_ft: number; guards: string }[];
@@ -1690,6 +1719,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(audit.taggedNotScheduled.map((t) => t.mark)).toEqual(["TA-9"]);
     // Report only: the model gains the sample, nothing more.
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
+  });
+
+  it("clearance-evidence says why each soft clash was reported: the round pair's least gap, the rectangular pair's exact gap", async () => {
+    const result = await run("clearance-evidence");
+    const byLabel = new Map((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(byLabel.get("Soft clash check")).toHaveLength(2);
+    type Body = { read: string; facet?: { value: number } };
+    type Evidence = { status: string; first: Body; second: Body; clearance: { value: number }; gap: { value: number }; least: { value: number } };
+    const round = byLabel.get("Why: round return and supply") as Evidence;
+    const rect = byLabel.get("Why: rectangular return and supply") as Evidence;
+    expect(round).toMatchObject({ status: "measured", first: { read: "sampled" }, second: { read: "exact" } });
+    expect(round.gap.value).toBeGreaterThan(round.clearance.value);
+    expect(round.least.value).toBeLessThan(round.clearance.value);
+    expect(rect).toMatchObject({ status: "measured", first: { read: "exact" }, second: { read: "exact" } });
+    expect(rect.least.value).toBe(rect.gap.value);
+    expect(rect.gap.value).toBeCloseTo(0.022, 4);
   });
 
   it("set-proof reports the callouts that print an unresolved head and reads the issued index against the sheets", async () => {
@@ -2610,11 +2655,11 @@ export default defineScript({
     expect(result.report?.find((r) => r.label === "L unit on its side")?.value).toEqual({ "OS-1 in the open corner": 0, "OS-2 through the foot": 1 });
   }, 120_000);
 
-  it("campus-ifc reads the two Showcase samples and writes nothing until asked", async () => {
+  it("campus-ifc reads the three Showcase samples and writes nothing until asked", async () => {
     for (const start of ["starter", "showcase"] as const) {
       const result = await runExample(KIT_EXAMPLE_SOURCES["campus-ifc"] ?? "", start === "showcase" ? { repoRoot: REPO_ROOT, start: freshShowcase() } : { repoRoot: REPO_ROOT, start });
       expect(result.steps).toBe(0);
-      expect(result.report).toEqual(["studio", "data-hall"].map((label) => ({ label, value: expect.objectContaining({ ready: start === "showcase" }) })));
+      expect(result.report).toEqual(["studio", "data-hall", "studio-fit-out"].map((label) => ({ label, value: expect.objectContaining({ ready: start === "showcase" }) })));
     }
   }, 120_000);
 
@@ -2831,6 +2876,22 @@ export default defineScript({
       { label: "Missing inputs", value: [{ input: "pad height", blocks: 6, of: 6 }, { input: "breaker rating", blocks: 2, of: 6 }] },
       { label: "Ranked options", value: "Not ranked: every option is waiting on the same input." },
     ]);
+  }, 120_000);
+
+  it("seismic-base-shear works the ASCE 7-22 base shear, says the S1 floor is not checked without S1, and places the live block", async () => {
+    const result = await run("seismic-base-shear");
+    // Hand check: Ta = 0.028 × 100^0.8 = 1.1147 s; Cs = min(1.0/8 = 0.125, 0.6/(1.1147 × 8) = 0.067283), above 0.044; V = 0.067283 × 6,000 = 403.70 kip.
+    expect(result.report).toEqual([
+      { label: "Seismic base shear (ASCE 7-22 §12.8)", value: { t: "1.1147 s", cs: "0.067283", cs_governs: "Eq. 12.8-3", base_shear: "403.7 kip", s1_floor: "not applicable (S1 < 0.6g)", reference_cases: 3, warnings: [] } },
+      { label: "Without S1", value: [expect.stringMatching(/^Not checked: S1 was not given/)] },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-791");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({ template: "struct.asce7_seismic_base_shear", options: { r: 8, r_source: "ASCE 7-22 Table 12.2-1, steel special moment frame (example value)", hn_ft: 100 } });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("403.696");
+    expect(svg).toContain("SETS Cs");
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
@@ -4746,6 +4807,27 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value.unitExternalStaticInWc).toBeGreaterThan(value.inletStaticInWc);
     expect(value.airflow[0]?.last).toBeGreaterThan(value.airflow[0]?.first ?? Infinity);
     expect(value.assumed).toHaveLength(5);
+  }, 120_000);
+
+  it("round-duct-flat-patterns: exports the developed mid-surface with plain ends and separate marks", async () => {
+    const r = await run("round-duct-flat-patterns");
+    const zip = readZip(await readFile(r.exported?.[0]?.filePath ?? ""));
+    expect([...zip.keys()].sort()).toEqual(["RS-R1.dxf", "RS-R2.dxf", "cut-list.csv", "settings.txt"]);
+    const settings = new TextDecoder().decode(zip.get("settings.txt"));
+    expect(settings).toContain("modeled inside diameter");
+    expect(settings).toContain("1 200 mm maximum blank width");
+    expect(settings).toContain("Plain ends");
+    const rows = new TextDecoder().decode(zip.get("cut-list.csv"));
+    expect(rows).toContain('"RS-R1","2","Round joint"');
+    expect(rows).toContain('"RS-R2","1","Round joint"');
+    for (const [mark, length] of [["RS-R1", 1500], ["RS-R2", 400]] as const) {
+      const { cadUnit, vectors } = parseCadFile(zip.get(mark + ".dxf") ?? new Uint8Array(), { format: "dxf" });
+      expect(cadUnit).toBe("mm");
+      expect(vectors.texts?.map(t => t.text)).toContain("Roll Dn 300.7 mm");
+      expect(vectors.bounds.maxX - vectors.bounds.minX).toBeCloseTo(Math.PI * 300.7 + 26, 3);
+      expect(vectors.bounds.maxY - vectors.bounds.minY).toBeCloseTo(length, 3);
+      expect(vectors.texts?.[0]?.text).toBe(mark);
+    }
   }, 120_000);
 
   it("duct-flat-patterns: a true-size DXF for each mark, the cut list beside them, and the joint with the tap named", async () => {

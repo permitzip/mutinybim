@@ -41,6 +41,7 @@ draftingCallouts = drafting:callouts
 draftingComponentOptions = drafting:component_options
 draftingDetailSource = drafting:detail_source
 draftingGraphicStyles = drafting:graphic_styles
+draftingGraphicsProfile = drafting:graphics_profile
 draftingLineColour = drafting:line_colour
 elementTypes = elements:types
 elementsCeilings = elements:ceilings
@@ -162,6 +163,7 @@ spacesBuiltinUse = spaces:builtin_use
 spacesNested = spaces:nested
 spacesOccupantsBasis = spaces:occupants_basis
 spacesParameterRates = spaces:parameter_rates
+spacesReferenceAreaDeductions = spaces:reference-area-deductions
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
@@ -261,6 +263,7 @@ drafting:callouts
 drafting:component_options
 drafting:detail_source
 drafting:graphic_styles
+drafting:graphics_profile
 drafting:line_colour
 elements:ceilings
 elements:core
@@ -376,6 +379,7 @@ spaces:builtin_use
 spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
+spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:separators
 submittals:divergence
@@ -458,6 +462,7 @@ drafting:callouts
 drafting:component_options
 drafting:detail_source
 drafting:graphic_styles
+drafting:graphics_profile
 drafting:line_colour
 elements:ceilings
 elements:core
@@ -576,6 +581,7 @@ spaces:builtin_use
 spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
+spaces:reference-area-deductions
 spaces:reference-measurements
 spaces:separators
 submittals:divergence

@@ -230,6 +230,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("install-progress"),
   },
   {
+    name: "schedule.installStatusFilter",
+    summary: "The installed-status view filter on a day (on, YYYY-MM-DD; never the clock): the classes the editor colours the live model by, in legend order (inspected, installed, late, not_started, unreadable), each with its element ids. Only elements in a construction stage or with an installed record are classed; the rest keep their own look. late: the stage's planned finish has passed by the day (finish day included) with no install counted. A step recorded after the day doesn't count yet. A record it can't read is its own class, named in problems. Needs reads: { all: true }.",
+    signature: "installStatusFilter(ctx: ScriptContext, options: { on: string }): InstallStatusFilter",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "4d", "late", "site", "progress", "legend"],
+    example: kitExampleSource("install-status-filter"),
+  },
+  {
+    name: "schedule.installStatusKeyBlock",
+    summary: "A live key for the installed-status filter on a sheet: pass template and options to documents.placeCalcBlock. It prints each class (inspected, installed, late, not installed yet, record can't be read) with its element count on the day, and the late and unreadable ones by id. Paper stays black on white: classes are named, never coloured. It stores only the day and reads the model on every draw, so a status edit or its undo reprints it.",
+    signature: "installStatusKeyBlock(options: { on: string }): ProgressBlock",
+    topics: ["installed", "install status", "key", "legend", "live block", "calc block", "sheet", "colour by status"],
+    example: kitExampleSource("install-status-filter"),
+  },
+  {
     name: "schedule.progressBlock",
     summary: "A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock. It stores only the day (and stages, disagreeOver when given) and reads the stages and records again on every draw, so a status edit or its undo reprints it. Same table as schedule.progress.",
     signature: "progressBlock(options: ScheduleProgressOptions): ProgressBlock",
@@ -368,6 +382,14 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     signature: "reviewProcurement(budget: PinnedCostReport, estimate: PinnedCostReport, map: PinnedProcurementPlan, previous?: ProcurementLedger): ProcurementLedger",
     topics: ["procurement", "exclusions", "budget", "schedule", "review", "revisions", "planned event"],
     example: kitExampleSource("procurement-only-ledger"),
+  },
+  {
+    name: "cost.reviewMilestones",
+    summary: "Which contract milestones have their documents and an accepted review on record (#2347). plan: { scopeId, contract, milestones: [{ id, trigger: advance | delivery | commissioning | acceptance, shareBasisPoints, decision, documents: [slot names] }] }. register: { entries: [{ milestoneId, slot, document, receivedOn, review?: { decision: accepted | rejected, on, source } }] }. Every document, decision and review is cited by id, revision and digest (sha384 or sha512 preferred). One row per milestone, first match wins: evidence_changed (an opts.observed digest for the same document revision differs from the pinned one), rejected, documents_missing (with the missing slots), awaiting_decision, accepted_evidence_recorded. shares says whether the shares add up to more than the whole scope. A document check, not a payment tool: every row says no invoice was created, no milestone was marked complete and no amount was worked out. Reads no model.",
+    signature: "reviewMilestones(plan: MilestonePlan, register: MilestoneRegister, opts?: { readonly observed?: readonly MilestoneObservedDocument[] }): MilestoneReview",
+    searchPhrases: ["which contract milestones have their documents", "do we have the delivery letter and an accepted review", "milestone document register", "contract milestone evidence", "payment milestone documents"],
+    topics: ["contract", "milestone", "delivery", "commissioning", "acceptance", "advance", "document register", "evidence", "cost", "G-901"],
+    example: kitExampleSource("contract-milestones"),
   },
   {
     name: "cost.reviewProcurementScopeSet",
@@ -2565,8 +2587,22 @@ export default defineScript({
     topics: ["annotate slab", "slab tag", "slab note", "slab on grade", "TOSC", "slab reinforcement", "vapor retarder", "subgrade", "full note", "short note", "struct.slab_annotation", "structure"],
   },
   {
+    name: "building.metalDeck",
+    summary: "A bare steel deck over an area, for a roof, a floor or a canopy, as its own element (`struct.metal_deck`), not a slab. It spans along `spanDirectionDeg` (0 runs left to right on the plan, 90 up it) between the beams square to it, and its loads go to them and on to girders, columns and footings. A beam that frames into a girder names it (`values: { 'struct.start_support': girderId }`), or its load is reported as unsupported and goes no further. `occupancy` gives its live load (`struct.roof_ordinary`). `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource` are what the engineer enters from the deck maker's table: no table ships. `profile`, `gauge`, `deckType`, `reference` and `instructions` print in its plan note, as for `building.annotateDeck`. Check it with `structural.metalDeckChecks`. Returns its id.",
+    signature: "metalDeck(ctx: ScriptContext, spec: MetalDeckSpec): string",
+    example: layout(`    const deck = building.metalDeck(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], spanDirectionDeg: 0, occupancy: "struct.roof_ordinary", profile: "1.5B", gauge: "22", selfWeightPsf: 2, superimposedDeadPsf: 5, allowableLoadPsf: 40, maxSpan: units.ft(10), capacitySource: "Deck maker's table, edition and page" });`, "{ levels: true }"),
+    topics: ["metal deck", "steel deck", "bare deck", "roof deck", "canopy", "1.5B", "3PLN", "Vulcraft", "gauge", "span direction", "load path", "struct.metal_deck", "structure"],
+  },
+  {
+    name: "structural.metalDeckChecks",
+    summary: "Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span. Each result is `ok`, `over` or `not_checked` with the reason; a missing value or source is `not_checked`, never a pass. Wind uplift and diaphragm shear are never checked. Include beams and slabs in the script's reads.",
+    signature: "metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]",
+    example: layout(`    ctx.report("Deck checks", structural.metalDeckChecks(ctx));`, "{ all: true }").replace("defineScript,", "defineScript, structural,"),
+    topics: ["metal deck", "deck check", "allowable load", "deck span", "capacity", "struct.metal_deck", "structure"],
+  },
+  {
     name: "building.annotateDeck",
-    summary: "Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE \"B\"`), `reference` (the sheet its general notes are on) and `instructions`. `null` clears a text. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.",
+    summary: "Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE \"B\"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.",
     signature: "annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void",
     example: layout(`    const deck = building.floor(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 90 });\n    building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });`, "{ levels: true }"),
     topics: ["annotate deck", "deck tag", "deck direction", "rotate deck", "deck span", "horizontal", "vertical", "metal deck", "roof deck", "1.5B", "3PLN", "Vulcraft", "gauge", "struct.deck_profile", "structure"],
@@ -2978,6 +3014,14 @@ export default defineScript({
     topics: ["daylight", "daylight factor", "daylighting", "daylight study", "overcast sky", "CIE sky", "sun position", "solar", "illuminance", "lux", "footcandles", "workplane", "glazing", "window", "skylight", "roof light", "architecture"],
   },
   {
+    name: "building.checkLayout",
+    summary: "Checks whether furniture and casework fit in a room, before or after you place them. Give `pieces` to try boxes that aren't in the model yet, or leave it out to check what stands in the room. Placed library parts such as a sofa count only when you name them in `also`. Each piece is `clear`, `clash` or `unknown`. A clash says what the piece runs into and the floor they share: outside the room, a body such as a wall or column at the same height, another piece, a door's swing, a door's clear path (`approach` deep, 48 in. unless you say) or a placed part's clearance. The touch allowance decides whether to report a clash. Reported overlaps give the full shared area. A wall cabinet above a counter doesn't clash with it. A piece is unknown when it hits nothing found but something on the level, listed in `unread`, couldn't be read. Look at each and list it in `setAside`, which also takes a piece you are about to move. Each piece is read as a box, or as the outline round a part. It applies no code, and doesn't check walking routes: use building.pathOfTravel. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.room_layout\", at, { options: { spaceId } }). Set reads: { all: true }. Edits nothing.",
+    signature: "checkLayout(ctx: ScriptContext, spec: RoomLayoutSpec): RoomLayoutResult",
+    example: kitExampleSource("room-layout"),
+    searchPhrases: ["does this furniture fit in the room", "check a furniture layout", "will the desk block the door", "furniture collisions"],
+    topics: ["furniture layout", "furniture preview", "furnishing", "room layout", "collision", "door swing", "clear path", "casework", "footprint", "A-1154"],
+  },
+  {
     name: "building.countertop",
     summary: "Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.",
     signature: "countertop(ctx: ScriptContext, spec: CountertopSpec): string",
@@ -3052,6 +3096,13 @@ export default defineScript({
     signature: "compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport",
     topics: ["fire compartment", "fire area", "fire area walls rating", "rated wall", "fire barrier", "missing fire rating", "door in rated wall", "wall stops short", "continuity", "shared wall", "compartmentation", "A-1156"],
     example: kitExampleSource("fire-compartments"),
+  },
+  {
+    name: "building.ratedCrossings",
+    summary: "Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. A note is never checked against a listing, and nothing here says a firestop is right or was installed. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.rated_crossings\", at, { options: { evidenceKey: \"fire.firestop_note\" } }). Set reads: { all: true }. Edits nothing.",
+    signature: "ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport",
+    topics: ["firestop", "firestop schedule", "rated penetration", "penetration schedule", "pipe through rated wall", "duct through fire wall", "through penetration", "annular space", "fire barrier penetration", "sleeve", "A-1147"],
+    example: kitExampleSource("rated-crossings"),
   },
   {
     name: "building.sunHours",
@@ -3547,7 +3598,7 @@ export default defineScript({
   },
   {
     name: "ctx.calcs",
-    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018). Each has an id, a title, whether it reads the model, and `references`: how many reference cases check it against a value worked out some other way, by kind (`published` worked example, `hand` calculation, `other_tool`), or `{ count: 0, kinds: {} }` when none yet. Tell the person which it is. A reference case shows agreement on one input, not that the calc is right everywhere. Example `calc-reference-cases`.",
+    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018), seismic base shear (ASCE 7-22 equivalent lateral force). Each has an id, a title, whether it reads the model, and `references`: how many reference cases check it against a value worked out some other way, by kind (`published` worked example, `hand` calculation, `other_tool`), or `{ count: 0, kinds: {} }` when none yet. Tell the person which it is. A reference case shows agreement on one input, not that the calc is right everywhere. Example `calc-reference-cases`.",
     signature: "calcs(): readonly { id: string; title: string; domain: string; summary: string; readsModel: boolean; references: { count: number; kinds: { published?: number; hand?: number; other_tool?: number } } }[]",
     example: layout(`    const duct = ctx.calcs().find((c) => c.id === "mech.duct_friction");\n    if (!duct) throw new Error("No duct friction calc here.");\n    ctx.label(duct.references.count > 0 ? \`\${duct.title}: \${duct.references.count} reference cases\` : \`\${duct.title}: no reference case yet\`);\n    building.level(ctx, { name: "Roof", elevation: units.ft(30) });`),
     topics: ["calculation", "calcs", "list calculations", "engineering calc", "code calc", "reference case", "checked against", "hand check", "worked example", "verified calc", "calc references"],
@@ -4253,10 +4304,25 @@ export default defineScript({
   },
   {
     name: "documents.recordReferenceMeasurement",
-    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff.",
-    signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points: { x: number; y: number }[] }): string",
+    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net.",
+    signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string",
     example: layout(`${REFERENCE_PDF}\n    documents.recordReferenceMeasurement(ctx, measurement);`),
-    topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement"],
+    topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement", "area deductions", "deduct a shaft", "area with holes", "net area"],
+  },
+  {
+    name: "documents.referenceMeasurement",
+    summary: "Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out. Null when the page has no measurement by that id. Put the page's id in reads.ids.",
+    signature: "referenceMeasurement(ctx: ScriptContext, underlayId: string, measurementId: string): ReferenceMeasurementReading | null",
+    example: layout(`${REFERENCE_PDF}
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    const id = documents.recordReferenceMeasurement(ctx, {
+      ...measurement, kind: "area", label: "Floor less a shaft", points: undefined,
+      outlines: [rect(20, 20, 120, 80), rect(140, 20, 220, 80)], deductions: [rect(40, 40, 60, 60)],
+    });
+    const row = documents.referenceMeasurement(ctx, underlayId, id);
+    ctx.report("Area", { gross: row?.gross, deducted: row?.deducted, net: row?.quantity });`),
+    topics: ["PDF", "takeoff", "reference measurement", "area deductions", "net area", "gross area", "read back measurement", "G-929"],
+    searchPhrases: ["area less a shaft from a pdf", "net floor area with holes from a drawing", "subtract a courtyard from a measured area"],
   },
   {
     name: "documents.reviewReferenceMeasurement",
@@ -4548,7 +4614,7 @@ export default defineScript({
   },
   {
     name: "games.serviceCall",
-    summary: "Makes a game of someone coming to work on equipment already in the model, and answers what keeps them from doing it. They start at their vehicle, carry what one person can (two hands and 23 kg unless `carries` says otherwise), stand up a ladder and climb it, and open things. Each `open` step is measured first with `checks.uses`: what can't open all the way can't be opened in the game either, and whoever tries it reads one sentence with both measurements. `stops` is the list to fix the design from: the sentence, needsMm, hasMm, the element ids in the way and the steps it stops. `notChecked` is what couldn't be measured, and why: neither passed nor failed. A way with `possible === null` is not proven: its saved stop has `checked: false`, and exploratory play can continue. Reporting a proven use requires `possible === true` and does not prove the route to it; keep each unknown reason. Use the exact `needsMm` and `hasMm` values, not the rounded sentence, to compare measured distances. Several `ways` do the same job, such as on the roof or at a control inside, and the end of the game compares the ones people tried in trips and minutes. A way's `needs` only counts the trips to plan for: people can leave those things behind and still finish, so add a `bring` step for what they must have there. A `decide` step puts a board there with the answers on it. The way there isn't measured: people find a locked door or a missing ladder by walking. Each use is measured on the complete current saved model before this game's edits: previously saved game props still occupy physical space and cannot be excluded merely because a view binds them. If a rerun moves or removes a prop, save and check again before relying on that measurement. Run it again with the same name to bring the game up to date after a change: it moves or takes away only what it put there itself, and stops when a part it didn't make has an id it needs. Set `reads: { all: true }`.",
+    summary: "Makes a game of someone coming to work on equipment already in the model, and answers what keeps them from doing it. They start at their vehicle, carry what one person can (two hands and 23 kg unless `carries` says otherwise), stand up a ladder and climb it, and open things. Each `open` step is measured first with `checks.uses`: what can't open all the way can't be opened in the game either, and whoever tries it reads one sentence with both measurements. `stops` is the list to fix the design from: the sentence, needsMm, hasMm, the element ids in the way and the steps it stops. `notChecked` is what couldn't be measured, and why: neither passed nor failed. A way with `possible === null` is not proven: its saved stop has `checked: false`, and exploratory play can continue. Reporting a proven use requires `possible === true` and does not prove the route to it; keep each unknown reason. Use the exact `needsMm` and `hasMm` values, not the rounded sentence, to compare measured distances. Several `ways` do the same job, such as on the roof or at a control inside, and the end of the game compares the ones people tried in trips and minutes. A way's `needs` only counts the trips to plan for: people can leave those things behind and still finish, so add a `bring` step for what they must have there. A `decide` step puts a board there with the answers on it. The way there isn't measured: people find a locked door or a missing ladder by walking. Each use is measured on the complete current saved model before this game's edits: previously saved game props still occupy physical space and cannot be excluded merely because a view binds them. If a separate explicit edit moves or removes a prop, save and check again before relying on that measurement. Run it again with the same name after a change only when no existing records are claimed as prior generated props. A saved game binding is not creation provenance: the helper refuses before editing and names ambiguous records, never automatically moves, retypes or deletes them. Choose another game id, or explicitly review and clean up prior props in a separate edit before rerunning. It also refuses to overwrite any existing id it needs. Set `reads: { all: true }`.",
     signature: "serviceCall(ctx: ScriptContext, spec: ServiceCallSpec): Promise<ServiceCall>",
     example: kitExampleSource("service-call"),
     topics: ["service call", "serviceable", "maintenance", "mechanic", "technician", "repair", "troubleshoot", "ladder", "tools", "carry", "trips", "access panel", "rooftop unit", "controls", "game", "walk", "in the way", "clearance", "G-459"],
@@ -4632,6 +4698,13 @@ export default defineScript({
     topics: ["vehicle steer", "crab steering", "articulated", "differential drive", "Mecanum", "turning circle", "swept path", "checks.vehicleSteer", "replay"],
   },
   {
+    name: "checks.blindShade",
+    summary: "Check a declared guided blind or pleated shade over two driver ranges in a 2D section. Use typed length measures for dimensions, projected obstacles and shade rail heights; normalized to millimetres (for example units.mm(52)). Blind drivers are fold count and tan(tilt/2) between 0 and 1; shade drivers are the top and bottom rail heights, down positive. met checks the full declared box; short witnesses a height or rail-order limit. Outer-envelope overlap is not proof of material contact and can only remain not_proven. No model read, forces, skew, fabric stretch or actual contact claim. Pass { witness } to replay the strict SHA384-bound flex receipt against the current declaration without a new solve.",
+    signature: "blindShade(input: FlexPaveInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: FlexPaveCheck }>",
+    example: kitExampleSource("check-blind-shade"),
+    topics: ["blind", "pleated shade", "fold", "height limit", "outer envelope", "checks.blindShade"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
@@ -4683,8 +4756,8 @@ export default defineScript({
   {
     name: "checks.move",
     searchPhrases: ["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "move arm joints together", "boom and stick collision"],
-    summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A part made of several moving bodies, such as a forklift, is checked as one piece with its joints held where they are saved; its round wheels can rule contact out but never prove it. Wheels stay at their saved turn and don't roll as the part moves, so a part of a wheel that sticks out past its round could hit something this check reads as clear. Nothing travels with the part: a load on a forklift's forks counts as contact from the start. Every solid in such a part must be a straight extrusion of a convex four-sided or round outline: with a cut, pattern, mirror, revolve or loft it reads not-proven. Parked, it keeps every other part's move from being proven unless every solid in it is a straight extrusion of a rectangle. Name the floor it stands on in restsOn, or that floor stops the move at 0: as contact under a flat base, as not-proven under round wheels. A named element is excused only from a level slide, and only if all of it lies at or below the part's lowest point; coverage says which were. It doesn't check that the floor reaches or holds the part. A plain opening in a wall is a way through; a door or window fills its hole. For a straight slide, contact includes touching, unlike the intrusion check in `checks.uses`. A limiting contact endpoint has `prefix.includesLimit: false`. There is no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear. Distances and angles count from where the part is parked. A slide or turn that starts anywhere else reads clear only if the way there is clear too; what may be met on it is in unresolvedEvidence as `way-to-the-start-not-clear`. To ask about a part that got there some other way, place it at the start and ask from 0. kind 'vehicle' drives a rigid vehicle along straight runs and arcs instead, such as a van into a bay or a forklift between racks. Give upright boxes measured from the middle of the axle that doesn't steer (x ahead, y left, z above the level's floor), the wheelbase and the steering lock. Rear steer needs no setting: a forklift's origin is its front axle. Start the boxes just above the floor: touching a modelled slab counts as contact. contacts name the piece and the obstacle, a distance proven clear and one by which they surely touch, normally within 0.01 mm of each other. closest gives the gap a clear drive surely keeps, beside it, over it or under it, leaving out the floor. A near graze or a solid that isn't an upright box can read not-proven, never clear. A turn tighter than the lock ends the check there (halt). Leaves out trailers, turning on the spot, steering while rolling and tyre slip. To turn an arm's joints together, give frames of two or three independent angular instance parameters, from a placed schema 3 part with rectangular extrusions and direct revolute joints. Each leg takes equal time. Angles interpolate together without wrapping. Checks the current model, fixed pieces and self-contact. Only the end strips at a shared pin between end-centred moving links may overlap. Each strip extends one larger link width, capped at a quarter of either length. A blocked answer gives one strict overlap at normalized atS. Touch alone stays not-proven. Unknown objects or links prevent clear. maxPoses limits the total number of interval leaves. To compare two vehicle drives on the same complete model, pass them together as a pair of plain data records. Each answer has its own contacts and receipt.",
-    signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>; move(ctx: ScriptContext, spec: readonly [VehicleCheckSpec, VehicleCheckSpec]): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>",
+    summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A part made of several moving bodies, such as a forklift, is checked as one piece with its joints held where they are saved; its round wheels can rule contact out but never prove it. Wheels stay at their saved turn and don't roll as the part moves, so a part of a wheel that sticks out past its round could hit something this check reads as clear. Nothing travels with the part: a load on a forklift's forks counts as contact from the start. Every solid in such a part must be a straight extrusion of a convex four-sided or round outline: with a cut, pattern, mirror, revolve or loft it reads not-proven. Parked, it keeps every other part's move from being proven unless every solid in it is a straight extrusion of a rectangle. Name the floor it stands on in restsOn, or that floor stops the move at 0: as contact under a flat base, as not-proven under round wheels. A named element is excused only from a level slide or a turn about a vertical world axis, and only if all of it lies at or below the part's lowest point; coverage says which were. If a name is missing or identifies only a reference, the move is uncertain from the start. Other contacts are still reported. It doesn't check that the floor reaches or holds the part. A plain opening in a wall is a way through; a door or window fills its hole. For a straight slide, contact includes touching, unlike the intrusion check in `checks.uses`. A limiting contact endpoint has `prefix.includesLimit: false`. There is no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear. Distances and angles count from where the part is parked. A slide or turn that starts anywhere else reads clear only if the way there is clear too; what may be met on it is in unresolvedEvidence as `way-to-the-start-not-clear`. To ask about a part that got there some other way, place it at the start and ask from 0. kind 'vehicle' drives a rigid vehicle along straight runs and arcs instead, such as a van into a bay or a forklift between racks. Give upright boxes measured from the middle of the axle that doesn't steer (x ahead, y left, z above the level's floor), the wheelbase and the steering lock. Rear steer needs no setting: a forklift's origin is its front axle. Start the boxes just above the floor: touching a modelled slab counts as contact. contacts name the piece and the obstacle, a distance proven clear and one by which they surely touch, normally within 0.01 mm of each other. closest gives the gap a clear drive surely keeps, beside it, over it or under it, leaving out the floor. A near graze or a solid that isn't an upright box can read not-proven, never clear. A turn tighter than the lock ends the check there (halt). Leaves out trailers, turning on the spot, steering while rolling and tyre slip. To turn an arm's joints together, give frames of two or three independent angular instance parameters, from a placed schema 3 part with rectangular extrusions and direct revolute joints. Each leg takes equal time. Angles interpolate together without wrapping. Checks the current model, fixed pieces and self-contact. Only the end strips at a shared pin between end-centred moving links may overlap. Each strip extends one larger link width, capped at a quarter of either length. A blocked answer gives one strict overlap at normalized atS. Touch alone stays not-proven. Unknown objects or links prevent clear. maxPoses limits the total number of interval leaves. To compare two vehicle drives on the same complete model, pass them together as a pair of plain data records. Each answer has its own contacts and receipt.",
+    signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>; move(ctx: ScriptContext, spec: readonly [VehicleCheckSpec, VehicleCheckSpec]): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>",
     example: workcellLayout(`    const answer = await checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000),restsOn:["floor-slab"]});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
       unresolvedCount: answer.unresolved.length });
@@ -4740,6 +4813,13 @@ export default defineScript({
     signature: "loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport",
     example: kitExampleSource("electrical-load-basis"),
     topics: ["load basis", "electrical load list", "consumer list", "connected load", "real power", "apparent power", "VA", "watts", "coincidence", "inrush", "engineering handoff", "source pin", "missing inputs"],
+  },
+  {
+    name: "electrical.officeReceptacleMinimum2020",
+    summary: "Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.",
+    signature: "officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum",
+    example: layout(`    ctx.report("Office receptacles", electrical.officeReceptacleMinimum2020(units.of("area", 1000, "ft2"), 4));`, "{}"),
+    topics: ["office receptacles", "receptacle load", "office building", "receptacle minimum", "duplex yokes", "yoke count", "180 VA", "NEC 220.14(K)", "220.14(I)", "office outlets"],
   },
   {
     name: "electrical.schoolLightingMinimum2020",
@@ -4885,6 +4965,13 @@ export default defineScript({
     signature: 'setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult',
     example: kitExampleSource("branch-wire"),
     topics: ["branch wire", "voltage drop", "upsize wire", "equipment ground", "grounding conductor", "EGC", "panel schedule wire", "manual wire override", "NEC 250.122(B)"],
+  },
+  {
+    name: "electrical.wirewayFill",
+    summary: "Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366. Use clear internal lengths and the insulated conductor inventory including grounds. Set additionalSpliceArea to zero for no splices or taps. Checks 20% conductor fill, 75% splice fill and an optional tighter targetPct. Reports minimum_in2 for fill only and flags over 30 current-carrying conductors for ampacity review. Repeat at each section. Verify bend and pull space, listing, access, amendments and wire areas separately. Read only.",
+    signature: "wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult",
+    example: kitExampleSource("wireway-fill"),
+    topics: ["metal wireway", "wire trough fill", "wireway fill", "auxiliary gutter", "splice fill", "trough sizing", "current carrying conductors", "NEC 376.22", "NEC 366.22", "nec.wireway_fill"],
   },
   {
     name: "electrical.boxFill",
@@ -5230,6 +5317,13 @@ export default defineScript({
     topics: ["underlay", "revision compare", "opening", "drawing changes"],
   },
   {
+    name: "documents.reviewUnderlayVectorMarks",
+    summary: "Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored. Exact integer comparison of the stored segments. A transformed copy counts only when allow names it. Raster or no vectors is unavailable, never no match. Counts and places nothing. Example review-vector-mark-transforms.",
+    signature: "reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const mark = (x: number, flip: number) => [[x, 0, x + 20 * flip, 0], [x + 20 * flip, 0, x + 20 * flip, 12], [x + 20 * flip, 12, x + 30 * flip, 21]].map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, layer: "SYMBOL" }));\n    const pdf = documents.linkCad(ctx, { name: "E-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "SYMBOL" }], segments: [...mark(0, 1), ...mark(100, -1)] } });\n    // Segments 0-2 are the exemplar; 3-5 are the same mark drawn mirrored.\n    ctx.report("Mirrored, not allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5] }));\n    ctx.report("Mirrored, allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5], allow: ["mirror"] }));`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "mirror", "scale", "underlay", "count symbols"],
+  },
+  {
     name: "documents.reviewUnderlayControls",
     summary: "Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks. Reports residuals and an exact saved-basis digest for stale rechecks. Does not verify original files, reproject, or apply alignment.",
     signature: "reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview",
@@ -5264,6 +5358,38 @@ export default defineScript({
     signature: "readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead",
     example: layout(`    const plan = ctx.model.ofKind("drawing_underlay")[0];\n    if (!plan) { ctx.report("Tags", "Link the plumbing plan first."); return; }\n    const read = documents.readDrawingTags(ctx, plan.id, { prefixes: ["WC", "LAV"] });\n    for (const tag of read.tags) equipment.place(ctx, { level: read.levelId, type: tag.prefix === "WC" ? "builtin:plumbing-wc-flush-tank@1" : "builtin:plumbing-lavatory@1", at: tag.at, mark: tag.mark });\n    ctx.report("Tags", read.counts);`, '{ levels: true, kinds: ["drawing_underlay", "part_type"] }'),
     topics: ["pdf", "plan read", "tags", "marks", "fixture count", "import"],
+  },
+  {
+    name: "markups.addPdf",
+    summary: "Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch. Supply the project file id as assetRef (no URLs), content digest, one-based page and normalized left, top, right, bottom fractions from the top left. Choose highlight, rect or arrow (top left to bottom right). Returns the question id. Does not upload, open or verify bytes. Read question and the target elements.",
+    signature: "addPdf(ctx: ScriptContext, spec: PdfMarkupSpec): string",
+    example: kitExampleSource("pdf-markup"),
+    topics: ["PDF markup", "mark up a PDF", "mark a cut sheet", "PDF redline", "cutsheet markup"],
+    searchPhrases: ["PDF markup", "mark up a PDF", "mark a cut sheet", "PDF redline", "cutsheet markup"],
+  },
+  {
+    name: "markups.listPdf",
+    summary: "List branch PDF review marks. Include question in reads.kinds. Filter by elementId or by assetRef, digest and page together to avoid mixing different versions. The host must authorize and verify the exact bytes before displaying overlays.",
+    signature: "listPdf(ctx: ScriptContext, filter?: PdfMarkupFilter): readonly PdfMarkup[]",
+    example: kitExampleSource("pdf-markup"),
+    topics: ["list PDF markups", "find cutsheet annotations", "PDF markups by element"],
+    searchPhrases: ["list PDF markups", "find cutsheet annotations", "PDF markups by element"],
+  },
+  {
+    name: "markups.updatePdf",
+    summary: "Revise the note, style, linked elements or complete evidence anchor of a PDF review mark. Use listPdf to pass its latest version for stale edit protection. Replacing the region requires the whole evidence anchor. Keeps the question id and discussion.",
+    signature: "updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void",
+    example: kitExampleSource("pdf-markup"),
+    topics: ["move PDF markup", "update PDF markup", "revise cutsheet note"],
+    searchPhrases: ["move PDF markup", "update PDF markup", "revise cutsheet note"],
+  },
+  {
+    name: "markups.removePdf",
+    summary: "Delete a PDF markup and its native review question. Read the question and check the discussion first. Pass the version from listPdf to refuse stale removal. Ordinary questions and ambiguous pins are refused.",
+    signature: "removePdf(ctx: ScriptContext, id: string, expectedVersion?: number): void",
+    example: kitExampleSource("pdf-markup"),
+    topics: ["remove PDF markup", "delete PDF redline"],
+    searchPhrases: ["remove PDF markup", "delete PDF redline"],
   },
   {
     name: "markups.sheetsWithMarkups",
@@ -5926,11 +6052,11 @@ export default defineScript({
   },
   {
     name: "checks.fallHazards",
-    summary: "A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. A slab under a roof laid on it is skipped and the roof walked, with its sloped top. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.",
+    summary: "A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. Where the model has construction stages, each run and opening also gets timing: permanent (open in the finished model) or construction_only (the finished model guards it, but with a piece in a later stage than the surface's own, such as a railing or curtain wall put up after the slab), with openWhile naming the surface's stage, the stage that finishes the guard and the later pieces; stages are compared by sequence order, a piece in no stage counts as there all along, and unstaged lists walked surfaces in no stage. stages: false turns this off. A roof laid on a slab replaces it in the finished totals. A slab built earlier is still checked for construction exposure. Exposure ends at the first stage with adequate protection, including a lower landing within the drop limit. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.",
     signature: "fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport",
     example: kitExampleSource("fall-hazards"),
-    searchPhrases: ["unguarded roof edges", "fall hazards near rooftop equipment"],
-    topics: ["fall hazard", "fall protection", "unguarded edge", "open edge", "leading edge", "slab edge", "roof edge", "parapet", "low parapet", "guard", "guardrail", "railing", "floor opening", "roof opening", "roof hatch", "skylight", "drop", "rooftop unit", "rtu", "safety review", "design for safety", "prevention through design", "constructability"],
+    searchPhrases: ["unguarded roof edges", "fall hazards near rooftop equipment", "edges open only during construction"],
+    topics: ["fall hazard", "fall protection", "unguarded edge", "open edge", "leading edge", "slab edge", "roof edge", "parapet", "low parapet", "guard", "guardrail", "railing", "floor opening", "roof opening", "roof hatch", "skylight", "drop", "rooftop unit", "rtu", "safety review", "design for safety", "prevention through design", "constructability", "construction stage", "temporary edge", "temporary guardrail", "open during construction", "permanent or temporary", "4d", "phasing"],
   },
   {
     name: "checks.constructability",
@@ -6005,6 +6131,13 @@ export default defineScript({
       'clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { compare?: boolean; detail?: "summary" | "compact" | "full"; offset?: number }): ClashReport',
     example: route(`${DUCTS}\n    const report = checks.clashReport(ctx, { scope: "touched", compare: true, types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });\n    ctx.report("clashes", report);`, "{ all: true }"),
     topics: ["ceiling-no-opening", "ceiling-riser-opening", "part through ceiling", "ceiling opening size", "ladder through ceiling", "ceiling penetration", "duct-ceiling-clearance", "duct through ceiling", "sloped ceiling clearance", "next page of findings", "more than 100 findings", "offset", "next_offset", "id prefix", "no-host", "device above the ceiling", "sensor without a ceiling", "light without a ceiling", "hosting", "diffuser without a ceiling", "air terminal host", "duct-tap-overhang", "takeoff overhang", "tap rim", "equipment-air-clearance-missing", "missing clearance", "equipment screen", "condenser clearance", "clash", "clash report", "duplicate footprint", "coincident elements", "duplicate pipe", "nearby family", "not checked", "not_checked", "open end", "connector-open-end", "connectors", "linked ifc", "linked clash", "ifc clash", "coordination", "bim_run_script", "clearance", "summary", "wall junction", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment", "onlyRules", "named rules", "venting check", "code check", "min_severity", "minSeverity", "severity", "clash scope", "scope changed", "touched", "type edit", "placed parts", "structure", "structural clash", "member clash", "beam through column", "precast", "bearing length", "seat", "double tee", "ledge", "unsupported beam end", "beam end on nothing", "cantilever", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported", "beam pocket"],
+  },
+  {
+    name: "checks.clearanceEvidence",
+    summary: "Why a soft clash passed or failed: the numbers behind one pair, read the way clash-soft reads it. Give two element ids (two ducts, a duct and a slab or beam). `status` is `measured` (on both bodies' solids), `broad_phase_only` (a body is known only by its box, or by an envelope round its lofts, so `gap` is to that: the real gap is at least that), `unread` (a body's solid could not be worked out: not clear) or `unsupported` (the check does not compare the pair: the same element, pieces joined end to end, phases that never stand together, an analytical stand-in, or an element with no body). Each body says how it was read: `exact`, `sampled` (a round or oval section on 12 corners on its curve, with `facet`, how far the curve can stand outside them), `mesh`, `envelope`, `box`, `unread` or `none`, and whether it is a service or structure. `clearance` is the one the check holds the pair to (1 in. between services, 2 in. to structure; set softClearance or structureClearance, as a length like units.in(1), to read another). `gap` is measured on the solids, the most the real gap can be, and `least` the least it can be: equal for exact bodies, less for round ones. `overlap` is the depth where the solids overlap. A sloped floor is measured on its own plane, exactly, and a slab cut into pieces as one slab. Numbers are at full precision: round them only to print. It tests nothing and changes nothing: compare `least` with `clearance`. Needs reads: { all: true }. On the Showcase, G-465 prints the same read for two ducts live (field clearance.evidence).",
+    signature: "clearanceEvidence(ctx: ScriptContext, spec: ClearanceEvidenceSpec): ClearanceEvidence",
+    example: kitExampleSource("clearance-evidence"),
+    topics: ["clearance evidence", "why did the clash pass", "why a soft clash", "soft clash", "clearance", "gap", "least gap", "round duct", "12-sided", "facet", "exact", "broad phase", "box only", "unread body", "not measured", "sloped slab", "duct and slab", "G-465"],
   },
   {
     name: "checks.partInventory",
@@ -6462,10 +6595,11 @@ export default defineScript({
   },
   {
     name: "documents.codeReferences",
-    summary: "List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.",
+    summary: "List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id. For a live schedule of local records, use documents.schedule with classes: [\"doc.code_reference\"] and columns such as citation, section, title, summary, discipline, verification, scope and anchors. Use groups: [\"instrument\", \"edition\"] with sort: [\"section\"] for natural digit ordering (A.2 before A.10). Sorting follows the section text, without interpreting ranges or legal hierarchy. Verification describes the reference itself. Bound external snapshots are excluded from the schedule. See code-reference-schedule.",
     signature: "codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]",
     example: layout(`    const refs = documents.codeReferences(ctx);\n    ctx.report("Code references", refs.length);`, '{ levels: true, kinds: ["rule"] }'),
-    topics: ["code", "code study", "codemap", "rule", "citation", "requirements source", "compliance"],
+    topics: ["code", "code study", "codemap", "rule", "citation", "requirements source", "compliance", "doc.code_reference", "code reference schedule"],
+    searchPhrases: ["print code references", "schedule local rules", "schedule citations", "code study schedule", "code references on a sheet", "schedule code references"],
   },
   {
     name: "documents.scheduleFields",
@@ -6758,10 +6892,18 @@ export default defineScript({
   {
     name: "drafting.graphicStyle",
     summary: "Stores a reusable graphic style (an organization entry) and returns its id. Pass the id as `style` on `drafting.region` (fill, hatch, grey, `cutPen` outline), or on `line`, `rect`, `circle`, `arc`, `polyline` and `spline` (`projectionPen`, `linePattern`, `tone`). An item's own weight, pattern, tone or fill wins over the style; an item with no `style` draws as before. A style can't be edited: store another for a different look. Each element keeps its own outline: nothing here treats two items of one style as one pour. A printed sheet is refused when a style sets something its item can't draw (a fill on a line, a projection pen on a region), or names a missing style.",
-    signature: "graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: \"opaque\" | \"transparent\" | \"hatch\" | \"solid\"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; id?: string }): string",
+    signature: "graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: \"opaque\" | \"transparent\" | \"hatch\" | \"solid\"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; lineRole?: string; id?: string }): string",
     example: kitExampleSource("structural-detail-styles"),
     searchPhrases: ["graphic style", "opaque white concrete", "cast-in-place concrete detail", "cut outline pen", "style a detail region"],
     topics: ["graphic style", "style", "concrete", "poche", "cut pen", "projection pen", "hatch", "structural details", "region style"],
+  },
+  {
+    name: "drafting.graphicsProfile",
+    summary: "Sets or clears the graphics profile of a detail view, which fixes the paper line widths it prints: authored linework by its pen, notes, dimensions, leaders and callouts at annotation width, hatch at pattern width. `struct.usgs-1` (structural): thin 0.25, medium 0.35, wide and heavy 0.50, annotation 0.13, hatch 0.09 mm. A `drafting.graphicStyle` with a `lineRole` (`reinforcement`, `primary_member`, `cut_outline`, `finished_grade`, `secondary`, `annotation`, `material`) gives its items that role's width; an item's own `weight` wins. Widths only: geometry, wording, symbol sizes and text stay as they are. A new detail view with `discipline: \"structure\"` takes `struct.usgs-1` by default; pass `graphicsProfile: null` to `drafting.view` to decline it. Existing views keep what they have, and a view without a profile draws as before. Detail views only for now.",
+    signature: "graphicsProfile(ctx: ScriptContext, spec: { view: string; profile: string | null }): void",
+    example: kitExampleSource("structural-graphics-profile"),
+    searchPhrases: ["structural drawing line weights", "graphics profile", "USGS profile", "professional structural detail lineweights", "reinforcement heavier than concrete outline"],
+    topics: ["graphics profile", "line weight", "lineweight", "structural details", "drafting standard", "line role", "annotation weight", "hatch weight"],
   },
   {
     name: "drafting.region",
@@ -7389,17 +7531,17 @@ export default defineScript({
   },
   {
     name: "mechanical.ductCutList",
-    summary: "Lays modeled rectangular duct flat for a sheet metal shop: straight duct split into joints of `jointLength`, each one wrap with the seam at a corner, and flat-sided transitions as four sides. Each row is a mark with its quantity, size, finished length, gauge, blank size, area and weight. Identical pieces share a mark. Gauge, thickness, density, joint length, seam pocket and flange, connector allowance and corner notch are the shop's own: give each one, since none has a default, and check them against the shop's standard. Round, flat oval and flexible duct, elbows, taps, and any joint with a tap's opening in it aren't laid out: each is in `notLaidOut` with the reason, so read that before calling a list complete. Measured at the modeled metal size with no bend deduction. Pass settings to try them, or `{ saved: name }`. In a script that doesn't read everything, include `run_segment`, `run_fitting`, `mep_system` and `service_catalog` in reads.kinds.",
+    summary: "Lays modeled rectangular duct flat for a sheet metal shop: straight duct split into joints of `jointLength`, each one wrap with the seam at a corner, and flat-sided transitions as four sides. Each row is a mark with its quantity, size, finished length, gauge, blank size, area and weight. Identical pieces share a mark. Gauge, thickness, density, joint length, seam pocket and flange, connector allowance and corner notch are the shop's own: give each one, since none has a default, and check them against the shop's standard. Opt into rolled round straights with `round` (example `round-duct-flat-patterns`). Choose the modeled diameter basis. The mid-thickness neutral diameter is inside plus sheet thickness, outside minus thickness, or neutral as given. Developed width is pi times that diameter plus both positive longitudinal seam allowances. Use plain ends and separate couplings with zero connector allowance and notch. Give the minimum joint length, maximum blank width and longest joint (`jointLength`). Spiral, flat oval and flexible duct, elbows, taps, joints outside shop limits and joints with branch openings are excluded: each is in `notLaidOut` with the reason, so read that before calling a list complete. Rectangles use modeled metal size with no bend deduction. Pass settings to try them, or `{ saved: name }`. In a script that doesn't read everything, include `run_segment`, `run_fitting`, `mep_system` and `service_catalog` in reads.kinds.",
     signature: "ductCutList(ctx: ScriptContext, list: DuctCutListSettings | { readonly saved: string }): DuctCutListReport",
     example: kitExampleSource("duct-flat-patterns"),
-    searchPhrases: ["duct fabrication cut list", "unfold rectangular duct into flat blanks", "sheet metal shop drawing for duct", "how much sheet metal is in this duct"],
+    searchPhrases: ["round duct flat pattern", "develop rolled round duct", "duct fabrication cut list", "unfold rectangular duct into flat blanks", "sheet metal shop drawing for duct", "how much sheet metal is in this duct"],
     topics: ["mechanical", "hvac", "fabrication", "sheet metal", "flat pattern", "unfold", "blank", "cut list", "duct joint", "transition", "Pittsburgh seam", "TDC", "gauge", "weight", "spool", "shop drawing", "LOD 400"],
   },
   {
     name: "mechanical.saveDuctCutList",
     summary: "Keeps a duct cut list's settings in the project under `name` (up to 40 characters) and returns its `id` and the `report`. The blanks aren't stored: the list, its sheet and its export are worked out from the duct each time, so they follow a resize. For a live sheet, make a view with `diagram: { kind: \"mechanical.duct_cut_list\", hints: { roots: [id] } }`; eight blanks fit a page, and `sheetIndex` picks the page. Saving the same name again replaces it. Refuses a list with nothing to cut. Only a model manager can apply it.",
     signature: "saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList",
-    example: kitExampleSource("duct-flat-patterns"),
+    example: kitExampleSource("round-duct-flat-patterns"),
     topics: ["mechanical", "fabrication", "sheet metal", "cut list", "flat pattern", "save", "mechanical.duct_cut_list", "live view", "shop drawing"],
   },
   {
@@ -7897,6 +8039,22 @@ export default defineScript({
     topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "road quantities", "pavement area", "paving takeoff"],
     searchPhrases: ["road quantities", "pavement area and volume", "road levels at a station"],
     example: kitExampleSource("road-corridor"),
+  },
+  {
+    name: "civil.pool",
+    summary: "Lay out a pool: a rectangle or a freeform outline with rounded corners, water depths along a line (level, sloped and deep stretches), steps, benches and ledges standing off its straight sides, an interior finish, a coping and a deck. The pool element is the water; every other part is its own element with a material and quantity, worked out from the pool each time. Plans print the depths and where the floor changes slope. replace: true changes an existing pool and keeps its parts' ids. Refuses an outline that crosses itself, depths that don't reach both ends, a floor that drops straight down, steps that leave the pool, overlap or go under its floor, and a coping or deck that doesn't fit. Architectural layout only: no shell, reinforcement, ground, water systems or pool code. Returns the pool's id.",
+    signature: "pool(ctx: ScriptContext, spec: PoolSpec): string",
+    topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "shallow end", "deep end", "waterline"],
+    searchPhrases: ["lay out a swimming pool", "freeform pool", "pool steps and bench", "pool coping and deck"],
+    example: kitExampleSource("pool"),
+  },
+  {
+    name: "civil.poolReport",
+    summary: "A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave. Edits nothing. The live sheet block civil.pool_quantities prints it on a pool.",
+    signature: "poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport",
+    topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "pool volume", "pool finish area", "gallons"],
+    searchPhrases: ["pool volume in gallons", "pool finish takeoff", "pool quantities"],
+    example: kitExampleSource("pool"),
   },
   {
     name: "civil.roadGround",
@@ -9395,9 +9553,9 @@ const authoredRecipes = defineRecipes([
   {
     name: "IFC export",
     task: "ifc export",
-    summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab and run segment ids. For a supported whole model choose `schema: \"IFC4\"` for the bounded coordination profile. IFC2X3 is unavailable.",
+    summary: "A script exports IFC with `documents.exportModel(ctx, { format: \"ifc\" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab, wall, door, window, opening, part, run segment and fitting ids. For a supported whole model choose `schema: \"IFC4\"` for the bounded coordination profile. IFC2X3 is unavailable.",
     steps: [
-      "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Any other id, a copy inside a repeated group, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. For a supported whole model call `documents.exportModel(ctx, { format: \"ifc\", schema: \"IFC4\" })`. IFC4 requires a unit grid factor to preserve survey heights. Try the ifc-interchange-services-site example on a blank model, then run `mutiny export ifc services.model.json --schema IFC4 --out services.ifc`. See Showcase G-938.",
+      "Call `documents.exportModel(ctx, { format: \"ifc\" })`. IFC writes the whole model, or only chosen slabs, walls, parts, run segments and fittings with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. A door, window or opening is chosen with the wall it is cut in, and a wall with everything cut in it, so a wall is never written uncut. Any other id, a host without what is cut in it, a copy inside a repeated group, a planned part, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. For a supported whole model call `documents.exportModel(ctx, { format: \"ifc\", schema: \"IFC4\" })`. IFC4 requires a unit grid factor to preserve survey heights. Try the ifc-interchange-services-site example on a blank model, then run `mutiny export ifc services.model.json --schema IFC4 --out services.ifc`. See Showcase G-938.",
       "An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.",
       "A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.",
       "Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.",
