@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementsOfKind, formScheduleSupport, isLiveElement, resolvedPartSolids,
-  type FormScheduleDef, type FormTemplate,
+  elementsOfKind, formScheduleSupport, isLiveElement, lengthText, resolvedPartSolids, unitSystemOf,
+  type FormScheduleDef, type FormTemplate, type ModelState,
 } from "@permitzip/bim-kernel";
 import { OPEN_SHELF_CABINET_TYPE_ID } from "./open-shelf-cabinet";
 
@@ -42,11 +42,12 @@ export const CABINET_PANEL_RECEIPT: FormScheduleDef = {
       };
       return { ids: [part.id], value: (key: string) => cells[key] ?? "" };
     });
+    const units = unitSystemOf(model as Partial<ModelState>);
     const form = formScheduleSupport.listForm(model, def, rows, part.id);
-    const stock = receipt.byThickness.map(g => `${g.thicknessMm} mm × ${g.count}: ${g.areaM2.toFixed(6)} m²`).join(" / ");
+    const stock = receipt.byThickness.map(g => `${lengthText(g.thicknessMm, units)} × ${g.count}: ${g.areaM2.toFixed(6)} m²`).join(" / ");
     return {
       ...form,
-      title: `${form.title} — ${part.mark || part.id} · ${receipt.envelopeMm.size[1]} mm wide · ${part.rotationDeg}°`,
+      title: `${form.title} — ${part.mark || part.id} · ${lengthText(receipt.envelopeMm.size[1], units)} wide · ${part.rotationDeg}°`,
       footer: `${rows.length} boards · ${receipt.overlaps.length} overlaps · Stock before kerf or nesting — ${stock}`,
     };
   },
