@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.wall`](#buildingwall): One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above.
 - [`building.setWallTop`](#buildingsetwalltop): Move the tops of walls that already exist (one id or many): the same `top` building.walls takes. `{ level, offset }` runs each top up to a level (offset negative: below it) and follows it; "structure above" runs it to the underside of the slab or deck over it, "ceiling" or "roof" to theirs, sloped with a roof; `{ to, elementId, offset }` names one slab, ceiling or roof and an offset from its face.
 - [`building.moveMembers`](#buildingmovemembers): Move whole beams, columns and footings by a plan delta (`by`), as dragging them in the editor does: a beam's two ends go together, so length and direction stay, and levels, heights, section, material and values stay.
+- [`building.moveSlab`](#buildingmoveslab): Move an existing slab without drawing its outline again: across by `by`, up or down by `rise` (negative lowers), or both.
 - [`building.copyMembers`](#buildingcopymembers): Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order.
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
 - [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
@@ -21,6 +22,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.readCampusDisciplineHandoff`](#buildingreadcampusdisciplinehandoff): Read named architecture, structure, equipment, zone and route plan anchors by native building footprint and level.
 - [`building.levelAreaCoverage`](#buildinglevelareacoverage): Review selected saved native levels, slabs and spaces.
 - [`building.floorRoomCoverage`](#buildingfloorroomcoverage): Read-only plan evidence for one straight-edged slab and 1 to 64 explicitly named rooms or spaces.
+- [`building.wallType`](#buildingwalltype): Create a shared wall type and return its id.
 - [`building.roofType`](#buildingrooftype): Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id.
 - [`building.roof`](#buildingroof): A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id.
 - [`building.rafterInsulation`](#buildingrafterinsulation): Place insulation between two straight parallel beams, flush with their undersides.
@@ -31,6 +33,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.sweep`](#buildingsweep): A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level.
 - [`building.sweepAlongWall`](#buildingsweepalongwall): `building.sweep` along one face of a straight wall, from its start to its end: a band course, sill line or cornice on one facade; returns its id. `side` is the face: `"left"` / `"right"` of the wall's start → end, or `"exterior"` (the face its `material.exterior_side` value names; refused when it names none). `height` is the path's height above the wall's base; absent, the wall's top. `extend` runs it past both ends (to the outside corners of an 8 in. wall, `units.in(4)`).
 - [`building.trimProfile`](#buildingtrimprofile): A section for `building.sweep` / `building.sweepAlongWall`, as plan points (`x` out, `y` up): `"cornice"` (a cove and corona hanging below its line, 12 x 12 in.), `"band"` (a band course with a weathered top, 4 x 10 in.), `"sill"` (sloped, 3 x 3 in.) or `"half_round"` (a ridge cap or roll centred on its line, 5 in. radius). `projection` and `height` resize it.
+- [`building.referencePlane`](#buildingreferenceplane): Create a vertical reference plane from two distinct plan points.
 - [`building.grid`](#buildinggrid): A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.
 - [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`, or its own plan section `outline` (one outer ring with optional `sectionHole`, in its turned axes around `at`; sets its width and depth); returns its id.
 - [`building.hollowRectangle`](#buildinghollowrectangle): Builds the outer outline and sectionHole for a sharp-cornered tube.
@@ -181,7 +184,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
 - [`building.reviewHostedFinish`](#buildingreviewhostedfinish): Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story.
-- [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there.
+- [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id.
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
 - [`building.layers`](#buildinglayers): A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, its `color` and `opacity` (an IFC import keeps the file's), thickness, function and whether it is stud space (`studSpace`), the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie).
 - [`building.lookInside`](#buildinglookinside): What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (2 ft across, or `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them.
@@ -191,18 +194,18 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.siteLocation`](#buildingsitelocation): Reads the model's site geographic location, climate/weather reference, design-day conditions, Plan North vs True North (`trueNorthDeg`, `planNorthLabel`, `isRotatedFromTrueNorth`), and derived ISA barometric pressure.
 - [`building.setSiteLocation`](#buildingsetsitelocation): Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`).
 - [`building.spaceBoundaries`](#buildingspaceboundaries): Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === "air_boundary"`, Open-to-Below voids via `spaceRole === "void_open_to_below"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. `shadingSurfaces` holds the parts of roofs, slabs and canopies past the rooms, whatever else stands on the site; `shadingOmissions` lists the freestanding walls that are left out.
-- [`building.envelopeAudit`](#buildingenvelopeaudit): Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR.
+- [`building.envelopeAudit`](#buildingenvelopeaudit): Measures round wall openings by circular area, including portions split across rooms.
 - [`building.setUnitSystem`](#buildingsetunitsystem): Sets the model display unit system (`"imperial"` or `"metric"`) via `set_model_unit_system`, reading the current unit system automatically and acting as a no-op when already set.
 - [`building.setSiteCrs`](#buildingsetsitecrs): Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site. `projectBaseElevation` ties project zero to the vertical datum (`units.ft(15)`: model z = 0 reads 15.00' NAVD88), for datum views.
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
 - [`building.reviewSurveyControl`](#buildingreviewsurveycontrol): Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks, by id.
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
-- [`building.room`](#buildingroom): A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read.
+- [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
-- [`building.placeAssetBasis`](#buildingplaceassetbasis): Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest.
+- [`building.placeAssetBasis`](#buildingplaceassetbasis): Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof, or one flat or shed roof per plane of a multi-plane cover (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest.
 - [`building.levelSyncPlan`](#buildinglevelsyncplan): What matching the model's levels to a linked model's storeys would do (add, update, match, unchanged), changing nothing.
 - [`building.syncLevels`](#buildingsynclevels): Makes the model's levels match a linked model's storeys as one edit: levels already at that height are matched and keep their names, new storeys become levels.
 - [`building.loadTemplate`](#buildingloadtemplate): Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live.
@@ -477,6 +480,38 @@ export default defineScript({
 
 </details>
 
+## building.moveSlab
+
+Move an existing slab without drawing its outline again: across by `by`, up or down by `rise` (negative lowers), or both. Holes, slope and turned-down edges go with it; its id, thickness, area and values stay. Parts standing on it follow, with what is mounted on them and their connected runs, and walls bound to its surface are measured again where it lands. Refused, with nothing moved, when a wall would lose the surface it is tied to, a connected run can't follow or something is locked. Runs that only pass through a hole stay where they are, so check clashes after. One `move_elements`, one undo step.
+
+```ts
+moveSlab(ctx: ScriptContext, slabId: string, move: { by?: PlanPoint; rise?: Measure }): void
+```
+
+Topics: slab, floor, move slab, raise slab, lower slab, translate slab, pad, housekeeping pad, slab opening, hole, move_elements
+
+Search phrases: move an existing slab, shift a floor without redrawing it, raise a slab, lower a slab, move a slab with its holes
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const pad = building.floor(ctx, { level, points: [at(0, 0), at(20, 0), at(20, 12), at(0, 12)], holes: [[at(8, 4), at(12, 4), at(12, 8), at(8, 8)]], thickness: units.in(6) });
+    // 10 ft east and 4 in up, hole and all.
+    building.moveSlab(ctx, pad, { by: at(10, 0), rise: units.in(4) });
+  },
+});
+```
+
+</details>
+
 ## building.copyMembers
 
 Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order. Copies keep level, heights, section, material and values, and start unlocked with no mark and no IFC identity; references and anchors join copies of what was copied together and are dropped otherwise. One `copy_elements`, one undo step.
@@ -577,13 +612,13 @@ export default defineScript({
 
 ## building.floor
 
-A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.
+A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. For a raised floor exposed to outdoor air, set `values: { "boundary.condition": "exterior" }`. This overrides the lowest story ground default only where there is no modeled space below. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.
 
 ```ts
 floor(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg?: number; readonly baseOffset?: Measure; readonly slope?: { readonly directionDeg: number; readonly pitch: number }; readonly classId?: string; readonly occupancy?: string; readonly mark?: string }): string
 ```
 
-Topics: floor, slab, roof deck, floor deck, span direction, holes, stairwell, material, structure, sloped floor, ramp, parking ramp, slope, topping
+Topics: floor, slab, exposed floor, raised floor, floor exposure, roof deck, floor deck, span direction, holes, stairwell, material, structure, sloped floor, ramp, parking ramp, slope, topping
 
 <details><summary>Example script</summary>
 
@@ -854,13 +889,13 @@ export default defineScript({
 
 ## building.floorRoomCoverage
 
-Read-only plan evidence for one straight-edged slab and 1 to 64 explicitly named rooms or spaces. The slab can be notched or L-shaped, have openings (taken out of its area), have diagonal edges, or slope in one plane. Rooms are read from their own outlines, less their own holes. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script; if a pack registers cuts hosted on slabs, read those kinds too. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab, without judging whether overlaps are intentional. Each result samples up to 64 regions (24 with diagonal edges); a region with diagonal edges also gives its outline. On a sloped slab, areas stay horizontal and slabSurface and each region's surfaceArea give the same areas on the slab face. Any unread, unsupported or open room leaves coverage not checked. Curved or multi-plane faces, more than 512 corners and very many diagonal crossings are refused. For large reads, report the area totals separately from the sample regions. The fourth argument picks the mode (a string, or { mode }): "plan" (the default) counts rooms on the slab's level that overlap it in plan; "horizontal_contact" counts rooms on any level whose modeled floor (a space's level, a room's level plus its floor offset) is within 1 mm of the slab's flat top, excludes the rest with code vertical_separation and their verticalGap (positive: above the slab), and gives contactElevation. Contact mode refuses a sloped slab or a room with a sloped floor; it does not read curved or gable surfaces.
+Read-only plan evidence for one straight-edged slab and 1 to 64 explicitly named rooms or spaces. The slab can be notched or L-shaped, have openings (taken out of its area), have diagonal edges, or slope in one plane. Rooms are read from their own outlines, less their own holes. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script; if a pack registers cuts hosted on slabs, read those kinds too. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab, without judging whether overlaps are intentional. Each result samples up to 64 regions (24 with diagonal edges); a region with diagonal edges also gives its outline. On a sloped slab, areas stay horizontal and slabSurface and each region's surfaceArea give the same areas on the slab face. Any unread, unsupported or open room leaves coverage not checked. Curved or multi-plane faces, more than 512 corners and very many diagonal crossings are refused. For large reads, report the area totals separately from the sample regions. The fourth argument picks the mode (a string, or { mode }): "plan" (the default) counts rooms on the slab's level that overlap it in plan; "horizontal_contact" counts rooms on any level whose modeled floor (a space's level, a room's level plus its floor offset) is within 1 mm of the slab's flat top, excludes the rest with code vertical_separation and their verticalGap (positive: above the slab), and gives contactElevation. Contact mode refuses a sloped slab or a room with a sloped floor; it does not read curved or gable surfaces. With { budget: { targets: [{ roomId, area }], reserve } } the result adds budget: the slab's net plan area against the targets and reserve (unprogrammedArea is what is left), each room's target, modelled area on the slab and difference, and a status: within, over_allocated (targets plus reserve need more than the slab has) or underdetermined (a checked room has no target, or a target names a room not checked on this slab), with reasons. A malformed budget stops the script.
 
 ```ts
 floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[], options?: FloorRoomCoverageMode | FloorRoomCoverageOptions): FloorRoomCoverage
 ```
 
-Topics: room coverage, unclaimed slab area, room overlap, plan check, space coverage, slab openings, L-shaped slab, diagonal edge, sloped slab, surface area, floor contact, horizontal contact, raised floor, vertical separation, room on slab
+Topics: room coverage, unclaimed slab area, room overlap, plan check, space coverage, slab openings, L-shaped slab, diagonal edge, sloped slab, surface area, floor contact, horizontal contact, raised floor, vertical separation, room on slab, area budget, target area, area reserve, over allocated, programme area
 
 <details><summary>Example script</summary>
 
@@ -905,6 +940,90 @@ export default defineScript({
     const ramp = building.floor(ctx, { level, thickness: t, points: rect(40000, 50000, 0, 5000), slope: { directionDeg: 0, pitch: 0.75 } });
     const landing = building.room(ctx, { level, name: "Ramp room", number: "106", outline: rect(40000, 46000, 0, 5000) });
     ctx.report("Sloped slab", building.floorRoomCoverage(ctx, ramp, [landing]));
+  },
+});
+```
+
+</details>
+
+## building.wallType
+
+Create a shared wall type and return its id. Pass it as typeId to building.wall or building.walls. Omit the wall's own thickness to use the type's thickness. Use building.setType on existing walls. Read element_type and wall to check the result.
+
+```ts
+wallType(ctx: ScriptContext, spec: WallTypeSpec): string
+```
+
+Topics: wall type, wall types, partition type, create_element_type, wall thickness, architecture
+
+Search phrases: create a wall type, wall type, wall types, partition type, wall assembly type
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// A wall whose thickness differs from its type's: the `wall-thickness-differs-from-type` check.
+//
+// Picking a type sets a wall to the type's thickness. A wall drawn at its own size keeps that size, and a type whose
+// thickness changes later leaves its walls behind. The IFC export then writes the type beside a body of another
+// thickness. The coordination check warns on each typed wall whose thickness is not its type's, naming the wall,
+// the type, both thicknesses and the difference. Walls with no type, and types with no thickness, are not checked.
+// The check reports only; `fix` puts the wall back on its type's thickness with `building.setType`.
+//
+// Showcase sheet A-1108 shows both tees. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+const RULE = "wall-thickness-differs-from-type";
+const TYPE = "example-partition-p6";
+
+export default defineScript({
+  kind: "layout",
+  // The check reads each wall and its type.
+  reads: { levels: true, kinds: ["wall", "element_type"] },
+  parameters: { fix: { type: "boolean", label: "Give the thinner wall its type's thickness", default: false } },
+  run(ctx, { fix }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Well clear of the Showcase building.
+    const at = (xFt: number, yFt: number) => ({ x: units.mm(262_000 + Math.round(xFt * 304.8)), y: units.mm(380_000 + Math.round(yFt * 304.8)) });
+
+    // A 6 in. partition type: its size is the thickness every wall of the type should have.
+    building.wallType(ctx, { id: TYPE, name: "Partition P6", thickness: inch(6) });
+    // This wall takes the type's thickness.
+    const matchesId = building.wall(ctx, { level, from: at(0, 6), to: at(6, 6), typeId: TYPE, height: ft(9) });
+    // This one is drawn at its own 4 1/2 in.
+    const differsId = building.wall(ctx, { level, from: at(6, 6), to: at(12, 6), typeId: TYPE, thickness: inch(4.5), height: ft(9) });
+
+    // Draw all three ends to the same point. The thicker wall spans the return and the thinner wall stops there.
+    const returnId = building.wall(ctx, { level, from: at(6, 0), to: at(6, 6), thickness: inch(4), height: ft(9) });
+
+    // At a shallow bend, three equal walls also meet on their axes.
+    // The two arms stop on opposite faces of the 6 in. return.
+    const bendIds = [at(16, 6.5), at(28, 6.5), at(22, 0)].map(from =>
+      building.wall(ctx, { level, from, to: at(22, 6), typeId: TYPE, height: ft(9) }));
+
+    const rule = checks.rules(ctx, { ids: [RULE] })[0];
+    const found = checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" });
+    if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId) || f.elementIds.includes(returnId))) {
+      throw new Error(`Expected one warning, on the 4 1/2 in. wall only; got ${JSON.stringify(found.map((f) => f.message))}`);
+    }
+    // Picking the type again sets the wall to the type's 6 in. and the warning clears. Setting the type it already has
+    // changes nothing, so clear the type first (clearing keeps the size), then give it back.
+    if (fix) {
+      building.setType(ctx, differsId, null);
+      building.setType(ctx, differsId, TYPE);
+    }
+    const after = fix ? checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" }) : found;
+
+    ctx.report("Wall thickness against its type", {
+      bendIds,
+      rule: rule ? { id: rule.id, title: rule.title, severity: rule.severity, pack: rule.pack } : null,
+      findings: found.map((f) => ({ severity: f.severity, elements: f.elementIds, message: f.message })),
+      afterFix: fix ? after.map((f) => f.message) : null,
+    });
+    ctx.note({ publicNote: "Compare a straight partition tee with a shallow bend. Only the 4 1/2 in. wall differs from its type." });
+    ctx.label(fix ? `Thinner wall set to its type: ${after.length} finding(s) left` : "1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
   },
 });
 ```
@@ -1444,6 +1563,37 @@ export default defineScript({
     const section = building.trimProfile("cornice", { projection: units.in(10), height: units.in(12) });
     building.sweep(ctx, { level: "L1", closed: true, side: "outside", base: units.ft(10), section, material: "architecture.plaster_warm",
       points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(24), y: units.ft(0) }, { x: units.ft(24), y: units.ft(16) }, { x: units.ft(0), y: units.ft(16) }] });
+  },
+});
+```
+
+</details>
+
+## building.referencePlane
+
+Create a vertical reference plane from two distinct plan points. Tools snap to it only on its level. Repeat on each floor that needs the same face. Returns the plane id for use with documents.linkCad. Read it with reads.kinds including `reference_plane`. A plane adds no wall or scheduled quantity.
+
+```ts
+referencePlane(ctx: ScriptContext, spec: ReferencePlaneSpec): string
+```
+
+Topics: reference_plane, reference plane, snap line, layout datum, wall face, exterior face
+
+Search phrases: reference plane, reference planes, create a reference plane, reference line, snap datum
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Ground", elevation: units.mm(0) });
+    ctx.note({ publicNote: "Set out the finish face as a snap guide on this level." });
+    const face = building.referencePlane(ctx, { level, name: "Finish face", from: { x: units.mm(150), y: units.mm(0) }, to: { x: units.mm(150), y: units.m(4) } });
+    ctx.report("Finish face", face);
   },
 });
 ```
@@ -7891,7 +8041,7 @@ export default defineScript({
 
 ## building.ceiling
 
-A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there. Sections and elevations cut it at that thickness, along its slope and broken at its holes, with a soffit's skirt up to the structure over it, and show it beyond the cut; a flat four-corner room cloud with no thickness draws as one line where cut. A ceiling plan and a tag print its height above the level; a sloped ceiling prints its lowest and highest, `9'-0" TO 11'-0"`, true wherever the tag sits. Its rise prints as `UP 3 IN 12`, or in a metric model as `UP 14°`, and in percent under 2 in 12. Ceilings brought in from an IFC file keep the file's thickness.
+A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. For an optional link, pass the id of a space on the same level as `space`. If you have only a room, omit `space` and reuse the room outline. For a saved room, convert its millimetre coordinates to lengths with `building.planArea(ctx, roomId).outline.map(({ x, y }) => ({ x: units.mm(x), y: units.mm(y) }))`. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there. Sections and elevations cut it at that thickness, along its slope and broken at its holes, with a soffit's skirt up to the structure over it, and show it beyond the cut; a flat four-corner room cloud with no thickness draws as one line where cut. A ceiling plan and a tag print its height above the level; a sloped ceiling prints its lowest and highest, `9'-0" TO 11'-0"`, true wherever the tag sits. Its rise prints as `UP 3 IN 12`, or in a metric model as `UP 14°`, and in percent under 2 in 12. Ceilings brought in from an IFC file keep the file's thickness.
 
 ```ts
 ceiling(ctx: ScriptContext, spec: { level: string; outline: readonly PlanPoint[]; height: Measure; thickness?: Measure; space?: string; form?: "flat" | "sloped" | "cloud" | "soffit" | "open_to_structure"; grid?: CeilingGridSpec; holes?: readonly (readonly PlanPoint[])[]; slope?: { directionDeg: number; pitch: number }; reference?: PlanPoint; typeId?: string; material?: string; id?: string }): string
@@ -7899,7 +8049,7 @@ ceiling(ctx: ScriptContext, spec: { level: string; outline: readonly PlanPoint[]
 
 Topics: ceiling, ceilings, ceiling hole, ceiling cutout, small ceiling opening, ceiling height, ceiling thickness, ceiling grid, ceiling tile, 2x4, 2x2, sloped ceiling, soffit, cloud, acoustic tile, gypsum ceiling, reflected ceiling
 
-Search phrases: open to structure, open_to_structure, exposed structure, building ceiling
+Search phrases: open to structure, open_to_structure, exposed structure, building ceiling, ceiling space, ceiling space id, link ceiling to room, ceiling room outline
 
 <details><summary>Example script</summary>
 
@@ -8136,7 +8286,7 @@ export default defineScript({
 
 ## building.copyToLevels
 
-Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels). Name them by `ids`, or by id `prefixes` (`["sa-1b-", "sd-1b-"]`: every part, run, fitting and ceiling read or made this run whose id starts so). Heights stay level-relative (a part's offset, a run's z and a ceiling's height are measured from the new level). Links among the copied elements are rewired to the copies; a link to anything left out becomes an open end in `openEnds`, unless it is rejoined to equipment already on the target level: a target's `linkTo` maps the source-level element to the one on that level (`{ level: l2, token: "2b", linkTo: { [ah1b.id]: ah2b.id } }`; the copy's port joins its same-named connector, refused in words when not at the same place, facing another way or incompatible in domain, system or size), or `rejoin: "coincident"` joins each open port to the one compatible, unjoined part connector at the same place on its level (none or several leaves it open with a `note`). Include `part` in `reads.kinds` for coincident matching so the search sees every candidate. Named targets take priority. Rejoined links are listed in `rejoined`. New ids replace the level token (`fromToken: "1b"` turns `sa-1b-main` into `sa-2b-main` on Level 2; a level's token defaults to `fromToken` with the source level's number swapped for the target's) or come from a target's `idMap`. Marks are cleared, or renumbered by the token with `marks: "renumber"` (`1B-SD-1` → `2B-SD-1`). Refused in words: an id that already exists, the source level as a target, a tap without its host, and a run piece that leaves its storey (a riser) on the source or a target level. See the copy-to-typical-floors example. A target's `dzMm` (mm or a length) sets that floor's copy higher or lower than the source (#1377): the copied runs, fittings, taps and parts move together as `routes.changeHeight` moves them, and a copied plumb piece joined to something that stays (a riser rejoined to that floor's air handler) stretches; the result lists it in `stretched`. Ceilings keep their height. Walls (#2325): a straight wall of one height copies with the doors and windows named beside it in `ids`; the copy keeps its plan line, type and height above its own level, each opening keeps its station along the wall and its sill (listed per level in `openings`), and `leftBehind` lists what stays with the source and why: openings not chosen, parts mounted on the wall, drawing tags, groups and walls joined to a copied wall that aren't copied. Several walls copy in one edit: the corners and tees among them join again on each target, and an end attachment to a wall in the set points at its copy. Each level's `wallEnds` lists every copied wall end that meets another wall there or at the source: its join `style` and the source's `sourceStyle`, the copies it meets in place of the source's partners (`rewired`), partners that weren't copied (`lost`) and walls already on that level it now meets (`met`). See the copy-joined-walls-to-typical-floor example. Refused in words: a wall that isn't straight or has a sloped or attached top or base, a wall or opening with a phase or construction stage, a linked copy, a door or window without its wall, and a wall already on the same line on a target level. Read `wall`, `opening`, `part` and `drawing_item` so the report sees everything. See the copy-wall-to-typical-floor example.
+Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels). Name them by `ids`, or by id `prefixes` (`["sa-1b-", "sd-1b-"]`: every part, run, fitting and ceiling read or made this run whose id starts so). Heights stay level-relative (a part's offset, a run's z and a ceiling's height are measured from the new level). Links among the copied elements are rewired to the copies; a link to anything left out becomes an open end in `openEnds`, unless it is rejoined to equipment already on the target level: a target's `linkTo` maps the source-level element to the one on that level (`{ level: l2, token: "2b", linkTo: { [ah1b.id]: ah2b.id } }`; the copy's port joins its same-named connector, refused in words when not at the same place, facing another way or incompatible in domain, system or size), or `rejoin: "coincident"` joins each open port to the one compatible, unjoined part connector at the same place on its level (none or several leaves it open with a `note`). Include `part` in `reads.kinds` for coincident matching so the search sees every candidate. Named targets take priority. Rejoined links are listed in `rejoined`. New ids replace the level token (`fromToken: "1b"` turns `sa-1b-main` into `sa-2b-main` on Level 2; a level's token defaults to `fromToken` with the source level's number swapped for the target's) or come from a target's `idMap`. Marks are cleared, or renumbered by the token with `marks: "renumber"` (`1B-SD-1` → `2B-SD-1`). Refused in words: an id that already exists, the source level as a target, a tap without its host, and a run piece that leaves its storey (a riser) on the source or a target level. See the copy-to-typical-floors example. A target's `dzMm` (mm or a length) sets that floor's copy higher or lower than the source (#1377): the copied runs, fittings, taps and parts move together as `routes.changeHeight` moves them, and a copied plumb piece joined to something that stays (a riser rejoined to that floor's air handler) stretches; the result lists it in `stretched`. Ceilings keep their height. Walls (#2325): a straight wall of one height copies with the doors and windows named beside it in `ids`; the copy keeps its plan line, type and height above its own level, each opening keeps its station along the wall and its sill (listed per level in `openings`), and `leftBehind` lists what stays with the source and why: openings not chosen, parts mounted on the wall, drawing tags, groups and walls joined to a copied wall that aren't copied. Several walls copy in one edit: the corners and tees among them join again on each target, and an end attachment to a wall in the set points at its copy. Each level's `wallEnds` lists every copied wall end that meets another wall there or at the source: its join `style` and the source's `sourceStyle`, the copies it meets in place of the source's partners (`rewired`), partners that weren't copied (`lost`) and walls already on that level it now meets (`met`). See the copy-joined-walls-to-typical-floor example. A part mounted on a copied wall (on a finish face, or standing on its line) and named in `ids` goes with it: its copy is mounted on the wall's copy at the same station, face and height above its level, listed per level in `mountedParts`; a mounted part not named stays behind as `wall_mounted_part`. See the copy-wall-with-mounted-parts example. Refused in words: a wall that isn't straight or has a sloped or attached top or base, a wall or opening with a phase or construction stage, a linked copy, a door or window without its wall, and a wall already on the same line on a target level. Read `wall`, `opening`, `part` and `drawing_item` so the report sees everything. See the copy-wall-to-typical-floor example.
 
 ```ts
 copyToLevels(ctx: ScriptContext, spec: CopyToLevelsSpec): CopyToLevelsResult
@@ -8245,6 +8395,17 @@ export default defineScript({
     ctx.report("Merged walls", shell.merged);
     ctx.report("Rooms", shell.spaces.map((s) => ({ id: s.id, number: s.number, name: s.name, areaM2: s.areaM2, linked: s.source })));
     if (shell.notClosed.length > 0 || shell.openEnds.length > 0) throw new Error(`The shell did not close: ${JSON.stringify({ notClosed: shell.notClosed, openEnds: shell.openEnds })}`);
+
+    // As on M-307, this example has a raised floor with outdoor air below.
+    // A ventilated crawl space alone does not establish that assumption.
+    ctx.edit({ type: "set_element_values", elementIds: [...shell.floors], values: { "boundary.condition": "exterior" } });
+    const floors = shell.spaces.map(({ id }) => {
+      const bounds = building.spaceBoundaries(ctx, id);
+      const floor = "surfaces" in bounds ? bounds.surfaces.find(s => s.category.startsWith("floor_")) : undefined;
+      return { id, source: floor?.sourceElementId, exposure: floor?.adjacency.kind };
+    });
+    ctx.report("Raised floors", floors);
+    if (floors.some(f => f.exposure !== "outside")) throw new Error("Check the floor exposure of the raised wing.");
 
     // The shell is what loads read: three zones, each bounded on every side.
     const energy = thermal.compileEpJson(ctx);
@@ -8361,13 +8522,13 @@ export default defineScript({
 
 ## building.envelopeAudit
 
-Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall.
+Measures round wall openings by circular area, including portions split across rooms. Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall. For a high window, openingGeometryIssues.elevations compares the opening and room face at absolute heights in mm. Separated means no vertical overlap with that room, even if the physical wall continues.
 
 ```ts
 envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport
 ```
 
-Topics: envelope, audit, non-convex, reflex, unclosed, u-value, legacy text, wwr, storefront, empty opening, energyplus, thermal readiness
+Topics: envelope, audit, non-convex, reflex, unclosed, u-value, legacy text, wwr, storefront, empty opening, energyplus, thermal readiness, clerestory, high window, room face, opening heights
 
 <details><summary>Example script</summary>
 
@@ -8379,7 +8540,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const audit = building.envelopeAudit(ctx);
-    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });
+    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length, openingFits: audit.openingGeometryIssues });
   },
 });
 ```
@@ -8556,24 +8717,36 @@ export default defineScript({
 
 ## building.room
 
-A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read. Returns its id.
+Draw a room on a level for schedules, receptacle spacing and circuit templates. Give its floor-to-ceiling height for IFC export. If omitted, export uses the next storey or reports an assumed height. Returns the room id.
 
 ```ts
-room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string
+room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; height?: Measure; id?: string }): string
 ```
 
-Topics: room, rooms, room outline, room number
+Topics: room, rooms, room outline, room number, room height, floor to ceiling, IfcSpace
+
+Search phrases: set room height, draw a room
 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- room-height
+import { building, defineScript, ifc, units } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    building.room(ctx, { level: "L1", number: "101", name: "Office", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(12), y: units.ft(0) }, { x: units.ft(12), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }] });
+    ctx.note({ publicNote: "Give the new office the same clear height as the mezzanine office on G-916." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const at = (x: number, y: number) => ({ x: units.m(-300 + x), y: units.m(328 + y) });
+    const outline = [at(0, 0), at(4, 0), at(4, 3), at(0, 3)];
+    const height = units.m(2.7);
+    const room = building.room(ctx, { level, number: "EX-101", name: "Office", outline, height });
+    ctx.report("Room body for IFC export", ifc.roomBody(ctx, room));
+    ctx.label("Draw a 2.7 m high office");
   },
 });
 ```
@@ -8610,20 +8783,20 @@ export default defineScript({
 
 ## building.previewAssetBasis
 
-Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Optional `envelopes` outline a floor, a flat cover or a shed cover by grid-station corners; each section then lists where it crosses them (`envelopeCuts`, with underside and top heights). A notched floor is kept as drawn; a concave cover or a provisional entry stays reference only, with the reason. Does not edit the model or infer construction details.
+Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Optional `envelopes` outline a floor, a flat cover, a shed cover or a multi-plane cover by grid-station corners; each section then lists where it crosses them (`envelopeCuts`, with underside and top heights, one run per plane of a multi-plane cover). A notched floor is kept as drawn. A multi-plane cover, such as a gable or hip, lists convex `planes` that tile its outline exactly, each flat or graded up from the same underside; a gap or overlap is refused. A concave cover, a notched plane, planes that meet at a step, or a provisional entry stays reference only, with the reason. Does not edit the model or infer construction details.
 
 ```ts
 previewAssetBasis(basis: AssetDesignBasis): GeneratedAssetBasis
 ```
 
-Topics: parametric generation, asset basis, candidate dimensions, grid, survey control, slope, section, geometry, floor outline, shed roof, flat roof, envelope
+Topics: parametric generation, asset basis, candidate dimensions, grid, survey control, slope, section, geometry, floor outline, shed roof, flat roof, envelope, gable roof, hip roof, multi-plane roof, roof planes, roof panels
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -8673,6 +8846,16 @@ const distribution: Basis = {
     { id: "brace", label: "Graded diagonal", a: { x: "x1", y: "y1", height: 6 }, b: { x: "x2", y: "y2", height: 10 }, section: { width: 0.375, depth: 0.5 }, reference: specified },
   ],
   sections: [{ id: "depot-cut", axis: "y", station: "y1" }],
+  // A gable over the depot as two declared roof planes. The ridge sits on D-Y2, 24 ft from the south eave and 28 ft
+  // from the north one, so the south plane is steeper: 24 × 0.35 = 28 × 0.30 = 8.4 ft, and both meet at the ridge.
+  envelopes: [
+    { id: "depot-roof", label: "Depot gable roof", surface: "multi_plane_cover", underside: 16, thickness: 0.75, reference: specified,
+      outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }],
+      planes: [
+        { id: "south", outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y1" }, { x: "x1", y: "y1" }], grade: { axis: "y", toward: "positive", rise: 0.35 } },
+        { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
+      ] },
+  ],
 };
 
 export default defineScript({
@@ -8693,7 +8876,7 @@ export default defineScript({
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
-      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
@@ -8721,7 +8904,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -8744,7 +8927,7 @@ Topics: parametric generation, asset basis, regeneration, revision compare, stab
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -8794,6 +8977,16 @@ const distribution: Basis = {
     { id: "brace", label: "Graded diagonal", a: { x: "x1", y: "y1", height: 6 }, b: { x: "x2", y: "y2", height: 10 }, section: { width: 0.375, depth: 0.5 }, reference: specified },
   ],
   sections: [{ id: "depot-cut", axis: "y", station: "y1" }],
+  // A gable over the depot as two declared roof planes. The ridge sits on D-Y2, 24 ft from the south eave and 28 ft
+  // from the north one, so the south plane is steeper: 24 × 0.35 = 28 × 0.30 = 8.4 ft, and both meet at the ridge.
+  envelopes: [
+    { id: "depot-roof", label: "Depot gable roof", surface: "multi_plane_cover", underside: 16, thickness: 0.75, reference: specified,
+      outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }],
+      planes: [
+        { id: "south", outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y1" }, { x: "x1", y: "y1" }], grade: { axis: "y", toward: "positive", rise: 0.35 } },
+        { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
+      ] },
+  ],
 };
 
 export default defineScript({
@@ -8814,7 +9007,7 @@ export default defineScript({
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
-      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
@@ -8842,7 +9035,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -8852,20 +9045,20 @@ export default defineScript({
 
 ## building.placeAssetBasis
 
-Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest. Report-only geometry is not placed; reference-only envelopes come back in `envelopeReferenceOnly` with the reason. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits; a changed floor or cover is refused in place.
+Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof, or one flat or shed roof per plane of a multi-plane cover (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest. Report-only geometry is not placed; reference-only envelopes come back in `envelopeReferenceOnly` with the reason. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits; a changed floor or cover is refused in place.
 
 ```ts
-placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; envelopes: readonly string[]; envelopeReferenceOnly: readonly { id: string; reason: "provisional" | "concave_cover"; detail: string }[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
+placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; envelopes: readonly string[]; envelopeReferenceOnly: readonly { id: string; reason: "provisional" | "concave_cover" | "concave_plane" | "plane_step"; detail: string }[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
 ```
 
-Topics: parametric generation, asset basis, member placement, candidate geometry, model-local, floor from grid, shed roof from grid stations, slab, roof
+Topics: parametric generation, asset basis, member placement, candidate geometry, model-local, floor from grid, shed roof from grid stations, gable roof from grid stations, hip roof planes, slab, roof
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines and roof planes are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -8915,6 +9108,16 @@ const distribution: Basis = {
     { id: "brace", label: "Graded diagonal", a: { x: "x1", y: "y1", height: 6 }, b: { x: "x2", y: "y2", height: 10 }, section: { width: 0.375, depth: 0.5 }, reference: specified },
   ],
   sections: [{ id: "depot-cut", axis: "y", station: "y1" }],
+  // A gable over the depot as two declared roof planes. The ridge sits on D-Y2, 24 ft from the south eave and 28 ft
+  // from the north one, so the south plane is steeper: 24 × 0.35 = 28 × 0.30 = 8.4 ft, and both meet at the ridge.
+  envelopes: [
+    { id: "depot-roof", label: "Depot gable roof", surface: "multi_plane_cover", underside: 16, thickness: 0.75, reference: specified,
+      outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }],
+      planes: [
+        { id: "south", outline: [{ x: "x1", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y1" }, { x: "x1", y: "y1" }], grade: { axis: "y", toward: "positive", rise: 0.35 } },
+        { id: "north", outline: [{ x: "x1", y: "y1" }, { x: "x3", y: "y1" }, { x: "x3", y: "y3" }, { x: "x1", y: "y3" }], grade: { axis: "y", toward: "negative", rise: 0.3 } },
+      ] },
+  ],
 };
 
 export default defineScript({
@@ -8935,7 +9138,7 @@ export default defineScript({
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
-      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses its floors and roofs`, cuts);
       const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
@@ -8963,7 +9166,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor, shed roof and two-plane gable roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
