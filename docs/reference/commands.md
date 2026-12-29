@@ -980,6 +980,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - ids: string[]
 - policy: "refuse"|"disconnect"|"cascade"
 - openEnds?: "refuse"|"cap"|"leave"
+- takeoffs?: "remove"|"keep"
 - preserveTags?: boolean
 
 ## delete_graphic_style

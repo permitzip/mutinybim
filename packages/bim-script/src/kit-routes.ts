@@ -1199,7 +1199,9 @@ export const routes = {
   /**
    * Removes a branch cleanly — its segments, elbows/transitions/caps, and its
    * hosted trunk takeoff (`tap`, `tee`, or `wye`) — while keeping the trunk
-   * whole and freeing any connected part connectors.
+   * whole and freeing any connected part connectors. With `keepTakeoff`, the
+   * takeoff stays on the trunk with its branch port open, and `openPorts`
+   * names that port to route the next branch from (`from: routes.atRunEnd(...)`).
    */
   removeBranch(
     ctx: ScriptContext,
@@ -1212,8 +1214,10 @@ export const routes = {
       readonly policy?: "disconnect" | "cascade";
       /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
       readonly openEnds?: "refuse" | "cap" | "leave";
+      /** Keep the tee, wye or tap on the trunk for a new branch (default `false`: it goes and the trunk is plain there). Its port is an open end: `openEnds` caps, leaves or refuses it. */
+      readonly keepTakeoff?: boolean;
     },
-  ): BranchCollection & { readonly removedIds: readonly ElementId[] } {
+  ): BranchCollection & { readonly removedIds: readonly ElementId[]; readonly openPorts: readonly { readonly elementId: ElementId; readonly port: string }[] } {
     const seed =
       typeof spec.from === "string"
         ? asElementId(spec.from)
@@ -1228,8 +1232,18 @@ export const routes = {
         `routes.removeBranch found no run segments or fittings at ${typeof spec.from === "string" ? spec.from : "segment" in spec.from ? spec.from.prefix : `${typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id}.${spec.from.connector}`}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
       );
     }
-    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
-    return { ...collected, removedIds: collected.elementIds };
+    const kept = new Set<ElementId>(spec.keepTakeoff ? collected.takeoffIds : []);
+    const removedIds = collected.elementIds.filter((id) => !kept.has(id));
+    const going = new Set<string>(removedIds);
+    const openPorts = onWorking(ctx, "routes.removeBranch", (m) =>
+      [...kept].flatMap((elementId) => {
+        const el = m.elements[elementId];
+        return el?.kind === "run_fitting" ? el.ports.filter((p) => p.link && going.has(p.link.elementId)).map((p) => ({ elementId, port: p.id })) : [];
+      }),
+    );
+    if (removedIds.length === 0) throw new ScriptRunError("routes.removeBranch found only the takeoff there, and `keepTakeoff` keeps it, so there is nothing to remove.");
+    ctx.edit({ type: "delete_elements", ids: [...removedIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}), ...(spec.keepTakeoff ? { takeoffs: "keep" as const } : {}) });
+    return { ...collected, elementIds: removedIds, fittingIds: collected.fittingIds.filter((id) => !kept.has(id)), removedIds, openPorts };
   },
 
   /**

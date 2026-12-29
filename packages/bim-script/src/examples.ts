@@ -2887,6 +2887,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["duplicate footprint", "coincident elements", "slab overlap", "duplicate pipe", "double counting", "nearby family", "duplicate review", "same category"],
   },
   {
+    name: "keep-branch-port",
+    title: "Remove a branch, keep its tee, and route a new branch from the port",
+    builds: "Draws a cold-water main with a branch, removes the branch with its tee kept (routes.removeBranch keepTakeoff), and routes a replacement from the open port. Or removes the tee too, and the main is plain there.",
+    topics: ["keep tee", "keep wye", "open port", "remove branch", "reconnect", "keepTakeoff", "teardown", "reroute"],
+  },
+  {
     name: "delete-open-ends",
     title: "Remove a pipe extension and settle the end it opens",
     builds: "Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.",
