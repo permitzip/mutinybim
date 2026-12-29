@@ -30,3 +30,20 @@ it("centres arrows in the shared camera axes and reuses the frame buffers", () =
   field.dispose();
   expect(field.scene.children).toHaveLength(0);
 });
+
+it("keeps nonzero directions when squaring their components would round to zero", () => {
+  const field = new VectorField(3);
+  const sample: VectorSymbol = { centerMm: [0, 0, 0], direction: [3e-200, -4e-200, 0], lengthMm: 1000, color: "blue" };
+  field.update([sample, { ...sample, direction: [0, 0, -Number.MIN_VALUE] }, { ...sample, direction: [0, 0, 0] }]);
+  const [arrows, dots] = field.scene.children as THREE.InstancedMesh[];
+  expect(arrows?.count).toBe(2);
+  expect(dots?.count).toBe(1);
+  const matrix = new THREE.Matrix4();
+  arrows?.getMatrixAt(0, matrix);
+  const tip = new THREE.Vector3(0, 0.5, 0).applyMatrix4(matrix);
+  expect(tip.x).toBeCloseTo(0.3);
+  expect(tip.z).toBeCloseTo(0.4);
+  arrows?.getMatrixAt(1, matrix);
+  expect(new THREE.Vector3(0, 0.5, 0).applyMatrix4(matrix).y).toBeCloseTo(-0.5);
+  field.dispose();
+});

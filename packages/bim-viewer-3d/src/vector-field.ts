@@ -39,9 +39,10 @@ export class VectorField {
     for (const sample of samples) {
       position.set(...kernelToScene(...sample.centerMm));
       const [x, y, z] = sample.direction;
-      direction.set(x, z, -y);
-      const mesh = direction.lengthSq() === 0 ? this.dots : this.arrows;
-      if (mesh === this.arrows) rotation.setFromUnitVectors(up, direction.normalize());
+      // A dot means exactly zero. Scale before normalizing so tiny components survive squaring.
+      const peak = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+      const mesh = peak === 0 ? this.dots : this.arrows;
+      if (peak > 0) rotation.setFromUnitVectors(up, direction.set(x / peak, z / peak, -y / peak).normalize());
       else rotation.identity();
       matrix.compose(position, rotation, scale.setScalar(sample.lengthMm * MM));
       mesh.setColorAt(mesh.count, color.set(sample.color));
