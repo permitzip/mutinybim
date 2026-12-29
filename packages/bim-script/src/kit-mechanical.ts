@@ -62,6 +62,7 @@ import {
   SPACE_GAIN_PARAM,
   designHumidity,
   selectionBasisParam,
+  unitSelectionTarget,
   compareNativeDesignDayRuns,
   thermalLoadBag,
   roomLoadIsSaved,
@@ -2502,33 +2503,35 @@ export const mechanical = {
       fan_position: spec.fan.position,
     } satisfies Partial<Record<SelectionBasisKey, number | string>>;
     // The schematic reads the placed unit's control setting when it solves the saved load again.
-    const found = spec.saveToUnit
+    const { unit, saveToUnit } = spec;
+    const override = spec.room.humiditySetpointPct;
+    const found = saveToUnit
       ? onWorking(ctx, "mechanical.selectUnit:unit", (m) => {
-          const own = m.elements[spec.unit];
-          const part = own?.kind === "part" ? own : elementsOfKind(m.elements, "part").find((p) => p.mark === spec.unit);
-          const type = part ? m.elements[part.typeId] : undefined;
-          if (!part || type?.kind !== "part_type") return null;
+          const part = unitSelectionTarget(m, unit);
+          if (typeof part === "string" || part.kind !== "part") return null;
+          const type = m.elements[part.typeId];
+          if (type?.kind !== "part_type") return null;
           const stored = paramValue(type.definition, part.values, DEHUMIDIFICATION_SETPOINT_PARAM);
           return { id: part.id, params: new Set(type.definition.instanceParams.map((p) => p.name)), setpoint: typeof stored === "number" ? stored : undefined };
         })
       : null;
-    const setpoint = spec.room.humiditySetpointPct ?? found?.setpoint;
+    const setpoint = override ?? found?.setpoint;
     const res = ctx.calc({
       calc: "mech.unit_selection",
-      inputs: { unit: spec.unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(spec.fan.stageWatts ? { stage_fan_w: spec.fan.stageWatts } : {}), ...(spec.tablePressure ? { table_pressure: spec.tablePressure } : {}), ...(heating ? { heating } : {}) },
+      inputs: { unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(spec.fan.stageWatts ? { stage_fan_w: spec.fan.stageWatts } : {}), ...(spec.tablePressure ? { table_pressure: spec.tablePressure } : {}), ...(heating ? { heating } : {}) },
     });
     const detail = res.ok ? res.run.detail : null;
     if (!isSelectionDetail(detail)) {
       const summary = res.ok ? (res.run.issues[0]?.message ?? "The selection check returned nothing.") : res.reason;
       return { ok: false, verdict: "not_verified", summary, source: null, checks: [], states: [], stages: [], balance: null, dehumidification: null, heating: null, issues: [summary] };
     }
-    if (spec.saveToUnit) {
-      if (!found) throw new ScriptRunError(`mechanical.selectUnit: saveToUnit needs a placed unit; "${spec.unit}" is not one.`);
+    if (saveToUnit) {
+      if (!found) throw new ScriptRunError(`mechanical.selectUnit: saveToUnit needs a placed unit; "${unit}" is not one.`);
       // Every value is written, an unused one cleared, so none is left from an earlier load.
       const values: Record<string, number | string | null> = Object.fromEntries(SELECTION_BASIS_PARAM_DEFS.map((d) => [d.name, null]));
       for (const [key, v] of Object.entries(cooling)) values[selectionBasisParam(key as SelectionBasisKey)] = typeof v === "number" ? Math.round(v * 1000) / 1000 : v;
-      if (spec.room.humiditySetpointPct !== undefined && found.params.has(DEHUMIDIFICATION_SETPOINT_PARAM)) values[DEHUMIDIFICATION_SETPOINT_PARAM] = spec.room.humiditySetpointPct;
-      if (!found.params.has(selectionBasisParam("room_db_f"))) throw new ScriptRunError(`mechanical.selectUnit: the type of "${spec.unit}" can't keep a design load. Save the type again with PartBuilder.coolingCapacityTables.`);
+      if (override !== undefined && found.params.has(DEHUMIDIFICATION_SETPOINT_PARAM)) values[DEHUMIDIFICATION_SETPOINT_PARAM] = override;
+      if (!found.params.has(selectionBasisParam("room_db_f"))) throw new ScriptRunError(`mechanical.selectUnit: the type of "${unit}" can't keep a design load. Save the type again with PartBuilder.coolingCapacityTables.`);
       ctx.edit({ type: "set_parameters", id: found.id, scope: "instance", values });
     }
     return { ok: true, ...detail };
