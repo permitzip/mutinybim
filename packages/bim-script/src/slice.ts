@@ -6,6 +6,7 @@ import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { scriptPullRequestSchema, type ScriptPullRequest } from "./pull-requests";
 import { sliceBranchQuestionsSchema, type SliceBranchQuestions } from "./branch-questions";
+import { sliceBranchCoordinationSchema, type SliceBranchCoordination } from "./branch-coordination";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
   COMPARE_TO_BASE_CATEGORIES,
@@ -230,6 +231,10 @@ export interface ModelSlice {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`, as far as the caller may read. Absent on a host without branches or without this read. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** `reads.coordination`, as far as the caller may read. Absent on a host without coordination or without this read. */
+  readonly branchCoordination?: SliceBranchCoordination;
+  /** Authoritative routine coordination policy read live from Main (available regardless of `reads.coordination`). */
+  readonly coordinationPolicy?: import("@permitzip/bim-kernel").CoordinationPolicy;
   /** Only the verdict crosses the sandbox. The caller supplied the pins. */
   readonly orderedVariants?: SliceVariantReview;
   /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
@@ -355,6 +360,10 @@ export interface SliceModelOptions {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`: the elements its questions are pinned to that this model has join the slice, so a reply can be pinned to them. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** `reads.coordination`: cross-branch claims, dependencies, relevant changes, decisions and policy. */
+  readonly branchCoordination?: SliceBranchCoordination;
+  /** Authoritative routine coordination policy read live from Main. */
+  readonly coordinationPolicy?: import("@permitzip/bim-kernel").CoordinationPolicy;
   /** Only the verdict crosses the sandbox. The caller supplied the pins. */
   readonly orderedVariants?: SliceVariantReview;
   /** `reads.compareToBase`: ids and changed field groups per option, as far as the caller may read each branch. */
@@ -587,6 +596,8 @@ export const modelSliceSchema = z.object({
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
+  branchCoordination: sliceBranchCoordinationSchema.optional(),
+  coordinationPolicy: z.looseObject({ routine: z.enum(["autonomous", "ask_each_time"]) }).optional(),
   orderedVariants: variantReviewSchema.optional(),
   compareToBase: compareToBaseSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
@@ -1185,6 +1196,8 @@ function sliceNow(
     ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
     ...(options.compareToBase ? { compareToBase: options.compareToBase } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
+    ...(options.branchCoordination !== undefined ? { branchCoordination: options.branchCoordination } : {}),
+    ...(options.coordinationPolicy !== undefined ? { coordinationPolicy: options.coordinationPolicy } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
     ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),

@@ -6,7 +6,7 @@
  * so the React surface stays a thin shell; created only after the surface's
  * chunk loads (three.js and That Open never reach first load).
  */
-import { gridArcOf, isReadonlyArray, branchApprovalsOf, parseBranchModelId, type BranchApprovals, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost } from '@permitzip/bim-kernel'
+import { gridArcOf, isReadonlyArray, branchApprovalsOf, coordinationPolicyOf, parseBranchModelId, type BranchApprovals, type CoordinationRoutineMode, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost } from '@permitzip/bim-kernel'
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
 import type { AskChange, AskPlace } from '@permitzip/bim-sync/meetings'
@@ -1603,6 +1603,19 @@ export class ModelSession {
   /** The model server said this person may only look at this copy. A host needn't be one that asks before it lets anyone edit. */
   viewOnly(): boolean {
     return this.copyCanWrite === false
+  }
+
+  setCoordinationPolicy(reviewed: ModelState, routine: CoordinationRoutineMode): string | null {
+    const head = this.confirmedModel()
+    if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change coordination permissions on Main.'
+    if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
+      return 'Main changed or has edits waiting to save. Review the saved rule and choose again.'
+    const expected = coordinationPolicyOf(reviewed.settings).routine
+    return this.submitCommand({
+      type: 'batch_edits', expectedHeadRevision: reviewed.revision,
+      label: routine === 'autonomous' ? 'Allow routine cross-branch coordination without prompts' : 'Require approval for routine cross-branch coordination',
+      commands: [{ type: 'set_coordination_policy', expected, routine }],
+    })
   }
 
   /** Why Move, Place, Route, Split, drags and nudges are off right now; null while the line is up (or before the model first arrives, which `canEdit` covers). */
@@ -3343,7 +3356,7 @@ export class ModelSession {
     if (!mine) return
     if (recovered) this.events.onActivity(`Saved to ${copyName} at revision ${outcome.revision}.`)
     // A shortcut must never re-enable unattended work. Change the rule explicitly on Main.
-    if (request.command.type === 'batch_edits' && request.command.commands.some(step => step.type === 'set_branch_approvals')) return
+    if (request.command.type === 'batch_edits' && request.command.commands.some(step => step.type === 'set_branch_approvals' || step.type === 'set_coordination_policy')) return
     // Views/sheets edits are on the document undo stack already (taken when sent).
     if (this.kernel && isDocumentCommand(this.kernel, request.command)) return
     if (undo?.direction === 'undo') this.redoStack.push({ revision: outcome.revision, label: undo.label, seq: ++this.undoSeq })

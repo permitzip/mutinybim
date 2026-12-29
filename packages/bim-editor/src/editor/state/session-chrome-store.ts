@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react'
 export interface SessionChromeChannel<B extends { readonly branchId: string; readonly name: string }> {
   branch(): B | null
   branchesAvailable(): boolean
+  coordinationAvailable?(): boolean
   mergeAvailable(): boolean
 }
 
@@ -35,6 +36,7 @@ export interface SessionChrome<C, B> {
   /** The branch the session is on; null on Main. */
   readonly branch: B | null
   readonly branchesAvailable: boolean
+  readonly coordinationAvailable: boolean
   readonly mergeAvailable: boolean
 }
 
@@ -74,7 +76,7 @@ export class SessionChromeStore<C extends SessionChromeChannel<B>, B extends { r
   }
 }
 
-const EMPTY: SessionChrome<never, never> = { editPaused: null, manageBlocked: null, privateNotesVisible: false, canSetBranchApprovals: false, viewOnly: false, managesModel: null, channel: null, branch: null, branchesAvailable: false, mergeAvailable: false }
+const EMPTY: SessionChrome<never, never> = { editPaused: null, manageBlocked: null, privateNotesVisible: false, canSetBranchApprovals: false, viewOnly: false, managesModel: null, channel: null, branch: null, branchesAvailable: false, coordinationAvailable: false, mergeAvailable: false }
 
 function read<C extends SessionChromeChannel<B>, B extends { readonly branchId: string; readonly name: string }>(source: SessionChromeSource<C, B> | null): SessionChrome<C, B> {
   if (!source) return EMPTY
@@ -89,6 +91,7 @@ function read<C extends SessionChromeChannel<B>, B extends { readonly branchId: 
     channel,
     branch: channel?.branch() ?? null,
     branchesAvailable: channel?.branchesAvailable() ?? false,
+    coordinationAvailable: channel?.coordinationAvailable?.() ?? false,
     mergeAvailable: channel?.mergeAvailable() ?? false,
   }
 }
@@ -98,7 +101,7 @@ function sameBranch(a: { readonly branchId: string; readonly name: string } | nu
 }
 
 function sameChrome<C, B extends { readonly branchId: string; readonly name: string }>(a: SessionChrome<C, B>, b: SessionChrome<C, B>): boolean {
-  return a.editPaused === b.editPaused && a.manageBlocked === b.manageBlocked && a.privateNotesVisible === b.privateNotesVisible && a.canSetBranchApprovals === b.canSetBranchApprovals && a.viewOnly === b.viewOnly && a.managesModel === b.managesModel && a.channel === b.channel && sameBranch(a.branch, b.branch) && a.branchesAvailable === b.branchesAvailable && a.mergeAvailable === b.mergeAvailable
+  return a.editPaused === b.editPaused && a.manageBlocked === b.manageBlocked && a.privateNotesVisible === b.privateNotesVisible && a.canSetBranchApprovals === b.canSetBranchApprovals && a.viewOnly === b.viewOnly && a.managesModel === b.managesModel && a.channel === b.channel && sameBranch(a.branch, b.branch) && a.branchesAvailable === b.branchesAvailable && a.coordinationAvailable === b.coordinationAvailable && a.mergeAvailable === b.mergeAvailable
 }
 
 /** Read the session's chrome values; re-renders only when one of them changes. */

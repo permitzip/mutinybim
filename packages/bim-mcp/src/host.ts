@@ -148,6 +148,11 @@ export interface ModelAccess {
   /** The model as the caller reads it (the host checks read access first); the session closes after `work`. */
   withModel<T>(extra: unknown, args: ModelArgs, work: (session: AgentSession) => Promise<T>): Promise<T>;
   /**
+   * Optional human-authenticated session invoked ONLY after the person explicitly
+   * approved an action requiring human authority (such as confirming a sourced decision).
+   */
+  withHumanModel?<T>(extra: unknown, args: ModelArgs, work: (session: AgentSession) => Promise<T>): Promise<T>;
+  /**
    * The model loaded with the area an agent named (`level` by id or a loose
    * name; refused, with the candidates, when it names no level): `work` gets
    * the level's canonical name.
@@ -275,6 +280,7 @@ export interface ScriptToolHost {
   /** Authorized Files comparison for the selected hosted model, when available. */
   issuedAgain?(modelId: string): Promise<IssuedAgainRow[]>;
   readonly withModel: ModelAccess["withModel"];
+  readonly withHumanModel?: ModelAccess["withHumanModel"];
   readonly edit: ModelAccess["edit"];
   runner(extra: unknown): ScriptRunnerHost;
   scope(extra: unknown, projectId: string): ScriptRunScope;

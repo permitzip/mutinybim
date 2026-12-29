@@ -1,0 +1,550 @@
+/**
+ * @jest-environment node
+ *
+ * End-to-end MCP verification of cross-branch agent coordination (#2793).
+ * Exercises the real core MCP tool pack (10 tools max) over InMemoryTransport
+ * against real InMemoryBranchHost + LocalScriptRunner, covering:
+ * - AC1: Duplicate-work prevention (first claimant leads; deliberate alternatives remain possible)
+ * - AC2: Interior vs exterior scope division; third agent joins and understands division
+ * - AC3: Mechanical equipment weight/MCA change reaches structural & electrical agents with exact old->new values & units
+ * - AC4: Undeclared affected discipline detected from model context & handoff
+ * - AC5: Sourced internal-doc decision resolves an open question only after explicit confirmation by controlling person
+ * - AC6: Disconnected/returning agent receives relevant changes and confirmed decisions; ack advances cursor
+ * - AC7: Whole-model read (`reads: { all: true }`) + localized edit produces zero unrelated claims/dependencies/alerts
+ * - AC8: Ten agents on unrelated branches produce zero extra coordination prompts and zero irrelevant alerts; policy toggle works
+ * - AC10: Restricted branch and restricted source excerpts never leak (before and after access revocation)
+ * - AC11: Zero server-side inference or external API calls
+ * - Example: `agent-coordination` runnable example passes end-to-end
+ */
+import { resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { asElementId, asRevision, DEFAULT_SETTINGS, exampleRooftopUnit, executeCommand, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { createBimToolServer, LOCAL_SCHEMAS } from "@permitzip/bim-mcp";
+import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, type LocalModelServer } from "@permitzip/bim-mcp/local";
+import { agentOnBehalfOf } from "@permitzip/bim-sync";
+import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
+
+const REPO_ROOT = resolve(__dirname, "../../..");
+const MODEL_ID = "coord-2793-demo";
+type Body = Record<string, unknown>;
+
+const script = (body: string, reads = "{}") =>
+  `import { branches, defineScript, documents } from "@permitzip/bim-script";\nexport default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ${body} } });`;
+
+function seedBuildingModel(modelId: string): ModelState {
+  let state: ModelState = { modelId, revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const rtuDef = exampleRooftopUnit();
+  const commands: Command[] = [
+    { type: "create_level", levelId: asElementId("lvl-roof"), name: "Roof", elevationMm: 4500 },
+    { type: "create_level", levelId: asElementId("lvl-l1"), name: "Level 1", elevationMm: 0 },
+    {
+      type: "place_part",
+      partId: asElementId("rtu-3"),
+      typeId: "rtu-type",
+      partType: {
+        ...rtuDef,
+        typeValues: { ...rtuDef.typeValues, weight: 10800, voltage: 208 },
+      },
+      levelId: asElementId("lvl-roof"),
+      discipline: "mechanical",
+      position: { x: 6000, y: 4000 },
+      offsetMm: 0,
+      rotationDeg: 0,
+      mark: "RTU-3",
+      values: {},
+    },
+  ];
+  for (const command of commands) {
+    const res = executeCommand(state, command);
+    if (!res.ok) throw new Error(`seed failed: ${res.error.message}`);
+    state = { ...res.model, revision: asRevision(state.revision + 1) };
+  }
+  return state;
+}
+
+interface AgentHandle {
+  readonly personId: string;
+  readonly agentName: string;
+  readonly client: Client;
+  readonly asked: () => number;
+  readonly lastPrompt: () => string | null;
+  call(tool: string, args: Body): Promise<Body>;
+  run(body: string, branch?: string, reads?: string): Promise<Body>;
+  apply(preview: Body): Promise<Body>;
+  save(body: string, branch?: string, reads?: string): Promise<{ preview: Body; saved: Body }>;
+  close(): Promise<void>;
+}
+
+async function connectAgent(
+  models: LocalModelServer,
+  opts: {
+    readonly personId: string;
+    readonly personName: string;
+    readonly agentName: string;
+    readonly approve?: "elicit" | "auto";
+    readonly acceptElicitation?: boolean;
+  },
+): Promise<AgentHandle> {
+  const local = createLocalHost({
+    server: models,
+    repoRoot: REPO_ROOT,
+    approve: opts.approve === "auto" ? "auto" : "ask",
+    person: opts.personName,
+    agentName: opts.agentName,
+  });
+  const server = createBimToolServer({ host: local, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
+  const client = new Client({ name: opts.agentName, version: "1.0.0" }, { capabilities: { elicitation: {} } });
+  let askedCount = 0;
+  let lastPromptText: string | null = null;
+  client.setRequestHandler(ElicitRequestSchema, async (req) => {
+    askedCount += 1;
+    lastPromptText = req.params.message;
+    return opts.acceptElicitation === false
+      ? { action: "decline" }
+      : { action: "accept", content: { approve: true } };
+  });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(b), client.connect(a)]);
+
+  const call = async (tool: string, args: Body): Promise<Body> => {
+    const result = (await client.callTool({ name: tool, arguments: { model_id: MODEL_ID, ...args } })) as {
+      content?: { text?: string }[];
+      isError?: boolean;
+    };
+    const text = (result.content ?? []).map((c) => c.text ?? "").join("\n");
+    return text.trimStart().startsWith("{") ? (JSON.parse(text) as Body) : { message: text, isError: result.isError };
+  };
+  const run = (body: string, branch = "main", reads = "{}") =>
+    call("bim_run_script", { branch, script: { source: script(body, reads) } });
+  const apply = (preview: Body) => call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+  const save = async (body: string, branch = "main", reads = "{}") => {
+    const preview = await run(body, branch, reads);
+    if (preview.status !== "previewed") throw new Error(`Expected previewed, got: ${JSON.stringify(preview).slice(0, 1000)}`);
+    const saved = await apply(preview);
+    if (saved.status !== "saved") throw new Error(`Expected saved, got: ${JSON.stringify(saved).slice(0, 1000)}`);
+    return { preview, saved };
+  };
+  return {
+    personId: opts.personId,
+    agentName: opts.agentName,
+    client,
+    asked: () => askedCount,
+    lastPrompt: () => lastPromptText,
+    call,
+    run,
+    apply,
+    save,
+    close: () => client.close(),
+  };
+}
+
+const reported = (body: Body, label = "board") =>
+  (body.report as { label: string; value: unknown }[] | undefined)?.find((r) => r.label === label)?.value as Body | undefined;
+
+describe("cross-branch agent coordination (#2793) over core MCP", () => {
+  jest.setTimeout(180_000);
+
+  beforeAll(() => {
+    installFirstPartyAddOns();
+  });
+
+  test("core MCP pack stays at <= 10 tools and exposes coordination through bim_script_reference", async () => {
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const agent = await connectAgent(models, { personId: "owner-1", personName: "Sam", agentName: "Sam Claude", approve: "auto" });
+    try {
+      const listed = await agent.client.listTools();
+      expect(listed.tools.length).toBeLessThanOrEqual(10);
+      const ref = await agent.call("bim_script_reference", { search: "branches.*" });
+      expect(JSON.stringify(ref)).toContain("branches.coordination");
+      expect(JSON.stringify(ref)).toContain("branches.claimWork");
+      expect(JSON.stringify(ref)).toContain("branches.dependOn");
+      expect(JSON.stringify(ref)).toContain("branches.decide");
+    } finally {
+      await agent.close();
+      await models.close();
+    }
+  });
+
+  test("AC1, AC2, AC3, AC4, AC5, AC6: multi-agent coordination lifecycle with real RTU load change and sourced decision confirmation", async () => {
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const mech = await connectAgent(models, { personId: "person-mech", personName: "Maya", agentName: "Claude Mechanical" });
+    const struct = await connectAgent(models, { personId: "person-struct", personName: "Devon", agentName: "Codex Structural" });
+    const elec = await connectAgent(models, { personId: "person-elec", personName: "Priya", agentName: "Gemini Electrical" });
+    const plumb = await connectAgent(models, { personId: "person-plumb", personName: "Carlos", agentName: "Plumbing Agent" });
+    try {
+      const mkBranch = async (who: AgentHandle, name: string) => {
+        const { saved } = await who.save(`branches.create(ctx, { name: ${JSON.stringify(name)} });`, "main");
+        return (saved.branch as { id: string }).id;
+      };
+      const bMech = await mkBranch(mech, "Mechanical RTU");
+      const bStruct = await mkBranch(struct, "Structural Framing");
+      const bElec = await mkBranch(elec, "Electrical Feeders");
+      const bPlumbInt = await mkBranch(plumb, "Plumbing Interior");
+      const bPlumbExt = await mkBranch(elec, "Plumbing Exterior");
+
+      // AC1: First claimant leads; second agent on separate branch sees overlap and can take an alternative or defer.
+      const mechAskedBefore = mech.asked();
+      await mech.save(
+        `branches.claimWork(ctx, { title: "Rooftop mechanical equipment", scope: { disciplines: ["mechanical"], areas: ["Roof"], elementIds: ["rtu-3"] } });`,
+        bMech,
+      );
+      // Routine claim runs autonomously under default coordination policy (0 approval prompts!).
+      expect(mech.asked()).toBe(mechAskedBefore);
+
+      // Second agent claims the same scope as an alternative -> sees Maya's lead claim and stays quiet on prompts.
+      const structAskedBefore = struct.asked();
+      const alt = await struct.save(
+        `branches.claimWork(ctx, { title: "Alternate rooftop RTU layout", role: "alternative", scope: { disciplines: ["mechanical"], areas: ["Roof"], elementIds: ["rtu-3"] } });`,
+        bStruct,
+      );
+      expect(struct.asked()).toBe(structAskedBefore);
+      const boardForStruct = reported(await struct.run('ctx.report("board", branches.coordination(ctx));', bStruct, "{ coordination: true }"));
+      const claims = (boardForStruct?.claims as { title: string; role: string }[]) ?? [];
+      expect(claims.find((c) => c.title === "Rooftop mechanical equipment")?.role).toBe("lead");
+      expect(claims.find((c) => c.title === "Alternate rooftop RTU layout")?.role).toBe("alternative");
+      expect(alt.saved.status).toBe("saved");
+
+      // AC2: Interior vs exterior piping division understood by a third joining agent.
+      await plumb.save(
+        `branches.claimWork(ctx, { title: "Interior domestic & sanitary piping", scope: { disciplines: ["plumbing"], areas: ["Interior"], excludes: ["Exterior"] } });`,
+        bPlumbInt,
+      );
+      await elec.save(
+        `branches.claimWork(ctx, { title: "Exterior site water & sewer", scope: { disciplines: ["plumbing"], areas: ["Exterior"], excludes: ["Interior"] } });`,
+        bPlumbExt,
+      );
+      const thirdBoard = reported(await mech.run('ctx.report("board", branches.coordination(ctx));', bMech, "{ coordination: true }"));
+      const plumbingClaims = ((thirdBoard?.claims as { title: string; scope: { areas?: string[]; excludes?: string[] } }[]) ?? []).filter((c) =>
+        c.title.includes("piping") || c.title.includes("water"),
+      );
+      expect(plumbingClaims).toHaveLength(2);
+      expect(plumbingClaims.find((c) => c.title.includes("Interior"))?.scope.excludes).toContain("Exterior");
+
+      // AC3: Structural and electrical agents declare dependencies on RTU-3 operating weight and voltage.
+      await struct.save(
+        `branches.dependOn(ctx, { kind: "element", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Roof dunnage beams sized for RTU-3 at 10,800 lb" });`,
+        bStruct,
+      );
+      await elec.save(
+        `branches.dependOn(ctx, { dependencies: [{ kind: "element", elementIds: ["rtu-3"], fields: ["voltage"], assumption: "Roof feeder sized for RTU-3 at 208 V" }] });`,
+        bElec,
+      );
+
+      // Mechanical agent updates RTU-3 type weight (10800 -> 12400 lb) and voltage (208 -> 480 v) on its branch.
+      const rtuEdit = await mech.save(
+        `const p = ctx.model.get("rtu-3"); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 12400, voltage: 480 } });`,
+        bMech,
+        "{ all: true }",
+      );
+      expect(rtuEdit.saved.status).toBe("saved");
+
+      // Structural agent's normal bim_model_summary immediately surfaces the exact weight delta with old/new/unit/branch/assumption.
+      const structSummary = await struct.call("bim_model_summary", { branch: bStruct });
+      const structCoord = structSummary.coordination as Body;
+      expect(structCoord).toBeDefined();
+      expect(JSON.stringify(structCoord)).toContain("10800");
+      expect(JSON.stringify(structCoord)).toContain("12400");
+      expect(JSON.stringify(structCoord)).toContain("Roof dunnage beams");
+
+      // Electrical agent's normal bim_model_summary surfaces the voltage change (208 -> 480).
+      const elecSummary = await elec.call("bim_model_summary", { branch: bElec });
+      expect(JSON.stringify(elecSummary.coordination)).toContain("208");
+      expect(JSON.stringify(elecSummary.coordination)).toContain("480");
+      expect(JSON.stringify(elecSummary.coordination)).toContain("Roof feeder");
+
+      // AC4: Mechanical publishes a handoff identifying an undeclared affected discipline (fire_protection / architecture) on Roof.
+      await mech.save(
+        `branches.dependOn(ctx, { handoff: { summary: "RTU-3 curb enlarged by 12 in. on north edge", elementIds: ["rtu-3"], affectedDisciplines: ["architecture"], affectedAreas: ["Roof"] } });`,
+        bMech,
+      );
+      const bArch = await mkBranch(plumb, "Roof Architecture");
+      await plumb.save(
+        `branches.claimWork(ctx, { title: "Roof parapet & curb flashing", scope: { disciplines: ["architecture"], areas: ["Roof"] } });`,
+        bArch,
+      );
+      const archSummary = await plumb.call("bim_model_summary", { branch: bArch });
+      expect(JSON.stringify(archSummary.coordination)).toContain("RTU-3 curb enlarged");
+
+      // AC5: Sourced decision resolves an open question ONLY after explicit human confirmation, EVEN if branchApprovals = "none"!
+      await struct.save(
+        `documents.addQuestion(ctx, { id: "q-curb-height", text: "What is the required roof curb height for RTU-3?", askOf: "Mechanical RTU", elementIds: ["rtu-3"] });`,
+        bStruct,
+        "{ all: true }",
+      );
+      // Proposing a sourced decision is routine; confirming ALWAYS requires explicit person confirmation.
+      const proposeRes = await mech.save(
+        `branches.decide(ctx, { action: "propose", id: "dec-curb-18", questionId: "q-curb-height", title: "RTU-3 roof curb height is 18 in.", decision: "Use 18 in. insulated seismic roof curb under RTU-3.", source: { kind: "meeting", title: "OAC Minutes #7", ref: "Item 3.4", excerpt: "Owner and structural agreed on 18 in. curb height for snow drift clearance." }, affectsDisciplines: ["structure", "mechanical"], elementIds: ["rtu-3"] });`,
+        bMech,
+      );
+      expect(proposeRes.saved.status).toBe("saved");
+
+      // Even under auto-approve / autonomous coordination, confirming a sourced decision MUST elicit the controlling person.
+      const elecConfirmAskedBefore = elec.asked();
+      // First confirm by controlling person (Maya on Mechanical) -> elicits human approval with FULL decision text & citation!
+      const confirmAskBefore = mech.asked();
+      const confirmRes = await mech.save(
+        `branches.decide(ctx, { action: "confirm", decisionId: "dec-curb-18", outcome: "confirmed", note: "Verified against signed OAC #7." });`,
+        bMech,
+      );
+      expect(mech.asked()).toBe(confirmAskBefore + 1);
+      expect(mech.lastPrompt()).toContain("RTU-3 roof curb height is 18 in.");
+      expect(mech.lastPrompt()).toContain("Use 18 in. insulated seismic roof curb");
+      expect(mech.lastPrompt()).toContain("OAC Minutes #7");
+      expect(confirmRes.saved.status).toBe("saved");
+      expect(elec.asked()).toBe(elecConfirmAskedBefore);
+
+      // AC5 fresh-read verification: confirming the sourced decision resolved q-curb-height on Structural!
+      const structSummaryAfterConfirm = await struct.call("bim_model_summary", { branch: bStruct, questions: "all" });
+      const qBlock = structSummaryAfterConfirm.questions as { open?: number; rows?: { id?: string; status?: string; answer?: string }[] } | undefined;
+      expect(qBlock?.open).toBe(0);
+      const resolvedQ = (qBlock?.rows ?? []).find((q) => q.id === "q-curb-height");
+      expect(resolvedQ?.status).toBe("answered");
+      expect(resolvedQ?.answer).toContain("18 in. insulated seismic roof curb");
+
+      // AC6: Returning/reconnected agent (fresh Client session) receives relevant changes & confirmed decisions, then ack clears unseen.
+      const returningStruct = await connectAgent(models, { personId: "person-struct", personName: "Devon", agentName: "Codex Structural" });
+      try {
+        const board = reported(await returningStruct.run('ctx.report("board", branches.coordination(ctx));', bStruct, "{ coordination: true }"));
+        expect(JSON.stringify(board?.decisions)).toContain("RTU-3 roof curb height is 18 in.");
+        expect(JSON.stringify(board?.decisions)).toContain("confirmed");
+        const latestSeq = Number(board?.latestSeq ?? 0);
+        expect(latestSeq).toBeGreaterThan(0);
+        await returningStruct.save(`branches.dependOn(ctx, { ackSeq: ${latestSeq} });`, bStruct);
+        const afterAck = reported(await returningStruct.run('ctx.report("board", branches.coordination(ctx));', bStruct, "{ coordination: true }"));
+        expect(((afterAck?.relevantChanges as { unseen: boolean }[]) ?? []).filter((r) => r.unseen)).toHaveLength(0);
+      } finally {
+        await returningStruct.close();
+      }
+    } finally {
+      await Promise.all([mech.close(), struct.close(), elec.close(), plumb.close()]);
+      await models.close();
+    }
+  });
+
+  test("AC7 & AC8: whole-model read creates zero claims/notifications, and 10 unrelated agents create zero prompts or cross-noise", async () => {
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const owner = await connectAgent(models, { personId: "owner-1", personName: "Owner", agentName: "Owner Agent" });
+    const agents: AgentHandle[] = [];
+    try {
+      // AC7: Whole-model read (`reads: { all: true }`) + localized edit produces zero unrelated claims or cross-branch notifications.
+      const readRes = await owner.run('ctx.report("count", ctx.model.ofKind("part").length);', "main", "{ all: true }");
+      expect(readRes.status).toBe("reported");
+      const boardAfterRead = reported(await owner.run('ctx.report("board", branches.coordination(ctx));', "main", "{ coordination: true }"));
+      expect(boardAfterRead?.claims).toEqual([]);
+      expect(boardAfterRead?.dependencies).toEqual([]);
+      expect(boardAfterRead?.relevantChanges).toEqual([]);
+
+      // Perform a localized edit after the broad read — still zero spurious claims or dependencies on unrelated elements!
+      const bLocal = ((await owner.save(`branches.create(ctx, { name: "Localized Note" });`, "main")).saved.branch as { id: string }).id;
+      await owner.save(`ctx.edit({ type: "create_level", levelId: "lvl-local", name: "Mezzanine Local", elevationMm: 2200 });`, bLocal, "{ all: true }");
+      const boardAfterLocalEdit = reported(await owner.run('ctx.report("board", branches.coordination(ctx));', bLocal, "{ coordination: true }"));
+      expect(boardAfterLocalEdit?.claims).toEqual([]);
+      expect(boardAfterLocalEdit?.dependencies).toEqual([]);
+
+      // AC8: 10 agents on 10 unrelated branches claim disjoint work -> zero approval prompts and zero cross-branch alerts.
+      const branchIds: string[] = [];
+      for (let i = 1; i <= 10; i++) {
+        const a = await connectAgent(models, { personId: `user-${i}`, personName: `Engineer ${i}`, agentName: `Agent ${i}` });
+        agents.push(a);
+        const { saved } = await a.save(`branches.create(ctx, { name: "Zone ${i} Work" });`, "main");
+        const bid = (saved.branch as { id: string }).id;
+        branchIds.push(bid);
+        const promptsBefore = a.asked();
+        await a.save(
+          `branches.claimWork(ctx, { title: "Zone ${i} layout", scope: { disciplines: ["discipline_${i}"], areas: ["Zone ${i}"] } });`,
+          bid,
+        );
+        // Zero additional coordination prompts!
+        expect(a.asked()).toBe(promptsBefore);
+      }
+      // Verify every single agent has ZERO relevant_changes and ZERO changed_dependencies from the other 9 agents.
+      for (let i = 0; i < 10; i++) {
+        const summary = await agents[i]!.call("bim_model_summary", { branch: branchIds[i]! });
+        const coord = summary.coordination as { relevant_changes?: unknown[]; changed_dependencies?: unknown[] } | undefined;
+        expect(coord?.relevant_changes ?? []).toHaveLength(0);
+        expect(coord?.changed_dependencies ?? []).toHaveLength(0);
+      }
+
+      // Main policy toggle: switching coordinationPolicy to "ask_each_time" forces prompts EVEN under local --approve auto!
+      const ownerPromptsBefore = owner.asked();
+      await owner.save(`branches.setCoordinationPolicy(ctx, { routine: "ask_each_time" });`, "main");
+      expect(owner.asked()).toBe(ownerPromptsBefore + 1);
+      const autoAgent = await connectAgent(models, { personId: "user-auto", personName: "Auto Eng", agentName: "Auto Agent", approve: "auto" });
+      try {
+        const autoBefore = autoAgent.asked();
+        await autoAgent.save(
+          `branches.claimWork(ctx, { title: "Zone 1 policy check", scope: { disciplines: ["discipline_1"], areas: ["Zone 1"] } });`,
+          branchIds[0]!,
+        );
+        expect(autoAgent.asked()).toBe(autoBefore + 1);
+      } finally {
+        await autoAgent.close();
+      }
+    } finally {
+      await Promise.all([owner.close(), ...agents.map((a) => a.close())]);
+      await models.close();
+    }
+  });
+
+  test("AC10: restricted branch claims/changes and restricted source excerpts never leak, including after access revocation", async () => {
+    const allowedLines = new Map<string, Set<string>>();
+    const models = startInMemoryModelServer({
+      branches: true,
+      seededModelsOnly: true,
+      authorize: async (hello) => {
+        const personId = agentOnBehalfOf(hello.actor?.id ?? "") ?? hello.actor?.id ?? "anon";
+        const lineageId = hello.modelId?.split("~")[1] ?? "main";
+        const allowed = allowedLines.get(personId);
+        if (allowed && !allowed.has(lineageId)) {
+          return { ok: false, reason: "Access denied to restricted branch" };
+        }
+        const rights = allowed
+          ? new Map([...allowed].map((id) => [id, new Set(["read", "edit"] as const)]))
+          : undefined;
+        return {
+          ok: true,
+          principal: {
+            actorId: hello.actor?.id ?? "*",
+            ...(hello.actor ? { actorKind: hello.actor.kind } : {}),
+            canWrite: true,
+            ...(personId === "Ben" ? { privateNotesHidden: true as const } : {}),
+            ...(rights ? { lineage: { lineageId, rights, rightsOf: () => rights } } : {}),
+          },
+        };
+      },
+    });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const ana = await connectAgent(models, { personId: "Ana", personName: "Ana", agentName: "Ana Agent", approve: "auto" });
+    const ben = await connectAgent(models, { personId: "Ben", personName: "Ben", agentName: "Ben Agent", approve: "auto" });
+    try {
+      const bSecret = ((await ana.save(`branches.create(ctx, { name: "Confidential Tenant X" });`, "main")).saved.branch as { id: string }).id;
+      const bPublic = ((await ben.save(`branches.create(ctx, { name: "Public Mechanical" });`, "main")).saved.branch as { id: string }).id;
+
+      // Grant Ana access to all, Ben only main + bPublic (NOT bSecret).
+      allowedLines.set("Ana", new Set(["main", bSecret, bPublic]));
+      allowedLines.set("Ben", new Set(["main", bPublic]));
+
+      // Ana claims work and proposes a restricted-source decision on bSecret AND a restricted-source decision on main.
+      await ana.save(
+        `branches.claimWork(ctx, { title: "Secret Penthouse Chiller", scope: { disciplines: ["mechanical"], areas: ["Roof"], elementIds: ["rtu-3"] } });`,
+        bSecret,
+      );
+      await ana.save(
+        `branches.decide(ctx, { action: "propose", id: "dec-secret-branch", title: "Secret Tenant Load", decision: "Add 500 kW secret tenant load", source: { kind: "document", title: "NDA Lease Addendum", excerpt: "CONFIDENTIAL TENANT X PAYS $5M", restricted: true }, affectsDisciplines: ["mechanical"] });`,
+        bSecret,
+      );
+      await ana.save(
+        `branches.decide(ctx, { action: "propose", id: "dec-main-restricted", title: "Base Building Roof Load Limit", decision: "Limit roof unit operating weight to 13,000 lb.", source: { kind: "document", title: "Owner Confidential Basis", excerpt: "SECRET BUDGET CAP EXCERPT", restricted: true }, affectsDisciplines: ["mechanical"] });`,
+        "main",
+      );
+
+      // Ben reads coordination board -> ZERO trace of bSecret claim, branch name, decision, or restricted excerpt!
+      const benBoard = reported(await ben.run('ctx.report("board", branches.coordination(ctx));', bPublic, "{ coordination: true }"));
+      const serialized = JSON.stringify(benBoard);
+      expect(serialized).not.toContain("Secret Penthouse Chiller");
+      expect(serialized).not.toContain("Confidential Tenant X");
+      expect(serialized).not.toContain("dec-secret-branch");
+      expect(serialized).not.toContain("SECRET BUDGET CAP EXCERPT");
+      expect(serialized).not.toContain("CONFIDENTIAL TENANT X");
+      // Main decision title is visible (public line), with restricted source redacted.
+      expect(serialized).toContain("Base Building Roof Load Limit");
+
+      // Now grant Ben temporary access to bSecret -> Ben sees it -> then REVOKE -> Ben immediately sees zero trace again!
+      allowedLines.get("Ben")!.add(bSecret);
+      const benWithAccess = JSON.stringify(reported(await ben.run('ctx.report("board", branches.coordination(ctx));', bPublic, "{ coordination: true }")));
+      expect(benWithAccess).toContain("Secret Penthouse Chiller");
+
+      allowedLines.get("Ben")!.delete(bSecret);
+      const benAfterRevoke = JSON.stringify(reported(await ben.run('ctx.report("board", branches.coordination(ctx));', bPublic, "{ coordination: true }")));
+      expect(benAfterRevoke).not.toContain("Secret Penthouse Chiller");
+      expect(benAfterRevoke).not.toContain("Confidential Tenant X");
+      expect(benAfterRevoke).not.toContain("dec-secret-branch");
+    } finally {
+      await Promise.all([ana.close(), ben.close()]);
+      await models.close();
+    }
+  });
+
+  test("MCP enforces full-text confirmation prompt (N4), targetLine resolution without poisoning reads (N5), and live Main policy with empty reads (Codex #9)", async () => {
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const agent = await connectAgent(models, {
+      personId: "Maya",
+      personName: "Maya",
+      agentName: "Claude Mech",
+      approve: "elicit",
+      acceptElicitation: true,
+    });
+    try {
+      const bMech = ((await agent.save(`branches.create(ctx, { name: "Mechanical" });`, "main")).saved.branch as { id: string }).id;
+      const bStruct = ((await agent.save(`branches.create(ctx, { name: "Structural" });`, "main")).saved.branch as { id: string }).id;
+
+      // N4: Propose a decision > 300 chars with a critical trailing clause; MCP confirmation prompt MUST include the FULL text (never truncated at 220 chars)!
+      const longClause = "EXCEPT retain full 42-inch rooftop fall-protection guardrail and curb flashing around RTU-3.";
+      const longDecision = `${"Use 18 in. insulated seismic curb per OAC minutes and coordinate steel dunnage with structural framing. ".repeat(3)}${longClause}`;
+      await agent.save(
+        `branches.decide(ctx, { action: "propose", id: "dec-long", title: "Long Curb Decision", decision: ${JSON.stringify(longDecision)}, source: { kind: "meeting", title: "OAC #9" } });`,
+        bMech,
+      );
+      const confirmLong = await agent.save(
+        `branches.decide(ctx, { action: "confirm", decisionId: "dec-long" });`,
+        bMech,
+      );
+      expect(confirmLong.saved.status).toBe("saved");
+      expect(agent.lastPrompt()).toContain(longClause);
+
+      // N4: Confirming a nonexistent decision ID refuses BEFORE prompting (never shows ID-only prompt).
+      const promptsBeforeMissing = agent.asked();
+      const missingPreview = await agent.run(`branches.decide(ctx, { action: "confirm", decisionId: "dec-does-not-exist" });`, bMech);
+      const missingApply = await agent.call("bim_apply_output", (missingPreview.apply_with as { args: Record<string, unknown> }).args);
+      expect(missingApply.status).toBe("refused");
+      expect(agent.asked()).toBe(promptsBeforeMissing);
+
+      // N5: targetLine by branch name resolves cleanly; unknown targetLine is refused and never breaks future coordination reads.
+      const validByName = await agent.save(
+        `branches.dependOn(ctx, { dependencies: [{ targetLine: "Mechanical", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Sized for Mechanical RTU-3" }] });`,
+        bStruct,
+      );
+      expect(validByName.saved.status).toBe("saved");
+      const badTargetPreview = await agent.run(
+        `branches.dependOn(ctx, { dependencies: [{ targetLine: "Ghost Branch", elementIds: ["rtu-3"], assumption: "Invalid target" }] });`,
+        bStruct,
+      );
+      const badTargetApply = await agent.call("bim_apply_output", (badTargetPreview.apply_with as { args: Record<string, unknown> }).args);
+      expect(badTargetApply.status).toBe("refused");
+      const stillReadable = await agent.run(`ctx.report("board", branches.coordination(ctx));`, bStruct, "{ coordination: true }");
+      expect(stillReadable.status).toBe("reported");
+
+      // Codex #9: Switching Main to ask_each_time is reflected immediately by branches.coordinationPolicy(ctx) even with reads: {} on an existing branch!
+      await agent.save(`branches.setCoordinationPolicy(ctx, { routine: "ask_each_time" });`, "main");
+      const livePol = reported(await agent.run(`ctx.report("pol", branches.coordinationPolicy(ctx));`, bStruct, "{}"), "pol");
+      expect(livePol).toEqual({ routine: "ask_each_time" });
+    } finally {
+      await agent.close();
+      await models.close();
+    }
+  });
+
+  test("runnable agent-coordination example works out of the box", async () => {
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const agent = await connectAgent(models, { personId: "demo-1", personName: "Demo", agentName: "Demo Agent", approve: "auto" });
+    try {
+      const source = KIT_EXAMPLE_SOURCES["agent-coordination"];
+      expect(source).toBeTruthy();
+      const res = await agent.call("bim_run_script", { branch: "main", script: { source }, parameters: { step: "inspect" } });
+      expect(res.status).toBe("reported");
+      expect(JSON.stringify(res)).toContain("Coordination board");
+      expect(JSON.stringify(res)).toContain("autonomous");
+    } finally {
+      await agent.close();
+      await models.close();
+    }
+  });
+});

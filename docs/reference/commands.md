@@ -196,6 +196,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_branch_approvals`](#set_branch_approvals) | kernel |
 | [`set_classification`](#set_classification) | kernel |
 | [`set_construction_stage`](#set_construction_stage) | kernel |
+| [`set_coordination_policy`](#set_coordination_policy) | kernel |
 | [`set_element_anchor`](#set_element_anchor) | kernel |
 | [`set_element_class`](#set_element_class) | kernel |
 | [`set_element_linked_copy`](#set_element_linked_copy) | kernel |
@@ -1837,6 +1838,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - elementIds: string[]
 - stageId: string | null
+
+## set_coordination_policy
+
+- routine: "autonomous"|"ask_each_time" (autonomous: routine claims, dependencies and handoffs run without per-step prompts; ask_each_time: ask a person for each routine coordination write)
+- expected: "autonomous"|"ask_each_time" (The routine coordination rule in force now (autonomous on a model that never set it))
 
 ## set_element_anchor
 

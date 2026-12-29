@@ -1374,6 +1374,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     const chosen: ScriptBranchAction = pendingBranch;
     const defaultBranchLabel =
       chosen.action === "pull_comment" ? "Post a model pull request comment"
+        : chosen.action === "coordination_claim"
+          ? chosen.claim === null ? "Release work claim" : `Claim work: ${chosen.claim.title}`
+        : chosen.action === "coordination_depend"
+          ? chosen.handoff ? `Share coordination update: ${chosen.handoff.summary}` : chosen.dependencies?.length ? `Record ${chosen.dependencies.length} coordination dependenc${chosen.dependencies.length === 1 ? "y" : "ies"}` : `Acknowledge coordination updates through #${chosen.ackSeq ?? 0}`
+        : chosen.action === "coordination_decide"
+          ? chosen.mode === "propose" ? `Propose sourced decision: ${chosen.title}` : `${chosen.mode === "confirm" ? "Confirm" : "Reject"} decision ${chosen.decisionId}`
         : chosen.action === "merge_into"
         ? `Merge ${chosen.includeIds ? "selected elements from " : ""}${chosen.source ? `branch "${chosen.source}"` : "the current branch"} into branch "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "rebase"

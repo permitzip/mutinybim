@@ -1,7 +1,51 @@
 import { z } from "zod";
 import { jsonBytes } from "./json-bytes";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import {
+  COORDINATION_ASSUMPTION_MAX,
+  COORDINATION_DECISION_MAX,
+  COORDINATION_EXCERPT_MAX,
+  COORDINATION_MAX_SCOPE_ITEMS,
+  COORDINATION_SOURCE_REF_MAX,
+  COORDINATION_SOURCE_TITLE_MAX,
+  COORDINATION_SUMMARY_MAX,
+  COORDINATION_TITLE_MAX,
+  type ClaimRole,
+  type ClaimStatus,
+  type CoordinationScope,
+  type DecisionSource,
+  type DependencyKind,
+  type SiteZoneFeature,
+  SITE_ZONE_KINDS,
+  MAX_SITE_ZONE_FEATURES,
+  MAX_SITE_ZONE_VERTICES,
+  MAX_BCF_TOPICS,
+  bcfFindingInputsSchema,
+  type BcfFindingInput,
+  MAX_METRICS,
+  type MetricSet,
+  MAX_EDIT_BATCH_STEPS,
+  mergeResolutionInputSchema,
+  mergeIncludeIdsSchema,
+  mergeIntoResolutionsInputSchema,
+  mergeResolutionsInputSchema,
+  MAX_ELEMENT_IDS_PER_EDIT,
+  SHEET_SETS_NOT_BUILT,
+  type BranchBase,
+  type Changeset,
+  type Command,
+  type CommandContext,
+  commandIssueMessage,
+  commandSchema,
+  isEditBatchCommand,
+  isServerOnlyCommand,
+  isSheetSetCommand,
+  localRuleElementId,
+  partTypeDefinitionSchema,
+  type EditBatchCommand,
+  type ParamValue,
+  type PartTypeDefinition,
+} from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 import { MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
@@ -263,6 +307,68 @@ export type ScriptBranchAction =
   | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
   /** Close a branch (by id, composite `<model>~<id>` or exact name): it keeps its history and becomes read-only. Never a delete. */
   | { readonly action: "close"; readonly target: string; readonly reason?: string }
+  /** #2793: claim, update, pause, finish or release work on the current line (outside branch revisions). */
+  | {
+      readonly action: "coordination_claim";
+      readonly claim: {
+        readonly id?: string;
+        readonly title: string;
+        readonly summary?: string;
+        readonly status?: ClaimStatus;
+        readonly role?: ClaimRole;
+        readonly scope?: CoordinationScope;
+      } | null;
+      readonly claimId?: string;
+    }
+  /** #2793: record dependencies/assumptions, share a cross-discipline handoff update, and/or acknowledge seen updates. */
+  | {
+      readonly action: "coordination_depend";
+      readonly dependencies?: readonly {
+        readonly id?: string;
+        readonly claimId?: string;
+        readonly kind: DependencyKind;
+        readonly targetLine?: string;
+        readonly reviewFromLine?: string;
+        readonly elementIds?: readonly string[];
+        readonly fields?: readonly string[];
+        readonly questionId?: string;
+        readonly decisionId?: string;
+        readonly assumption: string;
+      }[];
+      readonly removeDependencyIds?: readonly string[];
+      readonly replace?: boolean;
+      readonly handoff?: {
+        readonly summary: string;
+        readonly note?: string;
+        readonly elementIds?: readonly string[];
+        readonly affectedDisciplines?: readonly string[];
+        readonly affectedAreas?: readonly string[];
+      };
+      readonly ackSeq?: number;
+      readonly ackEventSeq?: number;
+    }
+  /** #2793: propose a sourced decision resolving a question, or confirm/reject one (confirmation always asks the controlling person). */
+  | {
+      readonly action: "coordination_decide";
+      readonly mode: "propose";
+      readonly id?: string;
+      readonly questionId?: string;
+      readonly questionLine?: string;
+      readonly title: string;
+      readonly decision: string;
+      readonly source: DecisionSource;
+      readonly affectsDisciplines?: readonly string[];
+      readonly affectsAreas?: readonly string[];
+      readonly elementIds?: readonly string[];
+    }
+  | {
+      readonly action: "coordination_decide";
+      readonly mode: "confirm" | "reject";
+      readonly decisionId: string;
+      readonly expectedSeq?: number;
+      readonly note?: string;
+      readonly shareSource?: boolean;
+    }
   /** #1339: pull the parent's (or Main's) latest changes into the current branch. `onto` absent: the parent. */
   | { readonly action: "rebase"; readonly onto?: "parent" | "main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
   /**
@@ -537,6 +643,129 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       reason: branchSummaryText,
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("coordination_claim"),
+      claim: z
+        .object({
+          id: z.string().trim().min(1).max(100).optional(),
+          title: z.string().trim().min(1).max(COORDINATION_TITLE_MAX),
+          summary: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
+          status: z.enum(["active", "paused", "done"]).optional(),
+          role: z.enum(["lead", "supporting", "alternative"]).optional(),
+          scope: z
+            .object({
+              disciplines: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              areas: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              systems: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              tags: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              excludes: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict()
+        .nullable(),
+      claimId: z.string().trim().min(1).max(100).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("coordination_depend"),
+      dependencies: z
+        .array(
+          z
+            .object({
+              id: z.string().trim().min(1).max(100).optional(),
+              claimId: z.string().trim().min(1).max(100).optional(),
+              kind: z.enum(["element", "assumption", "question", "decision"]),
+              targetLine: z.string().trim().min(1).max(64).optional(),
+              elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              fields: z.array(z.string().trim().min(1).max(120)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+              questionId: z.string().trim().min(1).max(120).optional(),
+              decisionId: z.string().trim().min(1).max(120).optional(),
+              assumption: z.string().trim().min(1).max(COORDINATION_ASSUMPTION_MAX),
+            })
+            .strict(),
+        )
+        .max(40)
+        .optional(),
+      replace: z.boolean().optional(),
+      handoff: z
+        .object({
+          summary: z.string().trim().min(1).max(COORDINATION_SUMMARY_MAX),
+          note: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
+          elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+          affectedDisciplines: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+          affectedAreas: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+        })
+        .strict()
+        .optional(),
+      ackSeq: z.number().int().min(0).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("coordination_decide"),
+      mode: z.enum(["propose", "confirm", "reject"]),
+      id: z.string().trim().min(1).max(100).optional(),
+      questionId: z.string().trim().min(1).max(120).optional(),
+      questionLine: z.string().trim().min(1).max(64).optional(),
+      title: z.string().trim().min(1).max(COORDINATION_TITLE_MAX).optional(),
+      decision: z.string().trim().min(1).max(COORDINATION_DECISION_MAX).optional(),
+      source: z
+        .object({
+          kind: z.enum(["document", "correspondence", "meeting", "submittal", "specification", "code", "other"]),
+          title: z.string().trim().min(1).max(COORDINATION_SOURCE_TITLE_MAX),
+          ref: z.string().trim().min(1).max(COORDINATION_SOURCE_REF_MAX).optional(),
+          excerpt: z.string().trim().min(1).max(COORDINATION_EXCERPT_MAX).optional(),
+          date: z.string().trim().min(1).max(40).optional(),
+          restricted: z.boolean().optional(),
+        })
+        .strict()
+        .optional(),
+      affectsDisciplines: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+      affectsAreas: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+      elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
+      decisionId: z.string().trim().min(1).max(100).optional(),
+      note: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
+      shareSource: z.boolean().optional(),
+    })
+    .strict()
+    .superRefine((val, ctx) => {
+      if (val.mode === "propose") {
+        if (!val.title) ctx.addIssue({ code: "custom", path: ["title"], message: "title is required when proposing a decision" });
+        if (!val.decision) ctx.addIssue({ code: "custom", path: ["decision"], message: "decision is required when proposing a decision" });
+        if (!val.source) ctx.addIssue({ code: "custom", path: ["source"], message: "source is required when proposing a decision" });
+      } else {
+        if (!val.decisionId) ctx.addIssue({ code: "custom", path: ["decisionId"], message: "decisionId is required when confirming or rejecting a decision" });
+      }
+    })
+    .transform((val): Extract<ScriptBranchAction, { readonly action: "coordination_decide" }> => {
+      if (val.mode === "propose") {
+        return {
+          action: "coordination_decide",
+          mode: "propose",
+          ...(val.id !== undefined ? { id: val.id } : {}),
+          ...(val.questionId !== undefined ? { questionId: val.questionId } : {}),
+          ...(val.questionLine !== undefined ? { questionLine: val.questionLine } : {}),
+          title: val.title ?? "",
+          decision: val.decision ?? "",
+          source: val.source ?? { kind: "other", title: "" },
+          ...(val.affectsDisciplines !== undefined ? { affectsDisciplines: val.affectsDisciplines } : {}),
+          ...(val.affectsAreas !== undefined ? { affectsAreas: val.affectsAreas } : {}),
+          ...(val.elementIds !== undefined ? { elementIds: val.elementIds } : {}),
+        };
+      }
+      return {
+        action: "coordination_decide",
+        mode: val.mode,
+        decisionId: val.decisionId ?? "",
+        ...(val.note !== undefined ? { note: val.note } : {}),
+        ...(val.shareSource !== undefined ? { shareSource: val.shareSource } : {}),
+      };
+    }),
 ]);
 
 export const scriptAnalysisRequestSchema = z

@@ -39,8 +39,10 @@ import { Spinner } from '../ui/spinner'
 import GitCompare from 'lucide-react/icons/git-compare'
 import Inbox from 'lucide-react/icons/inbox'
 import ShieldCheck from 'lucide-react/icons/shield-check'
+import Users from 'lucide-react/icons/users'
 import { useAgentProposalQueue } from './proposals/use-agent-proposal-queue'
 import { usePendingMergeApprovals } from './checklist/usePendingMergeApprovals'
+import { useCoordinationBoard } from './branches/useCoordination'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { undrawnLoadHint } from './schedules/loads-list'
@@ -107,6 +109,7 @@ import { mergeResultWords } from '../contracts/bim/merge/model'
 import { recordLandedFrom } from '../contracts/bim/responsibilities/client'
 const VisualBranchDiff = dynamic(() => import('./branches/VisualBranchDiff').then((m) => m.VisualBranchDiff), { ssr: false })
 const AgentProposalQueueDrawer = dynamic(() => import('./proposals/AgentProposalQueue').then((m) => m.AgentProposalQueueDrawer), { ssr: false })
+const AgentCoordinationDrawer = dynamic(() => import('./branches/AgentCoordinationDrawer').then((m) => m.AgentCoordinationDrawer), { ssr: false })
 const ProjectHubSurface = dynamic(() => import('./hub/ProjectHubSurface').then((m) => m.ProjectHubSurface), { ssr: false })
 const ResponsibilitiesDialog = dynamic(() => import('./responsibilities/ResponsibilitiesDialog').then((m) => m.ResponsibilitiesDialog), { ssr: false })
 const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDialog').then((m) => m.ChangeOrdersDialog), { ssr: false })
@@ -1084,7 +1087,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** A 3D camera (the free model, a 3D view or a section's live model) fills the canvas. */
   const live3dOpen = open.kind !== 'hub' && !showDrawing && !planOpen && !(open.kind === 'model' && open.mode === 'plan')
   const authorityModelId = config?.authority?.modelId ?? null
-  const [reviewDrawer, setReviewDrawer] = useState<'none' | 'branch_diff' | 'approval' | 'proposals'>('none')
+  const [reviewDrawer, setReviewDrawer] = useState<'none' | 'branch_diff' | 'approval' | 'proposals' | 'coordination'>('none')
   const [reviewRailExpandNonce, setReviewRailExpandNonce] = useState(0)
   const [sheetDiffHost, setSheetDiffHost] = useState<HTMLDivElement | null>(null)
   const [knownBranches, setKnownBranches] = useState<readonly BranchRef[]>([])
@@ -1110,7 +1113,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
     lastAnnouncedApprovalCountRef.current = pendingMergeApprovals.count
   }, [pendingMergeApprovals.count])
-  const reviewRailActive = !!publishedReview || !redlineReview && ((reviewDrawer === 'approval' && !!branchReview) || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
+  const reviewRailActive = !!publishedReview || !redlineReview && ((reviewDrawer === 'approval' && !!branchReview) || reviewDrawer === 'branch_diff' || reviewDrawer === 'coordination' || (reviewDrawer === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
   const gameWalking = useWalking(viewer)
   const propertiesOpen = !gameWalking && (reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null))
@@ -1488,6 +1491,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [connectedId, connectedName, onBranchChange])
   const [approvalsOnMain, setApprovalsOnMain] = useState(false)
   const showBranches = syncChannel !== null && (onBranch !== null || (socketLive && sessionChrome.branchesAvailable))
+  const coordinationBoard = useCoordinationBoard(
+    syncChannel,
+    socketLive && sessionChrome.coordinationAvailable,
+    `${authorityModelId ?? ''}:${model?.revision ?? 0}`,
+  )
   const mergeBlocked = !canEdit ? blockedReason
     : host.data.responsibilities?.unavailable ? host.data.responsibilities.unavailable
     : !connectedBranch ? 'Wait for the branch to finish connecting.'
@@ -4445,8 +4453,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onApprovalsOnMain={setApprovalsOnMain}
               revision={shown?.revision ?? null}
               {...(live && main && main.modelId === authorityModelId && shown?.modelId === main.modelId ? {
-                approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule) },
+                approvals: {
+                  main,
+                  pending: save.pending > 0,
+                  submit: rule => live.setBranchApprovals(main, rule),
+                  submitCoordination: routine => live.setCoordinationPolicy(main, routine),
+                },
               } : {})}
+              claimsByBranch={coordinationBoard.claimsByBranch}
               versions={versionEntries}
               versionError={versions.state.status === 'error' ? versions.state.message : undefined}
               retryVersions={versions.reload}
@@ -4483,6 +4497,31 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     <GitCompare className="size-4" aria-hidden />
                     <span className="hidden 2xl:inline">Compare</span>
                   </Button>
+                  {coordinationBoard.available ? (
+                    <Button
+                      size="sm"
+                      variant={reviewDrawer === 'coordination' ? 'secondary' : 'ghost'}
+                      onClick={() => {
+                        setReviewDrawer((cur) => {
+                          const next = cur === 'coordination' ? 'none' : 'coordination'
+                          if (next !== 'none') setReviewRailExpandNonce((n) => n + 1)
+                          return next
+                        })
+                      }}
+                      aria-label={coordinationBoard.needsAttentionCount > 0 ? `Coordination ${coordinationBoard.needsAttentionCount} waiting` : 'Coordination'}
+                      title="Cross-branch agent coordination"
+                      className="gap-1.5 px-1.5 text-xs"
+                      data-testid="agent-coordination-toggle"
+                    >
+                      <Users className="size-4" aria-hidden />
+                      <span className="hidden 2xl:inline">Coordination</span>
+                      {coordinationBoard.needsAttentionCount > 0 ? (
+                        <Badge className="ml-1 px-1.5 py-0 text-[10px]" variant="default" data-testid="agent-coordination-badge">
+                          {coordinationBoard.needsAttentionCount}
+                        </Badge>
+                      ) : null}
+                    </Button>
+                  ) : null}
                   {pendingMergeApprovals.count > 0 ? (
                     <Button
                       size="sm"
@@ -5072,15 +5111,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {focusIsolation && live3dOpen && (
             <div
-              className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center"
+              className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-start pr-44"
               data-testid="focus-isolation-hud"
             >
-              <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
-                <Focus className="size-3.5 text-primary" aria-hidden />
-                <span className="font-medium">
+              <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
+                <Focus className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="font-medium whitespace-nowrap">
                   X-Ray Focus: {focusIsolation.ids.length} element{focusIsolation.ids.length === 1 ? '' : 's'}
                 </span>
-                <span className="max-w-xs truncate text-muted-foreground">({focusIsolation.label})</span>
+                <span className="max-w-[180px] truncate text-muted-foreground" title={focusIsolation.label}>({focusIsolation.label})</span>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -5632,9 +5671,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               title={
                 publishedReview ? (publishedReview.publicationPreview ? 'Publication preview' : 'Published comparison') : !redlineReview && (activeReview || reviewDrawer === 'branch_diff')
                   ? activeReview ? 'Review changes' : 'Compare branches'
-                  : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available
-                    ? 'Agent review queue'
-                    : 'Properties'
+                  : !redlineReview && reviewDrawer === 'coordination'
+                    ? 'Agent coordination'
+                    : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available
+                      ? 'Agent review queue'
+                      : 'Properties'
               }
               defaultWidthPx={PROPERTIES_DEFAULT_WIDTH_PX}
               shortcut={sidebarShortcuts?.right}
@@ -5716,6 +5757,36 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     </>
                   )}
                 </ModelFromStore>
+              ) : !redlineReview && reviewDrawer === 'coordination' ? (
+                <AgentCoordinationDrawer
+                  board={coordinationBoard}
+                  connected={socketLive}
+                  canEdit={canEdit}
+                  currentBranch={onBranch}
+                  branches={knownBranches}
+                  selectedIds={selectedIds}
+                  onSelectElements={(ids, label) => {
+                    openItem({ kind: 'model', mode: '3d' })
+                    focusElementsIn3d(ids, label ?? 'Coordination elements')
+                  }}
+                  onOpenBranch={(branch) => {
+                    const targetId = branch?.branchId ?? null
+                    personChose(targetId)
+                    openBranch(targetId)
+                  }}
+                  {...(sessionChrome.canSetBranchApprovals || (onBranch && sessionChrome.managesModel === true)
+                    ? {
+                        onOpenRules: () => {
+                          if (onBranch) {
+                            personChose(null)
+                            openBranch(null)
+                          }
+                          setApprovalsOnMain(true)
+                        },
+                      }
+                    : {})}
+                  onClose={() => setReviewDrawer('none')}
+                />
               ) : !redlineReview && reviewDrawer === 'proposals' && proposalQueue.available ? (
                 <ModelFromStore store={modelStore}>
                   {(shown) => (

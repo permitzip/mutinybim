@@ -33,7 +33,7 @@ import { branchHistory, lazyHistory, storeHistory, type HistoryReader, type Merg
 import { computeBranchRebase } from "./rebase";
 import { receivedReader } from "./received";
 import { BranchRefusal, InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
-import { BranchService } from "./service";
+import { BranchService, createDurableCoordinationPublisher } from "./service";
 import type { BranchMergeIntoHost } from "./merge-into";
 import type { MergeApprovalSource, MergeSides } from "../merge/engine";
 import { sequencerLander } from "../merge/lander";
@@ -142,6 +142,7 @@ export class InMemoryBranchHost {
   private pendingRecords: { registry: InMemoryRegistrySnapshot; replacement?: { id: string; history: readonly Changeset[] } } | null = null;
   private recordsGeneration = 0;
   private readonly changeListeners = new Set<(what: InMemoryHostChange) => void>();
+  private pendingPublishers = new Set<() => boolean>();
 
   private constructor(
     readonly main: ServedModel,
@@ -178,13 +179,87 @@ export class InMemoryBranchHost {
       const opened = await h.line(branchId);
       return { history: opened.history, branch };
     };
-    const service = new BranchService({ modelId, registry, history: storeHistory(store), historyOfBranch, head: () => sequencer.head(), mergeInto: InMemoryBranchHost.mergeIntoVia(served) });
+    const readLineHead = async (lineId: string): Promise<ModelState | null> => {
+      const h = served.host;
+      if (!h) return null;
+      if (lineId === "main") return h.main.sequencer.head();
+      const opened = await h.open(`${modelId}~${lineId}`);
+      return opened ? opened.sequencer.head() : null;
+    };
+    const answerQuestionOnLine = async (input: { readonly lineId: string; readonly questionId: string; readonly answer: string; readonly actor: import("@permitzip/bim-kernel").Actor }): Promise<{ readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string }> => {
+      const h = served.host;
+      if (!h) return { ok: false, reason: "Host is not ready." };
+      const target = input.lineId === "main" ? h.main : await h.open(`${modelId}~${input.lineId}`);
+      if (!target) return { ok: false, reason: `Branch "${input.lineId}" could not be opened.` };
+      const head = await target.sequencer.head();
+      const q = head.elements[input.questionId];
+      if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
+      if (q.status === "answered") {
+        const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
+        return {
+          ok: false,
+          alreadyAnswered: true,
+          ...(existingAnswer ? { existingAnswer } : {}),
+          reason: `Question "${input.questionId}" is already answered.`,
+        };
+      }
+      const outcome = await target.sequencer.submit({
+        idempotencyKey: `coord-answer-${input.questionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        baseRevision: head.revision,
+        actor: input.actor,
+        command: {
+          type: "answer_question",
+          questionId: input.questionId as import("@permitzip/bim-kernel").ElementId,
+          answer: input.answer,
+          at: new Date().toISOString(),
+        },
+      });
+      return outcome.status === "committed" ? { ok: true } : { ok: false, reason: outcome.error.message };
+    };
+    const broadcastCoordination = (latestSeq: number): void => {
+      const h = served.host;
+      if (!h) return;
+      h.broadcastCoordinationChanged(latestSeq);
+    };
+    const pendingPublishers = new Set<() => boolean>();
+    const hasPendingCoordination = (): boolean => {
+      for (const check of pendingPublishers) if (check()) return true;
+      return false;
+    };
+    const service = new BranchService({
+      modelId,
+      registry,
+      history: storeHistory(store),
+      historyOfBranch,
+      head: () => sequencer.head(),
+      mergeInto: InMemoryBranchHost.mergeIntoVia(served),
+      readLineHead,
+      answerQuestionOnLine,
+      onCoordinationChanged: broadcastCoordination,
+      hasPendingCoordination,
+    });
     const lineages = InMemoryBranchHost.lineageService(modelId, ROOT_LINEAGE_ID, registry, served, lineageOptions);
     const hub = new SyncHub(sequencer, { ...hubOptions, branches: service, lineages });
     const host: InMemoryBranchHost = new InMemoryBranchHost({ store, sequencer, hub, opened: null }, registry, hubOptions, mergeSource, lineageOptions, persistence);
+    host.pendingPublishers = pendingPublishers;
     served.host = host;
     for (const [modelId, own] of Object.entries(restored?.copies ?? {})) host.ownLog.set(modelId, own);
-    sequencer.onCommit(() => host.changed("edit"));
+    const mainPublisher = createDurableCoordinationPublisher({
+      registry,
+      baseModelId: modelId,
+      sourceLine: "main",
+      branchName: () => "Main",
+      readHead: () => sequencer.head(),
+      initialHead: await sequencer.head(),
+      onPublished: (seq) => host.broadcastCoordinationChanged(seq),
+      logPrefix: "[bim-sync]",
+    });
+    pendingPublishers.add(() => mainPublisher.hasPending());
+    sequencer.onCommit((changeset) => {
+      host.changed("edit");
+      mainPublisher.onCommit(changeset);
+    });
+    sequencer.onDurable((rev) => mainPublisher.onDurable(rev));
     registry.onStored(() => {
       host.pendingRecords = null;
       host.recordsGeneration++;
@@ -200,6 +275,17 @@ export class InMemoryBranchHost {
   onChange(listener: (what: InMemoryHostChange) => void): () => void {
     this.changeListeners.add(listener);
     return () => this.changeListeners.delete(listener);
+  }
+
+  private broadcastCoordinationChanged(latestSeq: number): void {
+    this.main.hub.announceCoordinationChanged(latestSeq);
+    for (const opening of this.branches.values()) {
+      void opening
+        .then((served) => {
+          served?.hub.announceCoordinationChanged(latestSeq);
+        })
+        .catch(() => {});
+    }
   }
 
   private changed(what: InMemoryHostChange): void {
@@ -513,6 +599,7 @@ export class InMemoryBranchHost {
       line: (id) => this.line(id),
       decided: async (id) => (await this.servedLineage(id)).sequencer.decided(),
     }, here.lineage.id, () => where().target.lineage.id);
+    let onBranchRebased: ((next: ModelState) => void) | null = null;
     const service = new BranchService({
       modelId,
       registry: this.registry,
@@ -528,6 +615,44 @@ export class InMemoryBranchHost {
       branch: ref,
       head: () => sequencer.head(),
       mainHead: () => this.main.sequencer.head(),
+      readLineHead: async (lineId: string): Promise<ModelState | null> => {
+        if (lineId === "main") return this.main.sequencer.head();
+        const opened = await this.open(`${base}~${lineId}`);
+        return opened ? opened.sequencer.head() : null;
+      },
+      answerQuestionOnLine: async (input) => {
+        const target = input.lineId === "main" ? this.main : await this.open(`${base}~${input.lineId}`);
+        if (!target) return { ok: false, reason: `Branch "${input.lineId}" could not be opened.` };
+        const head = await target.sequencer.head();
+        const q = head.elements[input.questionId];
+        if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
+        if (q.status === "answered") {
+          const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
+          return {
+            ok: false,
+            alreadyAnswered: true,
+            ...(existingAnswer ? { existingAnswer } : {}),
+            reason: `Question "${input.questionId}" is already answered.`,
+          };
+        }
+        const outcome = await target.sequencer.submit({
+          idempotencyKey: `coord-answer-${input.questionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          baseRevision: head.revision,
+          actor: input.actor,
+          command: {
+            type: "answer_question",
+            questionId: input.questionId as import("@permitzip/bim-kernel").ElementId,
+            answer: input.answer,
+            at: new Date().toISOString(),
+          },
+        });
+        return outcome.status === "committed" ? { ok: true } : { ok: false, reason: outcome.error.message };
+      },
+      onCoordinationChanged: (seq) => this.broadcastCoordinationChanged(seq),
+      hasPendingCoordination: () => {
+        for (const check of this.pendingPublishers) if (check()) return true;
+        return false;
+      },
       mergeInto: InMemoryBranchHost.mergeIntoVia({ host: this }),
       rebaseReparents: true,
       rebase: (who, resolutions) =>
@@ -606,6 +731,7 @@ export class InMemoryBranchHost {
             ? await this.registry.reparent(modelId, { lineageId: target.lineage.id, modelId: lineageModelId(base, target.lineage) }, computed.baseRevision, replacement)
             : await this.registry.rebase(modelId, computed.baseRevision, replacement);
           this.ownLog.set(modelId, ownNext);
+          onBranchRebased?.(computed.model);
           this.changed("edit");
           return {
             status: "rebased",
@@ -646,6 +772,20 @@ export class InMemoryBranchHost {
     const served: { host: InMemoryBranchHost | null } = { host: this };
     const lineages = InMemoryBranchHost.lineageService(base, here.lineage.id, this.registry, served, this.lineageOptions);
     const hub = new SyncHub(sequencer, { ...this.hubOptions, branches: service, lineages, ...(merge ? { merge } : {}) });
+    const branchPublisher = createDurableCoordinationPublisher({
+      registry: this.registry,
+      baseModelId: base,
+      sourceLine: ref.branchId,
+      branchName: () => service.current()?.name ?? ref.name,
+      readHead: () => sequencer.head(),
+      initialHead: await sequencer.head(),
+      onPublished: (seq) => this.broadcastCoordinationChanged(seq),
+      logPrefix: "[bim-sync]",
+    });
+    onBranchRebased = (next) => branchPublisher.resetHead(next);
+    this.pendingPublishers.add(() => branchPublisher.hasPending());
+    sequencer.onCommit((changeset) => branchPublisher.onCommit(changeset));
+    sequencer.onDurable((rev) => branchPublisher.onDurable(rev));
     const every = this.lineageOptions.checkpointEvery ?? LINEAGE_CHECKPOINT_EVERY;
     if (this.lineageOptions.checkpoints) {
       let last = opened.fromCheckpoint ?? pin;

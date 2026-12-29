@@ -18,6 +18,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.mergeInto`](#branchesmergeinto): Requests merging one hosted branch into another.
 - [`branches.setApprovals`](#branchessetapprovals): A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step.
 - [`branches.approvals`](#branchesapprovals): Read the owner’s rule on Main. `each_step` (default) requires approval. `none` enables unattended work on eligible development branches.
+- [`branches.coordination`](#branchescoordination): Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy.
+- [`branches.claimWork`](#branchesclaimwork): Claim, update, pause, complete, or release responsibility for work on the current branch before drawing.
+- [`branches.dependOn`](#branchesdependon): Record, refresh (`reviewFromLine`), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event).
+- [`branches.decide`](#branchesdecide): Propose resolving a question from internal project documentation, correspondence or meeting minutes (`action: "propose"`, citing `source`), or confirm/reject a proposed decision (`action: "confirm" | "reject"`).
+- [`branches.coordinationPolicy`](#branchescoordinationpolicy): Read the model's routine coordination policy (`autonomous` default, or `ask_each_time`).
+- [`branches.setCoordinationPolicy`](#branchessetcoordinationpolicy): Main's owner (model manager) sets whether routine coordination (claims, dependencies, handoffs, acks) runs without per-step prompts (`autonomous`, default) or asks each time (`ask_each_time`).
 - [`branches.rebase`](#branchesrebase): Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `"parent"`; `"main"` is for a branch started from Main).
 - [`branches.close`](#branchesclose): Requests closing a finished or abandoned hosted branch by id, composite `<model>~<id>` or exact name, with an optional `reason`.
 - [`branches.discardChanges`](#branchesdiscardchanges): Discard this branch's changes to these elements: each goes back to the parent’s version at the branch base (Main or a parent branch).
@@ -381,6 +387,176 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Branch approval rule", { approvals: branches.approvals(ctx) });
+  },
+});
+```
+
+</details>
+
+## branches.coordination
+
+Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy. Declare `reads: { coordination: true }`. Strictly read-only: creates no claims or notifications. Restricted branches and private sources are omitted or redacted. `null` when the server keeps no coordination board.
+
+```ts
+coordination(ctx: ScriptContext, filter?: BranchCoordinationFilter): SliceBranchCoordination | null
+```
+
+Topics: coordination, claims, dependencies, decisions, agents, handoff
+
+Search phrases: who is working on what, who is working on this, branch assignments, avoid duplicate work, agent coordination, cross branch changes, what changed on other branches, catch up after returning, recorded assumptions, project decisions
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { coordination: true },
+  parameters: {},
+  run(ctx) {
+    const board = branches.coordination(ctx);
+    ctx.report("Coordination", board ? { claims: board.claims.length, relevantChanges: board.relevantChanges, pendingConfirmations: board.pendingConfirmations } : "Unavailable");
+  },
+});
+```
+
+</details>
+
+## branches.claimWork
+
+Claim, update, pause, complete, or release responsibility for work on the current branch before drawing. Kept outside branch revisions (nothing to merge). First claimant on overlapping scope leads; others can narrow scope, divide areas with `excludes` (e.g. interior vs exterior), contribute supporting work, or declare `role: "alternative"`. Pass `{ release: true }` to release your claim. Routine coordination runs without extra approval prompts when the model's coordination policy is `autonomous` (default). Run in its own script.
+
+```ts
+claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void
+```
+
+Topics: coordination, claim, ownership, scope, agents
+
+Search phrases: claim work, claim responsibility, branch assignments, say what I am working on, avoid duplicate work, divide scope, release claim, pause work
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    branches.claimWork(ctx, { title: "Rooftop mechanical equipment", scope: { disciplines: ["mechanical"], areas: ["Roof"], excludes: ["roof framing"] } });
+  },
+});
+```
+
+</details>
+
+## branches.dependOn
+
+Record, refresh (`reviewFromLine`), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). When a watched element or property changes on another readable branch, this branch receives old/new values, unit, source branch and assumption note. Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.
+
+```ts
+dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
+```
+
+Topics: coordination, dependencies, assumptions, handoff, deltas
+
+Search phrases: record dependency, track assumption, watch element across branches, share loads with structural, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    branches.dependOn(ctx, { dependencies: [{ elementIds: ["rtu-3"], fields: ["weight"], assumption: "Support beams sized for 10,800 lb" }] });
+  },
+});
+```
+
+</details>
+
+## branches.decide
+
+Propose resolving a question from internal project documentation, correspondence or meeting minutes (`action: "propose"`, citing `source`), or confirm/reject a proposed decision (`action: "confirm" | "reject"`). Confirming a sourced decision ALWAYS requires explicit confirmation by the controlling person, even when branch edits or routine coordination are autonomous. Restricted sources remain private to authorized readers. Run in its own script.
+
+```ts
+decide(ctx: ScriptContext, spec: BranchDecideSpec): void
+```
+
+Topics: coordination, decision, question, source, confirmation
+
+Search phrases: propose sourced decision, resolve question from document, confirm decision, confirm project decision, meeting minutes decision, sourced answer
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    branches.decide(ctx, { action: "propose", questionId: "q-curb", title: "RTU-3 curb height", decision: "Use 18 in. insulated curb", source: { kind: "meeting", title: "OAC Minutes #4", excerpt: "18 in. curb approved" }, affectsDisciplines: ["structure"] });
+  },
+});
+```
+
+</details>
+
+## branches.coordinationPolicy
+
+Read the model's routine coordination policy (`autonomous` default, or `ask_each_time`). Confirming sourced decisions always requires confirmation by the controlling person.
+
+```ts
+coordinationPolicy(ctx: ScriptContext): CoordinationPolicy
+```
+
+Topics: coordination, policy, permissions, approval
+
+Search phrases: coordination policy, coordination permissions, autonomous coordination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Coordination policy", branches.coordinationPolicy(ctx));
+  },
+});
+```
+
+</details>
+
+## branches.setCoordinationPolicy
+
+Main's owner (model manager) sets whether routine coordination (claims, dependencies, handoffs, acks) runs without per-step prompts (`autonomous`, default) or asks each time (`ask_each_time`). Sourced decision confirmation always asks. Run on Main; always requires explicit approval.
+
+```ts
+setCoordinationPolicy(ctx: ScriptContext, spec: BranchCoordinationPolicySpec): void
+```
+
+Topics: coordination, policy, permissions, approval, main, owner
+
+Search phrases: configure coordination permissions, set coordination policy, quiet coordination, require approval for claims
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    branches.setCoordinationPolicy(ctx, { routine: "ask_each_time" });
+    ctx.label("Require approval before routine cross-branch coordination");
   },
 });
 ```

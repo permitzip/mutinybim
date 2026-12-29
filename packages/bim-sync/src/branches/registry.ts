@@ -1,10 +1,15 @@
 import {
   branchModelId,
+  EMPTY_COORDINATION_STATE,
+  parseCoordinationStateStrict,
   readBranchState,
+  readCoordinationState,
+  releaseClaimsOnClosedLine,
   UNSIGNED_PROVIDER_ID,
   type BranchRef,
   type Changeset,
   type BranchState,
+  type CoordinationState,
   type ModelSettings,
   type SavedVersion,
 } from "@permitzip/bim-kernel";
@@ -39,6 +44,10 @@ export interface BranchRegistry {
   /** Name a version; its history is kept until the version is deleted. */
   saveVersion(input: { readonly modelId: string; readonly revision: number; readonly name: string; readonly savedBy: string }): Promise<SavedVersion>;
   deleteVersion(modelId: string, versionId: string): Promise<void>;
+  /** Shared cross-branch coordination state per base model (#2793). Absent with `changeCoordination`: this host keeps no coordination board. */
+  coordination?(baseModelId: string): Promise<CoordinationState>;
+  /** Atomically updates a base model's shared coordination state and returns the persisted result. */
+  changeCoordination?(baseModelId: string, change: (state: CoordinationState) => CoordinationState): Promise<CoordinationState>;
 }
 
 /** A request the registry refused, in words a person can act on. */
@@ -100,6 +109,8 @@ export interface InMemoryRegistrySnapshot {
   readonly pinnedOn: Readonly<Record<string, string>>;
   readonly saved: Readonly<Record<string, readonly SavedVersion[]>>;
   readonly pins: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** Shared coordination records by base model (#2793). Absent when empty or saved before coordination existed. */
+  readonly coordination?: Readonly<Record<string, CoordinationState>>;
 }
 
 /** Reference registry: in memory; a host that wants it after a restart saves `snapshot()` and passes it back to the constructor. */
@@ -113,6 +124,9 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
   private readonly saved = new Map<string, SavedVersion[]>();
   /** Revisions whose history is kept, per model: by branch or by saved version. */
   private readonly pins = new Map<string, Map<string, number>>();
+  private readonly coord = new Map<string, CoordinationState>();
+  /** Raw damaged or future-version coordination payloads kept untouched so writes refuse instead of wiping them. */
+  private readonly damagedCoord = new Map<string, { readonly raw: unknown; readonly reason: string }>();
   private readonly listeners = new Set<(ref: BranchRef) => void>();
   private readonly storedListeners = new Set<() => void>();
 
@@ -132,11 +146,24 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     this.pinnedOn.clear();
     this.saved.clear();
     this.pins.clear();
+    this.coord.clear();
+    this.damagedCoord.clear();
     for (const ref of restored.branches) this.branches.set(ref.modelId, ref);
     for (const [id, meta] of Object.entries(restored.meta)) this.meta.set(id, meta);
     for (const [id, on] of Object.entries(restored.pinnedOn)) this.pinnedOn.set(id, on);
     for (const [id, list] of Object.entries(restored.saved)) this.saved.set(id, [...list]);
     for (const [id, pins] of Object.entries(restored.pins)) this.pins.set(id, new Map(Object.entries(pins)));
+    for (const [id, raw] of Object.entries(restored.coordination ?? {})) {
+      const strict = parseCoordinationStateStrict(raw);
+      if (strict.ok) {
+        this.coord.set(id, strict.state);
+      } else {
+        this.damagedCoord.set(id, { raw, reason: strict.reason });
+        const parsed = readCoordinationState(raw);
+        console.error("[bim-sync] saved coordination state is damaged or uses an unsupported version; writes will refuse to overwrite it", { modelId: id, reason: strict.reason, dropped: parsed.dropped });
+        if (!parsed.unknownVersion) this.coord.set(id, parsed.state);
+      }
+    }
   }
 
   /** Serialize changes on private drafts. Readers and listeners see only confirmed records. */
@@ -170,6 +197,14 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
       pinnedOn: Object.fromEntries(this.pinnedOn),
       saved: Object.fromEntries(this.saved),
       pins: Object.fromEntries([...this.pins].map(([id, map]) => [id, Object.fromEntries(map)])),
+      ...(this.coord.size > 0 || this.damagedCoord.size > 0
+        ? {
+            coordination: {
+              ...Object.fromEntries(this.coord),
+              ...Object.fromEntries([...this.damagedCoord].map(([id, d]) => [id, d.raw as CoordinationState])),
+            },
+          }
+        : {}),
     };
   }
 
@@ -300,8 +335,22 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     const closed: BranchRef = { ...ref, state: "closed" };
     this.branches.set(id, closed);
     this.pins.get(this.pinnedOn.get(id) ?? ref.baseModelId)?.delete(`branch:${id}`);
+    this.releaseClosedClaims(ref.baseModelId, ref.branchId);
     this.emit(closed);
     return closed;
+  }
+
+  private releaseClosedClaims(baseModelId: string, branchId: string): void {
+    if (this.damagedCoord.has(baseModelId)) return;
+    const current = this.coord.get(baseModelId);
+    if (!current || current.claims.length === 0) return;
+    const closedLines = new Set<string>();
+    for (const b of this.branches.values()) {
+      if (b.baseModelId === baseModelId && (b.state === "closed" || b.state === "merged")) closedLines.add(b.branchId);
+    }
+    closedLines.add(branchId);
+    const next = releaseClaimsOnClosedLine(current, branchId, Date.now(), closedLines);
+    if (next !== current) this.coord.set(baseModelId, next);
   }
 
   // Saves are revision pointers, not independent snapshots. Replacement can
@@ -403,6 +452,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     const merged: BranchRef = { ...ref, state: "merged" };
     this.branches.set(id, merged);
     this.pins.get(this.pinnedOn.get(id) ?? ref.baseModelId)?.delete(`branch:${id}`);
+    this.releaseClosedClaims(ref.baseModelId, ref.branchId);
     this.emit(merged);
     return merged;
   }
@@ -427,6 +477,30 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     this.saved.set(modelId, list.filter((v) => v.versionId !== versionId));
     this.pins.get(modelId)?.delete(`version:${versionId}`);
     this.stored();
+  }
+
+  async coordination(baseModelId: string): Promise<CoordinationState> {
+    return this.coord.get(baseModelId) ?? EMPTY_COORDINATION_STATE;
+  }
+
+  async changeCoordination(baseModelId: string, change: (state: CoordinationState) => CoordinationState): Promise<CoordinationState> {
+    if (this.persist) return this.write((draft) => draft.changeCoordination(baseModelId, change));
+    const damaged = this.damagedCoord.get(baseModelId);
+    if (damaged) {
+      throw new BranchRefusal(`Coordination data on this model cannot be updated safely: ${damaged.reason}`);
+    }
+    const current = this.coord.get(baseModelId) ?? EMPTY_COORDINATION_STATE;
+    const next = change(current);
+    const hasEntries =
+      next.claims.length > 0 ||
+      next.dependencies.length > 0 ||
+      next.events.length > 0 ||
+      next.decisions.length > 0 ||
+      next.cursors.length > 0;
+    if (hasEntries) this.coord.set(baseModelId, next);
+    else this.coord.delete(baseModelId);
+    this.stored();
+    return next;
   }
 
   private pin(modelId: string, by: string, revision: number): void {

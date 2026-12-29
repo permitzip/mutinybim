@@ -8,24 +8,51 @@ import {
   mergeResolutionWords,
   carryingCutShortWords,
   notDeletedWords,
+  acknowledgeCoordinationSeq,
+  appendCoordinationEvents,
+  applyChangeset,
   asElementId,
   branchAcceptsEdits,
   branchApprovalsOf,
   branchClosedMessage,
   branchModelId,
+  buildCoordinationView,
+  captureElementBaseline,
+  claimInputProblem,
+  confirmCoordinationDecision,
+  coordinationPolicyOf,
+  decisionInputProblem,
+  diffElementsForCoordination,
+  expandWatchedElementIds,
   forkSteps,
+  MAIN_LINE_ID,
   mergeIntoPlanHasWrites,
+  parseAgentSubject,
   parseBranchModelId,
+  proposeCoordinationDecision,
+  releaseClaimsOnClosedLine,
+  removeCoordinationClaim,
+  removeCoordinationDependencies,
   sha256HexOf,
   summarizeChangeset,
+  upsertCoordinationClaim,
+  upsertCoordinationDependencies,
+  type Actor,
   type BranchApprovals,
   type BranchBase,
   type BranchRef,
+  type Changeset,
+  type CoordinationActor,
+  type CoordinationClaim,
+  type CoordinationPolicy,
   type HistoryCommitSummary,
   type MergeResolution,
   type ModelState,
 } from "@permitzip/bim-kernel";
+const randomUUID = (): string => globalThis.crypto.randomUUID();
 import { commonAncestor, LineageError, lineageChain, lineageLookup, lineageModelId, mergeTarget } from "@permitzip/bim-kernel/lineages";
+import { agentOnBehalfOf } from "../agent-principal";
+import { Budget } from "../budget";
 import { answerCoverage, COVERAGE_WORDS, CoverageRefusal } from "./coverage";
 import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessage } from "./protocol";
 import { answerUndoHistory } from "./undo-history";
@@ -43,7 +70,14 @@ import type { LineageStore } from "../lineages/service";
 export interface BranchCaller {
   readonly actorId: string;
   readonly canWrite: boolean;
+  /** Verified actor for this connection (signed by the hub; never trusted from client payload). */
+  readonly actor?: Actor | null;
+  /** The person's display name from the host's account record. */
+  readonly displayName?: string;
+  /** True when the caller is a model manager (owner). */
   readonly canManage?: boolean;
+  /** True when the caller may see restricted internal decision sources. */
+  readonly canViewRestrictedSources?: boolean;
   /** Round 11 (W11): the caller's rights per copy; with it, lists show only copies they can read and closing a copy needs edit on it. */
   readonly lineage?: PrincipalLineage;
   /** Current access for a second write after landing, or null if the caller has gone away. */
@@ -79,6 +113,19 @@ export interface BranchServiceOptions {
    * Absent: a branch started from another branch rebases onto that branch only.
    */
   readonly rebaseReparents?: boolean;
+  /** #2793: reads the current head of a readable line (Main or branch id) for baseline checks and question lookups. */
+  readonly readLineHead?: (lineId: string) => Promise<ModelState | null>;
+  /** #2793: records a real `answer_question` on the question's line when a sourced decision is confirmed. */
+  readonly answerQuestionOnLine?: (input: {
+    readonly lineId: string;
+    readonly questionId: string;
+    readonly answer: string;
+    readonly actor: Actor;
+  }) => Promise<{ readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string }>;
+  /** #2793: invoked after the shared coordination board mutates so connected hubs can broadcast a lightweight invalidation cue. */
+  readonly onCoordinationChanged?: (latestSeq: number) => void;
+  /** #2793: reports whether any line on this host has unpublished coordination change events queued for retry. */
+  readonly hasPendingCoordination?: () => boolean;
 }
 
 /** Round 8b words, no longer said by this service (a branch session makes a copy of itself, round 11); kept for callers that still read it. */
@@ -110,6 +157,254 @@ function isLineageStore(registry: BranchRegistry): registry is BranchRegistry & 
   return typeof Reflect.get(registry, "rows") === "function" && typeof Reflect.get(registry, "createCopy") === "function";
 }
 
+const COORDINATION_UNAVAILABLE = "Cross-branch coordination isn't available on this model server yet.";
+
+function firstLineId(rows: readonly LineageRow[]): string {
+  return rows.find((row) => row.lineage.parent === null)?.lineage.id ?? MAIN_LINE_ID;
+}
+
+function coordinationActorOf(who: BranchCaller): CoordinationActor | null {
+  const actor = who.actor;
+  if (!actor) return null;
+  const parsed = actor.kind === "agent" ? parseAgentSubject(actor.id) : null;
+  const personId = parsed?.personSubject ?? agentOnBehalfOf(actor.id) ?? actor.id;
+  const personName =
+    who.displayName ??
+    (actor.kind === "human"
+      ? actor.name
+      : personId && !/^[0-9a-f]{8}-[0-9a-f-]{12,}$/i.test(personId) && !personId.startsWith("agent:")
+        ? personId
+        : undefined);
+  // Key agents by stable host-issued session/run id rather than display name so distinct agents never collide.
+  const agentId = actor.kind === "agent" ? (parsed?.runId || actor.id || actor.name.trim()) : undefined;
+  return {
+    personId,
+    ...(personName ? { personName } : {}),
+    kind: actor.kind,
+    ...(agentId ? { agentId } : {}),
+    name: actor.kind === "human" ? (who.displayName ?? actor.name) : actor.name,
+  };
+}
+
+/**
+ * Records deterministic cross-branch change events from one committed changeset.
+ * Shared by InMemoryBranchHost and the hosted Postgres authority so both servers
+ * capture identical old/new deltas without scanning the full model, prioritizing
+ * currently watched dependency elements and fields ahead of display caps.
+ */
+export async function recordCommittedCoordinationChanges(input: {
+  readonly registry: BranchRegistry;
+  readonly baseModelId: string;
+  readonly sourceLine: string;
+  readonly sourceBranchName?: string;
+  readonly before: ModelState;
+  readonly after: ModelState;
+  readonly changeset: Changeset;
+}): Promise<{ readonly addedCount: number; readonly latestSeq: number }> {
+  if (!input.registry.changeCoordination || !input.registry.coordination) return { addedCount: 0, latestSeq: 0 };
+  const changedIds = input.changeset.elements.map((e) => String(e.id));
+  const removedIds = (input.changeset.removedIds ?? []).map(String);
+  if (changedIds.length === 0 && removedIds.length === 0) return { addedCount: 0, latestSeq: 0 };
+  const rawActor = input.changeset.actor;
+  const parsed = rawActor.kind === "agent" ? parseAgentSubject(rawActor.id) : null;
+  const personId = parsed?.personSubject ?? agentOnBehalfOf(rawActor.id) ?? rawActor.id;
+  const actor: CoordinationActor = {
+    personId,
+    ...(rawActor.kind === "human" ? { personName: rawActor.name } : {}),
+    kind: rawActor.kind,
+    ...(rawActor.kind === "agent" ? { agentId: parsed?.runId || rawActor.id || rawActor.name.trim() } : {}),
+    name: rawActor.name,
+  };
+  let watchedElementIds: Set<string> | undefined;
+  let watchedFields: Set<string> | undefined;
+  try {
+    const current = await input.registry.coordination(input.baseModelId);
+    if (current.dependencies.length > 0) {
+      watchedElementIds = new Set<string>();
+      watchedFields = new Set<string>();
+      for (const dep of current.dependencies) {
+        if (dep.line === input.sourceLine) continue;
+        for (const id of dep.elementIds ?? []) watchedElementIds.add(id);
+        for (const f of dep.fields ?? []) {
+          const fl = f.toLowerCase();
+          watchedFields.add(fl);
+          const dot = fl.indexOf(".");
+          if (dot > 0) watchedFields.add(fl.slice(dot + 1));
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: continue diffing without prioritization hints.
+  }
+  const events = diffElementsForCoordination({
+    before: input.before,
+    after: input.after,
+    changedIds,
+    removedIds,
+    sourceLine: input.sourceLine,
+    ...(input.sourceBranchName ? { sourceBranchName: input.sourceBranchName } : {}),
+    sourceRevision: input.changeset.revision,
+    actor,
+    at: input.changeset.committedAt,
+    newEventId: () => `ev-${randomUUID().slice(0, 12)}`,
+    ...(watchedElementIds && watchedElementIds.size > 0 ? { watchedElementIds } : {}),
+    ...(watchedFields && watchedFields.size > 0 ? { watchedFields } : {}),
+  });
+  if (events.length === 0) return { addedCount: 0, latestSeq: 0 };
+  let addedCount = 0;
+  const next = await input.registry.changeCoordination(input.baseModelId, (state) => {
+    const res = appendCoordinationEvents(state, events);
+    addedCount = res.added.length;
+    return res.state;
+  });
+  return { addedCount, latestSeq: Math.max(0, next.nextSeq - 1) };
+}
+
+/**
+ * Captures immutable revision-specific before/after snapshots synchronously at
+ * commit time (no async `readHead()` race during commit bursts) and publishes
+ * coordination events strictly after durability (`onDurable`), retaining failed
+ * deliveries for retry rather than dropping them.
+ */
+export function createDurableCoordinationPublisher(opts: {
+  readonly registry: BranchRegistry;
+  readonly baseModelId: string;
+  readonly sourceLine: string;
+  readonly branchName: () => string;
+  readonly readHead: () => Promise<ModelState>;
+  readonly initialHead: ModelState;
+  readonly enabled?: () => boolean;
+  readonly onPublished?: (latestSeq: number) => void;
+  readonly logPrefix: string;
+}) {
+  let prevHead: ModelState = opts.initialHead;
+  const pending = new Map<number, { readonly before: ModelState; readonly after: ModelState; readonly changeset: Changeset; attempts: number }>();
+  let durableThrough = Number(opts.initialHead.revision);
+  let chain: Promise<void> = Promise.resolve();
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let unrecoverableFailure = false;
+
+  const clearRetryTimer = (): void => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const scheduleRetry = (attempt: number): void => {
+    if (retryTimer !== null || pending.size === 0) return;
+    const delayMs = Math.min(4000, 150 * 2 ** Math.max(0, attempt - 1));
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      flush();
+    }, delayMs);
+    if (typeof retryTimer === "object" && "unref" in retryTimer && typeof retryTimer.unref === "function") {
+      retryTimer.unref();
+    }
+  };
+
+  const flush = (): void => {
+    chain = chain.then(async () => {
+      if (opts.enabled && !opts.enabled()) {
+        pending.clear();
+        clearRetryTimer();
+        return;
+      }
+      const readyRevs = [...pending.keys()].filter((r) => r <= durableThrough).sort((a, b) => a - b);
+      let maxFailedAttempt = 0;
+      for (const rev of readyRevs) {
+        const entry = pending.get(rev);
+        if (!entry) continue;
+        try {
+          const res = await recordCommittedCoordinationChanges({
+            registry: opts.registry,
+            baseModelId: opts.baseModelId,
+            sourceLine: opts.sourceLine,
+            sourceBranchName: opts.branchName(),
+            before: entry.before,
+            after: entry.after,
+            changeset: entry.changeset,
+          });
+          pending.delete(rev);
+          if (pending.size === 0) {
+            clearRetryTimer();
+            unrecoverableFailure = false;
+          }
+          if (res.addedCount > 0) opts.onPublished?.(res.latestSeq);
+        } catch (err: unknown) {
+          entry.attempts += 1;
+          if (entry.attempts >= 6) {
+            pending.delete(rev);
+            unrecoverableFailure = true;
+          } else {
+            maxFailedAttempt = Math.max(maxFailedAttempt, entry.attempts);
+          }
+          console.error(`${opts.logPrefix} recording coordination change event failed`, {
+            baseModelId: opts.baseModelId,
+            sourceLine: opts.sourceLine,
+            revision: rev,
+            attempts: entry.attempts,
+            err,
+          });
+        }
+      }
+      if (maxFailedAttempt > 0 && pending.size > 0) scheduleRetry(maxFailedAttempt);
+    });
+  };
+
+  return {
+    hasPending(): boolean {
+      return pending.size > 0 || unrecoverableFailure;
+    },
+    resetHead(next: ModelState): void {
+      prevHead = next;
+      durableThrough = Math.max(durableThrough, Number(next.revision));
+      pending.clear();
+      clearRetryTimer();
+      unrecoverableFailure = false;
+    },
+    onCommit(changeset: Changeset): void {
+      const rev = Number(changeset.revision);
+      const before = prevHead;
+      if (Number(before.revision) + 1 === rev) {
+        // Compute immutable after-state synchronously so rapid commit bursts never race with later heads.
+        try {
+          const after = applyChangeset(before, changeset);
+          prevHead = after;
+          pending.set(rev, { before, after, changeset, attempts: 0 });
+          flush();
+          return;
+        } catch {
+          // Fall through to async head recovery if a revision gap occurred.
+        }
+      }
+      chain = chain.then(async () => {
+        try {
+          const after = await opts.readHead();
+          const snapBefore = prevHead;
+          prevHead = after;
+          pending.set(rev, { before: snapBefore, after, changeset, attempts: 0 });
+        } catch (err: unknown) {
+          console.error(`${opts.logPrefix} reading head after commit failed`, {
+            baseModelId: opts.baseModelId,
+            sourceLine: opts.sourceLine,
+            revision: changeset.revision,
+            err,
+          });
+        }
+      });
+      flush();
+    },
+    onDurable(revision: number): void {
+      durableThrough = Math.max(durableThrough, revision);
+      flush();
+    },
+    settled(): Promise<void> {
+      return chain;
+    },
+  };
+}
+
 /**
  * Answers branch and history requests for one hub. Creating or closing a
  * branch needs model editing access; listing and reading need only the read
@@ -117,6 +412,7 @@ function isLineageStore(registry: BranchRegistry): registry is BranchRegistry & 
  */
 export class BranchService {
   private branch: BranchRef | null;
+  private readonly coordinationBudgets = new Map<string, Budget>();
   readonly baseModelId: string;
 
   constructor(private readonly opts: BranchServiceOptions) {
@@ -132,6 +428,11 @@ export class BranchService {
   /** This service answers `coverage_check` (its host gave it the model's head). */
   servesCoverage(): boolean {
     return this.opts.head !== undefined;
+  }
+
+  /** This service keeps a shared cross-branch coordination board (#2793). */
+  servesCoordination(): boolean {
+    return this.opts.registry.coordination !== undefined && this.opts.registry.changeCoordination !== undefined;
   }
 
   /** The branch this hub serves (null on Main). */
@@ -194,8 +495,14 @@ export class BranchService {
     const registry = this.opts.registry;
     switch (msg.type) {
       case "branch_list": {
-        const approvals = await this.approvalRule(who);
-        return { type: "branches", requestId, ...(approvals ? { approvals } : {}), branches: await this.withParents(who.lineage && isLineageStore(registry) ? await this.readableBranches(registry, who.lineage, msg.includeNested === true && this.servesMergeInto()) : await registry.list(this.baseModelId)) };
+        const [approvals, coordinationPolicy] = await Promise.all([this.approvalRule(who), this.coordinationPolicyRule(false)]);
+        return {
+          type: "branches",
+          requestId,
+          ...(approvals ? { approvals } : {}),
+          ...(coordinationPolicy ? { coordinationPolicy } : {}),
+          branches: await this.withParents(who.lineage && isLineageStore(registry) ? await this.readableBranches(registry, who.lineage, msg.includeNested === true && this.servesMergeInto()) : await registry.list(this.baseModelId)),
+        };
       }
       case "branch_create": {
         if (!who.canWrite) throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
@@ -230,6 +537,7 @@ export class BranchService {
         if (who.lineage && isLineageStore(registry)) this.requireEditOn(await registry.rows(this.baseModelId), who.lineage, msg.branchId);
         const branch = await registry.close(id, who.actorId);
         this.setCurrent(branch);
+        await this.releaseClosedBranchClaims(msg.branchId);
         return { type: "branch_saved", requestId, branch };
       }
       case "branch_rebase": {
@@ -291,6 +599,28 @@ export class BranchService {
       }
       case "undo_history":
         return answerUndoHistory(requestId, msg.revision, this.opts.history, this.branch, visibleRevision, msg.recent === true);
+      case "coordination_read":
+        return this.readCoordination(requestId, who, msg.sinceSeq, msg.includeDone);
+      case "coordination_claim_set":
+        return this.setCoordinationClaim(requestId, who, msg.claim, msg.claimId, msg.onBehalfOfAgent);
+      case "coordination_dependency_set":
+        return this.setCoordinationDependencies(requestId, who, msg.items, msg.replace, msg.originScope, msg.removeIds, msg.onBehalfOfAgent);
+      case "coordination_handoff":
+        return this.postCoordinationHandoff(requestId, who, msg);
+      case "coordination_decision_propose":
+        return this.proposeDecision(requestId, who, msg);
+      case "coordination_decision_confirm":
+        return this.confirmDecision(requestId, who, msg);
+      case "coordination_ack":
+        return this.ackCoordination(
+          requestId,
+          who,
+          {
+            ...(msg.seenSeq !== undefined ? { seenSeq: msg.seenSeq } : {}),
+            ...(msg.eventSeq !== undefined ? { eventSeq: msg.eventSeq } : {}),
+          },
+          msg.onBehalfOfAgent,
+        );
       case "changed_between": {
         // Symmetric branch/model endpoint comparison (supports `Main <-> Branch`, `Branch A <-> Branch B`, or `revA <-> revB`).
         if (typeof msg.to === "object" && msg.to !== null) {
@@ -634,6 +964,7 @@ export class BranchService {
         if (closed) {
           this.setCurrent(closed);
           sourceClosed = true;
+          await this.releaseClosedBranchClaims(source.branchId);
         }
       } catch (err) {
         if (!(err instanceof BranchRefusal)) console.error("[bim-sync] source close after merge failed", { modelId: source.modelId, err });
@@ -648,6 +979,778 @@ export class BranchService {
       ...(sourceClosed ? { sourceClosed } : {}),
       message: `Merged ${where} as Rev ${landed.revision} (${counts}).${closeResult}${resolved}`,
     };
+  }
+
+  /**
+   * Reads Main's authoritative coordination policy internally without disclosing Main's model content,
+   * so branch-only callers are still governed by Main's rule. Fails closed (`ask_each_time`) if
+   * Main's policy cannot be determined on a branch.
+   */
+  private async coordinationPolicyRule(failClosed = false): Promise<CoordinationPolicy | undefined> {
+    const { mainHead, head } = this.opts;
+    const branch = this.branch;
+    const read = branch ? mainHead : head;
+    if (!read) return failClosed ? { routine: "ask_each_time" } : undefined;
+    try {
+      return coordinationPolicyOf((await read()).settings);
+    } catch (err) {
+      console.error("[bim-sync] reading the coordination policy failed", { modelId: this.opts.modelId, err });
+      return failClosed ? { routine: "ask_each_time" } : undefined;
+    }
+  }
+
+  private async readableLineMap(who: BranchCaller): Promise<Map<string, string>> {
+    const { registry } = this.opts;
+    const lines = new Map<string, string>();
+    if (who.lineage && isLineageStore(registry)) {
+      const rows = await registry.rows(this.baseModelId);
+      const main = rows.filter((row) => row.lineage.parent === null).slice(0, 1);
+      if (main[0] && rightsOn(who.lineage.rightsOf(main), main[0].lineage.id).has("read")) lines.set(MAIN_LINE_ID, "Main");
+      for (const b of await this.readableBranches(registry, who.lineage, true)) lines.set(b.branchId, b.name);
+    } else {
+      lines.set(MAIN_LINE_ID, "Main");
+      for (const b of await registry.list(this.baseModelId)) lines.set(b.branchId, b.name);
+    }
+    return lines;
+  }
+
+  private async closedLineSet(): Promise<ReadonlySet<string>> {
+    const branches = await this.opts.registry.list(this.baseModelId);
+    const closed = new Set<string>();
+    for (const b of branches) {
+      if (!branchAcceptsEdits(b.state)) closed.add(b.branchId);
+    }
+    return closed;
+  }
+
+  private async canEditLine(who: BranchCaller, lineId: string): Promise<boolean> {
+    const { registry } = this.opts;
+    if (lineId !== MAIN_LINE_ID) {
+      const ref = await registry.get(branchModelId(this.baseModelId, lineId));
+      if (!ref || !branchAcceptsEdits(ref.state)) return false;
+    }
+    if (who.lineage && isLineageStore(registry)) {
+      const rows = await registry.rows(this.baseModelId);
+      const targetId = lineId === MAIN_LINE_ID ? firstLineId(rows) : lineId;
+      try {
+        this.requireEditOn(rows, who.lineage, targetId);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return who.canWrite;
+  }
+
+  private async releaseClosedBranchClaims(closedLineId: string): Promise<void> {
+    const change = this.opts.registry.changeCoordination;
+    if (!change) return;
+    try {
+      const closedLines = new Set(await this.closedLineSet());
+      closedLines.add(closedLineId);
+      const next = await change.call(this.opts.registry, this.baseModelId, (state) =>
+        releaseClaimsOnClosedLine(state, closedLineId, Date.now(), closedLines),
+      );
+      this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+    } catch (err) {
+      console.error("[bim-sync] releasing claims on closed branch failed", { baseModelId: this.baseModelId, closedLineId, err });
+    }
+  }
+
+  private resolveActingActor(
+    actor: CoordinationActor,
+    onBehalfOfAgent?: { readonly agentId: string; readonly name: string },
+  ): CoordinationActor {
+    if (!onBehalfOfAgent) return actor;
+    // Only a human-authenticated connection (e.g. MCP after explicit human approval under `ask_each_time`)
+    // may attribute a routine coordination write or cursor update to one of their own agents.
+    if (actor.kind !== "human") return actor;
+    return {
+      personId: actor.personId,
+      ...(actor.personName ? { personName: actor.personName } : {}),
+      kind: "agent",
+      agentId: onBehalfOfAgent.agentId,
+      name: onBehalfOfAgent.name,
+    };
+  }
+
+  private async verifyCoordinationWriteAccess(
+    who: BranchCaller,
+    opts: { readonly allowClosed?: boolean; readonly routineWrite?: boolean; readonly onBehalfOfAgent?: { readonly agentId: string; readonly name: string } } = {},
+  ): Promise<{ readonly callerActor: CoordinationActor; readonly actor: CoordinationActor; readonly liveWho: BranchCaller }> {
+    const liveWho = who.current ? who.current() : who;
+    if (!liveWho) throw new BranchRefusal("Your session ended before this coordination update could save.");
+    const { registry } = this.opts;
+    if (!registry.changeCoordination || !registry.coordination) throw new BranchRefusal(COORDINATION_UNAVAILABLE);
+    const callerActor = coordinationActorOf(liveWho);
+    if (!callerActor) throw new BranchRefusal("The model server can't tell who you are, so it can't sign a coordination update.");
+    if (!opts.allowClosed && this.branch && !branchAcceptsEdits(this.branch.state)) throw new BranchRefusal(branchClosedMessage(this.branch.state));
+    if (liveWho.lineage && isLineageStore(registry)) {
+      const rows = await registry.rows(this.baseModelId);
+      this.requireEditOn(rows, liveWho.lineage, this.branch?.branchId ?? firstLineId(rows));
+    } else if (!liveWho.canWrite) {
+      throw new BranchRefusal("You can view this model but not update coordination on this branch. Ask a project admin for editing access.");
+    }
+    // Enforce Main's manager-controlled routine coordination policy internally and fail-closed:
+    // under `ask_each_time` (or if Main's policy cannot be read), unattended agent routine writes are refused.
+    if (opts.routineWrite === true && callerActor.kind === "agent") {
+      const policy = await this.coordinationPolicyRule(true);
+      if (!policy || policy.routine === "ask_each_time") {
+        throw new BranchRefusal(
+          "This model requires person approval before each routine coordination update (Main policy: ask_each_time). Ask the controlling person to approve this update first.",
+        );
+      }
+    }
+    const actor = this.resolveActingActor(callerActor, opts.onBehalfOfAgent);
+    return { callerActor, actor, liveWho };
+  }
+
+  private consumeCoordinationBudget(personId: string): void {
+    const now = Date.now();
+    let budget = this.coordinationBudgets.get(personId);
+    if (!budget) this.coordinationBudgets.set(personId, (budget = new Budget(30, 0.5, now)));
+    if (!budget.take(now)) throw new BranchRefusal("Too many coordination updates in a short burst. Wait a moment and try again.");
+  }
+
+  private async requireCoordinationWrite(
+    who: BranchCaller,
+    opts: { readonly allowClosed?: boolean; readonly routineWrite?: boolean; readonly onBehalfOfAgent?: { readonly agentId: string; readonly name: string } } = {},
+  ): Promise<CoordinationActor> {
+    const { callerActor, actor } = await this.verifyCoordinationWriteAccess(who, opts);
+    this.consumeCoordinationBudget(callerActor.personId);
+    return actor;
+  }
+
+  private async coordinationAnswer(
+    requestId: string,
+    who: BranchCaller,
+    state: import("@permitzip/bim-kernel").CoordinationState,
+    extra: {
+      readonly sinceSeq?: number;
+      readonly includeDone?: boolean;
+      readonly claimId?: string;
+      readonly overlaps?: readonly { readonly claim: CoordinationClaim; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[];
+      readonly decisionId?: string;
+      readonly message?: string;
+    } = {},
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const liveWho = who.current ? who.current() : who;
+    if (!liveWho) throw new BranchRefusal("Your session ended before the coordination board could be read.");
+    const [readableLines, closedLines, policy] = await Promise.all([
+      this.readableLineMap(liveWho),
+      this.closedLineSet(),
+      this.coordinationPolicyRule(true),
+    ]);
+    const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
+    const lineName = this.branch?.name ?? "Main";
+    const actor = coordinationActorOf(liveWho);
+
+    // Load live heads for readable open lines relevant to baseline-tracked dependencies (bounded to 12 lines).
+    const liveHeads = new Map<string, ModelState>();
+    let allOpenReadableBranchesChecked = !(this.opts.hasPendingCoordination?.() === true);
+    const myBaselineDeps = state.dependencies.filter((d) => d.line === currentLine && d.baseline && d.elementIds && d.elementIds.length > 0);
+    if (myBaselineDeps.length > 0 && this.opts.readLineHead) {
+      const candidateLines = new Set<string>();
+      const watchedSet = new Set<string>();
+      for (const dep of myBaselineDeps) {
+        if (dep.targetLine && dep.targetLine !== "any") {
+          if (readableLines.has(dep.targetLine) && dep.targetLine !== currentLine && !closedLines.has(dep.targetLine)) {
+            candidateLines.add(dep.targetLine);
+          }
+        } else {
+          for (const id of dep.elementIds ?? []) watchedSet.add(id);
+        }
+      }
+      if (watchedSet.size > 0) {
+        for (const ev of state.events) {
+          if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
+          if (ev.kind !== "element_changed" && ev.kind !== "element_removed") continue;
+          if ((ev.elementId && watchedSet.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => watchedSet.has(id))) {
+            candidateLines.add(ev.sourceLine);
+          }
+        }
+        if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) {
+          candidateLines.add(MAIN_LINE_ID);
+        }
+      }
+      const orderedCandidates = [...candidateLines];
+      if (orderedCandidates.length > 12) allOpenReadableBranchesChecked = false;
+      await Promise.all(
+        orderedCandidates.slice(0, 12).map(async (lineId) => {
+          try {
+            const head = await this.opts.readLineHead?.(lineId);
+            if (head) liveHeads.set(lineId, head);
+            else allOpenReadableBranchesChecked = false;
+          } catch {
+            allOpenReadableBranchesChecked = false;
+          }
+        }),
+      );
+    }
+
+    const isLocalOwner = liveWho.actorId === "*" && liveWho.canManage === undefined && actor?.kind === "human";
+    const view = buildCoordinationView(state, {
+      line: currentLine,
+      lineName,
+      actor,
+      readableLines,
+      closedLines,
+      allowLocalOwnerConfirm: isLocalOwner,
+      canManageRecords: liveWho.canManage === true || isLocalOwner,
+      canViewRestrictedSources: liveWho.canViewRestrictedSources === true,
+      allOpenReadableBranchesChecked,
+      ...(liveHeads.size > 0
+        ? {
+            readLiveBaseline: (lineId, elementIds, fields) => {
+              const head = liveHeads.get(lineId);
+              return head ? captureElementBaseline(head, elementIds, fields) : undefined;
+            },
+          }
+        : {}),
+      ...(extra.sinceSeq !== undefined ? { sinceSeq: extra.sinceSeq } : {}),
+      ...(extra.includeDone !== undefined ? { includeDone: extra.includeDone } : {}),
+    });
+
+    // Always project returned write-result objects through the access-filtered view (never raw records).
+    const safeClaim = extra.claimId ? view.claims.find((c) => c.id === extra.claimId) : undefined;
+    const safeDecision = extra.decisionId ? view.decisions.find((d) => d.id === extra.decisionId) : undefined;
+    const visibleOverlaps = extra.overlaps
+      ?.filter((o) => readableLines.has(o.claim.line) && !closedLines.has(o.claim.line))
+      .map((o) => {
+        const projected = view.claims.find((c) => c.id === o.claim.id) ?? o.claim;
+        return {
+          claim: projected,
+          lineName: readableLines.get(o.claim.line) ?? (o.claim.line === MAIN_LINE_ID ? "Main" : o.claim.line),
+          reasons: o.reasons,
+          strength: o.strength,
+        };
+      });
+    return {
+      type: "coordination_state",
+      requestId,
+      view,
+      policy: policy ?? coordinationPolicyOf(undefined),
+      ...(safeClaim ? { claim: safeClaim } : {}),
+      ...(visibleOverlaps && visibleOverlaps.length > 0 ? { overlaps: visibleOverlaps } : {}),
+      ...(safeDecision ? { decision: safeDecision } : {}),
+      ...(extra.message ? { message: extra.message } : {}),
+    };
+  }
+
+  private async readCoordination(requestId: string, who: BranchCaller, sinceSeq?: number, includeDone?: boolean): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const { registry } = this.opts;
+    if (!registry.coordination) throw new BranchRefusal(COORDINATION_UNAVAILABLE);
+    const state = await registry.coordination(this.baseModelId);
+    return this.coordinationAnswer(requestId, who, state, { ...(sinceSeq !== undefined ? { sinceSeq } : {}), ...(includeDone !== undefined ? { includeDone } : {}) });
+  }
+
+  private requireCoordinationStore() {
+    const registry = this.opts.registry;
+    const read = registry.coordination;
+    const change = registry.changeCoordination;
+    if (!read || !change) throw new BranchRefusal("This model server does not keep a shared coordination board.");
+    return {
+      read: read.bind(registry),
+      change: change.bind(registry),
+    };
+  }
+
+  private async setCoordinationClaim(
+    requestId: string,
+    who: BranchCaller,
+    claimInput: Extract<BranchClientMessage, { type: "coordination_claim_set" }>["claim"],
+    claimId?: string,
+    onBehalfOfAgent?: { readonly agentId: string; readonly name: string },
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const actor = await this.requireCoordinationWrite(who, { allowClosed: claimInput === null, routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
+    const { change } = this.requireCoordinationStore();
+    const [readableLines, closedLines] = await Promise.all([this.readableLineMap(who), this.closedLineSet()]);
+    const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
+    const now = Date.now();
+    const isLocalOwner = who.actorId === "*" && who.canManage === undefined && actor.kind === "human";
+    if (claimInput === null) {
+      let removed = 0;
+      let refusal: string | null = null;
+      const next = await change(this.baseModelId, (state) => {
+        const res = removeCoordinationClaim(state, currentLine, actor, claimId, closedLines, who.canManage === true || isLocalOwner);
+        if (!res.ok) {
+          refusal = res.reason;
+          return state;
+        }
+        removed = res.removed;
+        return res.state;
+      });
+      if (refusal) throw new BranchRefusal(refusal);
+      if (removed > 0) this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+      return this.coordinationAnswer(requestId, who, next, {
+        message: removed > 0 ? `Released ${removed} claim${removed === 1 ? "" : "s"} on ${this.branch ? `branch "${this.branch.name}"` : "Main"}.` : "No active claim of yours was found on this branch.",
+      });
+    }
+    const problem = claimInputProblem(claimInput);
+    if (problem) throw new BranchRefusal(problem);
+    let savedClaim: CoordinationClaim | undefined;
+    let overlaps: readonly { readonly claim: CoordinationClaim; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[] = [];
+    let refusal: string | null = null;
+    const readableSet = new Set(readableLines.keys());
+    const next = await change(this.baseModelId, (state) => {
+      const res = upsertCoordinationClaim(
+        state,
+        {
+          ...(claimInput.id ? { id: claimInput.id } : {}),
+          line: currentLine,
+          actor,
+          title: claimInput.title,
+          ...(claimInput.summary !== undefined ? { summary: claimInput.summary } : {}),
+          ...(claimInput.status !== undefined ? { status: claimInput.status } : {}),
+          ...(claimInput.role !== undefined ? { role: claimInput.role } : {}),
+          ...(claimInput.scope !== undefined ? { scope: claimInput.scope } : {}),
+          readableLines: readableSet,
+          closedLines,
+          canManage: who.canManage === true || isLocalOwner,
+        },
+        now,
+        () => `claim-${randomUUID().slice(0, 10)}`,
+      );
+      if (!res.ok) {
+        refusal = res.reason;
+        return state;
+      }
+      savedClaim = res.claim;
+      overlaps = res.overlaps;
+      return res.state;
+    });
+    if (refusal) throw new BranchRefusal(refusal);
+    this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+    const where = this.branch ? `branch "${this.branch.name}"` : "Main";
+    const msg =
+      overlaps.length > 0 && savedClaim?.leadClaimId
+        ? `Recorded "${savedClaim.title}" on ${where} as ${savedClaim.role}; an earlier claimant already leads overlapping work.`
+        : `Recorded "${savedClaim?.title ?? claimInput.title}" on ${where} as ${savedClaim?.role ?? "lead"}.`;
+    return this.coordinationAnswer(requestId, who, next, {
+      ...(savedClaim ? { claimId: savedClaim.id } : {}),
+      overlaps,
+      includeDone: claimInput.status === "done",
+      message: msg,
+    });
+  }
+
+  private resolveReadableLineRef(ref: string, readable: ReadonlyMap<string, string>): string | null {
+    const trimmed = ref.trim();
+    if (!trimmed) return null;
+    if (trimmed.toLowerCase() === "any") return "any";
+    if (trimmed.toLowerCase() === "main" && readable.has(MAIN_LINE_ID)) return MAIN_LINE_ID;
+    if (readable.has(trimmed)) return trimmed;
+    const lower = trimmed.toLowerCase();
+    for (const [id, name] of readable) {
+      if (name.trim().toLowerCase() === lower) return id;
+    }
+    return null;
+  }
+
+  private async setCoordinationDependencies(
+    requestId: string,
+    who: BranchCaller,
+    items: Extract<BranchClientMessage, { type: "coordination_dependency_set" }>["items"],
+    replace?: boolean,
+    originScope?: "declared" | "auto",
+    removeIds?: readonly string[],
+    onBehalfOfAgent?: { readonly agentId: string; readonly name: string },
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const actor = await this.requireCoordinationWrite(who, { routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
+    const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
+    const [readableLines, closedLines, currentHead] = await Promise.all([
+      this.readableLineMap(who),
+      this.closedLineSet(),
+      this.opts.head ? this.opts.head() : Promise.resolve(null),
+    ]);
+    const { read, change } = this.requireCoordinationStore();
+    const currentState = items.length > 0 ? await read(this.baseModelId) : null;
+    const isLocalOwner = who.actorId === "*" && who.canManage === undefined && actor.kind === "human";
+
+    // Validate & resolve targetLine / reviewFromLine against readable lines and capture baselines from the reviewed line.
+    const enriched = await Promise.all(
+      items.map(async (item) => {
+        let resolvedTargetLine: string | undefined;
+        if (item.targetLine !== undefined) {
+          const resolved = this.resolveReadableLineRef(item.targetLine, readableLines);
+          if (!resolved) {
+            throw new BranchRefusal(`Target branch "${item.targetLine}" was not found or is not readable from your access.`);
+          }
+          resolvedTargetLine = resolved;
+        }
+        let baselineSourceLine: string | undefined;
+        if (item.reviewFromLine !== undefined) {
+          const resolved = this.resolveReadableLineRef(item.reviewFromLine, readableLines);
+          if (!resolved || resolved === "any") {
+            throw new BranchRefusal(`Review source branch "${item.reviewFromLine}" was not found or is not readable from your access.`);
+          }
+          baselineSourceLine = resolved;
+        } else if (resolvedTargetLine && resolvedTargetLine !== "any" && resolvedTargetLine !== currentLine) {
+          baselineSourceLine = resolvedTargetLine;
+        } else if (item.id && currentState && item.elementIds && item.elementIds.length > 0) {
+          // When refreshing an existing dependency without an explicit targetLine, pull the latest changed readable line's values
+          // so reviewing a cross-branch equipment update actually clears "changed" back to "holds".
+          const idSet = new Set(item.elementIds);
+          for (let i = currentState.events.length - 1; i >= 0; i -= 1) {
+            const ev = currentState.events[i];
+            if (!ev || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
+            if (ev.kind !== "element_changed") continue;
+            if ((ev.elementId && idSet.has(ev.elementId)) || (ev.connectedIds ?? []).some((cid) => idSet.has(cid))) {
+              baselineSourceLine = ev.sourceLine;
+              break;
+            }
+          }
+        }
+        const sourceHead =
+          baselineSourceLine && this.opts.readLineHead
+            ? (await this.opts.readLineHead(baselineSourceLine).catch(() => null)) ?? currentHead
+            : currentHead;
+        const expandedIds =
+          sourceHead && item.elementIds && item.elementIds.length > 0
+            ? expandWatchedElementIds(sourceHead, item.elementIds)
+            : currentHead && item.elementIds && item.elementIds.length > 0
+              ? expandWatchedElementIds(currentHead, item.elementIds)
+              : item.elementIds;
+        const baseline =
+          item.baseline ??
+          (sourceHead && item.elementIds && item.elementIds.length > 0
+            ? captureElementBaseline(sourceHead, item.elementIds, item.fields)
+            : undefined);
+        const baselineRevision = item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
+        const baselineLine = baselineSourceLine ?? currentLine;
+        const { reviewFromLine: _dropReview, ...rest } = item;
+        return {
+          ...rest,
+          ...(resolvedTargetLine !== undefined ? { targetLine: resolvedTargetLine } : {}),
+          ...(expandedIds ? { elementIds: expandedIds } : {}),
+          origin: item.origin ?? ("declared" as const),
+          ...(baseline && Object.keys(baseline).length > 0 ? { baseline, baselineLine } : {}),
+          ...(baselineRevision !== undefined ? { baselineRevision } : {}),
+        };
+      }),
+    );
+
+    const now = Date.now();
+    let count = 0;
+    let removedCount = 0;
+    let refusal: string | null = null;
+    // Revalidate write access immediately before persisting after async head reads (without double-consuming rate budget).
+    await this.verifyCoordinationWriteAccess(who, { routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
+    const next = await change(this.baseModelId, (state) => {
+      let working = state;
+      if (removeIds && removeIds.length > 0) {
+        const rem = removeCoordinationDependencies(working, currentLine, actor, removeIds, who.canManage === true || isLocalOwner);
+        if (!rem.ok) {
+          refusal = rem.reason;
+          return state;
+        }
+        removedCount = rem.removed;
+        working = rem.state;
+      }
+      if (enriched.length > 0 || replace) {
+        const res = upsertCoordinationDependencies(
+          working,
+          {
+            line: currentLine,
+            actor,
+            items: enriched,
+            ...(replace !== undefined ? { replace } : {}),
+            ...(originScope !== undefined ? { originScope } : {}),
+            canManage: who.canManage === true || isLocalOwner,
+          },
+          now,
+          () => `dep-${randomUUID().slice(0, 10)}`,
+        );
+        if (!res.ok) {
+          refusal = res.reason;
+          return state;
+        }
+        count = res.saved.length;
+        working = res.state;
+      }
+      return working;
+    });
+    if (refusal) throw new BranchRefusal(refusal);
+    this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+    const where = this.branch ? `branch "${this.branch.name}"` : "Main";
+    const parts: string[] = [];
+    if (count > 0) parts.push(`Recorded ${count} dependenc${count === 1 ? "y" : "ies"} on ${where}.`);
+    if (removedCount > 0) parts.push(`Removed ${removedCount} dependenc${removedCount === 1 ? "y" : "ies"} on ${where}.`);
+    return this.coordinationAnswer(requestId, who, next, {
+      message: parts.join(" ") || `Updated dependencies on ${where}.`,
+    });
+  }
+
+  private async postCoordinationHandoff(
+    requestId: string,
+    who: BranchCaller,
+    msg: Extract<BranchClientMessage, { type: "coordination_handoff" }>,
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const actor = await this.requireCoordinationWrite(who, { routineWrite: true, ...(msg.onBehalfOfAgent ? { onBehalfOfAgent: msg.onBehalfOfAgent } : {}) });
+    const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
+    const headRev = this.opts.head ? (await this.opts.head()).revision : 0;
+    const nowIso = new Date().toISOString();
+    const { change } = this.requireCoordinationStore();
+    const next = await change(this.baseModelId, (state) =>
+      appendCoordinationEvents(state, [
+        {
+          id: `ev-${randomUUID().slice(0, 12)}`,
+          sourceLine: currentLine,
+          sourceBranchName: this.branch?.name ?? "Main",
+          sourceRevision: headRev,
+          actor,
+          at: nowIso,
+          kind: "handoff_note",
+          ...(msg.elementIds?.[0] ? { elementId: msg.elementIds[0] } : {}),
+          ...(msg.elementIds && msg.elementIds.length > 0 ? { connectedIds: msg.elementIds } : {}),
+          deltas: [],
+          ...(msg.affectedDisciplines ? { affectedDisciplines: msg.affectedDisciplines } : {}),
+          ...(msg.affectedAreas ? { affectedAreas: msg.affectedAreas } : {}),
+          summary: msg.summary.trim(),
+          ...(msg.note?.trim() ? { note: msg.note.trim() } : {}),
+        },
+      ]).state,
+    );
+    this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+    return this.coordinationAnswer(requestId, who, next, { message: `Shared coordination update: "${msg.summary.trim()}".` });
+  }
+
+  private async proposeDecision(
+    requestId: string,
+    who: BranchCaller,
+    msg: Extract<BranchClientMessage, { type: "coordination_decision_propose" }>,
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const actor = await this.requireCoordinationWrite(who, { routineWrite: true, ...(msg.onBehalfOfAgent ? { onBehalfOfAgent: msg.onBehalfOfAgent } : {}) });
+    const problem = decisionInputProblem({ title: msg.title, decision: msg.decision, source: msg.source });
+    if (problem) throw new BranchRefusal(problem);
+    const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
+    const readable = await this.readableLineMap(who);
+    if (msg.questionLine && !readable.has(msg.questionLine)) {
+      throw new BranchRefusal("You don't have access to the branch that holds that question.");
+    }
+    let resolvedQuestionLine = msg.questionLine;
+    let questionText: string | undefined;
+    if (msg.questionId && this.opts.readLineHead) {
+      const candidates = msg.questionLine
+        ? [msg.questionLine]
+        : [currentLine, ...(currentLine !== MAIN_LINE_ID && readable.has(MAIN_LINE_ID) ? [MAIN_LINE_ID] : []), ...[...readable.keys()].filter((k) => k !== currentLine && k !== MAIN_LINE_ID).slice(0, 6)];
+      let foundQuestion = false;
+      for (const lineId of candidates) {
+        if (!readable.has(lineId)) continue;
+        const head = await this.opts.readLineHead(lineId).catch(() => null);
+        const el = head?.elements[msg.questionId];
+        if (el && el.kind === "question") {
+          foundQuestion = true;
+          resolvedQuestionLine = lineId;
+          const rawText: unknown = Reflect.get(el, "text");
+          if (typeof rawText === "string" && rawText.trim()) questionText = rawText.trim();
+          break;
+        }
+      }
+      if (!foundQuestion) {
+        throw new BranchRefusal(`Question "${msg.questionId}" was not found on any readable branch.`);
+      }
+    }
+    const now = Date.now();
+    let proposed: import("@permitzip/bim-kernel").CoordinationDecision | undefined;
+    let refusal: string | null = null;
+    const { change } = this.requireCoordinationStore();
+    const next = await change(this.baseModelId, (state) => {
+      const res = proposeCoordinationDecision(
+        state,
+        {
+          ...(msg.id ? { id: msg.id } : {}),
+          line: currentLine,
+          ...(msg.questionId ? { questionId: msg.questionId } : {}),
+          ...(resolvedQuestionLine ? { questionLine: resolvedQuestionLine } : {}),
+          ...(questionText ? { questionText } : {}),
+          title: msg.title,
+          decision: msg.decision,
+          source: msg.source,
+          ...(msg.affectsDisciplines ? { affectsDisciplines: msg.affectsDisciplines } : {}),
+          ...(msg.affectsAreas ? { affectsAreas: msg.affectsAreas } : {}),
+          ...(msg.elementIds ? { elementIds: msg.elementIds } : {}),
+          actor,
+        },
+        now,
+        () => `dec-${randomUUID().slice(0, 10)}`,
+      );
+      if (!res.ok) {
+        refusal = res.reason;
+        return state;
+      }
+      proposed = res.decision;
+      return res.state;
+    });
+    if (refusal) throw new BranchRefusal(refusal);
+    this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+    return this.coordinationAnswer(requestId, who, next, {
+      ...(proposed ? { decisionId: proposed.id } : {}),
+      message: `Proposed decision "${proposed?.title ?? msg.title}" citing ${msg.source.title}. Waiting for confirmation by the controlling person.`,
+    });
+  }
+
+  private async confirmDecision(
+    requestId: string,
+    who: BranchCaller,
+    msg: Extract<BranchClientMessage, { type: "coordination_decision_confirm" }>,
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    // Validate identity, authority, proposal sequence, and question access BEFORE consuming rate budget or mutating anything.
+    const { callerActor: actor, liveWho } = await this.verifyCoordinationWriteAccess(who);
+    // Hard server-side invariant: agents cannot self-confirm or reject sourced decisions.
+    if (actor.kind !== "human") {
+      throw new BranchRefusal("Confirming or rejecting a sourced decision requires the controlling person's human confirmation; agents cannot confirm on their own.");
+    }
+    const readable = await this.readableLineMap(liveWho);
+    const { read, change } = this.requireCoordinationStore();
+    const preState = await read(this.baseModelId);
+    const preTarget = preState.decisions.find((d) => d.id === msg.decisionId);
+    if (!preTarget || !readable.has(preTarget.line) || (preTarget.questionLine && !readable.has(preTarget.questionLine))) {
+      throw new BranchRefusal(`No pending decision "${msg.decisionId}" was found on any branch you can read.`);
+    }
+    if (preTarget.status !== "proposed") {
+      throw new BranchRefusal(`Decision "${preTarget.title}" is already ${preTarget.status}.`);
+    }
+    if (msg.expectedSeq === undefined) {
+      throw new BranchRefusal("Confirming or rejecting a sourced decision requires the reviewed proposal sequence number (`expectedSeq`). Reload the proposal and try again.");
+    }
+    if (preTarget.seq !== msg.expectedSeq) {
+      throw new BranchRefusal(`Decision "${preTarget.title}" changed since you reviewed it (expected #${msg.expectedSeq}, current #${preTarget.seq}). Read the latest proposal and confirm again.`);
+    }
+    const isControllingPerson = actor.personId === preTarget.proposedBy.personId;
+    const isLocalOwner = liveWho.actorId === "*" && liveWho.canManage === undefined && actor.kind === "human";
+    if (!isControllingPerson && !isLocalOwner) {
+      throw new BranchRefusal("Only the controlling person who owns this agent proposal can confirm or reject it.");
+    }
+    if (msg.shareSource === true && preTarget.source.restricted === true && !isControllingPerson && liveWho.canViewRestrictedSources !== true) {
+      throw new BranchRefusal("You cannot share a restricted source you don't have access to.");
+    }
+    if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
+      const qLine = preTarget.questionLine ?? preTarget.line;
+      if (!(await this.canEditLine(liveWho, qLine))) {
+        throw new BranchRefusal(`You don't have edit access on the branch holding question ${preTarget.questionId}, so confirming this decision cannot resolve it.`);
+      }
+    }
+
+    // Consume rate budget ONCE after all pre-checks succeed, BEFORE mutating either the question or the board.
+    this.consumeCoordinationBudget(actor.personId);
+
+    // AC5: validate and answer the linked question idempotently before locking the decision as confirmed.
+    // If a previous confirmation answered the question with this exact text and the board write failed,
+    // retrying treats the matching existing answer as idempotent success so the proposal can finish cleanly.
+    let questionResolution: import("@permitzip/bim-kernel").QuestionResolutionOutcome = "not_applicable";
+    let questionResolutionNote: string | undefined;
+    let questionNote = "";
+    if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
+      const qLine = preTarget.questionLine ?? preTarget.line;
+      const sourceLabel =
+        preTarget.source.restricted === true && msg.shareSource !== true
+          ? "confirmed project decision"
+          : `${preTarget.source.title}${preTarget.source.ref ? ` (${preTarget.source.ref})` : ""}`;
+      const answerText = `${preTarget.decision} — Source: ${sourceLabel}`;
+      const ans = await this.opts.answerQuestionOnLine({
+        lineId: qLine,
+        questionId: preTarget.questionId,
+        answer: answerText,
+        actor: liveWho.actor ?? { id: actor.personId, name: actor.personName ?? actor.name, kind: "human" },
+      });
+      if (!ans.ok) {
+        const sameAnswerAlreadyLanded =
+          ans.alreadyAnswered === true &&
+          typeof ans.existingAnswer === "string" &&
+          ans.existingAnswer.trim() === answerText.trim();
+        if (!sameAnswerAlreadyLanded) {
+          if (ans.alreadyAnswered) {
+            throw new BranchRefusal(
+              `Question ${preTarget.questionId} was already answered${ans.existingAnswer ? ` ("${ans.existingAnswer.slice(0, 120)}")` : ""}. Reject this proposal or answer the question directly instead of contradicting the recorded answer.`,
+            );
+          }
+          throw new BranchRefusal(ans.reason ?? `Could not record the answer on question ${preTarget.questionId}; the proposal remains pending so you can retry.`);
+        }
+      }
+      questionResolution = "resolved";
+      questionNote = ` Resolved question ${preTarget.questionId}.`;
+    }
+
+    // Revalidate current access right before mutating the shared board after async waits (NO second budget token consumed).
+    const { liveWho: postWho } = await this.verifyCoordinationWriteAccess(who);
+    const liveReadable = await this.readableLineMap(postWho);
+    const now = Date.now();
+    let confirmed: import("@permitzip/bim-kernel").CoordinationDecision | undefined;
+    let refusalReason: string | null = null;
+    const next = await change(this.baseModelId, (state) => {
+      const target = state.decisions.find((d) => d.id === msg.decisionId);
+      if (!target || !liveReadable.has(target.line) || (target.questionLine && !liveReadable.has(target.questionLine))) {
+        refusalReason = `No pending decision "${msg.decisionId}" was found on any branch you can read.`;
+        return state;
+      }
+      const stillControlling = actor.personId === target.proposedBy.personId;
+      const stillLocalOwner = postWho.actorId === "*" && postWho.canManage === undefined && actor.kind === "human";
+      if (!stillControlling && !stillLocalOwner) {
+        refusalReason = "Only the controlling person who owns this agent proposal can confirm or reject it.";
+        return state;
+      }
+      if (msg.shareSource === true && target.source.restricted === true && !stillControlling && postWho.canViewRestrictedSources !== true) {
+        refusalReason = "You cannot share a restricted source you don't have access to.";
+        return state;
+      }
+      const res = confirmCoordinationDecision(
+        state,
+        {
+          decisionId: msg.decisionId,
+          outcome: msg.outcome,
+          actor,
+          expectedSeq: msg.expectedSeq,
+          ...(msg.note !== undefined ? { note: msg.note } : {}),
+          ...(msg.shareSource !== undefined ? { shareSource: msg.shareSource } : {}),
+          ...(msg.outcome === "confirmed" && target.questionId ? { questionResolution, ...(questionResolutionNote ? { questionResolutionNote } : {}) } : {}),
+          sourceBranchName: liveReadable.get(target.line) ?? (target.line === MAIN_LINE_ID ? "Main" : target.line),
+        },
+        now,
+        () => `ev-${randomUUID().slice(0, 12)}`,
+      );
+      if (!res.ok) {
+        refusalReason = res.reason;
+        return state;
+      }
+      confirmed = res.decision;
+      return res.state;
+    });
+    if (refusalReason) throw new BranchRefusal(refusalReason);
+
+    this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
+    return this.coordinationAnswer(requestId, who, next, {
+      ...(confirmed ? { decisionId: confirmed.id } : {}),
+      message:
+        msg.outcome === "confirmed"
+          ? `Confirmed project decision "${confirmed?.title ?? msg.decisionId}".${questionNote}`
+          : `Rejected proposed decision "${confirmed?.title ?? msg.decisionId}".`,
+    });
+  }
+
+  private async ackCoordination(
+    requestId: string,
+    who: BranchCaller,
+    ack: { readonly seenSeq?: number; readonly eventSeq?: number },
+    onBehalfOfAgent?: { readonly agentId: string; readonly name: string },
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    const actor = await this.requireCoordinationWrite(who, {
+      allowClosed: true,
+      routineWrite: true,
+      ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}),
+    });
+    if (ack.seenSeq === undefined && ack.eventSeq === undefined) {
+      throw new BranchRefusal("Provide seenSeq or eventSeq to mark coordination updates seen.");
+    }
+    const { change } = this.requireCoordinationStore();
+    const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
+    const next = await change(this.baseModelId, (state) => acknowledgeCoordinationSeq(state, currentLine, actor, ack, Date.now()));
+    return this.coordinationAnswer(requestId, who, next, {
+      message:
+        ack.eventSeq !== undefined
+          ? `Marked coordination update #${ack.eventSeq} seen.`
+          : `Marked coordination updates seen through #${ack.seenSeq ?? 0}.`,
+    });
   }
 
   /** The rule as it holds where this caller is. Undefined when it can't be read, or isn't theirs to read: never a guess. */

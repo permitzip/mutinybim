@@ -172,6 +172,11 @@ export class AgentSession {
     return this.actor.id;
   }
 
+  /** Full actor descriptor (id, name, kind) for this session. */
+  actorInfo(): Actor {
+    return this.actor;
+  }
+
   /** Connect, sign in and wait for the model (or the area asked for). */
   static open(opts: AgentSessionOptions): Promise<AgentSession> {
     const factory = opts.socketFactory ?? builtinWebSocketFactory();
@@ -254,6 +259,11 @@ export class AgentSession {
   /** #1339: the server merges branches into branches and forks named branches. */
   mergeIntoAvailable(): boolean {
     return this.client.mergeIntoAvailable();
+  }
+
+  /** #2793: the model server keeps a shared cross-branch coordination board. */
+  coordinationAvailable(): boolean {
+    return this.client.coordinationAvailable();
   }
 
   coverageAvailable(): boolean {

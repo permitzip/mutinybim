@@ -22,7 +22,7 @@ import { z } from "zod";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE } from "./meetings/protocol";
 import { LINEAGES_DELTA_FEATURE, LINEAGES_GRANTS_FEATURE } from "./lineages/features";
-import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE } from "./branches/protocol";
+import { BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
@@ -158,6 +158,8 @@ export const PROTOCOL_FEATURES = {
   historyQuantityDelta: QUANTITY_DELTA_FEATURE,
   /** Round 9 B9: `branch_state` when this session's branch is closed or merged (here or elsewhere). Served with branches; a client reads it. */
   branchesStateBroadcast: BRANCHES_STATE_BROADCAST_FEATURE,
+  /** #2793: shared cross-branch coordination board (claims, dependencies, change events, sourced decisions). Served when the branch registry stores it. */
+  branchesCoordination: BRANCHES_COORDINATION_FEATURE,
   /** Round 9 B9: `coverage_check`, who covers a change, read by the server from its history (served, never in `SERVER_FEATURES`). */
   historyCoverageRead: HISTORY_COVERAGE_READ_FEATURE,
   /** Round 9 I9: the model server lands a linked IFC model on a new branch (HTTP import; clients never send `import_elements`). Served, never in `SERVER_FEATURES`. */
@@ -546,6 +548,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.submittalsDivergence,
   PROTOCOL_FEATURES.validityReliance,
   PROTOCOL_FEATURES.branchesStateBroadcast,
+  PROTOCOL_FEATURES.branchesCoordination,
   PROTOCOL_FEATURES.kindsAddonOwned,
   PROTOCOL_FEATURES.partsConnectorEndTypes,
   PROTOCOL_FEATURES.partsDirectJoins,

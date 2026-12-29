@@ -56,9 +56,17 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
   // the model commit. Keep in-flight exports pinned until they finish.
   const pendingEffects = new Map<string, Promise<Record<string, unknown>>>();
   const completedEffects = new Map<string, Record<string, unknown>>();
-  const openRaw = async <T>(modelId: string, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
+  const openRaw = async <T>(
+    modelId: string,
+    interest: Interest | undefined,
+    work: (s: AgentSession) => Promise<T>,
+    asHuman = false,
+  ): Promise<T> => {
     options.server.assertModel?.(modelId);
-    const s = await AgentSession.open({ url: options.server.url, token: options.server.token ?? "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
+    const actor = asHuman
+      ? ({ id: options.person, kind: "human", name: options.person } as const)
+      : agentActor(options.person, options.runId, agentName);
+    const s = await AgentSession.open({ url: options.server.url, token: options.server.token ?? "local", modelId, actor, interest, socketFactory: options.server.socketFactory });
     try {
       await partGeometry(s);
       return await work(s);
@@ -66,7 +74,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
       s.close();
     }
   };
-  const resolveSessionModelId = async (extra: unknown, args: ModelArgs): Promise<{ readonly baseModelId: string; readonly sessionModelId: string }> => {
+  const resolveSessionModelId = async (extra: unknown, args: ModelArgs, asHuman = false): Promise<{ readonly baseModelId: string; readonly sessionModelId: string }> => {
     const norm = normalizeBranchModelArgs(args);
     const baseModelId = norm.model_id;
     options.server.assertModel?.(baseModelId);
@@ -75,7 +83,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
         return { baseModelId, sessionModelId: baseModelId };
       }
       const name = norm.branch;
-      const resolvedBranchId = await openRaw(baseModelId, interestOf(NO_AREA, undefined), (probe) => branchIdNamed(probe, name));
+      const resolvedBranchId = await openRaw(baseModelId, interestOf(NO_AREA, undefined), (probe) => branchIdNamed(probe, name), asHuman);
       return {
         baseModelId,
         sessionModelId: resolvedBranchId ? branchModelId(baseModelId, resolvedBranchId) : baseModelId,
@@ -87,12 +95,13 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
       sessionModelId: activeBranchId ? branchModelId(baseModelId, activeBranchId) : baseModelId,
     };
   };
-  const session = async <T>(extra: unknown, args: ModelArgs, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
-    const { sessionModelId } = await resolveSessionModelId(extra, args);
-    return openRaw(sessionModelId, interest, work);
+  const session = async <T>(extra: unknown, args: ModelArgs, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>, asHuman = false): Promise<T> => {
+    const { sessionModelId } = await resolveSessionModelId(extra, args, asHuman);
+    return openRaw(sessionModelId, interest, work, asHuman);
   };
   return {
     withModel: (extra, args, work) => session(extra, args, interestOf(args.level, args.zone), work),
+    withHumanModel: (extra, args, work) => session(extra, args, interestOf(args.level, args.zone), work, true),
     withArea: (extra, args, work) => withAreaSessionVia((interest, w) => session(extra, args, interest, w), args, work),
     async edit(tool, extra, args, editArgs, build, afterSave) {
       try {

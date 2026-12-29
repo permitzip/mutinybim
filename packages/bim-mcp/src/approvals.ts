@@ -80,6 +80,14 @@ export interface ApprovalProposal {
   readonly branchRule?: BranchRuleGrant;
   /** Changing future approval requirements always needs explicit consent, even in a local demo. */
   readonly changesBranchApprovals?: true;
+  /** Changing future coordination permissions always needs explicit consent, even in a local demo. */
+  readonly changesCoordinationPolicy?: true;
+  /** Confirming or rejecting a sourced decision ALWAYS requires explicit confirmation by the controlling person. */
+  readonly confirmsSourcedDecision?: true;
+  /** Set when Main's coordination policy is `ask_each_time` (forces approval even under local `--approve auto`). */
+  readonly askCoordinationEachTime?: true;
+  /** Set when Main's coordination policy allows this routine coordination update without per-step prompts (AC8). */
+  readonly routineCoordination?: true;
   /**
    * What the apply really does, by consequence family (deletes, exports,
    * sign-offs, geometry, properties, creates), with a bounded before → after
@@ -122,7 +130,20 @@ export function branchRuleApplies(proposal: ApprovalProposal): boolean {
   const on = proposal.modelId ? parseBranchModelId(proposal.modelId) : null;
   return !!on && grant?.approvals === "none" && grant.projectId === proposal.projectId &&
     grant.baseModelId === on.baseModelId && grant.branchId === on.branchId &&
-    !proposal.changesBranchApprovals && !proposal.pullComment && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+    !proposal.changesBranchApprovals && !proposal.changesCoordinationPolicy && !proposal.confirmsSourcedDecision &&
+    !proposal.pullComment && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+}
+
+/** True when routine cross-branch coordination may land without prompting under the model's coordination policy. */
+export function routineCoordinationApplies(proposal: ApprovalProposal): boolean {
+  return proposal.routineCoordination === true &&
+    !proposal.askCoordinationEachTime &&
+    !proposal.confirmsSourcedDecision &&
+    !proposal.changesCoordinationPolicy &&
+    !proposal.changesBranchApprovals &&
+    !proposal.pullComment &&
+    !proposal.reviewedActionReceipt &&
+    !proposal.exportDetails?.length;
 }
 
 /** Said on a result that landed under the branch rule. */
@@ -232,6 +253,7 @@ export function elicitationApproval(): ApprovalGate {
     mode: "elicitation",
     async decide(_extra, proposal, io) {
       if (branchRuleApplies(proposal)) return { approved: true, by: "branch_rule" };
+      if (routineCoordinationApplies(proposal)) return { approved: true, by: "coordination_policy" };
       const rebased = proposal.rebasedOnto !== undefined && proposal.outputEvidence ? [rebasedWords(proposal.outputEvidence.baseRevision, proposal.rebasedOnto)] : [];
       const lines = proposalLines(proposal, rebased).join("\n");
       let answer: ApprovalAnswer;
@@ -272,16 +294,26 @@ export interface GateCall {
   readonly exportsFiles: boolean;
   /** The result changes the model's branch approval rule (#1402). */
   readonly changesBranchApprovals?: boolean;
+  /** The result changes the model's coordination policy (#2793). */
+  readonly changesCoordinationPolicy?: boolean;
+  /** The result confirms or rejects a sourced project decision (#2793). */
+  readonly confirmsSourcedDecision?: boolean;
+  /** Routine coordination requires approval because Main's coordination policy is `ask_each_time` (#2793). */
+  readonly askCoordinationEachTime?: boolean;
+  /** Routine coordination update allowed without prompts under the model's coordination policy. */
+  readonly routineCoordination?: boolean;
 }
 
 /**
  * The gate that decides one apply. `--approve auto` lands changes without
- * asking, except a result that exports files or changes the branch approval
- * rule: that one asks the person. The apply asks this gate and the preview
- * reports it (`approvalAsks`), so the two can't disagree.
+ * asking, except a result that exports files, confirms a sourced decision,
+ * changes branch/coordination approval rules, or runs under Main's `ask_each_time`
+ * coordination policy: those always ask the person.
  */
 export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
-  return (call.exportsFiles || call.changesBranchApprovals) && gate.mode === "auto" ? elicitationApproval() : gate;
+  return (call.exportsFiles || call.changesBranchApprovals || call.changesCoordinationPolicy || call.confirmsSourcedDecision || call.askCoordinationEachTime) && gate.mode === "auto"
+    ? elicitationApproval()
+    : gate;
 }
 
 /**
@@ -296,6 +328,9 @@ export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
 export type ApprovalAsks = "every_time" | "host_decides" | "not_asked";
 
 export function approvalAsks(gate: ApprovalGate, call: GateCall): ApprovalAsks {
+  if (call.routineCoordination && !call.askCoordinationEachTime && !call.exportsFiles && !call.changesBranchApprovals && !call.changesCoordinationPolicy && !call.confirmsSourcedDecision) {
+    return "not_asked";
+  }
   const mode = gateFor(gate, call).mode;
   switch (mode) {
     case "elicitation": return "every_time";

@@ -1,6 +1,34 @@
 import { z } from "zod";
-import { mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema } from "@permitzip/bim-kernel";
-import type { BimElement, BranchApprovals, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, RecordNotDeleted, SavedVersion } from "@permitzip/bim-kernel";
+import {
+  COORDINATION_ASSUMPTION_MAX,
+  COORDINATION_DECISION_MAX,
+  COORDINATION_EXCERPT_MAX,
+  COORDINATION_MAX_SCOPE_ITEMS,
+  COORDINATION_SOURCE_REF_MAX,
+  COORDINATION_SOURCE_TITLE_MAX,
+  COORDINATION_SUMMARY_MAX,
+  COORDINATION_TITLE_MAX,
+  mergeResolutionInputSchema,
+  mergeIncludeIdsSchema,
+  mergeIntoResolutionsInputSchema,
+  mergeResolutionsInputSchema,
+} from "@permitzip/bim-kernel";
+import type {
+  BimElement,
+  BranchApprovals,
+  BranchBase,
+  BranchRef,
+  Changeset,
+  CoordinationClaim,
+  CoordinationDecision,
+  CoordinationPolicy,
+  CoordinationView,
+  HistoryCommitSummary,
+  MergeConflict,
+  MergeResolutionOutcome,
+  RecordNotDeleted,
+  SavedVersion,
+} from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS, UNDO_HISTORY_MAX_CHANGESETS } from "./limits";
 
@@ -46,10 +74,23 @@ export const BRANCHES_MERGE_INTO_FEATURE = "branches:merge_into";
 /** Older hosts may drop unknown options. Only send an include list to an advertising peer. */
 export const MERGE_SELECTION_FEATURE = "branches:merge_selection";
 
+/**
+ * #2793: the server keeps a shared cross-branch coordination board (claims,
+ * dependencies, deterministic cross-branch change events, and sourced decisions)
+ * per base model. Advertised only when the branch registry stores coordination state.
+ */
+export const BRANCHES_COORDINATION_FEATURE = "branches:coordination";
+
 /** The branch this session is on changed state; the page updates in place (no reconnect). */
 export interface BranchStateMessage {
   readonly type: "branch_state";
   readonly branch: BranchRef;
+}
+
+/** #2793: lightweight invalidation cue sent to signed-in coordination peers (contains only the sequence number, never branch or record data). */
+export interface CoordinationChangedMessage {
+  readonly type: "coordination_changed";
+  readonly latestSeq: number;
 }
 
 /** Most ids one `state_at` may ask for (a schedule page, a merge part); defined in `./limits` so a page can read it alone. */
@@ -61,10 +102,58 @@ const revision = z.number().int().min(0);
 const revisionOrHead = z.union([revision, z.literal("head")]);
 /** A branch id, or "main". */
 const branchRef = z.string().min(1).max(64);
+const scopeTokens = z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).readonly().optional();
+const coordinationScopeInputSchema = z
+  .object({
+    disciplines: scopeTokens,
+    areas: scopeTokens,
+    elementIds: scopeTokens,
+    systems: scopeTokens,
+    tags: scopeTokens,
+    excludes: scopeTokens,
+  })
+  .strict();
+
+const coordinationDependencyInputSchema = z
+  .object({
+    id: z.string().trim().min(1).max(100).optional(),
+    claimId: z.string().trim().min(1).max(100).optional(),
+    origin: z.enum(["declared", "auto"]).optional(),
+    kind: z.enum(["element", "assumption", "question", "decision"]),
+    targetLine: z.string().trim().min(1).max(100).optional(),
+    /** Optional readable source line id or name to snapshot the refreshed baseline from. */
+    reviewFromLine: z.string().trim().min(1).max(100).optional(),
+    elementIds: scopeTokens,
+    fields: scopeTokens,
+    questionId: z.string().trim().min(1).max(120).optional(),
+    decisionId: z.string().trim().min(1).max(120).optional(),
+    assumption: z.string().trim().min(1).max(COORDINATION_ASSUMPTION_MAX),
+    baseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+    baselineRevision: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+const decisionSourceInputSchema = z
+  .object({
+    kind: z.enum(["document", "correspondence", "meeting", "submittal", "specification", "code", "other"]),
+    title: z.string().trim().min(1).max(COORDINATION_SOURCE_TITLE_MAX),
+    ref: z.string().trim().min(1).max(COORDINATION_SOURCE_REF_MAX).optional(),
+    excerpt: z.string().trim().min(1).max(COORDINATION_EXCERPT_MAX).optional(),
+    date: z.string().trim().min(1).max(40).optional(),
+    restricted: z.boolean().optional(),
+  })
+  .strict();
 
 export const branchRebaseResolutionSchema = mergeResolutionInputSchema;
 
 export type BranchRebaseResolutionWire = z.infer<typeof branchRebaseResolutionSchema>;
+
+const onBehalfOfAgentSchema = z
+  .object({
+    agentId: z.string().trim().min(1).max(160),
+    name: z.string().trim().min(1).max(120),
+  })
+  .strict();
 
 export const branchClientMessageSchemas = [
   z.object({ type: z.literal("branch_list"), requestId, includeNested: z.boolean().optional() }),
@@ -147,6 +236,86 @@ export const branchClientMessageSchemas = [
   }),
   /** Main's records and connections at this branch's start, for these ids (`branches:discard_changes`). */
   z.object({ type: z.literal("branch_base"), requestId, ids: z.array(z.string().min(1).max(200)).min(1).max(500) }),
+  /** #2793: read the access-filtered cross-branch coordination view (`branches:coordination`). */
+  z.object({
+    type: z.literal("coordination_read"),
+    requestId,
+    sinceSeq: z.number().int().min(0).optional(),
+    includeDone: z.boolean().optional(),
+  }),
+  /** #2793: claim, update, pause, finish, or release work on the current line. */
+  z.object({
+    type: z.literal("coordination_claim_set"),
+    requestId,
+    claim: z
+      .object({
+        id: z.string().trim().min(1).max(100).optional(),
+        title: z.string().trim().min(1).max(COORDINATION_TITLE_MAX),
+        summary: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
+        status: z.enum(["active", "paused", "done"]).optional(),
+        role: z.enum(["lead", "supporting", "alternative"]).optional(),
+        scope: coordinationScopeInputSchema.optional(),
+      })
+      .strict()
+      .nullable(),
+    claimId: z.string().trim().min(1).max(100).optional(),
+    onBehalfOfAgent: onBehalfOfAgentSchema.optional(),
+  }),
+  /** #2793: record, refresh, or remove dependencies for this line. */
+  z.object({
+    type: z.literal("coordination_dependency_set"),
+    requestId,
+    items: z.array(coordinationDependencyInputSchema).max(40),
+    removeIds: z.array(z.string().trim().min(1).max(100)).max(40).optional(),
+    replace: z.boolean().optional(),
+    originScope: z.enum(["declared", "auto"]).optional(),
+    onBehalfOfAgent: onBehalfOfAgentSchema.optional(),
+  }),
+  /** #2793: publish an explicit cross-discipline handoff/update note on this line. */
+  z.object({
+    type: z.literal("coordination_handoff"),
+    requestId,
+    summary: z.string().trim().min(1).max(COORDINATION_SUMMARY_MAX),
+    note: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
+    elementIds: scopeTokens,
+    affectedDisciplines: scopeTokens,
+    affectedAreas: scopeTokens,
+    onBehalfOfAgent: onBehalfOfAgentSchema.optional(),
+  }),
+  /** #2793: propose a sourced decision resolving a question or recording an external answer. */
+  z.object({
+    type: z.literal("coordination_decision_propose"),
+    requestId,
+    id: z.string().trim().min(1).max(100).optional(),
+    questionId: z.string().trim().min(1).max(120).optional(),
+    questionLine: z.string().trim().min(1).max(64).optional(),
+    title: z.string().trim().min(1).max(COORDINATION_TITLE_MAX),
+    decision: z.string().trim().min(1).max(COORDINATION_DECISION_MAX),
+    source: decisionSourceInputSchema,
+    affectsDisciplines: scopeTokens,
+    affectsAreas: scopeTokens,
+    elementIds: scopeTokens,
+    onBehalfOfAgent: onBehalfOfAgentSchema.optional(),
+  }),
+  /** #2793: confirm or reject a proposed sourced decision (requires controlling person / human confirmation). */
+  z.object({
+    type: z.literal("coordination_decision_confirm"),
+    requestId,
+    decisionId: z.string().trim().min(1).max(100),
+    outcome: z.enum(["confirmed", "rejected"]),
+    /** Proposal sequence number reviewed by the confirming human; server rejects stale approvals. */
+    expectedSeq: z.number().int().min(1).optional(),
+    note: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
+    shareSource: z.boolean().optional(),
+  }),
+  /** #2793: advance this actor's seen cursor or acknowledge a single event on the current line. */
+  z.object({
+    type: z.literal("coordination_ack"),
+    requestId,
+    seenSeq: z.number().int().min(0).optional(),
+    eventSeq: z.number().int().min(1).optional(),
+    onBehalfOfAgent: onBehalfOfAgentSchema.optional(),
+  }),
   /** Round 9: who covers a change, read by the server from its own history (`history:coverage_read`). */
   coverageCheckSchema,
 ] as const;
@@ -210,6 +379,10 @@ export type BranchServerMessage =
        * `set_branch_approvals`). Only for people to read: every save reads the rule again. Absent when it couldn't be read, and from older servers.
        */
       readonly approvals?: BranchApprovals;
+      /**
+       * How routine agent coordination runs across branches (#2793), read from Main (`set_coordination_policy`).
+       */
+      readonly coordinationPolicy?: CoordinationPolicy;
     }
   | { readonly type: "branch_saved"; readonly requestId: string; readonly branch: BranchRef }
   | {
@@ -248,6 +421,17 @@ export type BranchServerMessage =
       readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>;
     }
   | CoverageResult
+  /** #2793: access-filtered coordination board snapshot and optional write outcome. */
+  | {
+      readonly type: "coordination_state";
+      readonly requestId: string;
+      readonly view: CoordinationView;
+      readonly policy: CoordinationPolicy;
+      readonly claim?: CoordinationClaim;
+      readonly overlaps?: readonly { readonly claim: CoordinationClaim; readonly lineName: string; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[];
+      readonly decision?: CoordinationDecision;
+      readonly message?: string;
+    }
   /** Not done, in words a person can act on. */
   | { readonly type: "request_refused"; readonly requestId: string; readonly reason: string };
 
@@ -264,6 +448,7 @@ export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "undo_history_result",
   "branch_base_result",
   "history_log_result",
+  "coordination_state",
   "coverage_result",
   "request_refused",
 ];

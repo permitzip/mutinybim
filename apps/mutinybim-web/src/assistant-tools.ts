@@ -42,7 +42,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, proposalLines, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, proposalLines, branchRuleApplies, routineCoordinationApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -677,9 +677,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   function makeHost(person: UserRow, grant: AssistantGrant, runId: string, ownModelIds: readonly string[], server: () => McpServer): BimToolHost & { readonly caller: ResolveBimCaller; readonly runId: string; readonly person: string } {
     const actorId = agentActorId(person.id, runId);
     const modelServer = personModelServer(person, actorId, ownModelIds);
+    const humanModelServer = personModelServer(person, person.id, ownModelIds);
     const activeBranches = createActiveBranchStore();
     const access = { server: modelServer, person: person.id, runId, agentName: grant.clientName, activeBranches };
     const models = localModelAccess(access);
+    const humanModels = localModelAccess({ server: humanModelServer, person: person.id, runId, agentName: person.display_name, activeBranches });
     const baseCaller = localCaller(access);
     const library = new MemoryScriptLibrary(person.id);
     const { cli } = grant;
@@ -826,6 +828,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (prior) return prior;
         // Enabling unattended work does not overturn an explicit return for changes.
         if (found && branchRuleApplies(proposal)) return { approved: true, by: "branch_rule" };
+        if (found && routineCoordinationApplies(proposal)) return { approved: true, by: "coordination_policy" };
         const inCall = approvedInCall.getStore();
         const retry = await inTurn(person.id, () => approvals.takeApprovedRetry(person.id, key, inCall !== undefined));
         if (retry) {
@@ -1003,6 +1006,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       runId,
       caller,
       withModel: models.withModel,
+      ...(humanModels.withHumanModel ? { withHumanModel: humanModels.withHumanModel } : {}),
       withArea: models.withArea,
       async edit(tool, extra, args, editArgs, build, afterSave) {
         const found = await accessTo(args.model_id);

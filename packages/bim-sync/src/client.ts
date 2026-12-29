@@ -36,7 +36,7 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -163,6 +163,8 @@ export interface SyncClientEvents {
   onSaveState?(state: SaveState): void;
   /** This session's branch was closed or merged (here or on another machine); the session stays open read-only. */
   onBranchState?(branch: BranchRef): void;
+  /** #2793: fired when the shared coordination board changes on any branch. */
+  onCoordinationChanged?(latestSeq: number): void;
 }
 
 /** Backoff for an edit the server could not save yet: 1 s, 2 s, 4 s … capped at 10 s. */
@@ -195,7 +197,7 @@ export interface SubmitOptions {
 const MERGE_SERVER_TYPES: readonly MergeServerMessage["type"][] = ["merge_preview_result", "merge_apply_result", "merge_refused"];
 const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][] = ["quantity_delta_result", "quantity_delta_refused"];
 
-const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", "meeting", "meeting_status", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES, ...ASK_SERVER_TYPES]);
+const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", "coordination_changed", "meeting", "meeting_status", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES, ...ASK_SERVER_TYPES]);
 
 /** What this server can pass on. An older one refuses a whole message over an action it can't read, and the walker would vanish. */
 function presenceFor(server: Protocol | undefined, activity: Presence["activity"]): Presence["activity"] {
@@ -491,6 +493,21 @@ export class SyncClient implements SyncAdapter {
   /** #1339: the server forks named branches and merges a branch into another branch (its welcome advertised `branches:merge_into`). */
   mergeIntoAvailable(): boolean {
     return peerHas(this.serverProtocol, BRANCHES_MERGE_INTO_FEATURE);
+  }
+
+  private readonly coordinationListeners = new Set<(latestSeq: number) => void>();
+
+  /** Subscribes to live coordination board invalidation events on this session. */
+  onCoordinationChanged(listener: (latestSeq: number) => void): () => void {
+    this.coordinationListeners.add(listener);
+    return () => {
+      this.coordinationListeners.delete(listener);
+    };
+  }
+
+  /** #2793: the server keeps a shared cross-branch coordination board (`branches:coordination`). */
+  coordinationAvailable(): boolean {
+    return peerHas(this.serverProtocol, BRANCHES_COORDINATION_FEATURE);
   }
 
   /** The server answers `state_at` and `changed_between` reads. */
@@ -938,6 +955,7 @@ export class SyncClient implements SyncAdapter {
       case "undo_history_result":
       case "branch_base_result":
       case "history_log_result":
+      case "coordination_state":
       case "coverage_result":
       case "request_refused":
       case "merge_preview_result":
@@ -973,6 +991,10 @@ export class SyncClient implements SyncAdapter {
         }
         this.branchRef = msg.branch;
         this.events.onBranchState?.(msg.branch);
+        return;
+      case "coordination_changed":
+        this.events.onCoordinationChanged?.(msg.latestSeq);
+        for (const listener of this.coordinationListeners) listener(msg.latestSeq);
         return;
       case "error":
         console.error("[bim-sync] server error", { code: msg.code ?? null, messageType: msg.messageType ?? null, message: msg.message });

@@ -5,7 +5,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { asRevision, withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork } from "@permitzip/bim-kernel";
+import { asRevision, withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, coordinationPolicyOf, evaluateCoordinationForEdit, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseAgentSubject, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type Actor, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type PartTypeItem, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -137,7 +137,7 @@ import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { replayedResult, type ReplayAllowed } from "./apply-ledger";
 import { BRANCH_ARG, PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
-import { BRANCH_CLOSE_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH_PROPOSAL_APPROVAL_REASON, branchActionChange, editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport, type ScriptEditChangeReport } from "./change-summary";
+import { BRANCH_CLOSE_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH_PROPOSAL_APPROVAL_REASON, SOURCED_DECISION_CONFIRM_REASON, branchActionChange, editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport, type ScriptEditChangeReport } from "./change-summary";
 import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewLinesOf, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
@@ -148,6 +148,7 @@ import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
+import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
@@ -732,6 +733,10 @@ interface ScriptInput {
   readonly branchStart?: string | null;
   readonly branches?: readonly BranchRef[];
   readonly branchesAvailable?: boolean;
+  /** The model server keeps a shared cross-branch coordination board (`branches:coordination`). */
+  readonly coordinationAvailable?: boolean;
+  /** The agent session's own actor identity (used to preserve agent ownership when a human approves under `ask_each_time`). */
+  readonly agentActor?: Actor;
   /** The model server previews and lands merges (`branches:merge`): a merge proposal has somewhere to go. */
   readonly mergeAvailable?: boolean;
   /** The host's recheck of access and the linked registration this run read (a working copy reading its first copy's links). */
@@ -1309,6 +1314,16 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       : undefined;
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
+    const coordinationAvailable = typeof session.coordinationAvailable === "function" && session.coordinationAvailable();
+    const coord = script.reads.coordination !== undefined && coordinationAvailable
+      ? await readBranchCoordination(helpers, extra, args, session, SCRIPT_COORDINATION_LIMITS)
+      : undefined;
+    if (coord) pinApplyLines(coordinationLines(coord, session.branch?.()?.branchId ?? MAIN_LINE_ID));
+    const liveCoordPolicy =
+      coord?.policy ??
+      (coordinationAvailable
+        ? await liveCoordinationPolicy(helpers, extra, args.project_id, head.modelId)
+        : undefined);
     const issuedAgain = script.reads.issuedAgain && helpers.issuedAgain
       ? await helpers.issuedAgain(head.modelId) : undefined;
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
@@ -1330,6 +1345,8 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(compareToBase ? { compareToBase } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
+        ...(coord ? { branchCoordination: coord } : {}),
+        ...(liveCoordPolicy ? { coordinationPolicy: liveCoordPolicy } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals, session.actorId?.()) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
@@ -1350,6 +1367,8 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       branchStart,
       branches: liveBranches,
       branchesAvailable,
+      coordinationAvailable,
+      ...(typeof session.actorInfo === "function" ? { agentActor: session.actorInfo() } : {}),
       mergeAvailable,
       ...(verifyLinks ? { verifyLinks } : {}),
       ...(linkedRevisions?.length ? { linkedRevisions } : {}),
@@ -1518,9 +1537,15 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
     }
     if (selection !== true) pinRunFreshness(unchanged);
   }
-  const lines = quotedLines(input.slice.branchQuestions?.questions ?? [], parseBranchModelId(input.head.modelId)?.branchId ?? MAIN_LINE_ID);
+  const currentLine = parseBranchModelId(input.head.modelId)?.branchId ?? MAIN_LINE_ID;
+  const lines = [
+    ...new Set([
+      ...quotedLines(input.slice.branchQuestions?.questions ?? [], currentLine),
+      ...coordinationLines(input.slice.branchCoordination, currentLine),
+    ]),
+  ];
   if (lines.length > 0 && !await canStillReadLines(helpers, extra, args, input.head.modelId, lines)) {
-    throw new ScriptToolRefusal("Access to another branch changed while the script ran. Read the questions again.");
+    throw new ScriptToolRefusal("Access to another branch changed while the script ran. Read the coordination board and questions again.");
   }
   // Findings can name records on other copies. The runner is asynchronous,
   // so check access to those copies again before releasing derived output.
@@ -1946,6 +1971,12 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
     }
     return null;
   }
+  if (isCoordinationBranchAction(action)) {
+    if (run.coordinationAvailable === false) return "Cross-branch coordination isn't available on this model server yet.";
+    const on = run.branchRef ?? null;
+    if (on && !branchAcceptsEdits(on.state)) return `Branch "${on.name}" (${on.branchId}) is ${on.state}, so coordination updates are refused there.`;
+    return null;
+  }
   if (action.action === "close") return closeTarget?.ok ? null : closeTarget?.message ?? NO_BRANCHES_MESSAGE;
   if (action.action === "merge_into") {
     const resolved = resolveMergeIntoTargets(known, run.branchRef ?? null, action.source, action.target);
@@ -2018,6 +2049,27 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     return action.target.toLowerCase() === "main"
       ? `switch active branch to Main on model ${modelId}`
       : `switch active branch to "${action.target}" on model ${modelId}`;
+  }
+  if (action.action === "coordination_claim") {
+    const on = current ? `branch "${current.name}" (${current.branchId})` : "Main";
+    return action.claim === null
+      ? `release your work claim on ${on} of model ${modelId}`
+      : `claim work on ${on} of model ${modelId}: ${JSON.stringify(action.claim.title)} (outside branch revisions)`;
+  }
+  if (action.action === "coordination_depend") {
+    const on = current ? `branch "${current.name}" (${current.branchId})` : "Main";
+    const parts: string[] = [];
+    if (action.dependencies?.length) parts.push(`record ${action.dependencies.length} dependenc${action.dependencies.length === 1 ? "y" : "ies"}`);
+    if (action.handoff) parts.push(`share coordination update ${JSON.stringify(action.handoff.summary)}`);
+    if (action.ackSeq !== undefined) parts.push(`mark updates seen through #${action.ackSeq}`);
+    return `${parts.join(", ")} on ${on} of model ${modelId}`;
+  }
+  if (action.action === "coordination_decide") {
+    const on = current ? `branch "${current.name}" (${current.branchId})` : "Main";
+    if (action.mode === "propose") {
+      return `propose sourced decision ${JSON.stringify(action.title)} citing ${JSON.stringify(action.source.title)} on ${on} of model ${modelId} (awaits confirmation before becoming a project decision)`;
+    }
+    return `${action.mode === "confirm" ? "confirm" : "reject"} sourced project decision ${extra ? extra : JSON.stringify(action.decisionId)} on model ${modelId}${action.shareSource === true ? " (and share its restricted source reference/excerpt with readers)" : ""}${action.note ? ` — note: ${action.note}` : ""}`;
   }
   if (action.action === "close") {
     return `close hosted branch "${closing?.name ?? action.target}" (${action.target}) on model ${modelId} (it keeps its history and becomes read-only; nothing is deleted)${action.reason ? `: ${action.reason}` : ""}`;
@@ -2737,7 +2789,14 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  * because its request went stale (`outdated`) gets the same answer.
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness, approved?: { by?: string }, onPage?: (url: string) => void): Promise<ToolResult | null> {
-  const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals) });
+  const approvals = gateFor(helpers.approvals, {
+    exportsFiles: Boolean(proposal.exportDetails?.length),
+    changesBranchApprovals: Boolean(proposal.changesBranchApprovals),
+    changesCoordinationPolicy: Boolean(proposal.changesCoordinationPolicy),
+    confirmsSourcedDecision: Boolean(proposal.confirmsSourcedDecision),
+    askCoordinationEachTime: Boolean(proposal.askCoordinationEachTime),
+    routineCoordination: Boolean(proposal.routineCoordination),
+  });
   setApplyPhase("approval");
   const hooks = applyApprovalHooks();
   // An apply answers pending while the person decides. Any other call lasts only as long as its client waits.
@@ -4282,6 +4341,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const previewRule = ok && eligibleBranchAction(previewAct)
             ? await branchRuleFor(helpers, extra, args.project_id, run.head.modelId, mergePreview?.result)
             : undefined;
+          const routineCoordAuto = ok && isRoutineCoordinationAction(previewAct)
+            ? await coordinationRoutineAuto(helpers, extra, args.project_id, run.head.modelId)
+            : false;
+          const askCoordEachTime = ok && isRoutineCoordinationAction(previewAct) && !routineCoordAuto;
+          const confirmsDecision = confirmsSourcedDecisionAction(previewAct);
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
             ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
             : undefined;
@@ -4301,14 +4365,23 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...branchMeta,
             checks: checkLines(got.check, liveProblem),
             ...report,
-            approval,
+            approval: askCoordEachTime ? ("ask_every_time" as const) : approval,
             ...branchRuleFields(previewRule),
+            ...(routineCoordAuto ? { lands_without_approval: true, coordination_policy: "Routine coordination is set to autonomous on Main; bim_apply_output lands without prompting the person." } : {}),
+            ...(askCoordEachTime ? { coordination_policy: "Routine coordination is set to ask_each_time on Main; bim_apply_output will ask the person before saving." } : {}),
             ...(approval === "ask_every_time" && tier.tier === "ask_every_time" ? {
               approval_reasons: mergeGrant
                 ? ["Merging branches requires approval unless the branch rule allows it when you apply."]
                 : tier.reasons,
             } : {}),
             ...approvalAsked,
+            ...(routineCoordAuto
+              ? { approval_asks: "not_asked" as const }
+              : askCoordEachTime
+                ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: false, askCoordinationEachTime: true }) }
+                : confirmsDecision
+                  ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: false, confirmsSourcedDecision: true }) }
+                  : {}),
             ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : proposalPlan ? { message: `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Nothing is submitted until the person approves it. Saving the proposal doesn't approve or apply the merge.` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
             ...idPart(sid, !ok),
             nothing_changed: true,
@@ -4367,6 +4440,35 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const previewRule = status === "previewed" && branchRuleEligible(got.change, { exports: plannedExports ? 1 : 0, analyses: hasAnalysisWriteback ? 1 : 0, receipt: Boolean(receipt) })
             ? await branchRuleFor(helpers, extra, args.project_id, run.head.modelId)
             : null;
+          let coordinationAlerts: Record<string, unknown> | undefined;
+          if (run.coordinationAvailable && "after" in got.change && got.change.changedIds.length > 0 && effectiveModelId) {
+            try {
+              const coord = await helpers.withModel(
+                extra,
+                { project_id: args.project_id, model_id: effectiveModelId, ...(effectiveBranch ? { branch: effectiveBranch } : {}), level: NO_AREA },
+                (session) => readBranchCoordination(helpers, extra, { project_id: args.project_id }, session, SUMMARY_COORDINATION_LIMITS),
+              );
+              if (coord) {
+                const evalEdits = evaluateCoordinationForEdit({ view: coord, model: got.change.after, touchedIds: got.change.changedIds });
+                if (evalEdits.overlappingClaims.length > 0 || evalEdits.changedDependencies.length > 0 || evalEdits.suggestedImpacts.length > 0) {
+                  coordinationAlerts = {
+                    note: coord.note,
+                    ...(evalEdits.overlappingClaims.length > 0
+                      ? { overlapping_claims: evalEdits.overlappingClaims.slice(0, 6).map((o) => ({ branch: o.claim.lineName, owner: o.claim.actor.personName ?? o.claim.actor.name, role: o.claim.role, title: o.claim.title, reason: o.reason })) }
+                      : {}),
+                    ...(evalEdits.changedDependencies.length > 0
+                      ? { changed_dependencies: evalEdits.changedDependencies.slice(0, 6).map((d) => ({ id: d.id, assumption: d.assumption, latest_change: d.matchingEvents.at(-1)?.summary, deltas: d.matchingEvents.at(-1)?.deltas })) }
+                      : {}),
+                    ...(evalEdits.suggestedImpacts.length > 0
+                      ? { suggested_impacts: evalEdits.suggestedImpacts.slice(0, 6).map((s) => ({ branch: s.claim.lineName, owner: s.claim.actor.personName ?? s.claim.actor.name, title: s.claim.title, disciplines: s.claim.scope.disciplines, reason: s.reason })) }
+                      : {}),
+                  };
+                }
+              }
+            } catch {
+              // Coordination alerts on preview are advisory; never block an edit preview.
+            }
+          }
           const body = {
             status,
             kind: "edits",
@@ -4384,6 +4486,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...("after" in got.change ? { client_review: layoutBrief(got.change.after, args.level !== undefined || args.zone !== undefined, run.head) } : {}),
             ...(got.placement ? { duplicates: got.placement.duplicates } : {}),
             ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
+            ...(coordinationAlerts ? { coordination_alerts: coordinationAlerts } : {}),
             ...(got.governance
               ? (() => {
                   // Impacted earlier decisions by count and id (#1117); a script reads them whole. The stale detail views stay whole.
@@ -4405,7 +4508,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(hasAnalysisWriteback ? ["Running external analysis writeback requires approval of this exact output."] : []),
             ] } : {}),
             ...approvalAsked,
-            ...(got.change.branchApprovalChange ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: Boolean(plannedExports), changesBranchApprovals: true }) } : {}),
+            ...(got.change.branchApprovalChange || got.change.coordinationPolicyChange ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: Boolean(plannedExports), changesBranchApprovals: Boolean(got.change.branchApprovalChange), changesCoordinationPolicy: Boolean(got.change.coordinationPolicyChange) }) } : {}),
             ...(!one ? { message: `It makes ${got.output.steps} steps; one result lands as one undo step of at most ${MAX_EDIT_BATCH_STEPS}. ${SPLIT_WORDS}${previewRule ? " On this branch each part lands without a per-step approval." : ""}` } : {}),
             ...(exportIssue ? { message: exportIssue } : {}),
             ...(!actionSupported ? { message: "This host or model server cannot keep an exact action review. Nothing can be applied from this preview." } : {}),
@@ -4588,7 +4691,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         }
         // Only an ordinary edit with bounded evidence can survive a deferred
         // approval. Keep owner policy changes exact even when bundled with other edits.
-        const touches = got.output.kind === "edits" && !got.change.branchApprovalChange && !got.output.reviewActions && !got.output.exports?.length && !got.output.analyses?.length
+        const touches = got.output.kind === "edits" && !got.change.branchApprovalChange && !got.change.coordinationPolicyChange && !got.output.reviewActions && !got.output.exports?.length && !got.output.analyses?.length
           ? touchedIdsOf(got.change.changedIds, resolved.script.reads, run.slice.selection) : null;
         const exact = strictRevision || Boolean(helpers.approvals.pinBaseRevision &&
           (!touches?.length || (run.slice.revision > args.base_revision && !run.interveningChangedIds)));
@@ -4657,6 +4760,56 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           });
           // #1402: a merge between branches, or a rebase of a branch, is branch work the model's branch rule may let land without asking.
           const branchRule = !args.ask_first && eligibleBranchAction(branchAction) ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge) : undefined;
+          const routineCoordAuto = !args.ask_first && isRoutineCoordinationAction(branchAction)
+            ? await coordinationRoutineAuto(helpers, extra, normArgs.project_id, run.head.modelId)
+            : false;
+          const askCoordEachTime = isRoutineCoordinationAction(branchAction) && !routineCoordAuto;
+          const confirmsDecision = confirmsSourcedDecisionAction(branchAction);
+          let reviewedDecisionSeq: number | undefined;
+          // For sourced decision confirmation, ALWAYS load the live pending decision fresh from the server,
+          // refuse if missing or no longer pending, show the FULL decision text & source, and bind apply to its exact `seq`.
+          if (confirmsDecision && branchAction.action === "coordination_decide" && branchAction.mode !== "propose") {
+            const liveDecision = await helpers
+              .withModel(extra, sessionArgs, async (session) => {
+                const coord = await readBranchCoordination(helpers, extra, { project_id: normArgs.project_id }, session, SUMMARY_COORDINATION_LIMITS);
+                return coord?.decisions.find((d) => d.id === branchAction.decisionId);
+              })
+              .catch(() => undefined);
+            if (!liveDecision) {
+              return json({
+                status: "refused",
+                kind: "branch_action",
+                action: branchAction.action,
+                message: `Pending decision "${branchAction.decisionId}" could not be loaded on any branch you can read. Nothing was confirmed.`,
+                nothing_changed: true,
+              });
+            }
+            if (liveDecision.status !== "proposed") {
+              return json({
+                status: "refused",
+                kind: "branch_action",
+                action: branchAction.action,
+                message: `Decision "${liveDecision.title}" (${liveDecision.id}) is already ${liveDecision.status}. Nothing changed.`,
+                nothing_changed: true,
+              });
+            }
+            if (branchAction.expectedSeq !== undefined && liveDecision.seq !== branchAction.expectedSeq) {
+              return json({
+                status: "refused",
+                kind: "branch_action",
+                action: branchAction.action,
+                message: `Decision "${liveDecision.title}" changed since your script read it (expected #${branchAction.expectedSeq}, current #${liveDecision.seq}). Read it again and retry.`,
+                nothing_changed: true,
+              });
+            }
+            reviewedDecisionSeq = liveDecision.seq;
+            const qPart = liveDecision.questionId
+              ? ` | Resolves question ${liveDecision.questionId}${liveDecision.questionText ? ` ("${liveDecision.questionText}")` : ""}`
+              : "";
+            const srcPart = `${liveDecision.source.title}${liveDecision.source.ref ? ` (${liveDecision.source.ref})` : ""}${liveDecision.source.excerpt ? ` — "${liveDecision.source.excerpt}"` : ""}${liveDecision.source.restricted ? " [restricted source]" : ""}`;
+            const sharePart = branchAction.shareSource === true ? " | Will share restricted source with project readers" : "";
+            approvalExtra = `"${liveDecision.title}" (${liveDecision.id}, proposal #${liveDecision.seq}): "${liveDecision.decision}" | Source: ${srcPart}${qPart}${sharePart}`;
+          }
           const ruleApproved: { by?: string } = {};
           const declined = await gate(helpers, server, extra, {
             tool: SCRIPT_APPLY_TOOL,
@@ -4664,14 +4817,27 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             modelId: onLine(normArgs, run.head.modelId).model_id,
             summary: branchActionApprovalSummary(onLine(normArgs, run.head.modelId).model_id, branchAction, run, got.closeTarget?.branch, approvalExtra),
             ...(branchAction.action === "pull_comment" ? { pullComment: true as const } : {}),
-            tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "close" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
+            ...(confirmsDecision ? { confirmsSourcedDecision: true as const } : {}),
+            ...(askCoordEachTime ? { askCoordinationEachTime: true as const } : {}),
+            ...(routineCoordAuto ? { routineCoordination: true as const } : {}),
+            tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "close" || branchAction.action === "merge_into" || confirmsDecision || askCoordEachTime ? "ask_every_time" : "session_allowed",
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
             ...(branchAction.action === "propose_merge" ? { reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "close" ? { reasons: [BRANCH_CLOSE_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "merge_into" ? { reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] } : {}),
+            ...(confirmsDecision ? { reasons: [SOURCED_DECISION_CONFIRM_REASON] } : {}),
             ...(branchRule ? { branchRule } : {}),
           }, {}, undefined, ruleApproved);
           if (declined) return declined;
+          if (confirmsDecision && ruleApproved.by !== "person") {
+            return json({
+              status: "refused",
+              kind: "branch_action",
+              action: branchAction.action,
+              message: "Confirming or rejecting a sourced project decision requires explicit confirmation by the controlling person.",
+              nothing_changed: true,
+            });
+          }
           return withRuleNote(await (async (): Promise<ToolResult> => {
           if (branchAction.action === "pull_comment") {
             if (!helpers.pullRequests) return json({ status: "refused", message: "Model reviews are unavailable here.", nothing_changed: true });
@@ -4683,12 +4849,17 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             }
           }
           const branchActions = await helpers.branches(extra as Extra, normArgs.project_id);
-          const branchResult = await helpers.withModel(
+          const needsHumanSession = (confirmsDecision || (askCoordEachTime && ruleApproved.by === "person")) && helpers.withHumanModel !== undefined;
+          const openForAction = needsHumanSession && helpers.withHumanModel ? helpers.withHumanModel : helpers.withModel;
+          const branchResult = await openForAction(
             extra,
             { project_id: normArgs.project_id, model_id: normArgs.model_id, ...(normArgs.branch !== undefined ? { branch: normArgs.branch } : {}) },
             async (session) => {
               if (branchRule && (session.model().modelId !== run.head.modelId ||
                   !(await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge)))) {
+                return { status: "refused", message: RULE_CHANGED } as const;
+              }
+              if (routineCoordAuto && !(await coordinationRoutineAuto(helpers, extra, normArgs.project_id, run.head.modelId))) {
                 return { status: "refused", message: RULE_CHANGED } as const;
               }
               if (branchAction.action === "create") {
@@ -4729,6 +4900,20 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               if (branchAction.action === "checkout") {
                 return branchActions.checkout({ session, target: branchAction.target });
               }
+              if (isCoordinationBranchAction(branchAction)) {
+                const boundAction =
+                  confirmsDecision && branchAction.action === "coordination_decide" && branchAction.mode !== "propose" && reviewedDecisionSeq !== undefined
+                    ? { ...branchAction, expectedSeq: reviewedDecisionSeq }
+                    : branchAction;
+                const onBehalfOfAgent =
+                  needsHumanSession && !confirmsDecision && run.agentActor?.kind === "agent"
+                    ? {
+                        agentId: parseAgentSubject(run.agentActor.id)?.runId || run.agentActor.id,
+                        name: run.agentActor.name,
+                      }
+                    : undefined;
+                return executeCoordinationAction(session, boundAction, onBehalfOfAgent ? { onBehalfOfAgent } : undefined);
+              }
               if (branchAction.action === "close") {
                 const closeFn = branchActions.close ?? closeBranchSession;
                 return closeFn({
@@ -4763,7 +4948,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             },
           );
           if (branchResult.status === "refused") {
-            return json({ status: "refused", kind: "branch_action", action: branchAction.action, message: branchResult.message, nothing_changed: true });
+            return json({
+              status: "refused",
+              kind: "branch_action",
+              action: branchAction.action,
+              message: branchResult.message,
+              ...(branchResult.partial
+                ? { partial_save: true, saved_parts: branchResult.saved_parts, nothing_changed: false }
+                : { nothing_changed: true }),
+            });
           }
           // A branch action can write to a different copy from the one it ran on.
           const destination = branchResult.status === "merge_into" ? branchResult.result.target :
@@ -4894,6 +5087,27 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   "Check branches.list(ctx) and compare the copies before editing. Do not repeat the creation.",
               });
             }
+          }
+          if (branchResult.status === "coordination_saved") {
+            return json({
+              status: "saved",
+              kind: "branch_action",
+              action: branchAction.action,
+              branch_result: "coordination_saved",
+              branch: branchResult.branch
+                ? {
+                    id: branchResult.branch.branchId,
+                    name: branchResult.branch.name,
+                    state: branchResult.branch.state,
+                    base_revision: branchResult.branch.baseRevision,
+                  }
+                : null,
+              ...(branchResult.claim !== undefined ? { claim: branchResult.claim } : {}),
+              ...(branchResult.overlaps !== undefined ? { overlaps: branchResult.overlaps } : {}),
+              ...(branchResult.decision !== undefined ? { decision: branchResult.decision } : {}),
+              ...(branchResult.latest_seq !== undefined ? { latest_seq: branchResult.latest_seq } : {}),
+              message: branchResult.message,
+            });
           }
           return json({
             status: "saved",
@@ -5132,6 +5346,48 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             },
             composeAfterSave(
               verifyForAttempt,
+              "after" in got.change && runForAttempt.coordinationAvailable && got.change.changedIds.length > 0
+                ? async () => {
+                    try {
+                      const canAutoCapture = await coordinationRoutineAuto(helpers, extra, normArgs.project_id, runForAttempt.head.modelId);
+                      return await helpers.withModel(extra, { ...normArgs, level: NO_AREA }, async (session) => {
+                        // Read and surface pending cross-branch assumption changes BEFORE auto-capturing new dependencies
+                        // so applying an edit can never hide a change that was already waiting for this branch (B5).
+                        const coord = await readBranchCoordination(helpers, extra, { project_id: normArgs.project_id }, session, SUMMARY_COORDINATION_LIMITS);
+                        if (canAutoCapture) {
+                          await autoCaptureEditDependencies(session, "after" in got.change ? got.change.after : session.model(), got.change.changedIds);
+                        }
+                        const changedDeps = coord?.dependencies.filter((d) => d.status === "changed") ?? [];
+                        const unverifiedDeps = coord?.dependencies.filter((d) => d.status === "unverified") ?? [];
+                        return {
+                          ...(changedDeps.length > 0
+                            ? {
+                                assumption_changes: changedDeps.slice(0, 6).map((d) => ({
+                                  id: d.id,
+                                  assumption: d.assumption,
+                                  latest_change: d.matchingEvents.at(-1)?.summary,
+                                  deltas: d.matchingEvents.at(-1)?.deltas ?? d.baselineDrifts,
+                                })),
+                              }
+                            : {}),
+                          ...(unverifiedDeps.length > 0
+                            ? {
+                                coordination_warnings: [
+                                  `${unverifiedDeps.length} recorded dependenc${unverifiedDeps.length === 1 ? "y could" : "ies could"} not be verified against all branches; inspect coordination before assuming they hold.`,
+                                ],
+                              }
+                            : {}),
+                        };
+                      });
+                    } catch (err) {
+                      return {
+                        coordination_warnings: [
+                          `Could not verify cross-branch assumptions after saving: ${err instanceof Error ? err.message : "coordination read failed"}.`,
+                        ],
+                      };
+                    }
+                  }
+                : undefined,
               exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, exportsForAttempt, () => drawingEngine(helpers)),
               analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, analysesForAttempt),
             ),
@@ -5776,6 +6032,32 @@ async function readBranchRule(helpers: ScriptToolHost, extra: unknown, projectId
   }
 }
 
+/** Reads Main's live coordination policy independently of `reads.coordination`. */
+async function liveCoordinationPolicy(
+  helpers: ScriptToolHost,
+  extra: unknown,
+  projectId: string,
+  ranOn: string | undefined,
+): Promise<import("@permitzip/bim-kernel").CoordinationPolicy | undefined> {
+  if (!ranOn) return undefined;
+  const baseModelId = parseBranchModelId(ranOn)?.baseModelId ?? ranOn;
+  try {
+    if (!(await helpers.authorize(extra, { action: "script.run", projectId })).ok) return undefined;
+    return await helpers.withModel(extra, { project_id: projectId, model_id: baseModelId, branch: "main", level: NO_AREA }, async (main) => {
+      if (main.model().modelId !== baseModelId || main.branch()) return undefined;
+      return coordinationPolicyOf(main.model().settings);
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether routine cross-branch coordination runs without per-step prompts on this model (read live from Main). */
+async function coordinationRoutineAuto(helpers: ScriptToolHost, extra: unknown, projectId: string, ranOn: string | undefined): Promise<boolean> {
+  const policy = await liveCoordinationPolicy(helpers, extra, projectId, ranOn);
+  return policy?.routine === "autonomous";
+}
+
 /** Fields a preview carries when its result would land under the branch rule. */
 function branchRuleFields(rule: BranchRuleGrant | null | undefined): Record<string, unknown> {
   return rule ? { lands_without_approval: true, approval_rule: "The owner enabled unattended work on eligible development branches with branches.setApprovals. bim_apply_output still re-runs and re-checks it." } : {};
@@ -5839,9 +6121,15 @@ function editsProposal(
     projectId: args.project_id,
     modelId: args.model_id,
     ...(change.branchApprovalChange ? { changesBranchApprovals: true as const } : {}),
+    ...(change.coordinationPolicyChange ? { changesCoordinationPolicy: true as const } : {}),
     summary: (change.branchApprovalChange === "none"
       ? "Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model. Main still requires approval. "
       : change.branchApprovalChange === "each_step" ? "Require approval for every agent edit on this model’s branches. " : "") +
+      (change.coordinationPolicyChange === "autonomous"
+        ? "Allow routine cross-branch coordination without per-step prompts (sourced decision confirmations still ask). "
+        : change.coordinationPolicyChange === "ask_each_time"
+          ? "Require approval for each routine cross-branch coordination update. "
+          : "") +
       `land "${label}" (the agent's description) in model ${args.model_id} as one undo step: ${s.creates} new, ${s.edits} changed, ${s.deletes} deleted${postSteps.length ? `, then ${postSteps.join(" and ")}` : ""}`,
     tier: exports.length > 0 || hasAnalysisWriteback ? "ask_every_time" : change.tier.tier,
     outputEvidence,

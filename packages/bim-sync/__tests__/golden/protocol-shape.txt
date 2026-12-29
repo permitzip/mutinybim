@@ -13,6 +13,7 @@ annotationViewTitleStyle = annotation:view_title_style
 asks = presence:asks
 beamsDepthSquare = beams:depth_square
 blocksCalc = blocks:calc
+branchesCoordination = branches:coordination
 branchesDiscardChanges = branches:discard_changes
 branchesImport = branches:import
 branchesMerge = branches:merge
@@ -436,6 +437,7 @@ annotation:text_styles
 annotation:view_title_style
 beams:depth_square
 blocks:calc
+branches:coordination
 branches:state_broadcast
 commands:exact-batch-copy-generation
 commands:exact-batch-revision

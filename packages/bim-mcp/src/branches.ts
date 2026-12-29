@@ -31,6 +31,17 @@ export type AgentBranchResult =
       readonly message: string;
     }
   | {
+      /** #2793: a coordination board update (claim, dependency, handoff, or decision) saved outside branch revisions. */
+      readonly status: "coordination_saved";
+      readonly branch: BranchRef | null;
+      readonly action: string;
+      readonly message: string;
+      readonly claim?: unknown;
+      readonly overlaps?: unknown;
+      readonly decision?: unknown;
+      readonly latest_seq?: number;
+    }
+  | {
       readonly status: "rebased" | "up_to_date";
       readonly branch: BranchRef;
       readonly previousBaseRevision: number;
@@ -82,6 +93,9 @@ export type AgentBranchResult =
   | {
       readonly status: "refused";
       readonly message: string;
+      /** True when a multi-step coordination action persisted earlier sub-steps before a later sub-step failed. */
+      readonly partial?: true;
+      readonly saved_parts?: readonly string[];
     };
 
 /** The branch actions open to one caller, behind approval. */
@@ -1050,6 +1064,16 @@ export function withBranchRouting<H extends BranchRoutableHost>(
             // Read again on each call, so a handler the host swapped after wrapping is the one that runs.
             if (!host.withModel) throw new TypeError("host.withModel is not a function");
             return host.withModel(extra, targetArgs, work);
+          },
+        }
+      : {}),
+    ...("withHumanModel" in host && typeof host.withHumanModel === "function"
+      ? {
+          withHumanModel: async (extra: unknown, args: ModelArgs, work: (session: AgentSession) => Promise<unknown>) => {
+            const targetArgs = await resolveRoutedModelArgs(openProbe, extra, args, activeBranches);
+            const fn = (host as { withHumanModel?: ModelAccess["withHumanModel"] }).withHumanModel;
+            if (!fn) throw new TypeError("host.withHumanModel is not a function");
+            return fn(extra, targetArgs, work);
           },
         }
       : {}),

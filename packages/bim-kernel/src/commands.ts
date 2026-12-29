@@ -13,13 +13,23 @@ import { connectorEndsTable } from "./kinds/ends";
 import { hostedAt } from "./kinds/hosted";
 import { asElementId, branchApprovalsOf, type BranchApprovals, type ModelState } from "./types";
 import { parseBranchModelId } from "./branches/types";
+import { coordinationPolicyOf, type CoordinationRoutineMode } from "./branches/coordination";
 
 /** Why `set_branch_approvals` is refused on a branch: the rule belongs to Main and its owner. */
 export const BRANCH_APPROVALS_ON_MAIN_ONLY = "The branch approval rule is set on Main by the model's owner, not on a branch. Switch to Main to change it.";
 
+/** Why `set_coordination_policy` is refused on a branch: the rule belongs to Main and its owner. */
+export const COORDINATION_POLICY_ON_MAIN_ONLY = "The coordination policy is set on Main by the model's owner, not on a branch. Switch to Main to change it.";
+
 /** The rule in words: "allow unattended agent edits, deletes, merges and rebases on eligible development branches" or "ask a person at each step". */
 export function branchApprovalsWords(rule: BranchApprovals): string {
   return rule === "none" ? "allow unattended agent edits, deletes, merges and rebases on eligible development branches" : "ask a person to approve each agent step";
+}
+
+export function coordinationPolicyWords(routine: CoordinationRoutineMode): string {
+  return routine === "autonomous"
+    ? "allow routine cross-branch coordination without per-step prompts (sourced decision confirmations still ask)"
+    : "ask a person to approve each routine coordination update";
 }
 import { directEdits, finish, guard, registerCommandParser, withReportingSettings, type AuthoredWrite, type ExecuteResult, type SlideLimit } from "./command-core";
 import { executePartCommand, partCommandSchemas, type CommandContext, type PartCommand } from "./part-commands";
@@ -94,6 +104,7 @@ const profileSchema = z.discriminatedUnion("shape", [
 ]);
 const unitSystemSchema = z.enum(["imperial", "metric"]);
 const branchApprovalsSchema = z.enum(["each_step", "none"]);
+const coordinationRoutineSchema = z.enum(["autonomous", "ask_each_time"]);
 
 /** Every intent command that is one edit on its own (no batches): what a `batch_edits` step may be. */
 const editStepOptions = strictCommands([
@@ -110,6 +121,11 @@ const editStepOptions = strictCommands([
     type: z.literal("set_branch_approvals"),
     approvals: branchApprovalsSchema.describe("each_step: every agent result on a branch asks a person; none: allow unattended work on verified development branches"),
     expected: branchApprovalsSchema.describe("The rule in force now (each_step on a model that never set it)"),
+  }),
+  z.object({
+    type: z.literal("set_coordination_policy"),
+    routine: coordinationRoutineSchema.describe("autonomous: routine claims, dependencies and handoffs run without per-step prompts; ask_each_time: ask a person for each routine coordination write"),
+    expected: coordinationRoutineSchema.describe("The routine coordination rule in force now (autonomous on a model that never set it)"),
   }),
   z.object({
     type: z.literal("move_wall"),
@@ -663,6 +679,7 @@ function executeCommandInternal(
     command.type === "record_issued_artifact" ||
     command.type === "set_model_unit_system" ||
     command.type === "set_branch_approvals" ||
+    command.type === "set_coordination_policy" ||
     command.type === "set_strict_provenance"
   ) {
     return res;
@@ -717,6 +734,25 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
       changedIds: [], removedIds: [], addedConnections: [], removedConnections: [],
       readSet: {}, authored: [], intents: [], [directEdits]: [],
       summary: [`Branches now ${branchApprovalsWords(command.approvals)}`],
+    }));
+  }
+  if (command.type === "set_coordination_policy") {
+    if (parseBranchModelId(model.modelId)) {
+      return { ok: false, error: { code: "forbidden", message: COORDINATION_POLICY_ON_MAIN_ONLY, elementIds: [] } };
+    }
+    const current = coordinationPolicyOf(model.settings).routine;
+    if (current !== command.expected) {
+      return { ok: false, error: { code: "conflict", message: "The coordination policy changed meanwhile. Read it again and choose again.", elementIds: [] } };
+    }
+    if (current === command.routine) {
+      return { ok: false, error: { code: "invalid_value", message: `Coordination already set to ${coordinationPolicyWords(current)}.`, elementIds: [] } };
+    }
+    return guard(() => ({
+      ok: true as const,
+      model: { ...model, settings: { ...model.settings, coordinationPolicy: { routine: command.routine } } },
+      changedIds: [], removedIds: [], addedConnections: [], removedConnections: [],
+      readSet: {}, authored: [], intents: [], [directEdits]: [],
+      summary: [`Coordination now set to ${coordinationPolicyWords(command.routine)}`],
     }));
   }
   if (command.type === "merge_branch_part") {

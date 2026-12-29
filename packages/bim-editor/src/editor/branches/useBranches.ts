@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { branchAcceptsEdits, type BranchApprovals, type BranchRef } from '@permitzip/bim-kernel'
+import { branchAcceptsEdits, type BranchApprovals, type BranchRef, type CoordinationPolicy } from '@permitzip/bim-kernel'
 import type { BranchRequest, BranchServerMessage } from '@permitzip/bim-sync'
 
 /** The model socket as the branch screens use it (SyncClient implements it). */
@@ -11,6 +11,10 @@ export interface BranchChannel {
   branch(): BranchRef | null
   /** #1339: the server merges a branch into another branch (absent on an older client: treated as no). */
   mergeIntoAvailable?(): boolean
+  /** #2793: the server keeps a shared cross-branch coordination board (absent on an older client: treated as no). */
+  coordinationAvailable?(): boolean
+  /** #2793: subscribe to live server invalidation cues when another branch updates coordination. */
+  onCoordinationChanged?(listener: (latestSeq: number) => void): () => void
 }
 
 export type BranchListState =
@@ -20,7 +24,7 @@ export type BranchListState =
   /** `refreshing`: a newer list was asked for; the last answer stays on screen until it comes (no blank list in between). */
   /** `refreshError`: the newest ask failed; the list shown is the last one the server gave. */
   /** `approvals`: whether agents' edits ask first on the open branch (on Main: on its branches). Only the current response can supply the rule. */
-  | { readonly status: 'ready'; readonly branches: readonly BranchRef[]; readonly refreshing?: boolean; readonly refreshError?: string; readonly approvals?: BranchApprovals }
+  | { readonly status: 'ready'; readonly branches: readonly BranchRef[]; readonly refreshing?: boolean; readonly refreshError?: string; readonly approvals?: BranchApprovals; readonly coordinationPolicy?: CoordinationPolicy }
 
 class BranchRequestRefused extends Error {}
 
@@ -92,7 +96,11 @@ export function useBranches(channel: BranchChannel | null, connected: boolean, s
     ask(channel, { type: 'branch_list' }, 'branches').then(
       (got) => {
         if (!live) return
-        const list = { branches: got.branches, ...(got.approvals ? { approvals: got.approvals } : {}) }
+        const list = {
+          branches: got.branches,
+          ...(got.approvals ? { approvals: got.approvals } : {}),
+          ...(got.coordinationPolicy ? { coordinationPolicy: got.coordinationPolicy } : {}),
+        }
         setAnswer({ channel, scope, nonce, state: { status: 'ready', ...list } })
         setShown({ channel, scope, branches: got.branches })
       },

@@ -1,4 +1,4 @@
-import { branchApprovalsOf, canonicalJson, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, lookAddressesIn, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, canonicalJson, coordinationPolicyOf, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, lookAddressesIn, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { isPipelinedStore, type DecidedCommit, type PipelinedCommitStore } from "./group-commit";
 import { PipelineBrokenError, StaleLeaseError, keyReusedOutcome, mergeHistory, withoutCommandDigest, type CommitOutcome, type CommitStore, type StoreHeadSnapshot } from "./store";
@@ -114,6 +114,9 @@ function changesHiddenNotes(head: ModelState, change: Changeset): boolean {
 
 /** Why a person who is not a model manager can't change the branch approval rule. */
 export const BRANCH_APPROVALS_MANAGER_ONLY = "Only the model's owner (a model manager) can change whether branches ask for approval at each step. Ask them to change it on Main.";
+
+/** Why a person who is not a model manager can't change the cross-branch coordination policy. */
+export const COORDINATION_POLICY_MANAGER_ONLY = "Only the model's owner (a model manager) can change the cross-branch coordination policy. Ask them to change it on Main.";
 
 /** Why an edit that touches manager-only records is refused, naming the role it needs. */
 export function managerOnlyRefusal(records: readonly ManagedRecordChange[]): string {
@@ -453,6 +456,9 @@ export class Sequencer {
         const settings = decision.changeset.settings;
         if (settings && branchApprovalsOf(settings) !== branchApprovalsOf(head.settings)) {
           return { ok: false, error: { code: "forbidden", message: BRANCH_APPROVALS_MANAGER_ONLY, elementIds: [] } };
+        }
+        if (settings && coordinationPolicyOf(settings).routine !== coordinationPolicyOf(head.settings).routine) {
+          return { ok: false, error: { code: "forbidden", message: COORDINATION_POLICY_MANAGER_ONLY, elementIds: [] } };
         }
       }
       if (decision.ok && server.withoutFiles) {

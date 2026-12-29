@@ -26,6 +26,7 @@ import {
   storeHistory,
   kernelScheduleEvaluator,
   mergeSessionHandler,
+  createDurableCoordinationPublisher,
   sequencerLander,
   receivedReader,
   type ReceivedReader,
@@ -48,7 +49,7 @@ import {
   type LineageStore,
 } from "@permitzip/bim-sync/lineages";
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
-import { ForkHistoryError, branchAcceptsEdits, branchClosedMessage, branchModelId, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
+import { ForkHistoryError, applyChangeset, branchAcceptsEdits, branchClosedMessage, branchModelId, parseBranchModelId, releaseClaimsOnClosedLine, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { authorityProtocol } from "./authority-protocol";
 import { bindServedModelState, ensureFirstPartyAddOns, setInstalledPacks, touchesModelSetup } from "./packs";
@@ -57,6 +58,7 @@ import { loadConfig, servedModelId, type ServedModels } from "./config";
 import { OPENING_ELSEWHERE, RECONNECTING, REFRESHING_SIGN_IN, REVOKED, WRONG_MODEL } from "./messages";
 import { connect, LeaseHeldError, loadHeadTimed, PostgresCommitStore, type QuerySql } from "./pg-store";
 import { PgBranchRegistry, loadBranchHead, type BaseSource } from "./pg-branches";
+import { PgCoordinationStore } from "./pg-coordination";
 import { PgLineageStore } from "./lineages/store";
 import { PgLineageCheckpointStore, lineageCheckpointer } from "./lineages/checkpoints";
 import { connectionLineageFor, copyLine, recheckCopyRights } from "./lineages/admission";
@@ -178,6 +180,7 @@ class NoSuchBranchError extends Error {
 }
 
 const pgBranches = new PgBranchRegistry(sql);
+const pgCoordination = new PgCoordinationStore(sql);
 /** Round 11 (W11): copies with a purpose over the branch rows, and their checkpoints. */
 const pgLineages = new PgLineageStore(sql, pgBranches);
 const lineageCheckpoints = new PgLineageCheckpointStore(sql);
@@ -215,7 +218,7 @@ function branchChanged(ref: BranchRef): BranchRef {
   return ref;
 }
 
-const branchRegistry: BranchRegistry & LineageStore & ChildLineageRegistry = {
+const baseBranchRegistry: BranchRegistry & LineageStore & ChildLineageRegistry = {
   list: (base) => pgBranches.list(base),
   rows: (base) => pgLineages.rows(base),
   createCopy: (input) => pgLineages.createCopy(input),
@@ -226,6 +229,12 @@ const branchRegistry: BranchRegistry & LineageStore & ChildLineageRegistry = {
   versions: (id) => pgBranches.versions(id),
   saveVersion: (input) => pgBranches.saveVersion(input),
   deleteVersion: (id, versionId) => pgBranches.deleteVersion(id, versionId),
+};
+
+const branchRegistry: BranchRegistry & LineageStore & ChildLineageRegistry = {
+  ...baseBranchRegistry,
+  coordination: (base) => pgCoordination.read(base),
+  changeCoordination: (base, change) => pgCoordination.change(base, change),
 };
 
 /** A base's changesets after a revision, from the database (reusing an existing snapshot transaction when given). */
@@ -377,7 +386,16 @@ function mergeHandler(input: {
       logMergeReply({ branch: input.service.current() ?? input.branchRef }, reply);
       if (reply.type !== "merge_apply_result" || !reply.allLanded) return;
       try {
-        branchChanged(await pgBranches.markMerged(input.modelId));
+        const mergedRef = await pgBranches.markMerged(input.modelId);
+        branchChanged(mergedRef);
+        if (await pgCoordination.available().catch(() => false)) {
+          const allBranches = await pgBranches.list(mergedRef.baseModelId).catch(() => []);
+          const closedLines = new Set(allBranches.filter((b) => b.state === "closed" || b.state === "merged").map((b) => b.branchId));
+          closedLines.add(mergedRef.branchId);
+          await pgCoordination
+            .change(mergedRef.baseModelId, (state) => releaseClaimsOnClosedLine(state, mergedRef.branchId, Date.now(), closedLines))
+            .catch((err: unknown) => console.error("[bim-authority] releasing claims on merged branch failed", { modelId: input.modelId, err }));
+        }
       } catch (err) {
         console.error("[bim-authority] every part landed but marking the branch merged failed; it stays open", { branch: input.modelId, err });
       }
@@ -496,15 +514,68 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const received = parentLineageId && branchRef
     ? receivedReader({ baseModelId, rows: () => pgLineages.rows(baseModelId), line: mergeInto.line, decided: mergeInto.decided }, branchRef.branchId, () => parentLineageId)
     : undefined;
+  const coordinationReady = await pgCoordination.available().catch(() => false);
+  const broadcastCoordinationChanged = (latestSeq: number): void => {
+    for (const [id, runtime] of models) {
+      const baseOf = parseBranchModelId(id)?.baseModelId ?? id;
+      if (baseOf === baseModelId) runtime.hub.announceCoordinationChanged(latestSeq);
+    }
+  };
   branchService = new BranchService({
     modelId,
-    registry: branchRegistry,
+    registry: coordinationReady ? branchRegistry : baseBranchRegistry,
     history: ownHistory,
     mergeInto,
     ...(mainHistory ? { main: mainHistory } : {}),
     historyOfBranch,
     branch: branchRef,
     head: () => sequencer.head(),
+    ...(branchRef ? { mainHead: () => baseSourceFor(baseModelId).head() } : {}),
+    readLineHead: async (lineId: string) => {
+      const targetId = lineId === "main" ? baseModelId : `${baseModelId}~${lineId}`;
+      const live = models.get(targetId);
+      if (live) return live.sequencer.head();
+      if (lineId === "main") return baseSourceFor(baseModelId).head();
+      return lineageSourceFor(targetId).head().catch(() => null);
+    },
+    answerQuestionOnLine: async (input) => {
+      const targetId = input.lineId === "main" ? baseModelId : `${baseModelId}~${input.lineId}`;
+      try {
+        const opened = await runtimeFor(targetId);
+        const targetHead = await opened.runtime.sequencer.head();
+        const q = targetHead.elements[input.questionId];
+        if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
+        if (q.status === "answered") {
+          const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
+          return {
+            ok: false,
+            alreadyAnswered: true,
+            ...(existingAnswer ? { existingAnswer } : {}),
+            reason: `Question "${input.questionId}" is already answered.`,
+          };
+        }
+        const outcome = await opened.runtime.sequencer.submit({
+          idempotencyKey: `coord-answer-${input.questionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          baseRevision: targetHead.revision,
+          actor: input.actor,
+          command: {
+            type: "answer_question",
+            questionId: input.questionId as import("@permitzip/bim-kernel").ElementId,
+            answer: input.answer,
+            at: new Date().toISOString(),
+          },
+        });
+        return outcome.status === "committed" ? { ok: true } : { ok: false, reason: outcome.error.message };
+      } catch (err) {
+        if (err instanceof LeaseHeldError) {
+          return { ok: false, reason: "The question's branch is open on another server right now; answer it there." };
+        }
+        console.error("[bim-authority] answering question after decision confirmation failed", { targetId, questionId: input.questionId, err });
+        return { ok: false, reason: "Could not record the question answer automatically." };
+      }
+    },
+    onCoordinationChanged: broadcastCoordinationChanged,
+    hasPendingCoordination: () => hasPendingCoordinationForBase(baseModelId),
     ...(branchRef && mainHistory && baseSource && parentModelId
       ? {
           rebase: (who, resolutions) =>
@@ -608,17 +679,52 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const storage = store.storageFeatures();
   // The head as last committed, for what a comparison left unchanged (quantity deltas measure it from here).
   let headNow: ModelState = head;
+  const coordPublisher = createDurableCoordinationPublisher({
+    registry: branchRegistry,
+    baseModelId,
+    sourceLine: branchRef?.branchId ?? "main",
+    branchName: () => service.current()?.name ?? branchRef?.name ?? "Main",
+    readHead: async () => {
+      const next = await sequencer.head();
+      headNow = next;
+      return next;
+    },
+    initialHead: head,
+    enabled: () => coordinationReady,
+    onPublished: broadcastCoordinationChanged,
+    logPrefix: "[bim-authority]",
+  });
+  registerPendingCoordinationCheck(baseModelId, modelId, () => coordPublisher.hasPending());
   onRebased = (next) => {
     headNow = next;
+    coordPublisher.resetHead(next);
     bindServedModelState(next);
   };
-  sequencer.onCommit(() => {
-    sequencer
-      .head()
-      .then((next) => {
-        headNow = next;
-      })
-      .catch((err: unknown) => console.error("[bim-authority] reading the head after a commit failed", { modelId, err }));
+  sequencer.onCommit((changeset) => {
+    // Always advance `headNow` on every commit independently of coordination storage so hosted quantity comparisons stay current (B1/Codex #4).
+    if (Number(headNow.revision) + 1 === Number(changeset.revision)) {
+      try {
+        headNow = applyChangeset(headNow, changeset);
+      } catch {
+        sequencer
+          .head()
+          .then((next) => {
+            if (Number(next.revision) >= Number(headNow.revision)) headNow = next;
+          })
+          .catch(() => {});
+      }
+    } else {
+      sequencer
+        .head()
+        .then((next) => {
+          if (Number(next.revision) >= Number(headNow.revision)) headNow = next;
+        })
+        .catch(() => {});
+    }
+    coordPublisher.onCommit(changeset);
+  });
+  sequencer.onDurable((rev) => {
+    coordPublisher.onDurable(rev);
   });
   const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals, ...(received ? { received } : {}) }) : null;
   const lineages = new LineageService({
@@ -718,6 +824,26 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   return runtime;
 }
 
+const pendingCoordChecksByBase = new Map<string, Map<string, () => boolean>>();
+function registerPendingCoordinationCheck(baseModelId: string, modelId: string, check: () => boolean): void {
+  let byModel = pendingCoordChecksByBase.get(baseModelId);
+  if (!byModel) pendingCoordChecksByBase.set(baseModelId, (byModel = new Map<string, () => boolean>()));
+  byModel.set(modelId, check);
+}
+function clearPendingCoordinationCheck(modelId: string): void {
+  const base = parseBranchModelId(modelId)?.baseModelId ?? modelId;
+  const byModel = pendingCoordChecksByBase.get(base);
+  if (!byModel) return;
+  byModel.delete(modelId);
+  if (byModel.size === 0) pendingCoordChecksByBase.delete(base);
+}
+function hasPendingCoordinationForBase(baseModelId: string): boolean {
+  const byModel = pendingCoordChecksByBase.get(baseModelId);
+  if (!byModel) return false;
+  for (const check of byModel.values()) if (check()) return true;
+  return false;
+}
+
 /**
  * Stop serving a model: no more commits, clients told plainly and disconnected
  * (they reconnect through the edge to whoever owns it next), lease released.
@@ -726,6 +852,7 @@ function retire(modelId: string, reason: LeaseLossReason | "stale_lease_on_write
   const runtime = models.get(modelId);
   if (!runtime) return;
   models.delete(modelId);
+  clearPendingCoordinationCheck(modelId);
   unbindModelPacks(modelId);
   runtime.hub.halt(RECONNECTING);
   runtime.keeper.stop();

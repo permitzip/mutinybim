@@ -3,7 +3,7 @@
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
-import type { BranchRef } from '@permitzip/bim-kernel'
+import type { BranchRef, ClaimViewItem } from '@permitzip/bim-kernel'
 import Archive from 'lucide-react/icons/archive'
 import GitPullRequest from 'lucide-react/icons/git-pull-request'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
@@ -68,6 +68,8 @@ export interface BranchHeaderProps {
   /** Opens a branch's waiting merge proposal (Checklist › Merges). Absent: the badge shows without an action. */
   readonly onReviewProposal?: (branch: BranchRef, proposal: BranchProposal) => void
   /** Changes when this page proposed a merge, so the badges are read again. */
+  /** Active coordination claims by branch id, shown in the Branch dropdown. */
+  readonly claimsByBranch?: ReadonlyMap<string, readonly ClaimViewItem[]>
   readonly proposalsRefreshKey?: number
   readonly railWidth?: number
   /** The open sheets and views, filling the rest of the band above the drawing. */
@@ -92,7 +94,7 @@ const NO_BRANCHES: readonly BranchRef[] = []
  * a branch writes `?branch=` into the page address, which the Building Model
  * reads to connect, and which the thread's workspace bookmark keeps for its agent.
  */
-export function BranchHeader({ channel, connected, canEdit, approvals, manager = null, approvalsOnMain = false, onApprovalsOnMain, revision, versions, versionError, retryVersions, startFrom, onPersonChose, onBranchesLoaded, actions, trailing, onProposeMerge, mergeBlocked, projectName, projectId, onReviewProposal, proposalsRefreshKey, railWidth, children }: BranchHeaderProps) {
+export function BranchHeader({ channel, connected, canEdit, approvals, manager = null, approvalsOnMain = false, onApprovalsOnMain, revision, versions, versionError, retryVersions, startFrom, onPersonChose, onBranchesLoaded, actions, trailing, onProposeMerge, mergeBlocked, projectName, projectId, onReviewProposal, claimsByBranch, proposalsRefreshKey, railWidth, children }: BranchHeaderProps) {
   const { router, pathname, searchParams: search } = useEditorNavigation()
   const { state, reload, create, close, rebaseFromMain, mergeInto, canMergeInto } = useBranches(channel, connected, projectId)
   const canRefresh = state.status !== 'unavailable' && connected
@@ -241,6 +243,7 @@ export function BranchHeader({ channel, connected, canEdit, approvals, manager =
               ? { ...state, branches: listed.map((b) => b === entry ? current : b) }
               : state}
             proposals={proposals}
+            {...(claimsByBranch ? { claimsByBranch } : {})}
             {...(onReviewProposal ? { onReviewProposal } : {})}
             onOpenChange={(isOpen) => {
               if (isOpen) refresh()

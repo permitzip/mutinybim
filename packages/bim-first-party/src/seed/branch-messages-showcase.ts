@@ -33,6 +33,11 @@ export function branchMessagesShowcaseCommands(): readonly Command[] {
         paragraph("4. Read the summary on the branch that asked. The reply is waiting there. Its revision has not changed, and its open previews still apply."),
         paragraph("5. Answer the question on its own branch to close it. Neither branch lists it after that."),
         paragraph("6. Every read uses the reader's own access. A branch they can't open is never read. Asking and replying need the same approval as any edit."),
+        paragraph(""),
+        paragraph("COORDINATE AGENTS ACROSS BRANCHES (ISSUE #2793)", true),
+        paragraph("7. Open Coordination in the branch header to see active claims, dependencies, cross-branch equipment changes and decisions waiting for confirmation."),
+        paragraph("8. Run the agent-coordination example to claim work (first claimant leads), declare a dependency on CRAH-1 or propose a sourced decision."),
+        paragraph("9. Routine claims and dependencies run quietly under Main's coordination rule; confirming a sourced decision always asks the controlling person."),
       ],
     },
   ];

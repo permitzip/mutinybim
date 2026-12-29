@@ -53,7 +53,7 @@ import { actorColor, type ActorRef, type ScheduleServerMessage } from "./schedul
 import { ScheduleSubscriptions, type ScheduleMetrics } from "./schedules/subscriptions";
 import type { Sequencer } from "./sequencer";
 import { StaleLeaseError, type CommitOutcome } from "./store";
-import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_UNAVAILABLE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, isBranchClientMessage } from "./branches/protocol";
+import { BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_UNAVAILABLE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, isBranchClientMessage } from "./branches/protocol";
 import { BranchRefusal } from "./branches/registry";
 import { answerUndoHistory } from "./branches/undo-history";
 import type { PrincipalLineage } from "./authorization";
@@ -158,6 +158,8 @@ export interface ConnectionPrincipal {
   readonly fileAccountId?: string;
   /** Set by a host that withholds private record notes from this connection. */
   readonly privateNotesHidden?: true;
+  /** Explicit entitlement to read restricted internal decision sources (#2793). Absent defaults to deny except for managers without hidden notes. */
+  readonly canViewRestrictedSources?: boolean;
   /** Tell the editor its effective permissions for this copy. Defaults to on for role-aware hosts. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -342,6 +344,7 @@ export class SyncHub {
       ...(options.branches ? [BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE] : []),
       ...(options.branches?.servesCoverage() ? [HISTORY_COVERAGE_READ_FEATURE] : []),
       ...(options.branches?.servesMergeInto() ? [BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE] : []),
+      ...(options.branches?.servesCoordination() ? [BRANCHES_COORDINATION_FEATURE] : []),
       ...(options.merge ? [MERGE_FEATURE] : []),
       ...(options.quantityDelta ? [QUANTITY_DELTA_FEATURE] : []),
       ...(options.lineages ? options.lineages.features() : []),
@@ -799,7 +802,31 @@ export class SyncHub {
       const actorId = msg.type === "branch_create" && principal.actorId === "*"
         ? this.boundActor(conn.id, principal)?.id ?? principal.actorId
         : principal.actorId;
-      const reply = branches ? await branches.handle(msg, { ...principal, actorId, current: () => this.principalOf(conn.id) }, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      const reply = branches
+        ? await branches.handle(
+            msg,
+            {
+              ...principal,
+              actorId,
+              actor: this.boundActor(conn.id, principal),
+              canViewRestrictedSources:
+                principal.canViewRestrictedSources === true ||
+                (principal.canManage === true && principal.privateNotesHidden !== true),
+              current: () => {
+                const latest = this.principalOf(conn.id);
+                if (!latest) return null;
+                return {
+                  ...latest,
+                  actor: this.boundActor(conn.id, latest),
+                  canViewRestrictedSources:
+                    latest.canViewRestrictedSources === true ||
+                    (latest.canManage === true && latest.privateNotesHidden !== true),
+                };
+              },
+            },
+            (head) => this.visibleRevision(conn.id, head),
+          )
+        : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
       if (reply.type === "branch_rebase_result" && reply.status === "rebased") {
         await this.broadcastWelcome();
       }
@@ -1588,6 +1615,20 @@ export class SyncHub {
     const data = JSON.stringify({ type: "branch_state", branch } satisfies ServerMessage);
     for (const conn of this.connections.values()) {
       if (!this.principals.has(conn.id) || !peerHas(this.peers.get(conn.id), BRANCHES_STATE_BROADCAST_FEATURE)) continue;
+      this.metrics.bytesOut += data.length;
+      conn.send(data);
+    }
+  }
+
+  /**
+   * Notifies signed-in coordination-capable peers that the shared board moved
+   * to `latestSeq`. Sends only the sequence number — never branch names or
+   * record contents — so every client still reads through its own access filter.
+   */
+  announceCoordinationChanged(latestSeq: number): void {
+    const data = JSON.stringify({ type: "coordination_changed", latestSeq } satisfies ServerMessage);
+    for (const conn of this.connections.values()) {
+      if (!this.principals.has(conn.id) || !peerHas(this.peers.get(conn.id), BRANCHES_COORDINATION_FEATURE)) continue;
       this.metrics.bytesOut += data.length;
       conn.send(data);
     }

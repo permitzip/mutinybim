@@ -37,7 +37,7 @@
  * notes, and the audience projection decides who reads them.
  */
 import { forkLineage, lineageModelId, ROOT_LINEAGE_ID, type LineageRoleId } from "@permitzip/bim-kernel/lineages";
-import { asRevision, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { appendCoordinationEvents, asRevision, proposeCoordinationDecision, upsertCoordinationClaim, upsertCoordinationDependencies, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { SHOWCASE_BRANCH_QUESTION, SHOWCASE_CANOPY_WALL, SHOWCASE_CHECKS_BRANCH, SHOWCASE_CHECKS_PART, SHOWCASE_CHECKS_SHEET, SHOWCASE_CLOSABLE_BRANCH, SHOWCASE_FACADE_BRANCH, SHOWCASE_LEVELS_BRANCH, SHOWCASE_MEZZANINE_LEVEL, SHOWCASE_MEZZANINE_WALL, SHOWCASE_STOREFRONT_WALL, SHOWCASE_STORED_BRANCH, SHOWCASE_STORED_MATERIAL, SHOWCASE_STORED_TYPE, SHOWCASE_STORED_TYPE_DEFINITION, SHOWCASE_TRADE_BRANCH, SHOWCASE_UNIFIED_BRANCH } from "@permitzip/bim-first-party/seed";
 
@@ -281,5 +281,128 @@ export async function seedShowcaseCopies(host: InMemoryBranchHost, now: () => st
       }
     }
   }
+  await seedShowcaseCoordination(host, base, now);
   return made;
+}
+
+/**
+ * Seeds cross-branch agent coordination records on the Showcase Campus so
+ * `npm run demo` immediately demonstrates active claims, a declared
+ * dependency on CRAH-1, a cross-branch change note and a sourced decision
+ * waiting for confirmation (#2793).
+ */
+async function seedShowcaseCoordination(host: InMemoryBranchHost, baseModelId: string, now: () => string): Promise<void> {
+  if (!host.registry.changeCoordination || !host.registry.coordination) return;
+  const existing = await host.registry.coordination(baseModelId);
+  if (existing.claims.length > 0 || existing.decisions.length > 0) return;
+
+  const rows = await host.registry.rows(baseModelId);
+  const gcRow = rows.find((r) => r.lineage.name === "GC busway coordination");
+  const mepRow = rows.find((r) => r.lineage.name === "MEP option: 2N CRAH study");
+  if (!gcRow || !mepRow) return;
+
+  const timestamp = now();
+  const nowMs = Date.parse(timestamp) || Date.now();
+  let seqId = 1;
+  const nextId = () => `showcase-coord-${seqId++}`;
+  const gcOwner = { personId: "firm:gc", personName: "GC Coordinator", agentId: "agent:gc-coord", name: "GC Busway Agent", kind: "agent" as const };
+  const mepOwner = { personId: "firm:mep-eor", personName: "MEP Lead", agentId: "agent:mep-crah", name: "MEP Sizing Agent", kind: "agent" as const };
+
+  await host.registry.changeCoordination(baseModelId, (state) => {
+    let next = state;
+    const c1 = upsertCoordinationClaim(
+      next,
+      {
+        id: "claim-showcase-gc-busway",
+        line: gcRow.lineage.id,
+        title: "Busway clearance & hanger layout around CRAH-1",
+        summary: "Confirming 36 in. front service clearance and hanger spacing along Data Hall 01 busway.",
+        actor: gcOwner,
+        scope: { disciplines: ["electrical"], areas: ["Data Hall 01"], elementIds: ["dc-crah-1"] },
+        status: "active",
+      },
+      nowMs,
+      nextId,
+    );
+    if (c1.ok) next = c1.state;
+    const c2 = upsertCoordinationClaim(
+      next,
+      {
+        id: "claim-showcase-mep-crah",
+        line: mepRow.lineage.id,
+        title: "2N CRAH capacity & secondary CHW loop study",
+        summary: "Evaluating CRAH-1 service split and redundant CRAH-1S placement in Data Hall 01.",
+        actor: mepOwner,
+        scope: { disciplines: ["mechanical"], areas: ["Data Hall 01"], elementIds: ["dc-crah-1", "dc-crah-2n-opt"] },
+        status: "active",
+      },
+      nowMs,
+      nextId,
+    );
+    if (c2.ok) next = c2.state;
+    const d1 = upsertCoordinationDependencies(
+      next,
+      {
+        line: gcRow.lineage.id,
+        actor: gcOwner,
+        items: [
+          {
+            kind: "element",
+            origin: "declared",
+            elementIds: ["dc-crah-1"],
+            fields: ["serves", "chw_loop"],
+            assumption: "Busway clearance and hanger layout assumes CRAH-1 serves Data Hall 01 on the primary CHW loop.",
+          },
+        ],
+      },
+      nowMs,
+      nextId,
+    );
+    if (d1.ok) next = d1.state;
+    next = appendCoordinationEvents(next, [
+      {
+        id: nextId(),
+        kind: "handoff_note",
+        sourceLine: mepRow.lineage.id,
+        sourceBranchName: mepRow.lineage.name,
+        sourceRevision: Number(mepRow.lineage.parent?.revision ?? 0) + 2,
+        actor: mepOwner,
+        at: timestamp,
+        elementId: "dc-crah-1",
+        elementLabel: "CRAH-1",
+        deltas: [{ field: "serves", label: "Serves", previous: "Data Hall 01", next: "Data Hall 01 (2N option, study only)" }],
+        summary: "CRAH-1 updated for 2N study and CRAH-1S added in Data Hall 01",
+        note: "Check busway hanger clearance on the north aisle before freezing busway elevation.",
+        connectedIds: ["dc-crah-2n-opt"],
+        affectedDisciplines: ["electrical", "mechanical"],
+        affectedAreas: ["Data Hall 01"],
+      },
+    ]).state;
+    const dec1 = proposeCoordinationDecision(
+      next,
+      {
+        id: "dec-showcase-crah-clearance",
+        line: mepRow.lineage.id,
+        questionId: "q-g713-busway",
+        questionLine: gcRow.lineage.id,
+        questionText: "Can CRAH-1 keep 36 in. clear on the busway side?",
+        title: "Maintain 36 in. clear on busway side of CRAH-1",
+        decision: "Hold 36 in. clear corridor between CRAH-1 front access panel and overhead busway tap boxes per OAC alignment.",
+        source: {
+          kind: "document",
+          title: "OAC Meeting Minutes #14 — Data Hall 01 Equipment Clearance",
+          ref: "Section 4.2, Data Hall 01 MEP/GC Coordination",
+          excerpt: "Confirmed 36 in. minimum unobstructed front service clearance on CRAH-1 busway side.",
+          restricted: false,
+        },
+        actor: mepOwner,
+        affectsDisciplines: ["electrical", "mechanical"],
+        elementIds: ["dc-crah-1"],
+      },
+      nowMs,
+      nextId,
+    );
+    if (dec1.ok) next = dec1.state;
+    return next;
+  });
 }

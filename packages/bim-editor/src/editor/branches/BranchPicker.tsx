@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { branchCreator, type BranchRef } from '@permitzip/bim-kernel'
+import { branchCreator, type BranchRef, type ClaimViewItem } from '@permitzip/bim-kernel'
 import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
 import { Badge } from '@permitzip/bim-ui'
 import CheckIcon from 'lucide-react/icons/check'
@@ -56,6 +56,8 @@ export interface BranchPickerProps {
   readonly cantStartReason: string | null
   /** Branches with a pending merge proposal, by branch id (absent: this host has no merge review). */
   readonly proposals?: ReadonlyMap<string, BranchProposal>
+  /** Active coordination claims by branch id (`main` or branchId), shown subtly beside open branches. */
+  readonly claimsByBranch?: ReadonlyMap<string, readonly ClaimViewItem[]>
   /** Opens a branch's waiting merge proposal. Absent: the badge shows without an action. */
   readonly onReviewProposal?: (branch: BranchRef, proposal: BranchProposal) => void
   /** The menu opened or closed (the header asks the server for a fresh list as it opens). */
@@ -96,7 +98,7 @@ function BranchStatusBadge({ words }: { readonly words: string | null }) {
  * "No branches yet" are shown in the menu. A server without branches shows
  * nothing (`unavailable`).
  */
-export function BranchPicker({ current, currentActions, creatorNames, state, onOpen, onNewBranch, onApprovals, manager = null, onRetry, cantStartReason, proposals, onReviewProposal, onOpenChange }: BranchPickerProps) {
+export function BranchPicker({ current, currentActions, creatorNames, state, onOpen, onNewBranch, onApprovals, manager = null, onRetry, cantStartReason, proposals, claimsByBranch, onReviewProposal, onOpenChange }: BranchPickerProps) {
   const viewerId = useOptionalEditorHost()?.identity.userId
   if (state.status === 'unavailable') return null
   const branches = state.status === 'ready' ? state.branches : []
@@ -121,6 +123,8 @@ export function BranchPicker({ current, currentActions, creatorNames, state, onO
   const rule = current === null || isOpenBranch(current) ? approvalRuleWords(state, current !== null) : null
   const row = (b: BranchRef) => {
     const proposal = isOpenBranch(b) ? proposals?.get(b.branchId) : undefined
+    const activeClaims = isOpenBranch(b) ? claimsByBranch?.get(b.branchId) : undefined
+    const leadClaim = activeClaims?.find((c) => c.role === 'lead') ?? activeClaims?.[0]
     return (
       <DropdownMenuGroup key={b.modelId}>
         <DropdownMenuItem onSelect={() => onOpen(b)} data-testid="branch-row" data-branch-state={b.state} data-proposal={proposal && (proposal.review ?? 'pending')}>
@@ -131,6 +135,12 @@ export function BranchPicker({ current, currentActions, creatorNames, state, onO
               {creator(b)}
             </span>
             <span className="text-xs text-muted-foreground" data-testid="branch-parent-label">{branchRevisionLabel(b, parentNameOf(b, branches))}</span>
+            {leadClaim ? (
+              <span className="truncate text-xs text-(--mutiny-accent)" data-testid="branch-claim-hint">
+                {leadClaim.title} · {leadClaim.actor.personName ?? leadClaim.actor.name}
+                {activeClaims && activeClaims.length > 1 ? ` (+${activeClaims.length - 1})` : ''}
+              </span>
+            ) : null}
             <BranchStatusBadge words={branchStatusWords(b, proposal)} />
           </span>
         </DropdownMenuItem>

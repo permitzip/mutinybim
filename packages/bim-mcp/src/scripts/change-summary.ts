@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { branchApprovalsOf, type BranchApprovals, canonicalJson, describedRecordWords, executeCommand, isLiveElement, recordsDescribing, withUpgradePolicy, type BranchBase, type CommandContext, type ModelState, type StoryRead } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, type BranchApprovals, canonicalJson, coordinationPolicyOf, type CoordinationRoutineMode, describedRecordWords, executeCommand, isLiveElement, recordsDescribing, withUpgradePolicy, type BranchBase, type CommandContext, type ModelState, type StoryRead } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { applyConsequences, landingOf, type ApplyConsequences, type ModelSlice, type ScriptOutput } from "@permitzip/bim-script";
 import { scriptApprovalTier, type ScriptApprovalTier, type ScriptChangeSummary } from "./tier";
@@ -50,6 +50,8 @@ export interface ScriptEditChangeReport extends ScriptChangeReport {
 export interface ScriptChangeReport {
   /** Derived from the checked model transition, independently of the script label. */
   readonly branchApprovalChange?: BranchApprovals;
+  /** Derived from the checked model transition when `set_coordination_policy` runs on Main. */
+  readonly coordinationPolicyChange?: CoordinationRoutineMode;
   readonly resolvedStoreys?: readonly StoryRead[];
   /** Records about something a step deletes that the script did not read, so its own report couldn't name them. */
   readonly unreadRecords?: readonly string[];
@@ -77,16 +79,21 @@ export const BRANCH_MERGE_INTO_APPROVAL_REASON = "Merging one branch into anothe
 
 export const BRANCH_PROPOSAL_APPROVAL_REASON = "Saving a proposal requires approval each time. This does not approve or apply the merge.";
 
+export const SOURCED_DECISION_CONFIRM_REASON = "Confirming or rejecting a sourced project decision always requires explicit confirmation by the controlling person.";
+
 export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
   const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
+  const act = output.branchAction;
   const tier: ScriptApprovalTier =
-    output.branchAction.action === "pull_comment"
+    act.action === "pull_comment"
       ? { tier: "ask_every_time", reasons: ["Publishing a comment to a model pull request requires approval each time."] }
-      : output.branchAction.action === "propose_merge"
+      : act.action === "coordination_decide" && (act.mode === "confirm" || act.mode === "reject")
+        ? { tier: "ask_every_time", reasons: [SOURCED_DECISION_CONFIRM_REASON] }
+      : act.action === "propose_merge"
       ? { tier: "ask_every_time", reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] }
-      : output.branchAction.action === "close"
+      : act.action === "close"
         ? { tier: "ask_every_time", reasons: [BRANCH_CLOSE_APPROVAL_REASON] }
-        : output.branchAction.action === "merge_into"
+        : act.action === "merge_into"
           ? { tier: "ask_every_time", reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] }
           : { tier: "session_allowed" };
   return { summary, tier, changedIds: [] };
@@ -138,7 +145,9 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
     }
     const nextRule = branchApprovalsOf(model.settings);
     const policyChanged = nextRule !== branchApprovalsOf(head.settings);
-    const touchesSignoffs = policyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
+    const nextCoordRule = coordinationPolicyOf(model.settings).routine;
+    const coordPolicyChanged = nextCoordRule !== coordinationPolicyOf(head.settings).routine;
+    const touchesSignoffs = policyChanged || coordPolicyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
     const summary: ScriptChangeSummary = { creates, edits, deletes, crossSystem: false, touchesSignoffs, insidePreviewedScope: !outside };
     const alternate = () => {
       const other = editsChange(head, output, slice, branchBase, ALTERNATE_CONTEXT);
@@ -148,6 +157,6 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
       before: head, after: model, changedIds: changed, previewedElements: slice.elements, exports: output.exports ?? [],
       operations: output.batches.flatMap((b) => b.commands.map((c) => c.type)),
     });
-    return { summary, tier: scriptApprovalTier(summary), changedIds: [...changed], consequences, after: model, alternate, ...(unreadRecords.size > 0 ? { unreadRecords: [...unreadRecords] } : {}), ...(policyChanged ? { branchApprovalChange: nextRule } : {}), ...(resolvedStoreys.length ? { resolvedStoreys } : {}) };
+    return { summary, tier: scriptApprovalTier(summary), changedIds: [...changed], consequences, after: model, alternate, ...(unreadRecords.size > 0 ? { unreadRecords: [...unreadRecords] } : {}), ...(policyChanged ? { branchApprovalChange: nextRule } : {}), ...(coordPolicyChanged ? { coordinationPolicyChange: nextCoordRule } : {}), ...(resolvedStoreys.length ? { resolvedStoreys } : {}) };
   });
 }

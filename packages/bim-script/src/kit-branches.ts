@@ -1,8 +1,29 @@
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptBranchMergeIntoResolution, ScriptBranchRebaseResolution } from "./output";
-import { isReadonlyArray, branchApprovalsOf, type CompareToBaseOption, hasMergeResolutionValue, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
+import {
+  isReadonlyArray,
+  branchApprovalsOf,
+  claimInputProblem,
+  coordinationPolicyOf,
+  decisionInputProblem,
+  type CompareToBaseOption,
+  type ClaimRole,
+  type ClaimStatus,
+  type CoordinationPolicy,
+  type CoordinationRoutineMode,
+  type CoordinationScope,
+  type DecisionSource,
+  type DependencyKind,
+  hasMergeResolutionValue,
+  mergeIncludeIdsSchema,
+  mergeIntoResolutionsInputSchema,
+  MAX_MERGE_RESOLUTIONS,
+  undoneRevisions,
+  type BranchApprovals,
+} from "@permitzip/bim-kernel";
 import type { SliceBranchQuestions } from "./branch-questions";
+import type { SliceBranchCoordination } from "./branch-coordination";
 import type { ScriptUndoHistory, SliceBranchInfo, SliceCompareToBase, SliceVariantReview } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } from "./working";
 
@@ -58,6 +79,82 @@ export interface BranchApprovalsSpec {
    */
   readonly approvals: BranchApprovals;
 }
+
+export interface BranchCoordinationPolicySpec {
+  /** `"autonomous"` (default) runs routine claims, dependencies and handoffs without extra prompts; `"ask_each_time"` asks before each. Confirming sourced decisions always asks. */
+  readonly routine: CoordinationRoutineMode;
+}
+
+export interface BranchCoordinationFilter {
+  readonly unseenOnly?: boolean;
+  readonly discipline?: string;
+}
+
+export type BranchClaimWorkSpec =
+  | {
+      readonly id?: string;
+      readonly title: string;
+      readonly summary?: string;
+      readonly status?: ClaimStatus;
+      readonly role?: ClaimRole;
+      readonly scope?: CoordinationScope;
+    }
+  | {
+      readonly release: true;
+      readonly claimId?: string;
+    };
+
+export interface BranchDependencyInput {
+  readonly id?: string;
+  readonly claimId?: string;
+  readonly kind?: DependencyKind;
+  readonly targetLine?: string;
+  /** Readable source branch id or name to snapshot the refreshed baseline from. */
+  readonly reviewFromLine?: string;
+  readonly elementIds?: readonly string[];
+  readonly fields?: readonly string[];
+  readonly questionId?: string;
+  readonly decisionId?: string;
+  readonly assumption: string;
+}
+
+export interface BranchDependOnSpec {
+  readonly dependencies?: readonly BranchDependencyInput[];
+  readonly removeDependencyIds?: readonly string[];
+  readonly replace?: boolean;
+  readonly handoff?: {
+    readonly summary: string;
+    readonly note?: string;
+    readonly elementIds?: readonly string[];
+    readonly affectedDisciplines?: readonly string[];
+    readonly affectedAreas?: readonly string[];
+  };
+  /** Mark all coordination updates seen through this sequence number. */
+  readonly ackSeq?: number;
+  /** Mark a single coordination update event seen without advancing the cumulative cursor. */
+  readonly ackEventSeq?: number;
+}
+
+export type BranchDecideSpec =
+  | {
+      readonly action: "propose";
+      readonly id?: string;
+      readonly questionId?: string;
+      readonly questionLine?: string;
+      readonly title: string;
+      readonly decision: string;
+      readonly source: DecisionSource;
+      readonly affectsDisciplines?: readonly string[];
+      readonly affectsAreas?: readonly string[];
+      readonly elementIds?: readonly string[];
+    }
+  | {
+      readonly action: "confirm" | "reject";
+      readonly decisionId: string;
+      readonly expectedSeq?: number;
+      readonly note?: string;
+      readonly shareSource?: boolean;
+    };
 
 export interface BranchUndoSpec {
   /** One of your own saved revisions; default: your newest one that isn't an undo and still stands. */
@@ -338,6 +435,152 @@ export const branches = {
   },
 
   /**
+   * Shared cross-branch coordination board (#2793): active claims across readable branches,
+   * this branch's recorded dependencies, relevant cross-branch changes with old/new values,
+   * sourced decisions and policy. Needs `reads: { coordination: true }`. Read-only: never
+   * creates claims or notifications. Null when the model server keeps no coordination board.
+   */
+  coordination(ctx: ScriptContext, filter: BranchCoordinationFilter = {}): SliceBranchCoordination | null {
+    const slice = workingSlice(ctx, "branches.coordination");
+    if (slice?.reads.coordination === undefined) throw new ScriptBuildError("branches.coordination: declare reads: { coordination: true } to read the coordination board.");
+    const read = slice.branchCoordination;
+    if (!read) return null;
+    const disc = filter.discipline?.trim().toLowerCase();
+    return {
+      ...read,
+      claims: disc ? read.claims.filter((c) => (c.scope.disciplines ?? []).some((d) => d.trim().toLowerCase() === disc)) : read.claims,
+      relevantChanges: read.relevantChanges.filter((r) => (!filter.unseenOnly || r.unseen) && (!disc || r.event.discipline?.toLowerCase() === disc || (r.event.affectedDisciplines ?? []).some((d) => d.toLowerCase() === disc))),
+    };
+  },
+
+  /**
+   * Claim, update, pause, complete, or release responsibility for work on the current branch.
+   * First claimant on overlapping scope leads; others can narrow scope, support, or declare
+   * `role: "alternative"`. Kept outside branch revisions (nothing to merge).
+   */
+  claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void {
+    if (!spec || typeof spec !== "object") throw new ScriptBuildError("branches.claimWork: pass { title, scope?, status?, role? } or { release: true }.");
+    if ("release" in spec && spec.release === true) {
+      recordBranchAction(ctx, "branches.claimWork", {
+        action: "coordination_claim",
+        claim: null,
+        ...(spec.claimId ? { claimId: validateBranchText(spec.claimId, "claimId", 100) } : {}),
+      });
+      return;
+    }
+    const claimSpec = spec as Exclude<BranchClaimWorkSpec, { readonly release: true }>;
+    const problem = claimInputProblem({ title: typeof claimSpec.title === "string" ? claimSpec.title : "", ...(claimSpec.summary !== undefined ? { summary: claimSpec.summary } : {}) });
+    if (problem) throw new ScriptBuildError(`branches.claimWork: ${problem}`);
+    recordBranchAction(ctx, "branches.claimWork", {
+      action: "coordination_claim",
+      claim: {
+        ...(claimSpec.id ? { id: validateBranchText(claimSpec.id, "id", 100) } : {}),
+        title: claimSpec.title.trim(),
+        ...(claimSpec.summary?.trim() ? { summary: claimSpec.summary.trim() } : {}),
+        ...(claimSpec.status ? { status: claimSpec.status } : {}),
+        ...(claimSpec.role ? { role: claimSpec.role } : {}),
+        ...(claimSpec.scope ? { scope: claimSpec.scope } : {}),
+      },
+    });
+  },
+
+  /**
+   * Record/refresh/remove element or assumption dependencies for this branch, share an explicit
+   * cross-discipline handoff update, and/or acknowledge seen updates (`ackSeq` or `ackEventSeq`).
+   */
+  dependOn(ctx: ScriptContext, spec: BranchDependOnSpec | BranchDependencyInput): void {
+    if (!spec || typeof spec !== "object") throw new ScriptBuildError("branches.dependOn: pass dependencies, removeDependencyIds, handoff, ackSeq, or ackEventSeq.");
+    const singleDep = "assumption" in spec && typeof spec.assumption === "string" ? spec : null;
+    const rawDeps = singleDep ? [singleDep] : ("dependencies" in spec ? spec.dependencies : undefined);
+    const hasDeps = Array.isArray(rawDeps) && rawDeps.length > 0;
+    const rawRemove = !singleDep && "removeDependencyIds" in spec ? spec.removeDependencyIds : undefined;
+    const hasRemove = Array.isArray(rawRemove) && rawRemove.length > 0;
+    const rawHandoff = !singleDep && "handoff" in spec ? spec.handoff : undefined;
+    const rawAckSeq = !singleDep && "ackSeq" in spec ? spec.ackSeq : undefined;
+    const rawAckEventSeq = !singleDep && "ackEventSeq" in spec ? spec.ackEventSeq : undefined;
+    const rawReplace = !singleDep && "replace" in spec ? spec.replace : undefined;
+    const hasHandoff = rawHandoff !== undefined;
+    const hasAck = rawAckSeq !== undefined || rawAckEventSeq !== undefined;
+    if (!hasDeps && !hasRemove && !hasHandoff && !hasAck) {
+      throw new ScriptBuildError("branches.dependOn: provide at least one of dependencies, removeDependencyIds, handoff, ackSeq, or ackEventSeq.");
+    }
+    const dependencies = rawDeps && rawDeps.length > 0
+      ? rawDeps.map((d, i) => ({
+          ...(d.id ? { id: validateBranchText(d.id, `dependencies[${i}].id`, 100) } : {}),
+          ...(d.claimId ? { claimId: validateBranchText(d.claimId, `dependencies[${i}].claimId`, 100) } : {}),
+          kind: d.kind ?? (d.questionId ? "question" : d.decisionId ? "decision" : d.elementIds?.length ? "element" : "assumption"),
+          ...(d.targetLine ? { targetLine: validateBranchText(d.targetLine, `dependencies[${i}].targetLine`, 100) } : {}),
+          ...(d.reviewFromLine ? { reviewFromLine: validateBranchText(d.reviewFromLine, `dependencies[${i}].reviewFromLine`, 100) } : {}),
+          ...(d.elementIds ? { elementIds: d.elementIds } : {}),
+          ...(d.fields ? { fields: d.fields } : {}),
+          ...(d.questionId ? { questionId: validateBranchText(d.questionId, `dependencies[${i}].questionId`, 120) } : {}),
+          ...(d.decisionId ? { decisionId: validateBranchText(d.decisionId, `dependencies[${i}].decisionId`, 120) } : {}),
+          assumption: validateBranchText(d.assumption, `dependencies[${i}].assumption`, 400),
+        }))
+      : undefined;
+    const removeDependencyIds = rawRemove && rawRemove.length > 0
+      ? rawRemove.map((id, i) => validateBranchText(id, `removeDependencyIds[${i}]`, 100))
+      : undefined;
+    const handoff = rawHandoff
+      ? {
+          summary: validateBranchText(rawHandoff.summary, "handoff.summary", 600),
+          ...(rawHandoff.note?.trim() ? { note: rawHandoff.note.trim().slice(0, 600) } : {}),
+          ...(rawHandoff.elementIds ? { elementIds: rawHandoff.elementIds } : {}),
+          ...(rawHandoff.affectedDisciplines ? { affectedDisciplines: rawHandoff.affectedDisciplines } : {}),
+          ...(rawHandoff.affectedAreas ? { affectedAreas: rawHandoff.affectedAreas } : {}),
+        }
+      : undefined;
+    recordBranchAction(ctx, "branches.dependOn", {
+      action: "coordination_depend",
+      ...(dependencies ? { dependencies } : {}),
+      ...(removeDependencyIds ? { removeDependencyIds } : {}),
+      ...(rawReplace ? { replace: true } : {}),
+      ...(handoff ? { handoff } : {}),
+      ...(rawAckSeq !== undefined ? { ackSeq: Math.max(0, Math.floor(rawAckSeq)) } : {}),
+      ...(rawAckEventSeq !== undefined ? { ackEventSeq: Math.max(1, Math.floor(rawAckEventSeq)) } : {}),
+    });
+  },
+
+  /**
+   * Propose a sourced project decision resolving an open question (`action: "propose"`),
+   * or confirm/reject a proposed decision (`action: "confirm" | "reject"`).
+   * Confirming a sourced decision ALWAYS requires explicit confirmation by the controlling person.
+   */
+  decide(ctx: ScriptContext, spec: BranchDecideSpec): void {
+    if (!spec || typeof spec !== "object") throw new ScriptBuildError('branches.decide: pass { action: "propose", ... } or { action: "confirm" | "reject", decisionId }.');
+    if (spec.action === "propose") {
+      const problem = decisionInputProblem({ title: spec.title ?? "", decision: spec.decision ?? "", source: spec.source });
+      if (problem) throw new ScriptBuildError(`branches.decide: ${problem}`);
+      recordBranchAction(ctx, "branches.decide", {
+        action: "coordination_decide",
+        mode: "propose",
+        ...(spec.id ? { id: validateBranchText(spec.id, "id", 100) } : {}),
+        ...(spec.questionId ? { questionId: validateBranchText(spec.questionId, "questionId", 120) } : {}),
+        ...(spec.questionLine ? { questionLine: validateBranchText(spec.questionLine, "questionLine", 64) } : {}),
+        title: spec.title.trim(),
+        decision: spec.decision.trim(),
+        source: spec.source,
+        ...(spec.affectsDisciplines ? { affectsDisciplines: spec.affectsDisciplines } : {}),
+        ...(spec.affectsAreas ? { affectsAreas: spec.affectsAreas } : {}),
+        ...(spec.elementIds ? { elementIds: spec.elementIds } : {}),
+      });
+      return;
+    }
+    if (spec.action === "confirm" || spec.action === "reject") {
+      recordBranchAction(ctx, "branches.decide", {
+        action: "coordination_decide",
+        mode: spec.action,
+        decisionId: validateBranchText(spec.decisionId, "decisionId", 100),
+        ...(spec.expectedSeq !== undefined ? { expectedSeq: Math.max(1, Math.floor(spec.expectedSeq)) } : {}),
+        ...(spec.note?.trim() ? { note: spec.note.trim().slice(0, 600) } : {}),
+        ...(spec.shareSource !== undefined ? { shareSource: spec.shareSource } : {}),
+      });
+      return;
+    }
+    throw new ScriptBuildError('branches.decide: action must be "propose", "confirm", or "reject".');
+  },
+
+  /**
    * Your own saved revisions on this branch, newest first, from the history the
    * script declared with `reads: { undo: true }` (or `{ undo: <revision> }`).
    */
@@ -549,6 +792,33 @@ export const branches = {
     const current = branches.approvals(ctx);
     if (current === approvals) return;
     ctx.edit({ type: "set_branch_approvals", approvals, expected: current });
+  },
+
+  /** Read the model's live routine coordination policy on Main (`autonomous` default, or `ask_each_time`). */
+  coordinationPolicy(ctx: ScriptContext): CoordinationPolicy {
+    const slice = workingSlice(ctx, "branches.coordinationPolicy");
+    if (slice?.coordinationPolicy) return slice.coordinationPolicy;
+    if (slice?.branchCoordination?.policy) return slice.branchCoordination.policy;
+    return onWorkingIfAny(ctx, (model) => coordinationPolicyOf(model.settings)) ?? coordinationPolicyOf(undefined);
+  },
+
+  /**
+   * Main's owner only (a model manager): set whether routine coordination (claiming work,
+   * recording dependencies, sharing handoffs, acknowledging updates) runs autonomously
+   * (`"autonomous"`, default) or asks at each step (`"ask_each_time"`). Sourced decision
+   * confirmations always ask the controlling person.
+   */
+  setCoordinationPolicy(ctx: ScriptContext, spec: BranchCoordinationPolicySpec): void {
+    const routine = spec?.routine;
+    if (routine !== "autonomous" && routine !== "ask_each_time") {
+      throw new ScriptBuildError('branches.setCoordinationPolicy: routine must be "autonomous" or "ask_each_time".');
+    }
+    if (workingSlice(ctx, "branches.setCoordinationPolicy")?.branch) {
+      throw new ScriptBuildError('branches.setCoordinationPolicy: the policy is set on Main. Run this script with branch: "main".');
+    }
+    const current = branches.coordinationPolicy(ctx).routine;
+    if (current === routine) return;
+    ctx.edit({ type: "set_coordination_policy", routine, expected: current });
   },
 
   /**

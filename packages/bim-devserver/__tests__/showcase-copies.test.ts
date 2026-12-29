@@ -176,4 +176,18 @@ describe("Showcase working copies", () => {
     const kept = after.elements[SHOWCASE_STORED_TYPE];
     expect(kept?.kind === "part_type" && kept.definition.geometry[0]?.material).toBe(SHOWCASE_STORED_MATERIAL);
   });
+
+  test("G-713: seeds cross-branch coordination claims, dependency, handoff and sourced decision idempotently (#2793)", async () => {
+    const host = await InMemoryBranchHost.start(createShowcaseDemoModel("showcase-coord-test"));
+    const base = (await host.main.sequencer.head()).modelId;
+    await seedShowcaseCopies(host, () => "2026-12-05T00:00:00.000Z");
+    const first = await host.registry.coordination!(base);
+    expect(first.claims.map((c) => c.id)).toEqual(expect.arrayContaining(["claim-showcase-gc-busway", "claim-showcase-mep-crah"]));
+    expect(first.dependencies.some((d) => d.elementIds?.includes("dc-crah-1"))).toBe(true);
+    expect(first.decisions.some((d) => d.id === "dec-showcase-crah-clearance" && d.status === "proposed")).toBe(true);
+    await seedShowcaseCopies(host, () => "2026-12-05T00:00:00.000Z");
+    const second = await host.registry.coordination!(base);
+    expect(second.claims).toHaveLength(first.claims.length);
+    expect(second.decisions).toHaveLength(first.decisions.length);
+  });
 });

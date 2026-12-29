@@ -39,6 +39,10 @@ export interface LocalHostOptions {
   /** The checkout holding `packages/` (the script runner bundles from it). */
   readonly repoRoot: string;
   readonly person?: string;
+  /** Optional distinct display name for this local agent (for example "Claude" or "Codex"). */
+  readonly agentName?: string;
+  /** Optional stable agent identifier so reconnecting sessions keep ownership of their coordination claims. */
+  readonly agentId?: string;
   readonly approve?: "ask" | "auto";
   readonly readOnly?: boolean;
   /** false: scripts are refused here (reads and edits through other packs still work). */
@@ -87,9 +91,20 @@ const SCRIPTS_DISABLED = "disabled (--no-scripts)";
 
 export function createLocalHost(options: LocalHostOptions): LocalHost {
   const person = options.person ?? "local-user";
-  const runId = `local-${randomUUID().slice(0, 8)}`;
+  const explicitName = options.agentName?.trim();
+  const namedSlug =
+    explicitName && explicitName.toLowerCase() !== "local agent"
+      ? explicitName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 48)
+      : "";
+  // Named local agents keep a deterministic run id across reconnects so returning agents retain
+  // ownership of their claims/dependencies; unnamed default sessions keep a unique random id.
+  const runId = options.agentId?.trim() || (namedSlug ? `agent-${namedSlug}` : `local-${randomUUID().slice(0, 8)}`);
   const activeBranches = createActiveBranchStore();
-  const access = { server: options.server, person, runId, activeBranches, ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
+  const access = { server: options.server, person, runId, activeBranches, ...(options.agentName ? { agentName: options.agentName } : {}), ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
   const models = localModelAccess(access);
   const library = new MemoryScriptLibrary(person);
   const kept = new MemoryScriptPreviewStore();
@@ -123,6 +138,7 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
     runId,
     caller: localCaller({ ...access, approvals }),
     withModel: models.withModel,
+    ...(models.withHumanModel ? { withHumanModel: models.withHumanModel } : {}),
     withArea: models.withArea,
     edit: models.edit,
     runner: () => runnerHost,

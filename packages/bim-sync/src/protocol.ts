@@ -308,6 +308,8 @@ export type ServerMessage =
   | BranchServerMessage
   /** Round 9: this session's branch was closed or merged (servers advertising `branches:state_broadcast`, to peers that read it). */
   | import("./branches/protocol").BranchStateMessage
+  /** #2793: lightweight invalidation cue when the model's shared coordination board changes. */
+  | import("./branches/protocol").CoordinationChangedMessage
   | MergeServerMessage
   | QuantityDeltaServerMessage
   /** Round 11 W11: answers to the lineage messages. */

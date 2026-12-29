@@ -1462,6 +1462,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "message", "question", "rfi", "reply", "handoff", "other agent", "agent communication", "coordination", "askOf"],
   },
   {
+    name: "agent-coordination",
+    title: "Coordinate work, dependencies and sourced decisions across branches",
+    builds: "Reads the shared cross-branch coordination board (active claims, recorded dependencies, relevant old→new element changes, and sourced decisions), claims or releases work scope, records element dependencies or handoffs, and proposes or confirms a sourced decision.",
+    topics: ["branch", "coordination", "claims", "dependencies", "assumptions", "decisions", "handoff", "duplicate work", "other agent", "multi-agent"],
+  },
+  {
     name: "branch-merge-into",
     title: "Merge one branch into another",
     builds: "Lists hosted branches with their parents, then starts a trade branch from a shared branch (step \"fork\"), merges a branch into another branch (step \"merge\", previewed with creates, edits, deletes and conflicts, including elements locked or pinned on the target, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step \"rebase\"). \"ours\" keeps the target's copy of an element, conflicted or not. Main is never a target: it only changes through proposeMerge.",

@@ -885,6 +885,13 @@ export interface ModelSettings {
    * `set_branch_approvals`; Main itself always asks. Absent: "each_step".
    */
   readonly branchApprovals?: BranchApprovals;
+  /**
+   * Project-level policy for routine agent coordination across branches
+   * (#2793). Read from Main only, set on Main by a model manager with
+   * `set_coordination_policy`. Sourced decision confirmations always ask the
+   * controlling person regardless of this setting.
+   */
+  readonly coordinationPolicy?: import("./branches/coordination").CoordinationPolicy;
 }
 
 /**
@@ -938,12 +945,14 @@ export function readModelSettings(raw: unknown): ModelSettings {
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new Error(`Model setting ${key} must be a number of mm, got ${JSON.stringify(v)}`);
     out[key] = v;
   }
-  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, ...others } = value as Record<string, unknown>;
+  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, coordinationPolicy: rawCoordinationPolicy, ...others } = value as Record<string, unknown>;
   const packs = readPackPins(rawPacks);
   const requirementsSources = readRequirementsSourcePins(rawRequirementsSources);
   const strictProvenance = typeof rawStrictProvenance === "boolean" ? rawStrictProvenance : undefined;
   const unitSystem = rawUnitSystem === "imperial" || rawUnitSystem === "metric" ? rawUnitSystem : undefined;
   const branchApprovals = rawBranchApprovals === "each_step" || rawBranchApprovals === "none" ? rawBranchApprovals : undefined;
+  const rawRoutine = typeof rawCoordinationPolicy === "object" && rawCoordinationPolicy !== null ? (rawCoordinationPolicy as Record<string, unknown>).routine : undefined;
+  const coordinationPolicy: ModelSettings["coordinationPolicy"] = rawRoutine === "autonomous" || rawRoutine === "ask_each_time" ? { routine: rawRoutine } : undefined;
   return {
     ...others,
     ...out,
@@ -952,6 +961,7 @@ export function readModelSettings(raw: unknown): ModelSettings {
     ...(strictProvenance !== undefined ? { strictProvenance } : {}),
     ...(unitSystem !== undefined ? { unitSystem } : {}),
     ...(branchApprovals !== undefined ? { branchApprovals } : {}),
+    ...(coordinationPolicy !== undefined ? { coordinationPolicy } : {}),
   };
 }
 

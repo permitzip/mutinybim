@@ -41,6 +41,8 @@ export interface CliOptions {
   readonly host: string;
   readonly modelServer: string | null;
   readonly models: readonly string[];
+  readonly person: string | null;
+  readonly agentName: string | null;
   readonly approve: "ask" | "auto";
   readonly readOnly: boolean;
   readonly scripts: boolean;
@@ -65,6 +67,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | { readonly erro
   let host = "127.0.0.1";
   let modelServer: string | null = null;
   const models: string[] = [];
+  let person: string | null = null;
+  let agentName: string | null = null;
   let approve: CliOptions["approve"] = "ask";
   let readOnly = false;
   let scripts = true;
@@ -87,6 +91,8 @@ export function parseArgs(argv: readonly string[]): CliOptions | { readonly erro
       else if (arg === "--host") host = value();
       else if (arg === "--model-server") modelServer = value();
       else if (arg === "--model") models.push(value());
+      else if (arg === "--person") person = value();
+      else if (arg === "--agent-name") agentName = value();
       else if (arg === "--approve") {
         const v = value();
         if (v !== "ask" && v !== "auto") throw new Error(`--approve is ask or auto, not ${v}.`);
@@ -116,7 +122,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | { readonly erro
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) return { error: `--port is a port number. ${USAGE}` };
   if (runnerImage !== null && runner !== "container") return { error: `--runner-image needs --runner container. ${USAGE}` };
-  return { transport, port, host, modelServer, models: models.length > 0 ? models : ["demo"], approve, readOnly, scripts, runner, runnerImage, packs, files, renderUrl };
+  return { transport, port, host, modelServer, models: models.length > 0 ? models : ["demo"], person, agentName, approve, readOnly, scripts, runner, runnerImage, packs, files, renderUrl };
 }
 
 export { starterModel };
@@ -213,6 +219,8 @@ async function serveLocal(
   const meshFiles = !given && options.modelServer ? devServerMeshFiles(options.modelServer) : undefined;
   const host = createLocalHost({
     server, repoRoot, approve: options.approve, readOnly: options.readOnly, scripts: options.scripts,
+    ...(options.person ? { person: options.person } : {}),
+    ...(options.agentName ? { agentName: options.agentName } : {}),
     figures,
     ...(meshFiles ? { meshFiles } : {}),
     ...(linkedSurfaces ? { linkedSurfaces } : {}),
