@@ -5585,10 +5585,10 @@ export default defineScript({
   },
   {
     name: "building.previewAssetBasis",
-    summary: "Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Does not edit the model or infer construction details.",
+    summary: "Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Optional `envelopes` outline a floor, a flat cover or a shed cover by grid-station corners; each section then lists where it crosses them (`envelopeCuts`, with underside and top heights). A notched floor is kept as drawn; a concave cover or a provisional entry stays reference only, with the reason. Does not edit the model or infer construction details.",
     signature: "previewAssetBasis(basis: AssetDesignBasis): GeneratedAssetBasis",
     example: kitExampleSource("asset-generation"),
-    topics: ["parametric generation", "asset basis", "candidate dimensions", "grid", "survey control", "slope", "section", "geometry"],
+    topics: ["parametric generation", "asset basis", "candidate dimensions", "grid", "survey control", "slope", "section", "geometry", "floor outline", "shed roof", "flat roof", "envelope"],
   },
   {
     name: "building.compareAssetBases",
@@ -5599,10 +5599,10 @@ export default defineScript({
   },
   {
     name: "building.placeAssetBasis",
-    summary: "Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest. Report-only geometry is not placed. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits.",
-    signature: "placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }",
+    summary: "Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest. Report-only geometry is not placed; reference-only envelopes come back in `envelopeReferenceOnly` with the reason. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits; a changed floor or cover is refused in place.",
+    signature: "placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; envelopes: readonly string[]; envelopeReferenceOnly: readonly { id: string; reason: \"provisional\" | \"concave_cover\"; detail: string }[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }",
     example: kitExampleSource("asset-generation"),
-    topics: ["parametric generation", "asset basis", "member placement", "candidate geometry", "model-local"],
+    topics: ["parametric generation", "asset basis", "member placement", "candidate geometry", "model-local", "floor from grid", "shed roof from grid stations", "slab", "roof"],
   },
   {
     name: "building.levelSyncPlan",
@@ -8374,6 +8374,14 @@ export default defineScript({
     topics: ["ifc", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken", "mezzanine", "import", "export"],
   },
   {
+    name: "ifc.imports",
+    summary: "The IFC files this model was imported from, one entry per import: the linked model's `label` and `referenceId`, the file's `digest` (sha384) and `schema`, `placement` (where the link sat: `dx`, `dy`, `dz` in mm and `rotationDeg`; null when it wasn't moved), `storeys` with the level each one went on and its `state` (\"here\", \"gone\", \"not read\" without `reads.levels`, or \"not known\"; the whole list is null when the import had too much to keep it), and `objects`, how many imported objects are still in the model (null unless the script reads the whole model). `objects` counts by the import's key, so two imports of one file under the same key report the same objects. Needs `ifc_import` in `reads.kinds` or `reads.all`, and `reads.levels` for the level names. Imports from before MutinyBIM kept this aren't listed. Read-only.",
+    signature: "imports(ctx: ScriptContext): readonly IfcImportRead[]",
+    example: kitExampleSource("ifc-imports"),
+    searchPhrases: ["which IFC file was this model imported from", "digest of the imported IFC file", "where was the linked model placed when it was imported", "which level did each IFC storey become", "how many imported objects are left", "list the imports of this model"],
+    topics: ["ifc", "import", "imported", "linked model", "source file", "digest", "sha384", "schema", "placement", "storey", "IfcBuildingStorey", "provenance", "round trip"],
+  },
+  {
     name: "rendering.materials",
     summary: "Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern, search or `emissive: true` (self-lit dusk materials) filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set. Filter by water to inspect ripples and placement settings (example water-features).",
     signature: "materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]",
@@ -9828,6 +9836,21 @@ const authoredRecipes = defineRecipes([
     uses: ["building.roomConstraints", "building.furniture", "building.pathOfTravel", "checks.doorClearance"],
     topics: ["layout suggestion", "assistant layout", "room layout", "desk layout", "open office", "space planning", "furniture layout", "room constraints", "approval"],
     example: kitExampleSource("assistant-desk-layout"),
+  },
+  {
+    name: "Suggest a washroom fixture layout as a script",
+    task: "washroom layout",
+    summary: "Put plumbing fixtures in a washroom for a person to approve: read the room's constraints, place each fixture with its side spacing and clear floor clear of them, then check that every clear floor is empty and reachable.",
+    steps: [
+      "Declare reads: { all: true }. Take the room the person named or selected, and the wall the fixtures go on.",
+      "Run building.roomConstraints(ctx, { space }). For each fixture, test a box round it: its side spacing (15 in. from its centre each side) and its clear floor in front. Skip any spot where that box meets an obstruction or a keepOut zone.",
+      "Place the fixtures with equipment.place and the person's types, or the built-in starter fixtures (builtin:plumbing-wc-flushometer@1, builtin:plumbing-lavatory@1), which carry their clear floor as a part clearance.",
+      "Check the result: building.roomConstraints again (no fixture id in a door's keepOut standing, and nothing standing in any fixture's part_clearance zone), building.pathOfTravel from the front of every clear floor to room.doors, checks.doorClearance on the level.",
+      "Report each check with ctx.report, so the preview says every fixture keeps its clear floor and reaches the door. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.",
+    ],
+    uses: ["building.roomConstraints", "equipment.place", "building.pathOfTravel", "checks.doorClearance"],
+    topics: ["layout suggestion", "assistant layout", "washroom layout", "restroom layout", "toilet room", "plumbing fixtures", "fixture layout", "clear floor space", "fixture spacing", "room constraints", "approval"],
+    example: kitExampleSource("assistant-washroom-layout"),
   },
   {
     name: "A chart on a sheet",

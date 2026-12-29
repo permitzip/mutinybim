@@ -580,6 +580,10 @@ describe("examples: every showcase script runs through the core tools", () => {
       value: expect.objectContaining({ regenerated: [grade], retained: expect.arrayContaining([leg]) }) })]));
     expect(run.model.elements[grade]).toMatchObject({ kind: "part" });
     expect(run.model.elements[leg]).toMatchObject({ kind: "part" });
+    // The growing hall's notched floor and shed roof are placed natively from grid stations.
+    expect(run.model.elements["sample-growing-hall-envelope-hall-floor"]).toMatchObject({ kind: "slab", thickness: 150 });
+    expect(run.model.elements["sample-growing-hall-envelope-hall-cover"]).toMatchObject({ kind: "architecture.roof",
+      values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_direction_deg": 0 }) });
   }, 120_000);
 
   it("standby-sources declares a generic inverter without inventing any connected load", async () => {
@@ -2167,6 +2171,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Planters share one file"]).toBe(true);
     expect(report["Boulder mesh"]).toMatchObject({ triangles: 8, volumeM3: expect.closeTo((1200 * 800 * 600) / 6 / 1e9, 9) });
     expect(report["Shape editable"]).toBe(false);
+  }, 120_000);
+
+  it("ifc-imports lists the import behind the partition on Showcase G-912, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-imports"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Partition from another tool"]).toEqual({ schema: "IFC4", digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/), movedBy: { dx: -200_000, dy: 250_000, dz: 0, rotationDeg: 0 }, objectsLeft: 1 });
+    expect(report["Partition from another tool: storeys"]).toEqual([{ storey: "showcase-ifc-level-1", level: "Level 1" }]);
   }, 120_000);
 
   it("ifc-holes lists the holes the imported wall and slab on Showcase G-914 came in with, without edits", async () => {
