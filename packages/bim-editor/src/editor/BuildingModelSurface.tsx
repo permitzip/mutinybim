@@ -274,6 +274,7 @@ import { useTrimAlignChords } from './trim-align-chord'
 import { PROPERTIES_DEFAULT_WIDTH_PX, PROPERTIES_SURFACE, ResizableSideRail } from './layout/ResizableSideRail'
 import { isPlaneLockKey, isTurnKey } from './placement-keys'
 import { LivePlanConnectGrip } from './connect-grip/LivePlanConnectGrip'
+import { LivePlanReferencePlanes } from './LivePlanReferencePlanes'
 import { LivePlanRouteTicks, type LivePlanRouteTicksProps } from './LivePlanRouteTicks'
 import { RunGrabHandle } from './RunGrabHandle'
 import type { ModelEditBridge } from './view-input/bridge'
@@ -5585,6 +5586,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {boxDrag && <BoxOverlay drag={boxDrag} />}
           {grabHandle && tool === 'select' && !showDrawing && <RunGrabHandle handle={grabHandle} />}
+          {viewer && livePlanOpen && (
+            <ModelFromStore store={modelStore}>{(live) => live && (
+              <LivePlanReferencePlanes
+                viewer={viewer}
+                model={live}
+                levelId={openView ? viewLevelId : level === 'all' ? activeLevel : (viewModelLevel(live, level)?.id ?? null)}
+                display={displayContext}
+                view={openView ?? { viewType: 'floor_plan', props: freeCategoryProps }}
+                crop={openView && openView.props?.cropView !== false ? { min: openView.cropMin, max: openView.cropMax } : undefined}
+              />
+            )}</ModelFromStore>
+          )}
           {viewer && model && livePlanOpen && tool === 'select' && canEdit && (
             // The grip reads what a source already serves and has spare: the newest model, not the chrome's.
             <ModelFromStore store={modelStore}>{(live) => live && <LivePlanConnectGrip viewer={viewer} model={live} elementId={liveGripId} submit={submitWithUndo} hint={setToolHint} />}</ModelFromStore>
