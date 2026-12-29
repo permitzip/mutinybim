@@ -1,5 +1,4 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { refuseExtraUnit } from "./length-option";
 import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type ParamValue, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -269,20 +268,17 @@ export interface InsertDisconnectResult {
   readonly notes: readonly string[];
 }
 
-function asFt(value: Measure | number | undefined, what: string): number | undefined {
+function asFt(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
-  refuseExtraUnit(value, what);
   return typeof value === "number" ? value : measureIn(value, "ft");
 }
 
-function asIn(value: Measure | number | undefined, what: string): number | undefined {
+function asIn(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
-  refuseExtraUnit(value, what);
   return typeof value === "number" ? value : measureIn(value, "in");
 }
 
-function asMm(value: Measure | number, what: string): number {
-  refuseExtraUnit(value, what);
+function asMm(value: Measure | number): number {
   return typeof value === "number" ? value : measureIn(value, "mm");
 }
 
@@ -706,8 +702,8 @@ export const electrical = {
    * uniformity ratios, grid points, and pass/fail status).
    */
   runPhotometrics<T = unknown>(ctx: ScriptContext, spec: PhotometricsRunSpec = {}): T {
-    const gridSpacingFt = asFt(spec.gridSpacing, "electrical: gridSpacing");
-    const workplaneHeightIn = asIn(spec.workplaneHeight, "electrical: workplaneHeight");
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const workplaneHeightIn = asIn(spec.workplaneHeight);
     const result = ctx.calc({
       calc: "electrical.photometrics_normal",
       inputs: {
@@ -763,8 +759,8 @@ export const electrical = {
    * and copy-paste `oconv`/`rtrace`/`rpict`/`evalglare` CLI commands).
    */
   exportRadiance<T = unknown>(ctx: ScriptContext, spec: RadianceExportSpec = {}): T {
-    const gridSpacingFt = asFt(spec.gridSpacing, "electrical: gridSpacing");
-    const workplaneHeightIn = asIn(spec.workplaneHeight, "electrical: workplaneHeight");
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const workplaneHeightIn = asIn(spec.workplaneHeight);
     return ctx.read<T>("electrical.export_radiance", {
       ...(spec.skyModel !== undefined ? { skyModel: spec.skyModel } : {}),
       ...(spec.sunAzimuthDeg !== undefined ? { sunAzimuthDeg: spec.sunAzimuthDeg } : {}),
@@ -781,15 +777,15 @@ export const electrical = {
    * floor-plane illuminance along corridors, stairs, exit discharge, and explicit paths).
    */
   runEgressLightingCheck<T = unknown>(ctx: ScriptContext, spec: EgressLightingCheckSpec = {}): T {
-    const gridSpacingFt = asFt(spec.gridSpacing, "electrical: gridSpacing");
-    const workplaneHeightIn = asIn(spec.workplaneHeight, "electrical: workplaneHeight");
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const workplaneHeightIn = asIn(spec.workplaneHeight);
     const egressPaths = spec.egressPaths?.map((p) => ({
       id: p.id,
       name: p.name,
       ...(p.levelId !== undefined ? { levelId: p.levelId } : {}),
       ...(p.levelName !== undefined ? { levelName: p.levelName } : {}),
-      ...(p.outline ? { outline: p.outline.map((pt) => ({ x: asMm(pt.x, "electrical: x"), y: asMm(pt.y, "electrical: y") })) } : {}),
-      ...(p.polyline ? { polyline: p.polyline.map((pt) => ({ x: asMm(pt.x, "electrical: x"), y: asMm(pt.y, "electrical: y") })) } : {}),
+      ...(p.outline ? { outline: p.outline.map((pt) => ({ x: asMm(pt.x), y: asMm(pt.y) })) } : {}),
+      ...(p.polyline ? { polyline: p.polyline.map((pt) => ({ x: asMm(pt.x), y: asMm(pt.y) })) } : {}),
       ...(p.widthFt !== undefined ? { widthFt: p.widthFt } : {}),
     }));
     const exitDoorIds = spec.exitDoors === "designated" ? designatedExitDoors(ctx) : spec.exitDoors;
@@ -818,8 +814,8 @@ export const electrical = {
    * Check the status value for NOT CHECKED when samples are missing.
    */
   runExteriorPhotometrics<T = RunResult>(ctx: ScriptContext, spec: ExteriorPhotometricsSpec = {}): T {
-    const gridSpacingFt = asFt(spec.gridSpacing, "electrical: gridSpacing");
-    const propertyLineSpacingFt = asFt(spec.propertyLineSpacing, "electrical: propertyLineSpacing");
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const propertyLineSpacingFt = asFt(spec.propertyLineSpacing);
     return ctx.calc({
       calc: "electrical.photometrics_site",
       inputs: {
@@ -840,8 +836,8 @@ export const electrical = {
    */
   enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void {
     const view = onWorking(ctx, "electrical.enablePhotometricOverlay", (m) => resolveView(m, viewRef));
-    const gridSpacingFt = asFt(spec.gridSpacing, "electrical: gridSpacing");
-    const workplaneHeightIn = asIn(spec.workplaneHeight, "electrical: workplaneHeight");
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const workplaneHeightIn = asIn(spec.workplaneHeight);
     const photometrics: Record<string, unknown> = {
       photometricsMode: spec.mode,
       ...(spec.showContours !== undefined ? { showContours: spec.showContours } : {}),
@@ -868,9 +864,9 @@ export const electrical = {
     const { offset, height, ...options } = spec;
     const plan = ctx.read<{ command: unknown; result: InsertDisconnectResult }>("electrical.disconnect_plan", {
       ...options, action: "insert", equipment: typeof equipmentRef === "string" ? equipmentRef : equipmentRef.id,
-      ...(offset?.x === undefined ? {} : { dxMm: asMm(offset.x, "electrical: x") }),
-      ...(offset?.y === undefined ? {} : { dyMm: asMm(offset.y, "electrical: y") }),
-      ...(height === undefined ? {} : { heightMm: asMm(height, "electrical: height") }),
+      ...(offset?.x === undefined ? {} : { dxMm: asMm(offset.x) }),
+      ...(offset?.y === undefined ? {} : { dyMm: asMm(offset.y) }),
+      ...(height === undefined ? {} : { heightMm: asMm(height) }),
     });
     ctx.editSteps(plan.command);
     return plan.result;

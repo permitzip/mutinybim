@@ -183,10 +183,14 @@ export function guardKitNamespaces(): void {
     const guarded = function (this: unknown, ...args: unknown[]): unknown {
       const [ctx] = args;
       if (!mayBeScriptContext(ctx)) throw new ScriptRunError(missingCtxMessage(call, ctx, args.length));
-      try {
-        return wholeOrNothing(ctx as ScriptContext, () => original.apply(this, args));
-      } catch (err) {
+      const stop = (err: unknown): never => {
         throw nameExtraUnit(err, `${call.namespace}.${call.member}`, call.params, args);
+      };
+      try {
+        const result = wholeOrNothing(ctx as ScriptContext, () => original.apply(this, args));
+        return result instanceof Promise ? result.catch(stop) : result;
+      } catch (err) {
+        return stop(err);
       }
     };
     Object.defineProperty(guarded, "name", { value: original.name });

@@ -138,7 +138,7 @@ it("rejects an inherited or hidden units label and a changing kind even where th
 it.each<[string, Call]>([
   ["mechanical.sizeDucts: holdHeight", (ctx, _, holdHeight) => partial(mechanical.sizeDucts, ctx, { holdHeight })],
   ["games.fromFindings: start.x", (ctx, level, x) => partial(games.fromFindings, ctx, { name: "Finds", level, start: { x, y: zero } })],
-  ["electrical: gridSpacing", (ctx, _, gridSpacing) => electrical.runPhotometrics(ctx, { gridSpacing })],
+  ["electrical.runPhotometrics: gridSpacing", (ctx, _, gridSpacing) => electrical.runPhotometrics(ctx, { gridSpacing })],
   ["checks.move: from", (ctx, _, from) => partial(checks.move, ctx, { kind: "slide", parts: ["door"], axis: "x", from, to: ft(1) })],
 ])("names the option %s", async (name, call) => {
   await expect(run(call, { kind: "length", value: 1, unit: "ft" })).rejects.toThrow(`${name} has an extra unit field`);

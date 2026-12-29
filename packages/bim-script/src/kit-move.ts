@@ -1,7 +1,6 @@
 import { canonicalJson, copyPlainData, isReadonlyArray, sha384Digest, type ModelState } from "@permitzip/bim-kernel";
 import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TimedVehicleDeclaration, TimedVehicleAnswer, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput as NativeSteering, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import { refuseExtraUnit } from "./length-option";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { replayField } from "./replay-field";
@@ -51,13 +50,12 @@ function jointPathMove(spec: JointPathCheckSpec): JointPathMove {
 }
 
 // Check the SI value before conversion. Otherwise arithmetic can turn a missing length into a zero-length drive.
-function mm(length: Measure, what: string): number {
-  refuseExtraUnit(length, `checks.move: ${what}`);
+function mm(length: Measure): number {
   const converted = Number.isFinite(length?.value) ? measureIn(length, "mm") : NaN;
   if (!Number.isFinite(converted)) throw new ScriptBuildError("Give checks.move a finite length such as units.mm(100).");
   return converted;
 }
-const span = ([from, to]: LengthSpan, what: string) => [mm(from, what), mm(to, what)] as const;
+const span = ([from, to]: LengthSpan) => [mm(from), mm(to)] as const;
 
 type OfKind<T extends { kind: string }, K extends T["kind"]> = Extract<T, { kind: K }>;
 const SPEC_OPTIONS = knownOptionKeys<VehicleCheckSpec>({ kind: true, vehicle: true, levelId: true, partId: true, start: true, segments: true, obstacles: true });
@@ -99,14 +97,14 @@ function vehicleMove(spec: VehicleCheckSpec): VehicleMove {
   return {
     kind: "vehicle", levelId, ...(partId === undefined ? {} : { partId }),
     vehicle: {
-      wheelbaseMm: mm(vehicle.wheelbase, "vehicle.wheelbase"), maxSteerDeg: vehicle.maxSteerDeg,
-      pieces: vehicle.pieces.map(({ id, x, y, z }) => ({ id, x: span(x, "x"), y: span(y, "y"), z: span(z, "z") })),
+      wheelbaseMm: mm(vehicle.wheelbase), maxSteerDeg: vehicle.maxSteerDeg,
+      pieces: vehicle.pieces.map(({ id, x, y, z }) => ({ id, x: span(x), y: span(y), z: span(z) })),
     },
-    start: { x: mm(start.x, "start.x"), y: mm(start.y, "start.y"), headingDeg: start.headingDeg },
-    segments: segments.map((s) => (s.kind === "straight" ? { kind: s.kind, lengthMm: mm(s.length, "length") } : { kind: s.kind, radiusMm: mm(s.radius, "radius"), side: s.side, deg: s.deg })),
+    start: { x: mm(start.x), y: mm(start.y), headingDeg: start.headingDeg },
+    segments: segments.map((s) => (s.kind === "straight" ? { kind: s.kind, lengthMm: mm(s.length) } : { kind: s.kind, radiusMm: mm(s.radius), side: s.side, deg: s.deg })),
     obstacles: obstacles.map((o) => (o.kind === "box"
-      ? { id: o.id, kind: o.kind, x: span(o.x, "x"), y: span(o.y, "y"), z: span(o.z, "z"), rotDeg: o.rotDeg === undefined ? 0 : o.rotDeg }
-      : { id: o.id, kind: o.kind, at: [mm(o.at.x, "at.x"), mm(o.at.y, "at.y")], radiusMm: mm(o.radius, "radius"), z: span(o.z, "z") })),
+      ? { id: o.id, kind: o.kind, x: span(o.x), y: span(o.y), z: span(o.z), rotDeg: o.rotDeg === undefined ? 0 : o.rotDeg }
+      : { id: o.id, kind: o.kind, at: [mm(o.at.x), mm(o.at.y)], radiusMm: mm(o.radius), z: span(o.z) })),
   };
 }
 
@@ -119,7 +117,7 @@ function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
   if (!Array.isArray(pivot) || pivot.length !== 3 || Array.from<Partial<Measure> | null | undefined>(pivot).some(v => v?.kind !== "length" || !Number.isFinite(v.value)))
     throw new ScriptBuildError("Give localPivot as three lengths in checks.move, such as [units.mm(-450), units.mm(0), units.mm(0)]. Leave it out to turn the part about its insertion point.");
   const [x, y, z] = pivot;
-  return [mm(x, "x"), mm(y, "y"), mm(z, "z")];
+  return [mm(x), mm(y), mm(z)];
 }
 
 type VehiclePair = readonly [VehicleCheckSpec, VehicleCheckSpec];
@@ -152,7 +150,7 @@ export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehicleP
     if (spec.kind === "vehicle") return checkVehicleMove(model, vehicleMove(spec), links);
     const { partId, localAxis } = spec;
     if (spec.kind !== "turn") return checkStraightMove(model, { partId, kind: spec.kind, localAxis,
-      fromMm: mm(spec.from, "from"), toMm: mm(spec.to, "to"),
+      fromMm: mm(spec.from), toMm: mm(spec.to),
       ...(spec.restsOn ? { restsOn: spec.restsOn } : {}) }, links);
     assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
     if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
@@ -179,7 +177,7 @@ function useMove(spec: UseCheckSpec): Omit<UseMove, "kind"> {
   if (person) { assertKnownOptions(person, PERSON_OPTIONS, "checks.uses person"); assertKnownOptions(person.at, FEET_OPTIONS, "checks.uses person at"); }
   return {
     partId, ...(use === undefined ? {} : { use }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(clearance === undefined ? {} : { clearance }),
-    ...(person ? { person: { at: { x: mm(person.at.x, "at.x"), y: mm(person.at.y, "at.y"), ...(person.at.z === undefined ? {} : { z: mm(person.at.z, "at.z") }) } } } : {}),
+    ...(person ? { person: { at: { x: mm(person.at.x), y: mm(person.at.y), ...(person.at.z === undefined ? {} : { z: mm(person.at.z) }) } } } : {}),
   };
 }
 
@@ -286,29 +284,29 @@ export type VehicleSteerInput = VehicleSteerBase & (
 function steeringDeclaration(input: VehicleSteerInput): NativeSteering {
   const rect = (r: VehicleSteerRect) => {
     if (!Array.isArray(r) || r.length !== 4) throw new ScriptBuildError("Give four rectangle limits.");
-    return [mm(r[0], "body"), mm(r[1], "body"), mm(r[2], "body"), mm(r[3], "body")] as const;
+    return [mm(r[0]), mm(r[1]), mm(r[2]), mm(r[3])] as const;
   };
   const speed = (v: Measure) => {
     if (!Number.isFinite(v?.value)) throw new ScriptBuildError("Give a finite vehicle speed.");
     return measureIn(v, "m/s") * 1000;
   };
   const common = {
-    start: { ...input.start, x: mm(input.start.x, "start.x"), y: mm(input.start.y, "start.y") },
+    start: { ...input.start, x: mm(input.start.x), y: mm(input.start.y) },
     obstacles: input.obstacles.map(o => ({ ...o, rect: rect(o.rect) })),
-    maxTurningDiameter: mm(input.maxTurningDiameter, "maxTurningDiameter"),
+    maxTurningDiameter: mm(input.maxTurningDiameter),
   };
   switch (input.kind) {
     case "all-wheel":
-      return { ...input, ...common, body: rect(input.body), frontAxle: mm(input.frontAxle, "frontAxle"), rearAxle: mm(input.rearAxle, "rearAxle"),
-        halfTrack: mm(input.halfTrack, "halfTrack"), program: input.program.map(p => ({ ...p, speed: speed(p.speed) })) };
+      return { ...input, ...common, body: rect(input.body), frontAxle: mm(input.frontAxle), rearAxle: mm(input.rearAxle),
+        halfTrack: mm(input.halfTrack), program: input.program.map(p => ({ ...p, speed: speed(p.speed) })) };
     case "articulated":
       return { ...input, ...common, frontBody: rect(input.frontBody), rearBody: rect(input.rearBody),
-        frontAxle: mm(input.frontAxle, "frontAxle"), rearAxle: mm(input.rearAxle, "rearAxle"), program: input.program.map(p => ({ ...p, speed: speed(p.speed) })) };
+        frontAxle: mm(input.frontAxle), rearAxle: mm(input.rearAxle), program: input.program.map(p => ({ ...p, speed: speed(p.speed) })) };
     case "differential":
-      return { ...input, ...common, body: rect(input.body), wheelRadius: mm(input.wheelRadius, "wheelRadius"), track: mm(input.track, "track") };
+      return { ...input, ...common, body: rect(input.body), wheelRadius: mm(input.wheelRadius), track: mm(input.track) };
     case "mecanum":
-      return { ...input, ...common, body: rect(input.body), wheelRadius: mm(input.wheelRadius, "wheelRadius"), halfLength: mm(input.halfLength, "halfLength"),
-        halfWidth: mm(input.halfWidth, "halfWidth"), program: input.program.map(p => "command" in p
+      return { ...input, ...common, body: rect(input.body), wheelRadius: mm(input.wheelRadius), halfLength: mm(input.halfLength),
+        halfWidth: mm(input.halfWidth), program: input.program.map(p => "command" in p
           ? { ...p, command: { ...p.command, vx: speed(p.command.vx), vy: speed(p.command.vy) } } : p) };
     default:
       throw new ScriptBuildError("Unknown steering kind.");
