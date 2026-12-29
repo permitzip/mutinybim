@@ -409,7 +409,8 @@ describe("systems", () => {
     expect(fired(m.head, "unit-sanity", [])).toEqual([expect.stringMatching(/v-plan's crop is/)]);
     // The edit it names is one the kernel takes, in the unit it says.
     const [finding] = engineFor(m.head).check({ config: config({ ruleset: "issue" }) }).filter((f) => f.rule === "unit-sanity");
-    expect(finding?.fix?.hint).toBe("set the crop in mm with a set_view_crop edit");
+    expect(finding?.ruleVersion).toBe("2");
+    expect(finding?.fix).toMatchObject({ tool: "bim_preview_views_sheets_edit", hint: "set the crop in mm with a set_view_crop edit" });
     m.ok({ type: "set_view_crop", viewId: "v-plan", crop: { min: { x: 0, y: 0 }, max: { x: 6000, y: 6000 } } });
     expect(fired(m.head, "unit-sanity", [])).toEqual([]);
   });

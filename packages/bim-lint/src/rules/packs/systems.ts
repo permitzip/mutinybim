@@ -11,6 +11,7 @@ import type { RuleContext, RuleDef } from "../registry";
  * part whose geometry draws nothing (#20).
  */
 
+const UNIT_SANITY_VERSION = 2;
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
 const TWO_MILES_MM = 2 * 5280 * MM_PER_FT;
@@ -247,7 +248,7 @@ export const systemRules: readonly RuleDef[] = [
   },
   {
     id: "unit-sanity",
-    version: 1,
+    version: UNIT_SANITY_VERSION,
     pack: "systems",
     severity: "warning",
     title: "A value outside any plausible range for its kind (often a unit mix-up)",
@@ -255,7 +256,7 @@ export const systemRules: readonly RuleDef[] = [
     kinds: ["run_segment", "part", "view"],
     run: (ctx, el) => {
       const units = unitSystemOf(ctx.model);
-      const emit = (message: string, hint: string, tool: string) => ctx.emit({ rule: "unit-sanity", severity: "warning", elementIds: [el.id], at: atOf(ctx, el), message: clip(message), fix: { tool, hint } });
+      const emit = (message: string, hint: string, tool: string) => ctx.emit({ rule: "unit-sanity", ruleVersion: String(UNIT_SANITY_VERSION), severity: "warning", elementIds: [el.id], at: atOf(ctx, el), message: clip(message), fix: { tool, hint } });
       if (el.kind === "run_segment" && el.domain === "duct" && (el.size.shape === "rect" || el.size.shape === "oval" || el.size.shape === "round")) {
         const w = el.size.shape === "round" ? el.size.diameter : el.size.width;
         const h = el.size.shape === "round" ? el.size.diameter : el.size.height;
