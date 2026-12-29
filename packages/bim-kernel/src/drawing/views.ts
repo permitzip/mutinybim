@@ -3,7 +3,7 @@ import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
 import { ceilingInSection, sectionFrame, slabSectionCuts, crossing, sectionGridOffsets } from "./section-cuts";
-import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, otherLevelFloors, drawnOffTheirLevel, screenedFloorUnderlay, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+import { disciplineTone, elementHeightRange, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, otherLevelFloors, drawnOffTheirLevel, screenedFloorUnderlay, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, pitchText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
@@ -1313,6 +1313,43 @@ function drawPlan(
   const onMarkUnresolved = unresolvedMarks
     ? (m: UnresolvedPartMark) => { unresolvedMarks.push({ ...m, viewId: view.id }); }
     : undefined;
+  // Keep the visible strokes of a higher service in front of a lower part's white mask.
+  // The same mask can cover lower lines. Preserve those, the symbol outline and labels.
+  const services = new Map<number, BimElement>();
+  const visibleLine = (l: PendingLine, a: Vec2, b: Vec2) => {
+    const start = p.prims.length;
+    lineIn(p, a, b, l.pen, l.tone, l.dash, l.runMeta, l.color);
+    if (ceiling || !deferredParts.length || l.markerId || fillsFaces(display.style)) return;
+    const el = model.elements[l.owner];
+    if (el?.kind !== "run_segment" && el?.kind !== "run_fitting") return;
+    for (let i = start; i < p.prims.length; i++) services.set(i, el);
+  };
+  let serviceInk: PartLabelIndex | undefined;
+  const afterMask = new Map<number, number>();
+  const heights = new Map<string, [number, number] | null>();
+  const heightOf = (el: BimElement) => {
+    if (!heights.has(el.id)) heights.set(el.id, elementHeightRange(model, el, reached.get(el.id) ?? floor));
+    return heights.get(el.id);
+  };
+  const checkMask = (dp: (typeof deferredParts)[number], polygon: readonly Vec2[]) => {
+    // Use the plotted positions after offsets, crop and occlusion. Build the index only
+    // if an opaque symbol actually needs it and resolve heights only at a crossing.
+    if (!serviceInk) {
+      serviceInk = new PartLabelIndex(frame.scale);
+      for (const i of services.keys()) {
+        const line = p.prims[i];
+        if (line?.kind === "line") serviceInk.addSegment(paperToModel(frame, line.a), paperToModel(frame, line.b), i);
+      }
+    }
+    const mask = p.prims.length - 1;
+    serviceInk.visitStrokes(boundsOfPoints(polygon), (i, a, b) => {
+      const run = services.get(i);
+      if (!run || afterMask.get(i) === mask || !clipSegmentToPolygon(a, b, polygon).length) return;
+      const bottom = heightOf(run)?.[0];
+      const top = heightOf(dp.el)?.[1];
+      if (bottom !== undefined && top !== undefined && isBackgroundPart(dp, top, bottom)) afterMask.set(i, mask);
+    });
+  };
   const drawPartList = (list: typeof deferredParts, occlude?: { readonly index: FaceIndex; readonly top: ReadonlyMap<string, number> }): number => {
     const startIdx = list.length > 0 ? p.prims.length : -1;
     const batchedClearances: BatchedClearanceZone[] = [];
@@ -1368,6 +1405,7 @@ function drawPlan(
           fill: (pts, grey) => {
             for (const piece of clipFillToPainter(p, pts)) {
               p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(dp.tone !== "ink" ? { tone: dp.tone } : {}) });
+              if (grey === 1 && services.size) checkMask(dp, piece);
             }
           },
           circle: partCircle,
@@ -1391,6 +1429,30 @@ function drawPlan(
     drawing(p);
     if (batchedClearances.length > 0) drawPartClearancesBatch(batchedClearances, frame.scale, takenPartBoxes, coveringRuns);
     return startIdx;
+  };
+  const foregroundParts = (start: number, list: typeof deferredParts): number => {
+    const first = drawPartList(list);
+    if (!afterMask.size) return first;
+    // Move each stroke once, just after the last lower mask it crosses. Keep its source.
+    const at = new Map<number, Primitive[]>();
+    let next = start;
+    let firstPart = first;
+    for (let i = start; i < p.prims.length; i++) {
+      if (i === first) firstPart = next;
+      const item = p.prims[i];
+      if (!item) continue;
+      const target = afterMask.get(i);
+      if (target !== undefined) {
+        const group = at.get(target) ?? [];
+        group.push(item);
+        at.set(target, group);
+      } else {
+        p.prims[next++] = item;
+        const group = at.get(i);
+        if (group) for (const stroke of group) p.prims[next++] = stroke;
+      }
+    }
+    return firstPart;
   };
   const flushParts = (): number => drawPartList(deferredParts);
   // Filter to the view window first and bucket by architectural draw layer in O(N) without sorting off-screen elements:
@@ -1830,13 +1892,14 @@ function drawPlan(
     }
   };
   if (!hidesEdges(style) && !fillsFaces(style)) {
+    const start = p.prims.length;
     for (const l of pending) {
       drawing(p, { elementId: l.markerId ?? l.owner });
-      lineIn(p, l.a, l.b, l.pen, l.tone, l.dash, l.runMeta, l.color);
+      visibleLine(l, l.a, l.b);
     }
     for (const t of pendingInline) emitInline(t);
     drawing(p);
-    const idx = flushParts();
+    const idx = foregroundParts(start, deferredParts);
     emitRunLabels();
     return idx;
   }
@@ -1941,6 +2004,7 @@ function drawPlan(
       if (mark?.kind === "text") p.prims[i] = markBesideMasks(mark, masks);
     }
   }
+  const beforeRuns = p.prims.length;
   // Run masks must be painted before the rim and interior of a rise.
   for (const rise of rises) rise(index, top);
   // Exact local 3D depth along curved/sloped flex runs so a drop collar below an overhead main never pokes above that main.
@@ -1979,7 +2043,7 @@ function drawPlan(
   for (const l of pending) {
     drawing(p, { elementId: l.markerId ?? l.owner });
     if (!hidesEdges(style)) {
-      lineIn(p, l.a, l.b, l.pen, l.tone, l.dash, l.runMeta, l.color);
+      visibleLine(l, l.a, l.b);
       continue;
     }
     const ownerEl = model.elements[l.owner];
@@ -1995,7 +2059,7 @@ function drawPlan(
       ? (f: Face) => f.owner === l.owner || singleLineRunOwners.has(f.owner)
       : (f: Face) => f.owner === l.owner;
     const split = splitHidden({ u: l.a.x, v: l.a.y, near: near0 }, { u: l.b.x, v: l.b.y, near: near1 }, index, edgeNear, ignoreFace);
-    for (const [a, b] of split.visible) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, l.pen, l.tone, l.dash, l.runMeta, l.color);
+    for (const [a, b] of split.visible) visibleLine(l, { x: a.u, y: a.v }, { x: b.u, y: b.v });
     if (display.dashed(l.category)) for (const [a, b] of split.hidden) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, "thin", l.tone, HIDDEN_DASH, undefined, l.color);
   }
   for (const t of pendingInline) {
@@ -2008,7 +2072,7 @@ function drawPlan(
     if (vis.visible.length > 0) emitInline(t);
   }
   drawing(p);
-  const fgStart = drawPartList(fgParts);
+  const fgStart = foregroundParts(beforeRuns, fgParts);
   emitRunLabels();
   drawPlanForegroundUnderlays();
   return bgStart >= 0 ? bgStart : fgStart;

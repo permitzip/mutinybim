@@ -59,7 +59,7 @@ export type TextFn = (at: Vec2, text: string, size: number, anchor?: "start" | "
 export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: number) => boolean;
 export type FillFn = (points: readonly Vec2[], grey: number) => void;
 
-type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2] };
+type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2]; readonly stroke?: number };
 
 /**
  * Spatial hash index for occupied label/symbol boxes — O(1) average lookup so large plans stay linear.
@@ -83,7 +83,7 @@ export class PartLabelIndex {
 
   /** Store a leg, its ends on the page, once and test its actual line, rather than filling a diagonal with boxes.
    * Split long legs only to bound the number of hash cells covered by each piece. */
-  addSegment(a: Vec2, b: Vec2): void {
+  addSegment(a: Vec2, b: Vec2, stroke?: number): void {
     const dx = b.x - a.x, dy = b.y - a.y;
     const count = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / (4 * this.cellSize)));
     let from = a;
@@ -93,6 +93,7 @@ export class PartLabelIndex {
         min: { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y) },
         max: { x: Math.max(from.x, to.x), y: Math.max(from.y, to.y) },
         line: [from, to],
+        ...(stroke !== undefined ? { stroke } : {}),
       });
       from = to;
     }
@@ -116,7 +117,7 @@ export class PartLabelIndex {
     }
   }
 
-  private visitOverlaps(box: PartLabelBox, found: (other: PartLabelBox) => boolean): boolean {
+  private visitOverlaps(box: PartLabelBox, found: (other: IndexedObstacle) => boolean): boolean {
     const [x0, x1, y0, y1] = this.range(box);
     let inModel: PartLabelBox | undefined;
     const meets = (other: IndexedObstacle) =>
@@ -131,6 +132,14 @@ export class PartLabelIndex {
       }
     }
     return false;
+  }
+
+  /** Visit numbered strokes that meet the box. A stroke spanning cells can be visited more than once. */
+  visitStrokes(box: PartLabelBox, visit: (stroke: number, a: Vec2, b: Vec2) => void): void {
+    this.visitOverlaps(box, other => {
+      if (other.stroke !== undefined && other.line) visit(other.stroke, ...other.line);
+      return false;
+    });
   }
 
   overlaps(box: PartLabelBox): boolean {
