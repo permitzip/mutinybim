@@ -68,6 +68,7 @@ export function cfsStrapWallSheet(_model: ModelState, request: CalcSheetBuildReq
         ["Size", `${i.heightFt} ft tall, ${i.lengthFt} ft between chords`],
         ["Straps", print(`${i.strap.faces === 2 ? "both faces" : "one face"}, ${i.strap.widthIn} x ${i.strap.thicknessIn} in, Fy ${i.strap.fyKsi} ksi`)],
         ["Chords", print(`${i.chord.count} x ${i.chord.designation}`)],
+        ...(r.sway ? [["Building's lean", print(r.sway.kind === "factor" ? `B2 of ${r.sway.b2}: checked for ${lb(r.sway.shearLb)}` : r.sway.kind === "included" ? "in the stated shear" : "left out, as the building code allows")]] : []),
         ...(i.finish ? [["Finish", print(i.finish.kind === "none" ? "none" : `${i.finish.meanPlf} lb per ft, both faces`)]] : []),
       ] },
       ...(e ? [{ title: "Which force each part holds", headers: ["Part", "Force", "Set by"], rows: [
@@ -79,7 +80,7 @@ export function cfsStrapWallSheet(_model: ModelState, request: CalcSheetBuildReq
       { title: "Checks", headers: ["Check", "Ratio", "Result", "Clause"], rows: r.checks.map((c) => [print(c.label), c.ratio === null ? "-" : c.ratio.toFixed(2), c.status === "ok" ? "OK" : c.status === "over" ? "OVER" : connector(c) ? "BY ITS CONNECTOR" : "NOT CHECKED", c.clause]) },
       ...(open.length || r.checks.some((c) => c.caution) ? [{ title: "Open items", headers: ["Item", "Why"], rows: [...open.map((c) => [print(c.label), print(c.how)]), ...r.checks.flatMap((c) => (c.caution ? [[print(c.label), print(c.caution)]] : []))] }] : []),
     ],
-    result: { key: "shear", label: "Shear the wall was checked for (not a finding of compliance)" },
+    result: { key: "shear", label: r.sway?.kind === "factor" ? "Shear before B2 (not a finding of compliance)" : "Shear the wall was checked for (not a finding of compliance)" },
   };
 }
 

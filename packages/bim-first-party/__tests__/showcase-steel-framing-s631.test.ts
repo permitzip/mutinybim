@@ -36,9 +36,9 @@ describe("Showcase S-631", () => {
   it("frames every steel wall completely and checks every member", () => {
     for (const id of ids.steel) expect(steel(model, id)).toMatchObject({ complete: true, code: { ok: true } });
     const r = steel(model);
-    expect([...new Set(r.design.map((d) => `${d.target}: ${d.status}, ${d.why}`))].filter((x) => !x.includes(": ok,"))).toEqual([expect.stringMatching(/^Strapped panel A: not_checked, Chord moments grown for the wall's lean/)]);
-    // Straps on one face and a frame bend its chords, and how the story's lean grows that isn't worked out. Every other check of it passes.
-    expect(r.design.find((d) => d.target === "Strapped panel A")!.checks.filter((c) => c.status !== "ok").map((c) => c.key).filter((k) => !k.startsWith("chord_end"))).toEqual(["chord_sway"]);
+    expect([...new Set(r.design.map((d) => `${d.target}: ${d.status}, ${d.why}`))].filter((x) => !x.includes(": ok,"))).toEqual([expect.stringMatching(/^Strapped panel A: not_checked, The building's lean/)]);
+    // Nothing says whether its shear has the building's lean in it. Every other check of it passes.
+    expect(r.design.find((d) => d.target === "Strapped panel A")!.checks.filter((c) => c.status !== "ok").map((c) => c.key).filter((k) => !k.startsWith("chord_end"))).toEqual(["sway"]);
     expect(new Set(r.coverage.map((c) => c.key)).size).toBe(r.members.length);
     // The south wall works out its uplift and its bracing. Passing members leave the others open while neither is settled.
     expect([r.engineering, r.unresolved.map((x) => x.split(":")[0])]).toEqual(["open", ["Strapped panel A", expect.stringMatching(/lateral/i)]]);
@@ -87,6 +87,29 @@ describe("Showcase S-631", () => {
     const later = change(model, (s) => ({ ...s, design: { ...s.design!, transversePsf: 25, acceptedFor: accepted } }));
     expect(steel(later).choice).toBe("stale");
     expect(steel(later).findings.map((f) => f.code)).toContain("choice-stale");
+  });
+
+  it("settles the strapped panel once its shear's lean is said, and makes an acceptance stale when what was said changes", () => {
+    type Panel = NonNullable<NonNullable<CfsWallSettingsInput["systems"]>["panels"]>[number];
+    const saying = (sway: Extract<Panel, { kind: "strap" }>["sway"], acceptedFor?: string) => steel(change(model, (s) => ({ ...s, design: { ...s.design!, ...(acceptedFor ? { acceptedFor } : {}) }, systems: { ...s.systems!, panels: s.systems!.panels!.map((p) => (p.kind === "strap" ? { ...p, sway } : p)) } })));
+    const factor = (b2: number, source = "TEST") => ({ kind: "factor", b2, method: "ASD", source }) as const;
+    const ratios = (r: ReturnType<typeof steel>) => r.design.flatMap((d) => d.checks.map((c) => [d.target, c.key, c.ratio]));
+    const included = { kind: "included", source: "TEST" } as const;
+    const said = saying(included);
+    expect([said.engineering, said.unresolved]).toEqual(["complete", []]);
+    expect(ratios(said)).toEqual(ratios(steel(model)));
+    const given = saying(factor(1.1));
+    expect(given.choice).toBe("none");
+    // The schedule prints the shear the panel was checked for.
+    const shear = (r: ReturnType<typeof steel>) => r.panels.find((p) => p.kind === "strap")!.shearLb;
+    expect(shear(given)).toBeCloseTo(shear(said) * 1.1, 6);
+    const answers = [undefined, included, { ...included, b2: 1.1 }, factor(1.1), factor(1.2), factor(1.1, "OTHER")] as const;
+    expect(new Set(answers.map((a) => saying(a).digest)).size).toBe(answers.length);
+    expect(answers.map((a) => saying(a, given.digest).choice)).toEqual(["stale", "stale", "stale", "current", "stale", "stale"]);
+    // Leaving it unsaid adds nothing to the fingerprint: what was accepted before is still accepted.
+    expect(saying(undefined).digest).toBe(steel(model).digest);
+    // A B2 for the other method stops the panel instead of being used.
+    expect(saying({ ...factor(1.1), method: "LRFD" }).design.find((d) => d.target === "Strapped panel A")).toMatchObject({ status: "not_checked", why: expect.stringMatching(/worked out for LRFD/) as string });
   });
 
   it("says a load that isn't stated is not checked, never zero", () => {

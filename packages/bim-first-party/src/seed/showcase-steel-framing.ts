@@ -59,7 +59,7 @@ const SOUTH: NonNullable<CfsWallSettingsInput["systems"]> = {
 };
 /** A wall by itself, flattened as a block's options are: straps on one face and a finish stronger than the least that counts. */
 const STRAP_2020 = {
-  edition: "2020", basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 6092, combination: "1.2D + 1.0E", loadSource: SYN, "finish.kind": "stated", "finish.meanPlf": 350, "finish.source": SYN,
+  edition: "2020", basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 5640, combination: "1.2D + 1.0E", loadSource: SYN, "sway.kind": "factor", "sway.b2": 1.08, "sway.method": "LRFD", "sway.source": SYN, "finish.kind": "stated", "finish.meanPlf": 350, "finish.source": SYN,
   "strap.widthIn": 4, "strap.thicknessIn": 0.0566, "strap.fyKsi": 50, "strap.fuKsi": 65, "strap.faces": 1, "strap.ry": 1.1, "strap.rt": 1.1, "strap.source": SYN, "strapEnd.kind": "welded", "strapEnd.availableLb": 13_000, "strapEnd.source": SYN,
   "chord.designation": "600S250-97", "chord.count": 2, "chord.fyKsi": 50, "chord.fuKsi": 65, "chord.materialSource": SYN, "chord.gravityLb": 1500, "chord.leastGravityLb": 800, "chord.lyIn": 54, "chord.ltIn": 54, "chord.bracingSource": SYN, "chord.end.kind": "connector", "chord.end.source": SYN,
   "holdDown.availableLb": 14_000, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 12_000, "shearAnchorage.source": SYN, "drift.amplify": 3.5, "drift.limitIn": 2.7, "drift.source": SYN,
@@ -152,7 +152,7 @@ export function showcaseSteelFramingSheet(): readonly Command[] {
         "3. THE WEST WALL IS WOOD. STEEL TRACK AND WOOD PLATES BUTT AT THE CORNERS AND ARE NEVER LAPPED.",
         "4. BRIDGING COUNTS AS BRACING ONLY FOR THE STRENGTH, STIFFNESS AND ANCHORAGE STATED FOR IT.",
         "5. PASSING MEMBERS DO NOT MAKE A FINISHED DESIGN. THE SOUTH WALL'S TRACK, HEADERS, UPLIFT, ANCHORS AND STRAPPED BAY ARE WORKED OUT FROM THE WALL AS WELL, FROM STATED LOADS AND CONNECTION STRENGTHS. ITS CHORDS AND HOLD-DOWN ALSO TAKE WHAT A STATED WALL ABOVE BRINGS. THE OTHER WALLS LEAVE UPLIFT AND THE LATERAL SYSTEM OPEN.",
-        "6. THE STRAPPED BAY STAYS NOT CHECKED: ITS CHORDS BEND, AND HOW THE STORY'S LEAN GROWS THAT MOMENT (S100 C1.2.1.1, B2) IS NOT WORKED OUT. THE SAME HOLDS FOR THE S400-20 WALL BESIDE.",
+        "6. THE STRAPPED BAY STAYS NOT CHECKED: NOTHING SAYS WHETHER ITS SHEAR HAS THE BUILDING'S LEAN IN IT (S100 C1.2.1.1). THE S400-20 WALL BESIDE GIVES A B2 FOR ITS OWN.",
         "SYNTHETIC LOADS AND STRENGTHS. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,

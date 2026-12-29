@@ -117,7 +117,16 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts
     for (const [what, w, g] of [["strap end", strapLb, got.designTensionLb], ["wall's force", wallLb, got.expected.wallShearLb]] as const) add({ ...row, c: `S400-20 strap wall, ${name}: ${what}, lb`, e: what === "strap end" ? "S400-20 E3.4.2, CFS-P2-05" : "S400-20 B3, E3.3.3", w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
   }
 }
-un("Strap wall chord moments grown for the wall's lean (B2)", "cfs-strap-wall.ts", `${S100} C1.2.1.1`, "UNSUPPORTED", "Reported as not checked in both editions, CFS-P2-12");
+{
+  const { cfsStrapWallSchema, checkCfsStrapWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-strap-wall.ts"));
+  const s = "case";
+  const got = checkCfsStrapWall(cfsStrapWallSchema.parse({ basis: "other", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 3000, combination: s, loadSource: s, strap: { widthIn: 4, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: s }, sway: { kind: "factor", b2: 1.15, method: "LRFD", source: s },
+    chord: { designation: "600S250-97", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 1500, leastGravityLb: 800, lyIn: 54, ltIn: 54, bracingSource: s, end: { kind: "connector", source: s } } }));
+  const row = { f: "cfs-sway.ts", i: "3000 lb x 1.15, 9 x 8 ft, chord gravity 1500 and 800 lb", r: "Hand arithmetic", t: "Same agent", tol: "0.5", why: "worked to four figures", ls: "lateral load", lim: "Shows the rule is built as read, not that it is read right. The B2 is stated, not worked out", e: `${S100} C1.2.1.1, CFS-P2-13` };
+  for (const [what, w, g] of [["chord axial, lb", 5381.25, got.chordCompressionLb], ["uplift, lb", 3081.25, got.upliftLb], ["chord moment, lb-ft", 970.3, got.checks.find((c: { key: string }) => c.key === "chord_bending").demand]] as const) add({ ...row, c: `Strap wall with a stated B2: ${what}`, w, g, d: Math.abs(g - w) < 0.5 ? "PASS" : "FAIL" });
+}
+un("B2 from a story's gravity load and drift", "cfs-sway.ts", `${S100} C1.2.1.2`, "UNSUPPORTED", "The engineer states it, CFS-P2-13");
+un("Building's lean on sheathed walls (P-Delta)", "cfs-shear-wall.ts", `${S100} C1.2.1.1`, "UNSUPPORTED", "Not said by the result, CFS-P2-15");
 const q = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
 writeFileSync(join(import.meta.dirname, "matrix.csv"), [cols, ...rows].map((r) => r.map(q).join(",")).join("\n") + "\n");
 const by: Record<string, number> = {}; rows.forEach((r) => (by[r[14]!] = (by[r[14]!] ?? 0) + 1)); console.log(rows.length, by);

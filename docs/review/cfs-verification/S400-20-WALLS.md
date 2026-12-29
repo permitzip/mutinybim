@@ -85,12 +85,10 @@ S100 C1.2.1.1 grows a moment two ways: for the member's own bow (B1) and for the
 story leaning (B2). The program has B1 only, in both editions. B2 needs the
 story's whole gravity load and stiffness, which aren't inputs.
 
-It matters where a chord bends: straps on one face, or the frame of a tall wall.
-[What that changed, and the input drafted for it](SWAY.md).
-Those walls now read "not checked" for the chords' moments and stay incomplete,
-**under 2015 as well**, sheathed walls excepted, since nothing here bends their
-chords. No number moved. The rest of the lean's effect, more shear and more
-overturning, belongs in the shear that is stated, and every strap wall says so.
+So every seismic strap wall says how the lean gets into its shear, **under 2015 as
+well**: it is in there, a B2 with its source multiplies it, or the building code lets it
+be left out. Until then the wall is incomplete. [The rules](SWAY.md). Sheathed walls
+don't have this.
 
 **One face or two.** The finish's strength is stated for the whole wall, both faces
 added. What one strap's end carries is S shared among the straps in tension.
