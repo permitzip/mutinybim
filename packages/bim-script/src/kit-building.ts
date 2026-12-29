@@ -23,6 +23,8 @@ import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTr
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
 import { changeHollowMetalWall, hollowMetalFrameWalls as hollowMetalFrameWallsImpl, hollowMetalFrameInputs as hollowMetalFrameInputsImpl, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
+import { removeWallRecess as removeWallRecessImpl, wallRecess as wallRecessImpl, wallRecesses as wallRecessesImpl, type WallRecessesRead, type WallRecessSpec } from "./kit-wall-recess";
+export type { WallRecessesRead, WallRecessSpec } from "./kit-wall-recess";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -155,6 +157,7 @@ import {
   type Vec2,
   type Command,
   type FloorRoomCoverage,
+  type FloorRoomCoverageMode,
   type GroupAssignmentReview,
   type PhaseFieldReview,
   type LevelSyncPlan,
@@ -203,7 +206,7 @@ import { resolveSurfaceThermalAssembly, type AssemblySurface } from "@permitzip/
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { convert, isKind, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
-import { placeAssetMembers, regenerateAssetMembers } from "./asset-basis-placement";
+import { placeAssetMembers, regenerateAssetMembers, type AssetEnvelopeReferenceOnly } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { similarSpaces, type SimilarSpacesSpec } from "./kit-similar-spaces";
 export type { SimilarSpacesSpec } from "./kit-similar-spaces";
@@ -226,11 +229,13 @@ import { materialFlow } from "./kit-material-flow";
 import { measurePathOfTravel, pathOfTravel, pathOfTravelInPhases } from "./kit-path-of-travel";
 import { daylight } from "./kit-daylight";
 import { roomConstraints } from "./kit-room-constraints";
+import { checkLayout } from "./kit-room-layout";
 import { furnitureList } from "./kit-furniture-list";
 import { sunHours } from "./kit-sun-hours";
 import { ffeSchedule, ffeValues } from "./kit-ffe";
 import { roomProgramComparison, spaceAdjacency } from "./kit-room-program";
 import { turningSpace } from "./kit-turning-space";
+import { addSurveyBenchmark, reviewSurveyControl } from "./kit-survey-control";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
@@ -1804,6 +1809,9 @@ const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
 });
 const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, number: true, name: true, outline: true, id: true });
+/** building.floorRoomCoverage's fourth argument as an object. Later reads (an area budget) add their own keys here. */
+export interface FloorRoomCoverageOptions { readonly mode?: FloorRoomCoverageMode }
+const FLOOR_ROOM_COVERAGE_OPTIONS = knownOptionKeys<FloorRoomCoverageOptions>({ mode: true });
 const SPACE_OPTIONS = knownOptionKeys<SpaceSpec>({ level: true, number: true, name: true, outline: true, ceilingHeight: true, occupants: true, occupantsBasis: true, use: true, id: true });
 const CEILING_OPTIONS = knownOptionKeys<CeilingSpec>({ level: true, outline: true, height: true, thickness: true, space: true, holes: true, slope: true, reference: true, form: true, grid: true, typeId: true, material: true, id: true });
 const ASSET_BASIS_OPTIONS = knownOptionKeys<Parameters<typeof building.placeAssetBasis>[2]>({ level: true, reviewedSha256: true, previous: true, locked: true });
@@ -2211,6 +2219,7 @@ export const building = {
   measurePathOfTravel,
   /** What a layout in one room works round: outline, doors with their swings and clear paths, windows, what stands on the floor, and keep-clear zones with what stands in each. Read-only. */
   roomConstraints,
+  checkLayout,
   furnitureList,
   sunHours,
   /** Checks FF&E values (tag, vendor, item code, finish, fabric, the vendor's size) and keys them by parameter, to store on a furniture element type. */
@@ -2225,7 +2234,11 @@ export const building = {
   /** Daylight factor and illuminance per room on a workplane grid, overcast or sunny from the site and a date and time; rooms it can't study listed with why. Read-only. */
   daylight,
   compareMaterialFlowAlternatives,
-  /** Checked dimensions, axis slopes, rectangular 3D members and section intersections. No model edit. */
+  /**
+   * Checked dimensions, axis slopes, rectangular 3D members and section intersections. No model edit.
+   * Optional `envelopes` outline floors and flat or shed covers by grid-station corners; each section
+   * then lists where it crosses them (`envelopeCuts`). A concave cover or a provisional entry stays reference only.
+   */
   previewAssetBasis(basis: AssetDesignBasis) {
     return generateAssetBasis(basis);
   },
@@ -2234,7 +2247,9 @@ export const building = {
     return compareAssetBases(previous, revised);
   },
   /**
-   * Author fresh native datum lines and specified 3D member candidates; no approval of engineering.
+   * Author fresh native datum lines, specified 3D member candidates, and a native slab or flat or shed roof
+   * for each placeable envelope (heights from model zero, stored as offsets from `level`); no approval of engineering.
+   * Roofs need the Architecture pack. Reference-only envelopes come back in `envelopeReferenceOnly` with the reason.
    * With `previous` (the basis placed earlier), regenerate only the changed members in place under their
    * stable IDs. `locked` IDs, such as a frame or annex, must come through unchanged or nothing is staged.
    */
@@ -2246,7 +2261,7 @@ export const building = {
     if (proof.sha256 !== spec.reviewedSha256) throw new ScriptRunError("The design basis changed since review. Preview the new revision before placing datum lines.");
     if (spec.previous) {
       const members = regenerateAssetMembers(ctx, generateAssetBasis(spec.previous), proof, levelOf(ctx, spec.level), spec.locked);
-      return { gridIds: [] as string[], placed: [] as string[], ...members, proof };
+      return { gridIds: [] as string[], placed: [] as string[], envelopes: [] as string[], envelopeReferenceOnly: [] as AssetEnvelopeReferenceOnly[], ...members, proof };
     }
     const levelId = levelOf(ctx, spec.level);
     const grids = assetDatumCommands(proof, levelId);
@@ -2313,6 +2328,10 @@ export const building = {
       ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { ...site.basePointShared, elevation } });
     }
   },
+  /** Compares a received survey control list (CSV) with the site's saved benchmarks: matches, differs, new_point or not_comparable per point. Read only. */
+  reviewSurveyControl,
+  /** Stages one benchmark from a new_point row of reviewSurveyControl, keeping the site's frame and other benchmarks. */
+  addSurveyBenchmark,
   /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
   siteCrs(ctx: ScriptContext): SiteCrs | null {
     return onWorking(ctx, "building.siteCrs", (model) => siteOf(model).crs ?? null);
@@ -2336,8 +2355,22 @@ export const building = {
     ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
     return roomId;
   },
-  /** Read only. Finds unclaimed/overlapping plan area on one slab of any straight-edged outline (notched, with openings, diagonal or sloped), considering only the supplied rooms. */
-  floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage {
+  /**
+   * Read only. Finds unclaimed/overlapping plan area on one slab of any straight-edged outline (notched, with openings, diagonal or sloped), considering only the supplied rooms.
+   * Mode `"horizontal_contact"` counts a room only when its modeled floor is at the slab's flat top, on any level.
+   */
+  floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[], options?: FloorRoomCoverageMode | FloorRoomCoverageOptions): FloorRoomCoverage {
+    let mode: unknown = "plan";
+    if (typeof options === "string") mode = options;
+    else if (options !== undefined) {
+      if (!isRecord(options)) throw new ScriptRunError('building.floorRoomCoverage: give a mode string or an object with a mode.');
+      assertKnownOptions(options, FLOOR_ROOM_COVERAGE_OPTIONS, "floorRoomCoverage");
+      const { mode: requested = "plan" } = options;
+      mode = requested;
+    }
+    if (mode !== "plan" && mode !== "horizontal_contact") {
+      throw new ScriptRunError(`building.floorRoomCoverage: mode must be "plan" or "horizontal_contact", not ${JSON.stringify(mode)}.`);
+    }
     const slice = sliceOf(ctx);
     if (!slice || (!slice.reads.levels && !slice.reads.all)) {
       return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
@@ -2348,7 +2381,7 @@ export const building = {
       if (missing.length) {
         return { status: "not_checked", slabId, reason: `Add ${missing.join(", ")} to reads.kinds, or use reads.all, so cuts hosted on the slab are seen.`, excluded: [] };
       }
-      return floorRoomCoverage(model.elements, slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+      return floorRoomCoverage(model.elements, slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"), mode, unitSystemOf(model));
     });
   },
   /** Traces one space's values and named native section surfaces at a probe point, without editing. */
@@ -4823,6 +4856,24 @@ export const building = {
     }
     if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
     return opening(ctx, "opening", spec);
+  },
+  /**
+   * A recess: a box cut part way into one face of a wall, for a cabinet or a panel set into it. `face` is left or right looking
+   * from the wall's start to its end; `from` and `to` are along the wall, `bottom` and `top` above its foot, `depth` in from the
+   * face. Leave out `from` or `to` and it runs to that end of the wall, wherever that end goes. Say the same `id` again to
+   * replace it; without an `id` every run adds another. Refused, with what to do: past the edge of the wall, almost no wall left behind it,
+   * over a door, a window or another recess on that face, or where another wall meets it. The wall's line, thickness and doors don't change. Returns its id.
+   */
+  wallRecess(ctx: ScriptContext, spec: WallRecessSpec): string {
+    return wallRecessImpl(ctx, spec);
+  },
+  /** Remove one recess from a wall: the wall is whole there again. */
+  removeWallRecess(ctx: ScriptContext, wall: string, id: string): void {
+    removeWallRecessImpl(ctx, wall, id);
+  },
+  /** Read only. A wall's recesses, whether each is cut, what is wrong with any that aren't, and the wall's volume without them. */
+  wallRecesses(ctx: ScriptContext, wall: string): WallRecessesRead {
+    return wallRecessesImpl(ctx, wall);
   },
   /** A window in a wall with optional sill height, partitioning, glass material, frame depth, and external flag; returns its id. */
   window(ctx: ScriptContext, spec: WindowSpec): string {

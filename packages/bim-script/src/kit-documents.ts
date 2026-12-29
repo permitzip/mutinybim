@@ -6,7 +6,7 @@ import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { submittalCoverage, type SubmittalCoverage, type SubmittalCoverageScope } from "@permitzip/bim-kernel";
+import { submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -67,6 +67,7 @@ import {
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
   compareUnderlayLinework,
+  reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
   readRegisteredPlan, type PlanFrame, type RegisteredPlan,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -291,6 +292,7 @@ import {
   type TextReplaceOp,
 } from "@permitzip/bim-kernel";
 export type { IssueVariantPlan, IssueVariantSelection, IssueVariantSheetSelection, IssueVariantViewSelection } from "@permitzip/bim-kernel";
+export type { VectorMarkFit, VectorMarkReview, VectorMarkReviewSpec, VectorMarkTransform } from "@permitzip/bim-kernel";
 import {
   builtinLibraryBundle,
   decisionTemplateFromDetermination,
@@ -322,8 +324,11 @@ import {
   scheduleAggregation,
   storedScheduleFields,
   stageScheduleCsvFill,
+  checkScheduleCsv,
   SCHEDULE_CSV_MAX_COLUMNS,
   ScheduleCsvError,
+  type ScheduleCsvCheck,
+  type ScheduleCsvCheckSpec,
   type ScheduleCsvFillSpec,
   type ScheduleCsvReceipt,
   type ActivityStageMap,
@@ -336,17 +341,34 @@ import {
   type ScheduleRebasePreview,
   type StyledGanttReview,
 } from "@permitzip/bim-kernel/schedules";
-export type { ScheduleCsvCell, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
+export type { ScheduleCsvCell, ScheduleCsvCheck, ScheduleCsvCheckLine, ScheduleCsvCheckSpec, ScheduleCsvCheckStatus, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
 export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffReceipt, PhaseParty, PhaseReadinessEvidence, PhaseReadinessPlan,
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
-import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
+import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
+import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, setProof as kernelSetProof, type SetProofFinding, type SetProofKind, type SetProofSheet, sheetIndexCheck as kernelSheetIndexCheck, type SheetIndexCheckResult, type SheetIndexEntry, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { DuplicateMark, TagAuditRow, TagAuditPlacement, TagAuditSchedule, TaggedNotScheduled } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
+
+/** One declared way out for the equipment in `documents.technicalRoomFit`: a door, the plan path to it, and its leaf. */
+export interface TechnicalRoomRemovalSpec {
+  /** A live door in a wall on the equipment's level. */
+  readonly doorId: string;
+  /** 2 to 64 plan points from inside the equipment's footprint to the door's face on the region's side. */
+  readonly path: readonly { readonly x: Measure; readonly y: Measure }[];
+  /** The jamb that holds the hinges: toward the host wall's start or its end. */
+  readonly hinge: "start" | "end";
+  /** The side of the host wall the leaf opens to, looking from the wall's start to its end. */
+  readonly swingsTo: "left" | "right";
+}
+
+/** `documents.technicalRoomFit` input: `TechnicalRoomFitSpec`, where each variant may declare one way out. */
+export interface TechnicalRoomFitInput extends Omit<TechnicalRoomFitSpec, "variants"> {
+  readonly variants: readonly { readonly name: string; readonly regionId: string; readonly removal?: TechnicalRoomRemovalSpec }[];
+}
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues, MAX_SCRIPT_PDF_SHEETS, type ScriptExportRequest, type ScriptRenderRequest, type ScriptSiteZone } from "./output";
 import {
@@ -381,7 +403,7 @@ import { underlayControlReview, type UnderlayControlReview, type UnderlayControl
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
-import { billOfMaterialsSchedule, longLeadTimelineSchedule } from "./kit-bill-of-materials";
+import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
 import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
@@ -1615,6 +1637,44 @@ export interface TagAuditReport extends Omit<TagAuditResult, "rows"> {
   readonly rowsTruncated: boolean;
 }
 
+/** `documents.proofSet`'s input (#2149). */
+export interface ProofSetSpec {
+  /** Sheets to proof: ids, numbers or titles. Absent: every sheet. */
+  readonly sheets?: readonly string[];
+  /** The project name the title blocks print (default ""). */
+  readonly projectName?: string;
+  /** Only the label checks (collisions and tight pairs); no callout check. */
+  readonly labelsOnly?: boolean;
+  /** Select details before applying the cap. Counts and totalFindings still cover every check run. */
+  readonly kinds?: readonly SetProofKind[];
+  /** Findings to return, 1 to 2000 (default 200); `counts` and each sheet's counts always cover all of them. */
+  readonly maxFindings?: number;
+}
+
+const PROOF_SET_OPTIONS = knownOptionKeys<ProofSetSpec>({ sheets: true, projectName: true, labelsOnly: true, kinds: true, maxFindings: true });
+
+/** `documents.proofSet`'s answer: totals per kind and per sheet, and the findings, each with its sheet. */
+export interface ProofSetReport {
+  readonly sheets: readonly SetProofSheet[];
+  readonly counts: Readonly<Record<SetProofKind, number>>;
+  readonly findings: readonly SetProofFinding[];
+  readonly totalFindings: number;
+}
+
+/** `documents.indexCheck`'s input (#2149). */
+export interface IndexCheckSpec {
+  /** The index as a list, from an issued or received set: `{ number, title?, revision? }` per line. */
+  readonly entries?: readonly SheetIndexEntry[];
+  /** Or the sheet list schedule, or schedules, to read as the index: id or name. Absent with no `entries`: every placed sheet list. */
+  readonly schedule?: string | readonly string[];
+  /** The set to compare with: sheet ids, numbers or titles. Absent: every sheet. */
+  readonly sheets?: readonly string[];
+}
+
+const INDEX_CHECK_OPTIONS = knownOptionKeys<IndexCheckSpec>({ entries: true, schedule: true, sheets: true });
+
+export type IndexCheckReport = SheetIndexCheckResult;
+
 /** `documents.siteSummarySheet`'s input. The pro forma assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
   /** The new sheet's number, like "G-011". */
@@ -2536,6 +2596,8 @@ function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
 }
 const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
+const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true });
+const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
@@ -2702,8 +2764,45 @@ function applyScheduleCells(ctx: ScriptContext, commands: readonly Command[]): v
 }
 
 const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, match: true, columns: true, apply: true });
+const VECTOR_MARK_OPTIONS = knownOptionKeys<VectorMarkReviewSpec>({ underlayId: true, exemplar: true, candidate: true, allow: true });
+const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", "uniform_scale", "mirror"];
 const CSV_MATCH_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["match"]>({ csv: true, column: true });
 const CSV_COLUMN_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["columns"][number]>({ csv: true, column: true, unit: true, unitFrom: true });
+
+const CSV_CHECK_OPTIONS = knownOptionKeys<ScheduleCsvCheckSpec>({ csv: true, match: true, columns: true });
+
+/** The options of a CSV fill or dry run, checked once before the kernel reads them. */
+function assertCsvOptions(spec: ScheduleCsvCheckSpec, options: typeof CSV_CHECK_OPTIONS | typeof CSV_FILL_OPTIONS, helper: string, label: string): void {
+  assertKnownOptions(spec, options, label);
+  if (spec.match && typeof spec.match === "object") assertKnownOptions(spec.match, CSV_MATCH_OPTIONS, `${helper} match`);
+  if (isReadonlyArray(spec.columns) && spec.columns.length <= SCHEDULE_CSV_MAX_COLUMNS) for (const map of spec.columns) {
+    if (map && typeof map === "object") assertKnownOptions(map, CSV_COLUMN_OPTIONS, `${helper} column`);
+  }
+}
+
+/** Opens a list schedule of elements for a CSV fill or dry run, and turns a CSV the kernel can't read into a script error. */
+function onCsvSchedule<T>(ctx: ScriptContext, helper: string, schedule: string, read: (session: ReturnType<typeof openRows>) => T): T {
+  return onWorking(ctx, helper, (model) => {
+    const view = viewIn(model, schedule, "schedule view");
+    if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+    const def = storedDefinition(view);
+    if (def.source.kind === "static") throw new ScriptRunError(`${view.name} is a static table: its cells are typed in, not read from elements. A CSV fills a schedule of elements.`);
+    try {
+      return read(openRows(model, def, view.id, sliceOf(ctx)));
+    } catch (error) {
+      if (error instanceof ScheduleCsvError) throw new ScriptRunError(error.message);
+      throw error;
+    }
+  });
+}
+
+/** A dry run of the CSV fill: every line's status and the lines that would write. Nothing is staged. */
+function previewScheduleCsvLines(ctx: ScriptContext, schedule: string, spec: ScheduleCsvCheckSpec): ScheduleCsvCheck {
+  if (!spec || typeof spec !== "object" || isReadonlyArray(spec)) throw new ScriptRunError("Give the CSV dry run as { csv, match, columns }.");
+  if ("apply" in spec) throw new ScriptRunError("documents.previewScheduleCsv writes nothing, so it takes no apply list. Pass its ready lines, or some of them, as apply to documents.editScheduleCells.");
+  assertCsvOptions(spec, CSV_CHECK_OPTIONS, "documents.previewScheduleCsv", "documents.previewScheduleCsv");
+  return onCsvSchedule(ctx, "documents.previewScheduleCsv", schedule, (session) => checkScheduleCsv(session, spec, sliceOf(ctx)?.scheduleLockedIds));
+}
 
 /**
  * Pasted CSV text into a schedule's own editable columns (documents.editScheduleCells with
@@ -2713,23 +2812,8 @@ const CSV_COLUMN_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["columns"][number
  */
 function scheduleCellsFromCsv(ctx: ScriptContext, schedule: string, spec: ScheduleCsvFillSpec): ScheduleCellEditResult {
   if (!spec || typeof spec !== "object") throw new ScriptRunError("Give a list of cell edits or a CSV fill.");
-  assertKnownOptions(spec, CSV_FILL_OPTIONS, "documents.editScheduleCells CSV");
-  if (spec.match && typeof spec.match === "object") assertKnownOptions(spec.match, CSV_MATCH_OPTIONS, "documents.editScheduleCells match");
-  if (isReadonlyArray(spec.columns) && spec.columns.length <= SCHEDULE_CSV_MAX_COLUMNS) for (const map of spec.columns) {
-    if (map && typeof map === "object") assertKnownOptions(map, CSV_COLUMN_OPTIONS, "documents.editScheduleCells column");
-  }
-  const staged = onWorking(ctx, "documents.editScheduleCells", (model) => {
-    const view = viewIn(model, schedule, "schedule view");
-    if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
-    const def = storedDefinition(view);
-    if (def.source.kind === "static") throw new ScriptRunError(`${view.name} is a static table: its cells are typed in, not read from elements. A CSV fills a schedule of elements.`);
-    try {
-      return stageScheduleCsvFill(openRows(model, def, view.id, sliceOf(ctx)), spec);
-    } catch (error) {
-      if (error instanceof ScheduleCsvError) throw new ScriptRunError(error.message);
-      throw error;
-    }
-  });
+  assertCsvOptions(spec, CSV_FILL_OPTIONS, "documents.editScheduleCells", "documents.editScheduleCells CSV");
+  const staged = onCsvSchedule(ctx, "documents.editScheduleCells", schedule, (session) => stageScheduleCsvFill(session, spec, sliceOf(ctx)?.scheduleLockedIds));
   applyScheduleCells(ctx, staged.commands);
   return { edited: staged.receipt.counts.applied, affectedElementIds: staged.affectedElementIds, scopes: staged.commands.length ? ["instance"] : [], confirm: [], csv: staged.receipt };
 }
@@ -3520,6 +3604,68 @@ export const documents = {
   },
 
   /**
+   * Print Proof across the set (#2149): `documents.proofSheet`'s checks on every sheet, or `sheets`, plus one kind
+   * only the set mode adds, `callout_unresolved`: a callout whose head prints that the view it points at is on no
+   * sheet ("NOT ON A SHEET") or gone ("VIEW REMOVED"), or, with its label hidden, prints "—" for the sheet. A callout
+   * in a view on no sheet prints nowhere and is not reported. `counts` totals each kind over the set; `sheets` gives
+   * each sheet's counts, in set order. Findings carry their sheet. Reports only. Read-only; needs `reads: { all: true }`.
+   * A large set takes a while: each sheet is drawn once.
+   */
+  proofSet(ctx: ScriptContext, spec: ProofSetSpec = {}): ProofSetReport {
+    if (Array.isArray(ctx) || !spec || typeof spec !== "object") throw new ScriptRunError("documents.proofSet(ctx, spec?) takes your script's ctx, then { sheets?, kinds?, maxFindings? }.");
+    assertKnownOptions(spec, PROOF_SET_OPTIONS, "documents.proofSet");
+    if (spec.sheets !== undefined && (!isReadonlyArray(spec.sheets) || spec.sheets.some((ref) => typeof ref !== "string" || !ref.trim()))) throw new ScriptRunError("documents.proofSet: sheets must be a list of sheet ids, numbers or titles.");
+    if (spec.maxFindings !== undefined && !Number.isFinite(spec.maxFindings)) throw new ScriptRunError("documents.proofSet: maxFindings must be a finite number.");
+    return onCompleteWorking(ctx, "documents.proofSet", (model) => {
+      const sheetIds = spec.sheets?.map((ref) => resolveSheetElement(ctx, model, ref).id);
+      const r = kernelSetProof(model, {
+        ...(sheetIds ? { sheetIds } : {}),
+        ...(spec.projectName !== undefined ? { projectName: spec.projectName } : {}),
+        ...(spec.labelsOnly !== undefined ? { labelsOnly: spec.labelsOnly } : {}),
+      });
+      const max = Math.max(1, Math.min(2000, Math.round(spec.maxFindings ?? 200)));
+      const kinds = spec.kinds && new Set(spec.kinds);
+      const details = kinds ? r.findings.filter((f) => kinds.has(f.kind)) : r.findings;
+      return { sheets: r.sheets, counts: r.counts, findings: details.slice(0, max), totalFindings: r.findings.length };
+    });
+  },
+
+  /**
+   * The drawing index against the set (#2149). Reads an index (`entries` from an issued or received set, or a sheet
+   * list schedule: `schedule`, else every sheet list placed on a sheet) and matches each line to a sheet by number.
+   * Kinds: `not_in_set` (a line no sheet has), `not_in_index` (a sheet the index leaves out), `title_differs` and
+   * `revision_differs` (against the sheet's title block: its title, in capitals, and its latest revision), and
+   * `number_format`, a note for a number that matches only once case, spaces, dashes, dots and leading zeros are set
+   * aside ("A101" for "A-101"). A line with no title or revision is not compared on it. A sheet list prints each
+   * sheet's own values, so from the model only sheets its filters leave out can differ. `sheets` limits the set.
+   * Reports only. Read-only; needs `reads: { all: true }`.
+   */
+  indexCheck(ctx: ScriptContext, spec: IndexCheckSpec = {}): IndexCheckReport {
+    if (Array.isArray(ctx) || !spec || typeof spec !== "object") throw new ScriptRunError("documents.indexCheck(ctx, spec?) takes your script's ctx, then { entries? | schedule?, sheets? }.");
+    assertKnownOptions(spec, INDEX_CHECK_OPTIONS, "documents.indexCheck");
+    if (spec.entries !== undefined && spec.schedule !== undefined) throw new ScriptRunError("documents.indexCheck takes entries or schedule, not both.");
+    if (spec.entries !== undefined && (!isReadonlyArray(spec.entries) || spec.entries.some((e) => !e || typeof e !== "object" || typeof e.number !== "string" || !e.number.trim() || (e.title !== undefined && typeof e.title !== "string") || (e.revision !== undefined && typeof e.revision !== "string")))) {
+      throw new ScriptRunError('documents.indexCheck: entries must be a list of { number, title?, revision? }, such as { number: "A-101", title: "FLOOR PLAN", revision: "2" }.');
+    }
+    const refs = spec.schedule === undefined ? undefined : typeof spec.schedule === "string" ? [spec.schedule] : isReadonlyArray(spec.schedule) ? spec.schedule : [];
+    if (refs && (refs.length === 0 || refs.some((ref) => typeof ref !== "string" || !ref.trim()))) throw new ScriptRunError('documents.indexCheck: schedule must be a sheet list schedule id or name, such as "Drawing Index", or a list of them.');
+    if (spec.sheets !== undefined && (!isReadonlyArray(spec.sheets) || spec.sheets.some((ref) => typeof ref !== "string" || !ref.trim()))) throw new ScriptRunError("documents.indexCheck: sheets must be a list of sheet ids, numbers or titles.");
+    return onCompleteWorking(ctx, "documents.indexCheck", (model) => {
+      const scheduleIds = refs?.map((ref) => {
+        const view = viewIn(model, ref, "schedule view");
+        if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+        return view.id;
+      });
+      const sheetIds = spec.sheets?.map((ref) => resolveSheetElement(ctx, model, ref).id);
+      try {
+        return kernelSheetIndexCheck(model, { ...(spec.entries ? { entries: spec.entries } : {}), ...(scheduleIds ? { scheduleIds } : {}), ...(sheetIds ? { sheetIds } : {}) });
+      } catch (err) {
+        throw new ScriptRunError(`documents.indexCheck: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  },
+
+  /**
    * A one-page site summary on a new sheet: zoning fit, yield, cost and carbon, each figure with its source and
    * state. Zoning and yield come from the civil site statistics of the parcel; cost from `cost.proForma` when the
    * script gives its own assumptions, with the amounts withheld unless `showAmounts` is true; carbon always reads
@@ -3645,6 +3791,8 @@ export const documents = {
   },
   /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
   billOfMaterialsSchedule,
+  /** Creates a live bill of materials by length: runs (busway, tray, duct, pipe) by system and size, with the product stored on the system. */
+  runBillOfMaterialsSchedule,
   /** Creates a live long-lead timeline schedule: long-lead types by 4D stage, with NEED BY (stage start) and ORDER BY dates. */
   longLeadTimelineSchedule,
   /** Creates a live FF&E schedule: furniture by tag, item, item code and room, with vendor, finish, fabric, the vendor's size and a count. */
@@ -3724,10 +3872,21 @@ export const documents = {
   /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
   issuedDeliverableReceipt: issuedSheetDeliverableReceipt,
   /** Compare fixed native equipment against two named technical-room plans. This is measured plan evidence, not approval. */
-  technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec) {
+  technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitInput) {
     ctx.model.get(input.equipmentId);
     for (const id of input.drawingBasisIds) ctx.model.get(id);
-    return onWorking(ctx, "documents.technicalRoomFit", (model) => technicalRoomFitSchedule(model, structuredClone(input)));
+    const variants = (isReadonlyArray(input.variants) ? input.variants : []).map(({ removal, ...variant }, i) => {
+      if (removal === undefined) return variant;
+      const door = ctx.model.get(removal.doorId);
+      if (door.kind === "opening") ctx.model.get(door.hostId);
+      const path = isReadonlyArray(removal.path) ? planPolyMm(removal.path, `variants[${i}].removal.path`) : removal.path;
+      return { ...variant, removal: { ...removal, path } };
+    });
+    const slice = sliceOf(ctx);
+    // A part the script could not read may stand in the aisle: the check says so instead of passing it.
+    const partsRead = slice === undefined || sliceHoldsAll(slice, "part");
+    return onWorking(ctx, "documents.technicalRoomFit", (model) =>
+      technicalRoomFitSchedule(model, structuredClone({ ...input, variants }) as TechnicalRoomFitSpec, { partsRead }));
   },
 
   /** Pure validated builder/normalizer for graphic or firm `TitleBlockDefinition` rows (accepts typed `Measure` or mm), ready for `documents.sheet` / `documents.setSheet`. */
@@ -4783,6 +4942,16 @@ export const documents = {
     });
   },
   /**
+   * A dry run of the CSV form of `editScheduleCells`: pass `{ csv, match, columns }`
+   * with no `apply`. Every data line is read and matched exactly as the fill would,
+   * and nothing is staged. `ready` lists the lines that would write; pass those, or
+   * some of them, as `apply`. Each line's status is `ready`, `blank_key`,
+   * `duplicate_key`, `no_row`, `several_rows`, `invalid` or `nothing_to_apply`.
+   */
+  previewScheduleCsv(ctx: ScriptContext, schedule: string, spec: ScheduleCsvCheckSpec): ScheduleCsvCheck {
+    return previewScheduleCsvLines(ctx, schedule, spec);
+  },
+  /**
    * Edits cells on a list schedule through each column's kernel field writer —
    * supporting type-scoped `part_type` `typeParams` columns and grouped
    * (`itemize: false`) rows. Type edits affect all instances, including locked ones. An instance
@@ -5057,6 +5226,34 @@ export const documents = {
     return onCompleteWorking(ctx, helper, (model) => {
       try {
         return submittalCoverage(model.elements, spec.scope);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /**
+   * One supplier submittal's bill lines against the selected parts and types, and each line's stated catalog variant
+   * against its design need (#2346). Each line names model parts, a type or both, the catalog variant the author says
+   * it is (never inferred), a quantity and an optional need (`{ metric, atLeast, atMost }`). The selection defaults to
+   * what the submittal record is offered for. Per line: `matches_selection` or `not_in_selection`, and the rating at
+   * the design `condition` from the pinned `catalog`: `meets`, `does_not_meet`, `outside_tested_range`, `no_rating`
+   * or `not_checked`. Selected parts and types no line names are listed as `selection_not_in_bill`, and a cover that
+   * disagrees with the bill is listed with both values and no winner. Reads only; it never sets a review state or
+   * approves the submittal. Needs `reads: { all: true }`.
+   */
+  submittalLineReview(ctx: ScriptContext, spec: SubmittalLineReviewInput): SubmittalLineReview {
+    const helper = "documents.submittalLineReview";
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(spec, LINE_REVIEW_OPTIONS, helper);
+    if (!Array.isArray(spec.lines)) throw new ScriptRunError(`${helper} takes lines: [{ id, partIds, typeId, variantId, quantity, need }].`);
+    for (const line of spec.lines) {
+      if (typeof line !== "object" || line === null || Array.isArray(line)) throw new ScriptRunError(`${helper}: each line is an object.`);
+      assertKnownOptions(line, LINE_OPTIONS, `${helper} line`);
+    }
+    const input = structuredClone(spec);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return submittalLineReview(model.elements, input);
       } catch (error) {
         throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -7783,6 +7980,26 @@ export const documents = {
   compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison {
     return onWorking(ctx, "documents.compareUnderlayLinework", (model) =>
       compareUnderlayLinework(model, beforeId, afterId, mm(opts.grid, "Comparison grid"), opts.limit));
+  },
+  /**
+   * Tells whether a mark on a linked vector PDF page is a copy of a chosen exemplar: the same outline moved,
+   * turned a quarter turn, scaled uniformly (0.5× to 2×) or mirrored. A turned, scaled or mirrored copy is a
+   * `match` only when `allow` names that transform; otherwise it is `needs_opt_in`. Read only (#2356).
+   */
+  reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview {
+    assertKnownOptions(spec, VECTOR_MARK_OPTIONS, "documents.reviewUnderlayVectorMarks");
+    for (const t of spec.allow ?? []) {
+      if (!VECTOR_MARK_TRANSFORMS.includes(t)) {
+        const near = nearestOf(String(t), VECTOR_MARK_TRANSFORMS);
+        throw new ScriptRunError(`documents.reviewUnderlayVectorMarks: allow holds "${String(t)}"${near ? ` (did you mean "${near}"?)` : ""}. Use ${VECTOR_MARK_TRANSFORMS.join(", ")}.`);
+      }
+    }
+    return onWorking(ctx, "documents.reviewUnderlayVectorMarks", (model) => {
+      if (!model.elements[spec.underlayId]) {
+        throw new ScriptRunError(`documents.reviewUnderlayVectorMarks: "${spec.underlayId}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      }
+      return reviewUnderlayVectorMarks(model, spec);
+    });
   },
   /** Checks only the persisted input snapshot, never an unapplied opening or drawing. */
   reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport {
