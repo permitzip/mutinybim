@@ -1502,6 +1502,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["units", "length", "metric", "parse", "schedule", "grouped numbers"],
   },
   {
+    name: "floor-plans",
+    title: "A floor plan for each floor",
+    builds: "Draws walls on two of three levels and makes a floor plan for each of the two; the empty third gets none, and the report says why. A second call makes nothing. With sample off it reads the open model: on Showcase it makes none, since every floor with something to draw has one.",
+    topics: ["floor plan", "each floor", "plan per level", "missing floor plans", "ifc import", "G-934"],
+  },
+  {
     name: "plan-picks",
     title: "Crossing walls",
     builds: "Draws two crossing walls in a small plan, then reports the two authored elements the drawing can pick at the crossing.",
@@ -1585,6 +1591,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Measure between run ends, and an angular plan dimension",
     builds: "Two cold water runs at different heights that don't meet, one with a 45 degree offset: routes.measureEnds gives the 3D distance, plan length, height difference and angle between the two run ends from the saved model (and says not measured for runs the script only just drew), and drafting.dimension with kind \"angular\" dimensions the offset in plan. With showcase on, it measures the runs on Showcase P-120.",
     topics: ["routing", "measure", "run ends", "pipe ends", "gap", "offset", "height difference", "angle", "angular dimension", "plan dimension", "plumbing"],
+  },
+  {
+    name: "crop-3d-view",
+    title: "Crop a saved 3D view",
+    builds: "A room in 3D cropped to one corner, 1.2 m high, by two model-coordinate corners, then the camera aimed at the new box.",
+    topics: ["3d view", "3d crop box", "section box", "model coordinates", "camera"],
   },
   {
     name: "signed-drain-fall",
@@ -2750,6 +2762,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
   },
   {
+    name: "clash-findings-bcf",
+    title: "Clashes as a BCF 3.0 file",
+    fixture: "showcase",
+    builds: "Lists the hard clashes on Level 2 as the BCF 3.0 topics they become (title, type, priority from severity, rule label, elements by IFC GlobalId, linked elements by their own GlobalId, a camera aimed at the clash point) and writes them as a .bcf file for a coordination tool (G-984 on Showcase). The topic GUID comes from the finding id, so sending the clash again updates the same topic.",
+    topics: ["bcf", "bcf 3.0", "bcf export", "clash", "clashes", "clash report", "coordination", "issues", "findings", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfFindingTopics", "checks.clashes", "G-984"],
+  },
+  {
     name: "metrics-package",
     title: "Metrics package for a performance-based contract",
     fixture: "showcase",
@@ -3609,6 +3628,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A rooftop unit with electric heat, two compressor stages, hot gas reheat, an economizer and barometric relief, and the exhaust fan its fan proof starts. sequence.addStarter writes one step for each thing the unit has and a control point for each setpoint, sequence.addStep adds one more, and sheets BA-102 and BA-103 print the steps, the air balance, the alarms and the test plan. sequence.review lists what is still missing.",
     topics: ["sequence of operation", "sequence of operations", "SOO", "controls", "BAS", "rooftop unit", "electric heat", "hot gas reheat", "economizer", "barometric relief", "demand control ventilation", "exhaust interlock", "air balance", "alarms", "commissioning", "BA-102", "BA-103"],
   },
+  { name: "tracer-slice", title: "Compare local tracer concentrations on a floor plan",
+    builds: "Plot a synthetic masked grid as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.",
+    topics: ["tracer", "concentration map", "CFD", "thermal.setTracerSlice", "passive tracer", "purge"] },
+  { name: "velocity-slice", title: "A velocity heatmap from an external CFD slice",
+    builds: "Draw a synthetic 40 by 32 speed grid with null masks and a fixed m/s scale. Replace the run on the same M-792 floor plan.",
+    topics: ["CFD", "velocity heatmap", "speed slice", "thermal.setVelocitySlice", "airflow map", "external CFD"] },
   {
     name: "unit-operating-model",
     title: "How a two-stage rooftop unit runs, with what is missing and what disagrees",
