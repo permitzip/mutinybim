@@ -91,7 +91,7 @@ export default defineScript({
       const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
       const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
       const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
-      const door = building.door(ctx, { level, wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
       const id = markups.addPdf(ctx, {
         elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
@@ -142,7 +142,7 @@ export default defineScript({
       const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
       const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
       const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
-      const door = building.door(ctx, { level, wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
       const id = markups.addPdf(ctx, {
         elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
@@ -193,7 +193,7 @@ export default defineScript({
       const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
       const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
       const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
-      const door = building.door(ctx, { level, wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
       const id = markups.addPdf(ctx, {
         elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
@@ -244,7 +244,7 @@ export default defineScript({
       const level = building.level(ctx, { name: "PDF review", elevation: units.mm(0) });
       const xy = (x: number) => ({ x: units.mm(x), y: units.mm(0) });
       const wall = building.wall(ctx, { level, from: xy(0), to: xy(5000), thickness: units.mm(200), height: units.mm(3000) });
-      const door = building.door(ctx, { level, wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
+      const door = building.door(ctx, { wall, along: units.mm(1900), width: units.mm(1067), height: units.mm(2100), mark: "PDF-1" });
       const id = markups.addPdf(ctx, {
         elementIds: [door], style: "highlight", note: "Compare the clearance with the door opening.",
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
