@@ -276,6 +276,11 @@ export interface SurfaceDecal {
   readonly kind?: SurfaceDecalKind;
 }
 
+/** Whether the 3D view can show a decal from this address. `//host/…` names no protocol, so the view refuses it. */
+export function isSurfaceDecalUri(uri: string): boolean {
+  return /^(?:preset:[a-z0-9][a-z0-9._-]{0,63}|https:\/\/[^\s/][^\s]*|\/(?!\/)[^\s]+|data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/.test(uri);
+}
+
 /** Optional georeferenced 3D visual context anchored to `SiteElement` (`basePoint` + `trueNorthDeg`). */
 export interface SiteVisualContext {
   readonly imageryDrape?: SiteImageryDrape;

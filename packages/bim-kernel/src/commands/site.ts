@@ -19,6 +19,7 @@ import {
   normalizeAngleDeg,
   sharedToModel,
   siteOf,
+  isSurfaceDecalUri,
   type SharedCoordinates,
   type SiteBenchmark,
   type SiteCrs,
@@ -636,12 +637,12 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
         if (command.decals === null || (command.decals !== undefined && command.decals.length === 0)) {
           nextDecals = undefined;
         } else if (command.decals !== undefined) {
-          const safeDecalUriRe = /^(?:preset:[a-z0-9][a-z0-9._-]{0,63}|https:\/\/[^\s]+|\/[^\s]+|data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/;
           const seen = new Set<string>();
           nextDecals = command.decals.map((d) => {
             if (seen.has(d.id)) refuse("invalid_value", `Duplicate surface decal id "${d.id}"`, [id]);
             seen.add(d.id);
-            if (!safeDecalUriRe.test(d.imageUri)) {
+            // The whole list is sent on every edit, so an address saved before this rule stays: its other decals can still change.
+            if (!isSurfaceDecalUri(d.imageUri) && !before.visualContext?.decals?.some((old) => old.id === d.id && old.imageUri === d.imageUri)) {
               refuse("invalid_value", "Surface decal imageUri must be preset:<slug>, https://, /-relative, or base64 image data URI", [id]);
             }
             const len = Math.hypot(d.normal.x, d.normal.y, d.normal.z);
