@@ -2428,6 +2428,52 @@ function unitForScalarKey(key: string): string | undefined {
   return undefined;
 }
 
+const COORDINATION_META_OR_HANDLED_KEYS = new Set<string>([
+  "id",
+  "kind",
+  "deleted",
+  "version",
+  "authoredRev",
+  "revision",
+  "updatedAt",
+  "createdAt",
+  "privateNote",
+  "privateNotes",
+  "ownerId",
+  "partition",
+  "provenance",
+  "valueBasis",
+  "schemaVersion",
+  "locked",
+  "definition",
+  "values",
+  "typeValues",
+  "paramValues",
+  "parameters",
+  "position",
+  "origin",
+  "center",
+  "start",
+  "end",
+  "outline",
+]);
+
+function compactObjectFingerprint(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object") return raw;
+  try {
+    const json = JSON.stringify(raw);
+    if (json.length <= 512) return raw;
+    let hash = 2166136261;
+    for (let i = 0; i < json.length; i += 1) {
+      hash ^= json.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `obj:${json.length}:${(hash >>> 0).toString(16)}`;
+  } catch {
+    return null;
+  }
+}
+
 function extractElementDeltas(
   before: BimElement | undefined,
   after: BimElement,
@@ -2444,6 +2490,7 @@ function extractElementDeltas(
     "widthMm", "heightMm", "depthMm", "diameterMm", "thicknessMm", "elevationMm",
     "flow", "areaSqM", "load", "weight", "status", "answer",
   ] as const;
+  const checkedOwnKeys = new Set<string>(scalarKeys);
   for (const key of scalarKeys) {
     const prev: unknown = Reflect.get(before, key);
     const next: unknown = Reflect.get(after, key);
@@ -2474,6 +2521,7 @@ function extractElementDeltas(
   }
   const displayUnits = unitSystemOf(modelAfter);
   for (const shapeKey of ["size", "profile"] as const) {
+    checkedOwnKeys.add(shapeKey);
     const prevRaw: unknown = Reflect.get(before, shapeKey);
     const nextRaw: unknown = Reflect.get(after, shapeKey);
     if (prevRaw === undefined && nextRaw === undefined) continue;
@@ -2486,6 +2534,7 @@ function extractElementDeltas(
       });
     }
   }
+  checkedOwnKeys.add("insulation");
   const prevIns: unknown = Reflect.get(before, "insulation");
   const nextIns: unknown = Reflect.get(after, "insulation");
   if ((prevIns !== undefined || nextIns !== undefined) && !sameSimpleValue(prevIns, nextIns)) {
@@ -2495,6 +2544,22 @@ function extractElementDeltas(
   const nextOutline = outlineFingerprint(after);
   if ((prevOutline !== null || nextOutline !== null) && prevOutline !== nextOutline) {
     deltas.push({ field: "outline", label: "outline", previous: prevOutline, next: nextOutline });
+  }
+
+  // Capture any other direct own properties changed on the element (e.g. mount, cuts, custom attributes).
+  const extraOwnKeys = [...new Set<string>([...Object.keys(before), ...Object.keys(after)])].sort();
+  for (const key of extraOwnKeys) {
+    if (checkedOwnKeys.has(key) || COORDINATION_META_OR_HANDLED_KEYS.has(key)) continue;
+    const prevRaw: unknown = Reflect.get(before, key);
+    const nextRaw: unknown = Reflect.get(after, key);
+    if (prevRaw === undefined && nextRaw === undefined) continue;
+    const prev = compactObjectFingerprint(prevRaw);
+    const next = compactObjectFingerprint(nextRaw);
+    if (!sameSimpleValue(prev, next)) {
+      const unit = unitForScalarKey(key);
+      deltas.push({ field: key, previous: prev ?? null, next: next ?? null, ...(unit ? { unit } : {}) });
+    }
+    if (deltas.length >= 16) break;
   }
 
   // Resolve effective values against each state's own model so replacing a part's
@@ -2658,6 +2723,15 @@ export function captureElementBaseline(
       const outFp = outlineFingerprint(el);
       if (outFp) snap.outline = outFp;
       for (const [k, v] of Object.entries(bag).slice(0, 512)) snap[k] = v;
+      // Align whole-element snapshot coverage with authoritative own-key diffing (e.g. mount, insulation, custom properties).
+      for (const key of Object.keys(el).sort()) {
+        if (key in snap || key === "size" || key === "profile" || COORDINATION_META_OR_HANDLED_KEYS.has(key)) continue;
+        const raw: unknown = Reflect.get(el, key);
+        if (raw === undefined) continue;
+        const val = compactObjectFingerprint(raw);
+        if (val !== undefined) snap[key] = val;
+        if (Object.keys(snap).length >= 512) break;
+      }
     }
     if (Object.keys(snap).length > 0) out[id] = snap;
   }
@@ -2769,22 +2843,7 @@ export function extractAuthoritativeTouchedFromChangeset(input: {
   readonly sourceRevision: number;
 }): readonly AuthoritativeTouchedEntry[] {
   const out: AuthoritativeTouchedEntry[] = [];
-  const HANDLED_OR_META_KEYS = new Set<string>([
-    "id",
-    "kind",
-    "deleted",
-    "revision",
-    "updatedAt",
-    "createdAt",
-    "values",
-    "typeValues",
-    "paramValues",
-    "parameters",
-    "position",
-    "start",
-    "end",
-    "outline",
-  ]);
+  const HANDLED_OR_META_KEYS = COORDINATION_META_OR_HANDLED_KEYS;
   const sameComplexValue = (a: unknown, b: unknown): boolean => {
     if (sameSimpleValue(a, b)) return true;
     if (a === undefined || b === undefined || a === null || b === null) return false;
@@ -4119,6 +4178,14 @@ export function mergeReviewedBaselineDetailed(input: {
               baselineFieldLines[elId][cf] = input.reviewFromLine;
             }
           }
+          for (const [cf, baseVal] of Object.entries(baseline[elId])) {
+            if (baseVal === null || baseVal === undefined) continue;
+            if (lookupBagValue(sourceBag, cf, input.fieldLabelOf?.(elId, cf)).found) continue;
+            if (fieldMatchesModSet(elId, modFields, cf, cf) && sourceFieldIsOutstanding(elId, cf, null)) {
+              baseline[elId][cf] = null;
+              baselineFieldLines[elId][cf] = input.reviewFromLine;
+            }
+          }
         }
         baselinePresence[elId] = true;
         reviewedAbsent.delete(elId);
@@ -4217,17 +4284,47 @@ export function mergeReviewedBaselineDetailed(input: {
     if (sourceBag) {
       const noHistoryEvents = input.modifiedByEl.size === 0 && input.removedOnSource.size === 0;
       const mainBag = input.mainSnap?.[elId];
+      // Build symmetric candidate updates: every field present on `sourceBag` PLUS every currently non-null
+      // field in `baseline[elId]` that was cleared (`null`) on `sourceBag`, so whole-element watches adopt
+      // cleared parameters just like explicit field watches.
+      const sourceUpdates: { readonly rawField: string; readonly cf: string; readonly val: unknown }[] = [];
+      for (const [f, val] of Object.entries(sourceBag)) {
+        const cf = canonicalWatchedField(elId, f);
+        if (!cf) continue;
+        sourceUpdates.push({ rawField: f, cf, val });
+      }
+      for (const [cf, baseVal] of Object.entries(baseline[elId])) {
+        if (baseVal === null || baseVal === undefined) continue;
+        if (lookupBagValue(sourceBag, cf, input.fieldLabelOf?.(elId, cf)).found) continue;
+        sourceUpdates.push({ rawField: cf, cf, val: null });
+      }
       if (input.sourceHasGap === true) {
         // Adopting a branch with an unverified history gap: adopt every field whose live value is genuinely
-        // outstanding on `reviewFromLine` (modified or differing from both its last checkpoint and Main's
-        // untouched value when owned by another branch), without overwriting untouched values accepted from others!
-        for (const [f, val] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(elId, f);
-          if (!cf) continue;
+        // outstanding on `reviewFromLine` (including adopting Main directly or a branch that reverted to Main),
+        // skipping untouched Main-inherited values owned by another branch so accepted peer values stay intact.
+        const rememberedForReview = input.existingReviewedLineValues?.[input.reviewFromLine]?.[elId];
+        for (const { rawField: f, cf, val } of sourceUpdates) {
           if (!sourceFieldIsOutstanding(elId, cf, val)) continue;
           const ownerLine = baselineFieldLines[elId][cf];
           const explicitlyModified = modFields !== undefined && fieldMatchesModSet(elId, modFields, f, cf);
-          if (!explicitlyModified && ownerLine !== undefined && ownerLine !== input.callerLine && ownerLine !== input.reviewFromLine && mainBag) {
+          const rememberedGot = rememberedForReview
+            ? lookupBagValue(rememberedForReview, cf, input.fieldLabelOf?.(elId, cf))
+            : { found: false as const };
+          const revertedFromCheckpoint =
+            rememberedGot.found &&
+            !sameSimpleValue(
+              rememberedGot.value === undefined ? null : rememberedGot.value,
+              val === undefined ? null : val,
+            );
+          if (
+            input.reviewFromLine !== MAIN_LINE_ID &&
+            !explicitlyModified &&
+            !revertedFromCheckpoint &&
+            ownerLine !== undefined &&
+            ownerLine !== input.callerLine &&
+            ownerLine !== input.reviewFromLine &&
+            mainBag
+          ) {
             const mainGot = lookupBagValue(mainBag, cf, input.fieldLabelOf?.(elId, cf));
             const mainVal = mainGot.found ? mainGot.value : null;
             if (sameSimpleValue(mainVal === undefined ? null : mainVal, val === undefined ? null : val)) {
@@ -4240,18 +4337,14 @@ export function mergeReviewedBaselineDetailed(input: {
           }
         }
       } else if (modFields && modFields.size > 0) {
-        for (const [f, val] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(elId, f);
-          if (!cf) continue;
+        for (const { rawField: f, cf, val } of sourceUpdates) {
           if (fieldMatchesModSet(elId, modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
             baseline[elId][cf] = val;
             baselineFieldLines[elId][cf] = input.reviewFromLine;
           }
         }
       } else if (noHistoryEvents) {
-        for (const [f, val] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(elId, f);
-          if (!cf) continue;
+        for (const { cf, val } of sourceUpdates) {
           const ownerLine = baselineFieldLines[elId][cf];
           if ((ownerLine === input.callerLine || ownerLine === input.reviewFromLine) && sourceFieldIsOutstanding(elId, cf, val)) {
             baseline[elId][cf] = val;

@@ -818,6 +818,7 @@ function DependencyCard({
   canEdit,
   onSelectElements,
   onMarkReviewed,
+  onLoadGapLine,
   onRemove,
 }: {
   readonly dep: DependencyViewItem
@@ -826,9 +827,11 @@ function DependencyCard({
   readonly canEdit: boolean
   readonly onSelectElements: (ids: readonly string[], label?: string) => void
   readonly onMarkReviewed?: (snapshot: FrozenDependencyReviewPayload, updatedAssumption: string) => Promise<void>
+  readonly onLoadGapLine?: (lineId: string) => Promise<import('@permitzip/bim-kernel').CoordinationView | undefined>
   readonly onRemove?: (dep: DependencyViewItem) => Promise<void>
 }) {
   const [busy, setBusy] = useState<'review' | 'remove' | null>(null)
+  const [loadingGapLine, setLoadingGapLine] = useState<string | null>(null)
   const [reviewSnapshot, setReviewSnapshot] = useState<FrozenDependencyReviewState | null>(null)
   const [reviewedAssumption, setReviewedAssumption] = useState(dep.assumption)
   const reviewing = reviewSnapshot !== null
@@ -1004,15 +1007,42 @@ function DependencyCard({
                       </div>
                     ) : (
                       <span className="text-[11px] text-(--mutiny-muted)">
-                        Live values on {gap.name} could not be preloaded; open {gap.name} to inspect before adopting.
+                        {gapHasSnapshot
+                          ? `Live values on ${gap.name} match your recorded baseline.`
+                          : `Live values on ${gap.name} were not preloaded yet. Load the live diff before adopting or keeping your baseline.`}
                       </span>
                     )}
                     <div className="flex flex-wrap items-center gap-1">
+                      {!gapHasSnapshot && onLoadGapLine ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[11px]"
+                          disabled={busy !== null || loadingGapLine !== null}
+                          data-testid={`coordination-dep-gap-load-${gap.id}`}
+                          onClick={() => {
+                            setLoadingGapLine(gap.id)
+                            void onLoadGapLine(gap.id)
+                              .then((nextView) => {
+                                const refreshed = nextView?.dependencies.find((d) => d.id === dep.id)
+                                if (refreshed) {
+                                  setReviewSnapshot(freezeReviewSnapshot(refreshed, branches, currentBranch))
+                                }
+                              })
+                              .catch((err: unknown) =>
+                                toast.error(err instanceof Error ? err.message : `Could not load live diff for ${gap.name}.`),
+                              )
+                              .finally(() => setLoadingGapLine(null))
+                          }}
+                        >
+                          {loadingGapLine === gap.id ? 'Loading…' : 'Load live diff'}
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="outline"
                         className="h-6 px-2 text-[11px]"
-                        disabled={busy !== null || reviewFormStale || !reviewedAssumption.trim()}
+                        disabled={busy !== null || loadingGapLine !== null || !gapHasSnapshot || reviewFormStale || !reviewedAssumption.trim()}
                         data-testid={`coordination-dep-gap-adopt-${gap.id}`}
                         onClick={() => {
                           setBusy('review')
@@ -1028,7 +1058,7 @@ function DependencyCard({
                         size="sm"
                         variant="ghost"
                         className="h-6 px-2 text-[11px]"
-                        disabled={busy !== null || reviewFormStale || !reviewedAssumption.trim()}
+                        disabled={busy !== null || loadingGapLine !== null || !gapHasSnapshot || reviewFormStale || !reviewedAssumption.trim()}
                         data-testid={`coordination-dep-gap-keep-${gap.id}`}
                         onClick={() => {
                           setBusy('review')
@@ -1878,6 +1908,10 @@ export function AgentCoordinationDrawer({
                           assumption: updatedAssumption,
                         })
                         toast.success('Updated dependency baseline after review.')
+                      }}
+                      onLoadGapLine={async (lineId) => {
+                        const res = await board.loadLine(lineId)
+                        return res.view
                       }}
                       onRemove={async (d) => {
                         await board.removeDependency(d.id)

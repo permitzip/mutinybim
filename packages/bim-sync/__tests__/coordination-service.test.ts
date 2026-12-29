@@ -3553,4 +3553,534 @@ describe("cross-branch coordination sync service (#2793)", () => {
     structBob.close();
     mainAlice.close();
   });
+
+  it("adopts gapped Main and sibling reversions to Main without retaining stale peer values (Claude R17 B1)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice", canManage: true }, "r18-b1-main");
+    await settle();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-roof"), name: "Roof", elevationMm: 9000 });
+    await settle();
+    const rtuDef = exampleRooftopUnit();
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-r18"),
+      typeId: asElementId("pt-rtu-r18"),
+      partType: { ...rtuDef, typeValues: { ...rtuDef.typeValues, weight: 10800 } },
+      levelId: asElementId("lvl-roof"),
+      discipline: "mechanical",
+      position: { x: 0, y: 0 },
+      mark: "RTU-18",
+      values: {},
+    });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech R18 B1" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct R18 B1" });
+    if (mechB.type !== "branch_saved" || structB.type !== "branch_saved") throw new Error("branch_create failed");
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r18-b1-mech");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r18-b1-struct");
+    await settle();
+
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r18-main", kind: "element", elementIds: ["rtu-r18"], fields: ["weight"], assumption: "RTU 10,800 lb" }],
+    });
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-r18"), scope: "type", values: { weight: 12400 } });
+    await settle();
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r18-main", kind: "element", reviewFromLine: mechB.branch.branchId, elementIds: ["rtu-r18"], fields: ["weight"], assumption: "Adopted Mech 12,400 lb" }],
+    });
+
+    // Main changes weight to 13,000 lb during a publish failure (event lost, Main marked gapped).
+    const preMainGap = (await host.registry.coordination(MODEL)).nextSeq;
+    mainAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-r18"), scope: "type", values: { weight: 13000 } });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const keepEvents = st.events.filter((e) => !(e.sourceLine === MAIN_LINE_ID && e.seq >= preMainGap));
+      const nextTouched = { ...(st.touchedByLine ?? {}) };
+      delete nextTouched[MAIN_LINE_ID];
+      return markCoordinationHistoryGap({ ...st, events: keepEvents, touchedByLine: nextTouched }, MAIN_LINE_ID, 99);
+    });
+
+    const beforeAdopt = await structBob.client.request({ type: "coordination_read" });
+    expect(beforeAdopt.type).toBe("coordination_state");
+    const depBefore = beforeAdopt.type === "coordination_state" ? beforeAdopt.view.dependencies.find((d) => d.id === "dep-r18-main") : undefined;
+    expect(depBefore?.status).toBe("unverified");
+    const mainGap = depBefore?.historyGapDetails?.find((g) => g.line === MAIN_LINE_ID);
+    expect(mainGap?.drifts.some((d) => d.previous === 12400 && d.next === 13000)).toBe(true);
+
+    // Adopting gapped Main with the exact drawer guards MUST update baseline to 13,000 lb and reach `holds`!
+    const adoptedMain = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r18-main",
+        kind: "element",
+        reviewFromLine: MAIN_LINE_ID,
+        expectedEventSeq: depBefore?.evaluatedAtSeq,
+        expectedBaseline: mainGap?.liveBaseline,
+        expectedPresence: mainGap?.livePresence,
+        elementIds: ["rtu-r18"],
+        fields: ["weight"],
+        assumption: "Adopted Main 13,000 lb",
+      }],
+    });
+    expect(adoptedMain.type).toBe("coordination_state");
+    if (adoptedMain.type === "coordination_state") {
+      const dep = adoptedMain.view.dependencies.find((d) => d.id === "dep-r18-main");
+      expect(dep?.status).toBe("holds");
+      expect(dep?.baseline?.["rtu-r18"]?.weight).toBe(13000);
+    }
+
+    // Sibling (Mech) had checkpoint 12,400 and now reverts to Main's 13,000 during a gap -> adopting Mech succeeds and holds!
+    const preMechGap = (await host.registry.coordination(MODEL)).nextSeq;
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-r18"), scope: "type", values: { weight: 13000 } });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const keepEvents = st.events.filter((e) => !(e.sourceLine === mechB.branch.branchId && e.seq >= preMechGap));
+      return markCoordinationHistoryGap({ ...st, events: keepEvents }, mechB.branch.branchId, 99);
+    });
+    const afterMechRevert = await structBob.client.request({ type: "coordination_read" });
+    expect(afterMechRevert.type).toBe("coordination_state");
+    if (afterMechRevert.type === "coordination_state") {
+      expect(afterMechRevert.view.dependencies.find((d) => d.id === "dep-r18-main")?.status).toBe("holds");
+    }
+
+    mechAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
+
+  it("handles whole-element cleared parameters for both Adopt and Keep my baseline, and alerts on restoration (Codex R17 B1 + Claude R17 B2)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice", canManage: true }, "r18-clr-main");
+    await settle();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 });
+    await settle();
+    const rtuDef = exampleRooftopUnit();
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-clr"),
+      typeId: asElementId("pt-rtu-clr"),
+      partType: rtuDef,
+      levelId: asElementId("lvl-1"),
+      discipline: "mechanical",
+      position: { x: 0, y: 0 },
+      mark: "RTU-CLR",
+      values: { room: "old room" },
+    });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech Clear" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct Clear" });
+    if (mechB.type !== "branch_saved" || structB.type !== "branch_saved") throw new Error("branch_create failed");
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r18-clr-mech");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r18-clr-struct");
+    await settle();
+
+    // Two whole-element watches (no explicit `fields`): one for Adopt, one for Keep my baseline.
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [
+        { id: "dep-clr-adopt", kind: "element", elementIds: ["rtu-clr"], assumption: "Whole RTU adopt" },
+        { id: "dep-clr-keep", kind: "element", elementIds: ["rtu-clr"], assumption: "Whole RTU keep" },
+      ],
+    });
+
+    // Mech clears `room` to null.
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-clr"), scope: "instance", values: { room: null } });
+    await settle();
+
+    const afterClear = await structBob.client.request({ type: "coordination_read" });
+    expect(afterClear.type).toBe("coordination_state");
+    const depAdoptBefore = afterClear.type === "coordination_state" ? afterClear.view.dependencies.find((d) => d.id === "dep-clr-adopt") : undefined;
+    const depKeepBefore = afterClear.type === "coordination_state" ? afterClear.view.dependencies.find((d) => d.id === "dep-clr-keep") : undefined;
+    expect(depAdoptBefore?.status).toBe("changed");
+    expect(depKeepBefore?.status).toBe("changed");
+
+    // 1. Adopt cleared `room` -> baseline stores `null` and reaches `holds`!
+    const adopted = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-clr-adopt",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedEventSeq: depAdoptBefore?.evaluatedAtSeq,
+        expectedBaseline: depAdoptBefore?.liveBaseline,
+        expectedPresence: depAdoptBefore?.livePresence,
+        elementIds: ["rtu-clr"],
+        assumption: "Accepted cleared room",
+      }],
+    });
+    expect(adopted.type).toBe("coordination_state");
+    if (adopted.type === "coordination_state") {
+      const dep = adopted.view.dependencies.find((d) => d.id === "dep-clr-adopt");
+      expect(dep?.status).toBe("holds");
+      expect(dep?.baseline?.["rtu-clr"]?.["values.room"]).toBeNull();
+    }
+
+    // 2. Keep my baseline (`keepBaseline: true`) -> retains `"old room"` and ALSO reaches `holds`!
+    const kept = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-clr-keep",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        keepBaseline: true,
+        expectedEventSeq: depKeepBefore?.evaluatedAtSeq,
+        expectedBaseline: depKeepBefore?.liveBaseline,
+        expectedPresence: depKeepBefore?.livePresence,
+        elementIds: ["rtu-clr"],
+        assumption: "Keeping old room",
+      }],
+    });
+    expect(kept.type).toBe("coordination_state");
+    if (kept.type === "coordination_state") {
+      const dep = kept.view.dependencies.find((d) => d.id === "dep-clr-keep");
+      expect(dep?.status).toBe("holds");
+      expect(dep?.baseline?.["rtu-clr"]?.["values.room"]).toBe("old room");
+    }
+
+    // 3. Restoring `"old room"` on Mech alerts `dep-clr-adopt` (was null) while `dep-clr-keep` stays `holds`!
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-clr"), scope: "instance", values: { room: "old room" } });
+    await settle();
+    const afterRestore = await structBob.client.request({ type: "coordination_read" });
+    expect(afterRestore.type).toBe("coordination_state");
+    if (afterRestore.type === "coordination_state") {
+      expect(afterRestore.view.dependencies.find((d) => d.id === "dep-clr-adopt")?.status).toBe("changed");
+      expect(afterRestore.view.dependencies.find((d) => d.id === "dep-clr-keep")?.status).toBe("holds");
+    }
+
+    mechAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
+
+  it("keeps a local whole-element parameter clear quiet against unmodified Main while alerting on post-fork Main edits (Claude R17 B3)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice", canManage: true }, "r18-loc-main");
+    await settle();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 });
+    await settle();
+    const rtuDef = exampleRooftopUnit();
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-loc"),
+      typeId: asElementId("pt-rtu-loc"),
+      partType: rtuDef,
+      levelId: asElementId("lvl-1"),
+      discipline: "mechanical",
+      position: { x: 0, y: 0 },
+      mark: "RTU-LOC",
+      values: { room: "old room" },
+    });
+    await settle();
+
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct Local Clear" });
+    if (structB.type !== "branch_saved") throw new Error("branch_create failed");
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r18-loc-struct");
+    await settle();
+
+    // Struct clears `room` locally, then records a whole-element dependency -> MUST stay `holds` (no false Main alert)!
+    structBob.client.submit({ type: "set_parameters", id: asElementId("rtu-loc"), scope: "instance", values: { room: null } });
+    await settle();
+    const created = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-local-clear", kind: "element", elementIds: ["rtu-loc"], assumption: "Cleared room locally" }],
+    });
+    expect(created.type).toBe("coordination_state");
+    if (created.type === "coordination_state") {
+      expect(created.view.dependencies.find((d) => d.id === "dep-local-clear")?.status).toBe("holds");
+    }
+
+    // Later post-fork Main edit on `room` MUST still alert `changed`!
+    mainAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-loc"), scope: "instance", values: { room: "new main room" } });
+    await settle();
+    const afterMainEdit = await structBob.client.request({ type: "coordination_read" });
+    expect(afterMainEdit.type).toBe("coordination_state");
+    if (afterMainEdit.type === "coordination_state") {
+      const dep = afterMainEdit.view.dependencies.find((d) => d.id === "dep-local-clear");
+      expect(dep?.status).toBe("changed");
+      expect(dep?.baselineDrifts?.some((d) => d.next === "new main room")).toBe(true);
+    }
+
+    structBob.close();
+    mainAlice.close();
+  });
+
+  it("refuses stale whole-element Adopt and Keep when a newly populated field arrives during a gap (Codex R17 B2) and tracks direct own properties like mount (Codex R17 B4)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice", canManage: true }, "r18-b24-main");
+    await settle();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 });
+    await settle();
+    const rtuDef = exampleRooftopUnit();
+    const extendedDef = {
+      ...rtuDef,
+      instanceParams: [
+        ...rtuDef.instanceParams,
+        { name: "added_load", label: "Added load", kind: "number" as const, unit: "lb" as const },
+      ],
+    };
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-b24"),
+      typeId: asElementId("pt-rtu-b24"),
+      partType: extendedDef,
+      levelId: asElementId("lvl-1"),
+      discipline: "mechanical",
+      position: { x: 0, y: 0 },
+      mark: "RTU-B24",
+      values: {},
+    });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech B24" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct B24" });
+    if (mechB.type !== "branch_saved" || structB.type !== "branch_saved") throw new Error("branch_create failed");
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r18-b24-mech");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r18-b24-struct");
+    await settle();
+
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b24", kind: "element", elementIds: ["rtu-b24"], assumption: "Whole RTU mount & loads" }],
+    });
+
+    // 1. Direct physical property `mount` change MUST trigger `changed` on whole-element watch (Codex R17 B4)!
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-b24"), scope: "instance", values: {}, mount: "on_side" });
+    await settle();
+    const afterMount = await structBob.client.request({ type: "coordination_read" });
+    expect(afterMount.type).toBe("coordination_state");
+    const depMount = afterMount.type === "coordination_state" ? afterMount.view.dependencies.find((d) => d.id === "dep-b24") : undefined;
+    expect(depMount?.status).toBe("changed");
+    expect(depMount?.baselineDrifts?.some((d) => d.field === "mount" && d.next === "on_side")).toBe(true);
+
+    // Adopt the mount change, then create a gap + snapshot before a brand-new `added_load: 275` lands!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-b24",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedEventSeq: depMount?.evaluatedAtSeq,
+        expectedBaseline: depMount?.liveBaseline,
+        expectedPresence: depMount?.livePresence,
+        elementIds: ["rtu-b24"],
+        assumption: "Adopted side mount",
+      }],
+    });
+    const preGap = (await host.registry.coordination(MODEL)).nextSeq;
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-b24"), scope: "instance", values: { room: "Hall A" } });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const keepEvents = st.events.filter((e) => !(e.sourceLine === mechB.branch.branchId && e.seq >= preGap));
+      return markCoordinationHistoryGap({ ...st, events: keepEvents }, mechB.branch.branchId, 90);
+    });
+    const frozenOpen = await structBob.client.request({ type: "coordination_read" });
+    expect(frozenOpen.type).toBe("coordination_state");
+    const openDep = frozenOpen.type === "coordination_state" ? frozenOpen.view.dependencies.find((d) => d.id === "dep-b24") : undefined;
+    const gapDetail = openDep?.historyGapDetails?.find((g) => g.line === mechB.branch.branchId);
+    expect(gapDetail?.liveBaseline).toBeDefined();
+
+    // New field `added_load: 275` arrives on Mech during the gap (event dropped) AFTER the review form opened!
+    const preAdded = (await host.registry.coordination(MODEL)).nextSeq;
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-b24"), scope: "instance", values: { added_load: 275 } });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => ({
+      ...st,
+      events: st.events.filter((e) => !(e.sourceLine === mechB.branch.branchId && e.seq >= preAdded)),
+    }));
+
+    // BOTH guarded Adopt and guarded Keep MUST REFUSE because `added_load: 275` was absent from `expectedBaseline`!
+    const staleAdopt = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-b24",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedEventSeq: openDep?.evaluatedAtSeq,
+        expectedBaseline: gapDetail?.liveBaseline,
+        expectedPresence: gapDetail?.livePresence,
+        elementIds: ["rtu-b24"],
+        assumption: "Stale whole adopt missing added_load",
+      }],
+    });
+    expect(staleAdopt.type).toBe("request_refused");
+
+    const staleKeep = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-b24",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        keepBaseline: true,
+        expectedEventSeq: openDep?.evaluatedAtSeq,
+        expectedBaseline: gapDetail?.liveBaseline,
+        expectedPresence: gapDetail?.livePresence,
+        elementIds: ["rtu-b24"],
+        assumption: "Stale whole keep missing added_load",
+      }],
+    });
+    expect(staleKeep.type).toBe("request_refused");
+
+    mechAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
+
+  it("prioritizes focusLine on coordination_read past the 12-branch preload cap (Codex R17 B3) and rejects malformed coordination_state replies immediately in SyncClient", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice", canManage: true }, "r18-focus-main");
+    await settle();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-f"), name: "Roof F", elevationMm: 3000 });
+    await settle();
+
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct Focus" });
+    if (structB.type !== "branch_saved") throw new Error("branch_create failed");
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r18-focus-struct");
+    await settle();
+
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-focus", kind: "element", elementIds: ["lvl-f"], fields: ["elevationMm"], assumption: "Roof F 3000" }],
+    });
+
+    // Create 13 peer branches and mark all 13 gapped, editing the 13th branch's elevation to 4900!
+    const peerIds: string[] = [];
+    for (let i = 1; i <= 13; i += 1) {
+      const b = await mainAlice.client.request({ type: "branch_create", name: `Peer Gap ${i}` });
+      if (b.type !== "branch_saved") throw new Error("branch_create failed");
+      peerIds.push(b.branch.branchId);
+      if (i === 13) {
+        const p13 = (await host.open(b.branch.modelId))!;
+        const c13 = connect(p13.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r18-p13");
+        await settle();
+        c13.client.submit({ type: "update_level", levelId: asElementId("lvl-f"), elevationMm: 4900 });
+        await settle();
+        c13.close();
+      }
+    }
+    const lastPeer = peerIds[12]!;
+    await host.registry.changeCoordination(MODEL, (st) => {
+      let next: import("@permitzip/bim-kernel").CoordinationState = { ...st, events: [], touchedByLine: {} };
+      for (const pid of peerIds) next = markCoordinationHistoryGap(next, pid, 50);
+      return next;
+    });
+
+    // Without focusLine, the 13th gapped branch exceeds the 12-line preload budget -> no liveBaseline yet.
+    const defaultRead = await structBob.client.request({ type: "coordination_read" });
+    expect(defaultRead.type).toBe("coordination_state");
+    if (defaultRead.type === "coordination_state") {
+      const dep = defaultRead.view.dependencies.find((d) => d.id === "dep-focus");
+      const detail13 = dep?.historyGapDetails?.find((g) => g.line === lastPeer);
+      expect(detail13).toBeDefined();
+      expect(detail13?.liveBaseline).toBeUndefined();
+    }
+
+    // With focusLine = lastPeer, the 13th branch IS prioritized first and returns its exact liveBaseline (4900) and drift!
+    const focusedRead = await structBob.client.request({ type: "coordination_read", focusLine: lastPeer });
+    expect(focusedRead.type).toBe("coordination_state");
+    if (focusedRead.type === "coordination_state") {
+      const dep = focusedRead.view.dependencies.find((d) => d.id === "dep-focus");
+      const detail13 = dep?.historyGapDetails?.find((g) => g.line === lastPeer);
+      expect(detail13?.liveBaseline?.["lvl-f"]?.elevationMm).toBe(4900);
+      expect(detail13?.drifts.some((d) => d.next === 4900)).toBe(true);
+    }
+
+    // Schema boundary checks: open `routine` string accepted, missing consumer fields rejected.
+    expect(
+      coordinationStateMessageSchema.safeParse({
+        type: "coordination_state",
+        requestId: "r-future",
+        policy: { routine: "future_policy_mode" },
+        view: {
+          note: "ok",
+          currentLine: { id: "main", name: "Main" },
+          latestSeq: 1,
+          lastSeenSeq: 0,
+          claims: [],
+          dependencies: [],
+          relevantChanges: [],
+          decisions: [],
+          pendingConfirmations: [],
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      coordinationStateMessageSchema.safeParse({
+        type: "coordination_state",
+        requestId: "r-bad-dep",
+        policy: { routine: "autonomous" },
+        view: {
+          note: "ok",
+          currentLine: { id: "main", name: "Main" },
+          latestSeq: 1,
+          lastSeenSeq: 0,
+          claims: [],
+          dependencies: [{ id: "d1", line: "main", status: "holds" }], // missing actor & matchingEvents
+          relevantChanges: [],
+          decisions: [],
+          pendingConfirmations: [],
+        },
+      }).success,
+    ).toBe(false);
+
+    // SyncClient rejects a malformed coordination_state reply immediately (never hanging for 30s timeout!).
+    let capturedReqId = "";
+    const fakeClient = new SyncClient(
+      {
+        send: (raw) => {
+          const parsed = JSON.parse(raw) as { type?: string; requestId?: string };
+          if (parsed.type === "coordination_read" && parsed.requestId) capturedReqId = parsed.requestId;
+        },
+        close: () => {},
+      },
+      bobHuman,
+      {},
+      60_000,
+      { clientSessionId: "malformed-s", meter: null, modelId: MODEL },
+    );
+    fakeClient.opened();
+    fakeClient.receive(
+      JSON.stringify({
+        type: "welcome",
+        model: empty(MODEL),
+        protocol: { version: 2, features: [BRANCHES_COORDINATION_FEATURE] },
+        canWrite: true,
+      }),
+    );
+    const reqPromise = fakeClient.request({ type: "coordination_read" });
+    expect(capturedReqId).not.toBe("");
+    fakeClient.receive(
+      JSON.stringify({
+        type: "coordination_state",
+        requestId: capturedReqId,
+        policy: { routine: "autonomous" },
+        view: { note: "broken" },
+      }),
+    );
+    await expect(reqPromise).rejects.toThrow(/malformed coordination snapshot/i);
+
+    structBob.close();
+    mainAlice.close();
+  });
 });

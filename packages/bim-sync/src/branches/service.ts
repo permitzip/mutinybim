@@ -678,7 +678,7 @@ export class BranchService {
       case "undo_history":
         return answerUndoHistory(requestId, msg.revision, this.opts.history, this.branch, visibleRevision, msg.recent === true);
       case "coordination_read":
-        return this.readCoordination(requestId, who, msg.sinceSeq, msg.includeDone);
+        return this.readCoordination(requestId, who, msg.sinceSeq, msg.includeDone, msg.focusLine);
       case "coordination_claim_set":
         return this.setCoordinationClaim(requestId, who, msg.claim, msg.claimId, msg.onBehalfOfAgent);
       case "coordination_dependency_set":
@@ -1302,6 +1302,7 @@ export class BranchService {
     extra: {
       readonly sinceSeq?: number;
       readonly includeDone?: boolean;
+      readonly focusLine?: string;
       readonly claimId?: string;
       readonly overlaps?: readonly { readonly claim: CoordinationClaim; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[];
       readonly decisionId?: string;
@@ -1334,6 +1335,14 @@ export class BranchService {
     }
     if (myBaselineDeps.length > 0 && this.opts.readLineHead) {
       const candidateLines = new Set<string>();
+      if (
+        extra.focusLine &&
+        extra.focusLine !== currentLine &&
+        readableLines.has(extra.focusLine) &&
+        !closedLines.has(extra.focusLine)
+      ) {
+        candidateLines.add(extra.focusLine);
+      }
       const watchedSet = new Set<string>();
       let needsAbsentScan = false;
       for (const dep of myBaselineDeps) {
@@ -1504,11 +1513,21 @@ export class BranchService {
     };
   }
 
-  private async readCoordination(requestId: string, who: BranchCaller, sinceSeq?: number, includeDone?: boolean): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+  private async readCoordination(
+    requestId: string,
+    who: BranchCaller,
+    sinceSeq?: number,
+    includeDone?: boolean,
+    focusLine?: string,
+  ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
     const { registry } = this.opts;
     if (!registry.coordination) throw new BranchRefusal(COORDINATION_UNAVAILABLE);
     const state = await registry.coordination(this.baseModelId);
-    return this.coordinationAnswer(requestId, who, state, { ...(sinceSeq !== undefined ? { sinceSeq } : {}), ...(includeDone !== undefined ? { includeDone } : {}) });
+    return this.coordinationAnswer(requestId, who, state, {
+      ...(sinceSeq !== undefined ? { sinceSeq } : {}),
+      ...(includeDone !== undefined ? { includeDone } : {}),
+      ...(focusLine ? { focusLine } : {}),
+    });
   }
 
   private requireCoordinationStore() {
@@ -2042,6 +2061,22 @@ export class BranchService {
                 );
               }
             }
+            // Symmetric reverse check for whole-element watches: reject if a brand-new non-null field
+            // appeared on `actualFields` after the frozen review snapshot was captured (Codex R17 B2).
+            if (!item.fields || item.fields.length === 0) {
+              for (const [actualField, actualVal] of Object.entries(actualFields)) {
+                if (actualVal === undefined || actualVal === null) continue;
+                const resolvedKey = canonExpected(elId, actualField) ?? actualField;
+                const metaLabel = fieldLabelOf(elId, resolvedKey) ?? fieldLabelOf(elId, actualField);
+                const expGot = lookupBagValue(expectedFields, resolvedKey, metaLabel);
+                const expVal = expGot.found ? expGot.value : null;
+                if (normalizeJson(expVal) !== normalizeJson(actualVal)) {
+                  throw new BranchRefusal(
+                    `Watched value "${actualField}" on ${lineLabel} changed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
+                  );
+                }
+              }
+            }
           }
           for (const elId of Object.keys(currentSnap)) {
             if (!(elId in item.expectedBaseline)) {
@@ -2543,14 +2578,34 @@ export class BranchService {
                   if (isReviewedSource) {
                     const mergedBag = baseline?.[elId];
                     const mergedLinesForEl = baselineFieldLines?.[elId];
+                    const checkpointedKeys = new Set<string>();
                     for (const [field, val] of Object.entries(peerBag)) {
                       const cf = canonFieldForEl(elId, field);
                       if (!cf) continue;
+                      checkpointedKeys.add(cf);
                       const matchesMerged = mergedBag && cf in mergedBag && normJson(mergedBag[cf]) === normJson(val);
                       const oldGot = oldBase[elId] ? lookupBagValue(oldBase[elId], cf, fieldLabelOf(elId, cf)) : { found: false as const };
                       const matchesOld = oldGot.found && normJson(oldGot.value) === normJson(val);
                       if (keepExistingBaseline || matchesMerged || matchesOld || mergedLinesForEl?.[cf] === peerLine) {
                         recordFieldCheckpoint(peerLine, elId, cf, val);
+                      }
+                    }
+                    // Symmetric cleared-field checkpoints: for keys present in `oldBase[elId]` or `mergedBag`
+                    // that were cleared (`null`) on `peerBag`, checkpoint `null` so BOTH Adopt and Keep clear the alert!
+                    const clearedCandidates = new Set<string>([
+                      ...Object.keys(oldBase[elId] ?? {}),
+                      ...Object.keys(mergedBag ?? {}),
+                    ]);
+                    for (const rawKey of clearedCandidates) {
+                      const cf = canonFieldForEl(elId, rawKey);
+                      if (!cf || checkpointedKeys.has(cf)) continue;
+                      if (lookupBagValue(peerBag, cf, fieldLabelOf(elId, cf)).found) continue;
+                      checkpointedKeys.add(cf);
+                      const matchesMerged = mergedBag && cf in mergedBag && normJson(mergedBag[cf]) === normJson(null);
+                      const oldGot = oldBase[elId] ? lookupBagValue(oldBase[elId], cf, fieldLabelOf(elId, cf)) : { found: false as const };
+                      const matchesOld = oldGot.found && normJson(oldGot.value) === normJson(null);
+                      if (keepExistingBaseline || matchesMerged || matchesOld || mergedLinesForEl?.[cf] === peerLine) {
+                        recordFieldCheckpoint(peerLine, elId, cf, null);
                       }
                     }
                   } else if (oldBase[elId]) {
@@ -2585,27 +2640,27 @@ export class BranchService {
                         if (typeof tid === "string" && tid.length > 0 && !elExtraTypeIds.includes(tid)) elExtraTypeIds.push(tid);
                       }
                     }
+                    const isMainFieldUnchangedSinceBranchBase = (cf: string): boolean =>
+                      isNewUntargetedMainPeer &&
+                      this.branch !== null &&
+                      this.branch !== undefined &&
+                      (Number(peerHead.revision) <= mainForkRev ||
+                        (mainTouchedIntact &&
+                          latestFieldRevisionOnLine(
+                            currentState?.events ?? [],
+                            MAIN_LINE_ID,
+                            elId,
+                            cf,
+                            fieldLabelOf(elId, cf),
+                            currentState?.touchedByLine,
+                            elExtraTypeIds,
+                          ) <= mainForkRev));
                     for (const [field, oldVal] of Object.entries(oldBase[elId])) {
                       const cf = canonFieldForEl(elId, field);
                       if (!cf) continue;
                       const peerGot = lookupBagValue(peerBag, cf, fieldLabelOf(elId, cf));
                       const peerVal = peerGot.found ? peerGot.value : null;
-                      const mainFieldUnchangedSinceBranchBase =
-                        isNewUntargetedMainPeer &&
-                        this.branch !== null &&
-                        this.branch !== undefined &&
-                        (Number(peerHead.revision) <= mainForkRev ||
-                          (mainTouchedIntact &&
-                            latestFieldRevisionOnLine(
-                              currentState?.events ?? [],
-                              MAIN_LINE_ID,
-                              elId,
-                              cf,
-                              fieldLabelOf(elId, cf),
-                              currentState?.touchedByLine,
-                              elExtraTypeIds,
-                            ) <= mainForkRev));
-                      if (normJson(peerVal) === normJson(oldVal) || mainFieldUnchangedSinceBranchBase) {
+                      if (normJson(peerVal) === normJson(oldVal) || isMainFieldUnchangedSinceBranchBase(cf)) {
                         recordFieldCheckpoint(peerLine, elId, cf, peerVal);
                       } else {
                         const prevFieldSeq = reviewedFieldSeq[peerLine]?.[elId]?.[cf];
@@ -2616,6 +2671,20 @@ export class BranchService {
                         );
                         if (prevFieldSeq !== undefined && latestFieldEv > prevFieldSeq) {
                           clearFieldCheckpoint(peerLine, elId, cf);
+                        }
+                      }
+                    }
+                    // Claude R17 B3: For whole-element watches, if this branch cleared a field locally after
+                    // branching from Main, checkpoint Main's unmodified pre-fork value so it stays `holds`
+                    // while any post-fork edit on Main still alerts.
+                    if (!item.fields || item.fields.length === 0) {
+                      for (const [field, peerVal] of Object.entries(peerBag)) {
+                        if (peerVal === undefined || peerVal === null) continue;
+                        const cf = canonFieldForEl(elId, field);
+                        if (!cf) continue;
+                        if (lookupBagValue(oldBase[elId], cf, fieldLabelOf(elId, cf)).found) continue;
+                        if (isMainFieldUnchangedSinceBranchBase(cf)) {
+                          recordFieldCheckpoint(peerLine, elId, cf, peerVal);
                         }
                       }
                     }
@@ -2689,6 +2758,28 @@ export class BranchService {
                       const remBag = revValsMap[peerLine]?.[elId];
                       const remGot = remBag ? lookupBagValue(remBag, k, metaLabel) : { found: false as const };
                       if (remGot.found && normJson(remGot.value) === normJson(peerVal)) continue;
+                      if (mainBagHere && mainPeerHead && this.branch) {
+                        const cf = canonFieldForEl(elId, k);
+                        if (cf) {
+                          const mainGot = lookupBagValue(mainBagHere, cf, fieldLabelOf(elId, cf));
+                          const mainVal = mainGot.found ? mainGot.value : null;
+                          const mainUnchanged =
+                            Number(mainPeerHead.revision) <= mainForkRev ||
+                            (mainTouchedIntactHere &&
+                              latestFieldRevisionOnLine(
+                                currentState?.events ?? [],
+                                MAIN_LINE_ID,
+                                elId,
+                                cf,
+                                fieldLabelOf(elId, cf),
+                                currentState?.touchedByLine,
+                              ) <= mainForkRev);
+                          if (mainUnchanged && normJson(peerVal) === normJson(mainVal)) {
+                            recordFieldCheckpoint(peerLine, elId, cf, peerVal);
+                            continue;
+                          }
+                        }
+                      }
                       peerMatchesNewBaseline = false;
                       break;
                     }

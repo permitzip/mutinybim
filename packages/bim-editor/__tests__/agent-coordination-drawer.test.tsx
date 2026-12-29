@@ -127,6 +127,7 @@ function makeBoard(overrides?: Partial<ReturnType<typeof useCoordinationBoard>>)
     available: true,
     state: { status: 'ready', view: SAMPLE_VIEW, policy: { routine: 'autonomous' } },
     reload: jest.fn(),
+    loadLine: jest.fn(async () => SAMPLE_REPLY),
     needsAttentionCount: 2,
     claimsByBranch: new Map(),
     claimWork: jest.fn(async () => SAMPLE_REPLY),
@@ -1161,5 +1162,125 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeDisabled()
     expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeDisabled()
     expect(screen.getByTestId('coordination-dep-save-review')).toBeDisabled()
+  })
+
+  it('disables Adopt and Keep when a gapped branch snapshot was not preloaded and loads its live diff on demand (Codex R17 B3)', async () => {
+    const unloadedGapView: CoordinationView = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          ...SAMPLE_VIEW.dependencies[0]!,
+          id: 'dep-gap-unloaded',
+          status: 'unverified',
+          baselineDrifts: undefined,
+          liveBaseline: undefined,
+          liveSourceLine: undefined,
+          matchingEvents: [],
+          evaluatedAtSeq: 20,
+          historyGapLines: ['branch-mech'],
+          historyGapDetails: [
+            {
+              line: 'branch-mech',
+              lineName: 'Mechanical RTU',
+              drifts: [],
+            },
+          ],
+        },
+      ],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    const loadedGapView: CoordinationView = {
+      ...unloadedGapView,
+      dependencies: [
+        {
+          ...unloadedGapView.dependencies[0]!,
+          historyGapDetails: [
+            {
+              line: 'branch-mech',
+              lineName: 'Mechanical RTU',
+              revision: 15,
+              drifts: [
+                {
+                  field: 'weight',
+                  label: 'Operating weight',
+                  elementId: 'rtu-3',
+                  previous: 10800,
+                  next: 12900,
+                  unit: 'lb',
+                  sourceLine: 'branch-mech',
+                  sourceBranchName: 'Mechanical RTU',
+                },
+              ],
+              liveBaseline: { 'rtu-3': { weight: 12900 } },
+              livePresence: { 'rtu-3': true },
+            },
+          ],
+        },
+      ],
+    }
+    const loadLine = jest.fn(async () => ({
+      type: 'coordination_state' as const,
+      requestId: 'r-load',
+      view: loadedGapView,
+      policy: { routine: 'autonomous' as const },
+    }))
+    const board = makeBoard({
+      state: { status: 'ready', view: unloadedGapView, policy: { routine: 'autonomous' } },
+      loadLine,
+    })
+    const { rerender } = render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    // Without a preloaded snapshot, BOTH Adopt and Keep are disabled — zero unguarded submission!
+    expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeDisabled()
+    expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeDisabled()
+    expect(screen.getByTestId('coordination-dep-gap-load-branch-mech')).toBeEnabled()
+
+    // Clicking "Load live diff" fetches that branch's live snapshot and enables guarded actions.
+    fireEvent.click(screen.getByTestId('coordination-dep-gap-load-branch-mech'))
+    await waitFor(() => expect(loadLine).toHaveBeenCalledWith('branch-mech'))
+    rerender(
+      <AgentCoordinationDrawer
+        board={makeBoard({ state: { status: 'ready', view: loadedGapView, policy: { routine: 'autonomous' } }, loadLine, recordDependency: board.recordDependency })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    expect(screen.getByTestId('coordination-dep-gap-drifts-branch-mech')).toHaveTextContent(/12,900 lb/)
+    expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeEnabled()
+    expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeEnabled()
+    expect(screen.queryByTestId('coordination-dep-review-stale')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('coordination-dep-gap-adopt-branch-mech'))
+    await waitFor(() => {
+      expect(board.recordDependency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'dep-gap-unloaded',
+          reviewFromLine: 'branch-mech',
+          expectedEventSeq: 20,
+          expectedBaseline: { 'rtu-3': { weight: 12900 } },
+          expectedPresence: { 'rtu-3': true },
+        }),
+      )
+    })
   })
 })

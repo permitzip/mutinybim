@@ -252,6 +252,8 @@ export const branchClientMessageSchemas = [
     requestId,
     sinceSeq: z.number().int().min(0).optional(),
     includeDone: z.boolean().optional(),
+    /** Optional branch id to prioritize inside the live-head preload budget (e.g. loading a gapped branch's live diff). */
+    focusLine: z.string().trim().min(1).max(64).optional(),
   }),
   /** #2793: claim, update, pause, finish, or release work on the current line. */
   z.object({
@@ -463,23 +465,59 @@ export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "request_refused",
 ];
 
+const coordinationActorEnvelopeSchema = z.looseObject({
+  personId: z.string().min(1),
+  kind: z.string().min(1),
+  name: z.string(),
+});
+
 /** Boundary envelope schema for incoming `coordination_state` replies from a model server. */
 export const coordinationStateMessageSchema = z.looseObject({
   type: z.literal("coordination_state"),
   requestId: z.string().min(1),
   policy: z.looseObject({
-    routine: z.enum(["autonomous", "ask_each_time"]),
+    routine: z.string().min(1),
   }),
   view: z.looseObject({
     note: z.string(),
     currentLine: z.looseObject({ id: z.string().min(1), name: z.string() }),
     latestSeq: z.number().int().min(0),
     lastSeenSeq: z.number().int().min(0),
-    claims: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1) })),
-    dependencies: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1), status: z.string() })),
+    claims: z.array(
+      z.looseObject({
+        id: z.string().min(1),
+        line: z.string().min(1),
+        actor: coordinationActorEnvelopeSchema,
+        scope: z.looseObject({}),
+      }),
+    ),
+    dependencies: z.array(
+      z.looseObject({
+        id: z.string().min(1),
+        line: z.string().min(1),
+        status: z.string(),
+        actor: coordinationActorEnvelopeSchema,
+        matchingEvents: z.array(z.looseObject({ seq: z.number().int().min(1) })),
+      }),
+    ),
     relevantChanges: z.array(z.looseObject({ event: z.looseObject({ seq: z.number().int().min(1) }) })),
-    decisions: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1), status: z.string() })),
-    pendingConfirmations: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1) })),
+    decisions: z.array(
+      z.looseObject({
+        id: z.string().min(1),
+        line: z.string().min(1),
+        status: z.string(),
+        source: z.looseObject({ kind: z.string().min(1), title: z.string() }),
+        proposedBy: coordinationActorEnvelopeSchema,
+      }),
+    ),
+    pendingConfirmations: z.array(
+      z.looseObject({
+        id: z.string().min(1),
+        line: z.string().min(1),
+        source: z.looseObject({ kind: z.string().min(1), title: z.string() }),
+        proposedBy: coordinationActorEnvelopeSchema,
+      }),
+    ),
   }),
   message: z.string().optional(),
 });

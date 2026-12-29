@@ -673,6 +673,23 @@ export class SyncClient implements SyncAdapter {
     }
     if (!isServerMessage(parsed)) {
       console.error("[bim-sync] server sent an unknown or invalid message");
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "type" in parsed &&
+        parsed.type === "coordination_state" &&
+        "requestId" in parsed &&
+        typeof parsed.requestId === "string"
+      ) {
+        const pendingReq = this.requests.get(parsed.requestId);
+        if (pendingReq) {
+          clearTimeout(pendingReq.timer);
+          this.requests.delete(parsed.requestId);
+          pendingReq.reject(
+            new BranchRequestError("The model server returned a malformed coordination snapshot. Try again."),
+          );
+        }
+      }
       return null;
     }
     if (parsed.type !== "welcome_part") return parsed;

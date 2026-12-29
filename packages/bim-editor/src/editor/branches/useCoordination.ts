@@ -247,6 +247,16 @@ export function useCoordinationBoard(
     [channel, applyReply],
   )
 
+  const loadLine = useCallback(
+    async (lineId: string) => {
+      if (!channel) throw new Error('Not connected to the model server yet.')
+      const got = await ask(channel, { type: 'coordination_read', includeDone: true, focusLine: lineId }, 'coordination_state')
+      applyReply(got)
+      return got
+    },
+    [channel, applyReply],
+  )
+
   const acknowledgeEvent = useCallback(
     async (eventSeq: number) => {
       if (!channel) throw new Error('Not connected to the model server yet.')
@@ -284,6 +294,7 @@ export function useCoordinationBoard(
     available,
     state,
     reload,
+    loadLine,
     needsAttentionCount,
     claimsByBranch,
     claimWork,
