@@ -34,7 +34,10 @@ describe("G-945 layout points", () => {
     expect(svg).toContain("NORTHING");
     expect(svg).toContain("EPSG:2283");
     // A clipped name can give two different holes the same printed label.
-    for (const row of rowsOf(model)) expect(svg).toContain(`>${row.name.toUpperCase()}<`);
+    for (const { name } of rowsOf(model)) {
+      if (!name) throw new Error("A listed layout point has no name");
+      expect(svg).toContain(`>${name.toUpperCase()}<`);
+    }
   });
 
   it("lists every Level 1 grid intersection, sleeve and ceiling anchor with the coordinates the point file writes", () => {
