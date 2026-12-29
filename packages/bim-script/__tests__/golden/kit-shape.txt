@@ -132,6 +132,7 @@ building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
 building.doorTravel :: doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
 building.duplicateFoundationType :: duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }
 building.editSpace :: editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
+building.egressRoutes :: egressRoutes(ctx: ScriptContext, spec: EgressRoutesSpec): EgressReport
 building.elements :: elements(ctx: ScriptContext, kind: string, spec: ChainSpec): ChainHandle
 building.envelopeAudit :: envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport
 building.ffeSchedule :: ffeSchedule(ctx: ScriptContext, spec?: FfeScheduleSpec): FfeScheduleResult
