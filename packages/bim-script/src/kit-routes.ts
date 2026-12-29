@@ -102,6 +102,7 @@ export interface RouteSpec {
   readonly points: readonly RoutePoint[];
   readonly from?: Endpoint;
   readonly to?: Endpoint;
+  /** With "vertices", give every point its exact height and match height to the first point. Use open ends and an any-angle family. */
   readonly riseStyle?: RouteRun["riseStyle"];
   /**
    * At a vertical pipe or round duct end, omit height or match its height for a turn right on the end.
