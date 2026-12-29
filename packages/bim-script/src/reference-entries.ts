@@ -6886,10 +6886,11 @@ export default defineScript({
   },
   {
     name: "drafting.elevationMarker",
-    summary: "An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. The elevation is the stated `elevation` or a model `level` (id or name): one, never both, never neither; it is never read from where the marker sits. The wording (`label`) and sizes on the sheet (`size`, `textHeight`) are yours. The marker, its line and its note share one detail group. On a view with a graphics profile the `label` sits over the level line and the value under it, and the marker draws at annotation width.",
+    summary: "An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. Give one of `elevation`, a model `level` (id or name) or `valueText` (words for an elevation this drawing doesn't set: \"REF. CIVIL\", \"REF. ARCH\", \"REF. PLAN\"); it is never read from where the marker sits. The marker, its line and its note share one detail group. On a view with a graphics profile give only `label` and the value: the profile draws a level line from just off the point to a quartered circle at its far end, the `label` over the line and the value under it, without `EL.`, at annotation width. `lineLength` sets how far out the circle stands. Without a profile `glyph`, `size` and `textHeight` are required.",
     signature: "elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced",
     example: structLayout(`${DETAIL}
-    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), glyph: "triangle", label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40), size: units.in(0.1875), textHeight: units.in(0.09375) });`),
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40) });
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, -18), label: "FINISHED GRADE", valueText: "REF. CIVIL", side: "left" });`),
     topics: ["elevation marker", "level marker", "datum", "top of concrete", "top of steel", "finished floor", "level line", "elevation callout", "drafting"],
   },
   {

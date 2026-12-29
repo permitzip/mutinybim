@@ -25,6 +25,13 @@ Why the [structural graphics standard](../STRUCTURAL-GRAPHICS.md) is implemented
 | G18 | Every profiled leader is a landing and one angled leg. It applies to automatic leaders and to leaders with no elbow placed | Owner direction. A placed elbow is the author's and is kept | `annotation/leader-routing.ts`, `drawing/views.ts` | Directed by the owner | An elbow-placed straight leader is found in use |
 | G10 | Note arrangement stays an explicit, previewed step | Styling must not move a person's notes | `composeNotes` | Approved | |
 
+Elevation datum (added after G18):
+
+| # | Decision | Why | Where | Status | Revisit when |
+| --- | --- | --- | --- | --- | --- |
+| G19 | A profiled elevation is one datum: a line from just off the point to a quartered circle at its far end, description over, value under, no added "EL.". The helper and the native spot elevation both draw it, sized by the profile | Owner direction, after rejecting the symbol-at-the-target arrangement | `annotation/annotations.ts`, `kit-drafting-paths.ts`, profile `elevationMark` | Built; awaiting the owner's visual approval | Original reference sheets are available to measure |
+| G20 | Words may stand in place of a value (`valueText`), for levels another discipline sets | A structural drawing often points to civil or architectural drawings; a made-up number would be worse than a reference | `kit-drafting-paths.ts` | Directed by the owner | Civil grades can be read from a shared civil model |
+
 ## Why each width
 
 | mm | For | Reason |
@@ -52,7 +59,9 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - A typed note that has not been composed stays where it is: it bends, but may cross another leader or hide structure.
 - Dense details, several leaders from one note and dimension-heavy sections have not been exercised.
 - The multiline text pitch is 1.67h, not the proposed 1.5h.
-- Profile-aware elevation helpers still leave some symbol choices to the author.
+- A spot elevation reads words at "EL.", a feet value, "REF." or "SEE" as the value line; a typed new line sets the split exactly.
+- A stacked pair of datums closer than about 10 mm on paper is not spread apart for the author.
+- A marker's words are separate notes and line work in one group; moving the group moves all of it, but the line does not re-stretch when the words are edited.
 - View-title drag handles are not verified. Grid and section markers belong to the plans slice.
 - A detail that draws its own title with `drafting.detailTitle` and is then placed on a sheet shows two titles.
 - The `earth` band follows only the region drawn: an author who wants no band on a face leaves the earth off it.

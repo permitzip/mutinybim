@@ -77,15 +77,19 @@ A rule and a numbered bubble give the hierarchy, so the lettering does not need 
 
 ## 4. Elevation marks
 
+One datum serves every level. The author gives the description, the point and the value; the profile draws the rest.
+
 | Rule | Kind | In the product |
 | --- | --- | --- |
-| Level, target and value are never altered to fit | Mandatory | Yes: styling changes widths and end shapes, never a value |
-| Quartered circle, diameter 2h, on the level line | Default (open triangle allowed) | Shape and size are the author's |
-| Description over the line, value under it, cap h | Default | Yes, by `drafting.elevationMarker` on a profiled view |
-| Line 0.13; gap from the object 0.5h; extends until the words clear geometry | Default | Width, and the line runs under the words. The gap is authored |
-| Symbol on the side away from the object, mirrored as needed | Preference | Authored |
+| Level, target and value are never altered to fit | Mandatory | Yes |
+| A value nobody on this drawing sets is written as words (REF. CIVIL, REF. ARCH, REF. PLAN), never made up | Mandatory | `valueText`, or a spot elevation's stated words |
+| Level line from 1.5 mm off the point to a circle at its far end | Default | `drafting.elevationMarker` and native spot elevations on a profiled view |
+| Circle 4.5 mm, upper right and lower left quarters filled, no crosshairs | Default | Same, both facing directions |
+| Description over the line and value under it, both ending 2.2 mm short of the circle; cap height 2.4 mm | Default | Same |
+| No "EL." or equals sign added. Words the author typed stand as typed | Default | Same |
+| Open triangle, other sizes | Author override | `glyph`, `size`, `textHeight` |
 
-The quartered datum rests on the weakest sample (three sheets).
+The convention follows the reference illustration the owner supplied. Original professional sheets showing elevation datums were not available when it was set, so its proportions are not measured from them.
 
 ## 5. Materials
 

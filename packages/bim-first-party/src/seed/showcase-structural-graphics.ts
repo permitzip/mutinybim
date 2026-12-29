@@ -46,7 +46,8 @@ export function showcaseStructuralGraphics(): readonly Command[] {
       { type: "add_drawing_item", itemId: "it-s543-spot" + suffix, ownerId: v, shape: "dimension", points: [pt(-12, 30), pt(-30, 36)], dim: { kind: "spot_elevation", offsetMm: 0, textOverride: "T.O. PEDESTAL EL. 102'-6\"" } } as Command,
       note("it-s543-note-pedestal", pt(78, 30), "CAST-IN-PLACE CONCRETE PEDESTAL", pt(12, 21)),
       note("it-s543-note-bars", pt(78, -6), "BOTTOM BARS, SEE SCHEDULE", pt(27, -15)),
-      note("it-s543-note-grade", pt(78, 12), "FINISHED GRADE", pt(48, 0)),
+      // An elevation the civil drawings set: words stand where the value would, and nothing is made up.
+      { type: "add_drawing_item", itemId: "it-s543-spot-grade" + suffix, ownerId: v, shape: "dimension", points: [pt(60, 0), pt(62, 0)], dim: { kind: "spot_elevation", offsetMm: 0, textOverride: "FINISHED GRADE\nREF. CIVIL" } } as Command,
     ];
   };
   const columnBase = (): Command[] => {
