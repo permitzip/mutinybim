@@ -1,3 +1,4 @@
+import { dragAtGrade } from "./trim-end";
 import { withoutOpenEndMark } from "../connections/open-end-keys";
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
@@ -94,6 +95,7 @@ export const stretchCommandSchemas = [
      * Everything joined beyond that end moves with it, so a level piece held at both ends (a header
      * between a stack and a riser) is refused. To put a grade on a level piece in place, use `set_slope`
      * (`routes.slope`): one end holds and plumb runs beyond the other stretch.
+     * With `delta.z` 0, a free or capped end of a sloped pipe keeps the pipe's grade: it rises or drops as it moves.
      */
     grip: z.enum(["start", "end"]).optional(),
     /** A leg pulled back past its elbow turns the other way: its 90° elbows flip, instead of refusing. */
@@ -1090,7 +1092,7 @@ export function dragLimit(model: ModelState, cmd: DragCommand): DragLimit {
   if (full.ok) return { accepted: round3(p3(cmd.delta.x, cmd.delta.y, cmd.delta.z)), fraction: 1, binding: null, flipsAt: null };
   let ctx: Ctx;
   try {
-    ctx = propagateDrag(model, { ...cmd, reroute: false }).ctx;
+    ctx = propagateDrag(model, { ...dragAtGrade(model, cmd), reroute: false }).ctx;
   } catch (err) {
     if (err instanceof KernelError) return { accepted: null, fraction: 0, binding: { code: err.code, message: err.message, elementIds: err.elementIds }, flipsAt: null };
     throw err;
@@ -1145,6 +1147,6 @@ export function executeStretchCommand(model: ModelState, command: StretchCommand
     case "resize_stretch":
       return resizeStretch(model, command);
     case "drag_run":
-      return dragRun(model, command);
+      return dragRun(model, dragAtGrade(model, command));
   }
 }

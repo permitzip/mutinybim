@@ -136,7 +136,7 @@ export const FITTING_EDIT_ARGS = {
     east_ft: z.number().min(-5000).max(5000).default(0),
     north_ft: z.number().min(-5000).max(5000).default(0),
     up_ft: z.number().min(-500).max(500).default(0).describe("Negative lowers."),
-    end: z.enum(["start", "end"]).optional().describe("Move only this end of a segment (the elbow there, or an open end), e.g. the top of a rise to make it taller."),
+    end: z.enum(["start", "end"]).optional().describe("Move only this end of a segment (the elbow there, or an open end), e.g. the top of a rise to make it taller. A free or capped end of a sloped pipe keeps the pipe's grade when up_ft is 0."),
     strict: z.boolean().optional().describe("Don't flip elbows: a leg that would be pulled back past its elbow stops at the elbow's limit instead (as holding Alt does in the view)."),
     stop_at_limit: z.boolean().optional().describe("Kept for older callers: a move that can't go all the way always stops at the limit now, as dragging does."),
   }),
