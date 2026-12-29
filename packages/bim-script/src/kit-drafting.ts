@@ -66,7 +66,6 @@ import {
   type GraphicsProfile,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import { units } from "./define";
 import {
   DECK_BARE_SYMBOL,
   DECK_COMPOSITE_SYMBOL,
@@ -105,11 +104,6 @@ type AddDrawingItem = Extract<Command, { type: "add_drawing_item" }>;
 type DimOf = NonNullable<AddDrawingItem["dim"]>;
 
 const IN_MM = 25.4;
-/** Paper mm `drafting.arrangeNotes` clears round a drawing while it lays notes out, and keeps afterwards. */
-const ARRANGE_ROOM_MM = 55;
-const ARRANGED_MARGIN_MM = 6;
-/** The notes `calloutStack` wrote in each run: their elbows are computed, so `arrangeNotes` may replace them. */
-const stacked = new WeakMap<ScriptContext, Set<string>>();
 
 export interface DraftPoint {
   readonly x: Measure;
@@ -1753,7 +1747,6 @@ export const drafting = {
         ...(leaders.length > 0 ? { leaders } : {}),
       });
       ids.push(itemId);
-      stacked.set(ctx, (stacked.get(ctx) ?? new Set()).add(itemId));
       cursorY -= (measured.height + gapPaperMm) * owner.scale;
     }
     return ids;
@@ -2094,36 +2087,6 @@ export const drafting = {
     if (canonicalJson(again.moves) !== canonicalJson(proposal.moves)) throw new ScriptRunError("drafting.applyComposition: the view changed since this proposal was made, so it would move notes differently. Call drafting.composeNotes again and check the new proposal.");
     for (const mv of proposal.moves) ctx.edit({ type: "move_text_note", itemId: mv.itemId, at: mv.at });
     return proposal.moves.length;
-  },
-
-  /**
-   * Lays out a view's routed notes in one call: makes room round the drawing, composes, applies and fits the crop again.
-   * It moves only notes whose leaders route automatically; a leader placed by hand, or a note in \`lock\`, stays put.
-   * The result is the proposal it applied: read \`status\` and each note's \`outcome\` for what still collides.
-   */
-  arrangeNotes(ctx: ScriptContext, spec: { readonly view: string; readonly lock?: readonly string[]; readonly only?: readonly string[] }): ViewComposition {
-    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ view: true, lock: true, only: true }), "drafting.arrangeNotes");
-    // A stack's elbows were computed by `calloutStack`, not placed by anyone, so on a profiled view this call may
-    // re-route the ones this script made. An elbow given to `drafting.note`, or saved by an earlier run, is kept.
-    const ours = stacked.get(ctx);
-    if (ours && profileOfView(ctx, spec.view, "drafting.arrangeNotes") !== null) {
-      const held = new Set([...(spec.lock ?? []), ...(spec.only ? [...ours].filter((id) => !spec.only?.includes(id)) : [])]);
-      const released = onWorking(ctx, "drafting.arrangeNotes", (m) => {
-        const owner = resolveOwner(ctx, m, spec.view, "drafting.arrangeNotes");
-        return [...ours].flatMap((id) => {
-          const item = m.elements[id];
-          if (item?.kind !== "drawing_item" || item.ownerId !== owner.id || item.deleted || !item.note || held.has(id)) return [];
-          return [{ id, leaders: leadersOf(item.note).map(({ elbow: _computed, ...l }) => ({ ...l, route: "auto" as const })) }];
-        });
-      });
-      for (const n of released) if (n.leaders.length > 0) ctx.edit({ type: "move_text_note", itemId: n.id, leaders: n.leaders });
-    }
-    // Room for a column of notes on either side; the second fit takes back what the layout didn't use.
-    this.fitCrop(ctx, spec.view, { margin: units.mm(ARRANGE_ROOM_MM) });
-    const proposal = this.composeNotes(ctx, spec);
-    this.applyComposition(ctx, proposal);
-    this.fitCrop(ctx, spec.view, { margin: units.mm(ARRANGED_MARGIN_MM) });
-    return proposal;
   },
 
   /**
