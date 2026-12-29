@@ -8827,6 +8827,14 @@ export default defineScript({
     topics: ["rendering", "visual asset", "library", "part_type", "glb", "mep", "switchgear"],
   },
   {
+    name: "rendering.reviewAssetIntake",
+    summary: "Looks over products and their pictures before anything goes into the model, and changes nothing. Each record names the maker, SKU, revision and source, and can add the rights to its picture, the part type that stands for it, the fingerprint of the picture that was looked at, its size, its ratings and the part type it would replace. `hold`: no rights shown, two records for one product (capitals, spaces and dashes don't count), a part type that isn't here, or a picture that isn't the one looked at. `review`: a size or rating without a source, a picture nobody fingerprinted, placed parts that would change, or ports that differ. `clear`: nothing here stands against it. `placed` lists the parts of that type for quantities. `replacement` lists the placed parts, the connected ones, and each port lost or added. A picture never gives a size, a port or a rating. The records are the script's: nothing is stored. Needs `reads: { all: true }`.",
+    signature: "reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview",
+    example: kitExampleSource("asset-intake"),
+    topics: ["rendering", "visual asset", "asset intake", "product catalog", "sku", "duplicate sku", "license", "rights", "permission", "manufacturer", "revision", "fingerprint", "verified dimensions", "ratings", "replace a product", "substitution", "connectors"],
+    searchPhrases: ["check a product before adding it to the model", "do we have the rights to this 3D model", "what changes if we swap this product"],
+  },
+  {
     name: "rendering.solarPosition",
     summary: "Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North. With no site location it uses Richmond, Virginia, so set the location first for a real project. For shade and hours of sun use building.sunHours.",
     signature: "solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition",

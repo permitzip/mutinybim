@@ -58,6 +58,7 @@ export * from "./runner";
 export * from "./conformance";
 export * from "./schemas";
 export * from "./kit-parts";
+export type { AssetClaimBasis, AssetIntakeNote, AssetIntakeProblem, AssetIntakeRecord, AssetIntakeResult, AssetIntakeReview, AssetIntakeRights, AssetIntakeSpec, AssetIntakeStatus, AssetReplacement } from "./kit-asset-intake";
 export type { MaterialSpec } from "./kit-material-spec";
 export * from "./kit-acoustics";
 export * from "./kit-anchorage";

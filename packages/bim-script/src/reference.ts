@@ -19370,7 +19370,74 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+/**
+ * \`rendering.reviewAssetIntake\` (#233): products and their pictures, looked over before anything goes into the model.
+ *
+ * A picture is only how a part looks. It never stands for a size, a connection or a rating, so each of those needs a
+ * source of its own here, and one without a source is listed instead of believed. The review reads and changes nothing.
+ */
+export type AssetClaimBasis = "verified" | "illustrative";
+export interface AssetIntakeRights {
+  /** The licence or permission, in words or as an SPDX id. */
+  readonly license: string;
+  readonly holder: string;
+  /** Where the permission is written down. */
+  readonly evidence: string;
+}
+export interface AssetIntakeRecord {
+  readonly maker: string;
+  readonly sku: string;
+  /** The maker's or supplier's revision of the shape. */
+  readonly revision: string;
+  /** Where the record came from. */
+  readonly source: string;
+  /** Left out when nobody has shown them: the picture is then held back. */
+  readonly rights?: AssetIntakeRights;
+  /** The part type in this model that stands for the product. */
+  readonly partType?: string;
+  /** The picture that was looked at, by the fingerprint of its file (\`sha384:…\`). */
+  readonly picture?: { readonly digest: string };
+  readonly size?: { readonly width: Measure; readonly depth: Measure; readonly height: Measure; readonly basis: AssetClaimBasis; readonly source?: string };
+  /** Capacities, ratings and listings someone states for it. Never read from the picture. */
+  readonly ratings?: readonly { readonly name: string; readonly value: string; readonly basis: AssetClaimBasis; readonly source?: string }[];
+  /** The part type it would take the place of. */
+  readonly replaces?: string;
+}
+export interface AssetIntakeSpec { readonly records: readonly AssetIntakeRecord[] }
+export type AssetIntakeProblem =
+  | "duplicate_sku" | "rights_missing" | "part_type_missing" | "picture_missing" | "picture_changed" | "picture_not_fingerprinted" | "size_unverified" | "rating_unverified" | "replaces_placed" | "ports_differ";
+export interface AssetIntakeNote { readonly problem: AssetIntakeProblem; readonly detail: string }
+/** What putting the new type in place of the old one would touch. */
+export interface AssetReplacement {
+  readonly from: string;
+  readonly placed: readonly string[];
+  /** Placed parts with something joined to them now. */
+  readonly connected: readonly string[];
+  /** Ports the old type has that the new one lacks, or has at another size or service. */
+  readonly portsLost: readonly string[];
+  readonly portsAdded: readonly string[];
+}
+/**
+ * hold: don't use it yet (no rights shown, two records for one product, a type that isn't here, or a picture that isn't
+ * the one looked at). review: usable, with things for a person to settle. clear: nothing here stands against it.
+ */
+export type AssetIntakeStatus = "hold" | "review" | "clear";
+export interface AssetIntakeResult {
+  readonly maker: string;
+  readonly sku: string;
+  readonly revision: string;
+  readonly source: string;
+  readonly status: AssetIntakeStatus;
+  readonly notes: readonly AssetIntakeNote[];
+  readonly partType: string | null;
+  /** Placed parts of that type. */
+  readonly placed: readonly string[];
+  readonly replacement: AssetReplacement | null;
+}
+export interface AssetIntakeReview {
+  readonly records: readonly AssetIntakeResult[];
+  readonly notChecked: readonly string[];
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

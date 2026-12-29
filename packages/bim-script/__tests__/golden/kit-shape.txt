@@ -1021,6 +1021,7 @@ rendering.removeMaterial :: removeMaterial(ctx: ScriptContext, id: string): void
 rendering.removeSurfaceDecal :: removeSurfaceDecal(ctx: ScriptContext, decalId: string): boolean
 rendering.renderFlythrough :: renderFlythrough(ctx: ScriptContext, spec: RenderFlythroughSpec): RenderJobInfo
 rendering.renderStill :: renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo
+rendering.reviewAssetIntake :: reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview
 rendering.saveFlythrough :: saveFlythrough(ctx: ScriptContext, spec: FlythroughSpecInput): string
 rendering.setFaceMaterials :: setFaceMaterials(ctx: ScriptContext, elementIds: string | readonly string[], faces: RenderingFaceMaterialsSpec): void
 rendering.setLayerSet :: setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void
