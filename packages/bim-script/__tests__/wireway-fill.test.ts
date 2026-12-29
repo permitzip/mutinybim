@@ -44,6 +44,32 @@ describe("electrical.wirewayFill", () => {
     expect(await check({ targetPct: 10 })).toMatchObject({ result: "Over design target", minimum_in2: 5.32 });
   });
 
+  it.each([
+    { targetPct: 15, extra: 0, minimum: 1.041334 },
+    { targetPct: 20, extra: 0.5, minimum: 0.874934 },
+  ])("returns a usable minimum when the controlling area repeats ($targetPct% target, $extra in² extra)", async ({ targetPct, extra, minimum }) => {
+    const inputs: Partial<WirewayFillSpec> = {
+      conductors: [{ size: "1", insulation: "THHN", count: 1 }], currentCarrying: 1,
+      targetPct, additionalSpliceArea: units.of("area", extra, "in2"),
+    };
+    // 0.1562 / 0.15 = 1.041333…; (0.1562 + 0.5) / 0.75 = 0.874933…
+    expect(await check(inputs)).toMatchObject({ minimum_in2: minimum });
+    expect(await check({ ...inputs, clearDepth: units.in(minimum) })).toMatchObject({ result: "Within fill limits", issues: [] });
+    expect(await check({ ...inputs, clearDepth: units.in(minimum - 0.000001) })).toMatchObject({ result: expect.stringMatching(/^Over/) });
+  });
+
+  it("uses the insulation-specific table and preserves known failures when a separate area is missing", async () => {
+    const large = { size: "1250 kcmil", insulation: "XHHW-2", count: 1 } as const;
+    const small = { size: "12", insulation: "THHN", count: 1 } as const;
+    const inputs: Partial<WirewayFillSpec> = { clearDepth: units.in(10), currentCarrying: 2, conductors: [large, small] };
+    expect(await check(inputs)).toMatchObject({ conductor_in2: 1.7313, fill_pct: 17.313, result: "Within fill limits" });
+    const missing = { ...inputs, conductors: [{ ...large, insulation: "THHN" }, small] } as const;
+    expect(await check(missing)).toMatchObject({ fill_pct: null, minimum_in2: null, result: "Unknown fill" });
+    expect(await check({ ...missing, clearDepth: units.in(1) })).toMatchObject({
+      fill_pct: null, result: "Over fill limit", issues: [expect.stringMatching(/Table 5/), expect.stringMatching(/75%/)],
+    });
+  });
+
   it("refuses invalid assumptions", async () => {
     await expect(check({ clearDepth: units.of("area", 10, "in2") })).rejects.toThrow(/lengths/);
     await expect(check({ additionalSpliceArea: units.in(5) })).rejects.toThrow(/area/);

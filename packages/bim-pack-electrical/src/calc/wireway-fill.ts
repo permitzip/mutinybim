@@ -24,7 +24,7 @@ export function wirewayFill(nec: NecEdition, input: {
   const target = input.target_pct ?? limits.conductorsPct;
   const adjustment = input.current_carrying > limits.currentCarrying;
   // Keep the two limits independent. Avoid moving a boundary by rounding for display.
-  const exceeds = (a: number, percent: number) => a * 100 > clear * percent * (1 + 1e-12);
+  const exceeds = (a: number, percent: number, section = clear) => a * 100 > section * percent * (1 + 1e-12);
   const over = exceeds(area, limits.conductorsPct);
   const spliceOver = exceeds(total, limits.splicesPct);
   const exceedsTarget = exceeds(area, target);
@@ -35,7 +35,10 @@ export function wirewayFill(nec: NecEdition, input: {
   if (adjustment) issues.push({ severity: "warning", message: "Over 30 current-carrying conductors. Check ampacity adjustment separately.", cite: [cccRule, necCite(nec, "ccc_adjustment")] });
   if (exceedsTarget && !over) issues.push({ severity: "warning", message: `Above the declared design target of ${target}%.`, cite: [fillRule] });
   const known = (v: number) => missing.length ? null : round(v, 6);
-  const minimum = Math.max(area * 100 / target, total * 100 / limits.splicesPct);
+  // A reported minimum must itself satisfy both checks at the displayed precision.
+  const candidate = round(Math.max(area * 100 / target, total * 100 / limits.splicesPct), 6);
+  const minimum = exceeds(area, target, candidate) || exceeds(total, limits.splicesPct, candidate)
+    ? candidate + 0.000001 : candidate;
   const result = over || spliceOver ? "Over fill limit" : missing.length ? "Unknown fill" : exceedsTarget ? "Over design target" : "Within fill limits";
   return {
     values: [
