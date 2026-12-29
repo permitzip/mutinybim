@@ -650,6 +650,12 @@ describe("a damaged record of any kind beside a sound floor", () => {
     expect(everywhere(damaged).found).toContain("unread");
   });
 
+  it("counts a slab that stores its level only in its placement", () => {
+    const { elements, ...rest } = smallLot(FLOOR);
+    const { partition: _none, ...bare } = elements["floor"] as Slab;
+    expect(areas({ ...rest, elements: Object.assign({ ...elements }, { floor: bare }) })).toMatchObject({ floor: 50, unread: [] });
+  });
+
   it("keeps every failure beside a space that is listed but not drawn", () => {
     const lot = smallLot(FLOOR, slab("lost", [12_000, 0], [17_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S" }] } as Command);
     expect(outcome(damagedAs(lot, "lost", "an empty list"), false).found).toBe("FAR, impervious, open space, parking, loading, unread");

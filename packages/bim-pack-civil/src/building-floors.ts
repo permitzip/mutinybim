@@ -195,7 +195,7 @@ export function levelMm(elements: Elements, el: Slab | Room | Space | Wall): num
   const level = elementLevel(elements, el);
   // The commands store the level twice on a slab, and its name says which slabs are on the ground. Two that disagree say neither.
   const name = field(el.partition, "level");
-  if (el.kind === "slab" && level && field(el.placement, "levelId") !== undefined && name !== level.id && String(name).toLowerCase() !== level.name.toLowerCase()) return NaN;
+  if (el.kind === "slab" && level && field(el.placement, "levelId") !== undefined && name !== undefined && name !== level.id && String(name).toLowerCase() !== level.name.toLowerCase()) return NaN;
   if (level) return isNumber(level.elevationMm) ? level.elevationMm : NaN;
   // A model may have no levels at all. Then a name says nothing.
   return named.some(Boolean) && elementsOfKind(elements, "level").length > 0 ? NaN : 0;
