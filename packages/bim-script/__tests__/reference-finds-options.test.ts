@@ -20,11 +20,13 @@ const optionsOf =(hits: readonly ReferenceHit[], name: string) => {
 describe("reference-finds-options", () => {
   beforeAll(() => installFirstPartyAddOns());
 
-  it.each(["ceiling space", "link ceiling to room", "ceiling room outline"])("explains the optional ceiling link for %s", (query) => {
+  it.each(["ceiling space", "ceiling space id", "link ceiling to room", "ceiling room outline"])("explains the optional ceiling link for %s", (query) => {
     const [first] = searchReference(query, 3);
     expect(first?.name).toBe("building.ceiling");
     expect(summaryOf(first)).toContain("space on the same level");
     expect(summaryOf(first)).toContain("room outline");
+    expect(summaryOf(first)).toContain("building.planArea(ctx, roomId).outline.map");
+    expect(summaryOf(first)).toContain("x: units.mm(x), y: units.mm(y)");
   });
 
   it("still finds the return plenum for a ceiling air path", () => {
