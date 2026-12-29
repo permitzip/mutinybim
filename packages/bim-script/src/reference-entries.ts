@@ -187,6 +187,13 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "schedule.assetHandover",
+    summary: "The asset register laid out as a handover workbook's sheets, for an owner's facilities team: Contents (rows per sheet and the register summary), then COBie-shaped Type (product, warranty length, expected life), Component (one row per placed asset: space, level, systems, warranty start and end, where each value came from), System (each run system and power supply chain with its assets), Job (maintenance tasks, frequency in months) and Gaps (each value the model doesn't hold, each part it can't read, each part not placed yet). A value the model doesn't hold is MISSING, never blank; a type value its units differ on is VARIES BY UNIT. Two types or two assets that share a name get their id after it, as in P-1 (p-2), so TypeName and ComponentNames point to one row; a system with more assets than a cell holds continues on the next System row. Column names follow COBie 2.4 where they mean the same; it is a subset, not a validated COBie file. Same options and reads as schedule.assetRegister. Cells only: mutiny export asset-register <file> --out <new.xlsx> writes the same sheets as a workbook.",
+    signature: "assetHandover(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetHandoverWorkbook",
+    topics: ["asset register", "handover", "closeout", "cobie", "spreadsheet", "workbook", "xlsx", "export", "warranty", "maintenance", "o&m", "facilities", "gaps"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
     name: "documents.designMetrics",
     summary: "Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: \"ft2\" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.",
     signature: "designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead",
@@ -2382,6 +2389,19 @@ export default defineScript({
     searchPhrases: ["move a whole beam", "move a column", "relocate a structural frame", "shift beams and columns"],
   },
   {
+    name: "building.moveSlab",
+    summary:
+      "Move an existing slab without drawing its outline again: across by `by`, up or down by `rise` (negative lowers), or both. Holes, slope and turned-down edges go with it; its id, thickness, area and values stay. Parts standing on it follow, with what is mounted on them and their connected runs, and walls bound to its surface are measured again where it lands. Refused, with nothing moved, when a wall would lose the surface it is tied to, a connected run can't follow or something is locked. Runs that only pass through a hole stay where they are, so check clashes after. One `move_elements`, one undo step.",
+    signature: "moveSlab(ctx: ScriptContext, slabId: string, move: { by?: PlanPoint; rise?: Measure }): void",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const pad = building.floor(ctx, { level, points: [at(0, 0), at(20, 0), at(20, 12), at(0, 12)], holes: [[at(8, 4), at(12, 4), at(12, 8), at(8, 8)]], thickness: units.in(6) });
+    // 10 ft east and 4 in up, hole and all.
+    building.moveSlab(ctx, pad, { by: at(10, 0), rise: units.in(4) });`, '{ levels: true, kinds: ["slab"] }'),
+    topics: ["slab", "floor", "move slab", "raise slab", "lower slab", "translate slab", "pad", "housekeeping pad", "slab opening", "hole", "move_elements"],
+    searchPhrases: ["move an existing slab", "shift a floor without redrawing it", "raise a slab", "lower a slab", "move a slab with its holes"],
+  },
+  {
     name: "building.copyMembers",
     summary:
       "Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order. Copies keep level, heights, section, material and values, and start unlocked with no mark and no IFC identity; references and anchors join copies of what was copied together and are dropped otherwise. One `copy_elements`, one undo step.",
@@ -3856,6 +3876,13 @@ export default defineScript({
     signature: "place(ctx: ScriptContext, spec: { level: string; type: string; definition?: PartTypeDefinition; at?: PlanPoint; height?: Measure; rotationDeg?: number; mount?: Exclude<SubsystemMount, \"as_drawn\">; mark?: string; values?: Record<string, string | number | boolean>; onSlab?: string; curb?: Measure; onWall?: WallMountSpec | \"nearest\"; onPart?: string; onPointComponent?: string; onBeam?: BeamMountSpec; discipline?: string; zone?: string; id?: string }): PlacedPart",
     example: route(`    const rtu = equipment.place(ctx, { level: "L1", type: "acme.rtu.10t", at: { x: units.ft(20), y: units.ft(10) }, mark: "RTU-1" });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, from: rtu.connector("supply"), points: [{ x: units.ft(20), y: units.ft(0) }] });`),
     topics: ["material.id", "primary material", "fixture material", "part discipline", "equipment discipline", "place by trade", "generic part", "inline definition", "pull station", "place equipment", "rooftop unit", "rtu", "water heater", "panel", "fixture", "device", "wall mount", "wall face", "window trim", "window surround", "sill pan", "facade trim", "wall host", "onWall", "onSlab", "curb", "stand", "equipment stand", "water heater stand", "raised equipment", "slab host", "roof curb", "stand on a roof", "over an opening", "receptacle", "switch", "connect equipment", "library part", "built-in part", "panel mounting height", "panelboard height", "bottom of enclosure", "dedicated space", "NEC 110.26", "values", "has no parameter", "wall cap", "sidewall register", "onPointComponent", "onPart", "onBeam", "followXY", "beam mount", "beam mounted sensor", "follow beam", "move a beam with a device", "mount on a part", "part host", "bollard", "card reader", "person", "people", "people by name", "character", "npc", "human", "figure"],
+  },
+  {
+    name: "equipment.castIn",
+    summary: "Says which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash checks leave out the overlap with that element only, and only while the part stands inside its solid. A part that comes out by more than the clash tolerance is a `cast-in-host` error that says how far, one wholly outside says so, and clashes with anything else stay. Nothing moves: a cage doesn't follow its pier. A part with service connectors is refused. Null takes the statement off. Reinforcing set by the Concrete add-on (`rc.rebar_set`) already names its host. See example cast-in-cage.",
+    signature: "castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void",
+    example: kitExampleSource("cast-in-cage"),
+    topics: ["cast in", "castIn", "set_cast_in", "embedded", "embedded reinforcement", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "embed plate", "cast-in-host", "intended overlap"],
   },
   {
     name: "equipment.hostOnWall",
@@ -5443,6 +5470,13 @@ export default defineScript({
     topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "mirror", "scale", "underlay", "count symbols"],
   },
   {
+    name: "documents.findUnderlayVectorMarks",
+    summary: "Find every copy of a chosen exemplar on a linked vector PDF page, or only inside a region (page points). Each run of segments on the exemplar's layer that joins on its own and has the exemplar's segment count goes through the same exact review as reviewUnderlayVectorMarks. Returns copies (segments, transform, centre in page points, and in model mm when calibrated and the level was read), needsOptIn for transforms not allowed, and counts of runs not copies, other shapes (a copy drawn onto other linework) and runs across the region's edge. Counts and places nothing. Example count-vector-mark-copies.",
+    signature: "findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const mark = (x: number, flip: number) => [[x, 0, x + 20 * flip, 0], [x + 20 * flip, 0, x + 20 * flip, 12], [x + 20 * flip, 12, x + 30 * flip, 21]].map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, layer: "SYMBOL" }));\n    const pdf = documents.linkCad(ctx, { name: "E-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "SYMBOL" }], segments: [...mark(0, 1), ...mark(100, 1), ...mark(200, 1), ...mark(330, -1)] } });\n    // Segments 0-2 are the exemplar: two moved copies count, the mirrored one waits for an opt-in.\n    const found = documents.findUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2] });\n    ctx.report("Copies", found.status === "searched" ? { counted: found.copies.map((c) => c.at), needsOptIn: found.needsOptIn.length } : found.reason);\n    ctx.report("Left half only", documents.findUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], region: { minX: 50, minY: -10, maxX: 160, maxY: 40 } }));`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "underlay"],
+  },
+  {
     name: "documents.reviewUnderlayControls",
     summary: "Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks. Reports residuals and an exact saved-basis digest for stale rechecks. Does not verify original files, reproject, or apply alignment.",
     signature: "reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview",
@@ -6129,10 +6163,10 @@ export default defineScript({
   },
   {
     name: "checks.servicesIn",
-    summary: "What is inside or behind a wall before anyone cuts or cores it. Give { wall, face?, region?, behind? } for a stretch of a wall (region: from and to along it from its start, bottom and top up from its base; face \"left\" or \"right\" of its start-to-end line, default left), { opening } for a wall opening saved or planned earlier in the same script (lists what it would cut), or { box: { min, max } } in model coordinates. Lists every pipe, duct, conduit, cable tray, fitting and service part (not generic parts) whose body passes through the zone or comes within margin (default 1 in.), nearest the face first: kind, system, what it carries, size, depthFromFace (measured on the part of its body inside the zone), gap, and the panel circuits it is on (panel, circuit name such as LP-1-3, slot positions). A sloped or stepped wall is read over its whole height along the stretch; a round opening by its circle. A service whose body can't be read, and that may be near, is listed in notChecked with the reason, never left out of both lists. Reads the model as the script has it, its own edits included. Needs reads: { all: true }, so a run left out of the slice never reads as nothing there. Read only. It never says a circuit is off; confirm on site. Structure, linked models and slab or ceiling openings are not read yet.",
+    summary: "What is inside or behind a wall, a floor or a ceiling before anyone cuts or cores it. Give { wall, face?, region?, behind? } for a stretch of a wall (region: from and to along it from its start, bottom and top up from its base; face \"left\" or \"right\" of its start-to-end line, default left), { opening } for a wall opening saved or planned earlier in the same script (lists what it would cut), { floor, face?, region?, behind? } for a floor slab through its thickness with its openings left out (face \"top\", the default, or \"bottom\"; region: two opposite plan corners { from, to }; behind reaches past the far face), { floor, openingAt } for the opening in a floor that plan point is in, a shaft or a building.floorOpening cut saved or planned in the same script, read through the slab (behind reaches past it too), { ceiling, region?, above? } for a ceiling and the space over it, depths up from its underside, up to the underside of the floor slab over it (else the next level up, else give above), or { box: { min, max } } in model coordinates. Lists every pipe, duct, conduit, cable tray, fitting and service part (not generic parts) whose body passes through the zone or comes within margin (default 1 in.), nearest the face first: kind, system, what it carries, size, depthFromFace (measured on the part of its body inside the zone), gap, and the panel circuits it is on (panel, circuit name such as LP-1-3, slot positions). A sloped or stepped wall is read over its whole height along the stretch; a round opening by its circle. A service whose body can't be read, and that may be near, is listed in notChecked with the reason, never left out of both lists. Reads the model as the script has it, its own edits included. Needs reads: { all: true }, so a run left out of the slice never reads as nothing there. Read only. It never says a circuit is off; confirm on site. A slab's turned-down edges, roof openings and ceiling openings are not read as zones; structure and linked models are not read yet. A floor, a core planned through it and the ceiling under it, read before the core is approved: example services-in-floor.",
     signature: "servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult",
     example: kitExampleSource("services-in-wall"),
-    topics: ["hidden services", "what is inside the wall", "behind the wall", "before cutting", "before coring", "cut a wall", "core drill", "wall opening", "planned opening", "pipes in wall", "ducts in wall", "conduit in wall", "live cable", "circuit", "panel", "depth from face", "services in zone", "zone read", "penetration", "chase wall"],
+    topics: ["hidden services", "what is inside the wall", "behind the wall", "before cutting", "before coring", "cut a wall", "core drill", "wall opening", "planned opening", "pipes in wall", "ducts in wall", "conduit in wall", "live cable", "circuit", "panel", "depth from face", "services in zone", "zone read", "penetration", "chase wall", "what is in the floor", "core the slab", "slab opening", "floor opening", "above the ceiling", "ceiling access panel", "plenum", "services in floor", "services above ceiling"],
   },
   {
     name: "checks.insulationPenetration",
@@ -6400,6 +6434,13 @@ export default defineScript({
     signature: "placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string",
     example: kitExampleSource("design-options-side-by-side"),
     topics: ["design options sheet", "options side by side", "live comparison table", "calc block", "alternatives sheet", "compare options on a sheet"],
+  },
+  {
+    name: "thermal.encodeTracerRuns",
+    summary: "Encode one air mask or one frame of concentration bands for thermal.setTracerVolume. Pass integer codes 0 through 7 in cell order. For external encoders, split equal codes into runs of 1 to 512 cells. Write code × 512 + length − 1 as two digits in ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/, high digit first, without padding.",
+    signature: "encodeTracerRuns(values: readonly number[]): string",
+    example: kitExampleSource("tracer-volume"),
+    topics: ["thermal", "run length encoding", "tracer bands", "air mask", "encode tracer runs"],
   },
   {
     name: "thermal.compareMeasured",
