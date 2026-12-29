@@ -648,6 +648,7 @@ interface FrozenDependencyReviewPayload {
   readonly kind: DependencyViewItem['kind']
   readonly targetLine?: string
   readonly reviewFromLine?: string
+  readonly keepBaseline?: boolean
   readonly expectedSourceRevision?: number
   readonly expectedEventSeq?: number
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
@@ -663,6 +664,7 @@ interface FrozenDependencyReviewState {
   readonly displayStatus: DependencyViewItem['status']
   readonly displayHasClosedSource: boolean
   readonly displayTargetClosedUnmerged: boolean
+  readonly displayHistoryGapLines: readonly { readonly id: string; readonly name: string }[]
   readonly displayDriftSourceName?: string
   readonly displayDrifts: readonly PropertyDelta[]
   readonly displayIsMultiElement: boolean
@@ -685,6 +687,7 @@ function dependencyReviewFingerprint(dep: DependencyViewItem): string {
     recoveryBaseline: dep.recoveryBaseline,
     recoveryPresence: dep.recoveryPresence,
     baselineDrifts: dep.baselineDrifts,
+    historyGapLines: dep.historyGapLines,
   })
 }
 
@@ -750,6 +753,10 @@ function freezeReviewSnapshot(
   const displayRecoveryAbsentIds = Object.entries(dep.recoveryPresence ?? {})
     .filter(([, present]) => present === false)
     .map(([elId]) => elId)
+  const displayHistoryGapLines = (dep.historyGapLines ?? []).map((lineId) => ({
+    id: lineId,
+    name: lineId === 'main' ? 'Main' : branches?.find((b) => b.branchId === lineId)?.name ?? lineId,
+  }))
   return {
     payload: {
       id: dep.id,
@@ -770,6 +777,7 @@ function freezeReviewSnapshot(
     displayStatus: dep.status,
     displayHasClosedSource: hasClosedContributor,
     displayTargetClosedUnmerged: targetClosedUnmerged,
+    displayHistoryGapLines,
     ...(displayDriftSourceName ? { displayDriftSourceName } : {}),
     displayDrifts,
     displayIsMultiElement,
@@ -926,6 +934,74 @@ function DependencyCard({
                   : 'Re-verifying open branches without overwriting recorded values.'}
             </div>
           ) : null}
+          {reviewSnapshot.displayStatus === 'unverified' &&
+          !reviewSnapshot.displayHasClosedSource &&
+          reviewSnapshot.displayHistoryGapLines.length > 0 ? (
+            <div className="flex flex-col gap-1.5 rounded border border-(--mutiny-border) bg-(--mutiny-panel) p-2" data-testid="coordination-dep-gap-actions">
+              <p className="text-[11px] text-(--mutiny-muted)">
+                History gap detected. Verify unchanged below, or resolve each affected branch directly:
+              </p>
+              {reviewSnapshot.displayHistoryGapLines.map((gap) => (
+                <div key={gap.id} className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-(--mutiny-text) [overflow-wrap:anywhere]">{gap.name}</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      disabled={busy !== null || !reviewedAssumption.trim()}
+                      data-testid={`coordination-dep-gap-adopt-${gap.id}`}
+                      onClick={() => {
+                        setBusy('review')
+                        const {
+                          expectedBaseline: _eb,
+                          expectedPresence: _ep,
+                          expectedSourceRevision: _er,
+                          expectedEventSeq: _es,
+                          ...basePayload
+                        } = reviewSnapshot.payload
+                        void onMarkReviewed(
+                          { ...basePayload, reviewFromLine: gap.id, keepBaseline: undefined },
+                          reviewedAssumption.trim(),
+                        )
+                          .then(() => setReviewSnapshot(null))
+                          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : `Could not adopt ${gap.name}.`))
+                          .finally(() => setBusy(null))
+                      }}
+                    >
+                      Adopt {gap.name}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px]"
+                      disabled={busy !== null || !reviewedAssumption.trim()}
+                      data-testid={`coordination-dep-gap-keep-${gap.id}`}
+                      onClick={() => {
+                        setBusy('review')
+                        const {
+                          expectedBaseline: _eb,
+                          expectedPresence: _ep,
+                          expectedSourceRevision: _er,
+                          expectedEventSeq: _es,
+                          ...basePayload
+                        } = reviewSnapshot.payload
+                        void onMarkReviewed(
+                          { ...basePayload, reviewFromLine: gap.id, keepBaseline: true },
+                          reviewedAssumption.trim(),
+                        )
+                          .then(() => setReviewSnapshot(null))
+                          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not keep baseline.'))
+                          .finally(() => setBusy(null))
+                      }}
+                    >
+                      Keep my baseline
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {reviewFormStale ? (
             <p className="rounded border border-(--mutiny-border) bg-(--mutiny-panel) px-2 py-1 text-[11px] text-(--mutiny-text)" data-testid="coordination-dep-review-stale">
               Newer values arrived since you opened this review. Cancel and reopen to review the latest values before saving.
@@ -954,7 +1030,11 @@ function DependencyCard({
               }}
             >
               {busy === 'review' ? <Spinner /> : <Check className="size-3.5" aria-hidden />}
-              Save reviewed baseline
+              {reviewSnapshot.displayStatus === 'unverified' &&
+              !reviewSnapshot.displayHasClosedSource &&
+              reviewSnapshot.displayHistoryGapLines.length > 0
+                ? 'Verify unchanged'
+                : 'Save reviewed baseline'}
             </Button>
             <Button
               size="sm"
@@ -1392,7 +1472,7 @@ export function AgentCoordinationDrawer({
             })}
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden pr-0.5">
           {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, collapsible & height-bounded so tab content stays above the fold */}
           {actionablePendingDecisions.length > 0 || unseenChanges.length > 0 || flaggedDepsWithoutEvent.length > 0 ? (
             <section className="flex flex-col gap-2" aria-label="Needs your attention" data-testid="coordination-attention">

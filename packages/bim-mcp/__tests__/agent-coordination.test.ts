@@ -588,7 +588,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     try {
       const source = KIT_EXAMPLE_SOURCES["agent-coordination"];
       expect(source).toBeTruthy();
-      const res = await agent.call("bim_run_script", { branch: "main", script: { source }, parameters: { step: "inspect" } });
+      const res = await agent.call("bim_run_script", { branch: "main", script: { source }, parameters: { step: "read" } });
       expect(res.status).toBe("reported");
       expect(JSON.stringify(res)).toContain("Coordination board");
       expect(JSON.stringify(res)).toContain("autonomous");

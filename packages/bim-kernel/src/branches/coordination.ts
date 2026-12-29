@@ -1431,15 +1431,10 @@ export function upsertCoordinationDependencies(
               : normalizeScopeToken(d.assumption) === normalizeScopeToken(assumption)),
         );
     const preserveAutoCheckpoint = existing !== undefined && item.origin === "auto" && item.id === undefined;
+    // Never auto-advance gap verification watermarks inside the kernel; only persist explicit
+    // caller-verified watermarks (empty `{}` clears watermarks on scope expansion).
     const computedVerifiedGapLines =
-      item.verifiedGapLines !== undefined
-        ? item.verifiedGapLines
-        : !preserveAutoCheckpoint && !item.preserveBaselineSeq && item.baselineLine && item.baselineLine !== input.line
-          ? {
-              ...(existing?.verifiedGapLines ?? {}),
-              [item.baselineLine]: Math.max(existing?.verifiedGapLines?.[item.baselineLine] ?? 0, currentBaselineSeq),
-            }
-          : existing?.verifiedGapLines;
+      item.verifiedGapLines !== undefined ? item.verifiedGapLines : existing?.verifiedGapLines;
     const dep: CoordinationDependency = {
       id: existing?.id ?? item.id ?? newId(),
       line: input.line,
@@ -1560,23 +1555,49 @@ function recordTouchedFromEvents(
   readonly historyGapSeq?: number;
 } {
   let touched: Record<string, Record<string, Record<string, [number, number]>>> | undefined;
+  const clonedLines = new Set<string>();
+  const clonedEls = new Set<string>();
   const lineCounts = new Map<string, number>();
-  const ensureMutable = (): Record<string, Record<string, Record<string, [number, number]>>> => {
-    if (touched) return touched;
-    touched = {};
-    for (const [ln, byEl] of Object.entries(existing ?? {})) {
-      const elOut: Record<string, Record<string, [number, number]>> = {};
-      let count = 0;
-      for (const [el, byF] of Object.entries(byEl)) {
-        const fOut: Record<string, [number, number]> = {};
-        for (const [f, pair] of Object.entries(byF)) fOut[f] = [pair[0], pair[1]];
-        elOut[el] = fOut;
-        count += 1;
-      }
-      touched[ln] = elOut;
-      lineCounts.set(ln, count);
+  // Copy-on-write: shallow-copy ONLY the lines and elements actually touched by this commit
+  // instead of deep-cloning every tracked line on every commit.
+  const ensureMutableLine = (line: string): Record<string, Record<string, [number, number]>> => {
+    if (!touched) {
+      touched = { ...(existing ?? {}) } as Record<string, Record<string, Record<string, [number, number]>>>;
     }
-    return touched;
+    if (!clonedLines.has(line)) {
+      const prevLine = touched[line];
+      const nextLine = prevLine ? { ...prevLine } : {};
+      touched[line] = nextLine;
+      clonedLines.add(line);
+      lineCounts.set(line, Object.keys(nextLine).length);
+    }
+    const existingLine = touched[line];
+    if (existingLine) return existingLine;
+    const created: Record<string, Record<string, [number, number]>> = {};
+    touched[line] = created;
+    return created;
+  };
+  const ensureMutableEl = (
+    line: string,
+    byEl: Record<string, Record<string, [number, number]>>,
+    elId: string,
+  ): Record<string, [number, number]> => {
+    const key = `${line}\0${elId}`;
+    if (!clonedEls.has(key)) {
+      const prevEl = byEl[elId];
+      const nextEl: Record<string, [number, number]> = {};
+      if (prevEl) {
+        for (const [k, pair] of Object.entries(prevEl)) nextEl[k] = [pair[0], pair[1]];
+      }
+      byEl[elId] = nextEl;
+      clonedEls.add(key);
+      return nextEl;
+    }
+    const existingEl = byEl[elId];
+    if (existingEl) return existingEl;
+    const fresh: Record<string, [number, number]> = {};
+    byEl[elId] = fresh;
+    return fresh;
   };
   let gapLines: Record<string, readonly [number, number]> | undefined;
   let gapSeq = existingGapSeq;
@@ -1598,8 +1619,7 @@ function recordTouchedFromEvents(
       for (const cid of ev.connectedIds ?? []) targets.push(cid);
     }
     if (targets.length === 0) continue;
-    const root = ensureMutable();
-    const byEl = root[ev.sourceLine] ?? (root[ev.sourceLine] = {});
+    const byEl = ensureMutableLine(ev.sourceLine);
     let count = lineCounts.get(ev.sourceLine) ?? 0;
     for (const id of targets) {
       if (!(id in byEl)) {
@@ -1608,16 +1628,18 @@ function recordTouchedFromEvents(
           continue;
         }
         byEl[id] = {};
+        clonedEls.add(`${ev.sourceLine}\0${id}`);
         count += 1;
       }
-      const fMap = byEl[id];
-      if (!fMap) continue;
+      const fMap = ensureMutableEl(ev.sourceLine, byEl, id);
       if (ev.kind === "element_removed") {
         putPair(fMap, "__removed__", ev.seq, ev.sourceRevision);
       } else {
         delete fMap.__removed__;
         if (ev.created === true || ev.deltas.length === 0) {
           putPair(fMap, "__created__", ev.seq, ev.sourceRevision);
+          // Also record wildcard field touch so delete + recreate under the same ID alerts late dependencies.
+          putPair(fMap, "*", ev.seq, ev.sourceRevision);
         }
         for (const d of ev.deltas) {
           const shortF = d.field.includes(".") ? d.field.slice(d.field.indexOf(".") + 1) : d.field;
@@ -1634,8 +1656,7 @@ function recordTouchedFromEvents(
   // track per-line counts in O(1) and record overflow as a watermarked `historyGapLines` entry
   // so subsequent live-head verifications cleanly clear to `holds` instead of sticking `unverified`.
   if (authoritative && authoritative.entries.length > 0) {
-    const root = ensureMutable();
-    const byEl = root[authoritative.sourceLine] ?? (root[authoritative.sourceLine] = {});
+    const byEl = ensureMutableLine(authoritative.sourceLine);
     let count = lineCounts.get(authoritative.sourceLine) ?? 0;
     for (const entry of authoritative.entries) {
       if (!(entry.elementId in byEl)) {
@@ -1644,16 +1665,17 @@ function recordTouchedFromEvents(
           continue;
         }
         byEl[entry.elementId] = {};
+        clonedEls.add(`${authoritative.sourceLine}\0${entry.elementId}`);
         count += 1;
       }
-      const fMap = byEl[entry.elementId];
-      if (!fMap) continue;
+      const fMap = ensureMutableEl(authoritative.sourceLine, byEl, entry.elementId);
       if (entry.kind === "removed") {
         putPair(fMap, "__removed__", authoritative.seq, entry.revision);
       } else {
         delete fMap.__removed__;
         if (entry.created === true) {
           putPair(fMap, "__created__", authoritative.seq, entry.revision);
+          putPair(fMap, "*", authoritative.seq, entry.revision);
         }
         for (const f of entry.fields) {
           putPair(fMap, f === "*" ? "*" : normalizeFieldKey(f), authoritative.seq, entry.revision);
@@ -2776,7 +2798,7 @@ export function extractAuthoritativeTouchedFromChangeset(input: {
     if (!after || IGNORED_DIFF_KINDS.has(after.kind)) continue;
     const before = input.before.elements[id];
     if (!before || (before as { deleted?: boolean }).deleted) {
-      out.push({ elementId: id, kind: "changed", created: true, fields: [], revision: input.sourceRevision });
+      out.push({ elementId: id, kind: "changed", created: true, fields: ["*"], revision: input.sourceRevision });
       continue;
     }
     const fields = new Set<string>();
@@ -3615,7 +3637,10 @@ export function modifiedFieldsOnLine(
       for (const cid of ev.connectedIds ?? []) targets.push(cid);
     }
     for (const id of targets) {
-      if (ev.deltas.length === 0) continue;
+      if (ev.created === true || ev.deltas.length === 0) {
+        addField(id, "*");
+        continue;
+      }
       for (const d of ev.deltas) {
         const shortF = d.field.includes(".") ? d.field.slice(d.field.indexOf(".") + 1) : d.field;
         addField(id, normalizeFieldKey(d.field));
@@ -3664,7 +3689,10 @@ export function modifiedFieldsOnLineWithSeq(
       for (const cid of ev.connectedIds ?? []) targets.push(cid);
     }
     for (const id of targets) {
-      if (ev.deltas.length === 0) continue;
+      if (ev.created === true || ev.deltas.length === 0) {
+        addField(id, "*", ev.seq);
+        continue;
+      }
       for (const d of ev.deltas) {
         const shortF = d.field.includes(".") ? d.field.slice(d.field.indexOf(".") + 1) : d.field;
         addField(id, normalizeFieldKey(d.field), ev.seq);
@@ -3809,7 +3837,9 @@ export function mergeReviewedBaselineDetailed(input: {
   readonly removedSeqOnSource?: ReadonlyMap<string, number>;
   readonly appearedSeqOnSource?: ReadonlyMap<string, number>;
   readonly replaceAll: boolean;
-  /** When true (rewording or open-branch re-verification), preserve ALL existing baseline values including locally owned fields — only resetting closed-unmerged contributors or seeding brand-new fields (Codex R12 B3). */
+  /** When true, the reviewed source branch has an unverified history gap, so explicit adoption takes its complete live watched fields and presence. */
+  readonly sourceHasGap?: boolean;
+  /** When true (rewording or open-branch re-verification), preserve ALL existing baseline values including locally owned fields — only resetting closed-unmerged contributors or seeding brand-new fields. */
   readonly preserveExisting?: boolean;
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** External lines closed without merging; when recapturing from `callerLine`, only fields owned by these lines are reset while open-trade AND locally owned values are preserved (Codex R12 B3). */
@@ -3978,7 +4008,7 @@ export function mergeReviewedBaselineDetailed(input: {
       }
     }
 
-    if (input.replaceAll || !isPeerReview) {
+    if (input.replaceAll || !isPeerReview || input.sourceHasGap === true) {
       const targetBag = isPeerReview ? sourceBag : callerBag;
       const sourceLine = isPeerReview ? input.reviewFromLine : input.callerLine;
       if (targetBag) {
@@ -3995,7 +4025,13 @@ export function mergeReviewedBaselineDetailed(input: {
       } else {
         baselinePresence[elId] = false;
         baselineFieldLines[elId] = { __presence__: sourceLine };
-        if (isPeerReview && (oldPresent === true || input.removedOnSource.has(elId) || (input.expectedBaseline !== undefined && !(elId in input.expectedBaseline)))) {
+        if (
+          isPeerReview &&
+          (input.sourceHasGap === true ||
+            oldPresent === true ||
+            input.removedOnSource.has(elId) ||
+            (input.expectedBaseline !== undefined && !(elId in input.expectedBaseline)))
+        ) {
           reviewedAbsent.add(elId);
         }
       }
@@ -4566,7 +4602,6 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       for (const cid of ev.connectedIds ?? []) targets.push(cid);
     }
     for (const id of targets) {
-      if (ev.deltas.length === 0) continue;
       let fset = byEl.get(id);
       if (!fset) byEl.set(id, (fset = new Set()));
       let fseqs = seqByEl.get(id);
@@ -4575,6 +4610,10 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         fset.add(k);
         fseqs.set(k, Math.max(fseqs.get(k) ?? 0, ev.seq));
       };
+      if (ev.created === true || ev.deltas.length === 0) {
+        recordField("*");
+        continue;
+      }
       for (const d of ev.deltas) {
         const shortF = d.field.includes(".") ? d.field.slice(d.field.indexOf(".") + 1) : d.field;
         recordField(normalizeFieldKey(d.field));
@@ -4687,7 +4726,6 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         }
       }
     }
-    const depHistoryIncomplete = depHistoryGapLines.length > 0 || depHasLegacyHistoryGap;
     const hasElementWatch = Boolean(dep.elementIds && dep.elementIds.length > 0);
     const reviewedAbsentSet = new Set<string>(dep.reviewedAbsentIds ?? []);
     const hasExplicitAbsent =
@@ -4703,6 +4741,57 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     const hasBaseline = Boolean(
       (dep.baseline && Object.keys(dep.baseline).length > 0) || reviewedAbsentSet.size > 0 || hasExplicitAbsent,
     );
+    // Live-verify gapped/overflowed lines against the current baseline so unrelated edits on an overflowed
+    // large branch (e.g. >4,000 elements on Main) stay quietly `holds`, while any differing value stays `unverified`.
+    if (depHistoryGapLines.length > 0 && viewer.readLiveBaseline && hasBaseline && hasElementWatch && dep.elementIds) {
+      const readGapMeta = (lineId: string) =>
+        viewer.readLiveFieldMeta
+          ? (elId: string, field: string) => viewer.readLiveFieldMeta?.(lineId, elId, field)
+          : viewer.readLiveFieldUnit
+            ? (elId: string, field: string) => {
+                const u = viewer.readLiveFieldUnit?.(lineId, elId, field);
+                return u ? { unit: u } : undefined;
+              }
+            : undefined;
+      for (let i = depHistoryGapLines.length - 1; i >= 0; i -= 1) {
+        const gapLine = depHistoryGapLines[i];
+        if (!gapLine) continue;
+        const gapSnap = viewer.readLiveBaseline(gapLine, dep.elementIds, dep.fields);
+        if (!gapSnap) continue;
+        const gapDrifts = compareBaselineWithSnapshot(
+          dep,
+          gapSnap,
+          gapLine,
+          viewer.readableLines.get(gapLine) ?? (gapLine === MAIN_LINE_ID ? "Main" : gapLine),
+          readGapMeta(gapLine),
+          { checkRemovals: true, checkAppearances: true },
+        );
+        let hasExtraUnwatchedFieldDrift = false;
+        if (gapDrifts.length === 0 && (!dep.fields || dep.fields.length === 0) && dep.baseline) {
+          for (const elId of dep.elementIds) {
+            const baseBag = dep.baseline[elId];
+            const liveBag = gapSnap[elId];
+            if (!baseBag || !liveBag) continue;
+            const remBag = dep.reviewedLineValues?.[gapLine]?.[elId];
+            for (const [k, v] of Object.entries(liveBag)) {
+              if (v === undefined || v === null) continue;
+              const meta = viewer.readLiveFieldMeta?.(gapLine, elId, k);
+              const inBase = lookupBagValue(baseBag, k, meta?.label);
+              if (inBase.found) continue;
+              const inRem = remBag ? lookupBagValue(remBag, k, meta?.label) : { found: false as const };
+              if (inRem.found && sameSimpleValue(inRem.value === undefined ? null : inRem.value, v)) continue;
+              hasExtraUnwatchedFieldDrift = true;
+              break;
+            }
+            if (hasExtraUnwatchedFieldDrift) break;
+          }
+        }
+        if (gapDrifts.length === 0 && !hasExtraUnwatchedFieldDrift) {
+          depHistoryGapLines.splice(i, 1);
+        }
+      }
+    }
+    const depHistoryIncomplete = depHistoryGapLines.length > 0 || depHasLegacyHistoryGap;
     const targetClosedWithoutFollow =
       dep.targetLine !== undefined &&
       dep.targetLine !== "any" &&
@@ -5206,10 +5295,10 @@ export function evaluateCoordinationForEdit(input: {
     if (input.model.elements[id]?.kind === "part_type") touchedTypeIds.add(id);
   }
   // Align same-area cross-discipline preview suggestions with quiet instance delivery:
-  // fire same-area suggestions only for shared component-type physical specification changes
-  // (not unconnected position moves or trade-internal instance parameter edits).
-  let hasSharedSpecImpact = touchedTypeIds.size > 0;
-  if (!hasSharedSpecImpact && input.beforeModel) {
+  // when `beforeModel` is available, fire same-area suggestions ONLY for shared component-type
+  // physical specification deltas (numeric value with unit), never text-only metadata edits or moves.
+  let hasSharedSpecImpact = input.beforeModel === undefined ? touchedTypeIds.size > 0 : false;
+  if (input.beforeModel) {
     for (const id of input.touchedIds) {
       const before = input.beforeModel.elements[id];
       const after = input.model.elements[id];

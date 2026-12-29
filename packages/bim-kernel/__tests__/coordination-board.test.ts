@@ -1280,16 +1280,37 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(viewAfterTrim.dependencies[0]?.status).toBe("holds");
     expect(viewAfterTrim.dependencies[0]?.baselineDrifts).toBeUndefined();
 
-    // A genuine publication gap flips older dependencies to `unverified` and exposes `historyGapLines`; post-gap review restores `holds`.
+    // A genuine publication gap stays quietly `holds` when the gapped branch's live head matches,
+    // flips to `unverified` with `historyGapLines` when the live head differs (or cannot be read),
+    // and restores `holds` after explicit post-gap verification.
     const afterGap = markCoordinationHistoryGap(afterTrim, "b-mech", 5);
-    const viewAfterGap = buildCoordinationView(afterGap, {
+    const viewAfterGapMatching = buildCoordinationView(afterGap, {
       line: "b-struct",
       lineName: "Structural",
       actor: ben,
       readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
       readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
     });
-    expect(viewAfterGap.dependencies[0]?.status).toBe("unverified");
+    expect(viewAfterGapMatching.dependencies[0]?.status).toBe("holds");
+
+    const viewAfterGapUnreadable = buildCoordinationView(afterGap, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : undefined),
+    });
+    expect(viewAfterGapUnreadable.dependencies[0]?.status).toBe("unverified");
+    expect(viewAfterGapUnreadable.dependencies[0]?.historyGapLines).toEqual(["b-mech"]);
+
+    const viewAfterGap = buildCoordinationView(afterGap, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 2100 } }),
+    });
+    expect(viewAfterGap.dependencies[0]?.status).toBe("changed");
     expect(viewAfterGap.dependencies[0]?.historyGapLines).toEqual(["b-mech"]);
     const postGapReview = upsertCoordinationDependencies(
       afterGap,
@@ -1302,9 +1323,10 @@ describe("cross-branch coordination model (#2793)", () => {
           kind: "element",
           elementIds: ["rtu-1"],
           fields: ["weight"],
-          baseline: { "rtu-1": { weight: 1850 } },
+          baseline: { "rtu-1": { weight: 2100 } },
           baselineLine: "b-mech",
-          assumption: "Re-verified 1,850 lb after gap",
+          verifiedGapLines: { "b-mech": afterGap.historyGapLines?.["b-mech"]?.[0] ?? 1 },
+          assumption: "Re-verified 2,100 lb after gap",
         }],
       },
       NOW + 50_000,
@@ -1317,7 +1339,7 @@ describe("cross-branch coordination model (#2793)", () => {
       lineName: "Structural",
       actor: ben,
       readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 2100 } }),
     });
     expect(viewPostGap.dependencies[0]?.status).toBe("holds");
 

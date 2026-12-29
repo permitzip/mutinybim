@@ -1031,4 +1031,67 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(forms[forms.length - 1]).toHaveTextContent(/lvl-7/)
     expect(forms[forms.length - 1]).toHaveTextContent(/3,700 mm/)
   })
+
+  it('offers direct Adopt and Keep my baseline actions in the review form when a dependency has historyGapLines', async () => {
+    const viewWithGap: CoordinationView = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          ...SAMPLE_VIEW.dependencies[0]!,
+          id: 'dep-gap-ui',
+          status: 'unverified',
+          baselineDrifts: undefined,
+          liveBaseline: undefined,
+          liveSourceLine: undefined,
+          matchingEvents: [],
+          historyGapLines: ['branch-mech'],
+        },
+      ],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    const board = makeBoard({ state: { status: 'ready', view: viewWithGap, policy: { routine: 'autonomous' } } })
+    render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    expect(screen.getByTestId('coordination-dep-gap-actions')).toBeVisible()
+    expect(screen.getByTestId('coordination-dep-save-review')).toHaveTextContent('Verify unchanged')
+
+    fireEvent.click(screen.getByTestId('coordination-dep-gap-keep-branch-mech'))
+    await waitFor(() => {
+      expect(board.recordDependency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'dep-gap-ui',
+          reviewFromLine: 'branch-mech',
+          keepBaseline: true,
+        }),
+      )
+    })
+
+    // Reopen and adopt the gapped branch directly:
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    fireEvent.click(screen.getByTestId('coordination-dep-gap-adopt-branch-mech'))
+    await waitFor(() => {
+      expect(board.recordDependency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'dep-gap-ui',
+          reviewFromLine: 'branch-mech',
+          keepBaseline: undefined,
+        }),
+      )
+    })
+  })
 })

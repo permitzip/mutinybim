@@ -343,7 +343,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
   private releaseClosedClaims(baseModelId: string, branchId: string): void {
     if (this.damagedCoord.has(baseModelId)) return;
     const current = this.coord.get(baseModelId);
-    if (!current || current.claims.length === 0) return;
+    if (!current) return;
     const closedLines = new Set<string>();
     for (const b of this.branches.values()) {
       if (b.baseModelId === baseModelId && (b.state === "closed" || b.state === "merged")) closedLines.add(b.branchId);
@@ -496,7 +496,12 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
       next.dependencies.length > 0 ||
       next.events.length > 0 ||
       next.decisions.length > 0 ||
-      next.cursors.length > 0;
+      next.cursors.length > 0 ||
+      next.historyGapSeq !== undefined ||
+      next.trimmedBeforeSeq !== undefined ||
+      (next.historyGapLines !== undefined && Object.keys(next.historyGapLines).length > 0) ||
+      (next.touchedByLine !== undefined && Object.keys(next.touchedByLine).length > 0) ||
+      (next.touchedOverflowLines !== undefined && next.touchedOverflowLines.length > 0);
     if (hasEntries) this.coord.set(baseModelId, next);
     else this.coord.delete(baseModelId);
     this.stored();
