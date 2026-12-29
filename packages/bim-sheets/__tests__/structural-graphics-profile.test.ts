@@ -5,7 +5,7 @@
  * and that the screen, SVG and PDF agree.
  */
 import { inflateSync } from "node:zlib";
-import { asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, GRAPHICS_PROFILE_POINT, sceneToSvg, withUpgradePolicy, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, graphicsProfileRowProblems, GRAPHICS_PROFILE_POINT, sceneToSvg, withUpgradePolicy, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withPackSet } from "@permitzip/bim-kernel/packs";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { STRUCTURAL_GRAPHICS_PROFILE, STRUCTURAL_GRAPHICS_PROFILE_ID as ID } from "@permitzip/bim-pack-structural";
@@ -53,6 +53,20 @@ const widths = (m: ModelState, itemId: string): number[] => [...new Set(strokes(
 const shapeOnly = (s: SheetScene): string => JSON.stringify({ ...s, revision: 0, primitives: s.primitives.map((p) => ({ ...p, widthMm: undefined })) });
 
 describe("the structural graphics profile", () => {
+  it("refuses incomplete sizes or misplaced switches before laying out a detail", () => {
+    const profile = STRUCTURAL_GRAPHICS_PROFILE;
+    expect(graphicsProfileRowProblems([profile, { ...profile, symbols: undefined, viewTitle: undefined }])).toEqual([]);
+    const broken = {
+      ...profile,
+      symbols: { ...profile.symbols, tickLengthMm: false, arrowLengthMm: undefined, inchesUnderOneFoot: 1 },
+      viewTitle: { ...profile.viewTitle, scaleCapMm: NaN, ruleMm: false, bold: 1 },
+    } as unknown as typeof profile;
+    const problems = graphicsProfileRowProblems([broken]);
+    for (const key of ["symbols.tickLengthMm", "symbols.arrowLengthMm", "symbols.inchesUnderOneFoot", "viewTitle.scaleCapMm", "viewTitle.ruleMm", "viewTitle.bold"]) {
+      expect(problems).toContainEqual(expect.stringContaining(key));
+    }
+  });
+
   it("measures authored pens, named roles, annotation and hatch", () => {
     const m = detail(ID);
     expect(["ln-thin", "ln-medium", "ln-wide", "ln-heavy"].map((id) => widths(m, id))).toEqual([[0.25], [0.35], [0.5], [0.5]]);

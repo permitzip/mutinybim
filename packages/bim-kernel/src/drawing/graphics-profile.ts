@@ -92,8 +92,18 @@ export function graphicsProfileRowProblems(rows: readonly GraphicsProfile[]): st
     for (const [role, mm] of Object.entries(row.roleMm)) if (!width(mm)) out.push(`graphics profile ${row.id}: roleMm.${role} must be a width in mm`);
     for (const key of ["annotationMm", "tickMm", "patternMm"] as const) if (!width(row[key])) out.push(`graphics profile ${row.id}: ${key} must be a width in mm`);
     const size = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 30;
-    for (const [group, values] of [["symbols", row.symbols], ["viewTitle", row.viewTitle]] as const) {
-      for (const [key, value] of Object.entries(values ?? {})) if (typeof value !== "boolean" && !size(value)) out.push(`graphics profile ${row.id}: ${group}.${key} must be a size in mm`);
+    if (row.symbols !== undefined) {
+      for (const key of ["tickLengthMm", "arrowLengthMm", "arrowWidthMm", "extensionGapMm", "extensionOverrunMm"] as const) {
+        if (!size(row.symbols?.[key])) out.push(`graphics profile ${row.id}: symbols.${key} must be a size in mm`);
+      }
+      if (typeof row.symbols?.inchesUnderOneFoot !== "boolean") out.push(`graphics profile ${row.id}: symbols.inchesUnderOneFoot must be true or false`);
+    }
+    if (row.viewTitle !== undefined) {
+      for (const key of ["capMm", "scaleCapMm", "circleDiameterMm"] as const) {
+        if (!size(row.viewTitle?.[key])) out.push(`graphics profile ${row.id}: viewTitle.${key} must be a size in mm`);
+      }
+      if (!width(row.viewTitle?.ruleMm)) out.push(`graphics profile ${row.id}: viewTitle.ruleMm must be a width in mm`);
+      if (typeof row.viewTitle?.bold !== "boolean") out.push(`graphics profile ${row.id}: viewTitle.bold must be true or false`);
     }
   }
   return out;
