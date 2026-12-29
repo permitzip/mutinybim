@@ -77,6 +77,7 @@ lineagesGrants = lineages:grants
 lineagesReview = lineages:review
 lineagesRoles = lineages:roles
 linksDesign = links:design
+materialsEmission = materials:emission_1
 materialsPaint = materials:paint_1
 materialsPaint2 = materials:paint_2
 meetings = presence:meetings
@@ -301,6 +302,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+materials:emission_1
 materials:paint_1
 materials:paint_2
 organization:element_locks
@@ -505,6 +507,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+materials:emission_1
 materials:paint_1
 materials:paint_2
 model:saved_snapshot_receipts
