@@ -1536,10 +1536,10 @@ export const mechanical = {
 
     const slice = sliceOf(ctx);
     const existedBefore = slice !== undefined && slice.elements[systemId] !== undefined;
-    const missingRunKinds =
-      !slice || slice.complete
-        ? []
-        : (["run_segment", "run_fitting"] as const).filter((k) => !slice.reads.kinds?.includes(k));
+    const missingRunKinds = slice ? (["run_segment", "run_fitting"] as const).filter((k) => !sliceHoldsAll(slice, k)) : [];
+    const readMore = slice?.areaOnly
+      ? "run without a level or zone filter"
+      : `add ${missingRunKinds.map((k) => `"${k}"`).join(" and ")} to reads.kinds`;
 
     if (insulation !== undefined && existingDucts === "apply" && existedBefore && missingRunKinds.length > 0) {
       const sysName = onWorking(ctx, "mechanical.setSystemDesign", (m) => {
@@ -1547,7 +1547,7 @@ export const mechanical = {
         return sys?.kind === "mep_system" ? sys.name : systemId;
       });
       throw new ScriptRunError(
-        `mechanical.setSystemDesign insulates every duct already drawn on ${sysName}, but this script's reads don't include all of them. Add ${missingRunKinds.map((k) => `"${k}"`).join(" and ")} to reads.kinds, or pass existing: "keep" to change only the default for new runs.`,
+        `mechanical.setSystemDesign insulates every duct already drawn on ${sysName}, but this script's reads don't include all of them. To change them, ${readMore}, or pass existing: "keep" to change only the default for new runs.`,
       );
     }
 
@@ -1575,7 +1575,7 @@ export const mechanical = {
       const pieces = `${drawn.count} duct piece${drawn.count === 1 ? "" : "s"}`;
       if (existingDucts === "keep") {
         if (existedBefore && missingRunKinds.length > 0) {
-          ctx.report("mechanical.setSystemDesign", `${drawn.name}: new runs get ${what}. Ducts already drawn were left as they are; to change them, add ${missingRunKinds.map((k) => `"${k}"`).join(" and ")} to reads.kinds and leave out existing: "keep".`);
+          ctx.report("mechanical.setSystemDesign", `${drawn.name}: new runs get ${what}. Ducts already drawn were left as they are; to change them, ${readMore} and leave out existing: "keep".`);
         } else {
           ctx.report("mechanical.setSystemDesign", `${drawn.name}: new runs get ${what}. Its ${pieces} already drawn were left as they are${drawn.differ > 0 ? ` (${drawn.differ} not insulated that way)` : ""}; to change them, leave out existing: "keep".`);
         }
