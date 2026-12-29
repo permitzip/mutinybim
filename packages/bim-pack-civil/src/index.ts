@@ -58,6 +58,7 @@ export * from "./cad-utility-revision";
 export * from "./roads";
 export * from "./road-junctions";
 export * from "./road-report";
+export * from "./road-points";
 export * from "./pools";
 export * from "./pool-report";
 export * from "./road-grading";

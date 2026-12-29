@@ -8096,6 +8096,14 @@ export default defineScript({
     example: kitExampleSource("road-corridor"),
   },
   {
+    name: "civil.roadPoints",
+    summary: "Where to put a sign, a light or a tree beside a road, or the end of a sight triangle. Give stations with offsets from the centreline (+ left of travel), or an offset and a spacing. Each point gives its plan x and y in mm, the way the road runs there in degrees, and the strip under it with its surface height. status: on_strip, in_junction (a junction has opened that strip, so there's nothing to stand on), off_strips or off_road. Places nothing and assumes no spacing or road standard. Things already placed don't follow a changed centreline: read the points again. Up to 1,000 points.",
+    signature: "roadPoints(ctx: ScriptContext, spec: RoadPointsSpec): RoadPoints",
+    topics: ["road", "station and offset", "street trees", "sign placement", "streetlight spacing", "roadside", "verge", "alignment", "sight triangle", "C-135"],
+    searchPhrases: ["place trees along a road", "point at a station and offset", "street lights every 100 feet"],
+    example: kitExampleSource("road-points"),
+  },
+  {
     name: "civil.pool",
     summary: "Lay out a pool: a rectangle or a freeform outline with rounded corners, water depths along a line (level, sloped and deep stretches), steps, benches and ledges standing off its straight sides, an interior finish, a coping and a deck. The pool element is the water; every other part is its own element with a material and quantity, worked out from the pool each time. Plans print the depths and where the floor changes slope. replace: true changes an existing pool and keeps its parts' ids. Refuses an outline that crosses itself, depths that don't reach both ends, a floor that drops straight down, steps that leave the pool, overlap or go under its floor, and a coping or deck that doesn't fit. Architectural layout only: no shell, reinforcement, ground, water systems or pool code. Returns the pool's id.",
     signature: "pool(ctx: ScriptContext, spec: PoolSpec): string",
