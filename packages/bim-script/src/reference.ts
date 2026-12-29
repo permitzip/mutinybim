@@ -8492,6 +8492,8 @@ export interface SiteDesignConditionSpec {
   readonly basis?: "cooling_dry_bulb" | "peak_enthalpy" | "peak_dew_point" | "peak_wet_bulb" | "heating_dry_bulb" | "custom" | (string & {});
   readonly dryBulb: Measure | number; readonly wetBulb?: Measure | number; readonly dailyRange?: Measure | number;
   readonly dewPoint?: Measure | number; readonly enthalpy?: Measure | number; readonly enthalpyBtuLb?: number;
+  /** A fraction from 0 to 1: 0.5 is 50%. */
+  readonly relativeHumidity?: number;
   readonly month?: number; readonly day?: number; readonly windSpeed?: Measure | number;
   readonly windDirectionDeg?: number; readonly skyClearness?: number;
 }
@@ -8504,7 +8506,7 @@ export interface SiteLocationReport {
   readonly elevationMm: number; readonly barometricPressurePa: number;
   readonly location?: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly elevationMm?: number; readonly timeZoneOffsetHours?: number; readonly label?: string };
   readonly climate?: SiteClimateRef;
-  readonly designConditions: readonly { readonly id: string; readonly label: string; readonly season: "summer" | "winter" | (string & {}); readonly dryBulbC: number; readonly wetBulbC?: number; readonly dailyRangeC?: number; readonly month?: number; readonly day?: number; readonly windSpeedMPerS?: number; readonly windDirectionDeg?: number; readonly skyClearness?: number }[];
+  readonly designConditions: readonly { readonly id: string; readonly label: string; readonly season: "summer" | "winter" | (string & {}); readonly basis?: string; readonly dryBulbC: number; readonly wetBulbC?: number; readonly dewPointC?: number; readonly enthalpyKJPerKg?: number; readonly relativeHumidity?: number; readonly dailyRangeC?: number; readonly month?: number; readonly day?: number; readonly windSpeedMPerS?: number; readonly windDirectionDeg?: number; readonly skyClearness?: number }[];
 }
 /** Measure station along the beam in plan. Only followXY: true opts into plan translation. */
 export interface BeamMountSpec { readonly beam: string; readonly station: Measure; readonly followXY?: boolean }
@@ -12485,6 +12487,26 @@ export interface WetTeeWitness extends WetTeeLoss {
   readonly velocityFps: number;
 }
 
+export interface WetBodyLoss {
+  readonly id: string;
+  readonly kind: "valve" | "transition";
+  readonly k: number;
+  readonly referenceIn: number;
+  readonly psi: number;
+}
+
+export interface WetBodyWitness extends WetBodyLoss {
+  readonly section: number;
+  readonly flowGpm: number;
+  readonly velocityFps: number;
+  readonly family: string;
+  readonly version: number;
+  readonly coefficient: { readonly role: "body"; readonly c: number; readonly by: string; readonly at: string; readonly note?: string };
+  readonly state: "open" | null;
+  readonly hostStationMm: number | null;
+  readonly ports: readonly string[];
+}
+
 export interface WetTreeReport {
   readonly systemId: string;
   readonly modelId: string;
@@ -12492,7 +12514,7 @@ export interface WetTreeReport {
   readonly entryPsi: number;
   readonly totalGpm: number;
   readonly receipt: { readonly snapshotDigest: string; readonly studyDigest: string; readonly resultDigest: string };
-  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number; readonly teeLoss?: WetTeeLoss }[];
+  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number; readonly teeLoss?: WetTeeLoss; readonly fittings?: readonly WetBodyLoss[]; readonly minorPsi?: number }[];
   readonly audit: {
     readonly criticalPaths: readonly { readonly headId: string; readonly sectionIds: readonly number[] }[];
     readonly junctions: readonly {
@@ -12501,6 +12523,11 @@ export interface WetTreeReport {
       readonly loss: "tee losses included" | "tee loss omitted";
     }[];
     readonly teeLosses?: readonly WetTeeWitness[];
+    readonly fittings?: readonly WetBodyWitness[];
+    readonly products: readonly {
+      readonly runId: string; readonly materialId: string; readonly productId: string;
+      readonly listedBoreMm: number; readonly nominalMm: number; readonly resolvedSpec: string;
+    }[];
   };
 }
 
@@ -12651,6 +12678,45 @@ export interface CombustionAirReview {
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
+}
+
+export interface CompressedAirLoopSpec {
+  /** One connected compressed_air ring, including all laterals. */
+  readonly system: string;
+  readonly source: { readonly segment: string; readonly end: "start" | "end"; readonly pressure: Measure; readonly reference: "absolute" | "gauge" };
+  /** Local barometric pressure, absolute. */
+  readonly atmosphericPressure: Measure;
+  /** Constant gas temperature. */
+  readonly temperature: Measure;
+  /** Define standard flow explicitly. Pressure here is absolute. */
+  readonly standardTemperature: Measure;
+  readonly standardPressure: Measure;
+  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). */
+  readonly loads: readonly {
+    readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
+  }[];
+  /** Actual bore and absolute roughness for every pipe. Enter one combined K per span, ordered from start to end, split at hosted tees. */
+  readonly pipes: readonly { readonly segment: string; readonly bore: Measure; readonly roughness: Measure; readonly localK: readonly number[] }[];
+}
+export interface CompressedAirLoopReport {
+  readonly system: string;
+  readonly sourceAbsolute: Measure;
+  readonly minimumGauge: Measure;
+  readonly maximumDrop: Measure;
+  readonly totalStandardFlow: Measure;
+  readonly massFlow: Measure;
+  readonly outlets: readonly {
+    readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
+    readonly absolute: Measure; readonly gauge: Measure; readonly drop: Measure; readonly margin?: Measure;
+  }[];
+  /** Zero-based index along the pipe. Negative standardFlow travels toward its start. */
+  readonly spans: readonly {
+    readonly segment: string; readonly index: number; readonly length: Measure; readonly bore: Measure; readonly localK: number;
+    readonly standardFlow: Measure; readonly startAbsolute: Measure; readonly endAbsolute: Measure; readonly drop: Measure;
+    readonly peakVelocity: Measure; readonly mach: number; readonly reynolds: number; readonly friction: number;
+  }[];
+  readonly warnings: readonly string[];
+  readonly basis: readonly string[];
 }
 
 export interface HotWaterLoopSpec {
@@ -13117,8 +13183,10 @@ export interface PlaceCalcBlockOptions {
   readonly useBuiltinFallback?: boolean; readonly options?: Readonly<Record<string, unknown>>; readonly textSize?: Measure;
   readonly graphics?: SheetTableGraphics;
 }
-export interface SlopeRatioFormatOptions { readonly decimals?: number; readonly separator?: string; readonly suffix?: string }
-export interface BearingDmsFormatOptions { readonly secondsDecimals?: number; readonly compact?: boolean }
+/** decimals: places on the run (default 1, at most 6). trimZeros: "3.0:1" prints as "3:1" (default true). */
+export interface SlopeRatioFormatOptions { readonly decimals?: number; readonly trimZeros?: boolean }
+/** decimals: places on the seconds (default 0, at most 4). */
+export interface BearingDmsFormatOptions { readonly decimals?: number }
 export interface SiteCrsBenchmarkSpec {
   readonly id: string; readonly name: string; readonly elevation: Measure;
   readonly easting?: Measure; readonly northing?: Measure; readonly description?: string;
@@ -13306,10 +13374,21 @@ export interface SurveyControlReview {
   /** Saved benchmarks the list does not mention. */
   readonly notInList: readonly string[];
 }
-export interface SurfaceElevationSpec { readonly x: Measure; readonly y: Measure; readonly surfaceId?: string }
+export interface SurfaceElevationSpec {
+  readonly x: Measure; readonly y: Measure;
+  /** Sample this surface only. */
+  readonly elementId?: string;
+  /** Sample these element kinds only, such as "civil.grading_surface". */
+  readonly kinds?: readonly string[];
+  /** Which surface counts where several overlap. Default "highest". */
+  readonly pick?: "highest" | "lowest" | "first";
+}
 export interface SurfaceSample {
-  readonly elevationMm: number; readonly surfaceId: string;
-  readonly slope?: { readonly dx: number; readonly dy: number; readonly grade: number; readonly aspectDeg: number };
+  /** The surface sampled, and its element kind. */
+  readonly elementId: string; readonly kind: string;
+  readonly xMm: number; readonly yMm: number; readonly elevationMm: number;
+  /** Rise over run along +X and +Y. magnitude is Math.hypot(riseX, riseY). 0.02 is 2%. */
+  readonly slope?: { readonly riseX: number; readonly riseY: number; readonly magnitude: number };
 }
 /** Dry bulb and exactly one of the others. Plain numbers are °C, kg/kg and kJ/kg; enthalpyBtuLb is Btu/lb. */
 export interface PsychrometricAirInput {
@@ -14922,7 +15001,7 @@ export interface CivilStormLayoutSpec {
 
 export interface CivilImportLandXmlPipeNetworksSpec {
   readonly landXml: string; readonly level?: string; readonly idPrefix?: string;
-  readonly includeAlignments?: boolean; readonly systemKindOverride?: string;
+  readonly includeAlignments?: boolean;
 }
 export interface CivilExportLandXmlSpec {
   readonly linearUnit?: "foot" | "meter"; readonly includeSurfaces?: boolean;
@@ -17071,15 +17150,27 @@ export type AssemblyTakeoff = {
       readonly allowanceLength: Measure; readonly requiredLength: Measure; readonly stockPieces: number; readonly buyLength: Measure }
 );
 
+/** For one construction stage, filter the totals by their stageId. */
 export interface TakeoffOptions {
-  readonly system?: string; readonly stageId?: string;
+  /** Group by codes from this classification system. Default: each element's first code. */
+  readonly system?: string;
+  /** For these codes, a separate line per element class. */
+  readonly splitByClass?: ReadonlySet<string>;
+  /** Total only these element ids. Default: all of ctx.model, as far as the script's reads go. */
+  readonly only?: ReadonlySet<string>;
 }
 export interface TakeoffTotal {
-  readonly key: string; readonly group: { readonly key: string; readonly label: string; readonly classification?: { readonly system: string; readonly code: string; readonly label?: string } };
+  readonly key: string;
+  readonly group: {
+    readonly key: string; readonly kind: "classification" | "type" | "class" | "kind"; readonly label: string;
+    readonly classification?: { readonly system: string; readonly code: string; readonly from: "instance" | "type" };
+    /** Set when the code's system isn't loaded, or its list doesn't include the code. */
+    readonly warning?: string;
+  };
   /** The line's class ("struct.beam_precast"), or null when unclassed. */
   readonly classId: string | null; readonly sizeGroup: string | null;
   readonly stageId: string | null; readonly typeId: string | null; readonly systemId: string | null; readonly systemKind: string | null;
-  readonly measure: { readonly key: string; readonly kind: string; readonly unit: string; readonly from: string; readonly label?: string };
+  readonly measure: { readonly key: string; readonly kind: string; readonly unit: string; readonly from: string; readonly label?: string; readonly primary?: boolean };
   /** SI, in measure.unit (m, m2, m3, kg, ea). */
   readonly value: number;
   readonly elementCount: number;
