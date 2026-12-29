@@ -114,7 +114,10 @@ export interface CoordinationDependency {
   readonly kind: DependencyKind;
   /** Line where the watched target lives, or `"any"` to watch across all readable lines. */
   readonly targetLine?: string;
+  /** User-declared watched element IDs (kept separate from server-derived type IDs so redaction never leaks derived IDs). */
   readonly elementIds?: readonly string[];
+  /** Server-derived watched part-type IDs associated with `elementIds` (stripped whenever the source branch is redacted). */
+  readonly derivedElementIds?: readonly string[];
   readonly fields?: readonly string[];
   readonly questionId?: string;
   readonly decisionId?: string;
@@ -209,6 +212,8 @@ export interface CoordinationDecision {
   readonly questionResolutionNote?: string;
   /** Whether the confirming person chose to share the source reference/excerpt beyond restricted readers. */
   readonly shareSource?: boolean;
+  /** Short-lived reservation while a human confirmation is committing its linked question answer (prevents concurrent replacement). */
+  readonly confirming?: { readonly byPersonId: string; readonly at: string; readonly expectedSeq: number };
   readonly seq: number;
 }
 
@@ -287,6 +292,7 @@ const dependencySchema: z.ZodType<CoordinationDependency> = z.looseObject({
   kind: z.enum(["element", "assumption", "question", "decision"]),
   targetLine: z.string().optional(),
   elementIds: z.array(z.string()).optional(),
+  derivedElementIds: z.array(z.string()).optional(),
   fields: z.array(z.string()).optional(),
   questionId: z.string().optional(),
   decisionId: z.string().optional(),
@@ -364,6 +370,7 @@ const decisionSchema: z.ZodType<CoordinationDecision> = z.looseObject({
   questionResolution: z.enum(["resolved", "already_answered", "failed", "not_applicable"]).optional(),
   questionResolutionNote: z.string().optional(),
   shareSource: z.boolean().optional(),
+  confirming: z.looseObject({ byPersonId: z.string(), at: z.string(), expectedSeq: z.number().int().min(1) }).optional(),
   seq: z.number().int().min(1),
 });
 
@@ -468,7 +475,7 @@ export function normalizeScopeToken(raw: string): string {
     .replace(/\s+/g, " ");
 }
 
-function cleanTokenList(items: readonly string[] | undefined, maxLen = 80): readonly string[] | undefined {
+function cleanTokenList(items: readonly string[] | undefined, maxLen = 80, maxItems = COORDINATION_MAX_SCOPE_ITEMS): readonly string[] | undefined {
   if (!items || items.length === 0) return undefined;
   const out: string[] = [];
   const seen = new Set<string>();
@@ -479,7 +486,7 @@ function cleanTokenList(items: readonly string[] | undefined, maxLen = 80): read
     if (!key || seen.has(key)) continue;
     seen.add(key);
     out.push(trimmed);
-    if (out.length >= COORDINATION_MAX_SCOPE_ITEMS) break;
+    if (out.length >= maxItems) break;
   }
   return out.length > 0 ? out : undefined;
 }
@@ -704,34 +711,36 @@ function areaPrefixWithoutNumbers(token: string): string {
     .trim();
 }
 
-function areasProvablyDisjointForImpact(claimAreas: ReadonlySet<string>, eventAreas: ReadonlySet<string>): boolean {
-  if (claimAreas.size === 0 || eventAreas.size === 0) return false;
-  if (matchedAreas(claimAreas, eventAreas).length > 0) return false;
-  // Two areas are only provably disjoint for cross-discipline impact when:
-  // 1. Both explicitly name different levels (e.g. Level 1 vs Level 2),
-  // 2. They use opposing zone words (e.g. interior vs exterior, north vs south), or
-  // 3. Neither is a level token and both share the same non-empty named space prefix with
-  //    different numbers (e.g. "Data Hall 01" vs "Data Hall 02", NOT "Room 101" vs "Level 1").
-  for (const ca of claimAreas) {
-    const lvlC = extractLevelNumber(ca);
-    const wordsC = new Set(ca.split(/[^a-z0-9]+/).filter(Boolean));
-    for (const ea of eventAreas) {
-      const lvlE = extractLevelNumber(ea);
-      const wordsE = new Set(ea.split(/[^a-z0-9]+/).filter(Boolean));
-      if (lvlC !== null && lvlE !== null && lvlC !== lvlE) return true;
-      if (hasConflictingZonePair(wordsC, wordsE)) return true;
-      if (lvlC === null && lvlE === null) {
-        const prefixC = areaPrefixWithoutNumbers(ca);
-        const prefixE = areaPrefixWithoutNumbers(ea);
-        const numC = numbersIn(ca);
-        const numE = numbersIn(ea);
-        if (prefixC && prefixC === prefixE && numC.length > 0 && numE.length > 0 && numC.join(",") !== numE.join(",")) {
-          return true;
-        }
-      }
+function areaPairProvablyDisjoint(ca: string, ea: string): boolean {
+  const lvlC = extractLevelNumber(ca);
+  const lvlE = extractLevelNumber(ea);
+  if (lvlC !== null && lvlE !== null && lvlC !== lvlE) return true;
+  const wordsC = new Set(ca.split(/[^a-z0-9]+/).filter(Boolean));
+  const wordsE = new Set(ea.split(/[^a-z0-9]+/).filter(Boolean));
+  if (hasConflictingZonePair(wordsC, wordsE)) return true;
+  if (lvlC === null && lvlE === null) {
+    const prefixC = areaPrefixWithoutNumbers(ca);
+    const prefixE = areaPrefixWithoutNumbers(ea);
+    const numC = numbersIn(ca);
+    const numE = numbersIn(ea);
+    if (prefixC && prefixC === prefixE && numC.length > 0 && numE.length > 0 && numC.join(",") !== numE.join(",")) {
+      return true;
     }
   }
   return false;
+}
+
+function areasProvablyDisjointForImpact(claimAreas: ReadonlySet<string>, eventAreas: ReadonlySet<string>): boolean {
+  if (claimAreas.size === 0 || eventAreas.size === 0) return false;
+  if (matchedAreas(claimAreas, eventAreas).length > 0) return false;
+  // Two area sets are provably disjoint ONLY when EVERY (claimArea, eventArea) pair is provably disjoint,
+  // so a mixed claim like ["Level 2", "Kitchen"] still receives alerts for a change on "Level 1".
+  for (const ca of claimAreas) {
+    for (const ea of eventAreas) {
+      if (!areaPairProvablyDisjoint(ca, ea)) return false;
+    }
+  }
+  return true;
 }
 
 function matchedAreas(a: ReadonlySet<string>, b: ReadonlySet<string>): string[] {
@@ -1049,6 +1058,8 @@ export function upsertCoordinationClaim(state: CoordinationState, input: UpsertC
 
   const scope = input.scope !== undefined ? sanitizeScope(input.scope) : existing ? existing.scope : {};
   const scopeChanged = existing !== undefined && JSON.stringify(existing.scope) !== JSON.stringify(scope);
+  const titleChanged = existing !== undefined && normalizeScopeToken(existing.title) !== normalizeScopeToken(title);
+  const overlapInputsChanged = scopeChanged || titleChanged;
 
   const candidate = { title, scope };
   const visibleOthers = liveClaims.filter(
@@ -1067,10 +1078,10 @@ export function upsertCoordinationClaim(state: CoordinationState, input: UpsertC
     .filter((x): x is { claim: CoordinationClaim; match: { overlaps: true; strength: "exact" | "partial"; reasons: readonly string[] } } => x.match.overlaps && x.match.strength !== "none")
     .sort((a, b) => compareClaimSeniority(a.claim, b.claim));
 
-  // Only reset seniority when a scope edit moves into a scope already led by another active claim
-  // that this claim did NOT already overlap before the edit (so a lead adding a tag to its own scope keeps lead).
+  // Reset seniority when editing scope OR title moves into an assignment already led by another active claim
+  // that this claim did NOT already overlap before the edit (Codex #7; preserves lead when adding tags to own scope).
   const movedIntoExistingLead =
-    scopeChanged &&
+    overlapInputsChanged &&
     existing !== undefined &&
     overlapping.some((o) => o.claim.role === "lead" && !claimsOverlap(existing, o.claim).overlaps);
 
@@ -1113,8 +1124,9 @@ export function upsertCoordinationClaim(state: CoordinationState, input: UpsertC
     : reconciledAll;
   const finalClaim = visibleForReturn.find((c) => c.id === claim.id) ?? claim;
 
+  // Keep active/paused claims ahead of finished claims so completed history can never evict an active lead.
   const nextClaims = reconciledAll
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort((a, b) => Number(b.status !== "done") - Number(a.status !== "done") || b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, COORDINATION_MAX_CLAIMS);
 
   return {
@@ -1167,6 +1179,7 @@ export interface UpsertDependencyInput {
   readonly kind: DependencyKind;
   readonly targetLine?: string;
   readonly elementIds?: readonly string[];
+  readonly derivedElementIds?: readonly string[];
   readonly fields?: readonly string[];
   readonly questionId?: string;
   readonly decisionId?: string;
@@ -1213,8 +1226,9 @@ export function upsertCoordinationDependencies(
   for (const item of input.items) {
     const assumption = item.assumption.trim().slice(0, COORDINATION_ASSUMPTION_MAX);
     if (!assumption) continue;
-    const elementIds = cleanTokenList(item.elementIds, 160);
-    const fields = cleanTokenList(item.fields, 120);
+    const elementIds = cleanTokenList(item.elementIds, 160, COORDINATION_MAX_SCOPE_ITEMS);
+    const derivedElementIds = cleanTokenList(item.derivedElementIds, 160, COORDINATION_MAX_SCOPE_ITEMS * 2);
+    const fields = cleanTokenList(item.fields, 120, COORDINATION_MAX_SCOPE_ITEMS);
     const existing = item.id
       ? kept.find((d) => d.id === item.id && d.line === input.line && canManageRecordOwner(d.actor, input.actor, input.canManage))
       : kept.find(
@@ -1244,6 +1258,7 @@ export function upsertCoordinationDependencies(
       kind: item.kind,
       ...(item.targetLine ? { targetLine: item.targetLine } : {}),
       ...(elementIds ? { elementIds } : {}),
+      ...(derivedElementIds ? { derivedElementIds } : {}),
       ...(fields ? { fields } : {}),
       ...(item.questionId ? { questionId: item.questionId } : existing?.questionId ? { questionId: existing.questionId } : {}),
       ...(item.decisionId ? { decisionId: item.decisionId } : existing?.decisionId ? { decisionId: existing.decisionId } : {}),
@@ -1316,6 +1331,8 @@ function trimCoordinationEvents(
   const watchedIds = new Set<string>();
   for (const dep of dependencies) {
     for (const id of dep.elementIds ?? []) watchedIds.add(id);
+    for (const id of dep.derivedElementIds ?? []) watchedIds.add(id);
+    if (dep.questionId) watchedIds.add(dep.questionId);
   }
   const recentStart = Math.max(0, events.length - COORDINATION_MAX_EVENTS);
   if (watchedIds.size === 0) return events.slice(recentStart);
@@ -1386,6 +1403,59 @@ export interface ProposeDecisionInput {
   readonly actor: CoordinationActor;
 }
 
+const DECISION_CONFIRM_LOCK_MS = 30_000;
+
+function hasActiveConfirmLock(decision: CoordinationDecision, nowMs: number, ignorePersonId?: string): boolean {
+  if (!decision.confirming) return false;
+  if (ignorePersonId && decision.confirming.byPersonId === ignorePersonId) return false;
+  const lockedAt = Date.parse(decision.confirming.at);
+  return Number.isFinite(lockedAt) && nowMs - lockedAt < DECISION_CONFIRM_LOCK_MS;
+}
+
+export function reserveCoordinationDecisionConfirmation(
+  state: CoordinationState,
+  input: { readonly decisionId: string; readonly expectedSeq: number; readonly actor: CoordinationActor },
+  nowMs: number,
+): { readonly ok: true; readonly state: CoordinationState; readonly decision: CoordinationDecision } | { readonly ok: false; readonly reason: string } {
+  const existing = state.decisions.find((d) => d.id === input.decisionId);
+  if (!existing) return { ok: false, reason: `No decision "${input.decisionId}" was found on this model.` };
+  if (existing.status !== "proposed") {
+    return { ok: false, reason: `Decision "${existing.title}" is already ${existing.status}.` };
+  }
+  if (existing.seq !== input.expectedSeq) {
+    return { ok: false, reason: `Decision "${existing.title}" changed since you reviewed it (expected #${input.expectedSeq}, current #${existing.seq}). Review the latest proposal and confirm again.` };
+  }
+  if (hasActiveConfirmLock(existing, nowMs, input.actor.personId)) {
+    return { ok: false, reason: `Decision "${existing.title}" is already being confirmed. Try again in a moment.` };
+  }
+  const reserved: CoordinationDecision = {
+    ...existing,
+    confirming: { byPersonId: input.actor.personId, at: new Date(nowMs).toISOString(), expectedSeq: input.expectedSeq },
+  };
+  return {
+    ok: true,
+    state: { ...state, decisions: state.decisions.map((d) => (d.id === reserved.id ? reserved : d)) },
+    decision: reserved,
+  };
+}
+
+export function releaseCoordinationDecisionReservation(
+  state: CoordinationState,
+  decisionId: string,
+  personId: string,
+): CoordinationState {
+  let changed = false;
+  const decisions = state.decisions.map((d) => {
+    if (d.id === decisionId && d.confirming?.byPersonId === personId) {
+      changed = true;
+      const { confirming: _drop, ...rest } = d;
+      return rest;
+    }
+    return d;
+  });
+  return changed ? { ...state, decisions } : state;
+}
+
 export function proposeCoordinationDecision(
   state: CoordinationState,
   input: ProposeDecisionInput,
@@ -1397,6 +1467,9 @@ export function proposeCoordinationDecision(
     if (existing) {
       if (existing.status !== "proposed") {
         return { ok: false, reason: `Decision "${input.id}" is already ${existing.status} and cannot be overwritten.` };
+      }
+      if (hasActiveConfirmLock(existing, nowMs)) {
+        return { ok: false, reason: `Decision "${input.id}" is currently being confirmed and cannot be replaced right now.` };
       }
       if (existing.line !== input.line || !sameCoordinationOwner(existing.proposedBy, input.actor)) {
         return { ok: false, reason: `Decision "${input.id}" belongs to another branch or owner and cannot be modified.` };
@@ -1463,10 +1536,14 @@ export function confirmCoordinationDecision(
   if (input.expectedSeq !== undefined && existing.seq !== input.expectedSeq) {
     return { ok: false, reason: `Decision "${existing.title}" changed since you reviewed it (expected #${input.expectedSeq}, current #${existing.seq}). Review the latest proposal and confirm again.` };
   }
+  if (input.outcome === "rejected" && hasActiveConfirmLock(existing, nowMs, input.actor.personId)) {
+    return { ok: false, reason: `Decision "${existing.title}" is currently being confirmed and cannot be rejected right now.` };
+  }
   const nowIso = new Date(nowMs).toISOString();
   let seq = state.nextSeq;
+  const { confirming: _clearLock, ...existingWithoutLock } = existing;
   const updated: CoordinationDecision = {
-    ...existing,
+    ...existingWithoutLock,
     status: input.outcome,
     confirmedBy: input.actor,
     confirmedAt: nowIso,
@@ -1852,6 +1929,24 @@ export function captureElementBaseline(
   return out;
 }
 
+/** Returns ONLY server-derived `part_type` ids for `elementIds` (excluding ids already in `elementIds`) so user-declared and derived watches stay separate. */
+export function expandDerivedWatchedElementIds(model: ModelState, elementIds: readonly string[]): readonly string[] {
+  const declared = new Set(elementIds);
+  const derived: string[] = [];
+  const seen = new Set<string>();
+  for (const id of elementIds) {
+    const el = model.elements[id];
+    if (el && el.kind === "part") {
+      const typeId = readElementString(el, "typeId");
+      if (typeId && !declared.has(typeId) && !seen.has(typeId)) {
+        seen.add(typeId);
+        derived.push(typeId);
+      }
+    }
+  }
+  return derived;
+}
+
 /** Expands watched element ids to also include their `part_type` ids so type-parameter edits (like equipment weight) trigger instance dependencies. */
 export function expandWatchedElementIds(model: ModelState, elementIds: readonly string[]): readonly string[] {
   const out: string[] = [];
@@ -2223,18 +2318,16 @@ function eventAlreadyMatchesBaseline(ev: CoordinationChangeEvent, dep: Coordinat
     if (dep.baseline[cid]) candidateElIds.add(cid);
   }
   if (candidateElIds.size === 0) return false;
+  // Require ALL affected watched elements present in the baseline to match (never suppress a change affecting a second unit).
   for (const elId of candidateElIds) {
-    let allMatched = true;
     for (const d of matchedDeltas) {
       const expected = baselineValueForField(dep, elId, d.field);
       if (!expected.found || !sameSimpleValue(expected.value, d.next)) {
-        allMatched = false;
-        break;
+        return false;
       }
     }
-    if (allMatched) return true;
   }
-  return false;
+  return true;
 }
 
 function eventMatchesDependency(ev: CoordinationChangeEvent, dep: CoordinationDependency): boolean {
@@ -2247,8 +2340,12 @@ function eventMatchesDependency(ev: CoordinationChangeEvent, dep: CoordinationDe
   if (dep.kind === "question" && dep.questionId !== undefined) {
     if (ev.questionId === dep.questionId || ev.elementId === dep.questionId) return true;
   }
-  if (dep.elementIds && dep.elementIds.length > 0) {
-    const depIds = new Set(dep.elementIds);
+  const allWatchedIds = [
+    ...(dep.elementIds ?? []),
+    ...(dep.derivedElementIds ?? []),
+  ];
+  if (allWatchedIds.length > 0) {
+    const depIds = new Set(allWatchedIds);
     const directHit = ev.elementId !== undefined && depIds.has(ev.elementId);
     const connectedHit =
       (ev.kind === "handoff_note" || ev.elementKind === "part_type") &&
@@ -2472,7 +2569,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
 
   const dependencies: DependencyViewItem[] = myDepsRaw.map((dep) => {
     const canManageDep = viewer.actor ? canManageRecordOwner(dep.actor, viewer.actor, viewer.canManageRecords) : false;
-    // Codex #1: Never disclose restricted/unreadable target or baseline branch identifiers or baseline values.
+    // Codex #1 & #3: Never disclose restricted/unreadable target or baseline branch identifiers, derived type IDs, or baseline values.
     const targetUnreadable =
       dep.targetLine !== undefined && dep.targetLine !== "any" && dep.targetLine !== viewer.line && !viewer.readableLines.has(dep.targetLine);
     const baselineUnreadable =
@@ -2483,6 +2580,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         baselineLine: _dropBaselineLine,
         baselineRevision: _dropBaselineRev,
         baseline: _dropBaseline,
+        derivedElementIds: _dropDerived,
         ...safeDep
       } = dep;
       return {
@@ -2502,12 +2600,13 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     if (isUntracked) {
       return { ...dep, status: "untracked", matchingEvents: [], canManage: canManageDep };
     }
-    const matching = readableEvents.filter(
+    let matching = readableEvents.filter(
       (ev) => ev.sourceLine !== viewer.line && eventAfterDependencyBaseline(ev, dep) && eventMatchesDependency(ev, dep),
     );
     let baselineDrifts: PropertyDelta[] = [];
     let liveChecked = false;
     let verificationIncomplete = viewer.allOpenReadableBranchesChecked === false;
+    const liveCleanLines = new Set<string>();
     if (viewer.readLiveBaseline && dep.baseline && dep.elementIds && dep.elementIds.length > 0) {
       let targetLines: string[];
       if (dep.targetLine && dep.targetLine !== "any") {
@@ -2519,7 +2618,8 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           activeLines.add(reviewedExternalLine);
         }
         const baseSeq = dep.baselineSeq ?? 0;
-        for (const elId of dep.elementIds) {
+        const watchIds = [...dep.elementIds, ...(dep.derivedElementIds ?? [])];
+        for (const elId of watchIds) {
           for (const [lineId, latestSeqOnLine] of latestModifySeqByElLine.get(elId) ?? []) {
             if (lineId === viewer.line || !viewer.readableLines.has(lineId) || viewer.closedLines?.has(lineId)) continue;
             if (reviewedExternalLine) {
@@ -2550,8 +2650,15 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         if (drifts.length > 0) {
           baselineDrifts = drifts;
           break;
+        } else {
+          liveCleanLines.add(lineId);
         }
       }
+    }
+    // Claude N2: When a watched branch's live values currently match `dep.baseline` again (e.g. 10,800 -> 12,400 -> 10,800 reverted),
+    // do not treat superseded `element_changed` events from that branch as still invalidating the dependency.
+    if (liveCleanLines.size > 0 && matching.length > 0 && dep.baseline) {
+      matching = matching.filter((ev) => !(ev.kind === "element_changed" && liveCleanLines.has(ev.sourceLine)));
     }
     let status: DependencyStatus;
     if (matching.length > 0 || baselineDrifts.length > 0) {

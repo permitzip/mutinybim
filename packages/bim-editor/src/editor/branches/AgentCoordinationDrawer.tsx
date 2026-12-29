@@ -1416,7 +1416,13 @@ export function AgentCoordinationDrawer({
                       canEdit={canEdit}
                       onSelectElements={onSelectElements}
                       onMarkReviewed={async (d, updatedAssumption) => {
-                        const reviewFromLine = d.baselineDrifts?.[0]?.sourceLine ?? d.matchingEvents?.at(-1)?.sourceLine
+                        const latestEv = d.matchingEvents?.at(-1)
+                        const reviewFromLine = d.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine
+                        const expectedSourceRevision =
+                          latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
+                            ? latestEv.sourceRevision
+                            : undefined
+                        const expectedEventSeq = latestEv?.seq
                         await board.recordDependency({
                           id: d.id,
                           origin: d.origin,
@@ -1424,6 +1430,8 @@ export function AgentCoordinationDrawer({
                           kind: d.kind,
                           ...(d.targetLine ? { targetLine: d.targetLine } : {}),
                           ...(reviewFromLine ? { reviewFromLine } : {}),
+                          ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
+                          ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
                           ...(d.elementIds ? { elementIds: d.elementIds } : {}),
                           ...(d.fields ? { fields: d.fields } : {}),
                           ...(d.questionId ? { questionId: d.questionId } : {}),

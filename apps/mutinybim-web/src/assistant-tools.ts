@@ -1576,7 +1576,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     if (method !== "POST") return rpcError(res, 400, -32000, "No session: start with an initialize request.");
     if (!isInitializeRequest(body)) return rpcError(res, 400, -32000, "No session: start with an initialize request (or the session ended; reconnect).");
     if (!await roomFor(signedIn.user.id)) return tooBusy(res);
-    const runId = `web-${randomUUID().slice(0, 12)}`;
+    // Derive a stable run id from the assistant's OAuth grant so returning in a new MCP session
+    // keeps ownership of its coordination claims, dependencies, and read cursor (AC6), while distinct
+    // assistants/grants for the same person stay independent.
+    const grantSlug = signedIn.grantId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+    const runId = grantSlug ? `web-${grantSlug}` : `web-${randomUUID().slice(0, 12)}`;
     const server = await newServer(signedIn.user, signedIn, family, runId, [], await linkedLine(signedIn.user));
     const live: { session: Session | null } = { session: null };
     const newId = randomUUID();

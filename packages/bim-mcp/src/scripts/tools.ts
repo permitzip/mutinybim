@@ -2059,10 +2059,20 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
   if (action.action === "coordination_depend") {
     const on = current ? `branch "${current.name}" (${current.branchId})` : "Main";
     const parts: string[] = [];
-    if (action.dependencies?.length) parts.push(`record ${action.dependencies.length} dependenc${action.dependencies.length === 1 ? "y" : "ies"}`);
+    if (action.dependencies?.length) {
+      const firstAssump = action.dependencies[0]?.assumption;
+      const sample = firstAssump ? ` (${JSON.stringify(firstAssump.slice(0, 100))}${action.dependencies.length > 1 ? ` + ${action.dependencies.length - 1} more` : ""})` : "";
+      parts.push(
+        `${action.replace ? "replace existing declared dependencies with" : "record"} ${action.dependencies.length} dependenc${action.dependencies.length === 1 ? "y" : "ies"}${sample}`,
+      );
+    }
+    if (action.removeDependencyIds?.length) {
+      parts.push(`remove ${action.removeDependencyIds.length} dependenc${action.removeDependencyIds.length === 1 ? "y" : "ies"} (${action.removeDependencyIds.slice(0, 3).join(", ")})`);
+    }
     if (action.handoff) parts.push(`share coordination update ${JSON.stringify(action.handoff.summary)}`);
+    if (action.ackEventSeq !== undefined) parts.push(`mark update #${action.ackEventSeq} seen`);
     if (action.ackSeq !== undefined) parts.push(`mark updates seen through #${action.ackSeq}`);
-    return `${parts.join(", ")} on ${on} of model ${modelId}`;
+    return `${parts.join(", ") || "update coordination dependencies"} on ${on} of model ${modelId}`;
   }
   if (action.action === "coordination_decide") {
     const on = current ? `branch "${current.name}" (${current.branchId})` : "Main";
@@ -6032,7 +6042,7 @@ async function readBranchRule(helpers: ScriptToolHost, extra: unknown, projectId
   }
 }
 
-/** Reads Main's live coordination policy independently of `reads.coordination`. */
+/** Reads Main's live coordination policy via the authorized branch session first (so branch-only callers without Main read access still receive Main's authoritative rule). */
 async function liveCoordinationPolicy(
   helpers: ScriptToolHost,
   extra: unknown,
@@ -6040,13 +6050,28 @@ async function liveCoordinationPolicy(
   ranOn: string | undefined,
 ): Promise<import("@permitzip/bim-kernel").CoordinationPolicy | undefined> {
   if (!ranOn) return undefined;
-  const baseModelId = parseBranchModelId(ranOn)?.baseModelId ?? ranOn;
+  const parsed = parseBranchModelId(ranOn);
+  const baseModelId = parsed?.baseModelId ?? ranOn;
   try {
     if (!(await helpers.authorize(extra, { action: "script.run", projectId })).ok) return undefined;
-    return await helpers.withModel(extra, { project_id: projectId, model_id: baseModelId, branch: "main", level: NO_AREA }, async (main) => {
-      if (main.model().modelId !== baseModelId || main.branch()) return undefined;
-      return coordinationPolicyOf(main.model().settings);
-    });
+    const fromSession = await helpers.withModel(
+      extra,
+      { project_id: projectId, model_id: baseModelId, ...(parsed ? { branch: parsed.branchId } : { branch: "main" }), level: NO_AREA },
+      async (session) => {
+        if (!session.branch()) return coordinationPolicyOf(session.model().settings);
+        const reply = await session.request({ type: "branch_list" });
+        if (reply.type === "branches" && reply.coordinationPolicy) return reply.coordinationPolicy;
+        return undefined;
+      },
+    );
+    if (fromSession) return fromSession;
+    if (parsed) {
+      return await helpers.withModel(extra, { project_id: projectId, model_id: baseModelId, branch: "main", level: NO_AREA }, async (main) => {
+        if (main.model().modelId !== baseModelId || main.branch()) return undefined;
+        return coordinationPolicyOf(main.model().settings);
+      });
+    }
+    return undefined;
   } catch {
     return undefined;
   }

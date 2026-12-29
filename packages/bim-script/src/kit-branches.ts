@@ -111,6 +111,10 @@ export interface BranchDependencyInput {
   readonly targetLine?: string;
   /** Readable source branch id or name to snapshot the refreshed baseline from. */
   readonly reviewFromLine?: string;
+  /** Optional expected source revision displayed to the reviewer; server refuses if the source changed meanwhile. */
+  readonly expectedSourceRevision?: number;
+  /** Optional latest matching event sequence displayed to the reviewer; server refuses if a newer alert arrived. */
+  readonly expectedEventSeq?: number;
   readonly elementIds?: readonly string[];
   readonly fields?: readonly string[];
   readonly questionId?: string;
@@ -511,6 +515,8 @@ export const branches = {
           kind: d.kind ?? (d.questionId ? "question" : d.decisionId ? "decision" : d.elementIds?.length ? "element" : "assumption"),
           ...(d.targetLine ? { targetLine: validateBranchText(d.targetLine, `dependencies[${i}].targetLine`, 100) } : {}),
           ...(d.reviewFromLine ? { reviewFromLine: validateBranchText(d.reviewFromLine, `dependencies[${i}].reviewFromLine`, 100) } : {}),
+          ...(d.expectedSourceRevision !== undefined ? { expectedSourceRevision: Math.max(0, Math.floor(d.expectedSourceRevision)) } : {}),
+          ...(d.expectedEventSeq !== undefined ? { expectedEventSeq: Math.max(0, Math.floor(d.expectedEventSeq)) } : {}),
           ...(d.elementIds ? { elementIds: d.elementIds } : {}),
           ...(d.fields ? { fields: d.fields } : {}),
           ...(d.questionId ? { questionId: validateBranchText(d.questionId, `dependencies[${i}].questionId`, 120) } : {}),

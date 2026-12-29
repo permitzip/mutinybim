@@ -41,6 +41,8 @@ export interface RecordDependencyInput {
   readonly kind: DependencyKind
   readonly targetLine?: string
   readonly reviewFromLine?: string
+  readonly expectedSourceRevision?: number
+  readonly expectedEventSeq?: number
   readonly elementIds?: readonly string[]
   readonly fields?: readonly string[]
   readonly questionId?: string

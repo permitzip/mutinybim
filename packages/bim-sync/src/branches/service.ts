@@ -23,7 +23,7 @@ import {
   coordinationPolicyOf,
   decisionInputProblem,
   diffElementsForCoordination,
-  expandWatchedElementIds,
+  expandDerivedWatchedElementIds,
   forkSteps,
   MAIN_LINE_ID,
   mergeIntoPlanHasWrites,
@@ -31,8 +31,10 @@ import {
   parseBranchModelId,
   proposeCoordinationDecision,
   releaseClaimsOnClosedLine,
+  releaseCoordinationDecisionReservation,
   removeCoordinationClaim,
   removeCoordinationDependencies,
+  reserveCoordinationDecisionConfirmation,
   sha256HexOf,
   summarizeChangeset,
   upsertCoordinationClaim,
@@ -225,6 +227,8 @@ export async function recordCommittedCoordinationChanges(input: {
       for (const dep of current.dependencies) {
         if (dep.line === input.sourceLine) continue;
         for (const id of dep.elementIds ?? []) watchedElementIds.add(id);
+        for (const id of dep.derivedElementIds ?? []) watchedElementIds.add(id);
+        if (dep.questionId) watchedElementIds.add(dep.questionId);
         for (const f of dep.fields ?? []) {
           const fl = f.toLowerCase();
           watchedFields.add(fl);
@@ -328,7 +332,6 @@ export function createDurableCoordinationPublisher(opts: {
           pending.delete(rev);
           if (pending.size === 0) {
             clearRetryTimer();
-            unrecoverableFailure = false;
           }
           if (res.addedCount > 0) opts.onPublished?.(res.latestSeq);
         } catch (err: unknown) {
@@ -1405,12 +1408,37 @@ export class BranchService {
           baselineSourceLine && this.opts.readLineHead
             ? (await this.opts.readLineHead(baselineSourceLine).catch(() => null)) ?? currentHead
             : currentHead;
-        const expandedIds =
+        // Codex #5 / Claude review race: bind review baseline capture to the revision/event actually shown.
+        if (item.expectedSourceRevision !== undefined && sourceHead && Number(sourceHead.revision) !== item.expectedSourceRevision) {
+          const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
+          throw new BranchRefusal(
+            `${lineLabel} changed from Rev ${item.expectedSourceRevision} to Rev ${sourceHead.revision} while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
+          );
+        }
+        if (item.expectedEventSeq !== undefined && currentState && item.elementIds && item.elementIds.length > 0) {
+          const expectedEventSeq = item.expectedEventSeq;
+          const watched = new Set(item.elementIds);
+          const newerEv = currentState.events.find(
+            (ev) =>
+              ev.seq > expectedEventSeq &&
+              ev.sourceLine !== currentLine &&
+              readableLines.has(ev.sourceLine) &&
+              (!baselineSourceLine || ev.sourceLine === baselineSourceLine) &&
+              ev.kind === "element_changed" &&
+              ((ev.elementId && watched.has(ev.elementId)) || (ev.connectedIds ?? []).some((cid) => watched.has(cid))),
+          );
+          if (newerEv) {
+            throw new BranchRefusal(
+              `A newer cross-branch change (#${newerEv.seq}) landed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
+            );
+          }
+        }
+        const derivedElementIds =
           sourceHead && item.elementIds && item.elementIds.length > 0
-            ? expandWatchedElementIds(sourceHead, item.elementIds)
+            ? expandDerivedWatchedElementIds(sourceHead, item.elementIds)
             : currentHead && item.elementIds && item.elementIds.length > 0
-              ? expandWatchedElementIds(currentHead, item.elementIds)
-              : item.elementIds;
+              ? expandDerivedWatchedElementIds(currentHead, item.elementIds)
+              : undefined;
         const baseline =
           item.baseline ??
           (sourceHead && item.elementIds && item.elementIds.length > 0
@@ -1418,11 +1446,11 @@ export class BranchService {
             : undefined);
         const baselineRevision = item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
         const baselineLine = baselineSourceLine ?? currentLine;
-        const { reviewFromLine: _dropReview, ...rest } = item;
+        const { reviewFromLine: _dropReview, expectedSourceRevision: _dropExpRev, expectedEventSeq: _dropExpSeq, ...rest } = item;
         return {
           ...rest,
           ...(resolvedTargetLine !== undefined ? { targetLine: resolvedTargetLine } : {}),
-          ...(expandedIds ? { elementIds: expandedIds } : {}),
+          ...(derivedElementIds && derivedElementIds.length > 0 ? { derivedElementIds } : {}),
           origin: item.origin ?? ("declared" as const),
           ...(baseline && Object.keys(baseline).length > 0 ? { baseline, baselineLine } : {}),
           ...(baselineRevision !== undefined ? { baselineRevision } : {}),
@@ -1632,12 +1660,32 @@ export class BranchService {
       }
     }
 
-    // Consume rate budget ONCE after all pre-checks succeed, BEFORE mutating either the question or the board.
+    // Consume rate budget ONCE after all pre-checks succeed, BEFORE reserving or mutating anything.
     this.consumeCoordinationBudget(actor.personId);
 
-    // AC5: validate and answer the linked question idempotently before locking the decision as confirmed.
-    // If a previous confirmation answered the question with this exact text and the board write failed,
-    // retrying treats the matching existing answer as idempotent success so the proposal can finish cleanly.
+    const expectedSeq = msg.expectedSeq;
+    // Codex #2: Atomically reserve this exact proposal version on the board BEFORE submitting the question answer
+    // so concurrent proposal replacement or rejection cannot interleave and leave an orphaned committed answer.
+    let reservedOnBoard = false;
+    if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
+      let reserveRefusal: string | null = null;
+      await change(this.baseModelId, (state) => {
+        const res = reserveCoordinationDecisionConfirmation(
+          state,
+          { decisionId: msg.decisionId, expectedSeq, actor },
+          Date.now(),
+        );
+        if (!res.ok) {
+          reserveRefusal = res.reason;
+          return state;
+        }
+        return res.state;
+      });
+      if (reserveRefusal) throw new BranchRefusal(reserveRefusal);
+      reservedOnBoard = true;
+    }
+
+    // AC5: validate and answer the linked question idempotently while the proposal reservation is held.
     let questionResolution: import("@permitzip/bim-kernel").QuestionResolutionOutcome = "not_applicable";
     let questionResolutionNote: string | undefined;
     let questionNote = "";
@@ -1648,18 +1696,29 @@ export class BranchService {
           ? "confirmed project decision"
           : `${preTarget.source.title}${preTarget.source.ref ? ` (${preTarget.source.ref})` : ""}`;
       const answerText = `${preTarget.decision} — Source: ${sourceLabel}`;
-      const ans = await this.opts.answerQuestionOnLine({
-        lineId: qLine,
-        questionId: preTarget.questionId,
-        answer: answerText,
-        actor: liveWho.actor ?? { id: actor.personId, name: actor.personName ?? actor.name, kind: "human" },
-      });
+      let ans: { readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string };
+      try {
+        ans = await this.opts.answerQuestionOnLine({
+          lineId: qLine,
+          questionId: preTarget.questionId,
+          answer: answerText,
+          actor: liveWho.actor ?? { id: actor.personId, name: actor.personName ?? actor.name, kind: "human" },
+        });
+      } catch (err) {
+        if (reservedOnBoard) {
+          await change(this.baseModelId, (state) => releaseCoordinationDecisionReservation(state, msg.decisionId, actor.personId)).catch(() => {});
+        }
+        throw err;
+      }
       if (!ans.ok) {
         const sameAnswerAlreadyLanded =
           ans.alreadyAnswered === true &&
           typeof ans.existingAnswer === "string" &&
           ans.existingAnswer.trim() === answerText.trim();
         if (!sameAnswerAlreadyLanded) {
+          if (reservedOnBoard) {
+            await change(this.baseModelId, (state) => releaseCoordinationDecisionReservation(state, msg.decisionId, actor.personId)).catch(() => {});
+          }
           if (ans.alreadyAnswered) {
             throw new BranchRefusal(
               `Question ${preTarget.questionId} was already answered${ans.existingAnswer ? ` ("${ans.existingAnswer.slice(0, 120)}")` : ""}. Reject this proposal or answer the question directly instead of contradicting the recorded answer.`,

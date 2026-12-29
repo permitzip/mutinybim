@@ -711,6 +711,26 @@ describe("cross-branch coordination sync service (#2793)", () => {
       expect(seen6123 || depStatus === "changed").toBe(true);
     }
 
+    // Codex #5: Stale `expectedSourceRevision` review is refused cleanly when the source branch moved meanwhile!
+    const depId = (await mainAlice.client.request({ type: "coordination_read" })) as Extract<import("../src").BranchServerMessage, { type: "coordination_state" }>;
+    const existingDepId = depId.view.dependencies[0]?.id;
+    if (existingDepId) {
+      const staleReview = await mainAlice.client.request({
+        type: "coordination_dependency_set",
+        items: [{
+          id: existingDepId,
+          kind: "element",
+          targetLine: secretBranch.branch.branchId,
+          reviewFromLine: secretBranch.branch.branchId,
+          expectedSourceRevision: 1,
+          elementIds: ["lvl-roof"],
+          fields: ["elevationMm"],
+          assumption: "Stale review at rev 1",
+        }],
+      });
+      expect(staleReview.type).toBe("request_refused");
+    }
+
     secretAlice.close();
     mainAlice.close();
   });

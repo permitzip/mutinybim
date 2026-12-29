@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { RUNNER_CONTRACT, type ScriptRunner } from "@permitzip/bim-script";
 import type { OfferedFigures } from "@permitzip/bim-script/offered-figures";
@@ -100,9 +99,15 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
           .replace(/^-|-$/g, "")
           .slice(0, 48)
       : "";
-  // Named local agents keep a deterministic run id across reconnects so returning agents retain
-  // ownership of their claims/dependencies; unnamed default sessions keep a unique random id.
-  const runId = options.agentId?.trim() || (namedSlug ? `agent-${namedSlug}` : `local-${randomUUID().slice(0, 8)}`);
+  const personSlug = person
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32);
+  // Deterministic run id per (person, agentName/agentId) so returning local agents retain ownership of
+  // their claims, dependencies, and read cursor across restarts (AC6), while distinct --agent-name/--agent-id
+  // values remain completely independent.
+  const runId = options.agentId?.trim() || (namedSlug ? `agent-${namedSlug}` : `local-${personSlug || "default"}`);
   const activeBranches = createActiveBranchStore();
   const access = { server: options.server, person, runId, activeBranches, ...(options.agentName ? { agentName: options.agentName } : {}), ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
   const models = localModelAccess(access);

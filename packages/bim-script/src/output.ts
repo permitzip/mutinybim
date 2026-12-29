@@ -329,6 +329,8 @@ export type ScriptBranchAction =
         readonly kind: DependencyKind;
         readonly targetLine?: string;
         readonly reviewFromLine?: string;
+        readonly expectedSourceRevision?: number;
+        readonly expectedEventSeq?: number;
         readonly elementIds?: readonly string[];
         readonly fields?: readonly string[];
         readonly questionId?: string;
@@ -680,7 +682,10 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
               id: z.string().trim().min(1).max(100).optional(),
               claimId: z.string().trim().min(1).max(100).optional(),
               kind: z.enum(["element", "assumption", "question", "decision"]),
-              targetLine: z.string().trim().min(1).max(64).optional(),
+              targetLine: z.string().trim().min(1).max(100).optional(),
+              reviewFromLine: z.string().trim().min(1).max(100).optional(),
+              expectedSourceRevision: z.number().int().min(0).optional(),
+              expectedEventSeq: z.number().int().min(0).optional(),
               elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
               fields: z.array(z.string().trim().min(1).max(120)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
               questionId: z.string().trim().min(1).max(120).optional(),
@@ -691,6 +696,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
         )
         .max(40)
         .optional(),
+      removeDependencyIds: z.array(z.string().trim().min(1).max(100)).max(40).optional(),
       replace: z.boolean().optional(),
       handoff: z
         .object({
@@ -703,6 +709,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
         .strict()
         .optional(),
       ackSeq: z.number().int().min(0).optional(),
+      ackEventSeq: z.number().int().min(1).optional(),
     })
     .strict(),
   z
@@ -729,6 +736,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       affectsAreas: z.array(z.string().trim().min(1).max(80)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
       elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
       decisionId: z.string().trim().min(1).max(100).optional(),
+      expectedSeq: z.number().int().min(1).optional(),
       note: z.string().trim().max(COORDINATION_SUMMARY_MAX).optional(),
       shareSource: z.boolean().optional(),
     })
@@ -762,6 +770,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
         action: "coordination_decide",
         mode: val.mode,
         decisionId: val.decisionId ?? "",
+        ...(val.expectedSeq !== undefined ? { expectedSeq: val.expectedSeq } : {}),
         ...(val.note !== undefined ? { note: val.note } : {}),
         ...(val.shareSource !== undefined ? { shareSource: val.shareSource } : {}),
       };

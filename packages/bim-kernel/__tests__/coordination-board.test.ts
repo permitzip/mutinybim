@@ -721,4 +721,127 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(projSecret?.targetLine).toBeUndefined();
     expect(projSecret?.baselineLine).toBeUndefined();
   });
+
+  it("covers R4 kernel guarantees: reverted change restores holds (N2), derivedElementIds redacted (Codex #3), title-change demotes (Codex #7), active-first 200-claim cap, mixed areas, and 25+ distinct watched instances (Codex #4)", () => {
+    const alex = agent("alex", "Alex", "a-1", "Alex Agent");
+    const ben = agent("ben", "Ben", "b-1", "Ben Agent");
+
+    // Codex #7: Changing an older unrelated claim's title to match an incumbent lead demotes it to supporting.
+    let st = EMPTY_COORDINATION_STATE;
+    const cA = upsertCoordinationClaim(st, { line: "b1", actor: alex, title: "Electrical feeders" }, NOW, () => "c-a");
+    expect(cA.ok).toBe(true);
+    if (!cA.ok) return;
+    st = cA.state;
+    const cB = upsertCoordinationClaim(st, { line: "b2", actor: ben, title: "Roof framing" }, NOW + 1000, () => "c-b");
+    expect(cB.ok).toBe(true);
+    if (!cB.ok) return;
+    expect(cB.claim.role).toBe("lead");
+    st = cB.state;
+    const cARenamed = upsertCoordinationClaim(st, { id: "c-a", line: "b1", actor: alex, title: "Roof framing" }, NOW + 2000, () => "unused");
+    expect(cARenamed.ok).toBe(true);
+    if (!cARenamed.ok) return;
+    expect(cARenamed.claim.role).toBe("supporting");
+    expect(cARenamed.claim.leadClaimId).toBe("c-b");
+
+    // 200 completed claims never evict an active lead claim.
+    let capState = cB.state;
+    for (let i = 0; i < 205; i += 1) {
+      const done = upsertCoordinationClaim(
+        capState,
+        { id: `c-done-${i}`, line: `b-done-${i}`, actor: alex, title: `Finished task ${i}`, status: "done" },
+        NOW + 5000 + i,
+        () => `c-done-${i}`,
+      );
+      expect(done.ok).toBe(true);
+      if (!done.ok) return;
+      capState = done.state;
+    }
+    expect(capState.claims.some((c) => c.id === "c-b" && c.role === "lead")).toBe(true);
+
+    // Mixed areas: claim on ["Level 2", "Kitchen"] receives cross-discipline alert from "Level 1".
+    const mixedClaim = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-elec", actor: ben, title: "Mixed area power", scope: { disciplines: ["electrical"], areas: ["Level 2", "Kitchen"] } },
+      NOW,
+      () => "c-mixed",
+    );
+    expect(mixedClaim.ok).toBe(true);
+    if (!mixedClaim.ok) return;
+    const mixedView = buildCoordinationView(
+      {
+        ...mixedClaim.state,
+        nextSeq: 11,
+        events: [
+          { seq: 10, id: "ev-l1", sourceLine: "b-mech", sourceRevision: 2, actor: alex, at: new Date(NOW).toISOString(), kind: "element_changed", deltas: [], affectedDisciplines: ["electrical"], area: "Level 1", affectedAreas: ["Level 1"], summary: "Level 1 update" },
+        ],
+      },
+      { line: "b-elec", lineName: "Electrical", actor: ben, readableLines: new Map([["b-elec", "Electrical"], ["b-mech", "Mech"]]) },
+    );
+    expect(mixedView.relevantChanges).toHaveLength(1);
+
+    // Claude N2: Reverted change (10,800 -> 12,400 -> 10,800) reports `holds` when live snapshot confirms 10,800!
+    const depRes = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: ben,
+        items: [{
+          origin: "declared",
+          kind: "element",
+          targetLine: "b-mech",
+          elementIds: ["rtu-1"],
+          derivedElementIds: ["secret-type-1"],
+          fields: ["weight"],
+          baseline: { "rtu-1": { weight: 10800 } },
+          baselineLine: "b-mech",
+          assumption: "Beams sized for 10,800 lb",
+        }],
+      },
+      NOW,
+      () => "dep-revert",
+    );
+    expect(depRes.ok).toBe(true);
+    if (!depRes.ok) return;
+    const withRevertEvents = {
+      ...depRes.state,
+      nextSeq: 20,
+      events: [
+        { seq: 11, id: "e-up", sourceLine: "b-mech", sourceRevision: 2, actor: alex, at: new Date(NOW + 1000).toISOString(), kind: "element_changed" as const, elementId: "rtu-1", deltas: [{ field: "typeValues.weight", previous: 10800, next: 12400 }], summary: "10,800 -> 12,400" },
+        { seq: 12, id: "e-back", sourceLine: "b-mech", sourceRevision: 3, actor: alex, at: new Date(NOW + 2000).toISOString(), kind: "element_changed" as const, elementId: "rtu-1", deltas: [{ field: "typeValues.weight", previous: 12400, next: 10800 }], summary: "12,400 -> 10,800" },
+      ],
+    };
+    const revertedView = buildCoordinationView(withRevertEvents, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mechanical"]]),
+      readLiveBaseline: () => ({ "rtu-1": { weight: 10800 } }),
+    });
+    expect(revertedView.dependencies[0]?.status).toBe("holds");
+
+    // Codex #3: Redacted source strips `derivedElementIds` too (no restricted type ID leaked!).
+    const redactedDerivedView = buildCoordinationView(depRes.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"]]),
+    });
+    expect(redactedDerivedView.dependencies[0]?.sourceRedacted).toBe(true);
+    expect(redactedDerivedView.dependencies[0]?.derivedElementIds).toBeUndefined();
+    expect(redactedDerivedView.dependencies[0]?.elementIds).toEqual(["rtu-1"]);
+
+    // Codex #4: 25 user elementIds + 25 distinct derivedElementIds stay completely untruncated!
+    const manyIds = Array.from({ length: 25 }, (_, i) => `inst-${i}`);
+    const manyTypes = Array.from({ length: 25 }, (_, i) => `type-${i}`);
+    const manyDep = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: manyIds, derivedElementIds: manyTypes, assumption: "25 rooftop units" }] },
+      NOW,
+      () => "dep-many",
+    );
+    expect(manyDep.ok).toBe(true);
+    if (!manyDep.ok) return;
+    expect(manyDep.saved[0]?.elementIds).toHaveLength(25);
+    expect(manyDep.saved[0]?.derivedElementIds).toHaveLength(25);
+  });
 });

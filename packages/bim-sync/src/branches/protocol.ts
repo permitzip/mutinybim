@@ -123,6 +123,10 @@ const coordinationDependencyInputSchema = z
     targetLine: z.string().trim().min(1).max(100).optional(),
     /** Optional readable source line id or name to snapshot the refreshed baseline from. */
     reviewFromLine: z.string().trim().min(1).max(100).optional(),
+    /** Optional expected revision of `reviewFromLine` displayed to the reviewer; refuses stale reviews. */
+    expectedSourceRevision: z.number().int().min(0).optional(),
+    /** Optional latest matching event sequence displayed to the reviewer; refuses if a newer alert arrived. */
+    expectedEventSeq: z.number().int().min(0).optional(),
     elementIds: scopeTokens,
     fields: scopeTokens,
     questionId: z.string().trim().min(1).max(120).optional(),

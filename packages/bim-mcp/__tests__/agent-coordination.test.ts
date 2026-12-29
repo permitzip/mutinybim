@@ -525,6 +525,48 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       await agent.save(`branches.setCoordinationPolicy(ctx, { routine: "ask_each_time" });`, "main");
       const livePol = reported(await agent.run(`ctx.report("pol", branches.coordinationPolicy(ctx));`, bStruct, "{}"), "pol");
       expect(livePol).toEqual({ routine: "ask_each_time" });
+
+      // Switch back to autonomous to verify R4 MCP fixes end-to-end through real bim_run_script + bim_apply_output:
+      await agent.save(`branches.setCoordinationPolicy(ctx, { routine: "autonomous" });`, "main");
+
+      // N3 / Codex #6: Quiet dependency targeting readable "main" is NOT falsely redacted as sourceRedacted!
+      const quietDep = await agent.save(
+        `branches.dependOn(ctx, { dependencies: [{ id: "dep-quiet-main", targetLine: "main", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Sized for Main RTU-3" }] });`,
+        bStruct,
+      );
+      expect(quietDep.saved.status).toBe("saved");
+      const boardQuiet = reported(await agent.run(`ctx.report("board", branches.coordination(ctx));`, bStruct, "{ coordination: true }"), "board") as {
+        dependencies: readonly { id: string; status: string; sourceRedacted?: boolean; baseline?: unknown }[];
+      };
+      const projQuiet = boardQuiet.dependencies.find((d) => d.id === "dep-quiet-main");
+      expect(projQuiet?.status).toBe("holds");
+      expect(projQuiet?.sourceRedacted).toBeUndefined();
+      expect(projQuiet?.baseline).toBeDefined();
+
+      // N1 / Codex #1: All four advertised script inputs pass strict output schema and execute cleanly via MCP!
+      const reviewRes = await agent.save(
+        `branches.dependOn(ctx, { dependencies: [{ id: "dep-quiet-main", reviewFromLine: "main", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Reviewed against Main RTU-3" }] });`,
+        bStruct,
+      );
+      expect(reviewRes.saved.status).toBe("saved");
+
+      const ackEvRes = await agent.save(`branches.dependOn(ctx, { ackEventSeq: 1 });`, bStruct);
+      expect(ackEvRes.saved.status).toBe("saved");
+
+      const rmDepRes = await agent.save(`branches.dependOn(ctx, { removeDependencyIds: ["dep-quiet-main"] });`, bStruct);
+      expect(rmDepRes.saved.status).toBe("saved");
+
+      const expProp = await agent.save(
+        `branches.decide(ctx, { action: "propose", id: "dec-exp-seq", title: "Curb spec", decision: "Use 18 in. curb", source: { kind: "meeting", title: "OAC #5" } });`,
+        bMech,
+      );
+      expect(expProp.saved.status).toBe("saved");
+      const decSeq = (expProp.saved.decision as { seq?: number } | undefined)?.seq ?? 1;
+      const expConfirm = await agent.save(
+        `branches.decide(ctx, { action: "confirm", decisionId: "dec-exp-seq", expectedSeq: ${decSeq} });`,
+        bMech,
+      );
+      expect(expConfirm.saved.status).toBe("saved");
     } finally {
       await agent.close();
       await models.close();

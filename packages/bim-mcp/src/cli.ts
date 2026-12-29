@@ -43,6 +43,7 @@ export interface CliOptions {
   readonly models: readonly string[];
   readonly person: string | null;
   readonly agentName: string | null;
+  readonly agentId: string | null;
   readonly approve: "ask" | "auto";
   readonly readOnly: boolean;
   readonly scripts: boolean;
@@ -59,7 +60,7 @@ export interface CliOptions {
 }
 
 export const USAGE =
-  "usage: mutinybim-mcp [--http [--port 3333] [--host 127.0.0.1]] [--model-server ws://host:port/sync] [--model <id> ...] [--approve ask|auto] [--read-only] [--no-scripts] [--runner local|container [--runner-image <tag>]] [--packs none|all|<family,…>] [--files <dir>] [--render-url <url>]";
+  "usage: mutinybim-mcp [--http [--port 3333] [--host 127.0.0.1]] [--model-server ws://host:port/sync] [--model <id> ...] [--person <name>] [--agent-name <name>] [--agent-id <id>] [--approve ask|auto] [--read-only] [--no-scripts] [--runner local|container [--runner-image <tag>]] [--packs none|all|<family,…>] [--files <dir>] [--render-url <url>]";
 
 export function parseArgs(argv: readonly string[]): CliOptions | { readonly error: string } {
   let transport: CliOptions["transport"] = "stdio";
@@ -69,6 +70,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | { readonly erro
   const models: string[] = [];
   let person: string | null = null;
   let agentName: string | null = null;
+  let agentId: string | null = null;
   let approve: CliOptions["approve"] = "ask";
   let readOnly = false;
   let scripts = true;
@@ -93,6 +95,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | { readonly erro
       else if (arg === "--model") models.push(value());
       else if (arg === "--person") person = value();
       else if (arg === "--agent-name") agentName = value();
+      else if (arg === "--agent-id") agentId = value();
       else if (arg === "--approve") {
         const v = value();
         if (v !== "ask" && v !== "auto") throw new Error(`--approve is ask or auto, not ${v}.`);
@@ -122,7 +125,7 @@ export function parseArgs(argv: readonly string[]): CliOptions | { readonly erro
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) return { error: `--port is a port number. ${USAGE}` };
   if (runnerImage !== null && runner !== "container") return { error: `--runner-image needs --runner container. ${USAGE}` };
-  return { transport, port, host, modelServer, models: models.length > 0 ? models : ["demo"], person, agentName, approve, readOnly, scripts, runner, runnerImage, packs, files, renderUrl };
+  return { transport, port, host, modelServer, models: models.length > 0 ? models : ["demo"], person, agentName, agentId, approve, readOnly, scripts, runner, runnerImage, packs, files, renderUrl };
 }
 
 export { starterModel };
@@ -221,6 +224,7 @@ async function serveLocal(
     server, repoRoot, approve: options.approve, readOnly: options.readOnly, scripts: options.scripts,
     ...(options.person ? { person: options.person } : {}),
     ...(options.agentName ? { agentName: options.agentName } : {}),
+    ...(options.agentId ? { agentId: options.agentId } : {}),
     figures,
     ...(meshFiles ? { meshFiles } : {}),
     ...(linkedSurfaces ? { linkedSurfaces } : {}),

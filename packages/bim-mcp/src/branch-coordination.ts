@@ -64,9 +64,12 @@ export function coordinationLines(
   for (const dep of coord.dependencies) {
     for (const ev of dep.matchingEvents) add(ev.sourceLine);
     for (const drift of dep.baselineDrifts ?? []) add(drift.sourceLine);
-    // Do NOT include unverified stored `dep.targetLine` here: if a target later goes private or
-    // is closed, it must not poison coordination reads on this branch (only lines actually quoted
-    // in returned records need open-access revalidation).
+    // Include server-visible target and baseline provenance so quiet dependencies on readable branches
+    // are confirmed openable instead of falsely redacted (Claude N3 / Codex #6).
+    if (!dep.sourceRedacted) {
+      add(dep.targetLine);
+      add(dep.baselineLine);
+    }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);
   for (const d of coord.pendingConfirmations) {
@@ -120,6 +123,7 @@ export async function readBranchCoordination(
         baselineRevision: _dropBaselineRev,
         baseline: _dropBaseline,
         baselineDrifts: _dropDrifts,
+        derivedElementIds: _dropDerived,
         ...safeDep
       } = dep;
       return {
@@ -366,15 +370,20 @@ export async function executeCoordinationAction(
       if (r.message) messages.push(r.message);
     }
     if (action.handoff) {
-      const r = await session.request({
-        type: "coordination_handoff",
-        summary: action.handoff.summary,
-        ...(action.handoff.note ? { note: action.handoff.note } : {}),
-        ...(action.handoff.elementIds ? { elementIds: action.handoff.elementIds } : {}),
-        ...(action.handoff.affectedDisciplines ? { affectedDisciplines: action.handoff.affectedDisciplines } : {}),
-        ...(action.handoff.affectedAreas ? { affectedAreas: action.handoff.affectedAreas } : {}),
-        ...agentTag,
-      });
+      let r: BranchServerMessage;
+      try {
+        r = await session.request({
+          type: "coordination_handoff",
+          summary: action.handoff.summary,
+          ...(action.handoff.note ? { note: action.handoff.note } : {}),
+          ...(action.handoff.elementIds ? { elementIds: action.handoff.elementIds } : {}),
+          ...(action.handoff.affectedDisciplines ? { affectedDisciplines: action.handoff.affectedDisciplines } : {}),
+          ...(action.handoff.affectedAreas ? { affectedAreas: action.handoff.affectedAreas } : {}),
+          ...agentTag,
+        });
+      } catch (err) {
+        return failWith(err instanceof Error ? err.message : COORDINATION_UNAVAILABLE);
+      }
       if (r.type !== "coordination_state") {
         return failWith(r.type === "request_refused" ? r.reason : COORDINATION_UNAVAILABLE);
       }
@@ -383,12 +392,17 @@ export async function executeCoordinationAction(
       if (r.message) messages.push(r.message);
     }
     if (action.ackSeq !== undefined || action.ackEventSeq !== undefined) {
-      const r = await session.request({
-        type: "coordination_ack",
-        ...(action.ackSeq !== undefined ? { seenSeq: action.ackSeq } : {}),
-        ...(action.ackEventSeq !== undefined ? { eventSeq: action.ackEventSeq } : {}),
-        ...agentTag,
-      });
+      let r: BranchServerMessage;
+      try {
+        r = await session.request({
+          type: "coordination_ack",
+          ...(action.ackSeq !== undefined ? { seenSeq: action.ackSeq } : {}),
+          ...(action.ackEventSeq !== undefined ? { eventSeq: action.ackEventSeq } : {}),
+          ...agentTag,
+        });
+      } catch (err) {
+        return failWith(err instanceof Error ? err.message : COORDINATION_UNAVAILABLE);
+      }
       if (r.type !== "coordination_state") {
         return failWith(r.type === "request_refused" ? r.reason : COORDINATION_UNAVAILABLE);
       }
