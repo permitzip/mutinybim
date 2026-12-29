@@ -134,6 +134,24 @@ describe("a soffit in a section", () => {
     expect([2716, 2800].map((y) => filled(m.head, 3000, y))).toEqual([true, false]);
   });
 
+  it("stops the skirt at both sides of a pitched roof without tilting the board", () => {
+    const m = room(soffit);
+    // Underside rises east from 3000. At the two cuts the heights are 3250 and 4250.
+    m.ok({
+      type: "create_element", elementId: "roof", kind: "architecture.roof", levelId: "L2",
+      placement: { kind: "area", outline: rect(0, 0, 6000, 4000) },
+      values: { "architecture.base_offset_mm": -1000, "architecture.slope_rise": 0.25, "architecture.slope_direction_deg": 0 },
+    });
+    const index = buildViewPickIndex(m.head, viewOf(m.head));
+    for (const x of [1000, 5000]) {
+      const top = 3000 + x / 4;
+      // Above the joint the roof itself is filled. Test the soffit's own cut.
+      expect(pickAt(index, { x: x + 1000, y: top - 25 }, 2)).toContain("clg");
+      expect(pickAt(index, { x: x + 1000, y: top + 25 }, 2)).not.toContain("clg");
+      expect([2690, 2710].map(y => filled(m.head, x, y))).toEqual([false, true]);
+    }
+  });
+
   it("runs the skirt to the next storey when no floor is drawn, and has none with nothing over it", () => {
     const m = room(soffit).head;
     expect([3900, 4100].map((y) => filled(m, 970, y))).toEqual([true, false]);
