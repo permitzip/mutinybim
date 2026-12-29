@@ -4,6 +4,7 @@
  * page works without a script. `client/my-models.ts` adds Find, retries for
  * pictures still being drawn, local dates and focus.
  */
+import { openHref, openingSheet } from "./model-opening";
 import type { ReactNode } from "react";
 import { randomUUID } from "node:crypto";
 import { Button, buttonVariants, ChoiceChip, cn, Field, FieldHint, Input, Label, Menu, MenuItem, MenuPanel, MenuTrigger, NativeSelect, Paper, PaperDrawing } from "@permitzip/bim-ui";
@@ -60,7 +61,13 @@ const RAISED = "ring-2 ring-(--mutiny-selection) ring-offset-2 ring-offset-(--mu
 /** Spaces alone are no name. The browser says so before the form is sent, so nothing chosen in it is lost. */
 const NAMED = { pattern: ".*\\S.*", title: "Type a name" };
 
-const openHref = (id: string) => `/m/${id}?view=plan`;
+function MainLink({ id }: { id: string }) {
+  const target = openingSheet(id);
+  if (target?.sheet === "ifc") return <span>Linked IFC · Opens in 3D · </span>;
+  if (target?.sheet === "level") return <span>Source contains only a level · </span>;
+  if (target?.branch === "main") return <span>Opens sheet {target.sheet} · <a className="underline" href={`/m/${id}?view=3d`}>3D</a> · </span>;
+  return target ? <span>Opens branch · {target.sheet} · <a className="underline" href={`/m/${id}?view=plan`}>Open Main</a> · </span> : null;
+}
 
 /** One sheet in the grid: paper, then its name with what you can do, then a line about it. */
 function Tile({ name, find = name, paper, actions, children, href, testid }: {
@@ -153,7 +160,7 @@ function OwnModel({ m, organizations }: { m: ModelRow; organizations: string }) 
         <DeleteItem m={m} question={`Delete “${m.name}”? People editing it are disconnected and lose access, and its printed and issued sets are deleted. This can't be undone from here.`} />
       </MoreMenu>
     </>}>
-      {organizations && `Shared with ${organizations} · `}<Day iso={m.updated_at} relative />
+      {organizations && `Shared with ${organizations} · `}<MainLink id={m.id} /><Day iso={m.updated_at} relative />
     </Tile>
   );
 }
@@ -164,7 +171,7 @@ function SharedModel({ m }: { m: SharedModelRow }) {
     <Tile name={m.name} find={`${m.name} ${whose}`} href={openHref(m.id)} paper={<Picture id={m.id} />} testid="shared-model" actions={
       <MoreMenu name={m.name}><MenuLink href={`/models/${m.id}/files`}>Files</MenuLink></MoreMenu>
     }>
-      {whose}, <Day iso={m.updated_at} relative />{m.role === "edit" ? null : ", view only"}
+      <MainLink id={m.id} />{whose}, <Day iso={m.updated_at} relative />{m.role === "edit" ? null : ", view only"}
     </Tile>
   );
 }
