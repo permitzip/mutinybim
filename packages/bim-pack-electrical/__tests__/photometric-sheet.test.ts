@@ -184,6 +184,26 @@ describe("normal workplane heatmap", () => {
     expect(findings(model)).toEqual([]);
     expect(printed(lightingSet()).filter(p => p.kind === "fill" && colors.includes(p.color ?? ""))).toEqual([]);
   });
+  it("keeps a selected room visible after creating its Space and counts their shared grid once", () => {
+    const model = run(heatmap(), [{ type: "make_spaces_from_rooms", roomIds: ["room-100"] }]);
+    const result = evaluateNormalPhotometrics(model, { spaceIds: ["room-100", "space:room-100"] });
+    expect(result.spaces.map(grid => grid.spaceId)).toEqual(["space:room-100"]);
+    expect(result.unresolvedSpaceIds).toBeUndefined();
+    expect(printed(model).some(p => p.kind === "fill" && measuredOverlay in p)).toBe(true);
+  });
+
+  it("retains available readings but marks a partly missing selection as not checked", () => {
+    const spaceIds = ["room-100", "gone", "gone"];
+    const model = heatmap(spaceIds);
+    const result = evaluateNormalPhotometrics(model, { spaceIds });
+    expect(result).toMatchObject({ status: "not_checked", pass: false, unresolvedSpaceIds: ["gone"] });
+    const ink = printed(model);
+    expect(ink.some(p => p.kind === "fill" && measuredOverlay in p)).toBe(true);
+    expect(ink.filter(p => p.kind === "text").map(p => p.text)).toEqual(expect.arrayContaining([
+      expect.stringContaining("NOT CHECKED"), expect.stringContaining("Incomplete selection"),
+    ]));
+  });
+
   it("never counts key swatches or an unrelated room as measured ink", () => {
     expect(findings(heatmap(["other-room"]))).toHaveLength(1);
     const away = run(heatmap(), [{ type: "set_view_crop", viewId: "plan",
