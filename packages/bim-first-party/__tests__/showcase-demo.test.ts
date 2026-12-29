@@ -2916,7 +2916,7 @@ describe("createShowcaseDemoModel", () => {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SA7-T1-A");
       } else if (sh.number === "M-407R") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const words of ["RS-R1", "RS-R2", "Neutral diameter", "Separate sleeve"]) expect(printed).toContain(words);
+        for (const words of ["RS-R1", "RS-R2", "NEUTRAL DIAMETER", "SEPARATE SLEEVE"]) expect(printed).toContain(words);
       } else if (sh.number === "M-318") {
         // Two panels in a section and a plan, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

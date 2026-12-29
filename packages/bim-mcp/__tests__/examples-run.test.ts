@@ -2891,7 +2891,7 @@ export default defineScript({
     expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({ template: "struct.asce7_seismic_base_shear", options: { r: 8, r_source: "ASCE 7-22 Table 12.2-1, steel special moment frame (example value)", hn_ft: 100 } });
     const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("403.696");
-    expect(svg).toContain("SETS Cs");
+    expect(svg).toContain("SETS CS");
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {

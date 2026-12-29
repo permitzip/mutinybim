@@ -29,7 +29,7 @@ describe("Showcase M-407 duct cut list", () => {
     const scene = buildSheetSceneFor(live, ROUND_BLANKS_SHEET, { projectName: "Showcase" });
     const words = sceneToSvg(scene).replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/[\s\u00a0]+/g, " ");
     for (const text of ["RS-R1", "RS-R2", "Round joint", "Separate sleeve", "inside diameter", width + " maximum blank width", "longitudinal seam", "Neutral diameter " + diameter])
-      expect(words).toContain(text);
+      expect(words).toContain(drawingCaps(text));
     expect(sheetProof(live, ROUND_BLANKS_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
   });
 
