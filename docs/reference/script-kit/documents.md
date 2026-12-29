@@ -6310,6 +6310,8 @@ reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview
 
 Topics: source mount, relink, intake, immutable originals, alias, conflicting aliases, copy, copying linked files, link, collision, renamed root, read-only share
 
+Search phrases: check linked files before copying, check conflicting aliases
+
 <details><summary>Example script</summary>
 
 ```ts

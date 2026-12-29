@@ -5505,6 +5505,7 @@ export default defineScript({
   },
   {
     name: "documents.reviewSourceIntake",
+    searchPhrases: ["check linked files before copying", "check conflicting aliases"],
     summary: "Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files. A mount needs one exact verified candidate. Duplicate or occupied destinations stay blocked while unrelated rows can be ready. Only the operator's local source command can probe original bytes or record a reviewed plan.",
     signature: "reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview",
     example: layout(`    const report = documents.reviewSourceIntake({
