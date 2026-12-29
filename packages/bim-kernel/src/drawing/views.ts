@@ -121,7 +121,7 @@ import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphi
 import type { SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
 import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
-import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
+import { PartLabelIndex, autoPartMark, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
@@ -1088,7 +1088,7 @@ function seedPartLabelObstacles(
       // For unmarked paper-only symbols (e.g. hundreds of small schematic devices), use a conservative paper-space bound to avoid a redundant full resolve pass; compute exact bounds for marked or model-sized parts.
       const t = model.elements[el.typeId];
       const sym = t?.kind === "part_type" ? t.definition.symbol : undefined;
-      const displayMark = el.mark || (t?.kind === "part_type" ? (t.definition.typeMark ?? "") : "");
+      const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
       const paperOnly = !displayMark && sym !== undefined && sym.length > 0 && sym.every((s) => s.units === "paper");
       if (paperOnly) {
         const r = 5.0 * symScale * frame.scale + partPad;
@@ -1470,6 +1470,7 @@ function drawPlan(
           resolvedPlan: dp.resolved,
           noHiddenLines: p.noHiddenLines,
           showMark: showPartMark,
+          typeMarkFallback: view.props?.typeMarkFallback,
           markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
           onMarkUnresolved,
           fill: (pts, grey) => {
@@ -1557,7 +1558,7 @@ function drawPlan(
     if (el.kind === "run_segment") return view.props?.showLineCodes !== false && !!systemLineCode(model.elements, el.systemId);
     if (el.kind !== "part") return false;
     const t = model.elements[el.typeId];
-    const displayMark = el.mark || (t?.kind === "part_type" ? (t.definition.typeMark ?? "") : "");
+    const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
     if (marksShown && Boolean(displayMark) && !taggedHere.has(el.id)) return true;
     return view.props?.showClearanceOutlines !== false && t?.kind === "part_type" && (t.definition.clearances?.length ?? 0) > 0;
   });
@@ -2280,6 +2281,7 @@ function drawPlanConnections(
       scale: p.scale,
       symbolScale: symScale,
       showMark: marksShown,
+      typeMarkFallback: view.props?.typeMarkFallback,
       fill: (pts, grey) => {
         for (const piece of clipFillToPainter(p, pts)) {
           p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(tone !== "ink" ? { tone } : {}) });
@@ -6427,7 +6429,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
   seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, taken, symScale, (el, look) => {
     if (!marksShown || !partAnchorVisible(p, el.position)) return;
     const pt = model.elements[el.typeId];
-    const displayMark = el.mark || (pt?.kind === "part_type" ? (pt.definition.typeMark ?? "") : "");
+    const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
     if (!displayMark || taggedHere.has(el.id)) return;
     if (view.props?.hideDeviceMarks === true) {
       if (pt?.kind === "part_type" && isRepetitiveDevicePartCategory(pt.definition.category)) return;
@@ -6513,6 +6515,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
   const coveringRuns = marksShown ? labelCoverIn(model, view).coveringRuns() : undefined;
   for (const dp of markParts) {
     drawPartSymbol(model, dp.el, noop, noop, dp.planSymbol, dp.detail, {
+      typeMarkFallback: view.props?.typeMarkFallback,
       scale: frame.scale,
       symbolScale: symScale,
       showMark: true,

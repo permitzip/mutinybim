@@ -1080,8 +1080,8 @@ describe("createShowcaseDemoModel", () => {
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648, three steel roofs on S-637 and S-638, and P-119's flat roof.
-    // S-656 adds two crossed roofs, S-640 and S-634 one each, and G-057 one shed roof from its asset basis.
-    expect(count("architecture.roof")).toBe(45);
+    // S-656 adds two crossed roofs, S-640 and S-634 one each, and G-057 a shed roof and a two-plane gable from its asset basis.
+    expect(count("architecture.roof")).toBe(47);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -2220,6 +2220,12 @@ describe("createShowcaseDemoModel", () => {
         expect(floor).toMatchObject({ kind: "slab", thickness: 150 });
         expect(floor?.kind === "slab" ? floor.outline : []).toHaveLength(6);
         expect(roof).toMatchObject({ kind: "architecture.roof", values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.05, "architecture.base_offset_mm": 3400 }) });
+        // The east bay's gable is two native shed planes from one declared cover, rising from opposite eaves to YM.
+        for (const [plane, direction] of [["south", 90], ["north", 270]] as const) {
+          expect(model.elements[`propagation-hall-envelope-east-gable-plane-${plane}`]).toMatchObject({ kind: "architecture.roof",
+            values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.15, "architecture.slope_direction_deg": direction, "architecture.base_offset_mm": 3400 }) });
+        }
+        expect(model.elements["propagation-hall-envelope-east-gable"]).toBeUndefined();
         // The revised line rises 50 mm over 12 m, or 2 mm over 480 mm on paper.
         // A bounds box, the original descending grade or a text-only sheet all fail.
         expect(scene.primitives.some((p) => p.kind === "line" && Math.abs(Math.abs(p.b.x - p.a.x) - 480) < 0.01 &&
@@ -3349,8 +3355,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain(drawingCaps("3050 mm"));
         expect(plain).toContain(drawingCaps("Rebuilt members: 1. Held legs: 1."));
         expect(plain).toContain(drawingCaps("FLOOR AND ROOF FROM GRID STATIONS"));
-        // 12 m at 5% lifts the X1 underside from 3400 to 4000 mm.
-        expect(plain).toContain(drawingCaps("its underside is 4000 mm and its top 4200 mm"));
+        // 5 m at 15% lifts the gable's ridge underside from 3400 to 4150 mm.
+        expect(plain).toContain(drawingCaps("the ridge underside is 4150 mm and its top 4350 mm"));
+        expect(plain).toContain(drawingCaps("4 native elements in all"));
       }
       if (sh.number === "G-025") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
