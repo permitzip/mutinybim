@@ -318,6 +318,15 @@ describe("the egress route block", () => {
     expect(spec.sections?.map((s) => s.title)).toEqual(["Routes", "Stretch by stretch"]);
     expect(spec.sections?.[0]?.rows[0]?.slice(0, 2)).toEqual(["Office", "Continuous"]);
     const sheet = [cmd({ type: "create_sheet", sheetId: "sh", number: "A-900", name: "X", discipline: "architecture" }), cmd({ type: "add_field_block", itemId: "b", sheetId: "sh", at: { x: 20, y: 20 }, block: { template: "Routes", title: "ROUTES", calc: { template: EGRESS_ROUTE_SHEET_ID, options } } })];
+    const reference = cmd({ type: "create_3d_view", viewId: "linked", name: "Linked detail", lookFrom: "south_west", projection: "orthographic",
+      cropBox: { center: { x: 0, y: 0, z: 0 }, halfSize: { x: 5000, y: 5000, z: 5000 }, rotationDeg: 0 },
+      references: { building: { visible: true, halftone: true } } });
+    const withReference = model(...sheet, reference);
+    expect(findImpactedSheets(model(...sheet), withReference).map(x => x.sheetId)).toContain("sh");
+    const held = egressRouteSheetSpec(withReference, { options });
+    if ("refused" in held) throw new Error(held.refused);
+    expect(held.citations?.[0]?.note).toContain("building");
+    expect(held.sections?.[1]?.rows.flat().join(" ")).toContain("Check linked models");
     expect(findImpactedSheets(model(...sheet), model(...sheet, cabinet("new", "G", 10_500, 1500, 1000, 400))).map((x) => x.sheetId)).toContain("sh");
   });
 
