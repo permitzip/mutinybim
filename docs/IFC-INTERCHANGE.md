@@ -8,7 +8,7 @@ The bounded export refuses project names, project numbers, combined building nam
 
 ## Services on a surveyed site
 
-For a small coordination file the IFC4 profile also accepts straight round or rectangular supply ducts, heating water supply pipes and storm pipes, with two-port elbows. Each joint must point back to its mate on the same storey and system. Each system must have exactly its authored members. The straight pieces are swept solids and the elbows are open tessellated surfaces. Insulation, branches, flex, equipment and other services remain outside this profile.
+For a small coordination file the IFC4 profile also accepts straight round or rectangular supply ducts, heating water supply pipes and storm pipes, with two-port elbows. Each joint must point back to its mate on the same storey and system. Each system must have exactly its authored members. The straight pieces are swept solids and the elbows are open tessellated surfaces. Insulation, branches, flex and other services remain outside this profile.
 
 A named metre CRS may include horizontal and vertical datums and a grid scale of 1. IFC4 applies one scale to all three axes. The project grid factor acts horizontally, so any other factor is refused before writing a file to preserve elevations. Scripts request this profile with `documents.exportModel(ctx, { format: "ifc", schema: "IFC4" })`. The writer emits one closed prism for each terrain triangle. Use the example from Showcase G-938 in a separate blank model. The full Showcase contains unsupported products.
 
@@ -20,6 +20,15 @@ python packages/bim-ifc-witness/interchange/review_services_site_ifc.py services
 ```
 
 The optional IfcOpenShell check compares the six joints, 18 ports, service bodies, survey frame and two terrain prisms to the example inputs. It also removes a joint and expects verification to fail. The two schemas differ in their coordinate-list layout and the default writer retains its original site transform.
+
+## Equipment on a supply duct
+
+The profile also writes air terminals and mechanical equipment joined to supply ducts. Each one is written with its own type, its duct ports nested in it, a port joint at each duct end, and membership in the duct's system. The type needs one plain box body and fixed supply air duct openings, with no parameters, positions, clearances, sections, performance curves or operating schedule. Custom materials, schematics, datum frames and interactive behaviors are outside the profile. The placed part must stand on its storey without mounting, hosts, values or served links. A joint between two parts, an unused type, or any other connector stops the export with the reason. Showcase G-943 describes the example.
+
+```sh
+node packages/bim-cli/bin/mutiny.mjs new equipment.model.json --example ifc-interchange-equipment
+node packages/bim-cli/bin/mutiny.mjs export ifc equipment.model.json --schema IFC4 --out equipment.ifc
+```
 
 ## Text and remote models
 
@@ -57,6 +66,25 @@ What it can't tell you:
 - Changes to the project's settings aren't checked or carried over. Records an ordinary IFC export doesn't write, such as views, are counted in the report. So are construction stages of the model's own: only an export that asks for the work schedule (`include4d`) writes those, and it can't be combined with `--base`. Room boundaries and wall connections in the file still describe a moved object where it was.
 
 Known limits: the export can stop although nothing would be lost, when the model has a phase or a material of its own from before the import, or when a material, layer set or level was added since that has a name or height the file also uses. A model with pipes whose product or size was chosen at the import can stop, because the file is read again without those choices. With `--keep-original` it can go through, and the pipes stay as the file has them. If such a pipe was deleted from the model, it is still in the new file and the report doesn't name it. An object without property sets that an older version rounded, and that you then move further than 0.1 mm, can end up to 0.05 mm out in x and in y. When this version no longer reads an object, a group, phase or construction stage that was taken off it since the import doesn't show. An object the file places along an alignment can't be moved. An object with property sets that was moved before its level was renamed stops too; give the level its old name for the export. So does a level renamed in an older version, which left the marks as they were, and one renamed since when a wall with openings on it was imported before marks held the extra cut around those.
+
+## What an import remembers
+
+When an IFC import has landed on its branch, the server adds one more record to it, of kind `ifc_import`. It holds what the import knew when it ran:
+
+- the file: its SHA-384, taken from the very bytes that were read, and its schema
+- where the link sat, and which level each storey went on, or that it isn't known
+- the active phase and group, fingerprints of the phases, groups and grid lines the model had, its true north, add-ons and connector tolerance
+- the choices a person made for its pipes: slopes, sizes, and products for materials the model didn't know
+- copies of the levels the model had, and of its materials and layer sets that the import used, with the materials those layer sets are made of, or whose name it wanted
+- fingerprints of what the import made that carries no mark of its own, and what the model refused
+
+Read it in a script with [`ifc.imports`](reference/script-kit/ifc.md). It is a note about the import, not part of the building: no export writes it, and it isn't drawn, scheduled or counted among the elements that changed between two saved versions. The export onto the original doesn't use it yet.
+
+- In a merge it comes with a discipline the import brought in: architecture if it is among them, else the first by name. Leads limited to certain levels never cover the record, so it needs the discipline's general lead, or else the project lead, even when a limited lead covers everything else. It can also need an approval the rest of a merge doesn't, when Main got that discipline's things after the import. A model without one works as before, and so does one whose record is damaged.
+- It is the last change of the import, and the history calls it "IFC import record". The editor's Undo covers only your own changes, so it reaches neither the import nor the record.
+- It can be deleted once no object, level, type or property set of that import is left in the model. Materials and layer sets don't hold it.
+- A whole record is at most 512 KB, as it is stored. Above that it leaves out the copies first, then other lists, as few as it can, and names them in `leftOut`. If that isn't enough, the import leaves no record and the server's log says so. The choices go last. A list of choices that is neither in the record nor in `leftOut` means none were made.
+- An older version of MutinyBIM keeps the record as it is. An ordinary IFC export there counts it among the records it didn't write, and it can be deleted there at any time.
 
 ## Try it on synthetic data
 
