@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { z } from 'zod'
 import { readAnswer } from '@permitzip/bim-editor/contracts/read-answer'
 
 const reviewAnswer = z.looseObject({ current: z.boolean() })
 export function useCurrentReview(reviewUrl: string, version?: string) {
-  const [state, setState] = useState<'pending' | 'current' | 'retrying' | 'lost'>('pending')
+  // A prior answer cannot authorize even the first render of a different copy.
+  // Revisiting the old copy after a switch also needs a fresh check.
+  const copy = useMemo(() => ({ reviewUrl, version }), [reviewUrl, version])
+  type Status = 'pending' | 'current' | 'retrying' | 'lost'
+  const [answer, setAnswer] = useState<{ copy: typeof copy, status: Status }>()
   useEffect(() => {
-    if (!version) {
-      setState('pending')
-      return
-    }
-    const expected = version
+    if (!copy.version) return
+    const expected = copy.version
+    const setState = (status: Status) => setAnswer({ copy, status })
     let pending: AbortController | undefined
     let timer: number | undefined
     function pause() {
@@ -32,7 +34,7 @@ export function useCurrentReview(reviewUrl: string, version?: string) {
       timer = window.setTimeout(() => controller.abort(), 8000)
       let ok = false
       try {
-        const response = await fetch(reviewUrl, {
+        const response = await fetch(copy.reviewUrl, {
           headers: { 'x-approval-version': expected }, redirect: 'error', credentials: 'same-origin',
           cache: 'no-store', signal: controller.signal,
         })
@@ -64,6 +66,6 @@ export function useCurrentReview(reviewUrl: string, version?: string) {
       window.removeEventListener('online', check)
       window.removeEventListener('offline', check)
     }
-  }, [reviewUrl, version])
-  return version ? state : 'pending'
+  }, [copy])
+  return answer?.copy === copy ? answer.status : 'pending'
 }

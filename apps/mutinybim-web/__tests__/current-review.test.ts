@@ -61,3 +61,20 @@ test('leaving the copy cancels recovery and an explicit refusal never retries', 
   expect(result.current).toBe('lost')
   expect(get).toHaveBeenCalledTimes(2)
 })
+
+test.each([['/other', 'issued'], ['/drawing', 'revised']])(
+  'a different copy or version waits for its own check (%s, %s)', async (url, version) => {
+    const get = jest.fn(slow).mockResolvedValueOnce(answer(true))
+    globalThis.fetch = get as never
+    const { result, rerender } = renderHook(
+      ([path, id]) => useCurrentReview(path, id), { initialProps: ['/drawing', 'issued'] },
+    )
+    await advance(0)
+    expect(result.current).toBe('current')
+    rerender([url, version])
+    expect(result.current).toBe('pending')
+    rerender(['/drawing', 'issued'])
+    expect(result.current).toBe('pending')
+    expect(get).toHaveBeenCalledTimes(3)
+  },
+)
