@@ -103,14 +103,14 @@ export class WalkFlight {
   }
 
   /** Elapsed seconds since release. Sample in increasing order. */
-  at(seconds: number, caught?: (x: number, y: number, z: number) => boolean): FlightSample {
+  at(seconds: number, caught?: (x: number, y: number, z: number, seconds: number) => boolean): FlightSample {
     const n = Math.floor(Math.min(seconds, 8) / this.stepSeconds + 1e-8);
     while (!this.done && this.steps < n) {
       this.advance();
       this.steps++;
       // Test the swept path at physics cadence, including the rising half of a bounce.
       if (caught && (this.release === "Pass" ? this.contacts === 0 :
-        this.release === "Dribble" && this.contacts === 1 && this.vz > 0) && caught(this.x, this.y, this.z)) break;
+        this.release === "Dribble" && this.contacts === 1 && this.vz > 0) && caught(this.x, this.y, this.z, this.steps * this.stepSeconds)) break;
     }
     if (seconds >= 8) this.done = true;
     return { center: { x: this.x, y: this.y, z: this.z }, through: this.scored, settled: this.done };

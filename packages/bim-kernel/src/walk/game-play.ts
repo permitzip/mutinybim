@@ -858,15 +858,19 @@ export class WalkGamePlay {
     this.stood(this.roles.get(roleId), at);
     const held = this.tossOf(roleId, partId);
     if (!held) return false;
+    this.launch(held, headingDeg, pitchDeg, this.elapsed);
+    return true;
+  }
+
+  private launch(held: NonNullable<ReturnType<WalkGamePlay["tossOf"]>>, headingDeg: number, pitchDeg: number, at: number): void {
     const { role, feet, part, item, spec, target } = held;
     const path = new WalkFlight(spec, target, feet, headingDeg, pitchDeg, releaseFor(spec, pitchDeg));
     this.replies.delete(part);
     letGo(role, part);
     item.heldBy = null;
     item.leans = null;
-    this.flights.set(part, { path, launch: this.elapsed, role: roleId, spec, floor: feet.z, scored: false });
+    this.flights.set(part, { path, launch: at, role: role.id, spec, floor: feet.z, scored: false });
     this.fly(this.elapsed);
-    return true;
   }
 
   private reply(now: number): void {
@@ -886,7 +890,9 @@ export class WalkGamePlay {
       // Low ballistic arc to the receiver's position at release. No homing after release.
       const ratio = Math.hypot(x, y) * 9810 / held.spec.handling.passSpeedMmPerSec ** 2;
       const pitch = Math.min(19, Math.asin(Math.min(1, ratio)) * 90 / Math.PI);
-      this.toss(from.id, item.partId, Math.atan2(y, x) * 180 / Math.PI, pitch - 16);
+      // A slow frame can span both the catch and the return. Advance the new
+      // flight from the scheduled release, including the rest of that frame.
+      this.launch(held, Math.atan2(y, x) * 180 / Math.PI, pitch - 16, reply.due);
     }
   }
 
@@ -899,13 +905,17 @@ export class WalkGamePlay {
       const { release } = shot.path;
       const handling = spec.handling;
       const caught: Role[] = [];
+      let caughtAt = now;
       const receivers = handling && release !== "Throw" ? [...this.roles.values()].filter(r =>
         (release === "Dribble" ? r.id === role : r.id !== role) && r.at && Math.abs(r.at.z - floor) <= 150 && this.canCarry(r, part)) : [];
       const { center, through, settled } = shot.path.at(Math.min(elapsed, spec.returnSeconds ?? 8),
-        handling && receivers.length ? (x, y, z) => {
+        handling && receivers.length ? (x, y, z, seconds) => {
           if (z - floor < (release === "Dribble" ? 850 : 650) || z - floor > 1850) return false;
           const receiver = receivers.find(r => r.at && Math.hypot(r.at.x - x, r.at.y - y) <= handling.reachMm);
-          if (receiver) caught.push(receiver);
+          if (receiver) {
+            caught.push(receiver);
+            caughtAt = shot.launch + seconds;
+          }
           return !!receiver;
         } : undefined);
       const receiver = caught[0];
@@ -914,7 +924,7 @@ export class WalkGamePlay {
         this.take(receiver, part, now);
         this.happen({ kind: release === "Dribble" ? "dribble" : "catch", role: receiver.id, part }, now);
         if (release === "Pass" && receiver.npc && !this.roles.get(role)?.npc && handling?.replySeconds) {
-          this.replies.set(part, { from: receiver.id, to: role, due: now + handling.replySeconds });
+          this.replies.set(part, { from: receiver.id, to: role, due: caughtAt + handling.replySeconds });
         }
         continue;
       }
@@ -1154,6 +1164,7 @@ export class WalkGamePlay {
       if (heldBy !== null) say(heldBy, "item", part);
       else if (at !== from) say([Math.round(at.x), Math.round(at.y), Math.round(at.z), Math.round(raisedMm)], "item", part);
     }
+    for (const [part, { from, to, due }] of this.replies) say([from, to, hundredths(due)], "reply", part);
     // Keep the existing item entry across a handoff even while the model lacks the part.
     for (const [part, role] of this.missingGrips) say(role.id, "item", part);
     for (const role of this.roles.values()) this.saveRole(role, say);
@@ -1269,7 +1280,9 @@ export class WalkGamePlay {
     // The runner now owns the item poses. A previous local throw must
     // not score or move a ball again if this page takes over later.
     this.flights.clear();
-    this.replies.clear();
+    // A heartbeat from the same runner keeps its promised passes. A new
+    // runner supersedes any local promises with the ones in its snapshot.
+    if (!this.followed) this.replies.clear();
     this.followed ??= { ahead: 0 };
     this.followed.ahead = seconds - this.elapsed;
     if (Math.abs(this.followed.ahead) > DRIFT_SECONDS) {
@@ -1284,7 +1297,7 @@ export class WalkGamePlay {
       const { kind, name = "" } = readWalkStateKey(key) ?? {};
       if (kind === "nth") order.set(name, readWalkEntry("nth", value) ?? 0);
     }
-    const first = (key: string) => ({ seat: 0, away: 1 } as Readonly<Record<string, number>>)[readWalkStateKey(key)?.kind ?? ""] ?? 2;
+    const first = (key: string) => ({ seat: 0, away: 1, reply: 3 } as Readonly<Record<string, number>>)[readWalkStateKey(key)?.kind ?? ""] ?? 2;
     for (const [key, value] of entries.sort((a, b) => first(a[0]) - first(b[0]))) this.standAt(key, value);
     for (const { carrying } of this.roles.values()) carrying.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
     this.version++;
@@ -1348,6 +1361,16 @@ export class WalkGamePlay {
       case "item":
         this.takeItem(name, read("item"));
         return;
+      case "reply": {
+        this.replies.delete(name);
+        const pass = read("reply");
+        if (!pass || this.items.get(name)?.heldBy !== pass[0] || !this.roles.get(pass[0])?.npc) return;
+        const delay = this.game.items?.find((s) => s.part === name)?.toss?.handling?.replySeconds;
+        if (delay && this.roles.has(pass[1]) && pass[2] <= this.elapsed + delay + DRIFT_SECONDS + 0.01) {
+          this.replies.set(name, { from: pass[0], to: pass[1], due: pass[2] });
+        }
+        return;
+      }
       case "nth":
         // `apply` puts what each person has in order once it knows who has what.
         return;
@@ -1502,6 +1525,7 @@ export class WalkGamePlay {
       return;
     }
     const before = item.heldBy;
+    if (before !== holder?.id) this.replies.delete(name);
     if (before !== null && before !== holder?.id) {
       letGo(this.roles.get(before), name);
     }
