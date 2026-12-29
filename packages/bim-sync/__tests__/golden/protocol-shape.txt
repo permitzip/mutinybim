@@ -209,6 +209,7 @@ viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
 viewsTemplates = views:templates
 viewsTypLabels = views:typ_labels
+viewsTypeMarkFallback = views:type_mark_fallback
 viewsWalkBehind = views:walk-behind
 viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
@@ -414,6 +415,7 @@ views:site_imagery
 views:surface_colors
 views:templates
 views:typ_labels
+views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2
@@ -619,6 +621,7 @@ views:site_imagery
 views:surface_colors
 views:templates
 views:typ_labels
+views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2
