@@ -1,3 +1,4 @@
+import { readIrrigationPlan, type IrrigationPlan, type IrrigationPlanSpec } from "./kit-irrigation";
 import { isReadonlyArray, optionPieces, type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { massingFitReadInput, readMassingFit, type MassingFit, type MassingFitSpec } from "./kit-massing";
 import { type RunResult } from "@permitzip/bim-calc";
@@ -2301,6 +2302,14 @@ export const civil = {
   plantSpread(ctx: ScriptContext, spec: CivilPlantSpreadSpec = {}): CivilPlantSpreadReview {
     assertKnownOptions(spec, PLANT_SPREAD_OPTIONS, "civil.plantSpread");
     return ctx.read<CivilPlantSpreadReview>("civil.plant_spread", spec);
+  },
+
+  /**
+   * An irrigation plan from the pipes and parts in the model and the product figures you state: what each valve feeds,
+   * each zone's flow, where the throw lands, the controller's times, and pipes too near what you name. Changes nothing.
+   */
+  irrigationPlan(ctx: ScriptContext, spec: IrrigationPlanSpec): IrrigationPlan {
+    return readIrrigationPlan(ctx, spec);
   },
 
   /** Runs kinematic swept-path analysis for a preset or custom vehicle (`civil.swept_path`). */

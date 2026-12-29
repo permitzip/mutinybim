@@ -8297,6 +8297,13 @@ export default defineScript({
     topics: ["civil", "clear vision", "sight triangle", "vision clearance", "corner visibility", "visibility triangle", "intersection", "driveway", "fence height at corner", "landscape", "obstruction"],
   },
   {
+    name: "civil.irrigationPlan",
+    summary: "Reads an irrigation plan from the parts and pipes in the model and the product figures you state. Name each zone (a zone with an outline), its valve (a placed part with a pipe joined to each end), its heads (placed parts, each throwing along its own rotation) or its drip lines (pipe runs), and give flow, radius, arcDeg, emitterFlow, emitterSpacing and runMinutes with a source. For each head and drip line it follows the joined pipes and gives feed: connected, other_valve, no_valve, loose, not_reached or not_checked. For each zone it gives demandLPerMin, litresPerRun, overSupply against the stated supply, the time the controller runs it, and where the throw lands: covered, uncovered, overlap (two heads or more) and outside, looked at on a grid and hidden behind walls. keepClear lists pipes too near a wall, slab, zone or part, seen from above. A figure you leave out is listed under unknown and its total is null; nothing is assumed. notVerified always lists what this doesn't check: pressure, pipe sizes, even watering, backflow protection and local approval. When a head moves, its joined pipe follows in the model, so read again. Set reads: { all: true }. Edits nothing.",
+    signature: "irrigationPlan(ctx: ScriptContext, spec: IrrigationPlanSpec): IrrigationPlan",
+    topics: ["irrigation", "irrigation zone", "sprinkler head spacing", "lawn sprinkler", "drip irrigation", "emitter", "irrigation valve", "irrigation controller", "watering schedule", "spray coverage", "C-139"],
+    example: kitExampleSource("irrigation-plan"),
+  },
+  {
     name: "civil.plantSpread",
     summary: "Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Narrow the selection with plantIds or parcelIds if there are more than 5000 plants, parcels, overlapping or touching pairs, or parcel crossings. The read refuses oversized results and never reports partial totals. Changes nothing (civil.plant_spread).",
     signature: "plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview",
