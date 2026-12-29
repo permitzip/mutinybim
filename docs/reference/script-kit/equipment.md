@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`equipment.reviewSubsystemAssembly`](#equipmentreviewsubsystemassembly): Review named service boundaries between separately defined native subsystem groups.
 - [`equipment.reviewSubsystem`](#equipmentreviewsubsystem): Reviews exact type, zone, mount, world connector pose and opening profile.
 - [`equipment.place`](#equipmentplace): On a beam, supply `at`, level-relative `height` and `onBeam: { beam, station, followXY: true }` to follow a straight beam during a plan move.
+- [`equipment.castIn`](#equipmentcastin): Says which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall.
 - [`equipment.hostOnWall`](#equipmenthostonwall): Re-hosts existing placed parts flush onto a wall finish face (`wall_face` host), moving and orienting each part onto the finish face (`"nearest"` snaps each part to its closest wall) so wall-anchored symbols clear the wall thickness and follow future wall edits.
 - [`equipment.hostOnLinkedWall`](#equipmenthostonlinkedwall): Snap existing parts to the nearest wall face in a specific linked IFC instance.
 - [`equipment.changeType`](#equipmentchangetype): Points placed equipment at another type.
@@ -482,6 +483,32 @@ export default defineScript({
   run(ctx) {
     const rtu = equipment.place(ctx, { level: "L1", type: "acme.rtu.10t", at: { x: units.ft(20), y: units.ft(10) }, mark: "RTU-1" });
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, from: rtu.connector("supply"), points: [{ x: units.ft(20), y: units.ft(0) }] });
+  },
+});
+```
+
+</details>
+
+## equipment.castIn
+
+Says which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash checks leave out the overlap with that element only, and only while the part stands inside its solid. A part that comes out by more than the clash tolerance is a `cast-in-host` error that says how far, one wholly outside says so, and clashes with anything else stay. Nothing moves: a cage doesn't follow its pier. A part with service connectors is refused. Null takes the statement off. Reinforcing set by the Concrete add-on (`rc.rebar_set`) already names its host. See example cast-in-cage.
+
+```ts
+castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void
+```
+
+Topics: cast in, castIn, set_cast_in, embedded, embedded reinforcement, rebar cage, rebar clash, reinforcing in concrete, cage in pier, embed plate, cast-in-host, intended overlap
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    equipment.castIn(ctx, "cage-1", "pier-1");
   },
 });
 ```
