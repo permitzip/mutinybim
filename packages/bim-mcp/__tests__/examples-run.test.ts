@@ -3895,9 +3895,22 @@ export default defineScript({
   }, 120_000);
 
   it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
-    const { report } = await run("shaded-3d-order");
+    // The host renders a sheet during preview, then runs the script again for the approved save.
+    const { model, report } = await run("shaded-3d-order");
     expect(report?.[0]?.value).toMatchObject({ mats: 3, unordered: 0 });
-  });
+
+    // An empty viewport also has zero unordered faces. Trace the printed fills to each mat and its floor.
+    const sheet = ofKind(model, "sheet").find(s => s.kind === "sheet" && s.number === "A-951");
+    const view = ofKind(model, "view").find(v => v.kind === "view" && v.viewType === "three_d");
+    if (!sheet || !view) throw new Error("Expected A-951 with its shaded 3D view");
+    expect(report?.[0]?.value).toMatchObject({ view: view.id });
+    expect(view).toMatchObject({ props: { visualStyle: "shaded_edges" } });
+    const viewport = ofKind(model, "viewport").find(v => v.kind === "viewport" && v.sheetId === sheet.id && v.viewId === view.id);
+    if (!viewport) throw new Error("The shaded view is missing from A-951");
+    const scene = buildSheetSceneFor(model, sheet.id, { projectName: "Example", traceSources: true });
+    const faces = scene.primitives.filter(p => p.kind === "fill" && p.source?.viewportId === viewport.id);
+    expect(faces.map(p => p.source?.elementId)).toEqual(expect.arrayContaining(["mat-floor", "equipment-mat-1", "equipment-mat-2", "equipment-mat-3"]));
+  }, 120_000);
 
   it("printed-3d-floors prints the floor, roof and ceiling as solids that hide what is behind them", async () => {
     const { model, report } = await run("printed-3d-floors");
