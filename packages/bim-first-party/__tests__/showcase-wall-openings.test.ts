@@ -66,7 +66,8 @@ describe("Showcase M-211: ducts through wall openings", () => {
     for (const id of WALL_HEAD_JOINED) expect(m.elements[id]).toMatchObject({ kind: "opening", hostId: WALL_HEAD_WALL });
     const mine = found.filter((f) => f.elementIds.includes(`${WALL_HEAD_PIPE}-s1`) && f.elementIds.includes(WALL_HEAD_WALL));
     expect(mine.map((f) => f.rule)).toEqual(["penetration"]);
-    const wall = found.filter((f) => f.rule === "envelope-opening-geometry" && f.elementIds.includes(WALL_HEAD_WALL));
+    expect(found.filter((f) => f.rule === "envelope-opening-geometry" && f.elementIds.includes(WALL_HEAD_WALL))).toEqual([]);
+    const wall = found.filter((f) => f.rule === "envelope-opening-past-top" && f.elementIds.includes(WALL_HEAD_WALL));
     expect(wall.map((f) => [f.severity, f.elementIds[0]])).toEqual([["warning", WALL_HEAD_SLEEVE]]);
   });
 

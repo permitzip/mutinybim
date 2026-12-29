@@ -21,7 +21,7 @@ const pipe: Raw = {
   system: { id: "cw", kind: "domestic_cold_water", name: "Cold water" }, points: [{ x: 3000, y: -1000 }, { x: 3000, y: 1000 }],
 };
 const model = (...commands: Raw[]): ModelState => withUpgradePolicy(() => true, () => { const m = twoLevels("wall-head-286"); for (const c of [wall, ...commands]) m.ok(c); return m.head; });
-const found = (m: ModelState) => engineFor(m).check({ config: config(), onlyRules: ["clash-hard", "penetration", "envelope-opening-geometry"] }).map((f) => ({ rule: f.rule, severity: f.severity, message: f.message }));
+const found = (m: ModelState) => engineFor(m).check({ config: config(), onlyRules: ["clash-hard", "penetration", "envelope-opening-geometry", "envelope-opening-past-top"] }).map((f) => ({ rule: f.rule, severity: f.severity, message: f.message, elementIds: f.elementIds }));
 
 describe("a pipe along a wall's top line", () => {
   it("clashes with the wall without a sleeve", () => {
@@ -31,8 +31,14 @@ describe("a pipe along a wall's top line", () => {
   it("goes through a sleeve centred there, and the cut top edge is a warning", () => {
     const out = found(model(sleeve(3000), pipe));
     expect(out.filter((f) => f.rule === "clash-hard")).toEqual([]);
-    expect(out.filter((f) => f.rule === "envelope-opening-geometry")).toMatchObject([{ severity: "warning", message: expect.stringMatching(/runs .* past the top of .*, so the wall's top edge is cut through there/) }]);
+    expect(out.filter((f) => f.rule === "envelope-opening-geometry")).toEqual([]);
+    expect(out.filter((f) => f.rule === "envelope-opening-past-top")).toMatchObject([{ severity: "warning", elementIds: ["s", "w"], message: expect.stringMatching(/runs .* past the top of .*, so the wall's top edge is cut through there/) }]);
     expect(out.filter((f) => f.rule === "penetration")).toHaveLength(1);
+  });
+
+  it("does not warn when an allowed sleeve stays entirely below the wall head", () => {
+    const below = hole("s", 3000, 200, HIGH - 300, { "opening.shape": "round", "opening.past_top": true });
+    expect(found(model(below))).toEqual([]);
   });
 
   it("still clashes when the sleeve is too small or off to one side", () => {

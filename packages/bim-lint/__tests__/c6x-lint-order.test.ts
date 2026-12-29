@@ -101,6 +101,7 @@ const ADDED_ENVELOPE = [
   "envelope-missing-space-height",
   "envelope-missing-thermal-data",
   "envelope-opening-geometry",
+  "envelope-opening-past-top",
   "envelope-missing-thermal-zone",
 ];
 

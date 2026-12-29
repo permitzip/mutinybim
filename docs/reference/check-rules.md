@@ -123,6 +123,7 @@ Built in.
 | `envelope-missing-space-height` | info | 1 | `default`, `coordination`, `issue` | none | A space has no ceiling or slab-to-slab height and no building story above it to infer vertical bounds |
 | `envelope-missing-thermal-data` | warning | 2 | `default`, `coordination`, `issue` | none | An exterior wall, ground/top slab, or exterior opening is missing typed thermal assembly data |
 | `envelope-opening-geometry` | error | 1 | `default`, `coordination`, `issue` | none | A hosted opening extends outside its host wall bounds or overlaps a sibling opening on the same wall |
+| `envelope-opening-past-top` | warning | 1 | `default`, `coordination`, `issue` | none | An intentional opening cuts through the top edge of a wall |
 | `envelope-missing-thermal-zone` | info | 1 | `default`, `coordination`, `issue` | none | A space is unassigned to any thermal zone or lacks a pinned SpaceUseRef inside a thermal zone |
 | `wall-junction-target` | warning | 2 | `default`, `coordination`, `issue` | none | A wall's explicitly bound top target is missing |
 | `wall-junction-coverage` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A wall's bound roof stops short of the wall in plan |
