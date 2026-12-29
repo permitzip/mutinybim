@@ -19488,7 +19488,76 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface FinishAssemblySpec { readonly recipes: readonly FinishAssemblyRecipe[] }
+export interface FinishAssemblyTakeoff {
+  readonly lines: readonly FinishLineQuantity[];
+  readonly purchases: readonly FinishPurchase[];
+  readonly notMeasured: readonly { readonly recipeId: string; readonly component: string; readonly elementId: string; readonly reason: FinishNotMeasuredReason }[];
+  readonly basis: readonly string[];
+}
+export interface FinishAssemblyRecipe {
+  readonly id: string;
+  /** Change it when you change the recipe. Every quantity carries it. */
+  readonly revision: string;
+  readonly lines: readonly FinishAssemblyLine[];
+  /** The walls, floors or ceilings it goes on. */
+  readonly elementIds: readonly string[];
+}
+/** One recipe line on the elements it was given. */
+export interface FinishLineQuantity {
+  readonly recipeId: string;
+  readonly revision: string;
+  readonly component: string;
+  readonly unit: FinishUnit;
+  readonly installed: number;
+  readonly elements: readonly { readonly elementId: string; readonly quantity: number }[];
+}
+/** What to buy of one component, over every recipe that uses it. */
+export interface FinishPurchase {
+  readonly component: string;
+  readonly name: string;
+  readonly unit: FinishUnit;
+  readonly installed: number;
+  readonly waste: number;
+  /** Null: nobody stated what a package covers. */
+  readonly packages: number | null;
+  readonly packageName: string | null;
+  readonly coversPerPackage: number | null;
+  /** What the whole packages cover beyond the installed quantity and its waste. */
+  readonly spare: number | null;
+  readonly sources: readonly string[];
+  /** Every recipe and revision behind it. */
+  readonly recipes: readonly { readonly id: string; readonly revision: string }[];
+}
+export type FinishNotMeasuredReason = "not_found" | "wrong_kind" | "no_area" | "no_such_layer" | "sloped" | "opening_shape" | "stepped_wall";
+export interface FinishAssemblyLine {
+  /** Your id for what is bought. Lines and recipes with the same component are bought together, rounded up once. */
+  readonly component: string;
+  readonly name: string;
+  readonly driver: FinishAssemblyDriver;
+  /** How many times over: two coats, six screws for each. Default 1. */
+  readonly times?: number;
+  /** What one package covers: an area for a face or layer, a length for edges and outlines, a number for each. Left out, no packages are counted. */
+  readonly covers?: Measure | number;
+  /** What one package is, such as "50 lb bag". */
+  readonly package?: string;
+  /** Added to the installed quantity, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  /** Where the coverage and waste come from: a data sheet and its revision. Printed back, not looked up. */
+  readonly source: string;
+}
+export type FinishUnit = "m2" | "m" | "ea";
+/**
+ * What the quantity comes from. \`face\`: a wall's net face (faces: 2 for both sides), or a floor's or ceiling's surface.
+ * \`layer\`: the element's own layers of one material. \`opening_edges\`: lengths of the edges of a wall's openings, one
+ * side. \`outline\`: a flat floor's or ceiling's edges, holes included. \`each\`: one for each element.
+ */
+export type FinishAssemblyDriver =
+  | { readonly kind: "face"; readonly faces?: 1 | 2 }
+  | { readonly kind: "layer"; readonly materialId: string; readonly thickness?: Measure }
+  | { readonly kind: "opening_edges"; readonly edges: readonly ("head" | "jambs" | "sill")[] }
+  | { readonly kind: "outline" }
+  | { readonly kind: "each" };`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

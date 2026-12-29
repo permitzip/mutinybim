@@ -647,6 +647,13 @@ export default defineScript({
     example: kitExampleSource("layer-packages"),
   },
   {
+    name: "cost.finishAssembly",
+    summary: "Works out a finish recipe with several materials on the walls, floors and ceilings you name: board, sheathing, membrane, cladding, tile, mortar, bead, sealant. Each line names its driver: face (net of openings), layer (the element's own layers of a material), opening_edges (head, jambs, sill), outline or each. Give covers for one package, waste and a source; give the recipe a revision. Installed quantity, waste and whole packages come back apart, with the elements behind them. One component used in several recipes is bought together and rounded up once; the same component taken twice from one element is refused. With no covers, packages is null. What can't be measured is in notMeasured. Every rate is yours: no product data or prices. It doesn't lay out joints, laps or patterns; for a tile pattern use cost.tileLayout. Changes nothing. Needs reads: { all: true }.",
+    signature: "finishAssembly(ctx: ScriptContext, spec: FinishAssemblySpec): FinishAssemblyTakeoff",
+    example: kitExampleSource("finish-assembly"),
+    topics: ["finish recipe", "finish assembly", "material takeoff", "thinset", "mortar", "grout", "membrane", "corner bead", "cladding", "drywall accessories", "coverage rate", "waste", "tile setting materials", "A-1176"],
+  },
+  {
     name: "cost.tileLayout",
     summary: "Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order. Give the tile's length, width and joint, the corner it starts from, and the waste; add angle, rowOffset (50 % for half), perBox, and minCut to count thin cuts. Move start and run it again to lose them. Openings drawn in a slab or floor finish are left out; a room is taken as its whole outline. A slope is measured along the slope. Each cut takes a new tile, so offcuts aren't used again. A slab cut by something hosted on it is refused. To print it on a sheet and have it follow the floor, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.tile_layout\", at, { subjectId: floorId, options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 0, startYMm: 0, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 } }). No prices. Set reads: { all: true }. Edits nothing.",
     signature: "tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout",
