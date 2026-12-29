@@ -2960,6 +2960,16 @@ function flatRun(s: AnalyticalSurface): string | undefined {
   return `${a[0]},${a[1]},${b[0]},${b[1]}`;
 }
 
+/** A face explicitly bounded by a wall from a lower level repeats that
+ * wall's windows, even when all the originals fit the lower room. */
+function needsWindowStack(elements: Elements, face: AnalyticalSurface): boolean {
+  if (!face.subSurfaces.some((o) => o.openingType === "window")) return false;
+  const host = face.sourceElementId && elements[face.sourceElementId];
+  const base = geometryAt(face.verticesMm, 0)[2];
+  return (!!host && wallLevelElevationMm(elements, host, base) < base) ||
+    face.subSurfaces.some((o) => !o.withinHostBounds && o.openingType === "window");
+}
+
 /** A window on a tall wall belongs to the face at its physical elevation.
  * Move the existing measured rectangle, never copy it or offset its sill by
  * another story. Require the whole window, one upper room, and a wall that
@@ -2969,7 +2979,7 @@ function assignHighWindows(elements: Elements, rooms: SpaceAnalyticalBoundaries[
   // Index only runs with a possible transfer. Most models have none.
   for (const room of rooms) {
     for (const face of room.surfaces) {
-      if (!face.subSurfaces.some((o) => !o.withinHostBounds && o.openingType === "window")) continue;
+      if (!needsWindowStack(elements, face)) continue;
       const key = flatRun(face);
       if (key) stacks.set(key, []);
     }
@@ -3000,6 +3010,15 @@ function assignHighWindows(elements: Elements, rooms: SpaceAnalyticalBoundaries[
       const span = spans[0];
       if (!span?.collinear || span.lo > LEN_EPS_MM || span.hi < Math.hypot(b[0] - a[0], b[1] - a[1]) - LEN_EPS_MM) continue;
       const ceiling = geometryAt(face.verticesMm, 2)[2];
+      // Remove synthetic upper copies independently of a successful transfer.
+      // Otherwise deleting the last high window adds the low windows upstairs.
+      const repeated = stack.filter((f) => f !== face && f.sourceElementId === host.id);
+      const copy = repeated[0];
+      if (copy && repeated.length === 1 && geometryAt(copy.verticesMm, 0)[2] >= ceiling &&
+          geometryAt(copy.verticesMm, 2)[2] <= base + host.height && copy.subSurfaces.length &&
+          copy.subSurfaces.every((c) => face.subSurfaces.some((o) => subSurfaceKey(o) === subSurfaceKey(c)))) {
+        changes.set(copy, []);
+      }
       for (const sub of face.subSurfaces) {
         if (sub.withinHostBounds || sub.role !== "fill" || sub.openingType !== "window" || sub.openingWidthMm !== undefined ||
             sub.overlapsSiblingIds.length || sub.inOpeningId || sub.alongStartMm < 0 || sub.alongEndMm > span.hi ||
@@ -3011,11 +3030,8 @@ function assignHighWindows(elements: Elements, rooms: SpaceAnalyticalBoundaries[
         if (!target || candidates.length !== 1 || (target.sourceElementId && target.sourceElementId !== host.id) ||
             geometryAt(target.verticesMm, 0)[2] < ceiling || geometryAt(target.verticesMm, 0)[2] > sill ||
             geometryAt(target.verticesMm, 2)[2] < head || geometryAt(target.verticesMm, 2)[2] > base + host.height) continue;
-        // A bounded upper room may already point at this same physical wall.
-        // Its openings were repeated from the upper floor. Replace those copies
-        // only when every one is accounted for by the original lower face.
-        if (target.subSurfaces.some((copy) => !face.subSurfaces.some((o) => subSurfaceKey(o) === subSurfaceKey(copy)))) continue;
-        if (stack.some((f) => f !== face && f !== target && f.sourceElementId === host.id)) continue;
+        if (target.subSurfaces.length && !changes.has(target)) continue;
+        if (repeated.some((f) => f !== target)) continue;
         hosts.set(target, host);
         changes.set(face, (changes.get(face) ?? face.subSurfaces).filter((other) => other !== sub));
         const moved = changes.get(target) ?? [];
@@ -3308,13 +3324,9 @@ export function extractSpaceAnalyticalBoundaries(
   // An outline room may have no wall at all. Resolve both against the stack.
   if (room && allLevels.length > 1 && childrenOf(model.elements, spaceId).length === 0) {
     const base = room.verticalBounds.baseElevationMm;
-    const needsStack = room.surfaces.some((f) => {
-      if (!f.subSurfaces.length || !flatRun(f)) return false;
-      const host = f.sourceElementId && model.elements[f.sourceElementId];
-      const fromBelow = host && wallLevelElevationMm(model.elements, host, base) < base;
-      return f.subSurfaces.some((o) => (!o.withinHostBounds || fromBelow) && o.openingType === "window");
-    });
-    const unhosted = base > lowestStoryZ && room.surfaces.some((f) => !f.sourceElementId && flatRun(f));
+    const needsStack = room.surfaces.some((f) => needsWindowStack(model.elements, f) && flatRun(f));
+    // A host can sit on a reference datum below the first building story.
+    const unhosted = allLevels.some((l) => l.elevationMm < base) && room.surfaces.some((f) => !f.sourceElementId && flatRun(f));
     if (needsStack || (unhosted && elementsOfKind(model.elements, "opening").some((o) => {
       if (o.openingType !== "window") return false;
       const wall = model.elements[o.hostId];

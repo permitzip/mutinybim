@@ -230,17 +230,37 @@ describe("high windows on a wall spanning two stories", () => {
     expect(extractModelAnalyticalBoundaries(makeModel([above, below, high, low, wall, upper, lower])).bySpaceId.get(above.id)).toEqual(coldUpper);
   });
 
-  it("replaces upper copies on an explicitly bounded room without repeating the low windows", () => {
+  const explicitlyBounded = (windows: readonly Opening[]) => {
     const [a, b, c, d] = outline;
     const east = makeWall("east", upper.id, upper.name, b!, c!);
     const north = makeWall("north", upper.id, upper.name, c!, d!);
     const west = makeWall("west", upper.id, upper.name, d!, a!);
     const bounded = makeBoundedRectSpace("bounded", "2", "Above", upper.id,
       [wall, east, north, west], [a!, b!, c!, d!], { ceilingHeightMm: 3000 });
-    const model = makeModel([lower, upper, wall, east, north, west, low, high, below, bounded]);
+    return { model: makeModel([lower, upper, wall, east, north, west, ...windows, below, bounded]), bounded };
+  };
+
+  it("replaces upper copies on an explicitly bounded room without repeating the low windows", () => {
+    const { model, bounded } = explicitlyBounded([low, high]);
     const result = extractModelAnalyticalBoundaries(model);
     expect(result.bySpaceId.get(bounded.id)?.surfaces.flatMap(s => s.subSurfaces.map(o => o.elementId))).toEqual([high.id]);
     expect(result.totals.windowAreaM2).toBeCloseTo(2.64);
+  });
+
+  it("does not duplicate a low window upstairs after the last high window is removed", () => {
+    const { model, bounded } = explicitlyBounded([low]);
+    expect(extractSpaceAnalyticalBoundaries(model, bounded.id)?.windowAreaM2).toBeCloseTo(0);
+    const result = extractModelAnalyticalBoundaries(model);
+    expect(result.bySpaceId.get(below.id)?.windowAreaM2).toBeCloseTo(1.44);
+    expect(result.totals.windowAreaM2).toBeCloseTo(1.44);
+  });
+
+  it("matches a cold upper read when a reference level below the first story hosts the wall", () => {
+    const model = makeModel([{ ...lower, buildingStory: false }, upper, wall, high, below, above]);
+    const cold = extractSpaceAnalyticalBoundaries(model, above.id);
+    const result = extractModelAnalyticalBoundaries(model);
+    expect(result.bySpaceId.get(above.id)?.windowAreaM2).toBeCloseTo(1.2);
+    expect(cold?.windowAreaM2).toBeCloseTo(1.2);
   });
 
   it("leaves an unmatched, obstructed, ambiguous or out-of-wall opening visible for review", () => {
