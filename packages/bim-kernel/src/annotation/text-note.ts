@@ -86,7 +86,7 @@ export function noteOrigin(resolved: ResolvedNote, toPaper: (p: Vec2) => Vec2): 
 }
 
 /** A note item as it draws on paper; null for other drawing items. */
-export function textBlockFor(item: DrawingItem, toPaper: (p: Vec2) => Vec2, units?: UnitSystem): TextBlock | null {
+export function textBlockFor(item: DrawingItem, toPaper: (p: Vec2) => Vec2, units?: UnitSystem, keepMeasures = false): TextBlock | null {
   const resolved = resolveNote(item, units);
   if (!resolved) return null;
   return {
@@ -94,19 +94,19 @@ export function textBlockFor(item: DrawingItem, toPaper: (p: Vec2) => Vec2, unit
     sourceShape: "text",
     origin: noteOrigin(resolved, toPaper),
     rotation: resolved.note.box.rotation,
-    layout: layoutResolved(resolved),
+    layout: layoutResolved(resolved, keepMeasures),
     ...(resolved.note.mask ? { mask: true } : {}),
   };
 }
 
 /** Lay out a note's content in its box. */
-export function layoutResolved(resolved: Pick<ResolvedNote, "note" | "size">): NoteLayout {
-  return layoutNote(resolved.note.paragraphs, { width: resolved.note.box.width, height: resolved.note.box.height, size: resolved.size, lineSpacing: resolved.note.lineSpacing });
+export function layoutResolved(resolved: Pick<ResolvedNote, "note" | "size">, keepMeasures = false): NoteLayout {
+  return layoutNote(resolved.note.paragraphs, { width: resolved.note.box.width, height: resolved.note.box.height, size: resolved.size, lineSpacing: resolved.note.lineSpacing, keepMeasures });
 }
 
 /** Lay out content the editor is drafting (nothing saved yet). */
-export function layoutDraft(paragraphs: readonly NoteParagraph[], note: Pick<RichTextNote, "box" | "lineSpacing">, size: number): NoteLayout {
-  return layoutNote(paragraphs, { width: note.box.width, height: note.box.height, size, lineSpacing: note.lineSpacing });
+export function layoutDraft(paragraphs: readonly NoteParagraph[], note: Pick<RichTextNote, "box" | "lineSpacing">, size: number, keepMeasures = false): NoteLayout {
+  return layoutNote(paragraphs, { width: note.box.width, height: note.box.height, size, lineSpacing: note.lineSpacing, keepMeasures });
 }
 
 function rotate(p: Vec2, deg: number): Vec2 {
@@ -250,8 +250,9 @@ export function noteDrawing(
   units?: UnitSystem,
   routed?: ReadonlyMap<number, readonly Vec2[]>,
   symbols?: GraphicsSymbols,
+  keepMeasures = false,
 ): { block: TextBlock; leader: Array<[Vec2, Vec2]>; primitives: Primitive[] } | null {
-  const block = textBlockFor(item, toPaper, units);
+  const block = textBlockFor(item, toPaper, units, keepMeasures);
   if (!block) return null;
   if (fits && !fits(textBlockCorners(block))) return null;
   const all = [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])];

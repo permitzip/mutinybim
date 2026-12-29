@@ -4070,7 +4070,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
     const byHand = leadersOf(r.item.note).filter((l) => !routesLeader(l, profile));
     if (!r.item.note || byHand.length === 0) return [];
     const { leader: _leader, ...note } = r.item.note;
-    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols)?.primitives ?? [];
+    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols, profile !== null)?.primitives ?? [];
   });
   const obstacles = obstaclesFromScene([...p.prims, ...placed], p.blocks, ownerShape, (i) => skip.has(i));
   const replaced = new Map<PendingRoute, Primitive[]>();
@@ -4085,7 +4085,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
       for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
       reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
     }
-    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols);
+    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols, profile !== null);
     if (!drawn) continue;
     replaced.set(r, drawn.primitives.map((prim) => {
       const sized = profile ? profiledPrimitive(model, profile, r.item, prim) : prim;
@@ -4304,7 +4304,7 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
               }
             : (corners: readonly Vec2[]) => corners.every(inBox);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols);
+      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols, Boolean(profile));
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
