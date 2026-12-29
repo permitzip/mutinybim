@@ -39,7 +39,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.annotateBeam`](#buildingannotatebeam): Enters what a steel beam's framing-plan key prints, as values on the beam: `reactionStart` / `reactionEnd` in kips (at the physical start and end of the beam; entered, never calculated), `studs` (a count, printed `(24)`), `camber` (a length, printed `C=3/4"`), `gradeNote` (typed, e.g. `65 KSI`), `startConnection` / `endConnection` (`"moment"` draws a filled triangle at that end only; `"shear"` none), `reactionSource` (kept, not printed) and `tosReference` (the id of a reference top of steel to measure from). `null` clears a value.
 - [`building.turnKey`](#buildingturnkey): Turns the plan keys of columns and foundations: `up_left`, `up_right`, `down_left` or `down_right`.
 - [`building.annotateSlab`](#buildingannotateslab): Sets how concrete slabs are noted on a structural plan. `tag`: `full` (the default: thickness, reinforcement, prepared subgrade, the general notes sheet, geotechnical report and vapor retarder), `short` (`5" SLAB ON GRADE REINF WITH #4 AT 12" OC EA WAY TOP.`) or `mark` (the slab type's mark, for a legend). `barSize`, `barSpacing`, `barDirection` and `barLayer` are what the engineer entered; without a size and spacing the note shows a blank line for the bars. `reference` names the general notes sheet, `notes` replaces the standard wording after the reinforcement, `instructions` adds a line, and `onGrade` settles what the model can't show.
-- [`building.annotateDeck`](#buildingannotatedeck): Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`. `null` clears a text.
+- [`building.metalDeck`](#buildingmetaldeck): A bare steel deck over an area, for a roof, a floor or a canopy, as its own element (`struct.metal_deck`), not a slab.
+- [`building.annotateDeck`](#buildingannotatedeck): Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one.
 - [`building.annotateColumn`](#buildingannotatecolumn): Enters what a steel column's key prints, on the plan of the level the column starts at: `basePlate` (a mark such as `BP1`), `basePlateSize` (typed, e.g. `PL 14"X14"X1"`), `gradeNote` (typed, printed after the base plate: `BP9 - 65 KSI`), `note` (a further comment there) and `footing` (the id of the footing it stands on, needed only when the column is over none or two).
 - [`building.woodTruss`](#buildingwoodtruss): A prefabricated wood truss (metal connector plates) from its shop drawing, one part type per mark.
 - [`building.steelTruss`](#buildingsteeltruss): A prefabricated cold-formed steel truss from its shop drawing, one part type per mark.
@@ -1741,9 +1742,35 @@ export default defineScript({
 
 </details>
 
+## building.metalDeck
+
+A bare steel deck over an area, for a roof, a floor or a canopy, as its own element (`struct.metal_deck`), not a slab. It spans along `spanDirectionDeg` (0 runs left to right on the plan, 90 up it) between the beams square to it, and its loads go to them and on to girders, columns and footings. A beam that frames into a girder names it (`values: { 'struct.start_support': girderId }`), or its load is reported as unsupported and goes no further. `occupancy` gives its live load (`struct.roof_ordinary`). `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource` are what the engineer enters from the deck maker's table: no table ships. `profile`, `gauge`, `deckType`, `reference` and `instructions` print in its plan note, as for `building.annotateDeck`. Check it with `structural.metalDeckChecks`. Returns its id.
+
+```ts
+metalDeck(ctx: ScriptContext, spec: MetalDeckSpec): string
+```
+
+Topics: metal deck, steel deck, bare deck, roof deck, canopy, 1.5B, 3PLN, Vulcraft, gauge, span direction, load path, struct.metal_deck, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const deck = building.metalDeck(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], spanDirectionDeg: 0, occupancy: "struct.roof_ordinary", profile: "1.5B", gauge: "22", selfWeightPsf: 2, superimposedDeadPsf: 5, allowableLoadPsf: 40, maxSpan: units.ft(10), capacitySource: "Deck maker's table, edition and page" });
+  },
+});
+```
+
+</details>
+
 ## building.annotateDeck
 
-Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`. `null` clears a text. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.
+Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.
 
 ```ts
 annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void

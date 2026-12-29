@@ -3004,6 +3004,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["tag style", "structural tag", "beam tag", "beam size", "camber", "conditional field", "optional field", "documents.tagStyle", "documents.tagStylePresets", "documents.assignTagStyle", "struct.section", "struct.camber", "preset", "structure"],
   },
   {
+    name: "metal-deck-canopy",
+    title: "Metal deck canopy, loads to footings",
+    builds: "A bare steel deck canopy as its own element, on three beams, two girders, four columns and four footings. The deck's weight, superimposed dead and roof live load go down that path, and it is checked against an allowable load and span entered with their source. Wind uplift and diaphragm shear are not checked.",
+    topics: ["metal deck", "steel deck", "canopy", "roof deck", "load path", "deck check", "building.metalDeck", "structural.metalDeckChecks", "structure"],
+  },
+  {
     name: "structural-annotation",
     title: "Structural keys: reactions, studs, moment ends, reference TOS",
     builds: "Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.",
