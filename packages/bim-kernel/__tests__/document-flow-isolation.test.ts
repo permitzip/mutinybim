@@ -35,7 +35,9 @@ function stack() {
   expect([drain.flow, water.flow]).toEqual([26, 39]);
   // Simulate a cold model with totals persisted by a previous version.
   const older: ModelState = { ...head, elements: { ...head.elements, [drain.id]: { ...drain, flow: 0 }, [water.id]: { ...water, flow: 5 } } };
-  return { older, head, addLoad: stackLoadPointCommand([missing]) };
+  const addLoad = stackLoadPointCommand([missing]);
+  if (addLoad.type !== "create_load_point") throw new Error("Expected a fixture load");
+  return { older, head, addLoad };
 }
 
 const move: Command = { type: "update_drawing_item", itemId: "tag", points: [{ x: 140, y: 180 }] };
