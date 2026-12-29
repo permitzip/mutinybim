@@ -200,7 +200,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Add-on library rows | 5 |
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
-| Built-in part types | 3 |
+| Built-in part types | 4 |
 | Calculation sheets | 16 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
