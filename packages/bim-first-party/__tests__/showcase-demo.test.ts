@@ -1676,6 +1676,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1131",
       "A-1132",
       "A-1134",
+      "A-1150",
       "A-1156",
       "A-1147",
       "A-1135",
@@ -1965,6 +1966,7 @@ describe("createShowcaseDemoModel", () => {
       "M-405",
       "M-406",
       "M-407",
+      "M-407R",
       "M-408",
       "M-409",
       "M-501",
@@ -2049,6 +2051,7 @@ describe("createShowcaseDemoModel", () => {
       "S-540",
       "S-541",
       "S-542",
+      "S-543",
       "S-601",
       "S-602",
       "S-603",
@@ -2906,6 +2909,9 @@ describe("createShowcaseDemoModel", () => {
         // One live drawing: each blank with its cut and bend lines, and the list.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SA7-T1-A");
+      } else if (sh.number === "M-407R") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const words of ["RS-R1", "RS-R2", "Neutral diameter", "Separate sleeve"]) expect(printed).toContain(words);
       } else if (sh.number === "M-318") {
         // Two panels in a section and a plan, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -4309,7 +4315,8 @@ describe("createShowcaseDemoModel", () => {
       .filter((v) => !resolveViewProps(model.elements, v).props.discipline)
       .map((v) => v.id);
     // S-617's coordination plan and the views of S-627, S-649 and S-650 have none on purpose: a view for one discipline leaves out every other trade's runs.
-    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3", "view-s649-plan", "view-s649-drawn", "view-s649-moved", "view-s650-joists", "view-s650-wall"]);
+    // G-934's plan has none either: it is the plan an IFC import makes, which shows every trade.
+    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3", "view-s649-plan", "view-s649-drawn", "view-s649-moved", "view-s650-joists", "view-s650-wall", "view-g934-ifc-import-checks-plan"]);
 
     // Verify new-feature showcase coverage:
     // 1. Live feeder kVA demand load tags enabled on both One-Line diagrams (#168)
