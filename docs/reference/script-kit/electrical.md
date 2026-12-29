@@ -6,6 +6,7 @@ IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress chec
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`electrical.placeConduitBox`](#electricalplaceconduitbox): Puts a pull or junction box on a straight conduit already drawn.
 - [`electrical.comparePowerVariants`](#electricalcomparepowervariants): Compare two declared port graphs on one saved revision.
 - [`electrical.powerScenario`](#electricalpowerscenario): Review declared PV, inverter, storage, generator, transfer, grid and load interfaces with saved source pins.
 - [`electrical.loadBasis`](#electricalloadbasis): An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both.
@@ -28,13 +29,73 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
 - [`electrical.runExteriorPhotometrics`](#electricalrunexteriorphotometrics): Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`).
 - [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off).
+- [`electrical.branchWireSettings`](#electricalbranchwiresettings): Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent.
+- [`electrical.setBranchWireSettings`](#electricalsetbranchwiresettings): Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%.
+- [`electrical.reviewBranchWires`](#electricalreviewbranchwires): Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }.
 - [`electrical.setBranchWire`](#electricalsetbranchwire): Set a single-set branch wire size for voltage drop.
+- [`electrical.compareRacewayCosts`](#electricalcompareracewaycosts): Compare installed cost of splitting conduit runs vs upsizing wire.
+- [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT or FMC segment.
 - [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
 - [`electrical.supplyFromHost`](#electricalsupplyfromhost): Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`).
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
+
+## electrical.placeConduitBox
+
+Puts a pull or junction box on a straight conduit already drawn. The run ends at one hub and carries on from the opposite one, so its bends count from zero again past the box (360° between pull points), and the other two hubs are free to start runs from: conduit has no tee, so a run that splits, splits here. Without `kind`: a junction box up to 1 in. conduit, a pull box from 1-1/4 to 4 in. Returns the pieces `before` and `after`, and `connector(hub)`. Refused where the box doesn't fit the piece, covers a branch, or has no hub the conduit's size. Box fill, angle pulls and support aren't checked.
+
+```ts
+placeConduitBox(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; kind?: "pull" | "junction"; type?: string; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly before: string; readonly after: string; connector(hub: string): ReturnType<PlacedPart["connector"]> }
+```
+
+Topics: pull box, junction box, conduit box, conduit tee, split conduit, 360 degrees, conduit bends, pull point
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- hangers-and-pull-box
+ * Hangs a pipe from the slab above on clevis hangers and a trapeze, then puts a pull box in a conduit run so its
+ * bends count from zero past the box. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.
+ */
+import { building, defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Hang a pipe from the slab above and put a pull box in a feeder conduit." });
+    const level = building.level(ctx, { name: "Hanger study", elevation: ft(460), buildingStory: false });
+    const above = building.level(ctx, { name: "Hanger study, slab above", elevation: ft(472), buildingStory: false });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    building.floor(ctx, { level: above, points: [p(-4, -4), p(44, -4), p(44, 8), p(-4, 8)], thickness: inch(8) });
+
+    const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(4), "copper"), system: { id: "study-hung-cw", kind: "domestic_cold_water", name: "Hung cold water (study)" }, height: ft(9), points: [p(0, 0), p(40, 0)] });
+    const clevises = [5, 15, 25].map((x) => routes.placeHanger(ctx, { segment: pipe.segment(1), at: ft(x), rods: "to_structure" }));
+    const trapeze = routes.placeHanger(ctx, { segment: pipe.segment(1), at: ft(35), type: "builtin:hanger-trapeze-24@1", rods: ft(1.5) });
+    // A length given by hand is a measure; "to_structure" reads the slab again.
+    routes.setRodLength(ctx, { hangers: trapeze.id, rods: "to_structure" });
+
+    const feeder = { level, domain: "conduit", size: routes.conduit(inch(2), "emt"), system: { id: "study-feeder", kind: "power", name: "Feeder (study)" }, height: ft(10) } as const;
+    const run = routes.along(ctx, { ...feeder, points: [p(0, 20), p(20, 20), p(20, 40), p(50, 40), p(50, 60), p(70, 60)] });
+    const box = electrical.placeConduitBox(ctx, { segment: run.segment(3), at: ft(15), mark: "PB-S1" });
+    // Four 90° bends are all a run may have between pull points. The box makes room for a fifth.
+    routes.along(ctx, { ...feeder, from: routes.atRunEnd(run.segment(5), "end"), turnAtStart: true, points: [p(70, 60), p(70, 80)] });
+
+    ctx.report("Hangers and box", { clevisType: clevises[0]?.typeId, rodsMm: [...clevises, trapeze].map((h) => Math.round(h.rodLengthMm)), box: box.typeId });
+    ctx.label("Hung pipe and a conduit pull box");
+  },
+});
+```
+
+</details>
 
 ## electrical.comparePowerVariants
 
@@ -853,6 +914,147 @@ export default defineScript({
 
 </details>
 
+## electrical.branchWireSettings
+
+Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent. Include determination in reads.kinds. Start with these defaults by leaving conductors unset. Leave unwired spares blank. Call electrical.reviewBranchWires before committing.
+
+```ts
+branchWireSettings(ctx: ScriptContext): BranchWireSettings
+```
+
+Topics: branch wire defaults, breaker wire size, default wire size, copper AWG, spare breaker, project wire settings
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a connected branch and an unwired spare under the project copper defaults." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const defaults = electrical.branchWireSettings(ctx);
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
+      decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
+    });
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
+    // Omit conductors to follow the project defaults. An unwired spare stays blank.
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
+      members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 15, lengthFt: 60 } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("spare"), sourceId: panel.id, positions: [3],
+      members: [], electrical: { ratingA: 20 } });
+    ctx.report("Project wire defaults", electrical.branchWireSettings(ctx));
+    // Check oversized wires and confirm voltage drop against the actual route and load before committing.
+    ctx.report("Branch wire review", electrical.reviewBranchWires(ctx));
+    ctx.label("Set project wire defaults and review branches");
+  },
+});
+```
+
+</details>
+
+## electrical.setBranchWireSettings
+
+Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.
+
+```ts
+setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void
+```
+
+Topics: set default wire size, change branch wire defaults, project wire settings, voltage drop target, breaker defaults, minimum wire size
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a connected branch and an unwired spare under the project copper defaults." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const defaults = electrical.branchWireSettings(ctx);
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
+      decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
+    });
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
+    // Omit conductors to follow the project defaults. An unwired spare stays blank.
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
+      members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 15, lengthFt: 60 } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("spare"), sourceId: panel.id, positions: [3],
+      members: [], electrical: { ratingA: 20 } });
+    ctx.report("Project wire defaults", electrical.branchWireSettings(ctx));
+    // Check oversized wires and confirm voltage drop against the actual route and load before committing.
+    ctx.report("Branch wire review", electrical.reviewBranchWires(ctx));
+    ctx.label("Set project wire defaults and review branches");
+  },
+});
+```
+
+</details>
+
+## electrical.reviewBranchWires
+
+Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }. Before committing, check oversized conductors and verify voltage drop against actual routing and loads. Supply one-way lengthFt for the far-end connected-load estimate. A null drop means the estimate is unavailable. Keep justified overrides.
+
+```ts
+reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[]
+```
+
+Topics: review branch wires, oversized wire, oversized conductors, check voltage drop, wire size audit, panel schedule wire
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a connected branch and an unwired spare under the project copper defaults." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const defaults = electrical.branchWireSettings(ctx);
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
+      decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
+    });
+    const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
+    const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
+    const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
+    // Omit conductors to follow the project defaults. An unwired spare stays blank.
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
+      members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 15, lengthFt: 60 } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("spare"), sourceId: panel.id, positions: [3],
+      members: [], electrical: { ratingA: 20 } });
+    ctx.report("Project wire defaults", electrical.branchWireSettings(ctx));
+    // Check oversized wires and confirm voltage drop against the actual route and load before committing.
+    ctx.report("Branch wire review", electrical.reviewBranchWires(ctx));
+    ctx.label("Set project wire defaults and review branches");
+  },
+});
+```
+
+</details>
+
 ## electrical.setBranchWire
 
 Set a single-set branch wire size for voltage drop. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.
@@ -885,6 +1087,100 @@ export default defineScript({
     const result = electrical.setBranchWire(ctx, { linkId, phaseSize: "10", necEdition: "2020" });
     ctx.report("20 A branch with #10 copper and #10 equipment ground", result);
     ctx.label("Upsize branch wire and equipment ground for voltage drop");
+  },
+});
+```
+
+</details>
+
+## electrical.compareRacewayCosts
+
+Compare installed cost of splitting conduit runs vs upsizing wire. Use reads.kinds run_segment and determination. Study 2–12 alternatives for the same 1–24 ordinary, single-phase, noncontinuous branches using the recorded NEC. For each EMT group supply length template segmentIds (QTO straight lengths only), extraLengthM for bends, metric designator and each circuit id and size. Two Cu THHN current carriers plus one full-size ground per circuit. Check Chapter 9 fill, 310.15 adjustment, 110.14 terminals, conservative 240.4 protection and Table 9 voltage drop. Give material and labor per metre plus fixed fittings, supports and labor per option in one currency's minor units. Excludes failed or unpriced choices. First declared tie wins. This read neither infers installed circuits nor changes routes. Check continuity, local rules and equipment separately.
+
+```ts
+compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison
+```
+
+Topics: raceway cost, compare raceway costs, electrical routing cost, cheapest raceway, wire and conduit labor, conduit alternatives, installed cost, conduit cost, wire cost, installed raceway cost, compare conduit costs, raceway optimization, routing alternatives, split conduits, conductor upsizing, wire labor, conduit takeoff, EMT alternatives, electrical.raceway_cost
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Use the E-104 HP-1 span only as a length template for new, ordinary two-wire branches. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "determination"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("hp1-raceway-s1")) {
+      ctx.report("Missing length template", "Run this example on Showcase or point each group at measured conduit segments in a model with recorded NEC.");
+      return;
+    }
+    const ids = ["A", "B", "C", "D"];
+    const group = (names: string[], size: string, metric: number) => ({
+      segmentIds: ["hp1-raceway-s1"], metric, circuits: names.map(id => ({ id, size })),
+    });
+    const study = electrical.compareRacewayCosts(ctx, {
+      currency: "USD", rateSource: "Synthetic example in cents, no market prices", wastePct: 10,
+      ambientC: 40, terminalC: 60, maxDropPct: 3,
+      circuits: ids.map(id => ({ id, loadA: 12, breakerA: 20, volts: 120, powerFactor: 1 })),
+      wire: [
+        { size: "12", materialMinorPerM: 100, laborMinorPerM: 50 },
+        { size: "10", materialMinorPerM: 200, laborMinorPerM: 60 },
+      ],
+      emt: [
+        { metric: 16, materialMinorPerM: 200, laborMinorPerM: 100 },
+        { metric: 27, materialMinorPerM: 400, laborMinorPerM: 150 },
+      ],
+      alternatives: [
+        { id: "bundled", hardwareMinor: 400, laborMinor: 500, groups: [group(ids, "12", 27)] },
+        { id: "upsized", hardwareMinor: 400, laborMinor: 500, groups: [group(ids, "10", 27)] },
+        { id: "split", hardwareMinor: 600, laborMinor: 900,
+          groups: [group(ids.slice(0, 2), "12", 16), group(ids.slice(2), "12", 16)] },
+      ],
+    });
+    ctx.report("Installed cost screen", { winner: study.winner, edition: study.edition, basis: study.basis });
+    ctx.report("Alternatives", study.alternatives.map(a => ({ id: a.id, issues: a.issues, total: a.total, groups: a.groups })));
+  },
+});
+```
+
+</details>
+
+## electrical.conduitReview
+
+Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.
+
+```ts
+conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
+```
+
+Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the HP-1 span on E-104. Only explicit circuit assignments count. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
+  parameters: {
+    segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
+  },
+  run(ctx, { segmentId }) {
+    // Compare a separate synthetic six-wire example with the E-104 note.
+    const sample = ctx.calc({ calc: "nec.conduit_fill", necEdition: "2023",
+      inputs: { conduit: "fmc", conductors: [{ size: "10", count: 6 }] } });
+    ctx.report("FMC fill example (NEC 2023)", sample.ok ? sample.run.values : sample.reason);
+    const review = electrical.conduitReview(ctx, segmentId);
+    ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
+    ctx.report("Current-carrying conductors", review.adjustment);
   },
 });
 ```
@@ -1001,22 +1297,32 @@ Search phrases: busway plug
 
 ```ts
 /** Two 50 VA track heads share one powered rail. See Showcase E-102. */
-import { building, defineScript, electrical, equipment, parts, units } from "@permitzip/bim-script";
+import { building, defineScript, electrical, equipment, parts, rendering, units } from "@permitzip/bim-script";
 
 const at = (x: number) => ({ x: units.mm(x), y: units.mm(-15000) });
 
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog"] },
-  parameters: {},
-  run(ctx) {
+  parameters: { still: { type: "boolean", label: "Render the track heads at dusk", default: false } },
+  run(ctx, { still }) {
     ctx.note({ publicNote: "Circuit a sample track rail with two heads supplied through their host." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const panel = equipment.place(ctx, { level, id: "sample-panel", type: "builtin:panelboard-125-208-1ph@3", at: at(-24000), mark: "LP-TRACK" });
+    // These render settings affect the lens alone. Only the power connector contributes VA.
+    const lens = rendering.defineMaterial(ctx, {
+      id: "project.track_lens", name: "Warm opal lens", color: "#fff4e6", roughness: 0.2,
+      emissive: "#ffb46b", emissiveIntensity: 2.4,
+    });
     const types = [true, false].map((rail) => {
       const fixture = parts.part("Sample track", { type: rail ? "Powered rail" : "Spot head", category: "lighting_fixture" });
-      if (rail) fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
-      fixture.box({ length: units.mm(rail ? 1800 : 100), width: units.mm(rail ? 40 : 100), height: units.mm(rail ? 40 : 120) });
+      if (rail) {
+        fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
+        fixture.box({ length: units.mm(1800), width: units.mm(40), height: units.mm(40) });
+      } else {
+        fixture.box({ length: units.mm(100), width: units.mm(100), height: units.mm(118) }, { id: "housing", base: units.mm(2) });
+        fixture.box({ length: units.mm(88), width: units.mm(88), height: units.mm(2) }, { id: "lens", material: lens });
+      }
       fixture.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 });
       return { typeId: rail ? "sample.rail" : "sample.head", definition: fixture.build() };
     });
@@ -1030,6 +1336,11 @@ export default defineScript({
     electrical.supplyFromHost(ctx, heads);
     const loads = ctx.read<{ links: { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-TRACK" });
     ctx.report("Track circuit", loads.links.find(link => link.linkId === "sample-track"));
+    if (still) ctx.report("Dusk still", rendering.renderStill(ctx, {
+      eye: [units.mm(-20650), units.mm(-16600), units.mm(1400)],
+      target: [units.mm(-20000), units.mm(-15000), units.mm(2440)],
+      fovDeg: 40, width: 640, height: 360, samples: 8, lighting: "dusk", fileName: "track-heads.png",
+    }));
   },
 });
 ```

@@ -16,7 +16,7 @@ import { mountBox, mountedPositions } from "../part-mount";
 import { isFaceConnection } from "../routing/topology";
 import { flexRings } from "../routing/flex-path";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
-import { cutsStraightEnd, drawsLibraryBody, fittingBody, openSectionTubes, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
+import { cutsStraightEnd, drawsLibraryBody, fittingBody, openSectionTubes, loftRim, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
 import { len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
 import { surfaceGroupOfPart, shapeMaterial, surfaceGroupOfClassPart, surfaceGroupOfShape, type SurfacePiece } from "../materials/surface";
@@ -112,10 +112,7 @@ const lift = (p: RunPoint, dz: number): RunPoint => p3(p.x, p.y, p.z + dz);
 
 /** A ring's outline: a rectangle's four corners, or a round / oval sampled evenly. */
 export function ringPoints(r: Ring): RunPoint[] {
-  if (r.shape === "rect") return [0, 1, 2, 3].map((k) => ringPoint(r, Math.PI / 4 + (k * Math.PI) / 2));
-  const out: RunPoint[] = [];
-  for (let i = 0; i < ROUND_SAMPLES; i++) out.push(ringPoint(r, (2 * Math.PI * i) / ROUND_SAMPLES));
-  return out;
+  return loftRim(r, r, ROUND_SAMPLES);
 }
 
 function sizeRing(center: RunPoint, along: RunPoint, size: RunSize): Ring {
@@ -128,8 +125,8 @@ function sizeRing(center: RunPoint, along: RunPoint, size: RunSize): Ring {
   return { center, a: scale3(wAxis, w / 2), b: scale3(hAxis, (size.shape === "rect" || size.shape === "oval" ? sizeHeight(size) : w) / 2), shape };
 }
 
-function loft(a: Ring, b: Ring, edge0: boolean, edge1: boolean): Piece {
-  return { r0: ringPoints(a), r1: ringPoints(b), smooth: a.shape !== "rect", edge0, edge1 };
+export function loft(a: Ring, b: Ring, edge0: boolean, edge1: boolean): Piece {
+  return { r0: loftRim(a, b, ROUND_SAMPLES), r1: loftRim(b, a, ROUND_SAMPLES), smooth: a.shape !== "rect" && b.shape !== "rect", edge0, edge1 };
 }
 
 /** An upright prism over a convex plan outline, from z0 to z1; a tilted end is a sloped plane through that height (`Tilt`). */
@@ -639,10 +636,10 @@ export function layerSolid(owner: string, body: LayerBody): ElementSolid | null 
   if (outline.length < 3 || !(body.z1 > body.z0)) return null;
   const holes = body.holes.map((h) => cleanRing2(h)).filter((h) => h.length >= 3);
   const base = { owner, category: "structure" as const, role: BUILDING_ROLE };
-  if (holes.length === 0 && isConvexRing(outline)) return { ...base, pieces: [prism(outline, body.z0, body.z1, body.tilt, body.tilt)] };
+  if (holes.length === 0 && isConvexRing(outline)) return { ...base, pieces: [prism(outline, body.z0, body.z1, body.tilt, body.topTilt ?? body.tilt)] };
   const mesh = layerMesh(outline, holes, body);
   if (mesh) return { ...base, pieces: [], mesh: { ...mesh, closed: true, edges: meshEdges(mesh.positions, mesh.indices) } };
-  return { ...base, pieces: areaConvexPieces(outline, holes).map((piece) => prism(piece, body.z0, body.z1, body.tilt, body.tilt)) };
+  return { ...base, pieces: areaConvexPieces(outline, holes).map((piece) => prism(piece, body.z0, body.z1, body.tilt, body.topTilt ?? body.tilt)) };
 }
 
 /** A layer body as a closed mesh (one vertex per corner and face height), or null when its caps can't be triangulated exactly. */
@@ -682,7 +679,7 @@ function layerMesh(outlineRaw: readonly Vec2[], holesRaw: readonly (readonly Vec
   const positions = new Float64Array(n * 6);
   corners.forEach((q, i) => {
     positions.set([q.x, q.y, tiltedZ(body.z0, body.tilt, q)], i * 3);
-    positions.set([q.x, q.y, tiltedZ(body.z1, body.tilt, q)], (n + i) * 3);
+    positions.set([q.x, q.y, tiltedZ(body.z1, body.topTilt ?? body.tilt, q)], (n + i) * 3);
   });
   const indices: number[] = [];
   // Top counter-clockwise seen from above, the underside the other way round.

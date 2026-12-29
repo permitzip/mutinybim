@@ -1,6 +1,7 @@
 import type { CalcDomain, CalcReferenceSummary, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
+  ROUTING_DRAG_GRADE_FEATURE,
   isReadonlyArray,
   siteZoneProblems,
   siteZoneFeatureSchema,
@@ -82,6 +83,7 @@ import {
   MAX_SCRIPT_REPORTS,
   chunkEdits,
   jsonBytes,
+  notOffered,
   stepRefusal,
   type EditStep,
   type ScriptAnalysisRequest,
@@ -976,6 +978,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         }
         findings = parsed.data;
       }
+      if (target === "csv") {
+        if (cleanScope.kind !== "view") throw new ScriptRunError('A CSV export is one schedule\'s rows: ctx.export({ target: "csv", scope: { kind: "view", viewId: "<schedule id>" } }).');
+        const v = working.elements[cleanScope.viewId];
+        if (v && (v.kind !== "view" || v.viewType !== "schedule")) throw new ScriptRunError(`A CSV export is written from a schedule view; ${cleanScope.viewId} is not one.`);
+      }
       if (target === "metrics-json" && scope.kind !== "model") throw new ScriptRunError("A metrics package export requires model scope.");
       if (target === "metrics-json" && request.metrics === undefined) {
         throw new ScriptRunError('A metrics package needs its metric set: ctx.export({ target: "metrics-json", scope: { kind: "model" }, metrics: { id, metrics } }).');
@@ -1156,7 +1163,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const one = { type: "batch_edits", commands: [command] };
       const parsed = withPackSet(input.packs, () => commandSchema.safeParse(one));
       if (!parsed.success) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a valid edit: ${commandIssueMessage(parsed.error, one)}${unitWords(command)}${missingTradesWords(input.slice)}`);
-      const step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
+      let step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
+      if (step?.type === "drag_run" && step.exactDelta === true && !serverReads(ROUTING_DRAG_GRADE_FEATURE)) {
+        // A connector splice planned locally can include this newer option.
+        // An older server already applies the exact displacement by default.
+        const { exactDelta: _exactDelta, ...legacy } = step;
+        step = legacy;
+      }
       if (!step) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a single edit.`);
       // The seed can meet any wall or add-on boundary. Guard helper calls and direct script edits alike.
       if (step.type === "edit_space" && step.retrace) onCompleteWorking(ctx, "edit_space retrace", () => undefined);
@@ -1205,7 +1218,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (nearest) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${nearest}`), result.error, site);
         const switchWords = addOnSwitchWords(input.slice, input.carriedAddOns, step, result.error);
         if (switchWords) throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${switchWords}`), result.error, site);
-        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`), result.error, site);
+        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${missingTradesWords(input.slice)}`), result.error, site);
       }
       if (step.type === "undo") {
         // What the undo puts back, by id (#1335): restored elements keep their original ids.
