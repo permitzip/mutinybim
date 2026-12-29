@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { buildSheetSceneFor, evaluateFormSchedule, executeCommand, sceneToSvg, sheetProof, supportAnchorPoints, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, drawingCaps, evaluateFormSchedule, executeCommand, sceneToSvg, sheetProof, supportAnchorPoints, type ModelState } from "@permitzip/bim-kernel";
 import { layoutBasisOf, layoutPointFromSite, readLayoutPoints } from "@permitzip/bim-kernel/formats";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { LAYOUT_POINTS_SHOWCASE_SHEET, LAYOUT_POINTS_SHOWCASE_VIEW } from "../src/seed/showcase-layout-points";
@@ -34,9 +34,10 @@ describe("G-945 layout points", () => {
     expect(svg).toContain("NORTHING");
     expect(svg).toContain("EPSG:2283");
     // A clipped name can give two different holes the same printed label.
+    // Use the drawing's casing rules for a field key ending with a unit symbol (-ns).
     for (const { name } of rowsOf(model)) {
       if (!name) throw new Error("A listed layout point has no name");
-      expect(svg).toContain(`>${name.toUpperCase()}<`);
+      expect(svg).toContain(`>${drawingCaps(name)}<`);
     }
   });
 
