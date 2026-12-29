@@ -3047,6 +3047,30 @@ export interface TagAuditReport {
   readonly noMark: readonly string[];
   readonly counts: { readonly rows: number; readonly tagged: number; readonly scheduledNotTagged: number; readonly markedByPlanOnly: number; readonly taggedNotScheduled: number; readonly duplicateMarks: number; readonly noMark: number };
 }
+/** The proof's kinds, and callout_unresolved, which only documents.proofSet adds. */
+export type SetProofKind = SheetProofKind | "callout_unresolved";
+export interface SetProofFinding extends Omit<SheetProofFinding, "kind"> { readonly kind: SetProofKind; readonly sheetId: string; readonly sheetNumber: string }
+export interface ProofSetReport {
+  /** Each sheet proofed, in set order, with its counts per kind. */
+  readonly sheets: readonly { readonly sheetId: string; readonly sheetNumber: string; readonly counts: Readonly<Record<SetProofKind, number>>; readonly total: number }[];
+  /** Totals per kind over the set. */
+  readonly counts: Readonly<Record<SetProofKind, number>>;
+  readonly findings: readonly SetProofFinding[];
+  readonly totalFindings: number;
+}
+/** One line of a drawing index. A line with no title or revision is not compared on it. */
+export interface SheetIndexEntry { readonly number: string; readonly title?: string; readonly revision?: string }
+export type SheetIndexFindingKind = "not_in_set" | "not_in_index" | "title_differs" | "revision_differs" | "number_format";
+export interface IndexCheckReport {
+  /** list: entries supplied; schedule: read from sheet list schedules. */
+  readonly source: "list" | "schedule";
+  readonly schedules: readonly { readonly scheduleId: string; readonly name: string; readonly placedOn: readonly string[] }[];
+  readonly entries: number;
+  readonly sheets: number;
+  /** indexNumber: as the index lists it (null: a sheet it leaves out); index and printed: the values compared. */
+  readonly findings: readonly { readonly kind: SheetIndexFindingKind; readonly indexNumber: string | null; readonly sheetId: string | null; readonly sheetNumber: string | null; readonly index?: string; readonly printed?: string; readonly message: string }[];
+  readonly counts: Readonly<Record<SheetIndexFindingKind, number>>;
+}
 /** The zoning controls a site summary lists, in print order. */
 export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
 /** Where a control's limit comes from. Only verified: true prints as checked. */
@@ -12401,8 +12425,10 @@ export interface ConnectCombustionVentSpec {
 export interface ConnectCombustionVentResult { readonly equipmentId: string; readonly exhaust: RouteHandle; readonly intake?: RouteHandle }
 export interface MechanicalSystemDesignSpec {
   readonly name?: string; readonly altitude?: Measure | number; readonly temperatureF?: number; readonly temperatureC?: number;
-  readonly material?: "galvanized" | "aluminum" | "stainless" | "flex" | "fiberglass";
+  readonly material?: "galvanized" | "aluminum" | "stainless" | "pvc_coated" | "fiberglass_board" | "lined" | "flexible";
   readonly frictionMethod?: "colebrook" | "altshul_tsal";
+  /** Per duct slot, a fitting family and its params, or null for the library default. */
+  readonly fittingDefaults?: Partial<Record<"elbow_rect" | "elbow_round" | "elbow_oval" | "transition" | "transition_shape_change" | "branch_rect" | "branch_round" | "cap" | "offset", { readonly family: string; readonly params?: Readonly<Record<string, number | string>> } | null>>;
   /** On the system's ducts already drawn and on new runs (null: none). */
   readonly insulation?: { readonly kind: "wrap" | "liner"; readonly thickness: Measure | number; readonly material?: string; readonly rValue?: number; readonly surface?: "faced" | "spray_coated" } | null;
   /** "keep": the ducts already drawn keep their insulation; only new runs get the insulation. */
@@ -12863,9 +12889,11 @@ export interface SurfaceSample {
   readonly elevationMm: number; readonly surfaceId: string;
   readonly slope?: { readonly dx: number; readonly dy: number; readonly grade: number; readonly aspectDeg: number };
 }
+/** Dry bulb and exactly one of the others. Plain numbers are °C, kg/kg and kJ/kg; enthalpyBtuLb is Btu/lb. */
 export interface PsychrometricAirInput {
-  readonly dryBulb?: Measure | number;
-  readonly relativeHumidity?: number;
+  readonly dryBulb: Measure | number;
+  /** Percent, 0 to 100. */
+  readonly relativeHumidityPct?: number;
   readonly wetBulb?: Measure | number;
   readonly dewPoint?: Measure | number;
   readonly humidityRatio?: Measure | number;
@@ -16064,6 +16092,82 @@ export interface TileLayout {
   readonly boxes: number | null;
 }
 export type LayerSpace = "solid" | "framed" | "cavity";
+export interface ProductRecord {
+  /** The product's own number in that catalog. */
+  readonly id: string;
+  readonly name?: string;
+  /** The components it can be, by id: a layer's material, or a paint recipe's product. */
+  readonly fits: readonly string[];
+}
+
+export interface ProductCatalog {
+  readonly id: string;
+  readonly revision: string;
+  /** Where it came from: a file, a page or a supplier. */
+  readonly source: string;
+  readonly records: readonly ProductRecord[];
+}
+
+export interface CatalogPick {
+  readonly component: string;
+  readonly catalog: string;
+  readonly record: string;
+  /** The catalog revision it was picked from. */
+  readonly revision: string;
+}
+
+/**
+ * chosen: the pick is there, at the revision it was picked from, and says it fits. revision_changed: the catalog has moved on.
+ * doesnt_fit: the record doesn't list this component. not_found: that catalog or record wasn't given.
+ * to_choose: nothing is picked, and candidates fit. missing: nothing is picked and nothing fits.
+ */
+export type CatalogMatchStatus = "chosen" | "revision_changed" | "doesnt_fit" | "not_found" | "to_choose" | "missing";
+
+/** One line of a catalog, in the form a procurement plan cites its sources. */
+export interface CatalogCitation {
+  readonly id: string;
+  readonly revision: string;
+  readonly digest: string;
+  readonly sourceLine: string;
+}
+
+export interface CatalogMatch {
+  readonly component: string;
+  readonly status: CatalogMatchStatus;
+  readonly pick: CatalogPick | null;
+  /** The picked record's name and its catalog's source, where the record was found. */
+  readonly record: { readonly name: string | null; readonly from: string; readonly citation: CatalogCitation } | null;
+  /** Records that say they fit, in catalog order. */
+  readonly candidates: readonly { readonly catalog: string; readonly record: string; readonly name: string | null }[];
+}
+
+/** What cost.catalogMatch looks up, and where. */
+export interface CatalogMatchSpec {
+  readonly catalogs: readonly ProductCatalog[];
+  /** What a person chose, one for each component. */
+  readonly picks?: readonly CatalogPick[];
+  /** Read the materials of only these elements' layers. Left out: every wall, slab and roof. Give [] to read none. */
+  readonly elementIds?: readonly string[];
+  /** Other things to match by id, such as the products of a paint recipe. */
+  readonly components?: readonly string[];
+}
+
+/** areaM2 sums solid layers only. It is null for framing alone or a component without a layer. */
+export interface CatalogComponentMatch extends CatalogMatch {
+  readonly name: string | null;
+  readonly areaM2: number | null;
+}
+
+export interface CatalogComponentReport {
+  readonly matches: readonly CatalogComponentMatch[];
+  /** Picks for components nothing here uses. */
+  readonly unusedPicks: readonly CatalogPick[];
+  /** Elements named whose layers couldn't be read. */
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: string }[];
+  /** Every component is chosen, and every element was read. */
+  readonly complete: boolean;
+}
+
 /** A board, box or roll a layer is bought in. What one covers and the waste are yours. */
 export interface LayerProductSpec {
   readonly materialId: string;
@@ -16390,7 +16494,7 @@ export interface VersionDeltaSpec { readonly from?: string; readonly to?: string
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;
   readonly fromRevision: number; readonly toRevision: number; readonly changedCount: number;
-  /** changedCount counted as added, modified and removed, in all and per kind. */
+  /** changedCount counted as added, modified and removed, in all and per kind, without the record an IFC import leaves. */
   readonly elements: ScriptVersionElementCounts;
   readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string;
 }
@@ -18026,6 +18130,24 @@ export interface IfcImportCheck { readonly field: "class" | "storey" | "system" 
 export interface IfcImportChecksRead { readonly elementId: string; readonly ifcGlobalId: string; readonly checks: readonly IfcImportCheck[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
+/** One IFC import of the model, as ifc.imports reads it. */
+export interface IfcImportRead {
+  readonly id: string;
+  /** The linked model's name, and its id. */
+  readonly label: string; readonly referenceId: string;
+  /** sha384:<hex> of the file, and its schema ("" when its header names none). */
+  readonly digest: string; readonly schema: string;
+  /** Where the link sat, mm and degrees; null: where the file has it. */
+  readonly placement: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number } | null;
+  /**
+   * The level each storey of the file went on. state is "here" with the level's name now, "gone" when the level was
+   * deleted since, "not read" when the script doesn't read the levels (reads.levels), and "not known" when the import
+   * couldn't tell which level it was (then levelId is null).
+   */
+  readonly storeys: readonly { readonly ifcGlobalId: string; readonly levelId: string | null; readonly levelName: string | null; readonly state: "here" | "gone" | "not read" | "not known" }[];
+  /** How many of its objects are still in the model; null when the script doesn't read the whole model (reads.all). */
+  readonly objects: number | null;
+}
 /** One classification code as building.classification reads it: as saved, whose it is, and what an IFC export writes (list name and edition, code title only when a loaded list holds it). */
 export interface ClassificationCodeRead { readonly system: string; readonly code: string; readonly from: "instance" | "type"; readonly systemLabel: string; readonly systemVersion: string | null; readonly title: string | null; readonly status: "known" | "unknown_code" | "unknown_system"; readonly warning: string | null }
 /** An element's codes: its own, then its type's for every list it doesn't code itself. typeId null: it has no element type. */
