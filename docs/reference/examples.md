@@ -1643,16 +1643,12 @@ export default defineScript({
 
     drafting.note(ctx, {
       view: sheet,
-      at: { x: mm(80), y: mm(420) },
+      at: { x: mm(80), y: mm(395) },
       width: mm(300),
-      text: formatPanelTable("BEFORE RESIZE (1200 mm)", before),
+      text: formatPanelTable("BEFORE RESIZE (1200 mm, snapshot)", before),
     });
-    drafting.note(ctx, {
-      view: sheet,
-      at: { x: mm(410), y: mm(420) },
-      width: mm(320),
-      text: formatPanelTable(`AFTER RESIZE (${widthMm} mm)`, after),
-    });
+    const panels = documents.formSchedule(ctx, { kind: "architecture.cabinet_panels", element: cab1.id, name: "CAB-1 — Current boards" });
+    documents.place(ctx, sheet, panels, { x: mm(555), y: mm(449) });
     documents.renderSheet(ctx, sheet, { label: "Open-shelf cabinet plan, elevation, locked isometric and panel receipt", maxPx: 1600 });
 
     ctx.report("CAB-1 panel receipt", {

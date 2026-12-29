@@ -69,6 +69,7 @@ import { ARCHITECTURE_STARTER_TYPES } from "./starter-types";
 import { ARCHITECTURE_MATERIALS } from "./materials";
 import { ARCHITECTURE_LAYER_SETS } from "./layer-sets";
 import { AVATAR_PART_TYPE_ROWS } from "./avatars";
+import { CABINET_PANEL_RECEIPT } from "./cabinet-panel-receipt";
 import { OPEN_SHELF_CABINET_PART_TYPE_ROW } from "./open-shelf-cabinet";
 import { ARCHITECTURE_USABLES } from "./usables";
 import { BARRIER_CLASSES, BARRIER_KIND_ROWS, BARRIER_PARAMETER_SET, STATE_BARRIERS_COMMAND } from "./barriers/records";
@@ -87,6 +88,7 @@ export const ARCHITECTURE_CONTRIBUTIONS: readonly ErasedContribution[] = [
     DESIGN_METRICS_FORM,
     METRICS_PACKAGE_FORM,
     BCF_IMPORTED_FORM,
+    CABINET_PANEL_RECEIPT,
   ]),
   contribute(DERIVED_ZONE_RULE_POINT, [OPENING_KEEP_OUT]),
   contribute(PART_TYPE_POINT, [...AVATAR_PART_TYPE_ROWS, OPEN_SHELF_CABINET_PART_TYPE_ROW]),

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { resolvedPartSolids, type Command, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { builtinFormTemplate, type Command } from "@permitzip/bim-kernel";
 import { OPEN_SHELF_CABINET_PART_TYPE_ROW, OPEN_SHELF_CABINET_TYPE_ID } from "@permitzip/bim-pack-architecture";
 
 // Far outside the campus and other demos, on its own crop.
-const X0 = 1_172_000;
-const Y0 = 1_172_000;
+const X0 = 1_225_000;
+const Y0 = 1_225_000;
 const at = (dxMm: number, dyMm: number) => ({ x: Math.round(X0 + dxMm), y: Math.round(Y0 + dyMm) });
 
 export const OPEN_SHELF_CABINET_GROUP = "group-a1172-open-shelf-cabinet";
@@ -55,30 +55,21 @@ export function showcaseOpenShelfCabinetParts(): readonly Command[] {
   ];
 }
 
-function receiptLines(model: ModelState, partId: string, heading: string): readonly string[] {
-  const part = model.elements[partId];
-  if (part?.kind !== "part") return [`${heading}: missing part ${partId}`];
-  const type = model.elements[part.typeId];
-  if (type?.kind !== "part_type") return [`${heading}: missing type ${part.typeId}`];
-  const r = resolvedPartSolids((type as PartTypeElement).definition, (part as PartInstance).values);
-  const rows = r.solids.map((s) => {
-    const [l = 0, w = 0, t = 0] = s.dimensionsMm ?? [];
-    return `${s.id} (${s.name}): ${l} x ${w} x ${t} mm`;
-  });
-  const totals = r.byThickness.map((g) => `${g.thicknessMm} mm: ${g.count} boards, ${g.areaM2.toFixed(6)} m2`).join("; ");
-  return [
-    `${heading} — ${r.solids.length} boards, ${r.overlaps.length} overlaps, rot ${part.rotationDeg} deg`,
-    ...rows,
-    `Stock area (before kerf/nesting): ${totals}`,
-  ];
-}
-
 /** Group, native plan, front elevation, locked isometric and geometry-backed panel receipt on A-1172. */
-export function showcaseOpenShelfCabinetSheet(model: ModelState): readonly Command[] {
+export function showcaseOpenShelfCabinetSheet(): readonly Command[] {
   const groupId = OPEN_SHELF_CABINET_GROUP;
   const show = { groupDisplay: { [groupId]: "show" as const } };
-  const cab1Lines = receiptLines(model, OPEN_SHELF_CABINET_IDS.resized, "CAB-1 (1500 mm wide)");
-  const cab2Lines = receiptLines(model, OPEN_SHELF_CABINET_IDS.control, "CAB-2 control (1200 mm wide)");
+  const panels = (partId: string, mark: string, x: number): Command[] => {
+    const kind = "architecture.cabinet_panels";
+    const viewId = `view-${partId}-panels`;
+    return [
+      {
+        type: "create_view", viewId, name: `${mark} — Cabinet panels`, viewType: "schedule",
+        props: { discipline: "architecture", formSchedule: { kind, elementId: partId, template: builtinFormTemplate(kind), textSizeMm: 2.3 } },
+      },
+      { type: "place_viewport", viewportId: `vp-${partId}-panels`, sheetId: OPEN_SHELF_CABINET_SHEET, viewId, center: { x, y: 433 }, title: "none" },
+    ];
+  };
   return [
     {
       type: "create_group",
@@ -140,30 +131,12 @@ export function showcaseOpenShelfCabinetSheet(model: ModelState): readonly Comma
     { type: "place_viewport", viewportId: "vp-a1172-plan", sheetId: OPEN_SHELF_CABINET_SHEET, viewId: OPEN_SHELF_CABINET_VIEWS.plan, center: { x: 170, y: 220 }, scale: 20 },
     { type: "place_viewport", viewportId: "vp-a1172-elevation", sheetId: OPEN_SHELF_CABINET_SHEET, viewId: OPEN_SHELF_CABINET_VIEWS.elevation, center: { x: 430, y: 210 }, scale: 20 },
     { type: "place_viewport", viewportId: "vp-a1172-iso", sheetId: OPEN_SHELF_CABINET_SHEET, viewId: OPEN_SHELF_CABINET_VIEWS.iso, center: { x: 680, y: 210 }, scale: 20 },
+    ...panels(OPEN_SHELF_CABINET_IDS.resized, "CAB-1", 208),
+    ...panels(OPEN_SHELF_CABINET_IDS.control, "CAB-2", 555),
     {
-      type: "create_text_note",
-      itemId: "note-a1172-cab1",
-      ownerId: OPEN_SHELF_CABINET_SHEET,
-      at: { x: 45, y: 380 },
-      width: 350,
-      textSize: 2.3,
-      paragraphs: [
-        { runs: [{ text: "GEOMETRY-BACKED PANEL RECEIPT — CAB-1 (EDITED)", bold: true }] },
-        ...cab1Lines.map((text) => ({ runs: [{ text }] })),
-      ],
-    },
-    {
-      type: "create_text_note",
-      itemId: "note-a1172-cab2",
-      ownerId: OPEN_SHELF_CABINET_SHEET,
-      at: { x: 425, y: 380 },
-      width: 350,
-      textSize: 2.3,
-      paragraphs: [
-        { runs: [{ text: "GEOMETRY-BACKED PANEL RECEIPT — CAB-2 (CONTROL)", bold: true }] },
-        ...cab2Lines.map((text) => ({ runs: [{ text }] })),
-        { runs: [{ text: "Refused before save: width 54 mm (0 mm shelf) and 53 mm (-0.5 mm shelf). Script: parts.solids / example open-shelf-cabinet." }] },
-      ],
+      type: "create_text_note", itemId: "note-a1172-checks", ownerId: OPEN_SHELF_CABINET_SHEET,
+      at: { x: 90, y: 511 }, width: 580, textSize: 2.3,
+      paragraphs: [{ runs: [{ text: "Change a cabinet width in Properties. Both receipts read the current board geometry. With 18 mm stock, widths of 54 and 53 mm leave no shelf and are refused." }] }],
     },
   ];
 }

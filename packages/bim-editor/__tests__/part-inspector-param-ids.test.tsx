@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { asElementId, type PartInstance, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { asElementId, displayProfileOf, type PartInstance, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { PartInspector } from '../src/editor/inspector/PartInspector'
 import { TooltipProvider } from '../src/ui/tooltip'
 
@@ -17,6 +17,7 @@ const partType: PartTypeDefinition = {
   instanceParams: [
     { name: 'width', label: 'Width', kind: 'length', default: 1200, min: 1 },
     { name: 'height', label: 'Height', kind: 'length', default: 900, min: 1 },
+    { name: 'opening_height', label: 'Clear shelf opening', kind: 'length', formula: '(height - 4 * 18) / 3' },
   ],
 }
 
@@ -39,6 +40,7 @@ describe('PartInspector parameter input IDs', () => {
     render(
       <TooltipProvider>
         <PartInspector
+          profile={displayProfileOf('metric')}
           part={part}
           type={partType}
           typeId={part.typeId}
@@ -62,5 +64,8 @@ describe('PartInspector parameter input IDs', () => {
     expect(elevationInput).not.toBe(paramHeightInput)
     expect(elevationInput.id).toBe('bm-part-height')
     expect(paramHeightInput.id).toBe('bm-part-param-height')
+    const opening = screen.getByLabelText(/^Clear shelf opening/) as HTMLInputElement
+    expect(opening.disabled).toBe(true)
+    expect(opening.value).toBe('276')
   })
 })

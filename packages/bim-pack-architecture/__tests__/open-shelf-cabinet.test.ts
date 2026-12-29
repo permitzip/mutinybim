@@ -11,6 +11,8 @@ import {
   asRevision,
   DEFAULT_SETTINGS,
   executeCommand,
+  planCommit,
+  type Changeset,
   resolvedPartSolids,
   withUpgradePolicy,
   type Command,
@@ -23,6 +25,7 @@ function emptyModel(modelId: string): ModelState {
   return { modelId, revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 }
 import { PackSet, bindModelPacks, unbindModelPacks } from "@permitzip/bim-kernel/packs";
+import { CABINET_PANEL_RECEIPT } from "../src/cabinet-panel-receipt";
 import { ARCHITECTURE_PACK, OPEN_SHELF_CABINET_PART_TYPE_ROW, OPEN_SHELF_CABINET_TYPE_ID } from "../src";
 
 const MODEL = "arch-open-shelf-cabinet-test";
@@ -116,6 +119,32 @@ describe("#2823 builtin:open-shelf-cabinet@1", () => {
     const resized = commit(m, { type: "set_parameters", id: "cab-1", scope: "instance", values: { width: 1500 } });
     expect(resized.elements[asElementId("cab-1")]?.id).toBe("cab-1");
 
+    const template = CABINET_PANEL_RECEIPT.template;
+    if (!template) throw new Error("No panel receipt");
+    const receipt = (model: ModelState) => CABINET_PANEL_RECEIPT.evaluate(model, {
+      kind: CABINET_PANEL_RECEIPT.kind, elementId: "cab-1", template,
+    });
+    const log: Changeset[] = [];
+    let current = m;
+    const save = (command: Command): number => {
+      const result = withUpgradePolicy(() => true, () => planCommit(current, [], {
+        idempotencyKey: `edit-cabinet-${log.length}`, baseRevision: current.revision, actor: { id: "maker", name: "Maker", kind: "human" },
+        command, clientSessionId: "joinery",
+      }, () => "2026-10-19T00:00:00.000Z", log));
+      if (!result.ok) throw new Error(result.error.message);
+      current = result.model;
+      log.push(result.changeset);
+      return result.changeset.revision;
+    };
+    expect(receipt(m).footer).toContain("2.482776");
+    const revision = save({ type: "set_parameters", id: "cab-1", scope: "instance", values: { width: 1500 } });
+    expect(receipt(current).footer).toContain("2.889576");
+    const undone = save({ type: "undo", revision });
+    expect(receipt(current)).toEqual(receipt(m));
+    save({ type: "undo", revision: undone });
+    expect(receipt(current)).toEqual(receipt(resized));
+    expect(receipt(current).grid.rows.find(row => row[0] === "F1")?.slice(2, 5)).toEqual(["723", "334", "18"]);
+    expect(solidsOf(current, "cab-2")).toEqual(solidsOf(m, "cab-2"));
     const after = solidsOf(resized, "cab-1");
     expect(after.overlaps).toHaveLength(0);
     expect(after.solids.map((s) => s.id)).toEqual(["S1", "S2", "B1", "T1", "D1", "F1", "F2", "F3", "F4", "K1"]);
@@ -150,10 +179,17 @@ describe("#2823 builtin:open-shelf-cabinet@1", () => {
     expect(runCmd(resized, { type: "set_parameters", id: "cab-1", scope: "instance", values: { width: 54 } }).ok).toBe(false);
     expect(runCmd(resized, { type: "set_parameters", id: "cab-1", scope: "instance", values: { width: 53 } }).ok).toBe(false);
     expect(runCmd(resized, { type: "set_parameters", id: "cab-1", scope: "instance", values: { height: 36 } }).ok).toBe(false);
+    // Positive boards alone do not guarantee that the shelves leave three clear openings.
+    const impossible: readonly Record<string, number>[] = [{ height: 72 }, { height: 71 }, { stock_thickness: 226 }, { depth: 16 }];
+    for (const values of impossible) {
+      expect(runCmd(resized, { type: "set_parameters", id: "cab-1", scope: "instance", values }).ok).toBe(false);
+    }
+    expect(runCmd(resized, { type: "set_parameters", id: "cab-1", scope: "instance", values: { height: 75 } }).ok).toBe(true);
     expect((resized.elements["cab-1"] as PartInstance).values.width).toBe(1500);
 
     // JSON save/reopen preserves exact IDs, values, and resolved solids.
     const reloaded = JSON.parse(JSON.stringify(resized)) as ModelState;
+    expect(receipt(reloaded)).toEqual(receipt(resized));
     expect(dims(solidsOf(reloaded, "cab-1"))).toEqual(dims(after));
     expect(dims(solidsOf(reloaded, "cab-2"))).toEqual(dims(before));
   });

@@ -43,3 +43,9 @@ ctx.edit({ type: "set_parameters", id: cabinetId, scope: "instance", values: { w
 - `18 mm` stock area: `2.482776 m²` → `2.889576 m²`; `6 mm` stock area: `1.080000 m²` → `1.350000 m²` (before kerf or nesting).
 - Rotating a placed cabinet in plan does not change its local-frame board sizes reported by `parts.solids`.
 - Parts containing cut/intersect operations, holes or curved/non-rectangular features stay listed under `unassessed` rather than substituting bounding boxes.
+
+## Keep the board list up to date
+
+Choose **Cabinet panel receipt** under form schedules, select the open-shelf cabinet, and place the view on a sheet. On Showcase A-1172 both lists update when the cabinet changes. The example's A-915 keeps the original 1200 mm list as a comparison and reads CAB-1's current geometry in the other table.
+
+All three clear shelf openings must remain positive. For example, four 18 mm horizontal boards need more than 72 mm of overall height. The inspector calculates the clear opening height from the six editable dimensions.

@@ -1353,6 +1353,19 @@ function primitiveGeometryIssue(def: PartTypeDefinition, values: Readonly<Record
 
 /** Validate parametric geometry, standing pose and travels at the values being written. */
 export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, units?: UnitSystem): string | null {
+  // A formula can express a clearance between features whose individual solids are still valid.
+  // Its declared bounds apply to the computed value, never to a caller-supplied override.
+  for (const param of def.instanceParams) {
+    if (!param.formula || (param.min === undefined && param.max === undefined)) continue;
+    try {
+      const value = paramValue(def, values, param.name);
+      if (value === undefined) return `${param.label} has no value`;
+      const why = checkParamValue(param, value);
+      if (why) return why;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
   const model = def.model;
   if (model) {
     const first = resolvePartModel(model, (d) => resolveDim(def, values, d), { units }).issues[0];
@@ -1810,6 +1823,7 @@ export interface ResolvedPartSolids {
   readonly unassessed: readonly ResolvedPartSolid[];
   readonly overlaps: readonly PartSolidOverlap[];
   readonly byThickness: readonly PartSolidThicknessTotal[];
+  /** Null unless every contributing solid has exact local axis extents. */
   readonly envelopeMm: { readonly min: Vec3; readonly max: Vec3; readonly size: Vec3 } | null;
 }
 
@@ -1920,7 +1934,7 @@ function summarizeResolvedSolids(solids: readonly ResolvedPartSolid[], boxes: re
   for (const s of assessed) {
     const t = s.dimensionsMm?.[2];
     if (t === undefined) continue;
-    const key = Math.round(t * 1000) / 1000;
+    const key = t;
     const cur = groups.get(key) ?? { count: 0, areaM2: 0, volumeM3: 0 };
     cur.count += 1;
     cur.areaM2 += s.faceAreaM2 ?? 0;
@@ -1936,7 +1950,7 @@ function summarizeResolvedSolids(solids: readonly ResolvedPartSolid[], boxes: re
       volumeM3: round9(g.volumeM3),
     }));
   let envelopeMm: ResolvedPartSolids["envelopeMm"] = null;
-  if (boxes.length > 0) {
+  if (boxes.length > 0 && boxes.length === solids.length) {
     const min: [number, number, number] = [Infinity, Infinity, Infinity];
     const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
     for (const b of boxes) {

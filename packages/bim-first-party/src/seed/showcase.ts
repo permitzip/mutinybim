@@ -9821,7 +9821,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseJoinedWallCopySheet(m, joinedWallCopy.plan));
   // A-1172 (#2823): editable two-bay open-shelf cabinet (CAB-1 resized 1200 -> 1500 mm, CAB-2 rotated control) with geometry-backed panel receipt.
   m = runCmds(m, showcaseOpenShelfCabinetParts());
-  m = runCmds(m, showcaseOpenShelfCabinetSheet(m));
+  m = runCmds(m, showcaseOpenShelfCabinetSheet());
   // M-210: condensate drains routed square to fan coil units turned 6° and 0.41° off the model's axes (parts.connectorAt).
   m = runCmds(m, showcaseConnectorFrameUnits());
   m = runCmds(m, showcaseConnectorFrameRuns(m));

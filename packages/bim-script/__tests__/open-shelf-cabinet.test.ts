@@ -66,7 +66,10 @@ describe("#2823 open-shelf-cabinet script example and parts.solids", () => {
       applied = r.model;
     }
     const views = Object.values(applied.elements).filter((e) => e.kind === "view");
-    expect(views.map((v) => v.viewType).sort()).toEqual(["elevation", "floor_plan", "three_d"]);
+    expect(views.map((v) => v.viewType).sort()).toEqual(["elevation", "floor_plan", "schedule", "three_d"]);
+    expect(views.find(v => v.viewType === "schedule")?.props?.formSchedule).toMatchObject({
+      kind: "architecture.cabinet_panels", elementId: report.partId,
+    });
     const iso = views.find((v) => v.viewType === "three_d");
     expect(iso?.props?.locked).toBe(true);
     const sheets = Object.values(applied.elements).filter((e) => e.kind === "sheet" && e.number === "A-915");

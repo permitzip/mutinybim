@@ -216,5 +216,9 @@ describe("kernel parametric geometry refusal and resolvedPartSolids", () => {
     expect(tankSolids.solids).toHaveLength(0);
     expect(tankSolids.unassessed).toHaveLength(1);
     expect(tankSolids.unassessed[0]?.assessed).toBe(false);
+    const mixed = resolvedPartSolids({ ...plateAssembly, geometry: [...plateAssembly.geometry, ...tank.geometry] });
+    expect(mixed.solids).toHaveLength(3);
+    expect(mixed.unassessed).toHaveLength(1);
+    expect(mixed.envelopeMm).toBeNull();
   });
 });
