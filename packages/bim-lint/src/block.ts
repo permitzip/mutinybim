@@ -1,3 +1,4 @@
+import { castInHost } from "./cast-in";
 import { partLabelOf, routingIssues, runLabel, type ModelState, type RunIssue } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import type { Aabb } from "./geometry/convex";
@@ -130,7 +131,9 @@ function lintModelEdit(engine: LintEngine, input: LintEditInput, t0: number): Li
     const was = before.elements[id]?.kind;
     const now = after.elements[id]?.kind;
     // A part in the structure role starts no pair of its own, as a column or beam: the services near it speak, on either side of the edit.
-    return wakesNeighbors(was) || (was !== now && wakesNeighbors(now)) || isStructuralPart(before, id) || isStructuralPart(after, id);
+    return wakesNeighbors(was) || (was !== now && wakesNeighbors(now)) || isStructuralPart(before, id) || isStructuralPart(after, id)
+      // A sleeve cast into a wall decides whether the pipe through it meets that wall.
+      || castInHost(before.elements[id]) !== undefined || castInHost(after.elements[id]) !== undefined;
   });
   const pairPadMm = Math.max(Math.max(config.soft_clearance_in, config.structure_clearance_in, 1) * 25.4, config.tolerance_in * 25.4 + obstacles.paddingMm);
   const pairObstacleBoxes = obstacleIds.length === moved.length
