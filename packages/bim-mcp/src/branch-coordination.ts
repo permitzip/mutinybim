@@ -74,6 +74,7 @@ export function coordinationLines(
       add(dep.baselineLine);
       add(dep.liveSourceLine);
       for (const srcLine of dep.baselineSourceLines ?? []) add(srcLine);
+      for (const gapLine of dep.historyGapLines ?? []) add(gapLine);
     }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);

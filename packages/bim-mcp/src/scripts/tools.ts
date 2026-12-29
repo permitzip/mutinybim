@@ -4461,7 +4461,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 (session) => readBranchCoordination(helpers, extra, { project_id: args.project_id }, session, SUMMARY_COORDINATION_LIMITS),
               );
               if (coord) {
-                const evalEdits = evaluateCoordinationForEdit({ view: coord, model: got.change.after, touchedIds: got.change.changedIds });
+                const evalEdits = evaluateCoordinationForEdit({ view: coord, model: got.change.after, beforeModel: run.head, touchedIds: got.change.changedIds });
                 if (evalEdits.overlappingClaims.length > 0 || evalEdits.changedDependencies.length > 0 || evalEdits.suggestedImpacts.length > 0) {
                   coordinationAlerts = {
                     note: coord.note,

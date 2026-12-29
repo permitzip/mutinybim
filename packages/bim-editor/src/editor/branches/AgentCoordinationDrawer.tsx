@@ -616,6 +616,7 @@ function formatFieldLabel(raw: string): string {
 function summarizeBaseline(
   baseline: DependencyViewItem['baseline'],
   fieldMeta?: DependencyViewItem['baselineFieldMeta'],
+  limit = 6,
 ): string[] {
   if (!baseline) return []
   const entries = Object.entries(baseline)
@@ -634,7 +635,7 @@ function summarizeBaseline(
       const unit = meta?.unit ?? fallbackUnit
       const prefix = multiElement ? `${elId} · ${label}` : label
       items.push(`${prefix}: ${formatDeltaVal(v, unit)}`)
-      if (items.length >= 6) return items
+      if (items.length >= limit) return items
     }
   }
   return items
@@ -672,16 +673,18 @@ interface FrozenDependencyReviewState {
 }
 
 function dependencyReviewFingerprint(dep: DependencyViewItem): string {
+  // Compare only the watched values/presence/drifts (not unrelated `liveSourceRevision` bumps)
+  // so unrelated commits on the source branch never trigger a false "Newer values arrived" warning.
+  const hasValueBinding = Boolean(dep.liveBaseline || dep.recoveryBaseline || dep.livePresence || dep.recoveryPresence)
   return JSON.stringify({
     status: dep.status,
     liveSourceLine: dep.liveSourceLine,
-    liveSourceRevision: dep.liveSourceRevision,
+    ...(hasValueBinding ? {} : { liveSourceRevision: dep.liveSourceRevision, latestEventSeq: dep.matchingEvents?.at(-1)?.seq }),
     liveBaseline: dep.liveBaseline,
     livePresence: dep.livePresence,
     recoveryBaseline: dep.recoveryBaseline,
     recoveryPresence: dep.recoveryPresence,
     baselineDrifts: dep.baselineDrifts,
-    latestEventSeq: dep.matchingEvents?.at(-1)?.seq,
   })
 }
 
@@ -770,7 +773,7 @@ function freezeReviewSnapshot(
     ...(displayDriftSourceName ? { displayDriftSourceName } : {}),
     displayDrifts,
     displayIsMultiElement,
-    displayRecoveryItems: summarizeBaseline(dep.recoveryBaseline, dep.baselineFieldMeta),
+    displayRecoveryItems: summarizeBaseline(dep.recoveryBaseline, dep.baselineFieldMeta, Number.POSITIVE_INFINITY),
     displayRecoveryAbsentIds,
     displayBaselineItems: summarizeBaseline(dep.baseline, dep.baselineFieldMeta),
     openFingerprint: dependencyReviewFingerprint(dep),
@@ -903,7 +906,7 @@ function DependencyCard({
             </div>
           ) : null}
           {reviewSnapshot.displayStatus === 'unverified' ? (
-            <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
+            <div className="max-h-36 overflow-y-auto pr-0.5 text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
               {reviewSnapshot.displayHasClosedSource
                 ? reviewSnapshot.displayRecoveryItems.length > 0 || reviewSnapshot.displayRecoveryAbsentIds.length > 0
                   ? [
@@ -921,7 +924,7 @@ function DependencyCard({
                 : reviewSnapshot.displayBaselineItems.length > 0
                   ? `Preserving recorded baseline: ${reviewSnapshot.displayBaselineItems.join(' · ')}`
                   : 'Re-verifying open branches without overwriting recorded values.'}
-            </p>
+            </div>
           ) : null}
           {reviewFormStale ? (
             <p className="rounded border border-(--mutiny-border) bg-(--mutiny-panel) px-2 py-1 text-[11px] text-(--mutiny-text)" data-testid="coordination-dep-review-stale">
@@ -1401,12 +1404,12 @@ export function AgentCoordinationDrawer({
                     {actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length}
                   </Badge>
                 </h3>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-0.5">
                   {unseenChanges.length > 0 ? (
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 whitespace-nowrap px-2 text-xs"
+                      className="h-6 whitespace-nowrap px-1.5 text-[11px]"
                       onClick={() => {
                         void board.acknowledge(ready.view.latestSeq).catch((err: unknown) => {
                           toast.error(err instanceof Error ? err.message : 'Could not mark updates seen.')
@@ -1414,13 +1417,13 @@ export function AgentCoordinationDrawer({
                       }}
                       data-testid="coordination-mark-all-seen"
                     >
-                      {unseenChanges.length === 1 ? 'Mark seen' : `Mark all ${unseenChanges.length} seen`}
+                      {unseenChanges.length === 1 ? 'Mark seen' : `Mark ${unseenChanges.length} seen`}
                     </Button>
                   ) : null}
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-6 whitespace-nowrap px-1.5 text-xs text-(--mutiny-muted)"
+                    className="h-6 whitespace-nowrap px-1.5 text-[11px] text-(--mutiny-muted)"
                     aria-expanded={attentionOpen}
                     onClick={() => setAttentionOpen((v) => !v)}
                     data-testid="coordination-toggle-attention"

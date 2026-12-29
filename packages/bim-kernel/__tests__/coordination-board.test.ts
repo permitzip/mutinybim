@@ -16,10 +16,12 @@ import {
   evaluateCoordinationForEdit,
   exampleRooftopUnit,
   executeCommand,
+  extractAuthoritativeTouchedFromChangeset,
   markCoordinationHistoryGap,
   parseCoordinationStateStrict,
   proposeCoordinationDecision,
   readCoordinationState,
+  releaseClaimsOnClosedLine,
   releaseCoordinationDecisionReservation,
   removeCoordinationClaim,
   reserveCoordinationDecisionConfirmation,
@@ -440,9 +442,9 @@ describe("cross-branch coordination model (#2793)", () => {
     });
     expect(afterRefresh.dependencies.find((d) => d.id === elDep!.id)?.status).toBe("holds");
 
-    // evaluateCoordinationForEdit suggests impact without scanning connections linearly.
+    // evaluateCoordinationForEdit suggests impact for shared equipment spec changes without scanning connections linearly.
     const mechView = buildCoordinationView(state, { line: "b-mech", lineName: "Mechanical", actor: alex, readableLines: readable, nowMs: NOW + 20_000 });
-    const evalEdit = evaluateCoordinationForEdit({ view: mechView, model: afterModel, touchedIds: ["rtu-3"] });
+    const evalEdit = evaluateCoordinationForEdit({ view: mechView, model: afterModel, beforeModel, touchedIds: ["rtu-3"] });
     expect(evalEdit.suggestedImpacts.some((s) => s.claim.line === "b-struct")).toBe(true);
   });
 
@@ -1777,5 +1779,75 @@ describe("cross-branch coordination model (#2793)", () => {
       nowMs: NOW + 5000,
     });
     expect(quietView.relevantChanges).toHaveLength(0);
+  });
+
+  it("preserves historyGapLines in readCoordinationState, drops closed-branch global gap cleanly, indexes unlisted element fields, and keeps plain moves quiet in preview", () => {
+    const alex = human("u-alex", "Alex");
+    const sam = human("u-sam", "Sam");
+    const readable = new Map<string, string>([
+      [MAIN_LINE_ID, "Main"],
+      ["b-mech", "Mech"],
+      ["b-struct", "Struct"],
+    ]);
+
+    // 1. Tolerant reader (`readCoordinationState`, used by Postgres) preserves `historyGapLines`.
+    const gapped = markCoordinationHistoryGap(EMPTY_COORDINATION_STATE, "b-mech", 4);
+    const reread = readCoordinationState(JSON.parse(JSON.stringify(gapped)));
+    expect(reread.dropped).toBe(0);
+    expect(reread.state.historyGapLines).toEqual({ "b-mech": [1, 4] });
+
+    // 2. Closing the gapped branch removes BOTH its `historyGapLines` entry AND its `historyGapSeq` (no phantom global gap).
+    const afterClose = releaseClaimsOnClosedLine(reread.state, "b-mech", NOW, new Set(["b-mech"]));
+    expect(afterClose.historyGapLines).toBeUndefined();
+    expect(afterClose.historyGapSeq).toBeUndefined();
+
+    // 3. Unlisted own fields (e.g. `edgeThickenings`) edited alongside a listed field (`thicknessMm`) are BOTH indexed.
+    let base: ModelState = { ...emptyModel("coord-r14-fields"), settings: DEFAULT_SETTINGS };
+    const lvlRes = executeCommand(base, { type: "create_level", levelId: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 });
+    expect(lvlRes.ok).toBe(true);
+    if (lvlRes.ok) base = lvlRes.model;
+    const beforeEl = { id: asElementId("slab-1"), kind: "slab", levelId: asElementId("lvl-1"), thicknessMm: 200, edgeThickenings: [{ depthMm: 400 }] } as unknown as ModelState["elements"][string];
+    const afterEl = { id: asElementId("slab-1"), kind: "slab", levelId: asElementId("lvl-1"), thicknessMm: 250, edgeThickenings: [{ depthMm: 900 }] } as unknown as ModelState["elements"][string];
+    const beforeState: ModelState = { ...base, elements: { ...base.elements, "slab-1": beforeEl } };
+    const afterState: ModelState = { ...base, elements: { ...base.elements, "slab-1": afterEl } };
+    const touched = extractAuthoritativeTouchedFromChangeset({
+      before: beforeState,
+      after: afterState,
+      changedIds: ["slab-1"],
+      removedIds: [],
+      sourceRevision: 3,
+    });
+    expect(touched[0]?.fields).toEqual(expect.arrayContaining(["thicknessmm", "edgethickenings"]));
+
+    // 4. Preview `evaluateCoordinationForEdit` stays quiet for a 100 mm move on an unconnected part (matching delivery).
+    const rtuDef = exampleRooftopUnit();
+    let partModel = base;
+    const pRes = executeCommand(partModel, {
+      type: "place_part",
+      partId: asElementId("rtu-move"),
+      typeId: "pt-move",
+      partType: rtuDef,
+      levelId: asElementId("lvl-1"),
+      discipline: "mechanical",
+      position: { x: 0, y: 0 },
+      mark: "RTU-M",
+      values: {},
+    });
+    expect(pRes.ok).toBe(true);
+    if (pRes.ok) partModel = pRes.model;
+    const moved = executeCommand(partModel, { type: "move_elements", ids: [asElementId("rtu-move")], delta: { x: 100, y: 0 } });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    const claim = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: sam, title: "Level 1 Structure", scope: { disciplines: ["structure"], areas: ["Level 1"] } },
+      NOW,
+      () => "c-l1",
+    );
+    expect(claim.ok).toBe(true);
+    if (!claim.ok) return;
+    const mechView = buildCoordinationView(claim.state, { line: "b-mech", lineName: "Mech", actor: alex, readableLines: readable, nowMs: NOW });
+    const previewMove = evaluateCoordinationForEdit({ view: mechView, model: moved.model, beforeModel: partModel, touchedIds: moved.changedIds });
+    expect(previewMove.suggestedImpacts).toHaveLength(0);
   });
 });

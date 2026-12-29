@@ -17,6 +17,7 @@ import {
   coordinationPolicyOf,
   exampleRooftopUnit,
   MAIN_LINE_ID,
+  markCoordinationHistoryGap,
   type Actor,
   type ModelState,
 } from "@permitzip/bim-kernel";
@@ -2656,7 +2657,8 @@ describe("cross-branch coordination sync service (#2793)", () => {
 
     // Mech forks Main at base rev 2 and makes 5 commits (raising Mech head to rev 7).
     const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech Parent" });
-    if (mechB.type !== "branch_saved") return;
+    expect(mechB.type).toBe("branch_saved");
+    if (mechB.type !== "branch_saved") throw new Error("Expected Mech Parent branch_saved");
     const mechServed = (await host.open(mechB.branch.modelId))!;
     const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r13-nest-mech");
     await settle();
@@ -2671,7 +2673,8 @@ describe("cross-branch coordination sync service (#2793)", () => {
 
     // Child forks from Mech (`baseRevision: 7`, `parentBranchId: mechB.branch.branchId`) and watches `lvl-0` (3000).
     const childB = await mechAlice.client.request({ type: "branch_create", name: "Mech Child" });
-    if (childB.type !== "branch_saved") return;
+    expect(childB.type).toBe("branch_saved");
+    if (childB.type !== "branch_saved") throw new Error("Expected Mech Child branch_saved");
     const childServed = (await host.open(childB.branch.modelId))!;
     const childBob = connect(childServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r13-nest-child");
     await settle();
@@ -2761,6 +2764,167 @@ describe("cross-branch coordination sync service (#2793)", () => {
     expect(staleAbsentRecovery.type).toBe("request_refused");
 
     mechAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
+
+  test("preserves newer batch deletions over older retained edits", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, canManage: true, displayName: "Alice" }, "seq-del-main");
+    await settle();
+    for (let i = 0; i < 30; i += 1) {
+      mainAlice.client.submit({ type: "create_level", levelId: asElementId(`lvl-d-${i}`), name: `Level ${i}`, elevationMm: 3000 + i });
+    }
+    await settle();
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech Del" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct Del" });
+    expect(mechB.type).toBe("branch_saved");
+    expect(structB.type).toBe("branch_saved");
+    if (mechB.type !== "branch_saved" || structB.type !== "branch_saved") throw new Error("branch_create failed");
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "seq-del-mech");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "seq-del-struct");
+    await settle();
+
+    // Edit lvl-d-29 first (leaving a retained edit event), then delete all 30 levels in one batch (pushing lvl-d-29's removal past the 24-event display cap).
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-d-29"), elevationMm: 4500 });
+    await settle();
+    mechAlice.client.submit({
+      type: "delete_elements",
+      ids: Array.from({ length: 30 }, (_, i) => asElementId(`lvl-d-${i}`)),
+      policy: "cascade",
+    });
+    await settle();
+
+    const lateDep = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-del-29", kind: "element", elementIds: ["lvl-d-29"], fields: ["elevationMm"], assumption: "Level 29 present" }],
+    });
+    expect(lateDep.type).toBe("coordination_state");
+    if (lateDep.type === "coordination_state") {
+      const dep = lateDep.view.dependencies.find((d) => d.id === "dep-del-29");
+      expect(dep?.status).toBe("changed");
+      expect(dep?.baselineDrifts?.[0]).toMatchObject({ previous: "present", next: "removed" });
+    }
+    mechAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
+
+  test("preserves another branch's unresolved publish gap across sibling review, supports keepBaseline gap acknowledgement, and clears overflow cleanly", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, canManage: true, displayName: "Alice" }, "gap-iso-main");
+    await settle();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-x"), name: "Level X", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-y"), name: "Level Y", elevationMm: 3000 });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech Iso" });
+    const powerB = await mainAlice.client.request({ type: "branch_create", name: "Power Iso" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct Iso" });
+    expect(mechB.type).toBe("branch_saved");
+    expect(powerB.type).toBe("branch_saved");
+    expect(structB.type).toBe("branch_saved");
+    if (mechB.type !== "branch_saved" || powerB.type !== "branch_saved" || structB.type !== "branch_saved") {
+      throw new Error("branch_create failed");
+    }
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const powerServed = (await host.open(powerB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "gap-iso-mech");
+    const powerAlice = connect(powerServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "gap-iso-power");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "gap-iso-struct");
+    await settle();
+
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-xy", kind: "element", elementIds: ["lvl-x", "lvl-y"], fields: ["elevationMm"], assumption: "X=3000, Y=3000" }],
+    });
+
+    // Mech edits X to 4200 and suffers a durable publish gap (simulated directly via markCoordinationHistoryGap after edit without event).
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 4200 });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const cleaned = {
+        ...st,
+        events: st.events.filter((e) => e.sourceLine !== mechB.branch.branchId),
+        touchedByLine: Object.fromEntries(Object.entries(st.touchedByLine ?? {}).filter(([k]) => k !== mechB.branch.branchId)),
+      };
+      return markCoordinationHistoryGap(cleaned, mechB.branch.branchId, 3);
+    });
+
+    // Power changes Y to 3500; Struct explicitly reviews Power -> Mech's gap MUST remain unverified (never false `holds`)!
+    powerAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-y"), elevationMm: 3500 });
+    await settle();
+    const afterPowerReview = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-xy", kind: "element", reviewFromLine: powerB.branch.branchId, elementIds: ["lvl-x", "lvl-y"], fields: ["elevationMm"], assumption: "Y=3500" }],
+    });
+    expect(afterPowerReview.type).toBe("coordination_state");
+    if (afterPowerReview.type === "coordination_state") {
+      const dep = afterPowerReview.view.dependencies.find((d) => d.id === "dep-xy");
+      expect(dep?.status).toBe("unverified");
+      expect(dep?.historyGapLines).toContain(mechB.branch.branchId);
+    }
+
+    // A brand-new untargeted dependency on lvl-x created while Mech's gap is active MUST NOT falsely report `holds`!
+    const newDepAfterGap = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-new-x", kind: "element", elementIds: ["lvl-x"], fields: ["elevationMm"], assumption: "New X=3000" }],
+    });
+    expect(newDepAfterGap.type).toBe("coordination_state");
+    if (newDepAfterGap.type === "coordination_state") {
+      expect(newDepAfterGap.view.dependencies.find((d) => d.id === "dep-new-x")?.status).toBe("unverified");
+    }
+
+    // Acknowledging Mech with `keepBaseline: true` preserves X=3000, Y=3500 AND clears Mech's gap to `holds`!
+    const keepAck = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-xy", kind: "element", reviewFromLine: mechB.branch.branchId, keepBaseline: true, elementIds: ["lvl-x", "lvl-y"], fields: ["elevationMm"], assumption: "Keep X=3000, Y=3500 after inspecting Mech" }],
+    });
+    expect(keepAck.type).toBe("coordination_state");
+    if (keepAck.type === "coordination_state") {
+      const dep = keepAck.view.dependencies.find((d) => d.id === "dep-xy");
+      expect(dep?.status).toBe("holds");
+      expect(dep?.baseline?.["lvl-x"]?.elevationMm).toBe(3000);
+      expect(dep?.baseline?.["lvl-y"]?.elevationMm).toBe(3500);
+    }
+
+    // Overflow (>4,000 touched entries on Main) produces a watermarked gap that clears cleanly to `holds` on live check!
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const bulk = Array.from({ length: 4005 }, (_, i) => ({
+        elementId: `bulk-el-${i}`,
+        kind: "changed" as const,
+        created: true,
+        fields: [] as readonly string[],
+        revision: 100,
+      }));
+      return appendCoordinationEvents(st, [], { sourceLine: MAIN_LINE_ID, authoritativeTouched: bulk }).state;
+    });
+    const afterOverflowNewDep = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-after-ov", kind: "element", targetLine: MAIN_LINE_ID, elementIds: ["lvl-y"], fields: ["elevationMm"], assumption: "Targeted Main after overflow" }],
+    });
+    expect(afterOverflowNewDep.type).toBe("coordination_state");
+    if (afterOverflowNewDep.type === "coordination_state") {
+      expect(afterOverflowNewDep.view.dependencies.find((d) => d.id === "dep-after-ov")?.status).toBe("holds");
+    }
+    const reverifyAfterOverflow = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-xy", kind: "element", reviewFromLine: MAIN_LINE_ID, keepBaseline: true, elementIds: ["lvl-x", "lvl-y"], fields: ["elevationMm"], assumption: "Verified Main after overflow" }],
+    });
+    expect(reverifyAfterOverflow.type).toBe("coordination_state");
+    if (reverifyAfterOverflow.type === "coordination_state") {
+      expect(reverifyAfterOverflow.view.dependencies.find((d) => d.id === "dep-xy")?.status).toBe("holds");
+    }
+
+    mechAlice.close();
+    powerAlice.close();
     structBob.close();
     mainAlice.close();
   });

@@ -45,6 +45,7 @@ export interface RecordDependencyInput {
   readonly expectedEventSeq?: number
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   readonly expectedPresence?: Readonly<Record<string, boolean>>
+  readonly keepBaseline?: boolean
   readonly elementIds?: readonly string[]
   readonly fields?: readonly string[]
   readonly questionId?: string

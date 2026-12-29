@@ -333,6 +333,7 @@ export type ScriptBranchAction =
         readonly expectedEventSeq?: number;
         readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
         readonly expectedPresence?: Readonly<Record<string, boolean>>;
+        readonly keepBaseline?: boolean;
         readonly elementIds?: readonly string[];
         readonly fields?: readonly string[];
         readonly questionId?: string;
@@ -690,6 +691,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
               expectedEventSeq: z.number().int().min(0).optional(),
               expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
               expectedPresence: z.record(z.string(), z.boolean()).optional(),
+              keepBaseline: z.boolean().optional(),
               elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
               fields: z.array(z.string().trim().min(1).max(120)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
               questionId: z.string().trim().min(1).max(120).optional(),

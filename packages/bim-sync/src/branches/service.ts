@@ -1653,23 +1653,38 @@ export class BranchService {
           }
         }
         const depBaselineSeq = existingDep?.baselineSeq ?? 0;
+        const latestStateSeq = currentState ? Math.max(0, currentState.nextSeq - 1) : 0;
+        const legacyOverflowWatermark = Math.max(
+          currentState?.historyGapSeq ?? 0,
+          currentState?.trimmedBeforeSeq ?? 0,
+          latestStateSeq,
+        );
+        const gapWatermarkOf = (ln: string): number => {
+          if (!currentState) return 0;
+          const tagged = currentState.historyGapLines?.[ln]?.[0] ?? 0;
+          const legacyOv = currentState.touchedOverflowLines?.includes(ln) ? legacyOverflowWatermark : 0;
+          return Math.max(tagged, legacyOv);
+        };
+        const nextVerifiedGapLines: Record<string, number> = {};
+        for (const [ln, seq] of Object.entries(existingDep?.verifiedGapLines ?? {})) {
+          if (!closedLines.has(ln)) nextVerifiedGapLines[ln] = seq;
+        }
+        const effTargetForGap =
+          resolvedTargetLine && resolvedTargetLine !== "any"
+            ? closedLines.has(resolvedTargetLine)
+              ? mergedLines.has(resolvedTargetLine) && currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)
+                ? MAIN_LINE_ID
+                : undefined
+              : resolvedTargetLine
+            : undefined;
+        const openOtherLines = [...readableLines.keys()].filter((ln) => ln !== currentLine && !closedLines.has(ln));
         const depGapLinesToVerify = new Set<string>();
         let depHasLegacyGap = false;
-        if (existingDep && currentState) {
-          const effTarget =
-            resolvedTargetLine && resolvedTargetLine !== "any"
-              ? closedLines.has(resolvedTargetLine)
-                ? mergedLines.has(resolvedTargetLine) && currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)
-                  ? MAIN_LINE_ID
-                  : undefined
-                : resolvedTargetLine
-              : undefined;
-          const openOtherLines = [...readableLines.keys()].filter((ln) => ln !== currentLine && !closedLines.has(ln));
+        if (currentState && !effTargetForGap) {
           if (currentState.historyGapLines && Object.keys(currentState.historyGapLines).length > 0) {
             for (const ln of openOtherLines) {
-              if (effTarget && ln !== effTarget) continue;
-              const pair = currentState.historyGapLines[ln];
-              if (pair && pair[0] > depBaselineSeq) depGapLinesToVerify.add(ln);
+              const wm = gapWatermarkOf(ln);
+              if (wm > (nextVerifiedGapLines[ln] ?? 0)) depGapLinesToVerify.add(ln);
             }
             const maxTagged = Math.max(0, ...Object.values(currentState.historyGapLines).map((p) => p[0]));
             if ((currentState.historyGapSeq ?? 0) > maxTagged && (currentState.historyGapSeq ?? 0) > depBaselineSeq) {
@@ -1680,14 +1695,10 @@ export class BranchService {
           }
           for (const ln of currentState.touchedOverflowLines ?? []) {
             if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
-            if (effTarget && ln !== effTarget) continue;
-            depGapLinesToVerify.add(ln);
+            if (gapWatermarkOf(ln) > (nextVerifiedGapLines[ln] ?? 0)) depGapLinesToVerify.add(ln);
           }
           if (depHasLegacyGap) {
-            for (const ln of openOtherLines) {
-              if (effTarget && ln !== effTarget) continue;
-              depGapLinesToVerify.add(ln);
-            }
+            for (const ln of openOtherLines) depGapLinesToVerify.add(ln);
           }
         }
         const depHadHistoryGapOrTrim =
@@ -1696,6 +1707,8 @@ export class BranchService {
           (depGapLinesToVerify.size > 0 ||
             depHasLegacyGap ||
             (currentState.trimmedBeforeSeq ?? 0) > depBaselineSeq);
+        const keepExistingBaseline =
+          item.keepBaseline === true && existingDep !== undefined && baselineSourceLine !== undefined;
         const noExplicitReviewTarget =
           existingDep !== undefined &&
           !explicitBaselineSource &&
@@ -1703,13 +1716,13 @@ export class BranchService {
           item.baseline === undefined &&
           item.expectedBaseline === undefined &&
           item.expectedPresence === undefined &&
-          item.expectedSourceRevision === undefined;
+          item.expectedSourceRevision === undefined &&
+          item.keepBaseline !== true;
         const isOpenReverify = noExplicitReviewTarget && (item.expectedEventSeq !== undefined || depHadHistoryGapOrTrim);
         const preserveExistingOnNoChange = noExplicitReviewTarget && !isOpenReverify;
-        // Codex R13 B3: NEVER silently clear a genuine publication gap or index overflow! Before allowing open
-        // re-verification to advance `baselineSeq` past a gap, verify every gapped/overflow line's live head against
-        // `existingDep.baseline` / `existingDep.baselinePresence`. If any gapped line differs on a watched field (and
-        // was not already reviewed at that value), refuse with an actionable message naming that branch and field!
+        // Verify every unresolved gap/overflow line's live head BEFORE advancing `verifiedGapLines` on open re-verify.
+        // If any gapped line differs on a watched field (and was not already reviewed at that value), refuse and
+        // clearly offer BOTH adopting the branch (`reviewFromLine`) AND keeping the current baseline (`keepBaseline: true`).
         if (isOpenReverify && existingDep && (depGapLinesToVerify.size > 0 || depHasLegacyGap) && item.elementIds && item.elementIds.length > 0) {
           if (!this.opts.readLineHead) {
             throw new BranchRefusal(
@@ -1736,7 +1749,7 @@ export class BranchService {
                 const remPres = existingDep.reviewedLinePresence?.[gapLine]?.[elId];
                 if (remPres !== gapPres) {
                   throw new BranchRefusal(
-                    `"${gapLabel}" changed presence of "${elId}" (${basePres ? "present" : "absent"} -> ${gapPres ? "present" : "absent"}) during a coordination history gap. Review "${gapLabel}" explicitly with reviewFromLine.`,
+                    `"${gapLabel}" has presence "${gapPres ? "present" : "absent"}" for "${elId}" (vs baseline "${basePres ? "present" : "absent"}") after a coordination history gap. Pass reviewFromLine: "${gapLine}" to adopt "${gapLabel}", or pass reviewFromLine: "${gapLine}" with keepBaseline: true to keep your current baseline.`,
                   );
                 }
                 continue;
@@ -1753,13 +1766,21 @@ export class BranchService {
                   const remGot = remBag ? lookupBagValue(remBag, field, metaLabel) : { found: false as const };
                   if (!remGot.found || normVal(remGot.value) !== normVal(actualVal)) {
                     throw new BranchRefusal(
-                      `"${gapLabel}" differs on "${metaLabel ?? field}" (${String(expectedVal ?? "none")} -> ${String(actualVal ?? "none")}) after a coordination history gap. Review "${gapLabel}" explicitly with reviewFromLine instead of silent re-verification.`,
+                      `"${gapLabel}" has "${metaLabel ?? field}" = ${String(actualVal ?? "none")} (vs your baseline ${String(expectedVal ?? "none")}) after a coordination history gap. Pass reviewFromLine: "${gapLine}" to adopt "${gapLabel}", or pass reviewFromLine: "${gapLine}" with keepBaseline: true to keep your current baseline.`,
                     );
                   }
                 }
               }
             }
+            const wm = gapWatermarkOf(gapLine);
+            if (wm > 0) nextVerifiedGapLines[gapLine] = Math.max(nextVerifiedGapLines[gapLine] ?? 0, wm);
           }
+        }
+        // When explicitly reviewing one source line (adopting or with `keepBaseline: true`), mark ONLY that line
+        // verified so another branch's unresolved publish gap is NEVER silently cleared (Codex R14 B2).
+        if (explicitBaselineSource && baselineSourceLine && baselineSourceLine !== currentLine) {
+          const wm = gapWatermarkOf(baselineSourceLine);
+          if (wm > 0) nextVerifiedGapLines[baselineSourceLine] = Math.max(nextVerifiedGapLines[baselineSourceLine] ?? 0, wm);
         }
         const closedUnmergedContributors = new Set<string>();
         if (existingDep) {
@@ -1951,7 +1972,7 @@ export class BranchService {
         }
         // Claude R8 B1/B2/B3 + Codex R8 B1/B3/B4 + Claude R11 B2 + Codex R11/R12: compute exact merged baseline,
         // explicit presence, per-field source provenance, and per-branch reviewed checkpoints.
-        const preserveExistingValues = preserveExistingOnNoChange || isOpenReverify;
+        const preserveExistingValues = preserveExistingOnNoChange || isOpenReverify || keepExistingBaseline;
         const reviewLineForMerge = preserveExistingValues
           ? (existingDep.baselineLine ?? currentLine)
           : (baselineSourceLine ?? currentLine);
@@ -2178,7 +2199,7 @@ export class BranchService {
             }
           }
 
-          if (!preserveExistingValues) {
+          if (!preserveExistingValues || keepExistingBaseline) {
             const reviewSeqNow = currentState ? Math.max(0, currentState.nextSeq - 1) : 0;
             const normJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
             const oldBase = existingDep?.baseline ?? callerBaselineSnap ?? {};
@@ -2190,35 +2211,40 @@ export class BranchService {
             if (baselineSourceLine && baselineSourceLine !== currentLine && readableLines.has(baselineSourceLine)) {
               peerLinesToCheck.add(baselineSourceLine);
             }
-            if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) {
-              peerLinesToCheck.add(MAIN_LINE_ID);
-            }
-            for (const fieldMap of Object.values(existingDep?.baselineFieldLines ?? {})) {
-              for (const ln of Object.values(fieldMap)) {
-                if (ln && ln !== currentLine && readableLines.has(ln) && !closedLines.has(ln)) peerLinesToCheck.add(ln);
+            if (!keepExistingBaseline) {
+              if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) {
+                peerLinesToCheck.add(MAIN_LINE_ID);
               }
-            }
-            if (currentState) {
-              const watchedIds = new Set<string>([...item.elementIds, ...(derivedElementIds ?? [])]);
-              for (const ev of currentState.events) {
-                if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
-                if ((ev.elementId && watchedIds.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => watchedIds.has(id))) {
-                  peerLinesToCheck.add(ev.sourceLine);
+              for (const fieldMap of Object.values(existingDep?.baselineFieldLines ?? {})) {
+                for (const ln of Object.values(fieldMap)) {
+                  if (ln && ln !== currentLine && readableLines.has(ln) && !closedLines.has(ln)) peerLinesToCheck.add(ln);
                 }
               }
-              for (const [ln, byEl] of Object.entries(currentState.touchedByLine ?? {})) {
-                if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
-                for (const id of watchedIds) {
-                  if (id in byEl) {
-                    peerLinesToCheck.add(ln);
-                    break;
+              if (currentState) {
+                const watchedIds = new Set<string>([...item.elementIds, ...(derivedElementIds ?? [])]);
+                for (const ev of currentState.events) {
+                  if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
+                  if ((ev.elementId && watchedIds.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => watchedIds.has(id))) {
+                    peerLinesToCheck.add(ev.sourceLine);
+                  }
+                }
+                for (const [ln, byEl] of Object.entries(currentState.touchedByLine ?? {})) {
+                  if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
+                  for (const id of watchedIds) {
+                    if (id in byEl) {
+                      peerLinesToCheck.add(ln);
+                      break;
+                    }
                   }
                 }
               }
-            }
-            if (baselinePresence && Object.values(baselinePresence).some((p) => p === false)) {
-              for (const ln of readableLines.keys()) {
-                if (ln !== currentLine && !closedLines.has(ln)) peerLinesToCheck.add(ln);
+              if (!existingDep && !effTargetForGap) {
+                for (const ln of depGapLinesToVerify) peerLinesToCheck.add(ln);
+              }
+              if (baselinePresence && Object.values(baselinePresence).some((p) => p === false)) {
+                for (const ln of readableLines.keys()) {
+                  if (ln !== currentLine && !closedLines.has(ln)) peerLinesToCheck.add(ln);
+                }
               }
             }
             const peerHeads = new Map<string, ModelState>();
@@ -2295,7 +2321,7 @@ export class BranchService {
                 const peerPresent = peerBag !== undefined;
                 const mergedPresent = baselinePresence?.[elId] ?? Boolean(baseline?.[elId]);
                 if (isReviewedSource) {
-                  if (peerPresent === mergedPresent || peerPresent === oldPres[elId]) {
+                  if (keepExistingBaseline || peerPresent === mergedPresent || peerPresent === oldPres[elId]) {
                     recordPresenceCheckpoint(peerLine, elId, peerPresent);
                   }
                 } else if (peerPresent === oldPres[elId]) {
@@ -2317,7 +2343,7 @@ export class BranchService {
                       const matchesMerged = mergedBag && cf in mergedBag && normJson(mergedBag[cf]) === normJson(val);
                       const oldGot = oldBase[elId] ? lookupBagValue(oldBase[elId], cf, fieldLabelOf(elId, cf)) : { found: false as const };
                       const matchesOld = oldGot.found && normJson(oldGot.value) === normJson(val);
-                      if (matchesMerged || matchesOld || mergedLinesForEl?.[cf] === peerLine) {
+                      if (keepExistingBaseline || matchesMerged || matchesOld || mergedLinesForEl?.[cf] === peerLine) {
                         recordFieldCheckpoint(peerLine, elId, cf, val);
                       }
                     }
@@ -2390,6 +2416,69 @@ export class BranchService {
                   }
                 }
               }
+              // For a newly created untargeted dependency while `peerLine` has an active gap/overflow watermark,
+              // advance `nextVerifiedGapLines[peerLine]` ONLY when every watched element & field on `peerLine`
+              // matched the new baseline (or was unchanged on Main since `mainForkRev`). A gapped peer holding
+              // a different live value stays unverified instead of falsely reporting `holds` (Codex R14 B2 / Claude R14 B1).
+              if (!existingDep && !effTargetForGap && depGapLinesToVerify.has(peerLine)) {
+                const wm = gapWatermarkOf(peerLine);
+                let peerMatchesNewBaseline = wm > 0;
+                const mainPeerHead = peerLine !== MAIN_LINE_ID ? peerHeads.get(MAIN_LINE_ID) : undefined;
+                const mainPeerSnap = mainPeerHead ? captureElementBaseline(mainPeerHead, item.elementIds, item.fields) : undefined;
+                const mainGapPairHere = currentState?.historyGapLines?.[MAIN_LINE_ID];
+                const mainTouchedIntactHere =
+                  !(mainGapPairHere !== undefined && (mainGapPairHere[1] === 0 || mainGapPairHere[1] > mainForkRev)) &&
+                  !(currentState?.touchedOverflowLines?.includes(MAIN_LINE_ID) === true);
+                for (const elId of item.elementIds) {
+                  if (!peerMatchesNewBaseline) break;
+                  const newBag = baseline?.[elId];
+                  const newPres = baselinePresence?.[elId] ?? Boolean(newBag);
+                  const peerBag = peerSnap[elId];
+                  const peerPres = peerBag !== undefined;
+                  if (newPres !== peerPres) {
+                    peerMatchesNewBaseline = false;
+                    break;
+                  }
+                  if (!newBag || !peerBag) continue;
+                  const mainBagHere = mainPeerSnap?.[elId];
+                  for (const [field, newVal] of Object.entries(newBag)) {
+                    const cf = canonFieldForEl(elId, field);
+                    if (!cf) continue;
+                    const peerGot = lookupBagValue(peerBag, cf, fieldLabelOf(elId, cf));
+                    const peerVal = peerGot.found ? peerGot.value : null;
+                    if (normJson(peerVal) === normJson(newVal)) continue;
+                    const remBag = revValsMap[peerLine]?.[elId];
+                    const remGot = remBag ? lookupBagValue(remBag, cf, fieldLabelOf(elId, cf)) : { found: false as const };
+                    if (remGot.found && normJson(remGot.value) === normJson(peerVal)) continue;
+                    // If `peerLine` (not Main) still holds Main's unmodified pre-fork value while this branch
+                    // made a local edit, `peerLine` did not diverge during its gap — checkpoint its inherited value.
+                    if (mainBagHere && mainPeerHead && this.branch) {
+                      const mainGot = lookupBagValue(mainBagHere, cf, fieldLabelOf(elId, cf));
+                      const mainVal = mainGot.found ? mainGot.value : null;
+                      const mainUnchanged =
+                        Number(mainPeerHead.revision) <= mainForkRev ||
+                        (mainTouchedIntactHere &&
+                          latestFieldRevisionOnLine(
+                            currentState?.events ?? [],
+                            MAIN_LINE_ID,
+                            elId,
+                            cf,
+                            fieldLabelOf(elId, cf),
+                            currentState?.touchedByLine,
+                          ) <= mainForkRev);
+                      if (mainUnchanged && normJson(peerVal) === normJson(mainVal)) {
+                        recordFieldCheckpoint(peerLine, elId, cf, peerVal);
+                        continue;
+                      }
+                    }
+                    peerMatchesNewBaseline = false;
+                    break;
+                  }
+                }
+                if (peerMatchesNewBaseline) {
+                  nextVerifiedGapLines[peerLine] = Math.max(nextVerifiedGapLines[peerLine] ?? 0, wm);
+                }
+              }
             }
           }
           // Clean out empty nested maps before storing.
@@ -2449,6 +2538,7 @@ export class BranchService {
           expectedEventSeq: _dropExpSeq,
           expectedBaseline: _dropExpBase,
           expectedPresence: _dropExpPres,
+          keepBaseline: _dropKeepBaseline,
           ...rest
         } = item;
         return {
@@ -2464,6 +2554,7 @@ export class BranchService {
           ...(reviewedLinePresence ? { reviewedLinePresence } : {}),
           ...(reviewedFieldSeq ? { reviewedFieldSeq } : {}),
           ...(reviewedPresenceSeq ? { reviewedPresenceSeq } : {}),
+          ...(Object.keys(nextVerifiedGapLines).length > 0 ? { verifiedGapLines: nextVerifiedGapLines } : {}),
           ...(usedSourceMetadata ? { baselineLine } : {}),
           ...(baselineRevision !== undefined ? { baselineRevision } : {}),
           ...(preserveExistingOnNoChange ? { preserveBaselineSeq: true } : {}),

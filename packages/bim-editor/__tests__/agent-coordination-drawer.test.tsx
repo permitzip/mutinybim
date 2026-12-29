@@ -445,10 +445,33 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
     expect(screen.getByTestId('coordination-dep-review-input')).toHaveValue('Beams sized for 10,800 lb')
 
+    // An unrelated commit on the source branch bumps `liveSourceRevision` without changing watched values ->
+    // MUST NOT trigger the stale warning banner!
+    const depUnrelatedCommit = {
+      ...depInitial,
+      liveSourceRevision: 6,
+    }
+    rerender(
+      <AgentCoordinationDrawer
+        board={makeBoard({
+          state: { status: 'ready', view: { ...baseView, dependencies: [depUnrelatedCommit] }, policy: { routine: 'autonomous' } },
+          recordDependency,
+        })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    expect(screen.queryByTestId('coordination-dep-review-stale')).toBeNull()
+
     // While the form is open showing 12,400 lb, a live prop update arrives with 15,000 lb!
     const depLater = {
       ...depInitial,
-      liveSourceRevision: 6,
+      liveSourceRevision: 7,
       liveBaseline: { 'rtu-1': { weight: 15000 } },
       baselineDrifts: [
         { field: 'weight', label: 'Operating weight', elementId: 'rtu-1', elementLabel: 'RTU-1', previous: 10800, next: 15000, unit: 'lb', sourceLine: 'b-mech', sourceBranchName: 'Mechanical' },
@@ -971,5 +994,41 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
         }),
       )
     })
+
+    // Recovery preview displays ALL 7 recovered elements (never silently truncating past 6 before submit).
+    const sevenRecovery: Record<string, Record<string, number>> = {}
+    for (let i = 1; i <= 7; i += 1) sevenRecovery[`lvl-${i}`] = { elevationMm: 3000 + i * 100 }
+    const viewSeven = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          ...viewWithAbsentAndPending.dependencies[0]!,
+          id: 'dep-seven-rec',
+          elementIds: Object.keys(sevenRecovery),
+          recoveryBaseline: sevenRecovery,
+          recoveryPresence: Object.fromEntries(Object.keys(sevenRecovery).map((k) => [k, true])),
+        },
+      ],
+      relevantChanges: [],
+    }
+    render(
+      <AgentCoordinationDrawer
+        board={makeBoard({ state: { status: 'ready', view: viewSeven, policy: { routine: 'autonomous' } } })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    const changesTabs = screen.getAllByTestId('coordination-tab-changes')
+    fireEvent.click(changesTabs[changesTabs.length - 1]!)
+    const reviewBtns = screen.getAllByTestId('coordination-dep-mark-reviewed')
+    fireEvent.click(reviewBtns[reviewBtns.length - 1]!)
+    const forms = screen.getAllByTestId('coordination-dep-review-form')
+    expect(forms[forms.length - 1]).toHaveTextContent(/lvl-7/)
+    expect(forms[forms.length - 1]).toHaveTextContent(/3,700 mm/)
   })
 })

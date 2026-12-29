@@ -131,6 +131,8 @@ const coordinationDependencyInputSchema = z
     expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements on closed-source recovery). */
     expectedPresence: z.record(z.string(), z.boolean()).optional(),
+    /** When true alongside `reviewFromLine`, records the inspected branch's current values as acknowledged and advances its gap watermark WITHOUT overwriting the existing baseline. */
+    keepBaseline: z.boolean().optional(),
     elementIds: scopeTokens,
     fields: scopeTokens,
     questionId: z.string().trim().min(1).max(120).optional(),
