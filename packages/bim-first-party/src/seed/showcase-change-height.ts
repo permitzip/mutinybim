@@ -152,7 +152,7 @@ export function showcaseChangeHeightSheet(model: ModelState): readonly Command[]
         { runs: [{ text: "SHOWCASE: LOWER A DUCT NETWORK WITH ITS TERMINALS (ELEVATION AND PLAN BELOW)", bold: true }] },
         { runs: [{ text: "Two identical unit supply trees on Level 1. Each rises from the top of its air handler to 10'-0\" into a bullhead tee, splits north and south into 10\"x8\" trunks ending in sidewall registers, and has a side tap off each trunk to another register." }] },
         { runs: [{ text: "Left (A): as drawn. Right (B): lowered 250 mm in one edit and one undo step. The trunks, bearer, elbow, taps, tee and four registers moved together; the riser, joined to the air handler that stays, is 250 mm shorter. A drop that would shrink the riser below its shortest straight piece is refused, naming it." }] },
-        { runs: [{ text: "Script: routes.changeHeight({ prefixes: [\"m208-b-sa-\"], by: units.mm(-250) }). building.copyToLevels takes a dzMm per target level, so a copied floor can sit lower and its riser stretches. The change-height example demonstrates both." }] },
+        { runs: [{ text: "Script: routes.changeHeight(ctx, { prefixes: [\"m208-b-sa-\"], by: units.mm(-250), carrySupports: true }). building.copyToLevels takes a dzMm per target level, so a copied floor can sit lower and its riser stretches. The change-height example demonstrates both." }] },
         { runs: [{ text: "This elevation hides Level 2, because both trees stop below it. Other sections and elevations still draw it. Script: documents.setView with hideElements, as in the hide-levels example." }] },
       ],
     },

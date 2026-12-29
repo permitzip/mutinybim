@@ -93,6 +93,8 @@ describe("Showcase M-208: lower a duct network with its terminals (#1377)", () =
     const print = (id: string) => sceneToSvg(buildSheetSceneFor(m, id, { projectName: "Showcase" }));
     const detail = print(CHANGE_HEIGHT_SHEET);
     expect(detail).toContain("CHANGE HEIGHT OF A DUCT NETWORK");
+    const text = detail.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toMatch(/routes\.changeHeight\(ctx, .*carrySupports: true/i);
     expect(print("sheet-m202")).not.toContain("B-BT");
   });
 });

@@ -5079,6 +5079,12 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       ...unhostedBearers,
     ]);
     expect(exported?.[0]?.metadata).toMatchObject({ counts: { points: 3, part: 3 } });
+    const drill = await runExample(KIT_EXAMPLE_SOURCES["anchor-drill-points"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(drill.steps).toBe(0);
+    expect(drill.report?.find((r) => r.label === "Anchor points")?.value).toMatch(/^No drill points/);
+    expect(drill.report?.find((r) => r.label === "No structure above")?.value).toEqual(
+      ["RS-1", "RS-1", "A-S", "B-S"].map(mark => `${mark}: No slab or deck above this point.`),
+    );
   }, 120_000);
 
   it("refuses mixed wall selectors and writes wall, part and anchor rows from separate selectors", async () => {
