@@ -140,14 +140,24 @@ describe("capitals on drawings", () => {
     ["4 in pipe", "4 in PIPE"],
     ["elevation 80 ftUS", "ELEVATION 80 ftUS"],
     ["flow 300 acfm", "FLOW 300 acfm"],
-    ["pressure 25 mmH₂O", "PRESSURE 25 mmH₂O"],
     ["m-101", "M-101"],
+    ["a-1,2.5,m,checked", "A-1,2.5,m,CHECKED"],
+    ["a-2,96,in,ordered", "A-2,96,in,ORDERED"],
   ] as const)("measures and exports %s with the same lettering", (typed, printed) => {
     const width = (text: string) => textWidth("regular", text, 3);
     expect(width(typed)).toBe(withDrawingCapitals(false, () => width(printed)));
     const layout = layoutNote([{ runs: [{ text: typed }] }], { width: 80, height: null });
     expect(layout.lines.flatMap(line => line.pieces.map(pieceWords)).join("")).toBe(printed);
     expect(words(sceneToSvg(sceneOf(typed)))).toEqual([printed]);
+  });
+
+  it("retains gauge case and uses a plain digit on a font without the subscript", () => {
+    const typed = "pressure 25 mmH₂O";
+    expect(drawingCaps(typed)).toBe("PRESSURE 25 mmH₂O");
+    expect(words(sceneToSvg(sceneOf(typed)))).toEqual(["PRESSURE 25 mmH₂O"]);
+    const layout = layoutNote([{ runs: [{ text: typed }] }], { width: 80, height: null });
+    expect(layout.lines.flatMap(line => line.pieces.map(pieceWords)).join("")).toBe("PRESSURE 25 mmH2O");
+    expect(textWidth("regular", typed, 3)).toBe(textWidth("regular", "PRESSURE 25 mmH2O", 3));
   });
 
   it("measures and prints pressure units with or without a separator before the fluid", () => {

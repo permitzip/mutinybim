@@ -72,7 +72,7 @@ import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { OutlineGrid } from "../outline-grid";
-import { modelFills, proofViewports, ProofViewports, viewportTextAt, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
+import { modelFills, proofViewports, ProofViewports, tableCellLinesAt, viewportTextAt, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
 import { sheetPaintOrder, type Primitive, type SheetScene } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 import { draftingItemShown } from "../view-categories";
@@ -165,6 +165,7 @@ interface PrintedText {
   readonly viewId: string | null;
   /** Viewport index on the sheet; -1 for sheet-level text. */
   readonly vp: number;
+  readonly cellLines?: readonly string[];
   /** A schedule cell's row: the elements it lists. */
   readonly rowIds?: readonly string[];
 }
@@ -485,7 +486,7 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
       }
     }
     if (viewTextKeys.has(key(p.text, p.at))) continue;
-    allTexts.push(printed(p, null, "view", null, -1));
+    allTexts.push({ ...printed(p, null, "view", null, -1), cellLines: tableCellLinesAt.get(p.at) });
   }
   const viewNotes = new Map<string | null, PrintedText>();
   for (const l of labels) if (l.ownerKind === "note") viewNotes.set(l.owner, l);
@@ -893,7 +894,9 @@ function leakSource(t: PrintedText, authored: ReadonlySet<string>): UnitLeakSour
   if (t.ownerKind === "element_tag" && authored.has(`${t.owner}|${t.text}`)) return "typed";
   if (t.ownerKind === "dimension" || t.ownerKind === "part_mark" || t.ownerKind === "tag" || t.ownerKind === "element_tag" || t.ownerKind === "grid") return "generated";
   if (/^\s*SCALE:/i.test(t.text)) return "generated";
-  const rest = t.text.replace(/\d[\d\s'′"″/.,+×x-]*(?:ft²|ft2|sq\.?\s*ft|SF|LF|FT|ft|feet|in\.?|inch(?:es)?)?/gi, " ").replace(/[^A-Za-z]/g, "");
+  // A wrap can put the last measurement in a sentence on its own line.
+  // Classify the whole cell, while still reporting each leak at its printed position.
+  const rest = (t.cellLines?.join(" ") ?? t.text).replace(/\d[\d\s'′"″/.,+×x-]*(?:ft²|ft2|sq\.?\s*ft|SF|LF|FT|ft|feet|in\.?|inch(?:es)?)?/gi, " ").replace(/[^A-Za-z]/g, "");
   return rest.length <= 8 ? "generated" : "typed";
 }
 

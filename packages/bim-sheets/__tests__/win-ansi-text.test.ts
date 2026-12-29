@@ -48,6 +48,11 @@ describe("standard-font text in a sheet PDF", () => {
     expect(await pageStrings(normal.bytes)).toEqual(["Supply air", "40 µm filter", "Trip 30 mA", "Trip 30 MA", "Pressure 760 mmHg or 29.92 inHg", "m/s", "Velocity (m/s)", "5 m/s", "m-101"]);
   });
 
+  it("keeps the digits in water gauge labels when Helvetica lacks the subscript", async () => {
+    const pdf = await renderSheetPdfWith({ ...scene(["pressure 25 mmH₂O"]), printCapitals: true }, META, null);
+    expect(await pageStrings(pdf.bytes)).toEqual(["PRESSURE 25 mmH2O"]);
+  });
+
   it("prints each adjacent callout once and paints the shelf extensions beneath their masks (#1154)", async () => {
     const paper = { x: 210, y: 100 };
     const notes = ["Verify demand before release", "Check existing service"];

@@ -52,7 +52,6 @@ export const DEFAULT_SLAB_ANNOTATION: SlabAnnotationStyle = "note";
 type Elements = Readonly<Record<string, BimElement>>;
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
-const printed = (value: string | null): string | null => value === null ? null : drawingCaps(value);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 const value = (els: Elements, el: BimElement, key: string): unknown => elementTypeValue(els, el, key);
 

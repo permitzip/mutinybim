@@ -1,5 +1,6 @@
 import { drawingCaps, drawingText, measuringCapitals } from "../annotation/drawing-caps";
 import type { TextBlock } from "../annotation/text-note";
+import { tableCellLinesAt } from "./proof-viewports";
 import { addSource } from "./primitive-source";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
 import {
@@ -456,9 +457,11 @@ export function renderStructuredTablePrimitives(
       const tx = anchor === "end" ? left + colW - padX : anchor === "middle" ? left + colW / 2 : left + padX;
       for (const [li, text] of lines.entries()) {
         if (!text) continue;
+        const at = { x: tx, y: curY + padY + baseTextSize + li * lineStep };
+        if (lines.length > 1) tableCellLinesAt.set(at, lines);
         prims.push({
           kind: "text",
-          at: { x: tx, y: curY + padY + baseTextSize + li * lineStep },
+          at,
           text,
           size: baseTextSize,
           anchor,
@@ -543,9 +546,11 @@ export function renderStructuredTablePrimitives(
         const lines = wrappedCells[c] ?? [""];
         for (const [li, text] of lines.entries()) {
           if (!text) continue;
+          const at = { x: tx, y: curY + padY + subTextSize + li * subStep };
+          if (lines.length > 1) tableCellLinesAt.set(at, lines);
           prims.push({
             kind: "text",
-            at: { x: tx, y: curY + padY + subTextSize + li * subStep },
+            at,
             text,
             size: subTextSize,
             anchor,
