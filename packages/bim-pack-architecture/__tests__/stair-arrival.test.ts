@@ -204,6 +204,10 @@ describe("upper stair arrival", () => {
       },
     ]);
 
+    expect(withLowerSupport.elements.L0).toMatchObject({ elevationMm: -400 });
+    expect(withLowerSupport.elements["lower-support-slab"]).toMatchObject({
+      placement: { levelId: "L0", outline: lowerFootprint, vertical: "top", offsetMm: 0 },
+    });
     const baselineArrival = checkStairArrival(withLowerSupport.elements, stair, 0);
     expect(baselineArrival).toEqual({
       status: "valid",
@@ -225,6 +229,10 @@ describe("upper stair arrival", () => {
         placement: { kind: "area", levelId: "L0", outline: rectangle(-5000, -1500, -3000, 1500), offsetMm: 0, vertical: "top" },
       },
     ]);
+    expect(variedLower.elements.L0).toMatchObject({ elevationMm: -900 });
+    expect(variedLower.elements["lower-support-slab"]).toMatchObject({
+      placement: { outline: rectangle(-5000, -1500, -3000, 1500) },
+    });
     expect(checkStairArrival(variedLower.elements, stair, 0)).toEqual(baselineArrival);
     expect(lintArrival(variedLower)).toEqual([]);
 
@@ -246,6 +254,8 @@ describe("upper stair arrival", () => {
       slabId: "slab",
     });
 
+    expect(lintArrival({ ...withoutLower, elements: elementsWithoutBaseLevel })).toMatchObject([{ subject: "unknown" }]);
+
     // Contrast: deleting the bound upper arrival slab marks upper arrival missing and emits STAIR_ARRIVAL_RULE.
     const withoutUpperSlab = apply(withoutLower, [{ type: "delete_elements", ids: ["slab"], policy: "disconnect" }]);
     expect(checkStairArrival(withoutUpperSlab.elements, stair, 0)).toMatchObject({
@@ -253,7 +263,6 @@ describe("upper stair arrival", () => {
       stairId: "stair",
       slabId: "slab",
     });
-    expect(lintArrival(withoutUpperSlab)).toHaveLength(1);
-    expect(lintArrival(withoutUpperSlab)[0]?.subject).toBe("missing");
+    expect(lintArrival(withoutUpperSlab)).toMatchObject([{ subject: "missing" }]);
   });
 });
