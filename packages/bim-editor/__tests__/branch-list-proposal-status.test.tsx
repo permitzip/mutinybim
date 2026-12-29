@@ -328,6 +328,22 @@ describe('branch list ownership and live state', () => {
     expect(server.asked.length).toBeGreaterThan(count)
   })
 
+  it('reads the list again, once, when a claim names a branch it does not have', async () => {
+    const server = serverChannel([PLAIN])
+    const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+    const loaded = jest.fn()
+    const header = (claims: ReadonlyMap<string, []>) => <EditorHostProvider host={host}><TooltipProvider><BranchHeader channel={server.channel} connected canEdit revision={10} versions={[]} claimsByBranch={claims} onBranchesLoaded={loaded} /></TooltipProvider></EditorHostProvider>
+    const { rerender } = render(header(new Map([['main', []], ['east', []]])))
+    await waitFor(() => expect(loaded).toHaveBeenLastCalledWith([PLAIN]))
+    const lists = () => server.asked.filter((type) => type === 'branch_list').length
+    expect(lists()).toBe(1)
+    server.addElsewhere(PROPOSED)
+    rerender(header(new Map([['west', []], ['gone', []]])))
+    await waitFor(() => expect(loaded).toHaveBeenLastCalledWith([PROPOSED, PLAIN]))
+    await act(async () => {})
+    expect(lists()).toBe(2)
+  })
+
   it('never advertises a waiting merge on a closed branch even if the review store is stale', () => {
     const proposals = new Map([[CLOSED.branchId, { id: 'old-proposal', status: 'open' }]])
     render(<BranchPicker current={CLOSED} state={{ status: 'ready', branches: [CLOSED] }} proposals={proposals}

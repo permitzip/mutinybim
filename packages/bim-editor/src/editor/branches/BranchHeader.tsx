@@ -1,7 +1,7 @@
 'use client'
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import type { BranchRef, ClaimViewItem } from '@permitzip/bim-kernel'
 import Archive from 'lucide-react/icons/archive'
@@ -67,9 +67,9 @@ export interface BranchHeaderProps {
   readonly projectId?: string
   /** Opens a branch's waiting merge proposal (Checklist › Merges). Absent: the badge shows without an action. */
   readonly onReviewProposal?: (branch: BranchRef, proposal: BranchProposal) => void
-  /** Changes when this page proposed a merge, so the badges are read again. */
   /** Active coordination claims by branch id, shown in the Branch dropdown. */
   readonly claimsByBranch?: ReadonlyMap<string, readonly ClaimViewItem[]>
+  /** Changes when this page proposed a merge, so the badges are read again. */
   readonly proposalsRefreshKey?: number
   readonly railWidth?: number
   /** The open sheets and views, filling the rest of the band above the drawing. */
@@ -129,6 +129,15 @@ export function BranchHeader({ channel, connected, canEdit, approvals, manager =
   const welcomed = channel?.branch() ?? null
   // The listed record carries the parent (#1339); the session's own record may not.
   const listed = state.status === 'ready' ? state.branches : NO_BRANCHES
+  // An agent's claim can name a branch it just started. Read the list again, once per branch, so it can be opened.
+  const askedFor = useRef(new Set<string>())
+  useEffect(() => {
+    if (state.status !== 'ready' || !canRefresh) return
+    const unlisted = [...(claimsByBranch?.keys() ?? [])].filter((id) => id !== 'main' && !askedFor.current.has(id) && !state.branches.some((b) => b.branchId === id))
+    if (unlisted.length === 0) return
+    for (const id of unlisted) askedFor.current.add(id)
+    refresh()
+  }, [state, canRefresh, claimsByBranch, refresh])
   const entry = welcomed && listed.find((b) => b.modelId === welcomed.modelId)
   // The socket may receive a terminal state before the list refresh finishes.
   const current = welcomed && entry && !isOpenBranch(welcomed) && isOpenBranch(entry)
