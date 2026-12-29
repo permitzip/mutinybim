@@ -201,7 +201,7 @@ not a calculation, and it doesn't show that a clause was the right one to use.
 | S100 H3(a), H3(b) | bending with web crippling, one web and two | agree |
 | S100 I1.2 | columns of two sections | agree |
 | S100 J4.3.1, J4.4.1, J4.4.2, J4.5 | screws | agree |
-| S240-15 B3.2.5.1(a), (b) | stud ends in track, beside openings too | coefficients, factors and stud ranges agree. The rule's limits on the track's flange (1-1/4 to 2-3/8 in), its yield and the screw size are not asked for |
+| S240-15 B3.2.5.1(a), (b) | stud ends in track, beside openings too | coefficients and stud ranges agree. The factors do since two studs were given 1.90 under S240-15 too (CFS-P2-21). (c), for jambs back to back, isn't checked (CFS-P2-26). The rule's limits on the track's flange (1-1/4 to 2-3/8 in), its yield and the screw size are not asked for |
 | S240-15 B3.2.5.2 | slip track | agree. The stud's least distance from the track's end is not checked |
 | S400-15 E1.3, E2.3, E6.3 | seismic factors and expected strength | agree |
 | S400-15 E3.4.1 | strap walls: grade, net section, height limit | agree |

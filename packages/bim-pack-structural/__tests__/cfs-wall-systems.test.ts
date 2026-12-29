@@ -181,6 +181,17 @@ it("checks a seismic panel only under a recorded AISI S400-15", async () => {
   expect(row((await frame(full)).info, "Sheathed panel").status).toBe("ok");
 });
 
+it("gives a strap panel's pair of chords in track the factor for two studs", async () => {
+  // A wall strapped on one face bends its chords, so they push on the track. 2 x 1647 lb over 1.90 is 1734 lb; one stud's 1.70 would give 1938.
+  const strapped = { kind: "strap", name: "A", fromMm: 67.6 * IN, toMm: 142.4 * IN, shearLb: 20, sway: { kind: "included", source: S }, combination: S, loadSource: S, basis: "other", strap: { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: S }, strapEnd: { kind: "welded", availableLb: 2500, source: S }, chord: { ...chord, count: 2, gravityLb: 100, leastGravityLb: 0, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.0625, source: S } } }, ...holds } as Panel;
+  // Between two windows, each with two king studs beside it.
+  const two = await run(base.model, (ctx) => { building.wallOpening(ctx, { wall: base.wall, along: inch(42), sill: inch(36), width: inch(48), height: inch(44), mark: "N2" }); });
+  const { info } = await frame({ ...full, panels: [strapped] }, {}, two, { kings: 2 });
+  const end = row(info, "Strapped panel").checks.find((c) => c.key === "chord_end");
+  expect(row(info, "Strapped panel").status).toBe("ok");
+  expect(end?.capacity).toBeCloseTo(1734, -0.5);
+});
+
 it("works every system out under S240-20 with no S400 record, and cites no 2015 clause", async () => {
   const at2020 = await run(base.model, (ctx) => ctx.edit({
     type: "supersede_determination", determinationId: "det-aisi_s240", newDeterminationId: "det-aisi_s240-20", title: "AISI S240", value: "AISI S240-2020",

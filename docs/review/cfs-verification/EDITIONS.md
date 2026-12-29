@@ -63,7 +63,7 @@ and the tolerances that settle whether a stud fits its track (Table A5-1, now A5
 
 | Clause (2020) | Change | What the program does |
 | --- | --- | --- |
-| B3.2.5.1 | Bearing length is the track's leg, up to 2-3/8 in, for one stud away from openings. It was 1-1/4 in for all | **Built.** The leg comes from the track in a model, and from `flangeIn` alone. 1-1/4 in where it isn't stated. A leg outside 1-1/4 to 2-3/8 in is refused. CFS-P2-21 |
+| B3.2.5.1 | Bearing length is the track's leg, up to 2-3/8 in, for one stud away from openings. It was 1-1/4 in for all | **Built.** The leg comes from the track in a model, and from `flangeIn` alone. 1-1/4 in where it isn't stated. A leg outside 1-1/4 to 2-3/8 in is refused. The factors are the same in both editions, and two studs had the wrong one under 2015: [corrected](#the-2015-correction-for-two-studs-in-track). CFS-P2-21 |
 | B5.3.1 | A strap wall from 2 to 1 up needs a frame analysis. It was past 2 to 1 | **Built.** Exactly 2 to 1 asks for `frame` under 2020 and not under 2015. Seismic walls ask past 1.9 in both. CFS-P2-23 |
 | B5.2, B5.3 commentary | The building's lean grows chord, hold-down and anchor forces | **Built.** Every wall says how. [SWAY.md](SWAY.md) |
 | B1.6 | Web crippling for webs with h/t from 200 to 260 | Not used. Those webs are refused in both editions: S100's own limit for bending is 200. CFS-P2-22 |
@@ -80,6 +80,28 @@ and slip track end distance the stud end's tests were limited to (CFS-P1-17, iss
 Under 2020 it does hold the track flange, because the strength now counts it.
 
 S201 was folded in, and Appendix 2 tests moved to S921.
+
+### The 2015 correction for two studs in track
+
+B3.2.5.1 gives a stud's end 1.70 (0.90 LRFD) for one arrangement: a single stud away from openings. The rest of its table, two studs among them, takes 1.90 (0.85). Both editions say so. The program gave two studs the single stud's factor under 2015.
+
+| Two studs, away from openings, S240-15 | Was | Now | Change |
+| --- | --- | --- | --- |
+| Two 600S162-54, ASD | 1,938 lb | 1,734 lb | -10.5% |
+| The same, LRFD | 2,965 lb | 2,800 lb | -5.6% |
+
+By hand: 3.7 x 0.0566² x 50 x (1 - 0.19√(0.0849/0.0566)) x (1 + 0.74√(1.25/0.0566)) x (1 - 0.019√(5.717/0.0566)) is 1.647 kips a web. Two are 3,295 lb, over 1.90 or times 0.85.
+
+**What moves:** the check of the ends' push on the track, in
+
+- a member calculated as two studs with an end in track, alone or from a script or a list of sizes to choose from;
+- a two-stud chord in track of a wall strapped on one face, alone or as a panel in a model. Only a chord that bends pushes on its track, so straps on both faces don't reach it.
+
+That is where each stud has 200 lb of axial load or less. With more, S100 G5 is lower and still governs in track as thick as the stud. In thinner track the change is smaller, down to nothing.
+
+**What doesn't:** one stud, studs beside an opening, headers (they sit on a bearing), sheathed walls' chords, floors, roofs and everything under 2020. Of 22,016 cases run before and after, 659 changed, all of them these. Every one went down, none changed any other check, and none of the 16,512 with one stud or under 2020 moved.
+
+Still not checked for two studs: CFS-P2-26.
 
 ## S400-15 with S1-16 to S400-20
 
@@ -108,7 +130,7 @@ S201 was folded in, and Appendix 2 tests moved to S921.
 1. One rule set per edition, chosen in a model by the Code of Record. `cfs-edition.ts` reads it. A calculation run by itself takes `edition`, 2015 where left out.
 2. S240 and S400 of different years are refused together, by name. That stops seismic panels only: nothing else uses S400, so the framing is still checked to its S240.
 3. The finish is a stated input with a source, or a stated "none". Leaving it out is refused, not filled in.
-4. 2015 results are unchanged. **Checked:** 1,109 saved results before and after, with no change to a number, status, clause or fingerprint. Sheathed walls gained one line under what they still need.
+4. 2015 results are unchanged, but for [two studs in track](#the-2015-correction-for-two-studs-in-track). **Checked:** 1,109 saved results before and after, with no change to a number, status, clause or fingerprint. Sheathed walls gained one line under what they still need.
 5. Each changed clause has a case worked by hand. No published 2020 example was found, so this evidence is weaker than for S100: it shows the rule is built as read, not that it is read right.
 
 Errata: the two for S240-15 and one for S3-22 were obtained. Errata for S240-20 and S400-20 were not found, which does not prove there are none.

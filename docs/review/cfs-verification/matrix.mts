@@ -144,7 +144,20 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts
     const g = checkCfsMember(cfsMemberSchema.parse({ edition, designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: s, method: "ASD", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb: 0, uniformPlf: 60, combination: s, loadSource: s, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, flangeIn } })).checks.find((c: { key: string }) => c.key === "end").capacity;
     add({ c: `Stud end in track, S240-${edition.slice(2)}, ${flangeIn} in leg, lb`, f: "cfs-strength.ts studInTrack", e: `S240-${edition.slice(2)} B3.2.5.1`, i: "600S162-54, Fy 50, ASD", r: "Hand arithmetic", t: "Same agent", w, g, tol: "1 lb", why: "worked to four figures", ls: "web crippling", d: Math.abs(g - w) < 1 ? "PASS" : "FAIL", lim: read });
   }
+  // Two studs in 1-1/4 in of track, and the chords of a wall strapped on one face, in both editions.
+  const { cfsStrapWallSchema, checkCfsStrapWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-strap-wall.ts"));
+  for (const edition of ["2015", "2020"] as const) {
+    const row = { e: `S240-${edition.slice(2)} B3.2.5.1(a)`, r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to four figures", ls: "web crippling" };
+    for (const [method, factor, w] of [["ASD", "1.90", 1734], ["LRFD", "0.85", 2800]] as const) {
+      const g = checkCfsMember(cfsMemberSchema.parse({ edition, count: 2, designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: s, method, lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb: 0, uniformPlf: 60, combination: s, loadSource: s, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65 } })).checks.find((c: { key: string }) => c.key === "end").capacity;
+      add({ ...row, c: `Two studs' ends in track, S240-${edition.slice(2)}, ${method}, lb`, f: "cfs-strength.ts studInTrack", i: `2 x 600S162-54, Fy 50, factor ${factor}`, w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL", lim: `${read}. Eq. B3.2.5.1-3 for back-to-back jambs isn't checked, CFS-P2-26` });
+    }
+    const wall = checkCfsStrapWall(cfsStrapWallSchema.parse({ edition, sway: { kind: "included", source: s }, basis: "other", method: "ASD", heightFt: 9, lengthFt: 8, shearLb: 20, combination: s, loadSource: s, strap: { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: s }, chord: { designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 100, leastGravityLb: 0, lyIn: 48, ltIn: 48, bracingSource: s, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.0625, source: s } } } }));
+    const g = wall.checks.find((c: { key: string }) => c.key === "chord_end").capacity;
+    add({ ...row, c: `One-face strap wall, two-stud chord in track, S240-${edition.slice(2)}, lb`, f: "cfs-strap-wall.ts", i: "2 x 600S162-54, under 200 lb on each, ASD, factor 1.90", w: 1734, g, d: Math.abs(g - 1734) < 1 ? "PASS" : "FAIL", lim: read });
+  }
 }
+un("Two jamb studs back to back: the track's own limit", "cfs-strength.ts studInTrack", "S240-15 and -20 B3.2.5.1(c), Eq. -3", "NOT CHECKED", "Lower than web crippling for two 600S162-54: 1507 lb against 1734, ASD. CFS-P2-26");
 un("B2 from a story's gravity load and drift", "cfs-sway.ts", `${S100} C1.2.1.2`, "UNSUPPORTED", "The engineer states it, CFS-P2-13");
 un("Drift of Type II, unblocked, gypsum and fiberboard walls", "cfs-shear-wall.ts", "S400-20 E1.4.2.3, E2.4.2.3, E6.4.1.4", "UNSUPPORTED", "No equation in the standard. A test or analysis is stated");
 un("Openings inside a Type I wall", "cfs-shear-wall.ts", "S400-20 E1.4.1", "UNSUPPORTED", "Force transfer around them isn't worked out");

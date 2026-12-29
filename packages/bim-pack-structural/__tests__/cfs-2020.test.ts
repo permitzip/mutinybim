@@ -166,6 +166,55 @@ describe("a stud's end seated in track, S240-20 B3.2.5.1", () => {
   });
 });
 
+describe("two studs' ends seated in track, B3.2.5.1 in both editions", () => {
+  // Eq. B3.2.5.1-1 written out again for a G50 stud on 1-1/4 in of track, in pounds. Nothing here comes from the program.
+  const crippling = (depth: number, t: number, radius: number, c = 3.7) => 1000 * c * t * t * 50 * (1 - 0.19 * Math.sqrt(radius / t)) * (1 + 0.74 * Math.sqrt(1.25 / t)) * (1 - 0.019 * Math.sqrt((depth - 2 * (t + radius)) / t));
+  const tear = (t: number, fu: number) => 1000 * 0.6 * t * (20 * t + 0.56) * fu;
+  const run = (o: object = {}, e: object = {}) => find(good(checkCfsMember(cfsMemberSchema.parse({ designation: "600S162-54", count: 2, ...steel, method: "ASD", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: S, axialLb: 0, uniformPlf: 60, combination: S, loadSource: S, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, ...e }, ...o }))), "end")!;
+  const both = [["2015"], ["2020"]];
+  it.each([["600S162-54", 6, 0.0566, 0.0849, 0.0566, 1734, 2800], ["362S162-54", 3.625, 0.0566, 0.0849, 0.0566, 1830, 2956], ["600S162-68", 6, 0.0713, 0.1069, 0.0713, 2587, 4178]])("%s: 1.90 and 0.85 on two webs, alike in both", (designation, depth, t, radius, thicknessIn, asd, lrfd) => {
+    const two = 2 * crippling(depth, t, radius);
+    expect([Math.round(two / 1.9), Math.round(two * 0.85)]).toEqual([asd, lrfd]);
+    for (const [edition] of both) {
+      expect(run({ edition, designation }, { thicknessIn }).capacity! / (two / 1.9)).toBeCloseTo(1, 3);
+      expect(run({ edition, designation, method: "LRFD" }, { thicknessIn }).capacity! / (two * 0.85)).toBeCloseTo(1, 3);
+    }
+  });
+  it("keeps 1.70 and 0.90 for one stud, and 1.90 and 0.85 beside an opening", () => {
+    const one = crippling(6, 0.0566, 0.0849);
+    expect(run({ count: 1 }).capacity! / (one / 1.7)).toBeCloseTo(1, 3);
+    expect(run({ count: 1, method: "LRFD" }).capacity! / (one * 0.9)).toBeCloseTo(1, 3);
+    for (const [place, c] of [["opening_lips", 2.78], ["opening_web", 1.85]] as const) for (const count of [1, 2]) for (const [edition] of both) {
+      expect(run({ edition, count }, { place }).capacity! / ((count * crippling(6, 0.0566, 0.0849, c)) / 1.9)).toBeCloseTo(1, 3);
+    }
+  });
+  it.each(both)("%s: is for 200 lb on each stud, and takes the lower of it and S100 G5 past that", (edition) => {
+    expect(run({ edition, axialLb: 400 })).toMatchObject({ capacity: run({ edition }).capacity, how: expect.stringMatching(/omega 1\.90/) });
+    expect(run({ edition, axialLb: 402 }).clause).toMatch(/G5/);
+  });
+  it("holds a pair in thinner track to the same factor under 2015, and refuses it under 2020", () => {
+    const torn = 2 * tear(0.0346, 45);
+    expect(torn).toBeLessThan(2 * crippling(6, 0.0566, 0.0849));
+    expect(run({}, { thicknessIn: 0.0346, fuKsi: 45 }).capacity! / (torn / 1.9)).toBeCloseTo(1, 6);
+    expect(run({ edition: "2020" }, { thicknessIn: 0.0346, fuKsi: 45 }).status).toBe("unsupported");
+  });
+  it("compares the two rules in LRFD where that is the method", () => {
+    // By ASD the track governs, 2872 / (0.85 x 1.9) = 1778 lb. By LRFD it does too, and G5 is the higher of the two.
+    const [asd, lrfd] = (["ASD", "LRFD"] as const).map((method) => run({ designation: "600S162-68", method, axialLb: 1500 }, { thicknessIn: 0.0346 }));
+    expect([asd!.how, lrfd!.how]).toEqual([expect.stringMatching(/tear-through/), expect.stringMatching(/tear-through/)]);
+    // Here G5 is under the track by LRFD, 2020 against 2035 lb, and over it by ASD.
+    const near = (method: string) => run({ designation: "362S162-54", method, axialLb: 1500 }, { thicknessIn: 0.0346, fuKsi: 46.05 });
+    expect([near("ASD").how, near("LRFD").how]).toEqual([expect.stringMatching(/tear-through/), expect.stringMatching(/^web crippling/)]);
+    expect(near("LRFD").capacity!).toBeLessThan(0.85 * 2 * tear(0.0346, 46.05));
+  });
+  it("reaches the chords of a wall strapped on one face, whose moment pushes on the track", () => {
+    const wall = (count: number) => good(checkCfsStrapWall(cfsStrapWallSchema.parse({ basis: "other", method: "ASD", heightFt: 9, lengthFt: 8, shearLb: 20, combination: S, loadSource: S, strap: { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, ry: 1.1, rt: 1.1, source: S }, chord: { ...chord, designation: "600S162-54", count, gravityLb: 100, leastGravityLb: 0, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.0625, source: S } } } })));
+    const one = crippling(6, 0.0566, 0.0849);
+    expect(find(wall(2), "chord_end")!.capacity! / ((2 * one) / 1.9)).toBeCloseTo(1, 3);
+    expect(find(wall(1), "chord_end")!.capacity! / (one / 1.7)).toBeCloseTo(1, 3);
+  });
+});
+
 describe("where a strap wall's chords have to be checked as a frame", () => {
   const strap = { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 2, ry: 1.1, rt: 1.1, source: S };
   const asks = (edition: string, basis: string, aspect: number) => {

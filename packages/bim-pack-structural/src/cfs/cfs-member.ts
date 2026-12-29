@@ -316,7 +316,7 @@ function memberChecks(input: CfsMemberParsed): CfsMemberResult | { refused: stri
       const label = `Reaction on the web, ${where}`;
       if (!end) open("", label, shear, "G5", "State how the ends are held: in track, on a bearing or by a connector.");
       else if (end.kind === "connector") { external.push(`${label}: ${end.source}`); open("", label, shear, "-", `The reaction leaves through a connector: ${end.source}. Check it there.`); }
-      else if (end.kind === "track") add(key, label, "lbf", shear, studEndInTrack(shape, m, { ...end, studs: count }, end.place, Math.max(0, axial), hole, cfsEditionOf(input)));
+      else if (end.kind === "track") add(key, label, "lbf", shear, studEndInTrack(shape, m, { ...end, studs: count }, end.place, Math.max(0, axial), hole, cfsEditionOf(input), method));
       else if (end.kind === "slip_track") add(key, label, "lbf", shear, studInSlipTrack(shape, m, end, Math.max(0, axial)));
       else add(key, label, "lbf", shear, webCrippling(shape, m, end.lengthIn, "end-one-flange", { hole }));
     }

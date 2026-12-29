@@ -431,7 +431,7 @@ const STUD_PLACE: Readonly<Record<StudPlace, number>> = { interior: 3.7, opening
 /** Track leg a seated stud bears on: the least, and the most S240-20 Eq. B3.2.5.1-1 counts. */
 const SEAT_IN = 1.25;
 const SEAT_MOST_IN = 2.375;
-export interface SeatTrack { readonly thicknessIn: number; readonly fuKsi: number; /** Its leg, which only S240-20 counts. */ readonly flangeIn?: number | undefined; /** Two studs side by side are not the single stud its longer leg and lower safety factor are for. Counted under S240-20 only. */ readonly studs?: number }
+export interface SeatTrack { readonly thicknessIn: number; readonly fuKsi: number; /** Its leg, which only S240-20 counts. */ readonly flangeIn?: number | undefined; /** Two studs side by side are not the single stud that the lower safety factor, and S240-20's longer leg, are for. */ readonly studs?: number }
 
 /**
  * A stud's end seated in track, both flanges fastened, AISI S240-15 Eq.
@@ -451,8 +451,8 @@ export function studInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: S
   // S240-20 lets a stud away from openings count the whole track leg. S240-15 counts 1-1/4 in of it anywhere.
   const leg = edition === "2020" ? track.flangeIn : undefined;
   if (leg !== undefined && (leg < SEAT_IN - 1e-9 || leg > SEAT_MOST_IN + 1e-9)) return { ok: false, clause, reason: `The track's leg is ${leg} in. The tested range is ${SEAT_IN} to ${SEAT_MOST_IN} in.` };
-  const pair = edition === "2020" && track.studs === 2;
-  if (pair && track.thicknessIn < t) return { ok: false, clause, reason: "Track thinner than a pair of studs is not covered." };
+  const pair = track.studs === 2;
+  if (pair && edition === "2020" && track.thicknessIn < t) return { ok: false, clause, reason: "Track thinner than a pair of studs is not covered." };
   const bearing = at === "interior" && !pair ? leg ?? SEAT_IN : SEAT_IN;
   let nominal = cripplingForce(s, m.fyKsi, bearing, STUD_PLACE[at], 0.19, 0.74, 0.019);
   let mode = "stud web crippling in the track";
@@ -460,6 +460,7 @@ export function studInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: S
     const tear = 0.6 * track.thicknessIn * (20 * track.thicknessIn + 0.56) * track.fuKsi;
     if (tear < nominal) { nominal = tear; mode = "track tear-through"; }
   }
+  // Both editions keep 1.70 (0.90) for one stud away from openings. Every other arrangement takes 1.90 (0.85).
   const inside = at === "interior" && !pair;
   const notes = edition === "2015" ? [] : [bearing > SEAT_IN ? `bearing on ${bearing} in of track leg` : `bearing on ${SEAT_IN} in${inside && leg === undefined ? ", the least, because the track's leg isn't stated (flangeIn)" : ""}`];
   return { ok: true, nominal, safety: inside ? 1.7 : 1.9, phi: inside ? 0.9 : 0.85, mode, clause, notes };
@@ -474,13 +475,15 @@ export const CURTAIN_WALL_KIP = 0.2;
  * words, so it takes the lower of it (where its range holds) and Section G5
  * over a 1-1/4 in track leg.
  */
-export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: StudPlace, axialKip: number, hole?: CfsHole, edition: "2015" | "2020" = "2015"): CfsStrength {
+export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: StudPlace, axialKip: number, hole?: CfsHole, edition: "2015" | "2020" = "2015", method: "ASD" | "LRFD" = "ASD"): CfsStrength {
   const tested = studInTrack(s, m, track, at, edition);
   if (axialKip <= CURTAIN_WALL_KIP) return tested;
   const general = webCrippling(s, m, 1.25, "end-one-flange", { hole });
   if (!general.ok) return general;
   if (!tested.ok && (at !== "interior" || track.thicknessIn < s.thicknessIn)) return tested;
-  const lower = tested.ok && tested.nominal / tested.safety < general.nominal / general.safety ? tested : general;
+  // A pair away from openings is compared in the method asked for. The rest are still compared by ASD, also for LRFD: CFS-P2-27.
+  const worth = (r: { nominal: number; safety: number; phi: number }) => (method === "LRFD" && track.studs === 2 && at === "interior" ? r.nominal * r.phi : r.nominal / r.safety);
+  const lower = tested.ok && worth(tested) < worth(general) ? tested : general;
   return { ...lower, notes: [...lower.notes, "an axial load over 200 lb takes the stud outside S240-15 B3.2.5.1's curtain wall rule, so S100 G5 is checked too"] };
 }
 
