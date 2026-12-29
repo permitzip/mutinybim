@@ -6648,10 +6648,18 @@ export default defineScript({
   {
     name: "drafting.graphicStyle",
     summary: "Stores a reusable graphic style (an organization entry) and returns its id. Pass the id as `style` on `drafting.region` (fill, hatch, grey, `cutPen` outline), or on `line`, `rect`, `circle`, `arc`, `polyline` and `spline` (`projectionPen`, `linePattern`, `tone`). An item's own weight, pattern, tone or fill wins over the style; an item with no `style` draws as before. A style can't be edited: store another for a different look. Each element keeps its own outline: nothing here treats two items of one style as one pour. A printed sheet is refused when a style sets something its item can't draw (a fill on a line, a projection pen on a region), or names a missing style.",
-    signature: "graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: \"opaque\" | \"transparent\" | \"hatch\" | \"solid\"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; id?: string }): string",
+    signature: "graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: \"opaque\" | \"transparent\" | \"hatch\" | \"solid\"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; lineRole?: string; id?: string }): string",
     example: kitExampleSource("structural-detail-styles"),
     searchPhrases: ["graphic style", "opaque white concrete", "cast-in-place concrete detail", "cut outline pen", "style a detail region"],
     topics: ["graphic style", "style", "concrete", "poche", "cut pen", "projection pen", "hatch", "structural details", "region style"],
+  },
+  {
+    name: "drafting.graphicsProfile",
+    summary: "Sets or clears the graphics profile of a detail view, which fixes the paper line widths it prints: authored linework by its pen, notes, dimensions, leaders and callouts at annotation width, hatch at pattern width. `struct.usgs-1` (structural, provisional): thin 0.25, medium 0.35, wide and heavy 0.50, annotation 0.13, hatch 0.09 mm. A `drafting.graphicStyle` with a `lineRole` (`reinforcement`, `primary_member`, `cut_outline`, `finished_grade`, `secondary`, `annotation`, `material`) gives its items that role's width; an item's own `weight` wins. Widths only: geometry, wording, symbol sizes and text stay as they are. A view without a profile draws as before. Detail views only for now. `drafting.view` also takes `graphicsProfile`.",
+    signature: "graphicsProfile(ctx: ScriptContext, spec: { view: string; profile: string | null }): void",
+    example: kitExampleSource("structural-graphics-profile"),
+    searchPhrases: ["structural drawing line weights", "graphics profile", "USGS profile", "professional structural detail lineweights", "reinforcement heavier than concrete outline"],
+    topics: ["graphics profile", "line weight", "lineweight", "structural details", "drafting standard", "line role", "annotation weight", "hatch weight"],
   },
   {
     name: "drafting.region",

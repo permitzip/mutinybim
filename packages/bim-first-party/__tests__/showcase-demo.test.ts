@@ -2017,6 +2017,7 @@ describe("createShowcaseDemoModel", () => {
       "S-540",
       "S-541",
       "S-542",
+      "S-543",
       "S-601",
       "S-602",
       "S-603",

@@ -1904,6 +1904,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
   },
   {
+    name: "structural-graphics-profile",
+    title: "A structural detail on the graphics profile",
+    builds: "A pad footing with a pedestal and bars, drawn from native regions and paths whose graphic styles name line roles (cut outline, reinforcement, finished grade), with a dimension and notes, on a detail view that selects the structural graphics profile struct.usgs-1: bars 0.50, cut outlines 0.35, leaders and dimensions 0.13, hatch 0.09 mm on paper. Placed on sheet S-590. Widths only; the values drawn are illustrations, not a design.",
+    topics: ["graphics profile", "drafting.graphicsProfile", "line weight", "line role", "USGS", "structural details", "reinforcement", "footing detail"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",
