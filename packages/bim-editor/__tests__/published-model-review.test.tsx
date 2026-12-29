@@ -70,6 +70,15 @@ test('opening and reopening a received comparison fits both the existing part an
   fireEvent.click(screen.getByRole('button', { name: 'Cooling unit A' }))
   expect(viewer.frameElements).toHaveBeenCalledWith(['unit'], true)
   expect(viewer.frameRedlineComparison).toHaveBeenCalledTimes(3)
+
+  // A supplied record that already matches this model has no redline solid.
+  const unchanged = { ...received.comparison.changes[0]!, after: before }
+  const comparison = { ...received.comparison, changes: [unchanged, received.comparison.changes[1]!] }
+  rerender(<PublishedModelReviewPanel {...props} review={{ ...received, comparison }} viewer={viewer} />)
+  await waitFor(() => expect(viewer.frameRedlineComparison).toHaveBeenCalledTimes(4))
+  expect(viewer.frameRedlineComparison).toHaveBeenLastCalledWith(['standby'])
+  rerender(<PublishedModelReviewPanel {...props} review={{ ...received, comparison, publicationPreview: true }} viewer={viewer} />)
+  await waitFor(() => expect(viewer.frameRedlineComparison).toHaveBeenLastCalledWith(['unit', 'standby']))
 })
 
 test('a seller must have a framed native preview before returning to separate confirmation', async () => {

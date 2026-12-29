@@ -72,8 +72,9 @@ export function PublishedModelReviewPanel({ review, connected, branchId, onClose
         if (proposal.diff.changedIds.length) await viewer.frameElements(proposal.diff.changedIds, true).catch(() => {})
         return
       }
-      // Never count a missing canvas, a partial overlay, or a stale camera move as review.
-      const ids = review.comparison.changes.map(change => change.id)
+      // Recipients see the diff, which omits unchanged records. Publication must still
+      // confirm every selected ID, even if some were absent from that overlay.
+      const ids = review.publicationPreview ? review.comparison.changes.map(change => change.id) : proposal.diff.changedIds
       const ok = await viewer.frameRedlineComparison?.(ids).catch(() => false)
       if (current && review.publicationPreview) setFramed({ viewer, proposal, ok: ok === true })
     }
