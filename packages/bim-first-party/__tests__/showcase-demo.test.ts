@@ -189,6 +189,9 @@ describe("createShowcaseDemoModel", () => {
 
   it("keeps E-203 readings clear of contour labels, grid references and fixture marks", () => {
     const scene = buildSheetSceneFor(model, "sheet-e203", { projectName: "Showcase" });
+    // Check the actual lettering writer as well as the raw legend primitives.
+    const legend = sceneToSvg(scene).replace(/\u00a0/g, " ");
+    for (const level of [10, 20, 30, 50]) expect(legend).toContain(`${level}+ fc`);
     for (const color of ["#334155", "#0369a1"]) {
       expect(scene.primitives.some((item) => item.kind === "text" && item.color === color && /^\d/.test(item.text))).toBe(true);
     }
@@ -2171,7 +2174,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-607") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["FP607-A", "FP607-B", "fp607-valve", "fp607-size-f1", "fp607-size-f2", "Tee losses omitted", "No supply or compliance assessment"])
-          expect(plan).toContain(label);
+          expect(plan).toContain(drawingCaps(label));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-604") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -2708,8 +2711,8 @@ describe("createShowcaseDemoModel", () => {
         expect(text).toContain("WALL FROM");
       } else if (sh.number === "M-715") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        expect(printed).toContain("Velocity at 0 s");
-        expect(printed).toContain("71 of 71 visible");
+        expect(printed).toContain(drawingCaps("Velocity at 0 s"));
+        expect(printed).toContain(drawingCaps("71 of 71 visible"));
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "M-720") {
         // A plan and an elevation of the imported duct and its flex, plus the note.
@@ -2886,6 +2889,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-146") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["ONE RING", "100 psig", "20 SCFM", "35 SCFM", drawingCaps("p146-air")]) expect(printed).toContain(text);
+        expect(JSON.stringify(model.elements["note-p146"])).toContain("plumbing.compressedAirLoop on system p146-air");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p146")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-140") {
@@ -3177,7 +3181,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-952") {
         // One live table: the codes two imported partitions stored and the codes the import left in the file (classification-import-showcase.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(50);
-        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Left in the linked file");
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("LEFT IN THE LINKED FILE");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g952-ifc-classification-import")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-033") {

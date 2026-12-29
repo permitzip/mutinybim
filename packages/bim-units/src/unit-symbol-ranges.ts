@@ -18,7 +18,7 @@ const LEAD = `[WNJAVCLhm](?=[\u00b7\u22c5/]\\(?(?:${SMALL}|min|[msh])${END})`;
 const NUMBER = "(?<=(?<!(?<!\\d)[\\p{L}#](?<!ft)-?)(?<![\\d.,])[\\d\u00bc-\u00be\u2150-\u215e][\\d.,\u00bc-\u00be\u2150-\u215e]*";
 const SPACE = "[ \u00a0\u202f]";
 /** `2 in the` and `1 in 16` are words. `10d` is a nail, and `3g` is as likely to be a mark. */
-const AFTER_NUMBER = `${NUMBER}${SPACE})(?!in${SPACE}(?:\\d|(?:the|an?|all|any|each|every|its|one|this|that|these|those|both|total|use|place|model|order|scope)${END}))${LOOSE}|${NUMBER}-?)(?:in|m|d|k)`;
+const AFTER_NUMBER = `${NUMBER}${SPACE})(?!in${SPACE}(?:\\d|(?:the|an?|all|any|each|every|its|one|this|that|these|those|both|total|use|place|model|order|scope)${END}))${LOOSE}|${NUMBER}\\+${SPACE})fc|${NUMBER}-?)(?:in|m|d|k)`;
 /** A heading's unit, `Width (in)` or `Width, in.`, and cells holding only a unit, including in a pasted CSV. */
 const HEADING = "(?<=,[\\d.]*,)(?:in|min|sec|m|s|h)(?=,)|(?<=[\\p{L}\\d.] \\()(?:in|min|sec|m|s|h)(?=\\.?\\))|(?<=[\\p{L}\\d.], )in(?=\\.?$)|(?<=^\\s*)(?:in|min|sec|m|s|h)(?=\\.?\\s*$)";
 const POWER = "(?:\u207b?[\u00b9\u00b2\u00b3\u2074]|\\^?[2-4](?![0-9]))?";
