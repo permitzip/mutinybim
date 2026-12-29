@@ -239,6 +239,8 @@ export interface PlumbingSystemDesignSpec {
   readonly name?: string;
   /** System sizing mode (`"check"` audit-only or `"auto"`), or `null` to inherit the project setting. */
   readonly sizingMode?: PipeSizingMode | null;
+  /** Any straight heading in plan; null restores the standard rules. Elbow turns are unchanged. */
+  readonly planHeadings?: "any" | null;
   /** Hunter demand curve override (`"ashrae_a"`..`"ashrae_d"`, `"ipc_e_tank"`, `"ipc_e_valve"`, `"firm"`), or `null` to inherit. */
   readonly demandCurve?: PipeDemandCurve | null;
   // ---- Fuel gas ----
@@ -1788,6 +1790,7 @@ export const plumbing = {
 
     // Sizing overrides
     if (spec.sizingMode !== undefined) pipe.sizingMode = spec.sizingMode;
+    if (spec.planHeadings !== undefined) pipe.planHeadings = spec.planHeadings;
     if (spec.demandCurve !== undefined) pipe.demandCurve = spec.demandCurve;
 
     // Fuel gas
