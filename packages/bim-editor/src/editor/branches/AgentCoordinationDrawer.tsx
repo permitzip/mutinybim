@@ -640,7 +640,7 @@ function summarizeBaseline(
   return items
 }
 
-interface FrozenDependencyReview {
+interface FrozenDependencyReviewPayload {
   readonly id: string
   readonly origin: DependencyViewItem['origin']
   readonly claimId?: string
@@ -650,17 +650,46 @@ interface FrozenDependencyReview {
   readonly expectedSourceRevision?: number
   readonly expectedEventSeq?: number
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  readonly expectedPresence?: Readonly<Record<string, boolean>>
   readonly elementIds?: readonly string[]
   readonly fields?: readonly string[]
   readonly questionId?: string
   readonly decisionId?: string
 }
 
+interface FrozenDependencyReviewState {
+  readonly payload: FrozenDependencyReviewPayload
+  readonly displayStatus: DependencyViewItem['status']
+  readonly displayHasClosedSource: boolean
+  readonly displayTargetClosedUnmerged: boolean
+  readonly displayDriftSourceName?: string
+  readonly displayDrifts: readonly PropertyDelta[]
+  readonly displayIsMultiElement: boolean
+  readonly displayRecoveryItems: readonly string[]
+  readonly displayRecoveryAbsentIds: readonly string[]
+  readonly displayBaselineItems: readonly string[]
+  readonly openFingerprint: string
+}
+
+function dependencyReviewFingerprint(dep: DependencyViewItem): string {
+  return JSON.stringify({
+    status: dep.status,
+    liveSourceLine: dep.liveSourceLine,
+    liveSourceRevision: dep.liveSourceRevision,
+    liveBaseline: dep.liveBaseline,
+    livePresence: dep.livePresence,
+    recoveryBaseline: dep.recoveryBaseline,
+    recoveryPresence: dep.recoveryPresence,
+    baselineDrifts: dep.baselineDrifts,
+    latestEventSeq: dep.matchingEvents?.at(-1)?.seq,
+  })
+}
+
 function freezeReviewSnapshot(
   dep: DependencyViewItem,
   branches?: readonly BranchRef[],
   currentBranch?: BranchRef | null,
-): FrozenDependencyReview {
+): FrozenDependencyReviewState {
   const latestEv = dep.matchingEvents?.at(-1)
   const rawSourceLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine ?? (dep.targetLine && dep.targetLine !== 'any' ? dep.targetLine : dep.baselineLine)
   // Claude R11 B2 / Codex R11 B1: Only recapture from the current open branch when a contributing source
@@ -689,34 +718,62 @@ function freezeReviewSnapshot(
     dep.targetClosedUnmerged === true ||
     (dep.targetLine !== undefined && dep.targetLine !== 'any' && dep.targetLine !== 'main' && closedUnmerged.has(dep.targetLine))
   const nextTargetLine = dep.status === 'unverified' && targetClosedUnmerged ? undefined : dep.targetLine
-  // Codex R12 B3: Bind closed-branch recovery to `recoveryBaseline` (current branch's live values shown in the form)
-  // so a local edit made after opening the review form refuses cleanly instead of being silently accepted!
+  // Codex R12 B3 + Codex R13 B4: Bind BOTH watched values (`expectedBaseline`) AND explicit presence
+  // (`expectedPresence`, including absent/deleted elements on closed-source recovery) so any local or peer
+  // change after opening the review form refuses cleanly!
   const expectedBaseline = dep.status === 'unverified' && hasClosedContributor ? dep.recoveryBaseline : dep.liveBaseline
-  // When `liveBaseline` / `recoveryBaseline` is present, bind to exact watched values shown so unrelated commits never block review.
-  const expectedSourceRevision = expectedBaseline
-    ? undefined
-    : dep.status === 'unverified' && (hasClosedContributor || isOpenReverify)
+  const expectedPresence = dep.status === 'unverified' && hasClosedContributor ? dep.recoveryPresence : dep.livePresence
+  // When `liveBaseline` / `recoveryBaseline` or `expectedPresence` is present, bind to exact watched state shown so unrelated commits never block review.
+  const expectedSourceRevision =
+    expectedBaseline || expectedPresence
       ? undefined
-      : dep.liveSourceRevision ??
-        (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
-          ? latestEv.sourceRevision
-          : undefined)
+      : dep.status === 'unverified' && (hasClosedContributor || isOpenReverify)
+        ? undefined
+        : dep.liveSourceRevision ??
+          (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
+            ? latestEv.sourceRevision
+            : undefined)
   // Use the board sequence through which this view was evaluated so already-reverted events never deadlock review (Claude R7 B2).
   const expectedEventSeq = dep.status === 'unverified' && hasClosedContributor ? undefined : (dep.evaluatedAtSeq ?? latestEv?.seq)
+  const displayDrifts = [...(dep.baselineDrifts ?? [])]
+  const displayDriftSourceName =
+    displayDrifts[0]?.sourceBranchName ??
+    (dep.liveSourceLine === 'main'
+      ? 'Main'
+      : branches?.find((b) => b.branchId === dep.liveSourceLine)?.name ?? dep.liveSourceLine)
+  const displayIsMultiElement =
+    (dep.elementIds?.length ?? 0) > 1 ||
+    new Set(displayDrifts.map((d) => d.elementId).filter(Boolean)).size > 1
+  const displayRecoveryAbsentIds = Object.entries(dep.recoveryPresence ?? {})
+    .filter(([, present]) => present === false)
+    .map(([elId]) => elId)
   return {
-    id: dep.id,
-    origin: dep.origin,
-    ...(dep.claimId ? { claimId: dep.claimId } : {}),
-    kind: dep.kind,
-    ...(nextTargetLine ? { targetLine: nextTargetLine } : {}),
-    ...(reviewFromLine ? { reviewFromLine } : {}),
-    ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
-    ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
-    ...(expectedBaseline ? { expectedBaseline } : {}),
-    ...(dep.elementIds ? { elementIds: [...dep.elementIds] } : {}),
-    ...(dep.fields ? { fields: [...dep.fields] } : {}),
-    ...(dep.questionId ? { questionId: dep.questionId } : {}),
-    ...(dep.decisionId ? { decisionId: dep.decisionId } : {}),
+    payload: {
+      id: dep.id,
+      origin: dep.origin,
+      ...(dep.claimId ? { claimId: dep.claimId } : {}),
+      kind: dep.kind,
+      ...(nextTargetLine ? { targetLine: nextTargetLine } : {}),
+      ...(reviewFromLine ? { reviewFromLine } : {}),
+      ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
+      ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
+      ...(expectedBaseline ? { expectedBaseline } : {}),
+      ...(expectedPresence ? { expectedPresence } : {}),
+      ...(dep.elementIds ? { elementIds: [...dep.elementIds] } : {}),
+      ...(dep.fields ? { fields: [...dep.fields] } : {}),
+      ...(dep.questionId ? { questionId: dep.questionId } : {}),
+      ...(dep.decisionId ? { decisionId: dep.decisionId } : {}),
+    },
+    displayStatus: dep.status,
+    displayHasClosedSource: hasClosedContributor,
+    displayTargetClosedUnmerged: targetClosedUnmerged,
+    ...(displayDriftSourceName ? { displayDriftSourceName } : {}),
+    displayDrifts,
+    displayIsMultiElement,
+    displayRecoveryItems: summarizeBaseline(dep.recoveryBaseline, dep.baselineFieldMeta),
+    displayRecoveryAbsentIds,
+    displayBaselineItems: summarizeBaseline(dep.baseline, dep.baselineFieldMeta),
+    openFingerprint: dependencyReviewFingerprint(dep),
   }
 }
 
@@ -734,17 +791,17 @@ function DependencyCard({
   readonly currentBranch: BranchRef | null
   readonly canEdit: boolean
   readonly onSelectElements: (ids: readonly string[], label?: string) => void
-  readonly onMarkReviewed?: (snapshot: FrozenDependencyReview, updatedAssumption: string) => Promise<void>
+  readonly onMarkReviewed?: (snapshot: FrozenDependencyReviewPayload, updatedAssumption: string) => Promise<void>
   readonly onRemove?: (dep: DependencyViewItem) => Promise<void>
 }) {
   const [busy, setBusy] = useState<'review' | 'remove' | null>(null)
-  const [reviewSnapshot, setReviewSnapshot] = useState<FrozenDependencyReview | null>(null)
+  const [reviewSnapshot, setReviewSnapshot] = useState<FrozenDependencyReviewState | null>(null)
   const [reviewedAssumption, setReviewedAssumption] = useState(dep.assumption)
   const reviewing = reviewSnapshot !== null
+  const reviewFormStale = reviewSnapshot !== null && reviewSnapshot.openFingerprint !== dependencyReviewFingerprint(dep)
   const latest = dep.matchingEvents?.at(-1)
   const liveDrifts = dep.baselineDrifts ?? []
   const baselineItems = summarizeBaseline(dep.baseline, dep.baselineFieldMeta)
-  const recoveryItems = summarizeBaseline(dep.recoveryBaseline, dep.baselineFieldMeta)
   const hasClosedSource = Boolean(dep.closedBaselineLines && dep.closedBaselineLines.length > 0)
   const isMultiElement =
     (dep.elementIds?.length ?? 0) > 1 ||
@@ -795,7 +852,7 @@ function DependencyCard({
           Current baseline: {baselineItems.join(' · ')}
         </p>
       ) : null}
-      {showAuthoritativeDrifts ? (
+      {!reviewing && showAuthoritativeDrifts ? (
         <div className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs">
           <span className="font-medium text-(--mutiny-text)">
             {driftSourceName
@@ -813,7 +870,7 @@ function DependencyCard({
             </span>
           ) : null}
         </div>
-      ) : latest ? (
+      ) : !reviewing && latest ? (
         <div className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs">
           <span className="font-medium text-(--mutiny-text)">
             {latest.deltas.length > 0 && latest.elementLabel ? `${latest.elementLabel} updated` : latest.summary}
@@ -827,33 +884,48 @@ function DependencyCard({
           ) : null}
         </div>
       ) : null}
-      {reviewing && canEdit && onMarkReviewed ? (
+      {reviewing && reviewSnapshot && canEdit && onMarkReviewed ? (
         <div className="flex flex-col gap-2 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2.5" data-testid="coordination-dep-review-form">
           <Label htmlFor={`coord-review-${dep.id}`} className="text-xs font-medium text-(--mutiny-text)">
-            {dep.status === 'unverified'
-              ? hasClosedSource
+            {reviewSnapshot.displayStatus === 'unverified'
+              ? reviewSnapshot.displayHasClosedSource
                 ? 'Source branch closed without merging — confirm recaptured assumption'
                 : 'Re-verify existing baseline against open branches'
-              : driftSourceName
-                ? `Accepting reviewed values from ${driftSourceName}`
+              : reviewSnapshot.displayDriftSourceName
+                ? `Accepting reviewed values from ${reviewSnapshot.displayDriftSourceName}`
                 : 'Update assumption to reflect reviewed values'}
           </Label>
-          {dep.status === 'changed' && showAuthoritativeDrifts ? (
-            <div className="flex flex-wrap gap-1.5">
-              {liveDrifts.map((d) => (
-                <DeltaPill key={`rev:${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={isMultiElement} />
+          {reviewSnapshot.displayStatus === 'changed' && reviewSnapshot.displayDrifts.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5" data-testid="coordination-dep-review-drifts">
+              {reviewSnapshot.displayDrifts.map((d) => (
+                <DeltaPill key={`rev:${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={reviewSnapshot.displayIsMultiElement} />
               ))}
             </div>
           ) : null}
-          {dep.status === 'unverified' ? (
+          {reviewSnapshot.displayStatus === 'unverified' ? (
             <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
-              {hasClosedSource
-                ? recoveryItems.length > 0
-                  ? `Will recapture closed-branch values from ${currentBranch?.name ?? 'Main'}: ${recoveryItems.join(' · ')}${dep.targetClosedUnmerged ? ' (and clear the closed branch target)' : ''}; values from open branches stay intact.`
-                  : `Closed-branch values will recapture from ${currentBranch?.name ?? 'Main'}${dep.targetClosedUnmerged ? ' and clear the closed branch target' : ''}; values from open branches stay intact.`
-                : baselineItems.length > 0
-                  ? `Preserving recorded baseline: ${baselineItems.join(' · ')}`
+              {reviewSnapshot.displayHasClosedSource
+                ? reviewSnapshot.displayRecoveryItems.length > 0 || reviewSnapshot.displayRecoveryAbsentIds.length > 0
+                  ? [
+                      reviewSnapshot.displayRecoveryItems.length > 0
+                        ? `Will recapture closed-branch values from ${currentBranch?.name ?? 'Main'}: ${reviewSnapshot.displayRecoveryItems.join(' · ')}`
+                        : null,
+                      reviewSnapshot.displayRecoveryAbsentIds.length > 0
+                        ? `Will record as absent on ${currentBranch?.name ?? 'Main'}: ${reviewSnapshot.displayRecoveryAbsentIds.join(', ')}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join('; ') +
+                    `${reviewSnapshot.displayTargetClosedUnmerged ? ' (and clear the closed branch target)' : ''}; values from open branches stay intact.`
+                  : `Closed-branch values will recapture from ${currentBranch?.name ?? 'Main'}${reviewSnapshot.displayTargetClosedUnmerged ? ' and clear the closed branch target' : ''}; values from open branches stay intact.`
+                : reviewSnapshot.displayBaselineItems.length > 0
+                  ? `Preserving recorded baseline: ${reviewSnapshot.displayBaselineItems.join(' · ')}`
                   : 'Re-verifying open branches without overwriting recorded values.'}
+            </p>
+          ) : null}
+          {reviewFormStale ? (
+            <p className="rounded border border-(--mutiny-border) bg-(--mutiny-panel) px-2 py-1 text-[11px] text-(--mutiny-text)" data-testid="coordination-dep-review-stale">
+              Newer values arrived since you opened this review. Cancel and reopen to review the latest values before saving.
             </p>
           ) : null}
           <Input
@@ -872,7 +944,7 @@ function DependencyCard({
               onClick={() => {
                 if (!reviewSnapshot) return
                 setBusy('review')
-                void onMarkReviewed(reviewSnapshot, reviewedAssumption.trim())
+                void onMarkReviewed(reviewSnapshot.payload, reviewedAssumption.trim())
                   .then(() => setReviewSnapshot(null))
                   .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not save reviewed baseline.'))
                   .finally(() => setBusy(null))
@@ -1276,8 +1348,8 @@ export function AgentCoordinationDrawer({
       ) : null}
 
       {ready ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-          {/* Segmented tabs built with shared Button controls + full WAI-ARIA tablist keyboard navigation */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          {/* Segmented tabs pinned above the scrolling drawer body so tabs never scroll out of view */}
           <div
             role="tablist"
             aria-label="Coordination views"
@@ -1317,23 +1389,24 @@ export function AgentCoordinationDrawer({
             })}
           </div>
 
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
           {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, collapsible & height-bounded so tab content stays above the fold */}
           {actionablePendingDecisions.length > 0 || unseenChanges.length > 0 || flaggedDepsWithoutEvent.length > 0 ? (
             <section className="flex flex-col gap-2" aria-label="Needs your attention" data-testid="coordination-attention">
               <div className="flex items-center justify-between gap-1.5">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-(--mutiny-text)">
-                  <Sparkles className="size-3.5 text-(--mutiny-text)" aria-hidden />
+                <h3 className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-(--mutiny-text)">
+                  <Sparkles className="size-3.5 shrink-0 text-(--mutiny-text)" aria-hidden />
                   Needs you
                   <Badge variant="default" className="tabular-nums">
                     {actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length}
                   </Badge>
                 </h3>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   {unseenChanges.length > 0 ? (
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 px-2 text-xs"
+                      className="h-6 whitespace-nowrap px-2 text-xs"
                       onClick={() => {
                         void board.acknowledge(ready.view.latestSeq).catch((err: unknown) => {
                           toast.error(err instanceof Error ? err.message : 'Could not mark updates seen.')
@@ -1341,13 +1414,13 @@ export function AgentCoordinationDrawer({
                       }}
                       data-testid="coordination-mark-all-seen"
                     >
-                      Mark all {unseenChanges.length} seen
+                      {unseenChanges.length === 1 ? 'Mark seen' : `Mark all ${unseenChanges.length} seen`}
                     </Button>
                   ) : null}
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-1.5 text-xs text-(--mutiny-muted)"
+                    className="h-6 whitespace-nowrap px-1.5 text-xs text-(--mutiny-muted)"
                     aria-expanded={attentionOpen}
                     onClick={() => setAttentionOpen((v) => !v)}
                     data-testid="coordination-toggle-attention"
@@ -1358,13 +1431,7 @@ export function AgentCoordinationDrawer({
               </div>
 
               {attentionOpen ? (
-                <div
-                  className={
-                    actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length > 1
-                      ? 'flex max-h-60 flex-col gap-2 overflow-y-auto pr-0.5'
-                      : 'flex flex-col gap-2'
-                  }
-                >
+                <div className="flex max-h-60 flex-col gap-2 overflow-y-auto pr-0.5">
                   {unseenChanges.map((item) => (
                     <RelevantChangeCard
                       key={`${item.event.seq}:${item.matchKind}`}
@@ -1810,7 +1877,7 @@ export function AgentCoordinationDrawer({
               ) : (
                 <>
                   {filteredPendingDecisions
-                    .filter((d) => Boolean(query) || !actionablePendingDecisions.some((a) => a.id === d.id))
+                    .filter((d) => Boolean(query) || !attentionOpen || !actionablePendingDecisions.some((a) => a.id === d.id))
                     .map((dec) => (
                       <DecisionConfirmationCard
                         key={`${dec.id}:${dec.seq}`}
@@ -1824,6 +1891,7 @@ export function AgentCoordinationDrawer({
                       />
                     ))}
                   {!query &&
+                  attentionOpen &&
                   actionablePendingDecisions.length > 0 &&
                   filteredPendingDecisions.every((d) => actionablePendingDecisions.some((a) => a.id === d.id)) &&
                   confirmedDecisions.length === 0 ? (
@@ -1889,6 +1957,7 @@ export function AgentCoordinationDrawer({
           ) : null}
 
           <p className="pt-1 text-[11px] leading-relaxed text-(--mutiny-muted)">{ready.view.note}</p>
+          </div>
         </div>
       ) : null}
     </div>

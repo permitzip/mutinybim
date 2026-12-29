@@ -264,12 +264,15 @@ export async function readBranchCoordination(
         closedBaselineLines: _dropClosedSources,
         targetClosedUnmerged: _dropTargetClosed,
         recoveryBaseline: _dropRecoveryBaseline,
+        recoveryPresence: _dropRecoveryPresence,
+        historyGapLines: _dropHistoryGapLines,
         baselineFieldMeta: _dropFieldMeta,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,
         liveSourceLine: _dropLiveLine,
         liveSourceRevision: _dropLiveRev,
         liveBaseline: _dropLiveBaseline,
+        livePresence: _dropLivePresence,
         ...safeDep
       } = dep;
       return {
@@ -294,13 +297,18 @@ export async function readBranchCoordination(
       liveSourceLine: rawLiveLine,
       liveSourceRevision: rawLiveRev,
       liveBaseline: rawLiveBaseline,
+      livePresence: rawLivePresence,
+      historyGapLines: rawGapLines,
       ...depWithoutLive
     } = dep;
+    const filteredGapLines = rawGapLines?.filter((ln) => keepLine(ln));
     return {
       ...depWithoutLive,
       ...(!liveSourceUnreadable && rawLiveLine ? { liveSourceLine: rawLiveLine } : {}),
       ...(!liveSourceUnreadable && rawLiveRev !== undefined ? { liveSourceRevision: rawLiveRev } : {}),
       ...(!liveSourceUnreadable && rawLiveBaseline ? { liveBaseline: rawLiveBaseline } : {}),
+      ...(!liveSourceUnreadable && rawLivePresence ? { livePresence: rawLivePresence } : {}),
+      ...(filteredGapLines && filteredGapLines.length > 0 ? { historyGapLines: filteredGapLines } : {}),
       status,
       matchingEvents: filteredEvents,
       ...(filteredDrifts && filteredDrifts.length > 0 ? { baselineDrifts: filteredDrifts } : { baselineDrifts: undefined }),
@@ -360,7 +368,7 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
     ...(coord.historyTrimmedBeforeSeq !== undefined
       ? {
           history_trimmed_before_seq: coord.historyTrimmedBeforeSeq,
-          history_note: `Background events before #${coord.historyTrimmedBeforeSeq} were trimmed; watched dependencies and active claim alerts are preserved.`,
+          history_note: `Older coordination events before #${coord.historyTrimmedBeforeSeq} were trimmed; recent per-field alerts for watched dependencies and active claims are retained up to the 250-event reserve.`,
         }
       : {}),
     ...(changedDeps.length > 0
@@ -381,11 +389,14 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
             assumption: d.assumption,
             ...(d.closedBaselineLines && d.closedBaselineLines.length > 0 ? { closed_baseline_lines: d.closedBaselineLines } : {}),
             ...(d.targetClosedUnmerged ? { target_closed_unmerged: true } : {}),
+            ...(d.historyGapLines && d.historyGapLines.length > 0 ? { history_gap_lines: d.historyGapLines } : {}),
             reason: d.sourceRedacted
               ? "A contributing branch is restricted; baseline cannot be verified from your access."
               : d.closedBaselineLines && d.closedBaselineLines.length > 0
                 ? "A contributing branch closed without merging; recapture affected values from your branch before relying on it."
-                : "History or unread branches prevented live verification; re-save by id (without reviewFromLine) to re-verify open branches while preserving accepted values.",
+                : d.historyGapLines && d.historyGapLines.length > 0
+                  ? "A coordination publish failure or index cap left history incomplete; review changed branches explicitly with reviewFromLine or re-save by id to verify open branches."
+                  : "Unread branches or incomplete history prevented live verification; re-save by id (without reviewFromLine) to verify open branches while preserving accepted values.",
           })),
         }
       : {}),

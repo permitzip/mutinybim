@@ -257,10 +257,12 @@ export interface CoordinationCursor {
 export interface CoordinationState {
   readonly version: 1;
   readonly nextSeq: number;
-  /** Highest event sequence number dropped by trimming or a durable publish gap (persisted so history gaps never read as `holds`). */
+  /** Highest event sequence number dropped by trimming or a durable publish gap. */
   readonly trimmedBeforeSeq?: number;
   /** Highest sequence number of an actual lost commit/publish gap (distinct from routine >500 event trimming, where `touchedByLine` remains intact). */
   readonly historyGapSeq?: number;
+  /** Per-line durable publish gap markers `[gapSeq, atRevision]` so only affected lines (and branches forked before the gap) require gap verification. */
+  readonly historyGapLines?: Readonly<Record<string, readonly [number, number]>>;
   /** Durable compact index of per-line modified element/field `[seq, rev]` tuples (plus `__removed__` / `__created__`) that survives event trimming. */
   readonly touchedByLine?: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, readonly [number, number]>>>>>>;
   /** Lines whose `touchedByLine` index hit the safety cap and therefore cannot be assumed untouched after trimming. */
@@ -434,6 +436,7 @@ export const coordinationStateSchema: z.ZodType<CoordinationState> = z.looseObje
   nextSeq: z.number().int().min(1),
   trimmedBeforeSeq: z.number().int().min(0).optional(),
   historyGapSeq: z.number().int().min(0).optional(),
+  historyGapLines: z.record(z.string(), z.tuple([z.number().int().min(0), z.number().int().min(0)])).optional(),
   touchedByLine: z.record(z.string(), z.record(z.string(), z.record(z.string(), z.tuple([z.number().int().min(0), z.number().int().min(0)])))).optional(),
   touchedOverflowLines: z.array(z.string()).optional(),
   claims: z.array(claimSchema),
@@ -1095,7 +1098,7 @@ export function reconcileClaimLeadership(
   return claims.map((c) => updates.get(c.id) ?? c);
 }
 
-/** Releases active claims on a closed/merged branch and promotes the next earliest overlapping supporter. */
+/** Releases active claims on a closed/merged branch, promotes the next earliest overlapping supporter, and prunes closed-line index entries so persisted state stays bounded. */
 export function releaseClaimsOnClosedLine(
   state: CoordinationState,
   closedLine: string,
@@ -1105,16 +1108,67 @@ export function releaseClaimsOnClosedLine(
   const nowIso = new Date(nowMs).toISOString();
   const nextClosed = new Set<string>(closedLines ?? []);
   nextClosed.add(closedLine);
-  let changed = false;
+  let claimsChanged = false;
   const marked = state.claims.map((c) => {
     if (c.line === closedLine && c.status !== "done") {
-      changed = true;
+      claimsChanged = true;
       return { ...c, status: "done" as const, updatedAt: nowIso };
     }
     return c;
   });
-  if (!changed) return state;
-  return { ...state, claims: reconcileClaimLeadership(marked, nextClosed) };
+
+  // Claude R13 #4: Prune closed branches from `touchedByLine`, `touchedOverflowLines`, and `historyGapLines`
+  // (never pruning Main) so long-lived projects never accumulate unbounded closed-branch index entries.
+  let touchedChanged = false;
+  let nextTouchedByLine: Record<string, Readonly<Record<string, Readonly<Record<string, readonly [number, number]>>>>> | undefined;
+  if (state.touchedByLine) {
+    for (const ln of Object.keys(state.touchedByLine)) {
+      if (ln !== MAIN_LINE_ID && nextClosed.has(ln)) {
+        touchedChanged = true;
+        break;
+      }
+    }
+    if (touchedChanged) {
+      nextTouchedByLine = {};
+      for (const [ln, byEl] of Object.entries(state.touchedByLine)) {
+        if (ln !== MAIN_LINE_ID && nextClosed.has(ln)) continue;
+        nextTouchedByLine[ln] = byEl;
+      }
+    }
+  }
+  const nextOverflow = state.touchedOverflowLines?.filter((ln) => ln === MAIN_LINE_ID || !nextClosed.has(ln));
+  const overflowChanged = (nextOverflow?.length ?? 0) !== (state.touchedOverflowLines?.length ?? 0);
+
+  let gapLinesChanged = false;
+  let nextGapLines: Record<string, readonly [number, number]> | undefined;
+  if (state.historyGapLines) {
+    for (const ln of Object.keys(state.historyGapLines)) {
+      if (ln !== MAIN_LINE_ID && nextClosed.has(ln)) {
+        gapLinesChanged = true;
+        break;
+      }
+    }
+    if (gapLinesChanged) {
+      nextGapLines = {};
+      for (const [ln, pair] of Object.entries(state.historyGapLines)) {
+        if (ln !== MAIN_LINE_ID && nextClosed.has(ln)) continue;
+        nextGapLines[ln] = pair;
+      }
+    }
+  }
+
+  if (!claimsChanged && !touchedChanged && !overflowChanged && !gapLinesChanged) return state;
+  const { touchedByLine: _oldTouched, touchedOverflowLines: _oldOv, historyGapLines: _oldGap, ...rest } = state;
+  const finalTouched = touchedChanged ? nextTouchedByLine : state.touchedByLine;
+  const finalOverflow = overflowChanged ? nextOverflow : state.touchedOverflowLines;
+  const finalGapLines = gapLinesChanged ? nextGapLines : state.historyGapLines;
+  return {
+    ...rest,
+    ...(finalTouched && Object.keys(finalTouched).length > 0 ? { touchedByLine: finalTouched } : {}),
+    ...(finalOverflow && finalOverflow.length > 0 ? { touchedOverflowLines: finalOverflow } : {}),
+    ...(finalGapLines && Object.keys(finalGapLines).length > 0 ? { historyGapLines: finalGapLines } : {}),
+    claims: claimsChanged ? reconcileClaimLeadership(marked, nextClosed) : state.claims,
+  };
 }
 
 /**
@@ -1445,12 +1499,25 @@ export function removeCoordinationDependencies(
   return { ok: true, state: { ...state, dependencies: nextDeps }, removed: state.dependencies.length - nextDeps.length };
 }
 
+export interface AuthoritativeTouchedEntry {
+  readonly elementId: string;
+  readonly kind: "changed" | "removed";
+  readonly created?: boolean;
+  readonly fields: readonly string[];
+  readonly revision: number;
+}
+
 const COORDINATION_MAX_TOUCHED_ELEMENTS_PER_LINE = 4000;
 
 function recordTouchedFromEvents(
   existing: CoordinationState["touchedByLine"],
   existingOverflow: readonly string[] | undefined,
   events: readonly CoordinationChangeEvent[],
+  authoritative?: {
+    readonly sourceLine: string;
+    readonly seq: number;
+    readonly entries: readonly AuthoritativeTouchedEntry[];
+  },
 ): {
   readonly touchedByLine?: CoordinationState["touchedByLine"];
   readonly touchedOverflowLines?: readonly string[];
@@ -1508,6 +1575,31 @@ function recordTouchedFromEvents(
       }
     }
   }
+  // Codex R13 B2 + Claude R13 B1: Record authoritative uncapped changeset fields BEFORE event/delta/instance
+  // display caps so large batch edits (>24 elements), wide parameter edits (>16 deltas), and shared part_type
+  // edits (>32 instances) are NEVER dropped from `touchedByLine`.
+  if (authoritative && authoritative.entries.length > 0) {
+    const root = ensureMutable();
+    const byEl = root[authoritative.sourceLine] ?? (root[authoritative.sourceLine] = {});
+    for (const entry of authoritative.entries) {
+      if (!(entry.elementId in byEl) && Object.keys(byEl).length >= COORDINATION_MAX_TOUCHED_ELEMENTS_PER_LINE) {
+        overflow.add(authoritative.sourceLine);
+        continue;
+      }
+      const fMap = byEl[entry.elementId] ?? (byEl[entry.elementId] = {});
+      if (entry.kind === "removed") {
+        putPair(fMap, "__removed__", authoritative.seq, entry.revision);
+      } else {
+        delete fMap.__removed__;
+        if (entry.created === true) {
+          putPair(fMap, "__created__", authoritative.seq, entry.revision);
+        }
+        for (const f of entry.fields) {
+          putPair(fMap, f === "*" ? "*" : normalizeFieldKey(f), authoritative.seq, entry.revision);
+        }
+      }
+    }
+  }
   return {
     ...(touched ? { touchedByLine: touched } : existing ? { touchedByLine: existing } : {}),
     ...(overflow.size > 0 ? { touchedOverflowLines: [...overflow] } : {}),
@@ -1516,6 +1608,7 @@ function recordTouchedFromEvents(
 
 /**
  * Retains the latest unique event per watched (line, element, field) AND per active claim
+ * (also per field so independent unread parameter alerts survive trimming — Codex R13 B5)
  * across the entire event list plus the newest remaining events up to `COORDINATION_MAX_EVENTS`,
  * and tracks the highest evicted sequence in `trimmedBeforeSeq`.
  */
@@ -1561,11 +1654,21 @@ function trimCoordinationEvents(
         if (watchedIds.has(cid)) reserveForTarget(ev, cid);
       }
     }
-    // Claude R12 B2: Also preserve events matching active claims so unread cross-discipline alerts survive trimming!
-    for (const claim of activeClaims) {
-      if (ev.sourceLine === claim.line) continue;
-      if (eventMatchesClaim(ev, claim)) {
-        preservedByKey.set(`claim:${claim.id}:${ev.sourceLine}:${ev.elementId ?? ev.id}`, ev);
+    // Claude R12 B2 + Codex R13 B5: Preserve events matching active claims PER FIELD so independent
+    // unread parameter changes (e.g. two distinct properties on the same component) both survive trimming.
+    // Fast-path skip plain handoffs with no scope/element/discipline metadata to keep trimming sub-millisecond.
+    if (activeClaims.length > 0 && (ev.elementId || ev.area || ev.system || (ev.affectedDisciplines?.length ?? 0) > 0 || (ev.affectedAreas?.length ?? 0) > 0)) {
+      for (const claim of activeClaims) {
+        if (ev.sourceLine === claim.line) continue;
+        if (eventMatchesClaim(ev, claim)) {
+          if (ev.kind === "element_changed" && ev.deltas.length > 0) {
+            for (const d of ev.deltas) {
+              preservedByKey.set(`claim:${claim.id}:${ev.sourceLine}:${ev.elementId ?? ev.id}:${normalizeFieldKey(d.field)}`, ev);
+            }
+          } else {
+            preservedByKey.set(`claim:${claim.id}:${ev.sourceLine}:${ev.elementId ?? ev.id}`, ev);
+          }
+        }
       }
     }
   }
@@ -1597,22 +1700,40 @@ function trimCoordinationEvents(
   };
 }
 
-/** Durably marks a history gap (e.g. after a commit event exhausted publish retries) so older dependencies stay `unverified` while post-gap reviews cleanly restore `holds`. */
-export function markCoordinationHistoryGap(state: CoordinationState): CoordinationState {
+/** Durably marks a history gap (e.g. after a commit event exhausted publish retries) so affected dependencies stay `unverified` until verified against live heads. */
+export function markCoordinationHistoryGap(
+  state: CoordinationState,
+  sourceLine?: string,
+  atRevision?: number,
+): CoordinationState {
   const gapSeq = state.nextSeq;
+  let nextGapLines = state.historyGapLines;
+  if (sourceLine) {
+    const prev = state.historyGapLines?.[sourceLine];
+    nextGapLines = {
+      ...(state.historyGapLines ?? {}),
+      [sourceLine]: [gapSeq, Math.max(prev?.[1] ?? 0, atRevision ?? 0)],
+    };
+  }
   return {
     ...state,
     nextSeq: gapSeq + 1,
     trimmedBeforeSeq: Math.max(state.trimmedBeforeSeq ?? 0, gapSeq),
     historyGapSeq: Math.max(state.historyGapSeq ?? 0, gapSeq),
+    ...(nextGapLines ? { historyGapLines: nextGapLines } : {}),
   };
 }
 
 export function appendCoordinationEvents(
   state: CoordinationState,
   events: readonly Omit<CoordinationChangeEvent, "seq">[],
+  opts?: {
+    readonly sourceLine?: string;
+    readonly authoritativeTouched?: readonly AuthoritativeTouchedEntry[];
+  },
 ): { readonly state: CoordinationState; readonly added: readonly CoordinationChangeEvent[] } {
-  if (events.length === 0) return { state, added: [] };
+  const hasAuthTouched = Boolean(opts?.sourceLine && opts.authoritativeTouched && opts.authoritativeTouched.length > 0);
+  if (events.length === 0 && !hasAuthTouched) return { state, added: [] };
   // Idempotent commit-event dedupe: never duplicate events for the same (sourceLine, sourceRevision, elementId, kind).
   const existingCommitKeys = new Set<string>();
   for (const ev of state.events) {
@@ -1627,13 +1748,22 @@ export function appendCoordinationEvents(
     existingCommitKeys.add(key);
     return true;
   });
-  if (fresh.length === 0) return { state, added: [] };
+  if (fresh.length === 0 && !hasAuthTouched) return { state, added: [] };
   let seq = state.nextSeq;
   const added: CoordinationChangeEvent[] = fresh.map((e) => ({ ...e, seq: seq++ }));
-  const allEvents = [...state.events, ...added];
+  const lastAdded = added[added.length - 1];
+  const authSeq = lastAdded ? lastAdded.seq : seq++;
+  const allEvents = added.length > 0 ? [...state.events, ...added] : state.events;
   // Backfill `touchedByLine` from existing retained events on first write if migrating legacy state.
   const touchedInput = state.touchedByLine ? added : allEvents;
-  const touchedNext = recordTouchedFromEvents(state.touchedByLine, state.touchedOverflowLines, touchedInput);
+  const touchedNext = recordTouchedFromEvents(
+    state.touchedByLine,
+    state.touchedOverflowLines,
+    touchedInput,
+    hasAuthTouched && opts?.sourceLine && opts.authoritativeTouched
+      ? { sourceLine: opts.sourceLine, seq: authSeq, entries: opts.authoritativeTouched }
+      : undefined,
+  );
   const trimmed = trimCoordinationEvents(allEvents, state.dependencies, state.claims, state.trimmedBeforeSeq);
   return {
     state: {
@@ -2534,8 +2664,104 @@ function areaLabelForElement(model: ModelState, el: BimElement): string | undefi
   return candidate && candidate.trim() !== "*" ? candidate : undefined;
 }
 
+/**
+ * Extracts uncapped authoritative `(elementId, fields)` change records directly from a
+ * committed changeset BEFORE any display-event (24-element), delta (16-field), or
+ * shared-type (32-instance) presentation caps (Codex R13 B1/B2 + Claude R13 B1/B2).
+ * `part_type` parameter edits are stored O(1) under the `part_type`'s own id and resolved
+ * onto live instances at comparison time.
+ */
+export function extractAuthoritativeTouchedFromChangeset(input: {
+  readonly before: ModelState;
+  readonly after: ModelState;
+  readonly changedIds: readonly string[];
+  readonly removedIds: readonly string[];
+  readonly sourceRevision: number;
+}): readonly AuthoritativeTouchedEntry[] {
+  const out: AuthoritativeTouchedEntry[] = [];
+  const SCALAR_KEYS = [
+    "mark", "name", "typeId", "levelId", "systemId", "hostId", "sectionName", "wallType", "material",
+    "width", "height", "thickness", "offset", "offsetMm", "rotationDeg", "angleDeg",
+    "widthMm", "heightMm", "depthMm", "diameterMm", "thicknessMm", "elevationMm", "flow", "areaSqM", "status", "answer",
+  ] as const;
+
+  for (const id of input.changedIds) {
+    const after = input.after.elements[id];
+    if (!after || IGNORED_DIFF_KINDS.has(after.kind)) continue;
+    const before = input.before.elements[id];
+    if (!before || (before as { deleted?: boolean }).deleted) {
+      out.push({ elementId: id, kind: "changed", created: true, fields: [], revision: input.sourceRevision });
+      continue;
+    }
+    const fields = new Set<string>();
+    const addField = (k: string) => {
+      if (k === "*") {
+        fields.add("*");
+        return;
+      }
+      fields.add(normalizeFieldKey(k));
+      const dot = k.indexOf(".");
+      if (dot > 0) fields.add(normalizeFieldKey(k.slice(dot + 1)));
+    };
+    for (const key of SCALAR_KEYS) {
+      const prev: unknown = Reflect.get(before, key);
+      const next: unknown = Reflect.get(after, key);
+      if (prev === undefined && next === undefined) continue;
+      if (!sameSimpleValue(prev, next)) addField(key);
+    }
+    const prevPos = positionOf(before);
+    const nextPos = positionOf(after);
+    if (prevPos && nextPos && Math.hypot(nextPos.x - prevPos.x, nextPos.y - prevPos.y, nextPos.z - prevPos.z) > 1) {
+      addField("position");
+    }
+    for (const endKey of ["start", "end"] as const) {
+      const prevPt = pointAtKey(before, endKey);
+      const nextPt = pointAtKey(after, endKey);
+      if (prevPt && nextPt && Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y, nextPt.z - prevPt.z) > 1) {
+        addField(endKey);
+      }
+    }
+    for (const shapeKey of ["size", "profile", "insulation"] as const) {
+      const prevRaw: unknown = Reflect.get(before, shapeKey);
+      const nextRaw: unknown = Reflect.get(after, shapeKey);
+      if ((prevRaw !== undefined || nextRaw !== undefined) && !sameSimpleValue(prevRaw, nextRaw)) {
+        addField(shapeKey);
+      }
+    }
+    const prevOutline = outlineFingerprint(before);
+    const nextOutline = outlineFingerprint(after);
+    if ((prevOutline !== null || nextOutline !== null) && prevOutline !== nextOutline) {
+      addField("outline");
+    }
+    const prevVals = readValuesRecord(before, input.before);
+    const nextVals = readValuesRecord(after, input.after);
+    const valKeys = new Set<string>([...Object.keys(prevVals), ...Object.keys(nextVals)]);
+    for (const key of valKeys) {
+      if (!sameSimpleValue(prevVals[key], nextVals[key])) {
+        addField(key);
+        const meta = paramMetaForValueField(input.after, after, key) ?? paramMetaForValueField(input.before, before, key);
+        if (meta?.label) addField(meta.label);
+      }
+    }
+    if (fields.size === 0 && canonicalElementContent(before) !== canonicalElementContent(after)) {
+      fields.add("*");
+    }
+    if (fields.size > 0) {
+      out.push({ elementId: id, kind: "changed", fields: [...fields], revision: input.sourceRevision });
+    }
+  }
+  for (const id of input.removedIds) {
+    const before = input.before.elements[id];
+    if (!before || IGNORED_DIFF_KINDS.has(before.kind)) continue;
+    out.push({ elementId: id, kind: "removed", fields: [], revision: input.sourceRevision });
+  }
+  return out;
+}
+
 interface TypeInstancesSummary {
   readonly instances: readonly { readonly id: string; readonly label: string }[];
+  /** Complete uncapped live instance ids for exact-ID claim overlap & preview matching (Codex R13 B1). */
+  readonly allInstanceIds: readonly string[];
   readonly areas: readonly string[];
   readonly disciplines: readonly string[];
   readonly systems: readonly string[];
@@ -2544,8 +2770,8 @@ interface TypeInstancesSummary {
 /**
  * Finds live instances using any of `typeIds`.
  * Caps the returned `instances` list at 32 unwatched items (plus all watched) to keep event payloads compact,
- * while aggregating `areas`, `disciplines`, and `systems` across ALL live instances so shared equipment types
- * never lose cross-discipline impact coverage (Codex R12 B2).
+ * while retaining uncapped `allInstanceIds`, `areas`, `disciplines`, and `systems` across ALL live instances
+ * so shared equipment types never lose exact-ID or cross-discipline impact coverage (Codex R12 B2 / R13 B1).
  */
 function instancesOfTypes(
   model: ModelState,
@@ -2556,6 +2782,7 @@ function instancesOfTypes(
     string,
     {
       instances: { readonly id: string; readonly label: string }[];
+      allInstanceIds: string[];
       unwatchedCount: number;
       areas: string[];
       areaSeen: Set<string>;
@@ -2576,6 +2803,7 @@ function instancesOfTypes(
     if (!entry) {
       entry = {
         instances: [],
+        allInstanceIds: [],
         unwatchedCount: 0,
         areas: [],
         areaSeen: new Set(),
@@ -2586,6 +2814,7 @@ function instancesOfTypes(
       };
       byType.set(tid, entry);
     }
+    entry.allInstanceIds.push(id);
     const area = areaLabelForElement(model, el);
     if (area) {
       const an = normalizeScopeToken(area);
@@ -2621,6 +2850,7 @@ function instancesOfTypes(
   for (const [tid, entry] of byType) {
     result.set(tid, {
       instances: entry.instances,
+      allInstanceIds: entry.allInstanceIds,
       areas: entry.areas,
       disciplines: entry.disciplines,
       systems: entry.systems,
@@ -2848,6 +3078,8 @@ export interface CoordinationViewer {
   readonly readLiveRevision?: (lineId: string) => number | undefined;
   /** Optional display metadata (label, element label, and unit) resolver for live baseline drift pills. */
   readonly readLiveFieldMeta?: (lineId: string, elementId: string, field: string) => { readonly label?: string; readonly unit?: string; readonly elementLabel?: string } | undefined;
+  /** Optional `part_type` resolver for an element on a readable line so type-level index entries resolve uncapped onto any instance (Codex R13 B1 / Claude R13 B2). */
+  readonly readElementTypeId?: (lineId: string, elementId: string) => string | undefined;
   /** Optional display unit resolver for live baseline drift pills (legacy alias). */
   readonly readLiveFieldUnit?: (lineId: string, elementId: string, field: string) => string | undefined;
   /** Optional explicit cursor override; absent uses the viewer's stored cursor on `line`. */
@@ -2888,6 +3120,8 @@ export interface DependencyViewItem extends CoordinationDependency {
   readonly liveSourceRevision?: number;
   /** Live baseline snapshot of `liveSourceLine` at view time, so `Mark reviewed` binds to the exact values shown. */
   readonly liveBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Explicit presence map (`elId -> present`) of `liveSourceLine` at view time for presence-bound review validation. */
+  readonly livePresence?: Readonly<Record<string, boolean>>;
   /** Board sequence number through which this dependency view was evaluated (for race-free `Mark reviewed`). */
   readonly evaluatedAtSeq?: number;
   /** External readable line ids that contributed values to `baseline` (for defense-in-depth MCP host redaction). */
@@ -2898,6 +3132,10 @@ export interface DependencyViewItem extends CoordinationDependency {
   readonly targetClosedUnmerged?: boolean;
   /** Current branch's live replacement snapshot when `closedBaselineLines` is non-empty, so closed-branch recovery previews and binds exact recaptured values (Codex R12 B3 / Claude R12 #3). */
   readonly recoveryBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Explicit presence map (`elId -> present`) for closed-unmerged elements being recaptured on the current branch, binding absent elements cleanly (Codex R13 B4). */
+  readonly recoveryPresence?: Readonly<Record<string, boolean>>;
+  /** Open readable line ids that experienced a genuine publish failure or index overflow after this dependency's baseline (Codex R13 B3). */
+  readonly historyGapLines?: readonly string[];
   /** Model-derived label and display unit per baseline elementId -> fieldKey (for accurate UI baseline rendering). */
   readonly baselineFieldMeta?: Readonly<Record<string, Readonly<Record<string, { readonly label?: string; readonly unit?: string }>>>>;
   /** True when target or baseline details were redacted because the source branch is not readable by this viewer. */
@@ -3034,7 +3272,8 @@ export function createCanonicalFieldResolver(input: {
 
 /**
  * Returns the highest `sourceRevision` of any retained event OR durable `touchedByLine` entry on `sourceLine`
- * that modified `(elementId, field)` (or removed/created `elementId`), or `0` if none touched it (Codex R12 B5).
+ * that modified `(elementId, field)` (or any `extraElementIds` such as its `part_type` id — Codex R13 B1 / Claude R13 B2),
+ * or removed/created `elementId`, or `0` if none touched it.
  */
 export function latestFieldRevisionOnLine(
   events: readonly CoordinationChangeEvent[],
@@ -3043,13 +3282,16 @@ export function latestFieldRevisionOnLine(
   field: string,
   label?: string,
   touchedByLine?: CoordinationState["touchedByLine"],
+  extraElementIds?: readonly string[],
 ): number {
   const normField = normalizeFieldKey(field);
   const normShort = normalizeFieldKey(field.includes(".") ? field.slice(field.indexOf(".") + 1) : field);
   const normLabel = label ? normalizeFieldKey(label) : undefined;
   let maxRev = 0;
-  const touchedEl = touchedByLine?.[sourceLine]?.[elementId];
-  if (touchedEl) {
+  const checkIds = extraElementIds && extraElementIds.length > 0 ? [elementId, ...extraElementIds] : [elementId];
+  for (const checkId of checkIds) {
+    const touchedEl = touchedByLine?.[sourceLine]?.[checkId];
+    if (!touchedEl) continue;
     for (const [k, pair] of Object.entries(touchedEl)) {
       if (
         k === "__removed__" ||
@@ -3063,9 +3305,10 @@ export function latestFieldRevisionOnLine(
       }
     }
   }
+  const extraSet = extraElementIds && extraElementIds.length > 0 ? new Set(extraElementIds) : undefined;
   for (const ev of events) {
     if (ev.sourceLine !== sourceLine) continue;
-    const directHit = ev.elementId === elementId;
+    const directHit = ev.elementId === elementId || (extraSet !== undefined && ev.elementId !== undefined && extraSet.has(ev.elementId));
     const typeHit = ev.elementKind === "part_type" && (ev.connectedIds ?? []).includes(elementId);
     if (!directHit && !typeHit) continue;
     if (ev.kind === "element_removed") {
@@ -3258,11 +3501,13 @@ export function eventMatchesDependency(
   return false;
 }
 
-/** Collects normalized field keys actually modified per element on `sourceLine` from retained change events and durable `touchedByLine`. */
+/** Collects normalized field keys actually modified per element on `sourceLine` from retained change events and durable `touchedByLine`, resolving `part_type` entries onto instances via `resolveTypeId` (Codex R13 B1 / Claude R13 B2). */
 export function modifiedFieldsOnLine(
   events: readonly CoordinationChangeEvent[],
   sourceLine: string,
   touchedByLine?: CoordinationState["touchedByLine"],
+  elementIdsForTypeResolve?: readonly string[],
+  resolveTypeId?: (elId: string) => string | undefined,
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const byEl = new Map<string, Set<string>>();
   const addField = (elId: string, key: string) => {
@@ -3293,14 +3538,25 @@ export function modifiedFieldsOnLine(
       }
     }
   }
+  if (elementIdsForTypeResolve && resolveTypeId) {
+    for (const elId of elementIdsForTypeResolve) {
+      const tid = resolveTypeId(elId);
+      if (!tid || tid === elId) continue;
+      const typeFields = byEl.get(tid);
+      if (!typeFields) continue;
+      for (const f of typeFields) addField(elId, f);
+    }
+  }
   return byEl;
 }
 
-/** Collects latest modifying event sequence per element and normalized field key on `sourceLine`. */
+/** Collects latest modifying event sequence per element and normalized field key on `sourceLine`, resolving `part_type` entries onto instances via `resolveTypeId`. */
 export function modifiedFieldsOnLineWithSeq(
   events: readonly CoordinationChangeEvent[],
   sourceLine: string,
   touchedByLine?: CoordinationState["touchedByLine"],
+  elementIdsForTypeResolve?: readonly string[],
+  resolveTypeId?: (elId: string) => string | undefined,
 ): ReadonlyMap<string, ReadonlyMap<string, number>> {
   const byEl = new Map<string, Map<string, number>>();
   const addField = (elId: string, key: string, seq: number) => {
@@ -3329,6 +3585,15 @@ export function modifiedFieldsOnLineWithSeq(
         if (d.label) addField(id, normalizeFieldKey(d.label), ev.seq);
         if (d.field === "geometry") addField(id, "*", ev.seq);
       }
+    }
+  }
+  if (elementIdsForTypeResolve && resolveTypeId) {
+    for (const elId of elementIdsForTypeResolve) {
+      const tid = resolveTypeId(elId);
+      if (!tid || tid === elId) continue;
+      const typeSeqs = byEl.get(tid);
+      if (!typeSeqs) continue;
+      for (const [f, seq] of typeSeqs) addField(elId, f, seq);
     }
   }
   return byEl;
@@ -3770,6 +4035,14 @@ export function mergeReviewedBaselineDetailed(input: {
           baselineFieldLines[elId][cf] = input.callerLine;
         }
       }
+    } else if (closedUnmerged && closedUnmerged.size > 0 && Object.keys(baseline[elId]).length === 0) {
+      // Codex R13 B4: When all fields of `elId` were owned by closed-unmerged branch(es) AND `elId` is absent
+      // on `callerLine`, record its recaptured absence cleanly instead of keeping an empty `{}` bag.
+      delete baseline[elId];
+      baselinePresence[elId] = false;
+      baselineFieldLines[elId] = { __presence__: input.callerLine };
+      reviewedAbsent.add(elId);
+      continue;
     }
     if (sourceBag) {
       const noHistoryEvents = input.modifiedByEl.size === 0 && input.removedOnSource.size === 0;
@@ -4016,17 +4289,20 @@ function eventMatchesClaim(ev: CoordinationChangeEvent, claim: CoordinationClaim
     return { kind: "handoff", reason: `Update in ${sharedArea[0]} (${claim.title})` };
   }
 
-  // Claude R12 B1 + Codex R12 B2 (AC4 / AC8): Undeclared cross-discipline component parameter changes
-  // (actual `typeValues.*` / `values.*` parameter deltas, NOT position/rotation/mark or unconnected removals)
-  // surface to active claims of a DIFFERENT discipline in the same non-excluded named area.
-  const hasParamDelta = ev.deltas.some((d) => d.field.startsWith("typeValues.") || d.field.startsWith("values."));
+  // Claude R12 B1 + Codex R12 B2 + Claude R13 #2 (AC4 / AC8): Undeclared cross-discipline alerts in the same
+  // non-excluded area fire ONLY for shared component-type physical specification changes (`typeValues.*` numeric
+  // deltas with a physical unit — e.g. operating mass, capacity, flow rate). Unconnected instance
+  // parameter edits (`values.*`), notes, position/rotation/mark changes, and unconnected removals stay silent (AC8).
+  const hasSharedSpecDelta = ev.deltas.some(
+    (d) => d.field.startsWith("typeValues.") && typeof d.next === "number" && Boolean(d.unit),
+  );
   const evDiscSet = ev.discipline ? new Set([normalizeScopeToken(ev.discipline)]) : new Set<string>();
   const isCrossDiscipline =
     evDiscSet.size > 0 && claimDiscs.size > 0 && matchedDisciplines(evDiscSet, claimDiscs).length === 0;
   if (
     ev.kind === "element_changed" &&
     (ev.elementKind === "part" || ev.elementKind === "part_type") &&
-    hasParamDelta &&
+    hasSharedSpecDelta &&
     isCrossDiscipline &&
     sharedArea.length > 0 &&
     !areasDisjointStrict
@@ -4116,9 +4392,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       viewer.readableLines.has(ev.sourceLine) &&
       (ev.kind !== "decision_confirmed" || (ev.decisionId !== undefined && visibleDecisionIds.has(ev.decisionId))),
   );
-  const oldestRetainedSeq = state.events[0]?.seq ?? 1;
   const trimmedBeforeSeq = state.trimmedBeforeSeq ?? 0;
-  const historyTrimmed = trimmedBeforeSeq > 0 || (state.events.length >= COORDINATION_MAX_EVENTS && oldestRetainedSeq > 1);
 
   // Track which readable lines actually modified which (element, field) pairs, removed elements, or created elements,
   // seeding from durable `state.touchedByLine` (which survives >500 event trimming — Claude R12 B2 / Codex R12 B5)
@@ -4278,9 +4552,37 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     if (isUntracked) {
       return { ...publicDep, status: "untracked", matchingEvents: [], canManage: canManageDep };
     }
-    const depHistoryIncomplete =
-      (trimmedBeforeSeq > 0 && (dep.baselineSeq ?? 0) < trimmedBeforeSeq) ||
-      (historyTrimmed && (dep.baselineSeq ?? 0) < oldestRetainedSeq);
+    const historyGapSeq = state.historyGapSeq ?? 0;
+    const depBaselineSeq = dep.baselineSeq ?? 0;
+    const explicitTargetLine = dep.targetLine && dep.targetLine !== "any" ? dep.targetLine : undefined;
+    const effectiveTargetLine =
+      explicitTargetLine && viewer.closedLines?.has(explicitTargetLine)
+        ? viewer.mergedLines?.has(explicitTargetLine) === true && viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID)
+          ? MAIN_LINE_ID
+          : undefined
+        : explicitTargetLine;
+    // Codex R13 B3 + Claude R13 #1: Routine >500-event trimming (`trimmedBeforeSeq`) preserves complete uncapped
+    // `touchedByLine` evidence, so untouched dependencies stay `holds`. Genuine publish failures (`historyGapSeq` /
+    // `historyGapLines`) or index overflow (`touchedOverflowLines`) still fail closed to `unverified`!
+    const depHistoryGapLines: string[] = [];
+    let depHasLegacyHistoryGap = false;
+    if (state.historyGapLines && Object.keys(state.historyGapLines).length > 0) {
+      for (const lineId of otherReadableLineIds) {
+        if (effectiveTargetLine && lineId !== effectiveTargetLine) continue;
+        const gapPair = state.historyGapLines[lineId];
+        if (gapPair && gapPair[0] > depBaselineSeq) depHistoryGapLines.push(lineId);
+      }
+      // Also catch any untagged legacy gap seq newer than all per-line entries.
+      const maxTaggedGap = Math.max(0, ...Object.values(state.historyGapLines).map((p) => p[0]));
+      if (historyGapSeq > maxTaggedGap && historyGapSeq > depBaselineSeq) depHasLegacyHistoryGap = true;
+    } else if (historyGapSeq > depBaselineSeq || (!state.touchedByLine && trimmedBeforeSeq > depBaselineSeq)) {
+      depHasLegacyHistoryGap = true;
+    }
+    for (const lineId of otherReadableLineIds) {
+      if (effectiveTargetLine && lineId !== effectiveTargetLine) continue;
+      if (touchedOverflowSet.has(lineId) && !depHistoryGapLines.includes(lineId)) depHistoryGapLines.push(lineId);
+    }
+    const depHistoryIncomplete = depHistoryGapLines.length > 0 || depHasLegacyHistoryGap;
     const hasElementWatch = Boolean(dep.elementIds && dep.elementIds.length > 0);
     const reviewedAbsentSet = new Set<string>(dep.reviewedAbsentIds ?? []);
     const hasExplicitAbsent =
@@ -4313,11 +4615,62 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     );
     let baselineDrifts: PropertyDelta[] = [];
     let liveChecked = false;
-    let verificationIncomplete = viewer.allOpenReadableBranchesChecked === false || targetClosedWithoutFollow || closedUnmergedContributor;
+    let verificationIncomplete =
+      viewer.allOpenReadableBranchesChecked === false ||
+      targetClosedWithoutFollow ||
+      closedUnmergedContributor ||
+      depHistoryIncomplete;
     const liveCleanSnaps = new Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>();
     let liveSourceLine: string | undefined;
     let liveSourceRevision: number | undefined;
     let liveBaseline: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+    let livePresence: Readonly<Record<string, boolean>> | undefined;
+
+    // Resolve `part_type` entries in `modifiedFieldsByLineEl` / `latestFieldSeqByLineEl` onto each watched instance
+    // so shared equipment types past 32 instances match uncapped (Codex R13 B1 / Claude R13 B2).
+    const resolveEffectiveFieldsForLine = (lineId: string): {
+      readonly fieldsByEl: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+      readonly fieldSeqsByEl: ReadonlyMap<string, ReadonlyMap<string, number>> | undefined;
+    } => {
+      const baseFields = modifiedFieldsByLineEl.get(lineId);
+      const baseSeqs = latestFieldSeqByLineEl.get(lineId);
+      if (!baseFields || !dep.elementIds || dep.elementIds.length === 0) {
+        return { fieldsByEl: baseFields, fieldSeqsByEl: baseSeqs };
+      }
+      let expandedFields: Map<string, Set<string>> | undefined;
+      let expandedSeqs: Map<string, Map<string, number>> | undefined;
+      for (const elId of dep.elementIds) {
+        const typeIds: string[] = [];
+        const liveTid = viewer.readElementTypeId?.(lineId, elId) ?? viewer.readElementTypeId?.(viewer.line, elId);
+        if (liveTid && liveTid !== elId) {
+          typeIds.push(liveTid);
+        } else if (!viewer.readElementTypeId && dep.derivedElementIds) {
+          for (const did of dep.derivedElementIds) if (did !== elId) typeIds.push(did);
+        }
+        for (const tid of typeIds) {
+          const tFields = baseFields.get(tid);
+          if (!tFields || tFields.size === 0) continue;
+          if (!expandedFields) {
+            expandedFields = new Map<string, Set<string>>();
+            for (const [k, v] of baseFields) expandedFields.set(k, new Set<string>(v));
+          }
+          let mergedSet = expandedFields.get(elId);
+          if (!mergedSet) expandedFields.set(elId, (mergedSet = new Set<string>()));
+          for (const f of tFields) mergedSet.add(f);
+          const tSeqs = baseSeqs?.get(tid);
+          if (tSeqs) {
+            if (!expandedSeqs) {
+              expandedSeqs = new Map<string, Map<string, number>>();
+              for (const [k, v] of baseSeqs ?? []) expandedSeqs.set(k, new Map<string, number>(v));
+            }
+            let mergedSeqs = expandedSeqs.get(elId);
+            if (!mergedSeqs) expandedSeqs.set(elId, (mergedSeqs = new Map<string, number>()));
+            for (const [f, s] of tSeqs) mergedSeqs.set(f, Math.max(mergedSeqs.get(f) ?? 0, s));
+          }
+        }
+      }
+      return { fieldsByEl: expandedFields ?? baseFields, fieldSeqsByEl: expandedSeqs ?? baseSeqs };
+    };
 
     if (viewer.readLiveBaseline && hasBaseline && hasElementWatch && dep.elementIds) {
       const explicitTarget = dep.targetLine && dep.targetLine !== "any" ? dep.targetLine : undefined;
@@ -4346,9 +4699,13 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
             activeLines.add(ev.sourceLine);
           }
         }
-        // Claude R12 B2 (late-joiner after trim): Also include open readable lines recorded in durable
-        // `touchedByLine` for any watched element/field (even if its original event was trimmed before this dep existed!).
-        const depWatchIds = [...(dep.elementIds ?? []), ...(dep.derivedElementIds ?? [])];
+        // Claude R12 B2 + Codex R13 B1/B2 (late-joiner & shared-type uncapped matching): Include open readable
+        // lines recorded in durable `touchedByLine` for any watched element/type/field.
+        const depWatchIds = new Set<string>([...(dep.elementIds ?? []), ...(dep.derivedElementIds ?? [])]);
+        for (const elId of dep.elementIds ?? []) {
+          const viewerTid = viewer.readElementTypeId?.(viewer.line, elId);
+          if (viewerTid) depWatchIds.add(viewerTid);
+        }
         const depNormFields =
           dep.fields && dep.fields.length > 0
             ? new Set(
@@ -4365,7 +4722,12 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           }
           const lineMod = modifiedFieldsByLineEl.get(lineId);
           const lineRem = removedByLineEl.get(lineId);
-          for (const elId of depWatchIds) {
+          const lineWatchIds = new Set<string>(depWatchIds);
+          for (const elId of dep.elementIds ?? []) {
+            const lineTid = viewer.readElementTypeId?.(lineId, elId);
+            if (lineTid) lineWatchIds.add(lineTid);
+          }
+          for (const elId of lineWatchIds) {
             if (lineRem?.has(elId)) {
               activeLines.add(lineId);
               break;
@@ -4413,14 +4775,12 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           continue;
         }
         liveChecked = true;
-        const lineModFields = modifiedFieldsByLineEl.get(lineId);
+        const { fieldsByEl: lineModFields, fieldSeqsByEl: lineFieldSeqs } = resolveEffectiveFieldsForLine(lineId);
         const lineRemoved = removedByLineEl.get(lineId);
-        const lineFieldSeqs = latestFieldSeqByLineEl.get(lineId);
         const lineRemoveSeqs = latestRemoveSeqByLineEl.get(lineId);
         const lineAppearSeqs = latestAppearSeqByLineEl.get(lineId);
         // Claude R11 B1 / Codex R11 B2: Always restrict untargeted sibling comparison to the exact
-        // `(element, field)` pairs that line actually modified (per-field trimming preserves watched field events
-        // across history trims, and any real history gap reports `unverified` rather than fabricating a false drift).
+        // `(element, field)` pairs that line actually modified (with `part_type` fields resolved uncapped).
         const compareScope = explicitTarget
           ? {
               checkRemovals: true as const,
@@ -4476,6 +4836,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           liveSourceLine = lineId;
           liveSourceRevision = viewer.readLiveRevision?.(lineId);
           liveBaseline = snap;
+          const lp: Record<string, boolean> = {};
+          for (const elId of dep.elementIds) lp[elId] = elId in snap;
+          livePresence = lp;
           break;
         } else {
           liveCleanSnaps.set(lineId, snap);
@@ -4507,6 +4870,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           liveSourceLine = latestEv.sourceLine;
           liveSourceRevision = viewer.readLiveRevision?.(latestEv.sourceLine);
           liveBaseline = snap;
+          const lp: Record<string, boolean> = {};
+          for (const elId of dep.elementIds) lp[elId] = elId in snap;
+          livePresence = lp;
         }
       }
     }
@@ -4554,27 +4920,36 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       if (Object.keys(metaOut).length > 0) baselineFieldMeta = metaOut;
     }
 
-    // Scope `recoveryBaseline` strictly to the exact `(elId, field)` pairs owned by closed-unmerged lines
-    // so both the UI preview and the `expectedBaseline` binding match 1:1 what will actually be recaptured.
+    // Scope `recoveryBaseline` AND `recoveryPresence` strictly to the exact `(elId, field)` pairs owned by
+    // closed-unmerged lines so both the UI preview and `expectedBaseline`/`expectedPresence` bind 1:1 — including
+    // elements absent/deleted on the viewer's branch (Codex R13 B4).
     let recoveryBaseline: Record<string, Record<string, unknown>> | undefined;
+    let recoveryPresence: Record<string, boolean> | undefined;
     if (closedBaselineLinesList.length > 0 && viewer.readLiveBaseline && hasElementWatch && dep.elementIds) {
       const ownSnap = viewer.readLiveBaseline(viewer.line, dep.elementIds, dep.fields);
       if (ownSnap) {
         const closedSet = new Set(closedBaselineLinesList);
         const scoped: Record<string, Record<string, unknown>> = {};
+        const scopedPres: Record<string, boolean> = {};
         const fallbackLine = dep.baselineLine ?? viewer.line;
         for (const elId of dep.elementIds) {
           const ownBag = ownSnap[elId];
-          if (!ownBag) continue;
           const fieldOwners = rawFieldLines?.[elId];
-          if (dep.baselinePresence?.[elId] === false) {
-            const presOwner = fieldOwners?.__presence__ ?? fallbackLine;
-            if (closedSet.has(presOwner)) scoped[elId] = { ...ownBag };
+          const baseBag = dep.baseline?.[elId];
+          const elHasClosedOwner =
+            dep.baselinePresence?.[elId] === false
+              ? closedSet.has(fieldOwners?.__presence__ ?? fallbackLine)
+              : baseBag
+                ? Object.keys(baseBag).some((f) => closedSet.has(fieldOwners?.[f] ?? fallbackLine))
+                : closedSet.has(fallbackLine);
+          if (!elHasClosedOwner) continue;
+          if (!ownBag) {
+            scopedPres[elId] = false;
             continue;
           }
-          const baseBag = dep.baseline?.[elId];
-          if (!baseBag) {
-            if (closedSet.has(fallbackLine)) scoped[elId] = { ...ownBag };
+          scopedPres[elId] = true;
+          if (dep.baselinePresence?.[elId] === false || !baseBag) {
+            scoped[elId] = { ...ownBag };
             continue;
           }
           const affected: Record<string, unknown> = {};
@@ -4588,6 +4963,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           if (Object.keys(affected).length > 0) scoped[elId] = affected;
         }
         if (Object.keys(scoped).length > 0) recoveryBaseline = scoped;
+        if (Object.keys(scopedPres).length > 0) recoveryPresence = scopedPres;
       }
     }
 
@@ -4599,10 +4975,13 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       ...(liveSourceLine ? { liveSourceLine } : {}),
       ...(liveSourceRevision !== undefined ? { liveSourceRevision } : {}),
       ...(liveBaseline ? { liveBaseline } : {}),
+      ...(livePresence ? { livePresence } : {}),
       ...(baselineSourceLines ? { baselineSourceLines } : {}),
       ...(closedBaselineLinesList.length > 0 ? { closedBaselineLines: closedBaselineLinesList } : {}),
       ...(targetClosedWithoutFollow ? { targetClosedUnmerged: true } : {}),
       ...(recoveryBaseline ? { recoveryBaseline } : {}),
+      ...(recoveryPresence ? { recoveryPresence } : {}),
+      ...(depHistoryGapLines.length > 0 ? { historyGapLines: depHistoryGapLines } : {}),
       ...(baselineFieldMeta ? { baselineFieldMeta } : {}),
       evaluatedAtSeq: latestSeq,
       canManage: canManageDep,
@@ -4726,7 +5105,7 @@ export function evaluateCoordinationForEdit(input: {
   const typeInsts = instancesOfTypes(input.model, touchedTypeIds);
   const touchedSet = new Set(input.touchedIds);
   for (const summary of typeInsts.values()) {
-    for (const inst of summary.instances) touchedSet.add(inst.id);
+    for (const instId of summary.allInstanceIds) touchedSet.add(instId);
   }
   const connectedMap = connectedElementIdsFor(input.model, touchedSet);
   const allConnected = new Set<string>();

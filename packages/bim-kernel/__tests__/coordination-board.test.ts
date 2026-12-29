@@ -1274,11 +1274,21 @@ describe("cross-branch coordination model (#2793)", () => {
       readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
       readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
     });
-    expect(viewAfterTrim.dependencies[0]?.status).toBe("unverified");
+    // Routine >500-event trimming keeps intact `touchedByLine` so untouched dependencies stay `holds` with zero false drift (Claude R13 #1).
+    expect(viewAfterTrim.dependencies[0]?.status).toBe("holds");
     expect(viewAfterTrim.dependencies[0]?.baselineDrifts).toBeUndefined();
 
-    // Post-gap review cleanly restores `holds` immediately (not stuck in `unverified`!).
-    const afterGap = markCoordinationHistoryGap(afterTrim);
+    // A genuine publication gap flips older dependencies to `unverified` and exposes `historyGapLines`; post-gap review restores `holds`.
+    const afterGap = markCoordinationHistoryGap(afterTrim, "b-mech", 5);
+    const viewAfterGap = buildCoordinationView(afterGap, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
+    });
+    expect(viewAfterGap.dependencies[0]?.status).toBe("unverified");
+    expect(viewAfterGap.dependencies[0]?.historyGapLines).toEqual(["b-mech"]);
     const postGapReview = upsertCoordinationDependencies(
       afterGap,
       {
@@ -1585,5 +1595,187 @@ describe("cross-branch coordination model (#2793)", () => {
       nowMs: NOW + 2000,
     });
     expect(structView.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 10800 && d.next === 12400))).toBe(true);
+  });
+
+  it("retains independent active-claim parameter alerts across trimming, matches exact-ID claims past 32 shared-type instances, and keeps same-level instance edits silent across trades", () => {
+    const alex = human("u-alex", "Alex");
+    const sam = human("u-sam", "Sam");
+    const ben = human("u-ben", "Ben");
+    const rtuDef = exampleRooftopUnit();
+    let model: ModelState = { ...emptyModel("coord-r13-kernel"), settings: DEFAULT_SETTINGS };
+    const step = (cmd: Parameters<typeof executeCommand>[1]) => {
+      const r = executeCommand(model, cmd);
+      expect(r.ok).toBe(true);
+      if (r.ok) model = r.model;
+    };
+    step({ type: "create_level", levelId: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 });
+    for (let i = 0; i < 35; i += 1) {
+      step({
+        type: "place_part",
+        partId: asElementId(`rtu-${i}`),
+        typeId: "pt-rtu-35",
+        ...(i === 0
+          ? {
+              partType: {
+                ...rtuDef,
+                instanceParams: [
+                  ...(rtuDef.instanceParams ?? []),
+                  { name: "notes", label: "Notes", kind: "text" as const },
+                  { name: "customTag", label: "Custom tag", kind: "text" as const },
+                ],
+                typeValues: { ...rtuDef.typeValues, weight: 10800, airflow: 4000 },
+              },
+            }
+          : {}),
+        levelId: asElementId("lvl-1"),
+        discipline: "mechanical",
+        position: { x: i * 1500, y: 0 },
+        mark: `RTU-${i}`,
+        values: {},
+      });
+    }
+    const readable = new Map<string, string>([
+      [MAIN_LINE_ID, "Main"],
+      ["b-mech", "Mech"],
+      ["b-struct", "Struct"],
+      ["b-elec", "Elec"],
+    ]);
+
+    // 1. Exact-ID claim on instance #34 (past the 32-instance display cap) MUST hit preview `overlappingClaims`!
+    const exactClaim = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: sam,
+        title: "RTU-34 Curb",
+        scope: { disciplines: ["structure"], elementIds: ["rtu-34"] },
+      },
+      NOW,
+      () => "claim-rtu-34",
+    );
+    expect(exactClaim.ok).toBe(true);
+    if (!exactClaim.ok) return;
+    const editedWeight = executeCommand(model, {
+      type: "set_parameters",
+      id: asElementId("rtu-0"),
+      scope: "type",
+      values: { weight: 13100 },
+    });
+    expect(editedWeight.ok).toBe(true);
+    if (!editedWeight.ok) return;
+    const mechView = buildCoordinationView(exactClaim.state, {
+      line: "b-mech",
+      lineName: "Mech",
+      actor: alex,
+      readableLines: readable,
+      nowMs: NOW,
+    });
+    const preview = evaluateCoordinationForEdit({
+      view: mechView,
+      model: editedWeight.model,
+      touchedIds: editedWeight.changedIds,
+    });
+    expect(preview.overlappingClaims.some((o) => o.claim.id === "claim-rtu-34")).toBe(true);
+
+    // 2. Active Structural area claim with NO declared dependency retains BOTH weight AND airflow alerts after >500 filler events (Codex R13 B5)!
+    const areaClaim = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: sam,
+        title: "Level 1 Framing",
+        scope: { disciplines: ["structure"], areas: ["Level 1"] },
+      },
+      NOW,
+      () => "claim-l1-struct",
+    );
+    expect(areaClaim.ok).toBe(true);
+    if (!areaClaim.ok) return;
+    const editedAirflow = executeCommand(editedWeight.model, {
+      type: "set_parameters",
+      id: asElementId("rtu-0"),
+      scope: "type",
+      values: { airflow: 5100 },
+    });
+    expect(editedAirflow.ok).toBe(true);
+    if (!editedAirflow.ok) return;
+    const evW = diffElementsForCoordination({
+      before: model,
+      after: editedWeight.model,
+      changedIds: editedWeight.changedIds,
+      removedIds: [],
+      sourceLine: "b-mech",
+      sourceBranchName: "Mech",
+      sourceRevision: 2,
+      actor: alex,
+      at: new Date(NOW + 1000).toISOString(),
+      newEventId: () => "ev-w",
+    });
+    const evA = diffElementsForCoordination({
+      before: editedWeight.model,
+      after: editedAirflow.model,
+      changedIds: editedAirflow.changedIds,
+      removedIds: [],
+      sourceLine: "b-mech",
+      sourceBranchName: "Mech",
+      sourceRevision: 3,
+      actor: alex,
+      at: new Date(NOW + 2000).toISOString(),
+      newEventId: () => "ev-a",
+    });
+    const fillers = Array.from({ length: 520 }, (_, i) => ({
+      id: `fill-${i}`,
+      sourceLine: "b-elec",
+      sourceRevision: 10 + i,
+      actor: ben,
+      at: new Date(NOW + 3000 + i).toISOString(),
+      kind: "handoff_note" as const,
+      summary: `Filler ${i}`,
+      deltas: [],
+    }));
+    const afterEvents = appendCoordinationEvents(
+      appendCoordinationEvents(appendCoordinationEvents(areaClaim.state, evW).state, evA).state,
+      fillers,
+    ).state;
+    const structView = buildCoordinationView(afterEvents, {
+      line: "b-struct",
+      lineName: "Struct",
+      actor: sam,
+      readableLines: readable,
+      nowMs: NOW + 10_000,
+    });
+    expect(structView.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 10800 && d.next === 13100))).toBe(true);
+    expect(structView.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 4000 && d.next === 5100))).toBe(true);
+
+    // 3. Same-level instance-parameter edits (`values.*`) on unconnected parts stay silent across trades (Claude R13 #2 / AC8)!
+    const instEdited = executeCommand(model, {
+      type: "set_parameters",
+      id: asElementId("rtu-0"),
+      scope: "instance",
+      values: { notes: "internal trade check", customTag: "M-101" },
+    });
+    expect(instEdited.ok).toBe(true);
+    if (!instEdited.ok) return;
+    const evInst = diffElementsForCoordination({
+      before: model,
+      after: instEdited.model,
+      changedIds: instEdited.changedIds,
+      removedIds: [],
+      sourceLine: "b-mech",
+      sourceBranchName: "Mech",
+      sourceRevision: 4,
+      actor: alex,
+      at: new Date(NOW + 4000).toISOString(),
+      newEventId: () => "ev-inst",
+    });
+    const instState = appendCoordinationEvents(areaClaim.state, evInst).state;
+    const quietView = buildCoordinationView(instState, {
+      line: "b-struct",
+      lineName: "Struct",
+      actor: sam,
+      readableLines: readable,
+      nowMs: NOW + 5000,
+    });
+    expect(quietView.relevantChanges).toHaveLength(0);
   });
 });

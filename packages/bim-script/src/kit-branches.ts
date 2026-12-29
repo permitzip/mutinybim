@@ -117,6 +117,8 @@ export interface BranchDependencyInput {
   readonly expectedEventSeq?: number;
   /** Optional watched baseline values displayed to the reviewer; server refuses if watched values changed while allowing unrelated source commits. */
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements). */
+  readonly expectedPresence?: Readonly<Record<string, boolean>>;
   readonly elementIds?: readonly string[];
   readonly fields?: readonly string[];
   readonly questionId?: string;
@@ -525,6 +527,7 @@ export const branches = {
           ...(d.expectedSourceRevision !== undefined ? { expectedSourceRevision: Math.max(0, Math.floor(d.expectedSourceRevision)) } : {}),
           ...(d.expectedEventSeq !== undefined ? { expectedEventSeq: Math.max(0, Math.floor(d.expectedEventSeq)) } : {}),
           ...(d.expectedBaseline !== undefined ? { expectedBaseline: d.expectedBaseline } : {}),
+          ...(d.expectedPresence !== undefined ? { expectedPresence: d.expectedPresence } : {}),
           ...(d.elementIds ? { elementIds: d.elementIds } : {}),
           ...(d.fields ? { fields: d.fields } : {}),
           ...(d.questionId ? { questionId: validateBranchText(d.questionId, `dependencies[${i}].questionId`, 120) } : {}),

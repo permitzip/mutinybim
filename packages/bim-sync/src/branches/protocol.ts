@@ -129,6 +129,8 @@ const coordinationDependencyInputSchema = z
     expectedEventSeq: z.number().int().min(0).optional(),
     /** Optional watched values displayed to the reviewer; refuses if any watched value changed while allowing unrelated commits on the source branch. */
     expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+    /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements on closed-source recovery). */
+    expectedPresence: z.record(z.string(), z.boolean()).optional(),
     elementIds: scopeTokens,
     fields: scopeTokens,
     questionId: z.string().trim().min(1).max(120).optional(),

@@ -113,6 +113,9 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
   closedBaselineLines: z.array(z.string()).optional(),
   targetClosedUnmerged: z.boolean().optional(),
   recoveryBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+  recoveryPresence: z.record(z.string(), z.boolean()).optional(),
+  livePresence: z.record(z.string(), z.boolean()).optional(),
+  historyGapLines: z.array(z.string()).optional(),
 });
 
 const relevantChangeSchema: z.ZodType<RelevantChangeItem> = z.looseObject({

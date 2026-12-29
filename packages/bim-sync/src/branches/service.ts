@@ -27,6 +27,7 @@ import {
   diffElementsForCoordination,
   eventMatchesDependency,
   expandDerivedWatchedElementIds,
+  extractAuthoritativeTouchedFromChangeset,
   fieldMetaForElement,
   forkSteps,
   latestFieldRevisionOnLine,
@@ -216,6 +217,7 @@ export async function recordCommittedCoordinationChanges(input: {
   readonly after: ModelState;
   readonly changeset: Changeset;
   readonly markHistoryGap?: boolean;
+  readonly historyGapRevision?: number;
 }): Promise<{ readonly addedCount: number; readonly latestSeq: number }> {
   if (!input.registry.changeCoordination || !input.registry.coordination) return { addedCount: 0, latestSeq: 0 };
   const changedIds = input.changeset.elements.map((e) => String(e.id));
@@ -235,7 +237,8 @@ export async function recordCommittedCoordinationChanges(input: {
   let watchedFields: Set<string> | undefined;
   try {
     const current = await input.registry.coordination(input.baseModelId);
-    if (current.dependencies.length > 0) {
+    const otherActiveClaims = current.claims.filter((c) => c.line !== input.sourceLine && c.status !== "done");
+    if (current.dependencies.length > 0 || otherActiveClaims.length > 0) {
       watchedElementIds = new Set<string>();
       watchedFields = new Set<string>();
       for (const dep of current.dependencies) {
@@ -250,10 +253,27 @@ export async function recordCommittedCoordinationChanges(input: {
           if (dot > 0) watchedFields.add(fl.slice(dot + 1));
         }
       }
+      // Claude R13 B1 + Codex R13 B2: Prioritize active claims' element IDs and shared `part_type` specs
+      // ahead of the 24-element display feed cap so large batch edits never drop active-claim alerts.
+      for (const claim of otherActiveClaims) {
+        for (const id of claim.scope.elementIds ?? []) watchedElementIds.add(id);
+      }
+      if (otherActiveClaims.length > 0) {
+        for (const id of changedIds) {
+          if (input.after.elements[id]?.kind === "part_type") watchedElementIds.add(id);
+        }
+      }
     }
   } catch {
     // Non-fatal: continue diffing without prioritization hints.
   }
+  const authoritativeTouched = extractAuthoritativeTouchedFromChangeset({
+    before: input.before,
+    after: input.after,
+    changedIds,
+    removedIds,
+    sourceRevision: input.changeset.revision,
+  });
   const events = diffElementsForCoordination({
     before: input.before,
     after: input.after,
@@ -268,12 +288,17 @@ export async function recordCommittedCoordinationChanges(input: {
     ...(watchedElementIds && watchedElementIds.size > 0 ? { watchedElementIds } : {}),
     ...(watchedFields && watchedFields.size > 0 ? { watchedFields } : {}),
   });
-  if (events.length === 0 && !input.markHistoryGap) return { addedCount: 0, latestSeq: 0 };
+  if (events.length === 0 && authoritativeTouched.length === 0 && !input.markHistoryGap) return { addedCount: 0, latestSeq: 0 };
   let addedCount = 0;
   const next = await input.registry.changeCoordination(input.baseModelId, (state) => {
-    const baseState = input.markHistoryGap ? markCoordinationHistoryGap(state) : state;
-    if (events.length === 0) return baseState;
-    const res = appendCoordinationEvents(baseState, events);
+    const baseState = input.markHistoryGap
+      ? markCoordinationHistoryGap(state, input.sourceLine, input.historyGapRevision ?? input.changeset.revision)
+      : state;
+    if (events.length === 0 && authoritativeTouched.length === 0) return baseState;
+    const res = appendCoordinationEvents(baseState, events, {
+      sourceLine: input.sourceLine,
+      authoritativeTouched,
+    });
     addedCount = res.added.length;
     return res.state;
   });
@@ -306,6 +331,7 @@ export function createDurableCoordinationPublisher(opts: {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let unrecoverableFailure = false;
   let needsGapMarker = false;
+  let failedGapRevision = 0;
 
   const clearRetryTimer = (): void => {
     if (retryTimer !== null) {
@@ -328,9 +354,12 @@ export function createDurableCoordinationPublisher(opts: {
 
   const persistGapMarkerIfNeeded = async (): Promise<void> => {
     if (!needsGapMarker || !opts.registry.changeCoordination) return;
-    await opts.registry.changeCoordination(opts.baseModelId, (state) => markCoordinationHistoryGap(state));
+    await opts.registry.changeCoordination(opts.baseModelId, (state) =>
+      markCoordinationHistoryGap(state, opts.sourceLine, failedGapRevision),
+    );
     needsGapMarker = false;
     unrecoverableFailure = false;
+    failedGapRevision = 0;
   };
 
   const flush = (): void => {
@@ -355,11 +384,13 @@ export function createDurableCoordinationPublisher(opts: {
             after: entry.after,
             changeset: entry.changeset,
             markHistoryGap: needsGapMarker,
+            ...(needsGapMarker ? { historyGapRevision: failedGapRevision } : {}),
           });
           pending.delete(rev);
           if (needsGapMarker) {
             needsGapMarker = false;
             unrecoverableFailure = false;
+            failedGapRevision = 0;
           }
           if (pending.size === 0) {
             clearRetryTimer();
@@ -371,6 +402,7 @@ export function createDurableCoordinationPublisher(opts: {
             pending.delete(rev);
             unrecoverableFailure = true;
             needsGapMarker = true;
+            failedGapRevision = Math.max(failedGapRevision, rev);
           } else {
             maxFailedAttempt = Math.max(maxFailedAttempt, entry.attempts);
           }
@@ -405,6 +437,7 @@ export function createDurableCoordinationPublisher(opts: {
       clearRetryTimer();
       unrecoverableFailure = false;
       needsGapMarker = false;
+      failedGapRevision = 0;
     },
     onCommit(changeset: Changeset): void {
       const rev = Number(changeset.revision);
@@ -1059,6 +1092,46 @@ export class BranchService {
     return lines;
   }
 
+  /**
+   * Returns the Main revision at which the current branch's ancestry forked from Main.
+   * Walks the authoritative `LineageStore` parent chain (when available) or `BranchRef.parentBranchId`
+   * so nested branches (`Main -> Parent -> Child`) never compare Main's revision against a parent
+   * branch's revision number (Claude R13 B3).
+   */
+  private async mainForkRevisionOfCurrentBranch(): Promise<number> {
+    if (!this.branch) return 0;
+    const registry = this.opts.registry;
+    if (isLineageStore(registry)) {
+      const rows = await registry.rows(this.baseModelId);
+      const byId = new Map(rows.map((r) => [r.lineage.id, r.lineage] as const));
+      let cur = byId.get(this.branch.branchId);
+      const seen = new Set<string>();
+      while (cur && cur.parent) {
+        const parentNode = byId.get(cur.parent.lineageId);
+        if (!parentNode) return 0;
+        if (parentNode.parent === null) return cur.parent.revision;
+        if (seen.has(cur.id)) return 0;
+        seen.add(cur.id);
+        cur = parentNode;
+      }
+      return 0;
+    }
+    if (!this.branch.parentBranchId || this.branch.parentBranchId === MAIN_LINE_ID) {
+      return this.branch.baseRevision;
+    }
+    const all = await registry.list(this.baseModelId);
+    const byId = new Map(all.map((b) => [b.branchId, b]));
+    let cur: BranchRef | undefined = this.branch;
+    const seen = new Set<string>();
+    while (cur && cur.parentBranchId && cur.parentBranchId !== MAIN_LINE_ID) {
+      if (seen.has(cur.branchId)) return 0;
+      seen.add(cur.branchId);
+      cur = byId.get(cur.parentBranchId);
+    }
+    if (!cur || (cur.parentBranchId && cur.parentBranchId !== MAIN_LINE_ID)) return 0;
+    return cur.baseRevision;
+  }
+
   private async closedLineSet(): Promise<ReadonlySet<string>> {
     const branches = await this.opts.registry.list(this.baseModelId);
     const closed = new Set<string>();
@@ -1257,7 +1330,14 @@ export class BranchService {
             candidateLines.add(dep.targetLine);
           }
         } else {
-          for (const id of dep.elementIds ?? []) watchedSet.add(id);
+          for (const id of dep.elementIds ?? []) {
+            watchedSet.add(id);
+            const curEl = liveHeads.get(currentLine)?.elements[id];
+            if (curEl && curEl.kind === "part") {
+              const tid = (curEl as { typeId?: unknown }).typeId;
+              if (typeof tid === "string" && tid.length > 0) watchedSet.add(tid);
+            }
+          }
           for (const id of dep.derivedElementIds ?? []) watchedSet.add(id);
         }
       }
@@ -1338,6 +1418,14 @@ export class BranchService {
               if (!postReadableLines.has(lineId)) return undefined;
               const head = liveHeads.get(lineId);
               return head ? fieldMetaForElement(head, elementId, field) : undefined;
+            },
+            readElementTypeId: (lineId, elementId) => {
+              if (!postReadableLines.has(lineId)) return undefined;
+              const head = liveHeads.get(lineId);
+              const el = head?.elements[elementId];
+              if (!el || (el as { deleted?: boolean }).deleted || el.kind !== "part") return undefined;
+              const tid = (el as { typeId?: unknown }).typeId;
+              return typeof tid === "string" && tid.length > 0 ? tid : undefined;
             },
           }
         : {}),
@@ -1500,11 +1588,12 @@ export class BranchService {
     }
     const actor = await this.requireCoordinationWrite(who, { routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
     const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
-    const [readableLines, closedLines, mergedLines, currentHead] = await Promise.all([
+    const [readableLines, closedLines, mergedLines, currentHead, mainForkRev] = await Promise.all([
       this.readableLineMap(who),
       this.closedLineSet(),
       this.mergedLineSet(),
       this.opts.head ? this.opts.head() : Promise.resolve(null),
+      this.mainForkRevisionOfCurrentBranch(),
     ]);
     const { read, change } = this.requireCoordinationStore();
     const currentState = items.length > 0 ? await read(this.baseModelId) : null;
@@ -1563,26 +1652,115 @@ export class BranchService {
             }
           }
         }
-        // Claude R8 B3 + Claude R11 B2 / Codex R11 B1 + Claude R12 #1:
-        // - `preserveExistingOnNoChange`: re-saving a non-trimmed existing dependency by `id` (e.g. rewording
-        //   assumption text) keeps its reviewed baseline AND its `baselineSeq`.
-        // - `isOpenReverify`: re-verifying an open-branch dependency after history trim (no `reviewFromLine`, either
-        //   with `expectedEventSeq` OR re-saving by `id` while `existingDep.baselineSeq < trimmedBeforeSeq`) preserves
-        //   ALL existing values (peer AND locally owned) while advancing `baselineSeq`!
-        const depHadHistoryTrim =
+        const depBaselineSeq = existingDep?.baselineSeq ?? 0;
+        const depGapLinesToVerify = new Set<string>();
+        let depHasLegacyGap = false;
+        if (existingDep && currentState) {
+          const effTarget =
+            resolvedTargetLine && resolvedTargetLine !== "any"
+              ? closedLines.has(resolvedTargetLine)
+                ? mergedLines.has(resolvedTargetLine) && currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)
+                  ? MAIN_LINE_ID
+                  : undefined
+                : resolvedTargetLine
+              : undefined;
+          const openOtherLines = [...readableLines.keys()].filter((ln) => ln !== currentLine && !closedLines.has(ln));
+          if (currentState.historyGapLines && Object.keys(currentState.historyGapLines).length > 0) {
+            for (const ln of openOtherLines) {
+              if (effTarget && ln !== effTarget) continue;
+              const pair = currentState.historyGapLines[ln];
+              if (pair && pair[0] > depBaselineSeq) depGapLinesToVerify.add(ln);
+            }
+            const maxTagged = Math.max(0, ...Object.values(currentState.historyGapLines).map((p) => p[0]));
+            if ((currentState.historyGapSeq ?? 0) > maxTagged && (currentState.historyGapSeq ?? 0) > depBaselineSeq) {
+              depHasLegacyGap = true;
+            }
+          } else if ((currentState.historyGapSeq ?? 0) > depBaselineSeq) {
+            depHasLegacyGap = true;
+          }
+          for (const ln of currentState.touchedOverflowLines ?? []) {
+            if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
+            if (effTarget && ln !== effTarget) continue;
+            depGapLinesToVerify.add(ln);
+          }
+          if (depHasLegacyGap) {
+            for (const ln of openOtherLines) {
+              if (effTarget && ln !== effTarget) continue;
+              depGapLinesToVerify.add(ln);
+            }
+          }
+        }
+        const depHadHistoryGapOrTrim =
           existingDep !== undefined &&
           currentState !== null &&
-          ((currentState.trimmedBeforeSeq ?? 0) > (existingDep.baselineSeq ?? 0) ||
-            (currentState.historyGapSeq ?? 0) > (existingDep.baselineSeq ?? 0));
+          (depGapLinesToVerify.size > 0 ||
+            depHasLegacyGap ||
+            (currentState.trimmedBeforeSeq ?? 0) > depBaselineSeq);
         const noExplicitReviewTarget =
           existingDep !== undefined &&
           !explicitBaselineSource &&
           baselineSourceLine === undefined &&
           item.baseline === undefined &&
           item.expectedBaseline === undefined &&
+          item.expectedPresence === undefined &&
           item.expectedSourceRevision === undefined;
-        const isOpenReverify = noExplicitReviewTarget && (item.expectedEventSeq !== undefined || depHadHistoryTrim);
+        const isOpenReverify = noExplicitReviewTarget && (item.expectedEventSeq !== undefined || depHadHistoryGapOrTrim);
         const preserveExistingOnNoChange = noExplicitReviewTarget && !isOpenReverify;
+        // Codex R13 B3: NEVER silently clear a genuine publication gap or index overflow! Before allowing open
+        // re-verification to advance `baselineSeq` past a gap, verify every gapped/overflow line's live head against
+        // `existingDep.baseline` / `existingDep.baselinePresence`. If any gapped line differs on a watched field (and
+        // was not already reviewed at that value), refuse with an actionable message naming that branch and field!
+        if (isOpenReverify && existingDep && (depGapLinesToVerify.size > 0 || depHasLegacyGap) && item.elementIds && item.elementIds.length > 0) {
+          if (!this.opts.readLineHead) {
+            throw new BranchRefusal(
+              "Cannot verify open branches after a coordination publication gap without live branch heads. Review the changed branch explicitly with reviewFromLine.",
+            );
+          }
+          const normVal = (v: unknown) => JSON.stringify(v === undefined ? null : v);
+          for (const gapLine of depGapLinesToVerify) {
+            const gapHead = await this.opts.readLineHead(gapLine).catch(() => null);
+            if (!gapHead) {
+              const gapLabel = readableLines.get(gapLine) ?? gapLine;
+              throw new BranchRefusal(
+                `Could not read "${gapLabel}" to verify watched assumptions after a coordination history gap. Try again or review "${gapLabel}" explicitly with reviewFromLine.`,
+              );
+            }
+            const gapSnap = captureElementBaseline(gapHead, item.elementIds, item.fields);
+            const gapLabel = readableLines.get(gapLine) ?? (gapLine === MAIN_LINE_ID ? "Main" : gapLine);
+            for (const elId of item.elementIds) {
+              const baseBag = existingDep.baseline?.[elId];
+              const basePres = existingDep.baselinePresence?.[elId] ?? Boolean(baseBag);
+              const gapBag = gapSnap[elId];
+              const gapPres = gapBag !== undefined;
+              if (basePres !== gapPres) {
+                const remPres = existingDep.reviewedLinePresence?.[gapLine]?.[elId];
+                if (remPres !== gapPres) {
+                  throw new BranchRefusal(
+                    `"${gapLabel}" changed presence of "${elId}" (${basePres ? "present" : "absent"} -> ${gapPres ? "present" : "absent"}) during a coordination history gap. Review "${gapLabel}" explicitly with reviewFromLine.`,
+                  );
+                }
+                continue;
+              }
+              if (!baseBag || !gapBag) continue;
+              for (const [field, expectedVal] of Object.entries(baseBag)) {
+                const metaLabel =
+                  fieldMetaForElement(gapHead, elId, field)?.label ??
+                  (currentHead ? fieldMetaForElement(currentHead, elId, field)?.label : undefined);
+                const got = lookupBagValue(gapBag, field, metaLabel);
+                const actualVal = got.found ? got.value : null;
+                if (normVal(expectedVal) !== normVal(actualVal)) {
+                  const remBag = existingDep.reviewedLineValues?.[gapLine]?.[elId];
+                  const remGot = remBag ? lookupBagValue(remBag, field, metaLabel) : { found: false as const };
+                  if (!remGot.found || normVal(remGot.value) !== normVal(actualVal)) {
+                    throw new BranchRefusal(
+                      `"${gapLabel}" differs on "${metaLabel ?? field}" (${String(expectedVal ?? "none")} -> ${String(actualVal ?? "none")}) after a coordination history gap. Review "${gapLabel}" explicitly with reviewFromLine instead of silent re-verification.`,
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
         const closedUnmergedContributors = new Set<string>();
         if (existingDep) {
           const checkClosed = (ln: string | undefined) => {
@@ -1630,6 +1808,22 @@ export class BranchService {
         // Claude B2 / Codex B5 + Codex R8 B4 + Codex R11 B4 + Codex R12 B4: bind review baseline capture to the
         // complete watched snapshot shown using bidirectional canonical field resolution (`createCanonicalFieldResolver`
         // + `lookupBagValue`), so display-label aliases (`Operating weight` <-> `weight`) validate symmetrically!
+        // Codex R13 B4: Validate explicit element presence map (`expectedPresence`) so closed-branch recovery
+        // or peer reviews involving absent/deleted elements refuse cleanly if presence changed before saving!
+        if (item.expectedPresence !== undefined) {
+          const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
+          const currentSnap = currentBaselineSnap ?? {};
+          for (const [elId, expectedPresent] of Object.entries(item.expectedPresence)) {
+            const actualPresent = elId in currentSnap;
+            if (actualPresent !== expectedPresent) {
+              throw new BranchRefusal(
+                expectedPresent
+                  ? `Watched element "${elId}" was removed on ${lineLabel} while you were reviewing. Refresh to inspect the latest state before saving.`
+                  : `Watched element "${elId}" appeared on ${lineLabel} while you were reviewing. Refresh to inspect the latest values before saving.`,
+              );
+            }
+          }
+        }
         if (item.expectedBaseline !== undefined) {
           const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
           const currentSnap = currentBaselineSnap ?? {};
@@ -1818,13 +2012,38 @@ export class BranchService {
             reviewedAbsentIds = merged.reviewedAbsentIds.length > 0 ? merged.reviewedAbsentIds : undefined;
           } else {
             const isExplicitTarget = Boolean(resolvedTargetLine && resolvedTargetLine !== "any");
+            const resolveTypeIdForSource = (elId: string): string | undefined => {
+              const sEl = sourceHead?.elements[elId];
+              if (sEl && !(sEl as { deleted?: boolean }).deleted && sEl.kind === "part") {
+                const tid = (sEl as { typeId?: unknown }).typeId;
+                if (typeof tid === "string" && tid.length > 0) return tid;
+              }
+              const cEl = currentHead?.elements[elId];
+              if (cEl && !(cEl as { deleted?: boolean }).deleted && cEl.kind === "part") {
+                const tid = (cEl as { typeId?: unknown }).typeId;
+                if (typeof tid === "string" && tid.length > 0) return tid;
+              }
+              return undefined;
+            };
             const modByEl =
               baselineSourceLine && currentState
-                ? modifiedFieldsOnLine(currentState.events, baselineSourceLine, currentState.touchedByLine)
+                ? modifiedFieldsOnLine(
+                    currentState.events,
+                    baselineSourceLine,
+                    currentState.touchedByLine,
+                    item.elementIds,
+                    resolveTypeIdForSource,
+                  )
                 : new Map<string, ReadonlySet<string>>();
             const modSeqByEl =
               baselineSourceLine && currentState
-                ? modifiedFieldsOnLineWithSeq(currentState.events, baselineSourceLine, currentState.touchedByLine)
+                ? modifiedFieldsOnLineWithSeq(
+                    currentState.events,
+                    baselineSourceLine,
+                    currentState.touchedByLine,
+                    item.elementIds,
+                    resolveTypeIdForSource,
+                  )
                 : new Map<string, ReadonlyMap<string, number>>();
             const remOnSource =
               baselineSourceLine && currentState
@@ -2046,7 +2265,28 @@ export class BranchService {
                   ? currentBaselineSnap
                   : captureElementBaseline(peerHead, item.elementIds, item.fields);
               const isReviewedSource = peerLine === baselineSourceLine;
-              const peerModSeq = currentState ? modifiedFieldsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
+              const resolveTypeIdForPeer = (elId: string): string | undefined => {
+                const pEl = peerHead.elements[elId];
+                if (pEl && !(pEl as { deleted?: boolean }).deleted && pEl.kind === "part") {
+                  const tid = (pEl as { typeId?: unknown }).typeId;
+                  if (typeof tid === "string" && tid.length > 0) return tid;
+                }
+                const cEl = currentHead?.elements[elId];
+                if (cEl && !(cEl as { deleted?: boolean }).deleted && cEl.kind === "part") {
+                  const tid = (cEl as { typeId?: unknown }).typeId;
+                  if (typeof tid === "string" && tid.length > 0) return tid;
+                }
+                return undefined;
+              };
+              const peerModSeq = currentState
+                ? modifiedFieldsOnLineWithSeq(
+                    currentState.events,
+                    peerLine,
+                    currentState.touchedByLine,
+                    item.elementIds,
+                    resolveTypeIdForPeer,
+                  )
+                : undefined;
               const peerAppSeq = currentState ? appearedElementsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
               const peerRemSeq = currentState ? removedElementsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
 
@@ -2082,19 +2322,37 @@ export class BranchService {
                       }
                     }
                   } else if (oldBase[elId]) {
-                    // Claude R10 #2 + Claude R11 #2 + Codex R12 B5:
+                    // Claude R10 #2 + Claude R11 #2 + Codex R12 B5 + Claude R13 B3 & #3 + Codex R13 B1:
                     // For a brand-new untargeted dependency created after a local edit, check per-field whether Main
-                    // modified `(elId, cf)` after `branch.baseRevision` using durable `touchedByLine` (which survives
-                    // routine >500-event trimming, failing closed only on actual `historyGapSeq` or Main overflow!).
+                    // modified `(elId, cf)` (or its `part_type` id!) after `mainForkRev` (walking nested parent
+                    // ancestry to the root fork from Main) using durable `touchedByLine`. An old publish gap on
+                    // another branch or on Main before `mainForkRev` never poisons newly forked branches.
                     const isNewUntargetedMainPeer =
                       !existingDep &&
                       !explicitBaselineSource &&
                       peerLine === MAIN_LINE_ID &&
                       this.branch !== null &&
                       this.branch !== undefined;
+                    const mainGapPair = currentState?.historyGapLines?.[MAIN_LINE_ID];
+                    const hasLegacyUntaggedGap =
+                      (currentState?.historyGapSeq ?? 0) > 0 &&
+                      (!currentState?.historyGapLines ||
+                        (currentState.historyGapSeq ?? 0) >
+                          Math.max(0, ...Object.values(currentState.historyGapLines).map((p) => p[0])));
+                    const mainHadGapAfterFork =
+                      hasLegacyUntaggedGap ||
+                      (mainGapPair !== undefined && (mainGapPair[1] === 0 || mainGapPair[1] > mainForkRev));
                     const mainTouchedIntact =
-                      (currentState?.historyGapSeq ?? 0) === 0 &&
+                      !mainHadGapAfterFork &&
                       !(currentState?.touchedOverflowLines?.includes(MAIN_LINE_ID) === true);
+                    const elExtraTypeIds: string[] = [];
+                    for (const h of [peerHead, currentHead]) {
+                      const e = h?.elements[elId];
+                      if (e && !(e as { deleted?: boolean }).deleted && e.kind === "part") {
+                        const tid = (e as { typeId?: unknown }).typeId;
+                        if (typeof tid === "string" && tid.length > 0 && !elExtraTypeIds.includes(tid)) elExtraTypeIds.push(tid);
+                      }
+                    }
                     for (const [field, oldVal] of Object.entries(oldBase[elId])) {
                       const cf = canonFieldForEl(elId, field);
                       if (!cf) continue;
@@ -2104,7 +2362,7 @@ export class BranchService {
                         isNewUntargetedMainPeer &&
                         this.branch !== null &&
                         this.branch !== undefined &&
-                        (Number(peerHead.revision) <= this.branch.baseRevision ||
+                        (Number(peerHead.revision) <= mainForkRev ||
                           (mainTouchedIntact &&
                             latestFieldRevisionOnLine(
                               currentState?.events ?? [],
@@ -2113,7 +2371,8 @@ export class BranchService {
                               cf,
                               fieldLabelOf(elId, cf),
                               currentState?.touchedByLine,
-                            ) <= this.branch.baseRevision));
+                              elExtraTypeIds,
+                            ) <= mainForkRev));
                       if (normJson(peerVal) === normJson(oldVal) || mainFieldUnchangedSinceBranchBase) {
                         recordFieldCheckpoint(peerLine, elId, cf, peerVal);
                       } else {
@@ -2189,6 +2448,7 @@ export class BranchService {
           expectedSourceRevision: _dropExpRev,
           expectedEventSeq: _dropExpSeq,
           expectedBaseline: _dropExpBase,
+          expectedPresence: _dropExpPres,
           ...rest
         } = item;
         return {

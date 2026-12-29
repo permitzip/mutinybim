@@ -178,8 +178,8 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       expect(board.acknowledge).not.toHaveBeenCalled()
     })
 
-    // Bulk button explicitly names the count and calls cumulative acknowledge.
-    expect(screen.getByTestId('coordination-mark-all-seen')).toHaveTextContent('Mark all 1 seen')
+    // Bulk button uses singular phrasing for 1 item ("Mark seen") and calls cumulative acknowledge.
+    expect(screen.getByTestId('coordination-mark-all-seen')).toHaveTextContent('Mark seen')
 
     // Expand compact decision card and confirm sourced decision bound to its exact proposal seq (N4).
     fireEvent.click(screen.getByTestId('coordination-expand-decision'))
@@ -379,6 +379,10 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       liveSourceLine: 'b-mech',
       liveSourceRevision: 5,
       liveBaseline: { 'rtu-1': { weight: 12400 } },
+      livePresence: { 'rtu-1': true },
+      baselineDrifts: [
+        { field: 'weight', label: 'Operating weight', elementId: 'rtu-1', elementLabel: 'RTU-1', previous: 10800, next: 12400, unit: 'lb', sourceLine: 'b-mech', sourceBranchName: 'Mechanical' },
+      ],
       recordedAt: '2026-12-28T05:00:00.000Z',
       updatedAt: '2026-12-28T05:05:00.000Z',
       status: 'changed' as const,
@@ -446,6 +450,9 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       ...depInitial,
       liveSourceRevision: 6,
       liveBaseline: { 'rtu-1': { weight: 15000 } },
+      baselineDrifts: [
+        { field: 'weight', label: 'Operating weight', elementId: 'rtu-1', elementLabel: 'RTU-1', previous: 10800, next: 15000, unit: 'lb', sourceLine: 'b-mech', sourceBranchName: 'Mechanical' },
+      ],
       matchingEvents: [{ ...depInitial.matchingEvents[0]!, seq: 13, sourceRevision: 6 }],
     }
     rerender(
@@ -464,20 +471,28 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       />,
     )
 
+    // Codex R13 B6: The visible review form MUST stay frozen on 12,400 lb (matching what Save submits!) and show the stale notice.
+    const reviewForm = screen.getByTestId('coordination-dep-review-form')
+    expect(reviewForm).toHaveTextContent('12,400')
+    expect(reviewForm).not.toHaveTextContent('15,000')
+    expect(screen.getByTestId('coordination-dep-review-stale')).toBeVisible()
+
     fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Beams resized for 12,400 lb' } })
     fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
     await waitFor(() => expect(recordDependency).toHaveBeenCalledTimes(1))
-    // Must submit the FROZEN snapshot (12,400 lb / seq 12, NOT the unseen 15,000 lb / seq 13) and omit expectedSourceRevision when liveBaseline is bound!
+    // Must submit the FROZEN snapshot (12,400 lb / seq 12 / livePresence, NOT the unseen 15,000 lb / seq 13) and omit expectedSourceRevision when liveBaseline is bound!
     expect(recordDependency).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'dep-rtu-review',
         reviewFromLine: 'b-mech',
         expectedBaseline: { 'rtu-1': { weight: 12400 } },
+        expectedPresence: { 'rtu-1': true },
         expectedEventSeq: 12,
         assumption: 'Beams resized for 12,400 lb',
       }),
     )
     expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('expectedSourceRevision')
+    expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('displayDrifts')
   })
 
   it('never displays All clear when dependencies are changed or unverified with no feed events', () => {
@@ -891,6 +906,68 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
           id: 'dep-closed-rec',
           reviewFromLine: 'branch-struct',
           expectedBaseline: { 'lvl-c': { elevationMm: 3900 } },
+        }),
+      )
+    })
+  })
+
+  it('binds absent elements in closed-branch recovery and shows pending decisions in Decisions tab when Needs you is collapsed', async () => {
+    const viewWithAbsentAndPending = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          id: 'dep-absent-rec',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'agent' as const, agentId: 'codex-struct', name: 'Codex Structural' },
+          origin: 'declared' as const,
+          kind: 'element' as const,
+          elementIds: ['lvl-abs'],
+          fields: ['elevationMm'],
+          assumption: 'Level abs at 3,500 mm',
+          baseline: { 'lvl-abs': { elevationMm: 3500 } },
+          baselineLine: 'branch-closed',
+          baselineSourceLines: ['branch-closed'],
+          closedBaselineLines: ['branch-closed'],
+          recoveryPresence: { 'lvl-abs': false },
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'unverified' as const,
+          matchingEvents: [],
+          canManage: true,
+        },
+      ],
+      relevantChanges: [],
+    }
+    const board = makeBoard({ state: { status: 'ready', view: viewWithAbsentAndPending, policy: { routine: 'autonomous' } } })
+    render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+
+    // Collapsing Needs you keeps pending decisions visible inside the Decisions tab (no empty-tab trap).
+    fireEvent.click(screen.getByTestId('coordination-toggle-attention'))
+    fireEvent.click(screen.getByTestId('coordination-tab-decisions'))
+    expect(screen.getByText(/Hold 18 in\. roof curb height under RTU-3/)).toBeVisible()
+
+    // Closed-branch absent recovery previews absent element and binds `expectedPresence: { 'lvl-abs': false }` (Codex R13 B4).
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    expect(screen.getByTestId('coordination-dep-review-form')).toHaveTextContent(/Will record as absent on Structural Framing: lvl-abs/)
+    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
+    await waitFor(() => {
+      expect(board.recordDependency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'dep-absent-rec',
+          reviewFromLine: 'branch-struct',
+          expectedPresence: { 'lvl-abs': false },
         }),
       )
     })
