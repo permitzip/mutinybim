@@ -1,7 +1,7 @@
 import { canonicalJson } from "../canonical";
 import { z } from "zod";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
-import { finish, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
+import { finish, guard, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { KernelError, TrackedReader, requireKind } from "../model";
 import { systemKindSchema, type SystemKind } from "../parts";
 import { DISCIPLINES_REGISTRY_FEATURE } from "../disciplines/types";
@@ -43,7 +43,8 @@ import { RunPropagator, settleTransitionShifts, settledShiftWords } from "./prop
 import { branchFitMessage, branchFitsTrunk, systemRules, connectorDomainOf, domainWord, fittingLabel, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { PIPE_TURN_TOLERANCE_DEG, partLabelOf, routingIssues, runLabel, type RunIssue } from "./validate";
 import { pitchNodes } from "./pipe/commands";
-import { gradeRule, inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT, minSlopeFor } from "./pipe/design";
+import { gradeRule, inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT } from "./pipe/design";
+import { pipeSlopeRule } from "./pipe/run-checks";
 import { pipeBranchForAngle } from "./pipe/families";
 import { branchOrientation, isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment, slopeMeets, turnOrientation } from "./pipe/gravity";
 import { resolveSegmentFlowSign } from "./flow-direction";
@@ -67,7 +68,7 @@ import { activePackSet } from "../packs/scope";
 import { branchLabelOnFace, FITTING_FAMILY_POINT, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
 import { arbitraryPipeHeadings, anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor, joinedFramesDeg } from "./route-angles";
 import { workingAngleOf } from "../work-frame";
-import { isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
+import { OFFSET_SLOPES, isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { floorForPiece, floorsBetween, frameShiftMm, heightFrameOf, leavesStorey, levelsByHeight, partitionOnFloor, portInfoIn } from "./levels-across";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
@@ -121,7 +122,7 @@ export const routingCommandSchemas = [
       fitting: fittingChoiceSchema.optional(),
     })).max(200),
     /** How a height change along the run is made: straight up or down (two 90° elbows) or a slope at 45°, 60° or 22½° (two elbows of that angle; pipe only at angles its elbows are made for). */
-    riseStyle: z.enum(["vertical", "45", "60", "22.5"]).optional(),
+    riseStyle: z.enum(["vertical", "45", "60", "22.5", "vertices"]).optional(),
     from: routeEndpointSchema.optional(),
     to: routeEndpointSchema.optional(),
     /** Starting on a straight piece's open end, a first leg that turns gets its elbow right on that end (no straight piece first), when the piece has room for it. Absent: the run has to leave the end straight out. */
@@ -130,7 +131,7 @@ export const routingCommandSchemas = [
     capEnd: z.boolean().optional(),
     /** Fittings this route places, per slot, over the system's defaults (the elbow or takeoff chosen while drawing). */
     fittings: z.partialRecord(z.enum(FITTING_SLOTS), fittingChoiceSchema).optional(),
-    /** Gravity pipe: inches of fall per foot on level legs (up to MAX_PITCH_IN_PER_FT). Absent: the system's minimum for gravity liquid; level for a system graded only when given one (`gradeRule`). Refused on pressure pipe, a pumped run and every run that isn't pipe. */
+    /** Gravity pipe: inches of fall per foot on level legs (up to MAX_PITCH_IN_PER_FT). Absent: the usual slope for gravity liquid (`usualSlopeFor`); level for a system graded only when given one (`gradeRule`). Refused on pressure pipe, a pumped run and every run that isn't pipe. */
     slopeInPerFt: z.number().finite().min(0).max(MAX_PITCH_IN_PER_FT).optional(),
     /** Gravity pipe: which way it falls. Absent: into the trunk for a branch, else from the first point to the last. A system graded only when given a slope needs `slopeInPerFt` with it. */
     flow: z.enum(["with_points", "against_points"]).optional(),
@@ -461,6 +462,18 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, s
   // A height within the connector tolerance of a side-facing connector is that connector's height (not a 0.05 mm slope).
   const snapTo = (a: Anchor | null, h: number): number => (a && a.kind !== "run_branch" && !isVertical(a.outward) && Math.abs(a.position.z - h) <= tol ? a.position.z : h);
   let plan: Array<Vec2 & { elevationMm?: number; index: number }> = cmd.points.map((p, index) => ({ index, x: r3(p.x), y: r3(p.y), ...(p.elevationMm !== undefined ? { elevationMm: r3(p.elevationMm) } : {}) }));
+  // Explicit vertices are already on the centreline. Do not insert a
+  // horizontal landing between a plumb leg and a sloping leg.
+  if (cmd.riseStyle === "vertices") {
+    if (start || end) refuse("unsupported_geometry", "Draw the vertices with open ends, then connect the ends separately");
+    return plan.map((p) => {
+      if (p.elevationMm === undefined) refuse("invalid_value", `Give point ${p.index + 1} a height for a route through vertices`);
+      if (p.index === 0 && p.elevationMm !== r3(cmd.elevationMm)) refuse("invalid_value", "Match the route height to the first vertex");
+      const node = p3(p.x, p.y, p.elevationMm);
+      source.set(node, p.index);
+      return node;
+    });
+  }
   const lastRise = [...plan].reverse().find((p) => p.elevationMm !== undefined);
   if (lastRise?.elevationMm !== undefined) lastRise.elevationMm = snapTo(end, lastRise.elevationMm);
   const given = r3(cmd.elevationMm);
@@ -702,6 +715,9 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   // Only slots this run fills: a pick in another slot is refused by name, never dropped (#1253).
   const routeFittings = routeFittingOverrides(cmd.fittings, cmd.domain, cmd.domain === "pipe" && isGravity(system.systemKind));
   const turnRow = turnFamilyRow(routeFittings ? { ...system, fittingDefaults: { ...(system.fittingDefaults ?? {}), ...routeFittings } } : system, cmd.size);
+  if (cmd.riseStyle === "vertices" && turnRow?.family.angles !== "any") {
+    refuse("unsupported_geometry", "A route through vertices needs an any-angle elbow family. Use a supported rise style instead");
+  }
   const sizeWhy = turnRow?.sizeIssue?.(cmd.size) ?? null;
   if (sizeWhy) refuse("invalid_value", sizeWhy);
   if ((cmd.from?.kind === "run_branch" || cmd.to?.kind === "run_branch") && domainHasFamilies(cmd.domain) && !fittingFamilies().some((f) => f.domain === cmd.domain && f.fittingTypes.includes(rules.branch))) {
@@ -726,7 +742,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const pipeAngles = cmd.domain === "pipe" ? pipeTurnAngles(system.systemKind, cmd.size.shape === "pipe" ? cmd.size : undefined) : undefined;
   const maxTurn = anyAngleTurnLimit(cmd.domain) ?? undefined;
   // Rises slope at the angles the run's elbow families are made for (`runSlopeAngles`).
-  const riseSlopes = runSlopeAngles(cmd.domain, system.systemKind, cmd.size);
+  const riseSlopes = cmd.riseStyle === "vertices" ? OFFSET_SLOPES : runSlopeAngles(cmd.domain, system.systemKind, cmd.size);
   // A route already drawn on the centreline an eccentric transition puts it on starts there; one drawn straight on is moved onto it once it is built.
   const joinedAt = new Map<Anchor, RunPoint>();
   const lastHeight = [...cmd.points].reverse().find((p) => p.elevationMm !== undefined)?.elevationMm ?? cmd.elevationMm;
@@ -792,8 +808,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   if (graded && cmd.size.shape === "pipe") {
     const inches = Math.round((cmd.size.nominalMm / 25.4) * 1000) / 1000;
     // Graded on request: no minimum fall of its own, the slope given is the grade.
-    const need = gravity ? minSlopeFor(inches, system.design?.pipe) : 0;
-    const slope = cmd.slopeInPerFt ?? need;
+    const { least: need, usual } = gravity ? pipeSlopeRule(id => b.reader.find(id), system, inches) : { least: 0, usual: 0 };
+    const slope = cmd.slopeInPerFt ?? usual;
     if (!slopeMeets(slope, need)) refuse("invalid_value", `${inPerFtLabel(slope, unitSystemOf(model))} is flatter than the ${inPerFtLabel(need, unitSystemOf(model), true)} ${system.name} needs for ${inches}" pipe; change the system's slope rule to go flatter`);
     const flowWithPoints = cmd.flow ? cmd.flow === "with_points" : start?.kind !== "run_branch";
     // An explicit height on the stack itself fixes the tee. A height upstream still lets the tee follow the fall.
@@ -814,7 +830,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     };
     const fixedStub = fixed === "first" && !end && cmd.points.at(-1)?.elevationMm !== undefined && endsPlumb();
     const other = fixedStub ? "rigid" : fixed === downEnd ? kindOf(up) : kindOf(down);
-    const pitched = pitchNodes(nodes, { flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, units: unitSystemOf(model) });
+    const pitched = pitchNodes(nodes, { flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), units: unitSystemOf(model) });
     if ("refusal" in pitched) refuse("unsupported_geometry", pitched.refusal);
     pitched.nodes.forEach((point, i) => {
       const original = nodes[i];
@@ -1233,7 +1249,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     const s = b.working[made.id];
     if (s?.kind !== "run_segment") return;
     const short = legTooShort(b.working, s, legOf[i] ?? i, unitSystemOf(b.model), shorter);
-    if (short) refuse("min_straight_length", short, [s.id]);
+    if (short) refuse("min_straight_length", `${short}${slopedDropHint(model, given, s, riseSlopes)}`, [s.id]);
   });
   if (turnOn && start) {
     const piece = b.working[turnOn.elementId];
@@ -1485,6 +1501,12 @@ function shorterTurnFinder(fitSystem: MepSystem, domain: RunSegment["domain"], s
     // A last resort only when nothing else leaves room.
     return search((o) => !o.lastResort) ?? search(() => true);
   };
+}
+
+/** For a pipe's plumb rise or drop too short for its square elbows: that the same route fits on a 45° slope, once trying it shows that it does. */
+function slopedDropHint(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>, leg: RunSegment, riseSlopes: readonly number[]): string {
+  if (given.domain !== "pipe" || (given.riseStyle ?? "vertical") !== "vertical" || !isPlumbLeg(sub3(leg.end, leg.start)) || !riseSlopes.includes(45)) return "";
+  return guard(() => routeRun(model, { ...given, riseStyle: "45" })).ok ? ` Or give riseStyle: "45": this height change fits on a 45° slope.` : "";
 }
 
 /**

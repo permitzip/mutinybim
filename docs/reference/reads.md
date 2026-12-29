@@ -43,7 +43,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.catalog` | Connection types, feeder types and room templates |
 | `electrical.check` | The electrical design check |
 | `electrical.circuit_template_plan` | A room template's circuits for the units given |
-| `electrical.conduit_fill` | Check conductor fill of a modeled conduit by segmentId (NEC Chapter 9) |
+| `electrical.conduit_fill` | Check modeled conduit fill and current-carrying conductor adjustment by segmentId (NEC Chapter 9 and 310.15) |
 | `electrical.conduit_products` | Conduit types, trade sizes, outside diameters, internal areas and bend radii |
 | `electrical.daylight_study` | Daylight factor and illuminance per room under an overcast or sunny sky, with the rooms not checked and why |
 | `electrical.device_load` | Apparent power on the first device connector |
@@ -82,6 +82,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.sequence` | Sequence of operation |
 | `mechanical.sequence_starter` | Starter sequence of operation |
 | `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
+| `plumbing.compressed_air_loop` | Dry compressed air loop pressure and flow |
 | `plumbing.review_appliance_vent` | Review an appliance's exhaust and combustion air pipes |
 | `plumbing.review_combustion_air` | Review the air a room gives its gas appliances |
 | `plumbing.review_expansion_tank` | Review a thermal expansion tank |
