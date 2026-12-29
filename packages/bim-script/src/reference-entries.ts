@@ -168,7 +168,7 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
       visibility: { kind: "party_only" as const },
       rates: () => [
         {
-          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          classification: { system: "firm:csi_2018", code: "26 25 00" },
           unitRate: { minor: 28500, currency: "USD" },
           breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
           measure: "qto.length",

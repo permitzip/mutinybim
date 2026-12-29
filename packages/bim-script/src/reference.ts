@@ -10802,7 +10802,7 @@ export interface SettingsMergeResult {
 export type DetailLineStyleId = "thin" | "medium" | "wide" | "heavy" | "hidden" | "overhead" | "dashed" | "match" | "center" | "phantom" | "dotted";
 export type LineWeight2D = "thin" | "medium" | "wide" | "heavy";
 export type LinePattern2D = "solid" | "dashed" | "hidden" | "center" | "phantom" | "dotted";
-export type DraftingCategory = "detail_lines" | "detail_regions" | "detail_components" | "insulation" | "centerlines" | "hidden_lines" | "reference";
+export type DraftingCategory = "detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds";
 export type HatchPattern = "solid" | "diagonal" | "diagonal_reverse" | "crosshatch" | "horizontal" | "vertical" | "dots" | "concrete" | "earth" | "insulation_rigid" | "masonry" | "steel_section" | "gravel" | "sand" | "gypsum" | "wood_grain" | "metal_deck" | "roofing_membrane" | "acoustic";
 export type RegionTone = "ink" | "halftone" | "screened";
 export type NoteLeaderArrow = "arrow" | "filled_arrow" | "dot" | "filled_dot" | "tick" | "none";
@@ -14935,10 +14935,11 @@ export interface CivilPressureHydraulicsSpec {
   readonly soilUnitWeightPcf?: number;
   readonly soilFrictionAngleDeg?: number;
 }
+/** Give at most one of peakFlowGpm and peakFlowCfs. Default: zero flow. */
 export interface CivilSanitaryHydraulicsSpec {
   readonly diameter: Measure | number; readonly slopePct: number; readonly peakFlowGpm?: number;
   readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
-  readonly pipeRole?: "main" | "lateral" | "force_main";
+  readonly pipeRole?: "main" | "lateral";
 }
 export interface CivilSiteDiagnosticsSpec {
   /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
@@ -16174,8 +16175,10 @@ export interface CostRateBreakdown {
   readonly subcontract?: Money; readonly indirectPct?: number; readonly markupPct?: number;
 }
 export interface CostRate {
+  /** "demolition": the price of taking it out, used only for demolished elements. Absent: new work. */
+  readonly work?: "demolition";
   /** A classification code, or one of the native selectors below (classId, groupKey, typeId, …). */
-  readonly classification?: { readonly system: string; readonly code: string; readonly label?: string };
+  readonly classification?: { readonly system: string; readonly code: string };
   readonly classId?: string; readonly groupKey?: string; readonly sizeGroup?: string; readonly systemId?: string; readonly systemKind?: string;
   readonly stageId?: string; readonly typeId?: string; readonly unitRate: Money;
   readonly breakdown?: CostRateBreakdown; readonly description?: string;
@@ -17195,6 +17198,8 @@ export interface RateBreakdownGap {
 }
 export interface PricedTakeoff {
   readonly rateSnapshot?: string;
+  /** The one phase priced. Absent: the whole job. */
+  readonly phaseId?: string;
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string; readonly currency: string; readonly effectiveDate: string };
   readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
   readonly noRate: readonly Record<string, unknown>[]; readonly total: Money; readonly coverage: PricingCoverage;
@@ -17346,19 +17351,46 @@ export interface PricedTakeoffReportInput {
   readonly objectIdsByTakeoffKey?: Readonly<Record<string, readonly string[]>>;
 }
 export interface PricingBaseline {
-  readonly modelId: string; readonly baseRevision: number; readonly capturedAt: string;
-  readonly baselineDigest: string; readonly sourceId: string; readonly systems: readonly string[];
-  readonly total: Money; readonly elements: Readonly<Record<string, Record<string, unknown>>>;
+  /** The one phase it covers. Absent: the whole job. */
+  readonly phaseId?: string;
+  readonly schema: "mutiny.pricing-baseline/1"; readonly modelId: string; readonly capturedRevision: number;
+  readonly sourceId: string; readonly sourceParty: string; readonly currency: string; readonly pricedTotal: Money;
+  readonly systems: readonly string[];
+  /** By element id. */
+  readonly elements: Readonly<Record<string, {
+    readonly elementId: string; readonly kind: string; readonly classificationKey: string | null; readonly stageId: string | null;
+    /** What it is when it isn't new work, such as "demolished" or "existing, stays". */
+    readonly phaseWork?: string;
+    readonly measures: Readonly<Record<string, number>>;
+    /** Covers every other field. */
+    readonly digest: string;
+  }>>;
+  readonly baselineDigest: string;
 }
 export interface AuditPricingIntegrityOptions {
+  /** Give this to price the model again too, in repriced. */
   readonly reader?: ReaderParty; readonly sources?: ReaderCostSources;
+  /** The price list to use. Default: the baseline's. */
+  readonly sourceId?: string;
+  /** The audit always covers the baseline's phase. Any other phase is refused. */
+  readonly phaseId?: string;
+}
+export interface PricingIntegrityFinding {
+  readonly id: string; readonly rule: "cost.pricing_baseline_drift"; readonly severity: "warning" | "error";
+  readonly changeKind: "added" | "modified" | "deleted" | "reclassified" | "restaged";
+  readonly elementId: string; readonly subject: string; readonly message: string;
+  readonly before: PricingBaseline["elements"][string] | null; readonly after: PricingBaseline["elements"][string] | null;
+  /** By measure key. */
+  readonly measureDeltas: Readonly<Record<string, { readonly before: number; readonly after: number; readonly delta: number }>>;
 }
 export interface PricingIntegrityAudit {
-  readonly status: "clean" | "stale"; readonly baselineDigest: string; readonly currentDigest: string;
-  readonly subject: string; readonly findings: readonly Record<string, unknown>[];
-  readonly visualDiff: { readonly addedIds: readonly string[]; readonly modifiedIds: readonly string[]; readonly deletedIds: readonly string[]; };
+  readonly modelId: string; readonly baselineRevision: number; readonly currentRevision: number; readonly baselineDigest: string;
+  readonly status: "clean" | "stale";
   readonly counts: { readonly added: number; readonly modified: number; readonly deleted: number; readonly reclassified: number; readonly restaged: number; readonly total: number; };
-  readonly costDelta?: Money;
+  readonly visualDiff: { readonly addedIds: readonly string[]; readonly modifiedIds: readonly string[]; readonly deletedIds: readonly string[]; };
+  readonly findings: readonly PricingIntegrityFinding[];
+  /** Only with a reader, and only when the price is in the baseline's currency. */
+  readonly repriced?: { readonly previousTotal: Money; readonly currentTotal: Money; readonly costDelta: Money };
 }
 export interface CompareCostSourcesOptions { readonly sources?: ReaderCostSources; readonly referenceSourceId?: string; }
 export interface BidLevelingSourceCell {
