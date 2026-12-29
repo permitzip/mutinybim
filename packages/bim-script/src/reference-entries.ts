@@ -3866,7 +3866,7 @@ export default defineScript({
     name: "equipment.castIn",
     summary: "Says which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash checks leave out the overlap with that element only, and only while the part stands inside its solid. A part that comes out by more than the clash tolerance is a `cast-in-host` error that says how far, one wholly outside says so, and clashes with anything else stay. Nothing moves: a cage doesn't follow its pier. A part with service connectors is refused. Null takes the statement off. Reinforcing set by the Concrete add-on (`rc.rebar_set`) already names its host. See example cast-in-cage.",
     signature: "castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void",
-    example: layout(`    equipment.castIn(ctx, "cage-1", "pier-1");`),
+    example: kitExampleSource("cast-in-cage"),
     topics: ["cast in", "castIn", "set_cast_in", "embedded", "embedded reinforcement", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "embed plate", "cast-in-host", "intended overlap"],
   },
   {
