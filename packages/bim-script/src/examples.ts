@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "export-landxml", title: "Export LandXML 1.2 as a downloadable file", fixture: "showcase",
+    builds: "Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.",
+    topics: ["civil", "landxml", "export", "file", "civil 3d", "surface", "pipe network", "alignment", "civil.exportLandXmlFile", "documents.exportModel"] },
+  { name: "export-radiance", title: "Export a Radiance scene ZIP archive", fixture: "showcase",
+    builds: "Queues a host-written LBNL Radiance .zip archive (electrical.exportRadianceFile) containing sky.rad, materials.rad, geometry.rad, luminaires.rad, sensors.pts, commands.txt, and ies/*.ies ready for oconv and rtrace.",
+    topics: ["electrical", "radiance", "photometrics", "daylight", "lighting", "ies", "zip", "oconv", "rtrace", "export", "electrical.exportRadianceFile", "documents.exportModel"] },
   { name: "pipe-plan-headings", title: "Straight pipe in a skewed plan",
     builds: "Draws 10, 15 and 21.3 degree straight cold-water spokes on one opted-in pipe system, shows resetting and restoring its policy, and reports unchanged discrete elbow turn rules. The matching synthetic saved pipes are on Showcase P-140; no connected network or sizing claim.",
     topics: ["pipe", "routing", "plan headings", "working angle", "skewed", "spokes", "P-140"] },
@@ -385,6 +391,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "native-roof-clash", title: "Check a duct crossing a native roof", fixture: "showcase",
     builds: "Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.",
     topics: ["roof clash", "native roof", "roof penetration", "duct through roof", "roof clearance", "sloped roof", "M-212", "checks.clashReport"] },
+  { name: "high-pipe-branch", title: "A branch 33 m above the level its pipe belongs to",
+    builds: "A cold water main 33,000 mm above Level 1 that still belongs to Level 1, and a branch joined to it at the same height. Run heights are checked against the building's lowest and highest levels, with 30 m to spare either way, not against a fixed 30 m from the run's own level.",
+    topics: ["high-rise", "tall building", "30 m limit", "30000 mm", "height limit", "route height", "tower", "routes.branch", "high pipe", "run far above its level"] },
   { name: "cast-in-cage", title: "A reinforcing cage cast into its pier",
     builds: "Two concrete piers with a cage in each and a pipe through the first. Before the cages name their piers (equipment.castIn) a clash check lists both cages against their own concrete. After, the cage that fits is quiet, the one 9 in. too long is a cast-in-host error that says so, and the pipe still hits the first pier and its cage.",
     topics: ["cast in", "equipment.castIn", "embedded", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
@@ -1710,6 +1719,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "egress-designated-exits", title: "Egress lighting at designated exits",
     builds: "Compare automatic exit discharge with two single-door checks. The projecting exit discharges above a buried slab.",
     topics: ["egress lighting", "designated exit", "exit discharge", "exit door", "emergency lighting", "projecting exit", "buried slab", "exit over footing", "door setback", "exit_door_not_exterior"] },
+  { name: "mark-one-trade", title: "Mark only one trade's parts on a plan",
+    builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
+    topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
   { name: "leave-blank-marks", title: "Leave a blank mark blank instead of printing the type mark",
     builds: "Two unit heaters of one type marked UH: one is UH-1, the other has no mark of its own. One plan sets typeMarkFallback: false and prints only UH-1. A second plan keeps the default and prints UH on the unmarked heater.",
     topics: ["typeMarkFallback", "blank mark", "type mark", "suppress mark", "empty mark", "hide type mark", "part marks", "documents.setView"] },
@@ -3442,9 +3454,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-holes",
     title: "List the holes an imported wall and slab came in with",
-    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
+    builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, its niche as a recess, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
-    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+    topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through", "niche", "recess"],
   },
   {
     name: "ifc-profiles",
@@ -3525,6 +3537,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
+  },
+  {
+    name: "ifc-member-clash",
+    title: "Read the clashes on a rafter brought in from an IFC file",
+    builds: "Lists what the clash check reports on rafter RA-1 on Showcase S-604, a generic part that keeps its IFC class (IfcMember): clear of the two walls it is let into, and a hard clash with supply duct SA-HIGH run through it, without anyone classing it. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "IfcMember", "member", "rafter", "mullion", "stringer", "clash", "clash check", "generic part", "building fabric", "part in wall"],
   },
   {
     name: "casework-runs",
