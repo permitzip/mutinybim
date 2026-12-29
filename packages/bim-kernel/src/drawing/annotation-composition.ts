@@ -76,8 +76,6 @@ const OTHER_SIDE_COST_MM = 60;
 const TIGHT_ROUTE_COST_MM = 15;
 /** Targets this close in height count as level. */
 const LEVEL_BAND_MM = 6;
-/** Filled work narrower than this share of the drawing is not what the drawing is about. */
-const CUT_SHARE = 0.35;
 const INSIDE_COST_MM = 50;
 /** A leader may start this far inside its note's mask, paper mm. */
 const OWN_MASK_MM = 1.2;
@@ -519,9 +517,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     if (shapes.length === 0 || moving.length === 0) return;
     // Sides are read from the cut work. Columns may stand off it, or off everything drawn where lines reach past it.
     const whole = boundsOf(shapes.flat());
-    // A few small filled marks on a drawing of lines say nothing about where its work is.
-    const cut = solids && solids.length > 0 ? boundsOf(solids.flat()) : null;
-    const body = cut && cut.x1 - cut.x0 >= (whole.x1 - whole.x0) * CUT_SHARE ? cut : whole;
+    const body = solids && solids.length > 0 ? boundsOf(solids.flat()) : whole;
     const frames = [body, whole].filter((b, i, all) => all.findIndex((c) => Math.abs(c.x0 - b.x0) < 0.5 && Math.abs(c.x1 - b.x1) < 0.5) === i);
     const middle = (body.x0 + body.x1) / 2;
     const spans = shapes.map((s) => boundsOf(s));
