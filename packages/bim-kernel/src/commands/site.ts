@@ -638,11 +638,12 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
           nextDecals = undefined;
         } else if (command.decals !== undefined) {
           const seen = new Set<string>();
+          const stored = new Map(before.visualContext?.decals?.map((d) => [d.id, d.imageUri] as const));
           nextDecals = command.decals.map((d) => {
             if (seen.has(d.id)) refuse("invalid_value", `Duplicate surface decal id "${d.id}"`, [id]);
             seen.add(d.id);
             // The whole list is sent on every edit, so an address saved before this rule stays: its other decals can still change.
-            if (!isSurfaceDecalUri(d.imageUri) && !before.visualContext?.decals?.some((old) => old.id === d.id && old.imageUri === d.imageUri)) {
+            if (!isSurfaceDecalUri(d.imageUri) && !(stored.has(d.id) && stored.get(d.id) === d.imageUri)) {
               refuse("invalid_value", "Surface decal imageUri must be preset:<slug>, https://, /-relative, or base64 image data URI", [id]);
             }
             const len = Math.hypot(d.normal.x, d.normal.y, d.normal.z);

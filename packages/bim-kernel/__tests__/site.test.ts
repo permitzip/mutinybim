@@ -254,7 +254,7 @@ describe("surface decal image addresses", () => {
 
   it("refuses an address the 3D view can't load and keeps the ones it can", () => {
     const m = new Log(createDemoModel());
-    for (const uri of ["//cdn.example.com/sign.png", "https:///sign.png"]) {
+    for (const uri of ["//cdn.example.com/sign.png", "https:///sign.png", "/\\example.org/sign.png", "https://?no-host", "https://example.org:99999/image"]) {
       const refused = m.submit(AVERY, { type: "set_site_visual_context", decals: [decal("sign", uri)] });
       expect(!refused.ok && refused.error.message).toMatch(/imageUri must be/);
     }
