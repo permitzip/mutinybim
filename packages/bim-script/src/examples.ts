@@ -463,6 +463,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "services-in-wall", title: "What is inside a wall before cutting it",
     builds: "An 8 in. wall with a pipe through it, a conduit and a receptacle on panel circuit LP-1-3 in it, and a duct 3 in. off its face. Plans a 12 in. opening and lists what it would cut, then reads the whole wall from one face with depths and circuits. Showcase G-950 reads the Level 1 wet wall the same way.",
     topics: ["hidden services", "before cutting", "core drill", "wall opening", "what is inside the wall", "circuit", "panel", "depth from face", "servicesIn"] },
+  { name: "services-in-floor", title: "What is in a floor and the ceiling under it before coring",
+    builds: "An 8 in. Level 2 floor with a cold water riser in a sleeve hole, a duct 3 in. under it and a light on panel circuit LP-1-5 in the ceiling below. Plans a 6 in. core and lists what it would cut through the slab and 6 in. under it, then reads the riser's opening, the floor round the core and the space over the ceiling. Showcase G-954 reads the floor over Restroom 102 the same way.",
+    topics: ["hidden services", "before coring", "core drill", "floor opening", "slab opening", "what is in the floor", "above the ceiling", "plenum", "circuit", "servicesIn"] },
   { name: "fixture-count-review", title: "Fixture count review",
     builds: "One water closet and one lavatory against a synthetic fixture table for an occupant load of 20: the table needs two water closets, so one finding. The table and the load each carry their source.",
     topics: ["plumbing", "fixture count", "occupant load", "required fixtures"] },
@@ -514,6 +517,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "schedule-csv-dry-run", title: "Check a pasted CSV before choosing lines",
     builds: "Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on) and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.",
     topics: ["csv", "paste csv", "dry run", "preview csv", "check csv", "line status", "ready lines", "choose lines", "previewScheduleCsv", "editScheduleCells", "supplier list", "fill schedule"] },
+  { name: "schedule-csv-export", title: "A schedule written as a CSV file",
+    builds: "Writes an equipment schedule as CSV with documents.scheduleCsv: a heading line with the unit in brackets for a quantity, one line per row in the schedule's order, RFC 4180 quoting, UTF-8 with no byte-order mark, and formula text made inert. It reads the file straight back through documents.previewScheduleCsv by mark, checks that no value changes, then asks the host for the file with documents.exportModel(ctx, { format: \"csv\", scope: { view } }). On Showcase it writes sheet G-467's schedule (G-475 prints the file); on a new model it places four markers first.",
+    topics: ["csv", "export csv", "csv export", "schedule export", "export schedule", "download schedule", "spreadsheet", "excel", "dealer", "ff&e", "round trip", "scheduleCsv", "exportModel", "previewScheduleCsv", "formula injection", "units in headings"] },
   { name: "drawing-index", title: "Live drawing index by discipline",
     builds: "A cover sheet with a live list of the model's sheets, in the order the set prints (`set_order`), under a heading for each discipline. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
     topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "set order", "set_order", "sheet order", "discipline headings", "sort sheets", "group by discipline", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
@@ -784,6 +790,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["grid bubbles", "grid head offsets", "offset grid heads", "move grid bubbles", "jog grid lines", "stagger grid heads", "gridHeadOffsets", "overlapping grids", "crowded grid labels", "grid labels"],
   },
   {
+    name: "water-service-and-return",
+    title: "A 4 in. water service with an RPZ, and a hot water return on its own system",
+    builds: "A 4 in. copper cold water service with a 4 in. reduced pressure backflow preventer, a hot water main, and a return that is drawn on the supply's system and then moved to its own, with a balancing valve. A booster made as mechanical equipment is made plumbing so it prints in full. The plan carries a note and prints CW, HW and HWR, with one CW code moved along its pipe.",
+    topics: ["rpz", "backflow preventer", "4 inch", "water service", "balancing valve", "circuit setter", "hot water return", "hwr", "recirculation", "branch system", "discipline", "booster pump", "halftone", "move pipe label", "pipe label overlap", "line code", "plan note"],
+  },
+  {
+    name: "roof-drain-and-scupper",
+    title: "A roof drain's storm outlet, an overflow scupper and a downspout nozzle",
+    builds: "A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.",
+    topics: ["roof drain", "storm outlet", "add connector", "missing connector", "water heater connections", "scupper", "overflow drain", "downspout nozzle", "conductor head", "parapet", "roof drainage"],
+  },
+  {
+    name: "hangers-and-pull-box",
+    title: "Hangers with rods up to the slab, and a pull box in a conduit run",
+    builds: "A 4 in. pipe hung from the slab above by three clevis hangers and a trapeze whose rods reach the slab, and a 2 in. EMT feeder with a pull box part way, so a fifth 90° bend is allowed past it. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.",
+    topics: ["pipe hanger", "hanger rod", "threaded rod", "clevis", "trapeze", "strut", "rod length", "support", "pull box", "junction box", "conduit bends", "360 degrees", "conduit tee"],
+  },
+  {
     name: "grid-dimension-chains",
     title: "Grid dimension strings on a framing plan",
     builds: "A 330 ft precast parking deck grid (twelve numbered lines 30 ft apart, four lettered lines 60 ft apart) on a 1/16 in = 1 ft framing plan. Bay strings run along the top and down the left just inside the grid bubbles, each with its overall dimension further out, and a twelve-point drafting.dimension string runs along the bottom. Every dimension follows its grid lines.",
@@ -957,8 +981,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "track-supply",
     title: "Supply two track heads through their rail",
-    builds: "Circuit one powered rail and report the 100 VA contributed by two mounted heads.",
-    topics: ["supply from host", "powered rail", "track lighting", "track head", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
+    builds: "Circuit one powered rail, check the two heads still contribute 100 VA, and optionally render their glowing lenses at dusk.",
+    topics: ["supply from host", "powered rail", "track lighting", "track head", "glowing lens", "emissive material", "rendering.defineMaterial", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
   },
   {
     name: "bollard-reader",
@@ -1017,8 +1041,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "asset-register",
     title: "Asset register for handover",
-    builds: "Draws a plant room with a water heater, a pump and a panel, stores each type's warranty, expected life and maintenance tasks, gives the pump its own warranty start, then reads the register (each value with its basis, the missing counts and a summary) and creates a live asset register schedule.",
-    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
+    builds: "Draws a plant room with a water heater, a pump and a panel, stores each type's warranty, expected life and maintenance tasks, gives the pump its own warranty start, then reads the register (each value with its basis, the missing counts and a summary), creates a live asset register schedule and lays the same rows out as a COBie-shaped handover workbook's sheets.",
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule", "workbook", "xlsx"],
   },
   {
     name: "commissioning-checklist",
@@ -2955,6 +2979,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "turn", "mirror", "scale", "underlay", "count symbols", "G-958"],
   },
   {
+    name: "count-vector-mark-copies",
+    title: "Find every copy of a PDF symbol on the page or in a room",
+    fixture: "showcase",
+    builds: "Searches Showcase G-959's linked E-602 PDF page, or room 102 of it, for every copy of exemplar mark A. Lists each copy's segments, transform and centre in page points and model millimetres, and counts what it compared and left out; tick a box to count turned, scaled or mirrored copies. Counts and places nothing.",
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "room", "underlay", "G-959"],
+  },
+  {
     name: "fixture-symbols",
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
@@ -3490,6 +3521,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Compares the five imported objects on Showcase G-934 with what their file says: a wall keeps IfcWall (Preserved), an IfcWallStandardCase lands as IfcWall (Changed) and states no storey (Unread), the walls' storey isn't carried by a level matched by name, both slabs keep their bottom and thickness, and the duct keeps its system. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcWall", "round trip"],
+  },
+  {
+    name: "ifc-member-clash",
+    title: "Read the clashes on a rafter brought in from an IFC file",
+    builds: "Lists what the clash check reports on rafter RA-1 on Showcase S-604, a generic part that keeps its IFC class (IfcMember): clear of the two walls it is let into, and a hard clash with supply duct SA-HIGH run through it, without anyone classing it. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "IfcMember", "member", "rafter", "mullion", "stringer", "clash", "clash check", "generic part", "building fabric", "part in wall"],
   },
   {
     name: "casework-runs",
