@@ -546,6 +546,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
   { name: "check-timed-vehicle-pair", title: "Two machines share one clock", fixture: "showcase", builds: "Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Replays both receipts; no model-obstacle search.", topics: ["two machines", "vehicle pair", "shared clock", "wait", "crossing", "checks.timedVehiclePair"] },
   { name: "check-vehicle-steer", title: "Check declared vehicle steering and replay the proof", builds: "Compare a differential-drive spin with a remote post and a diagonal post that strikes the corner during the turn. Reports Clear and Blocked, independently replayed against each declaration. G-479 shows the declared start rectangles and recorded answers. No model or sheet is read; changes nothing.", topics: ["vehicle steer", "differential drive", "turning circle", "swept path", "crab steering", "articulated", "Mecanum", "checks.vehicleSteer", "replay", "G-479"] },
+  { name: "check-blind-shade", title: "Check the space a guided blind and pleated shade take up", builds: "Replays the six declared G-449 section checks: a full-travel pass, an interior height shortfall even though the terminal fold meets, an outer-envelope overlap that is not proven contact, a pleated shade pass, and crossed rails. Uses typed lengths and independent receipts; reads no model geometry and changes nothing.", topics: ["blind", "pleated shade", "travel envelope", "height limit", "rail order", "checks.blindShade", "G-449"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
   { name: "check-dock-leveller", title: "Check dock leveller support transfer", builds: "Replay the three declared cases on G-478. Compare both seats, a lower lip seat limit and an incomplete cam range. Equipment ratings are separate.", topics: ["dock leveller", "support transfer", "checks.dockLeveller", "G-478"] },
   { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
@@ -1078,6 +1079,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["clearance", "soft clash", "round duct", "round pipe", "oval duct", "12-sided", "facets", "least gap", "clearance range", "may be too close", "checks.clashes", "routes.suggestConduit", "G-465"],
   },
   {
+    name: "clearance-evidence",
+    title: "Why a soft clash passed or failed",
+    builds: "Draws a 20 x 12 in. supply duct with a 12 in. round return-air duct beside its bottom corner and a rectangular return-air duct beside its other side, each with a real gap of 22 mm, inside the 1 in. clearance. Runs the soft clash check, then checks.clearanceEvidence on each pair: how each body was measured, the clearance, the gap on the solids and the least the real gap can be. The round pair's corners clear 1 in. and its least gap does not; the rectangular pair is exact. Set gap_mm to 30 and both pass.",
+    topics: ["clearance", "soft clash", "why", "evidence", "clearance evidence", "round duct", "12-sided", "least gap", "exact", "broad phase", "not measured", "checks.clearanceEvidence", "checks.clashes", "G-465"],
+  },
+  {
     name: "duct-bank",
     title: "Duct bank and conduit",
     builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.",
@@ -1194,6 +1201,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.",
     fixture: "showcase",
     topics: ["compare declared grid and island source paths", "power variants", "grid", "island", "source path", "pinned source"],
+  },
+  {
+    name: "reference-area-deductions",
+    title: "An area from a PDF page, less a shaft (G-929)",
+    builds: "Records the Showcase's synthetic Level 2 floor plate page as one area: two wings as outlines and the shaft as a deduction. Reports the gross, deducted and net areas. The measurement stays pending and the model's quantities are unchanged.",
+    fixture: "showcase",
+    topics: ["reference measurement", "PDF takeoff", "area deductions", "net area", "shaft", "outlines"],
   },
   {
     name: "fire-evidence",
@@ -2032,6 +2046,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
+  { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
     title: "Buildable footprint of Parcel B-1 from its setbacks (C-117)",
@@ -2493,6 +2508,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Changes nothing. Lists, from ctx.calcs(), each calc's reference cases: how many compare it with a published worked example, a hand calculation or another program, by kind, and how many calcs in each domain have at least one. A calc with none says so. Agreement on one input, not proof a calc is right everywhere.",
     topics: ["reference case", "checked against", "hand check", "worked example", "calc references", "ctx.calcs", "calc verification", "which calcs are checked"],
+  },
+  {
+    name: "seismic-base-shear",
+    title: "Seismic base shear (ASCE 7-22 equivalent lateral force)",
+    builds: "Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: the period, Cs and the limit that sets it, and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).",
+    topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "lateral load", "calc block", "S-701"],
   },
   {
     name: "load-calculation-report",

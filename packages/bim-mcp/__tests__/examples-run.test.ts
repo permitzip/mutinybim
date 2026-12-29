@@ -937,6 +937,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-area-deductions records the G-929 floor plate as two wings less the shaft", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-area-deductions"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // The measurement and its Storybook note.
+    expect(result.steps).toBe(2);
+    expect(result.report).toMatchObject([
+      { label: "Floor plate from the page", value: { outlines: 2, deductions: 1, grossM2: 200, deductedM2: 6, netM2: 194, review: "pending" } },
+    ]);
+    const page = result.model.elements["underlay-g929-floor-plate"] as { referenceMeasurements?: readonly { label: string; deductions?: unknown[]; review: string }[] } | undefined;
+    expect(page?.referenceMeasurements?.map((r) => [r.label, r.deductions?.length ?? 0, r.review])).toEqual([
+      ["Level 2 floor plate less the shaft", 1, "accepted"], ["Floor plate less the shaft (script)", 1, "pending"],
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -1706,6 +1719,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(audit.taggedNotScheduled.map((t) => t.mark)).toEqual(["TA-9"]);
     // Report only: the model gains the sample, nothing more.
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
+  });
+
+  it("clearance-evidence says why each soft clash was reported: the round pair's least gap, the rectangular pair's exact gap", async () => {
+    const result = await run("clearance-evidence");
+    const byLabel = new Map((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(byLabel.get("Soft clash check")).toHaveLength(2);
+    type Body = { read: string; facet?: { value: number } };
+    type Evidence = { status: string; first: Body; second: Body; clearance: { value: number }; gap: { value: number }; least: { value: number } };
+    const round = byLabel.get("Why: round return and supply") as Evidence;
+    const rect = byLabel.get("Why: rectangular return and supply") as Evidence;
+    expect(round).toMatchObject({ status: "measured", first: { read: "sampled" }, second: { read: "exact" } });
+    expect(round.gap.value).toBeGreaterThan(round.clearance.value);
+    expect(round.least.value).toBeLessThan(round.clearance.value);
+    expect(rect).toMatchObject({ status: "measured", first: { read: "exact" }, second: { read: "exact" } });
+    expect(rect.least.value).toBe(rect.gap.value);
+    expect(rect.gap.value).toBeCloseTo(0.022, 4);
   });
 
   it("set-proof reports the callouts that print an unresolved head and reads the issued index against the sheets", async () => {
@@ -2847,6 +2876,22 @@ export default defineScript({
       { label: "Missing inputs", value: [{ input: "pad height", blocks: 6, of: 6 }, { input: "breaker rating", blocks: 2, of: 6 }] },
       { label: "Ranked options", value: "Not ranked: every option is waiting on the same input." },
     ]);
+  }, 120_000);
+
+  it("seismic-base-shear works the ASCE 7-22 base shear, says the S1 floor is not checked without S1, and places the live block", async () => {
+    const result = await run("seismic-base-shear");
+    // Hand check: Ta = 0.028 × 100^0.8 = 1.1147 s; Cs = min(1.0/8 = 0.125, 0.6/(1.1147 × 8) = 0.067283), above 0.044; V = 0.067283 × 6,000 = 403.70 kip.
+    expect(result.report).toEqual([
+      { label: "Seismic base shear (ASCE 7-22 §12.8)", value: { t: "1.1147 s", cs: "0.067283", cs_governs: "Eq. 12.8-3", base_shear: "403.7 kip", s1_floor: "not applicable (S1 < 0.6g)", reference_cases: 3, warnings: [] } },
+      { label: "Without S1", value: [expect.stringMatching(/^Not checked: S1 was not given/)] },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-791");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({ template: "struct.asce7_seismic_base_shear", options: { r: 8, r_source: "ASCE 7-22 Table 12.2-1, steel special moment frame (example value)", hn_ft: 100 } });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("403.696");
+    expect(svg).toContain("SETS Cs");
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {

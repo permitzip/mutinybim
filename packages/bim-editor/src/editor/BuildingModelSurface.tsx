@@ -1109,7 +1109,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
     lastAnnouncedApprovalCountRef.current = pendingMergeApprovals.count
   }, [pendingMergeApprovals.count])
-  const reviewRailActive = !!publishedReview || !redlineReview && (reviewDrawer === 'approval' || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
+  const reviewRailActive = !!publishedReview || !redlineReview && ((reviewDrawer === 'approval' && !!branchReview) || reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
   const gameWalking = useWalking(viewer)
   const propertiesOpen = !gameWalking && (reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null))
@@ -1692,6 +1692,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const openedReview = useRef<string | null>(null)
   useEffect(() => {
+    // A freshness check can temporarily remove the review. Keep the user's
+    // sheet and drawer choice while the same copy stays connected.
+    if (!branchReview && socketLive && connectedId === openedReview.current) return
     if (!branchReview || connectedId !== branchReview.branchId || !socketLive) {
       if (openedReview.current) {
         openedReview.current = null
