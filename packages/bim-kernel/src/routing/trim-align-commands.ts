@@ -326,14 +326,14 @@ export function joinSegmentsAtCorner(
       const pCur = primaryEnd === "start" ? primary.start : primary.end;
       const pDelta = round3(sub3(c, pCur));
       if (len3(pDelta) >= tol) {
-        const moved = chain.attempt({ type: "drag_run", elementId: primary.id, grip: primaryEnd, delta: pDelta });
+        const moved = chain.attempt({ type: "drag_run", exactDelta: true, elementId: primary.id, grip: primaryEnd, delta: pDelta });
         if (!moved.ok) return null;
       }
       const sTarget = round3(add3(c, scale3(intoSecondary, step)));
       const sCur = secondaryEnd === "start" ? secondary.start : secondary.end;
       const sDelta = round3(sub3(sTarget, sCur));
       if (len3(sDelta) >= tol) {
-        const backed = chain.attempt({ type: "drag_run", elementId: secondary.id, grip: secondaryEnd, delta: sDelta });
+        const backed = chain.attempt({ type: "drag_run", exactDelta: true, elementId: secondary.id, grip: secondaryEnd, delta: sDelta });
         if (!backed.ok) continue;
       }
       const routed = chain.attempt({
@@ -460,7 +460,7 @@ function joinTargetIntoBoundaryRun(
       : curPt;
   const delta = round3(sub3(targetStartPos, curPt));
   if (len3(delta) >= tol) {
-    const pulled = chain.attempt({ type: "drag_run", elementId: target.id, grip: moveEnd, delta });
+    const pulled = chain.attempt({ type: "drag_run", exactDelta: true, elementId: target.id, grip: moveEnd, delta });
     if (!pulled.ok) return null;
   }
   const r = chain.attempt({
@@ -567,7 +567,7 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
     const destZ = zAtPlanStation(target, hit.sA, hit.lenA);
     const delta = round3(sub3(p3(hit.point.x, hit.point.y, destZ), curPt));
     if (len3(delta) >= tol) {
-      chain.run({ type: "drag_run", elementId: target.id, grip: moveEnd, delta }, `Trimming/extending ${runLabel(chain.current.elements, target)}`);
+      chain.run({ type: "drag_run", exactDelta: true, elementId: target.id, grip: moveEnd, delta }, `Trimming/extending ${runLabel(chain.current.elements, target)}`);
     }
     count += 1;
   }

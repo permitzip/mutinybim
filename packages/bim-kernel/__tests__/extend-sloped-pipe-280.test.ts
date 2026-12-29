@@ -62,6 +62,15 @@ describe("extending a sloped pipe by a free end", () => {
     expect(next.elements[cap.id]).toMatchObject({ position: seg(next, "d-s1").end });
   });
 
+  it("keeps a specified level displacement when matching an inline connector", () => {
+    const next = commit(m, {
+      type: "drag_run", elementId: "d-s1", grip: "end", exactDelta: true, delta: { x: -150, y: 0, z: 0 },
+    });
+    // The far end absorbs the perpendicular movement to preserve the pipe grade.
+    expect(slopeInPerFt(seg(next, "d-s1"))).toBeCloseTo(0.125, 3);
+    expect(seg(next, "d-s1").end).toEqual({ ...before.end, x: before.end.x - 150 });
+  });
+
   it("a height given with the pull is used as given", () => {
     expect(seg(commit(m, drag("end", 10 * FT, -4 * FALL)), "d-s1").end.z).toBeCloseTo(before.end.z - 4 * FALL, 2);
   });

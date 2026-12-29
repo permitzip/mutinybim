@@ -98,6 +98,8 @@ export const stretchCommandSchemas = [
      * With `delta.z` 0, a free or capped end of a sloped pipe keeps the pipe's grade: it rises or drops as it moves.
      */
     grip: z.enum(["start", "end"]).optional(),
+    /** Use the specified displacement in all three axes, including a zero rise, when matching a known target. */
+    exactDelta: z.boolean().optional(),
     /** A leg pulled back past its elbow turns the other way: its 90° elbows flip, instead of refusing. */
     reroute: z.boolean().optional(),
   }),

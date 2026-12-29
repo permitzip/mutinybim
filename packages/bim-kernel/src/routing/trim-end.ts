@@ -35,9 +35,9 @@ export function moveTrimEnd(
  * other drag: one that gives a height, a level or steep piece, or an end
  * joined to more than a cap, where what it joins decides the height.
  */
-export function dragAtGrade<T extends { readonly elementId: string; readonly delta: RunPoint; readonly grip?: "start" | "end" | undefined }>(model: ModelState, cmd: T): T {
+export function dragAtGrade<T extends { readonly exactDelta?: boolean | undefined; readonly elementId: string; readonly delta: RunPoint; readonly grip?: "start" | "end" | undefined }>(model: ModelState, cmd: T): T {
   const el = model.elements[asElementId(cmd.elementId)];
-  if (!cmd.grip || cmd.delta.z !== 0 || el?.kind !== "run_segment" || el.domain !== "pipe" || el.flex) return cmd;
+  if (cmd.exactDelta || !cmd.grip || cmd.delta.z !== 0 || el?.kind !== "run_segment" || el.domain !== "pipe" || el.flex) return cmd;
   if (el.start.z === el.end.z || !isPitchedOrLevel(el)) return cmd;
   const link = el.links[cmd.grip];
   const joined = link ? model.elements[link.elementId] : undefined;
