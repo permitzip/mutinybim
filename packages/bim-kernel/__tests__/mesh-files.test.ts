@@ -306,7 +306,7 @@ describe("loading a model's mesh files", () => {
     const bodies = new MeshFileBodies();
     const close = bodies.open("m");
     const lifetime = new AbortController();
-    const pending = loadMeshFiles(modelOf(i), { get: async () => bytes }, bodies, lifetime.signal);
+    const pending = loadMeshFiles(modelOf(i), { get: async () => bytes }, bodies, { signal: lifetime.signal });
     // The store has returned, but addInSlices is still awaiting its digest.
     await Promise.resolve();
     lifetime.abort();

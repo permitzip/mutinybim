@@ -71,7 +71,7 @@ export function devServerMeshFiles(modelServer: string, fetchImpl: typeof fetch 
       if (!opened.has(model.modelId)) opened.set(model.modelId, meshFileBodies.open(model.modelId));
       const timeout = AbortSignal.timeout(30_000);
       const limit = AbortSignal.any(signal ? [signal, lifetime.signal, timeout] : [lifetime.signal, timeout]);
-      const result = await loadMeshFiles(shapes, { get: (digest) => get(digest, limit) }, meshFileBodies, limit);
+      const result = await loadMeshFiles(shapes, { get: (digest) => get(digest, limit) }, meshFileBodies, { signal: limit });
       limit.throwIfAborted();
       return result;
     },
