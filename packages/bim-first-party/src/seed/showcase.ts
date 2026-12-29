@@ -18,8 +18,6 @@ import {
   checkUnderlayAlignment,
   type SpecSheetTableSpec,
   type SpecTableOfContents,
-  commandIssueMessage,
-  commandSchema,
   compareElementRemovals,
   compareRegisters,
   layoutBasisOf,
@@ -44,7 +42,6 @@ import {
   snapToLinkedWallFace,
   layoutDesignOptionPair,
   measureDesignOption,
-  installModelSetupHost,
   HANDOFF_FROM_SYSTEM_KEY,
   HANDOFF_TARGET_ID_KEY,
   HANDOFF_TO_SYSTEM_KEY,
@@ -75,7 +72,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { measure, readDurationText } from "@permitzip/bim-units";
-import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
+import { WHOLE_MODEL_READ_SCOPE, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
 import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
@@ -187,6 +184,7 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FND_KEYS, FOUNDATION_TYPE_CLASS, FOOTING_SCHEDULE, PAD_FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById, structureOnlyCategoryOverrides, structurePlanCategoryOverrides } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
+import { addPackSheets } from "./add-on-sheets";
 import { publicationMetadataShowcaseCommands } from "./publication-metadata-showcase";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
 import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
@@ -564,6 +562,7 @@ import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcas
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
+import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
 import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
@@ -1324,10 +1323,10 @@ export function createShowcaseDemoModel(modelId = "showcase-demo", options: { op
     () => true,
     () => {
       const model = addStructuralGridDimensions(addStructuralTags(addOverviewTags(buildShowcase(modelId))));
-      const withPacks = options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
+      const withPacks = options.optIn?.length ? addPackSheets(model, options.optIn, runCmds) : model;
       // Import only after the site and watched room are final. A later site edit invalidates CFD.
-      const plans = runCmds(options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks, showcaseTracerPlans());
-      return runCmds(plans, showcaseTracerSheet(plans));
+      const plans = runCmds(options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks, [...showcaseTracerPlans(), ...velocityPlans()]);
+      return runCmds(plans, [...showcaseTracerSheet(plans), ...velocitySheet(plans)]);
     },
   );
 }
@@ -1419,35 +1418,6 @@ function addStructuralTags(model: ModelState): ModelState {
 export function showcaseInUnits(model: ModelState, unitSystem: UnitSystem): ModelState {
   const current = unitSystemOf(model);
   return current === unitSystem ? model : runCmds(model, [{ type: "set_model_unit_system", unitSystem, expected: current }]);
-}
-
-function addShowcasePacks(model: ModelState, packs: readonly Pack[]): ModelState {
-  const set = PackSet.create(packs);
-  let current: ModelState = { ...model, settings: { ...model.settings, packs: set.pins() } };
-  const restore = installModelSetupHost(() => packs, { resolveSettingsPins: true });
-  try {
-    return withModelStatePacks(current, () => {
-      for (const { packId, rows } of set.rowsByPack(PACK_READ_POINT)) {
-        if (!packs.some((p) => p.manifest.id === packId)) continue;
-        const hook = rows.find((r) => r.id === `${packId}.showcase_commands`);
-        if (!hook) continue;
-        const answer = hook.run(current, { levelId: "L1" }, WHOLE_MODEL_READ_SCOPE);
-        if (isPackRefusal(answer)) throw new Error(`${hook.id}: ${answer.refused}`);
-        if (!answer || typeof answer !== "object" || !("commands" in answer) || !Array.isArray(answer.commands)) {
-          throw new Error(`${hook.id}: return { commands } with an array of edits for the Showcase.`);
-        }
-        const commands = answer.commands.map((raw: unknown, index: number) => {
-          const result = commandSchema.safeParse(raw);
-          if (!result.success) throw new Error(`${hook.id}, command ${index + 1}: ${commandIssueMessage(result.error, raw)}`);
-          return result.data;
-        });
-        current = runCmds(current, commands);
-      }
-      return current;
-    });
-  } finally {
-    restore();
-  }
 }
 
 function buildShowcase(modelId: string): ModelState {
