@@ -463,6 +463,33 @@ export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "request_refused",
 ];
 
+/** Boundary envelope schema for incoming `coordination_state` replies from a model server. */
+export const coordinationStateMessageSchema = z.looseObject({
+  type: z.literal("coordination_state"),
+  requestId: z.string().min(1),
+  policy: z.looseObject({
+    routine: z.enum(["autonomous", "ask_each_time"]),
+  }),
+  view: z.looseObject({
+    note: z.string(),
+    currentLine: z.looseObject({ id: z.string().min(1), name: z.string() }),
+    latestSeq: z.number().int().min(0),
+    lastSeenSeq: z.number().int().min(0),
+    claims: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1) })),
+    dependencies: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1), status: z.string() })),
+    relevantChanges: z.array(z.looseObject({ event: z.looseObject({ seq: z.number().int().min(1) }) })),
+    decisions: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1), status: z.string() })),
+    pendingConfirmations: z.array(z.looseObject({ id: z.string().min(1), line: z.string().min(1) })),
+  }),
+  message: z.string().optional(),
+});
+
+/** Boundary envelope schema for incoming `coordination_changed` invalidation notices. */
+export const coordinationChangedMessageSchema = z.looseObject({
+  type: z.literal("coordination_changed"),
+  latestSeq: z.number().int().min(0),
+});
+
 export function isBranchClientMessage(msg: { readonly type: string }): msg is BranchClientMessage {
   return BRANCH_CLIENT_TYPES.has(msg.type);
 }

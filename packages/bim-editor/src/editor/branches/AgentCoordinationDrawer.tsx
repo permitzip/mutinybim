@@ -659,12 +659,21 @@ interface FrozenDependencyReviewPayload {
   readonly decisionId?: string
 }
 
+interface FrozenGapLineReview {
+  readonly id: string
+  readonly name: string
+  readonly revision?: number
+  readonly drifts: readonly PropertyDelta[]
+  readonly liveBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  readonly livePresence?: Readonly<Record<string, boolean>>
+}
+
 interface FrozenDependencyReviewState {
   readonly payload: FrozenDependencyReviewPayload
   readonly displayStatus: DependencyViewItem['status']
   readonly displayHasClosedSource: boolean
   readonly displayTargetClosedUnmerged: boolean
-  readonly displayHistoryGapLines: readonly { readonly id: string; readonly name: string }[]
+  readonly displayHistoryGapLines: readonly FrozenGapLineReview[]
   readonly displayDriftSourceName?: string
   readonly displayDrifts: readonly PropertyDelta[]
   readonly displayIsMultiElement: boolean
@@ -688,6 +697,12 @@ function dependencyReviewFingerprint(dep: DependencyViewItem): string {
     recoveryPresence: dep.recoveryPresence,
     baselineDrifts: dep.baselineDrifts,
     historyGapLines: dep.historyGapLines,
+    historyGapDetails: dep.historyGapDetails?.map((g) => ({
+      line: g.line,
+      drifts: g.drifts,
+      liveBaseline: g.liveBaseline,
+      livePresence: g.livePresence,
+    })),
   })
 }
 
@@ -753,10 +768,18 @@ function freezeReviewSnapshot(
   const displayRecoveryAbsentIds = Object.entries(dep.recoveryPresence ?? {})
     .filter(([, present]) => present === false)
     .map(([elId]) => elId)
-  const displayHistoryGapLines = (dep.historyGapLines ?? []).map((lineId) => ({
-    id: lineId,
-    name: lineId === 'main' ? 'Main' : branches?.find((b) => b.branchId === lineId)?.name ?? lineId,
-  }))
+  const gapDetailByLine = new Map((dep.historyGapDetails ?? []).map((g) => [g.line, g] as const))
+  const displayHistoryGapLines: FrozenGapLineReview[] = (dep.historyGapLines ?? []).map((lineId) => {
+    const detail = gapDetailByLine.get(lineId)
+    return {
+      id: lineId,
+      name: detail?.lineName ?? (lineId === 'main' ? 'Main' : branches?.find((b) => b.branchId === lineId)?.name ?? lineId),
+      ...(detail?.revision !== undefined ? { revision: detail.revision } : {}),
+      drifts: detail?.drifts ? [...detail.drifts] : [],
+      ...(detail?.liveBaseline ? { liveBaseline: detail.liveBaseline } : {}),
+      ...(detail?.livePresence ? { livePresence: detail.livePresence } : {}),
+    }
+  })
   return {
     payload: {
       id: dep.id,
@@ -937,69 +960,90 @@ function DependencyCard({
           {reviewSnapshot.displayStatus === 'unverified' &&
           !reviewSnapshot.displayHasClosedSource &&
           reviewSnapshot.displayHistoryGapLines.length > 0 ? (
-            <div className="flex flex-col gap-1.5 rounded border border-(--mutiny-border) bg-(--mutiny-panel) p-2" data-testid="coordination-dep-gap-actions">
+            <div className="flex flex-col gap-2 rounded border border-(--mutiny-border) bg-(--mutiny-panel) p-2" data-testid="coordination-dep-gap-actions">
               <p className="text-[11px] text-(--mutiny-muted)">
-                History gap detected. Verify unchanged below, or resolve each affected branch directly:
+                History gap detected. Review the live differences below to adopt a branch or keep your current baseline:
               </p>
-              {reviewSnapshot.displayHistoryGapLines.map((gap) => (
-                <div key={gap.id} className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-xs font-medium text-(--mutiny-text) [overflow-wrap:anywhere]">{gap.name}</span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 px-2 text-[11px]"
-                      disabled={busy !== null || !reviewedAssumption.trim()}
-                      data-testid={`coordination-dep-gap-adopt-${gap.id}`}
-                      onClick={() => {
-                        setBusy('review')
-                        const {
-                          expectedBaseline: _eb,
-                          expectedPresence: _ep,
-                          expectedSourceRevision: _er,
-                          expectedEventSeq: _es,
-                          ...basePayload
-                        } = reviewSnapshot.payload
-                        void onMarkReviewed(
-                          { ...basePayload, reviewFromLine: gap.id, keepBaseline: undefined },
-                          reviewedAssumption.trim(),
-                        )
-                          .then(() => setReviewSnapshot(null))
-                          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : `Could not adopt ${gap.name}.`))
-                          .finally(() => setBusy(null))
-                      }}
-                    >
-                      Adopt {gap.name}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-2 text-[11px]"
-                      disabled={busy !== null || !reviewedAssumption.trim()}
-                      data-testid={`coordination-dep-gap-keep-${gap.id}`}
-                      onClick={() => {
-                        setBusy('review')
-                        const {
-                          expectedBaseline: _eb,
-                          expectedPresence: _ep,
-                          expectedSourceRevision: _er,
-                          expectedEventSeq: _es,
-                          ...basePayload
-                        } = reviewSnapshot.payload
-                        void onMarkReviewed(
-                          { ...basePayload, reviewFromLine: gap.id, keepBaseline: true },
-                          reviewedAssumption.trim(),
-                        )
-                          .then(() => setReviewSnapshot(null))
-                          .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not keep baseline.'))
-                          .finally(() => setBusy(null))
-                      }}
-                    >
-                      Keep my baseline
-                    </Button>
+              {reviewSnapshot.displayHistoryGapLines.map((gap) => {
+                const gapHasSnapshot = Boolean(gap.liveBaseline || gap.livePresence)
+                const gapGuards = {
+                  ...(reviewSnapshot.payload.expectedEventSeq !== undefined
+                    ? { expectedEventSeq: reviewSnapshot.payload.expectedEventSeq }
+                    : {}),
+                  ...(gap.liveBaseline ? { expectedBaseline: gap.liveBaseline } : {}),
+                  ...(gap.livePresence ? { expectedPresence: gap.livePresence } : {}),
+                  ...(!gapHasSnapshot && gap.revision !== undefined ? { expectedSourceRevision: gap.revision } : {}),
+                }
+                const buildGapPayload = (keepBaseline?: boolean): FrozenDependencyReviewPayload => {
+                  const {
+                    expectedBaseline: _eb,
+                    expectedPresence: _ep,
+                    expectedSourceRevision: _er,
+                    expectedEventSeq: _es,
+                    ...basePayload
+                  } = reviewSnapshot.payload
+                  return {
+                    ...basePayload,
+                    reviewFromLine: gap.id,
+                    ...(keepBaseline ? { keepBaseline: true } : { keepBaseline: undefined }),
+                    ...gapGuards,
+                  }
+                }
+                return (
+                  <div key={gap.id} className="flex flex-col gap-1.5 rounded border border-(--mutiny-border) bg-(--mutiny-subtle) p-2">
+                    <span className="text-xs font-medium text-(--mutiny-text) [overflow-wrap:anywhere]">{gap.name}</span>
+                    {gap.drifts.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5" data-testid={`coordination-dep-gap-drifts-${gap.id}`}>
+                        {gap.drifts.map((d) => (
+                          <DeltaPill
+                            key={`gap:${gap.id}:${d.elementId ?? ''}:${d.field}:${String(d.next)}`}
+                            delta={d}
+                            showElement={reviewSnapshot.displayIsMultiElement || new Set(gap.drifts.map((x) => x.elementId).filter(Boolean)).size > 1}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-(--mutiny-muted)">
+                        Live values on {gap.name} could not be preloaded; open {gap.name} to inspect before adopting.
+                      </span>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[11px]"
+                        disabled={busy !== null || reviewFormStale || !reviewedAssumption.trim()}
+                        data-testid={`coordination-dep-gap-adopt-${gap.id}`}
+                        onClick={() => {
+                          setBusy('review')
+                          void onMarkReviewed(buildGapPayload(false), reviewedAssumption.trim())
+                            .then(() => setReviewSnapshot(null))
+                            .catch((err: unknown) => toast.error(err instanceof Error ? err.message : `Could not adopt ${gap.name}.`))
+                            .finally(() => setBusy(null))
+                        }}
+                      >
+                        Adopt {gap.name}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        disabled={busy !== null || reviewFormStale || !reviewedAssumption.trim()}
+                        data-testid={`coordination-dep-gap-keep-${gap.id}`}
+                        onClick={() => {
+                          setBusy('review')
+                          void onMarkReviewed(buildGapPayload(true), reviewedAssumption.trim())
+                            .then(() => setReviewSnapshot(null))
+                            .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not keep baseline.'))
+                            .finally(() => setBusy(null))
+                        }}
+                      >
+                        Keep my baseline
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           ) : null}
           {reviewFormStale ? (
@@ -1018,7 +1062,7 @@ function DependencyCard({
             <Button
               size="sm"
               className="h-7 px-2.5 text-xs"
-              disabled={busy !== null || !reviewedAssumption.trim()}
+              disabled={busy !== null || reviewFormStale || !reviewedAssumption.trim()}
               data-testid="coordination-dep-save-review"
               onClick={() => {
                 if (!reviewSnapshot) return

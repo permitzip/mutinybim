@@ -36,7 +36,20 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import {
+  BRANCH_SERVER_TYPES,
+  BRANCHES_COORDINATION_FEATURE,
+  BRANCHES_DISCARD_CHANGES_FEATURE,
+  BRANCHES_MERGE_INTO_FEATURE,
+  MERGE_SELECTION_FEATURE,
+  BRANCHES_SESSIONS_FEATURE,
+  HISTORY_REVISION_READS_FEATURE,
+  HISTORY_UNDO_READS_FEATURE,
+  coordinationChangedMessageSchema,
+  coordinationStateMessageSchema,
+  type BranchClientMessage,
+  type BranchServerMessage,
+} from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -292,8 +305,11 @@ const welcomeIdentity = z.object({ copyGeneration: z.string().uuid().optional() 
 function isServerMessage(value: unknown): value is ServerMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const type = value.type;
-  return typeof type === "string" && SERVER_TYPES.has(type)
-    && (type !== "welcome" || welcomeIdentity.safeParse(value).success);
+  if (typeof type !== "string" || !SERVER_TYPES.has(type)) return false;
+  if (type === "welcome") return welcomeIdentity.safeParse(value).success;
+  if (type === "coordination_state") return coordinationStateMessageSchema.safeParse(value).success;
+  if (type === "coordination_changed") return coordinationChangedMessageSchema.safeParse(value).success;
+  return true;
 }
 
 function samePending(a: readonly CommandRequest[], b: readonly CommandRequest[]): boolean {

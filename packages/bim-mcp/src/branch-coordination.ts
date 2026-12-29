@@ -75,6 +75,7 @@ export function coordinationLines(
       add(dep.liveSourceLine);
       for (const srcLine of dep.baselineSourceLines ?? []) add(srcLine);
       for (const gapLine of dep.historyGapLines ?? []) add(gapLine);
+      for (const detail of dep.historyGapDetails ?? []) add(detail.line);
     }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);
@@ -267,6 +268,7 @@ export async function readBranchCoordination(
         recoveryBaseline: _dropRecoveryBaseline,
         recoveryPresence: _dropRecoveryPresence,
         historyGapLines: _dropHistoryGapLines,
+        historyGapDetails: _dropHistoryGapDetails,
         baselineFieldMeta: _dropFieldMeta,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,
@@ -300,9 +302,11 @@ export async function readBranchCoordination(
       liveBaseline: rawLiveBaseline,
       livePresence: rawLivePresence,
       historyGapLines: rawGapLines,
+      historyGapDetails: rawGapDetails,
       ...depWithoutLive
     } = dep;
     const filteredGapLines = rawGapLines?.filter((ln) => keepLine(ln));
+    const filteredGapDetails = rawGapDetails?.filter((d) => keepLine(d.line));
     return {
       ...depWithoutLive,
       ...(!liveSourceUnreadable && rawLiveLine ? { liveSourceLine: rawLiveLine } : {}),
@@ -310,6 +314,7 @@ export async function readBranchCoordination(
       ...(!liveSourceUnreadable && rawLiveBaseline ? { liveBaseline: rawLiveBaseline } : {}),
       ...(!liveSourceUnreadable && rawLivePresence ? { livePresence: rawLivePresence } : {}),
       ...(filteredGapLines && filteredGapLines.length > 0 ? { historyGapLines: filteredGapLines } : {}),
+      ...(filteredGapDetails && filteredGapDetails.length > 0 ? { historyGapDetails: filteredGapDetails } : {}),
       status,
       matchingEvents: filteredEvents,
       ...(filteredDrifts && filteredDrifts.length > 0 ? { baselineDrifts: filteredDrifts } : { baselineDrifts: undefined }),
@@ -391,12 +396,22 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
             ...(d.closedBaselineLines && d.closedBaselineLines.length > 0 ? { closed_baseline_lines: d.closedBaselineLines } : {}),
             ...(d.targetClosedUnmerged ? { target_closed_unmerged: true } : {}),
             ...(d.historyGapLines && d.historyGapLines.length > 0 ? { history_gap_lines: d.historyGapLines } : {}),
+            ...(d.historyGapDetails && d.historyGapDetails.length > 0
+              ? {
+                  history_gap_details: d.historyGapDetails.map((g) => ({
+                    line: g.line,
+                    branch: g.lineName,
+                    ...(g.revision !== undefined ? { revision: g.revision } : {}),
+                    ...(g.drifts.length > 0 ? { drifts: g.drifts } : {}),
+                  })),
+                }
+              : {}),
             reason: d.sourceRedacted
               ? "A contributing branch is restricted; baseline cannot be verified from your access."
               : d.closedBaselineLines && d.closedBaselineLines.length > 0
                 ? "A contributing branch closed without merging; recapture affected values from your branch before relying on it."
                 : d.historyGapLines && d.historyGapLines.length > 0
-                  ? "A coordination publish failure or index cap left history incomplete; review changed branches explicitly with reviewFromLine or re-save by id to verify open branches."
+                  ? "A coordination publish failure or index cap left history incomplete; pass reviewFromLine to adopt a gapped branch, pass reviewFromLine with keepBaseline: true to acknowledge it while keeping your current baseline, or re-save by id (without reviewFromLine) to verify unchanged branches."
                   : "Unread branches or incomplete history prevented live verification; re-save by id (without reviewFromLine) to verify open branches while preserving accepted values.",
           })),
         }

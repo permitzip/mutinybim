@@ -494,24 +494,29 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       />,
     )
 
-    // Codex R13 B6: The visible review form MUST stay frozen on 12,400 lb (matching what Save submits!) and show the stale notice.
+    // The visible review form MUST stay frozen on 12,400 lb, show the stale notice, and disable saving until Cancel + reopen.
     const reviewForm = screen.getByTestId('coordination-dep-review-form')
     expect(reviewForm).toHaveTextContent('12,400')
     expect(reviewForm).not.toHaveTextContent('15,000')
     expect(screen.getByTestId('coordination-dep-review-stale')).toBeVisible()
+    expect(screen.getByTestId('coordination-dep-save-review')).toBeDisabled()
 
-    fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Beams resized for 12,400 lb' } })
+    // Cancel and reopen picks up the latest 15,000 lb snapshot cleanly and submits exact frozen guards (omitting expectedSourceRevision).
+    fireEvent.click(screen.getByText('Cancel'))
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    expect(screen.getByTestId('coordination-dep-review-form')).toHaveTextContent('15,000')
+    expect(screen.queryByTestId('coordination-dep-review-stale')).toBeNull()
+    fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Beams resized for 15,000 lb' } })
     fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
     await waitFor(() => expect(recordDependency).toHaveBeenCalledTimes(1))
-    // Must submit the FROZEN snapshot (12,400 lb / seq 12 / livePresence, NOT the unseen 15,000 lb / seq 13) and omit expectedSourceRevision when liveBaseline is bound!
     expect(recordDependency).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'dep-rtu-review',
         reviewFromLine: 'b-mech',
-        expectedBaseline: { 'rtu-1': { weight: 12400 } },
+        expectedBaseline: { 'rtu-1': { weight: 15000 } },
         expectedPresence: { 'rtu-1': true },
-        expectedEventSeq: 12,
-        assumption: 'Beams resized for 12,400 lb',
+        expectedEventSeq: 13,
+        assumption: 'Beams resized for 15,000 lb',
       }),
     )
     expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('expectedSourceRevision')
@@ -1032,7 +1037,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(forms[forms.length - 1]).toHaveTextContent(/3,700 mm/)
   })
 
-  it('offers direct Adopt and Keep my baseline actions in the review form when a dependency has historyGapLines', async () => {
+  it('offers direct Adopt and Keep my baseline actions with live drifts, frozen guards, and stale-state disable when a dependency has historyGapLines', async () => {
     const viewWithGap: CoordinationView = {
       ...SAMPLE_VIEW,
       dependencies: [
@@ -1044,7 +1049,29 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
           liveBaseline: undefined,
           liveSourceLine: undefined,
           matchingEvents: [],
+          evaluatedAtSeq: 13,
           historyGapLines: ['branch-mech'],
+          historyGapDetails: [
+            {
+              line: 'branch-mech',
+              lineName: 'Mechanical Option A',
+              revision: 42,
+              drifts: [
+                {
+                  field: 'elevationMm',
+                  label: 'Elevation',
+                  elementId: 'lvl-x',
+                  previous: 3000,
+                  next: 4200,
+                  unit: 'mm',
+                  sourceLine: 'branch-mech',
+                  sourceBranchName: 'Mechanical Option A',
+                },
+              ],
+              liveBaseline: { 'lvl-x': { elevationMm: 4200 } },
+              livePresence: { 'lvl-x': true },
+            },
+          ],
         },
       ],
       relevantChanges: [],
@@ -1052,7 +1079,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       decisions: [],
     }
     const board = makeBoard({ state: { status: 'ready', view: viewWithGap, policy: { routine: 'autonomous' } } })
-    render(
+    const { rerender } = render(
       <AgentCoordinationDrawer
         board={board}
         connected
@@ -1068,6 +1095,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     fireEvent.click(screen.getByTestId('coordination-tab-changes'))
     fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
     expect(screen.getByTestId('coordination-dep-gap-actions')).toBeVisible()
+    expect(screen.getByTestId('coordination-dep-gap-drifts-branch-mech')).toHaveTextContent(/4,200 mm/)
     expect(screen.getByTestId('coordination-dep-save-review')).toHaveTextContent('Verify unchanged')
 
     fireEvent.click(screen.getByTestId('coordination-dep-gap-keep-branch-mech'))
@@ -1077,11 +1105,14 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
           id: 'dep-gap-ui',
           reviewFromLine: 'branch-mech',
           keepBaseline: true,
+          expectedEventSeq: 13,
+          expectedBaseline: { 'lvl-x': { elevationMm: 4200 } },
+          expectedPresence: { 'lvl-x': true },
         }),
       )
     })
 
-    // Reopen and adopt the gapped branch directly:
+    // Reopen and adopt the gapped branch directly with frozen guards:
     fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
     fireEvent.click(screen.getByTestId('coordination-dep-gap-adopt-branch-mech'))
     await waitFor(() => {
@@ -1090,8 +1121,45 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
           id: 'dep-gap-ui',
           reviewFromLine: 'branch-mech',
           keepBaseline: undefined,
+          expectedEventSeq: 13,
+          expectedBaseline: { 'lvl-x': { elevationMm: 4200 } },
+          expectedPresence: { 'lvl-x': true },
         }),
       )
     })
+
+    // Reopen and simulate newer values arriving (5100 mm) -> stale warning disables Adopt, Keep, and Verify unchanged!
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    const updatedView: CoordinationView = {
+      ...viewWithGap,
+      dependencies: [
+        {
+          ...viewWithGap.dependencies[0]!,
+          evaluatedAtSeq: 14,
+          historyGapDetails: [
+            {
+              ...viewWithGap.dependencies[0]!.historyGapDetails![0]!,
+              liveBaseline: { 'lvl-x': { elevationMm: 5100 } },
+            },
+          ],
+        },
+      ],
+    }
+    rerender(
+      <AgentCoordinationDrawer
+        board={makeBoard({ state: { status: 'ready', view: updatedView, policy: { routine: 'autonomous' } } })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    expect(screen.getByTestId('coordination-dep-review-stale')).toBeVisible()
+    expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeDisabled()
+    expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeDisabled()
+    expect(screen.getByTestId('coordination-dep-save-review')).toBeDisabled()
   })
 })

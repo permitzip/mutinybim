@@ -1132,6 +1132,35 @@ export class BranchService {
     return cur.baseRevision;
   }
 
+  private async isDescendantLine(candidateLine: string, ancestorLine: string): Promise<boolean> {
+    if (candidateLine === MAIN_LINE_ID || candidateLine === ancestorLine) return false;
+    const registry = this.opts.registry;
+    if (isLineageStore(registry)) {
+      const rows = await registry.rows(this.baseModelId);
+      const byId = new Map(rows.map((r) => [r.lineage.id, r.lineage] as const));
+      let cur = byId.get(candidateLine);
+      const seen = new Set<string>();
+      while (cur && cur.parent) {
+        if (cur.parent.lineageId === ancestorLine) return true;
+        if (seen.has(cur.id)) return false;
+        seen.add(cur.id);
+        cur = byId.get(cur.parent.lineageId);
+      }
+      return false;
+    }
+    const all = await registry.list(this.baseModelId);
+    const byId = new Map(all.map((b) => [b.branchId, b]));
+    let cur = byId.get(candidateLine);
+    const seen = new Set<string>();
+    while (cur && cur.parentBranchId && cur.parentBranchId !== MAIN_LINE_ID) {
+      if (cur.parentBranchId === ancestorLine) return true;
+      if (seen.has(cur.branchId)) return false;
+      seen.add(cur.branchId);
+      cur = byId.get(cur.parentBranchId);
+    }
+    return false;
+  }
+
   private async closedLineSet(): Promise<ReadonlySet<string>> {
     const branches = await this.opts.registry.list(this.baseModelId);
     const closed = new Set<string>();
@@ -1833,6 +1862,15 @@ export class BranchService {
             }
             const gapSnap = captureElementBaseline(gapHead, item.elementIds, item.fields);
             const gapLabel = readableLines.get(gapLine) ?? (gapLine === MAIN_LINE_ID ? "Main" : gapLine);
+            const gapFieldLabelOf = (elId: string, f: string): string | undefined =>
+              fieldMetaForElement(gapHead, elId, f)?.label ??
+              (currentHead ? fieldMetaForElement(currentHead, elId, f)?.label : undefined);
+            const canonGapField = createCanonicalFieldResolver({
+              ...(item.fields ? { watchedFields: item.fields } : {}),
+              callerSnap: callerBaselineSnap,
+              sourceSnap: gapSnap,
+              fieldLabelOf: gapFieldLabelOf,
+            });
             for (const elId of item.elementIds) {
               const wasTrackedEl = existingElSet.has(elId);
               const existingBag = wasTrackedEl ? existingDep.baseline?.[elId] : undefined;
@@ -1840,11 +1878,22 @@ export class BranchService {
               const basePres = wasTrackedEl
                 ? (existingDep.baselinePresence?.[elId] ?? Boolean(existingBag))
                 : callerBag !== undefined;
-              const baseBag = wasTrackedEl
+              const rawBaseBag = wasTrackedEl
                 ? existingBag
                   ? { ...(callerBag ?? {}), ...existingBag }
                   : callerBag
                 : callerBag;
+              // Filter existing baseline keys through the requested canonical field scope so narrowing
+              // a dependency (e.g. `["name", "elevationMm"]` -> `["name"]`) never checks dropped fields.
+              let baseBag: Record<string, unknown> | undefined;
+              if (rawBaseBag) {
+                baseBag = {};
+                for (const [f, v] of Object.entries(rawBaseBag)) {
+                  const cf = canonGapField(elId, f);
+                  if (!cf) continue;
+                  if (!(cf in baseBag) || f === cf) baseBag[cf] = v;
+                }
+              }
               const gapBag = gapSnap[elId];
               const gapPres = gapBag !== undefined;
               if (basePres !== gapPres) {
@@ -2198,6 +2247,25 @@ export class BranchService {
               baselineSourceLine && currentState
                 ? appearedElementsOnLineWithSeq(currentState.events, baselineSourceLine, currentState.touchedByLine)
                 : new Map<string, number>();
+            const callerCreatedIds = new Set<string>();
+            if (currentState?.touchedByLine?.[currentLine]) {
+              for (const elId of item.elementIds) {
+                if ("__created__" in (currentState.touchedByLine[currentLine]?.[elId] ?? {})) {
+                  callerCreatedIds.add(elId);
+                }
+              }
+            }
+            let mainSnapForGap: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+            if (sourceHasGap) {
+              if (baselineSourceLine === MAIN_LINE_ID) {
+                mainSnapForGap = currentBaselineSnap;
+              } else if (currentLine === MAIN_LINE_ID) {
+                mainSnapForGap = callerBaselineSnap;
+              } else if (readableLines.has(MAIN_LINE_ID) && this.opts.readLineHead) {
+                const loadedMain = await this.opts.readLineHead(MAIN_LINE_ID).catch(() => null);
+                if (loadedMain) mainSnapForGap = captureElementBaseline(loadedMain, item.elementIds, item.fields);
+              }
+            }
             const merged = mergeReviewedBaselineDetailed({
               elementIds: item.elementIds,
               ...(item.fields ? { watchedFields: item.fields } : {}),
@@ -2222,6 +2290,8 @@ export class BranchService {
               appearedSeqOnSource: appSeqOnSource,
               replaceAll: isExplicitTarget,
               ...(sourceHasGap ? { sourceHasGap: true } : {}),
+              ...(mainSnapForGap ? { mainSnap: mainSnapForGap } : {}),
+              ...(callerCreatedIds.size > 0 ? { callerCreatedIds } : {}),
               expectedBaseline: item.expectedBaseline,
               ...(closedUnmergedContributors.size > 0 ? { closedUnmergedLines: closedUnmergedContributors } : {}),
               fieldLabelOf,
@@ -2454,6 +2524,19 @@ export class BranchService {
                   if (prevPresSeq === undefined || latestPresEv <= prevPresSeq || reviewedLinePresence[peerLine]?.[elId] === peerPresent) {
                     recordPresenceCheckpoint(peerLine, elId, peerPresent);
                   }
+                } else if (
+                  !existingDep &&
+                  !explicitBaselineSource &&
+                  !peerPresent &&
+                  mergedPresent &&
+                  currentLine !== MAIN_LINE_ID &&
+                  "__created__" in (currentState?.touchedByLine?.[currentLine]?.[elId] ?? {}) &&
+                  !(elId in (currentState?.touchedByLine?.[peerLine] ?? {})) &&
+                  !(peerLine !== MAIN_LINE_ID && (await this.isDescendantLine(peerLine, currentLine)))
+                ) {
+                  // For a newly created element exclusive to this branch, record expected absence on Main and
+                  // non-descendant siblings so an overflowed Main or unrelated peer gap never nags `unverified`.
+                  recordPresenceCheckpoint(peerLine, elId, false);
                 }
 
                 if (peerBag) {
@@ -2559,6 +2642,7 @@ export class BranchService {
                   const peerBag = peerSnap[elId];
                   const peerPres = peerBag !== undefined;
                   if (newPres !== peerPres) {
+                    if (revPresMap[peerLine]?.[elId] === peerPres) continue;
                     peerMatchesNewBaseline = false;
                     break;
                   }

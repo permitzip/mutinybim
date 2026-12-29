@@ -35,6 +35,7 @@ import {
   authorizeConnection,
   type CommitOutcome,
 } from "../src";
+import { coordinationChangedMessageSchema, coordinationStateMessageSchema } from "../src/branches/protocol";
 import type { PrincipalLineage } from "../src/authorization";
 
 const MODEL = "coord-campus";
@@ -3205,6 +3206,347 @@ describe("cross-branch coordination sync service (#2793)", () => {
       // `dep-alias` watches `rtu-r16` (unchanged on Main AND Mech), so Main's 4,000+ overflow must NOT nag `unverified`!
       expect(afterMainOverflow.view.dependencies.find((d) => d.id === "dep-alias")?.status).toBe("holds");
     }
+
+    mechAlice.close();
+    powerAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
+
+  test("preserves multi-branch baselines on gapped adoption, avoids false creation alerts on local edits, catches whole-element newly populated and >24 parameters, supports narrowing during gaps, enforces guarded gap actions, isolates mixed-area spec previews, and validates sync coordination envelopes", async () => {
+    // 0. Sync boundary Zod validation rejects damaged coordination envelopes.
+    expect(coordinationStateMessageSchema.safeParse({ type: "coordination_state", requestId: "r1", view: null }).success).toBe(false);
+    expect(coordinationChangedMessageSchema.safeParse({ type: "coordination_changed", latestSeq: "bad" }).success).toBe(false);
+    expect(coordinationChangedMessageSchema.safeParse({ type: "coordination_changed", latestSeq: 4 }).success).toBe(true);
+
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, canManage: true, displayName: "Alice" }, "r17-main");
+    await settle();
+
+    const rtuDef = exampleRooftopUnit();
+    const thirtyParamDefs = Array.from({ length: 30 }, (_, i) => ({
+      name: `k${String(i).padStart(2, "0")}`,
+      label: `Param ${i}`,
+      kind: "number" as const,
+    }));
+    const thirtyParams: Record<string, number> = {};
+    for (let i = 0; i < 30; i += 1) thirtyParams[`k${String(i).padStart(2, "0")}`] = 100 + i;
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-x"), name: "Level X", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-y"), name: "Level Y", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-z"), name: "Level Z", elevationMm: 3000 });
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-x"),
+      typeId: "pt-rtu-x",
+      partType: {
+        ...rtuDef,
+        instanceParams: [...(rtuDef.instanceParams ?? []), ...thirtyParamDefs],
+        typeValues: { ...rtuDef.typeValues, weight: 10800, manufacturer: "Acme" },
+      },
+      levelId: asElementId("lvl-x"),
+      discipline: "mechanical",
+      position: { x: 0, y: 0 },
+      mark: "RTU-X",
+      values: thirtyParams,
+    });
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-y"),
+      typeId: "pt-rtu-y",
+      partType: {
+        ...rtuDef,
+        typeValues: { ...rtuDef.typeValues, weight: 8000, manufacturer: "Acme" },
+      },
+      levelId: asElementId("lvl-y"),
+      discipline: "mechanical",
+      position: { x: 5000, y: 0 },
+      mark: "RTU-Y",
+      values: {},
+    });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech R17" });
+    const powerB = await mainAlice.client.request({ type: "branch_create", name: "Power R17" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct R17" });
+    if (mechB.type !== "branch_saved" || powerB.type !== "branch_saved" || structB.type !== "branch_saved") {
+      throw new Error("branch_create failed");
+    }
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const powerServed = (await host.open(powerB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r17-mech");
+    const powerAlice = connect(powerServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r17-power");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r17-struct");
+    await settle();
+
+    // 1. Mixed-area batch preview: weight edit on Level X + manufacturer-only edit on Level Y MUST NOT suggest Level Y claim!
+    await structBob.client.request({
+      type: "coordination_claim_set",
+      claim: { title: "Structural Level Y", scope: { disciplines: ["structure"], areas: ["Level Y"] } },
+    });
+    const beforeMixed = await mechServed.sequencer.head();
+    mechAlice.client.submit({
+      type: "batch_edits",
+      commands: [
+        { type: "set_parameters", id: asElementId("rtu-x"), scope: "type", values: { weight: 12400 } },
+        { type: "set_parameters", id: asElementId("rtu-y"), scope: "type", values: { manufacturer: "Beta" } },
+      ],
+    });
+    await settle();
+    const afterMixed = await mechServed.sequencer.head();
+    const mechReadMixed = await mechAlice.client.request({ type: "coordination_read" });
+    expect(mechReadMixed.type).toBe("coordination_state");
+    if (mechReadMixed.type === "coordination_state") {
+      const preview = evaluateCoordinationForEdit({
+        view: mechReadMixed.view,
+        model: afterMixed,
+        beforeModel: beforeMixed,
+        touchedIds: ["pt-rtu-x", "pt-rtu-y"],
+      });
+      expect(preview.suggestedImpacts).toHaveLength(0);
+    }
+
+    // 2. Whole-element dep catches newly populated unset parameter (`room: null -> "new room"`) AND >24th parameter (`k29`) during a gap!
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-y"), scope: "instance", values: { room: "new room" } });
+    await settle();
+    const wholeNewField = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-whole-room", kind: "element", elementIds: ["rtu-y"], assumption: "Whole RTU-Y" }],
+    });
+    expect(wholeNewField.type).toBe("coordination_state");
+    if (wholeNewField.type === "coordination_state") {
+      const dep = wholeNewField.view.dependencies.find((d) => d.id === "dep-whole-room");
+      expect(dep?.status).toBe("changed");
+      expect(dep?.baselineDrifts?.some((d) => d.field.endsWith("room") && d.next === "new room")).toBe(true);
+    }
+
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-whole-30", kind: "element", elementIds: ["rtu-x"], assumption: "Whole RTU-X (30 params)" }],
+    });
+    // First accept Mech's 12,400 weight on dep-whole-30, then change k29 to 999 during a simulated gap.
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-whole-30", kind: "element", reviewFromLine: mechB.branch.branchId, elementIds: ["rtu-x"], assumption: "Whole RTU-X at 12,400" }],
+    });
+    const preK29Seq = (await host.registry.coordination(MODEL)).nextSeq;
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-x"), scope: "instance", values: { k29: 999 } });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const keepEvents = st.events.filter((e) => !(e.sourceLine === mechB.branch.branchId && e.seq >= preK29Seq));
+      const nextTouched = { ...(st.touchedByLine ?? {}) };
+      if (nextTouched[mechB.branch.branchId]?.["rtu-x"]) {
+        const cleaned = { ...nextTouched[mechB.branch.branchId]!["rtu-x"] };
+        delete cleaned.k29;
+        delete cleaned.valuesk29;
+        delete cleaned.param29;
+        nextTouched[mechB.branch.branchId] = { ...nextTouched[mechB.branch.branchId], "rtu-x": cleaned };
+      }
+      return markCoordinationHistoryGap({ ...st, events: keepEvents, touchedByLine: nextTouched }, mechB.branch.branchId, 50);
+    });
+    const k29Read = await structBob.client.request({ type: "coordination_read" });
+    expect(k29Read.type).toBe("coordination_state");
+    if (k29Read.type === "coordination_state") {
+      const dep = k29Read.view.dependencies.find((d) => d.id === "dep-whole-30");
+      expect(dep?.status).not.toBe("holds");
+      expect(dep?.historyGapDetails?.[0]?.drifts.some((d) => d.field.endsWith("k29") && d.next === 999)).toBe(true);
+    }
+
+    // 3. Local edits never trigger false "changed on Main" alerts across widening, field addition, or nested parent override!
+    structBob.client.submit({ type: "update_level", levelId: asElementId("lvl-z"), elevationMm: 3700 });
+    await settle();
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [
+        { id: "dep-b2-widen", kind: "element", elementIds: ["lvl-y"], fields: ["elevationMm"], assumption: "Y=3000" },
+        { id: "dep-b2-field", kind: "element", elementIds: ["lvl-z"], fields: ["name"], assumption: "Z name" },
+      ],
+    });
+    const b2WidenEl = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b2-widen", kind: "element", elementIds: ["lvl-y", "lvl-z"], fields: ["elevationMm"], assumption: "Y + local Z=3700" }],
+    });
+    expect(b2WidenEl.type).toBe("coordination_state");
+    if (b2WidenEl.type === "coordination_state") {
+      expect(b2WidenEl.view.dependencies.find((d) => d.id === "dep-b2-widen")?.status).toBe("holds");
+    }
+    const b2AddField = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b2-field", kind: "element", elementIds: ["lvl-z"], fields: ["name", "elevationMm"], assumption: "Z name + local 3700" }],
+    });
+    expect(b2AddField.type).toBe("coordination_state");
+    if (b2AddField.type === "coordination_state") {
+      expect(b2AddField.view.dependencies.find((d) => d.id === "dep-b2-field")?.status).toBe("holds");
+    }
+
+    // Nested child branch overriding parent-created element stays `holds` (using clean non-gapped Power parent).
+    powerAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-parent"), name: "Parent Lvl", elevationMm: 6000 });
+    await settle();
+    const childB = await powerAlice.client.request({ type: "branch_create", name: "Power Child R17" });
+    if (childB.type !== "branch_saved") throw new Error("child branch failed");
+    const childServed = (await host.open(childB.branch.modelId))!;
+    const childBob = connect(childServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r17-child");
+    await settle();
+    childBob.client.submit({ type: "update_level", levelId: asElementId("lvl-parent"), elevationMm: 6500 });
+    await settle();
+    const childDep = await childBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-child-own", kind: "element", elementIds: ["lvl-parent"], fields: ["elevationMm"], assumption: "Child override 6500" }],
+    });
+    expect(childDep.type).toBe("coordination_state");
+    if (childDep.type === "coordination_state") {
+      // `dep-child-own` watches `lvl-parent` (absent on gapped Mech, present at 6000 on non-gapped Power) -> NOT `changed`!
+      expect(childDep.view.dependencies.find((d) => d.id === "dep-child-own")?.status).not.toBe("changed");
+      expect(childDep.view.dependencies.find((d) => d.id === "dep-child-own")?.baselineDrifts).toBeUndefined();
+    }
+    childBob.close();
+
+    // 4. Narrowing `["name", "elevationMm"]` -> `["name"]` after an unchanged gap succeeds (`holds`)!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-narrow-gap", kind: "element", elementIds: ["lvl-y"], fields: ["name", "elevationMm"], assumption: "Y name+elev" }],
+    });
+    await host.registry.changeCoordination(MODEL, (st) => markCoordinationHistoryGap(st, powerB.branch.branchId, 10));
+    const narrowedGap = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-narrow-gap", kind: "element", elementIds: ["lvl-y"], fields: ["name"], assumption: "Y name only" }],
+    });
+    expect(narrowedGap.type).toBe("coordination_state");
+    if (narrowedGap.type === "coordination_state") {
+      expect(narrowedGap.view.dependencies.find((d) => d.id === "dep-narrow-gap")?.status).toBe("holds");
+    }
+
+    // 5. Gapped adoption NEVER erases accepted peer values or caller's own elements!
+    // Row 1: Overflowed Main + Struct accepted Mech RTU weight 12,400 + Struct accepts Main's unrelated lvl-y edit -> weight stays 12,400!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-main", kind: "element", elementIds: ["rtu-x", "lvl-y"], fields: ["weight", "elevationMm"], assumption: "RTU-X + Y" }],
+    });
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-main", kind: "element", reviewFromLine: mechB.branch.branchId, elementIds: ["rtu-x", "lvl-y"], fields: ["weight", "elevationMm"], assumption: "Accepted Mech 12,400" }],
+    });
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const bulk = Array.from({ length: 4005 }, (_, i) => ({
+        elementId: `main-b1-${i}`,
+        kind: "changed" as const,
+        created: true,
+        fields: [] as readonly string[],
+        revision: 300,
+      }));
+      return appendCoordinationEvents(st, [], { sourceLine: MAIN_LINE_ID, authoritativeTouched: bulk }).state;
+    });
+    mainAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-y"), elevationMm: 3400 });
+    await settle();
+    const afterMainAccept = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-main", kind: "element", reviewFromLine: MAIN_LINE_ID, elementIds: ["rtu-x", "lvl-y"], fields: ["weight", "elevationMm"], assumption: "Accepted Main Y=3400" }],
+    });
+    expect(afterMainAccept.type).toBe("coordination_state");
+    if (afterMainAccept.type === "coordination_state") {
+      const dep = afterMainAccept.view.dependencies.find((d) => d.id === "dep-b1-main");
+      expect(dep?.baseline?.["rtu-x"]?.weight).toBe(12400);
+      expect(dep?.baseline?.["lvl-y"]?.elevationMm).toBe(3400);
+      expect(dep?.status).toBe("holds");
+    }
+
+    // Row 2 & Row 3: Power owns lvl-x=3500 AND Struct owns its own new lvl-own=7000; gapped Mech edits lvl-y=3600 -> adopting Mech preserves BOTH Power's 3500 AND Struct's own lvl-own=7000!
+    structBob.client.submit({ type: "create_level", levelId: asElementId("lvl-own"), name: "Struct Own", elevationMm: 7000 });
+    powerAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 3500 });
+    await settle();
+    // Brand-new local element `lvl-own` stays quietly `holds` even while Main is overflowed!
+    const ownNewDep = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-own-quiet", kind: "element", elementIds: ["lvl-own"], fields: ["elevationMm"], assumption: "My new element" }],
+    });
+    expect(ownNewDep.type).toBe("coordination_state");
+    if (ownNewDep.type === "coordination_state") {
+      expect(ownNewDep.view.dependencies.find((d) => d.id === "dep-own-quiet")?.status).toBe("holds");
+    }
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-sib", kind: "element", elementIds: ["lvl-x", "lvl-y", "lvl-own"], fields: ["elevationMm"], assumption: "X, Y, Own" }],
+    });
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-sib", kind: "element", reviewFromLine: powerB.branch.branchId, elementIds: ["lvl-x", "lvl-y", "lvl-own"], fields: ["elevationMm"], assumption: "Power X=3500" }],
+    });
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-y"), elevationMm: 3600 });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => markCoordinationHistoryGap(st, mechB.branch.branchId, 90));
+    const afterMechGapAccept = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-sib", kind: "element", reviewFromLine: mechB.branch.branchId, elementIds: ["lvl-x", "lvl-y", "lvl-own"], fields: ["elevationMm"], assumption: "Mech Y=3600" }],
+    });
+    expect(afterMechGapAccept.type).toBe("coordination_state");
+    if (afterMechGapAccept.type === "coordination_state") {
+      const dep = afterMechGapAccept.view.dependencies.find((d) => d.id === "dep-b1-sib");
+      expect(dep?.baseline?.["lvl-x"]?.elevationMm).toBe(3500);
+      expect(dep?.baseline?.["lvl-y"]?.elevationMm).toBe(3600);
+      expect(dep?.baseline?.["lvl-own"]?.elevationMm).toBe(7000);
+      expect(dep?.baselinePresence?.["lvl-own"]).toBe(true);
+    }
+
+    // 6. Guarded Adopt and Keep payloads REFUSE when a newer edit arrives after opening the review form!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b1-guard", kind: "element", elementIds: ["lvl-x"], fields: ["elevationMm"], assumption: "Guard X=3000" }],
+    });
+    const preGuardSeq = (await host.registry.coordination(MODEL)).nextSeq;
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 4200 });
+    await settle();
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const keepEvents = st.events.filter((e) => !(e.sourceLine === mechB.branch.branchId && e.seq >= preGuardSeq));
+      const nextTouched = { ...(st.touchedByLine ?? {}) };
+      if (nextTouched[mechB.branch.branchId]?.["lvl-x"]) {
+        const cleaned = { ...nextTouched[mechB.branch.branchId]!["lvl-x"] };
+        delete cleaned.elevationmm;
+        nextTouched[mechB.branch.branchId] = { ...nextTouched[mechB.branch.branchId], "lvl-x": cleaned };
+      }
+      return markCoordinationHistoryGap({ ...st, events: keepEvents, touchedByLine: nextTouched }, mechB.branch.branchId, 95);
+    });
+    const openGuardRead = await structBob.client.request({ type: "coordination_read" });
+    expect(openGuardRead.type).toBe("coordination_state");
+    const openGuardDep = openGuardRead.type === "coordination_state" ? openGuardRead.view.dependencies.find((d) => d.id === "dep-b1-guard") : undefined;
+    const gapDetail = openGuardDep?.historyGapDetails?.find((g) => g.line === mechB.branch.branchId);
+    expect(gapDetail?.drifts.some((d) => d.next === 4200)).toBe(true);
+
+    // Newer edit (5100) lands while the review form is open!
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 5100 });
+    await settle();
+    const staleAdopt = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-b1-guard",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedEventSeq: openGuardDep?.evaluatedAtSeq,
+        expectedBaseline: gapDetail?.liveBaseline,
+        expectedPresence: gapDetail?.livePresence,
+        elementIds: ["lvl-x"],
+        fields: ["elevationMm"],
+        assumption: "Stale adopt 4200",
+      }],
+    });
+    expect(staleAdopt.type).toBe("request_refused");
+    const staleKeep = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-b1-guard",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        keepBaseline: true,
+        expectedEventSeq: openGuardDep?.evaluatedAtSeq,
+        expectedBaseline: gapDetail?.liveBaseline,
+        expectedPresence: gapDetail?.livePresence,
+        elementIds: ["lvl-x"],
+        fields: ["elevationMm"],
+        assumption: "Stale keep after 5100",
+      }],
+    });
+    expect(staleKeep.type).toBe("request_refused");
 
     mechAlice.close();
     powerAlice.close();
