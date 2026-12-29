@@ -23340,6 +23340,46 @@ export default defineScript({
 });
 ```
 
+## Conduit body and manufactured sweep
+
+Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.
+
+Run it: `npm run example -- raceway-product`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/raceway-product.ts`](../../packages/bim-script/examples/raceway-product.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic drawing records only. Use verified dimensions and distinct type IDs for real products. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const bodyId = "example.raceway-ll", sweepId = "example.raceway-sweep";
+    if (ctx.model.find(bodyId) || ctx.model.find(sweepId)) throw new Error("The sample types already exist. Use a fresh model.");
+    const section = {
+      maker: "Synthetic", source: "Example drawing A, page 1", conduitType: "emt",
+      tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
+    } as const;
+    const body = electrical.racewayProduct(ctx, {
+      ...section, catalog: "LL-1", kind: "LL", widthMm: 48, lengthMm: 160, depthMm: 55,
+      hubs: [
+        { face: "top", offsetMm: [0, 0], projectionMm: 20, diameterMm: 30 },
+        { face: "left", offsetMm: [0, 0], projectionMm: 20, diameterMm: 30 },
+      ],
+    });
+    const sweep = electrical.racewayProduct(ctx, {
+      ...section, catalog: "SW-1", kind: "sweep", angleDeg: 90, radiusMm: 157,
+      inletStraightMm: 30, outletStraightMm: 50,
+    });
+    ctx.report("Type dimensions in mm and mm²", { body: body.typeValues, sweep: sweep.typeValues });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: bodyId, definition: body }, { typeId: sweepId, definition: sweep }] });
+    ctx.note({ publicNote: "Add two synthetic EMT fitting types for the drawing example." });
+  },
+});
+```
+
 ## Why a soft clash passed or failed
 
 Draws a 20 x 12 in. supply duct with a 12 in. round return-air duct beside its bottom corner and a rectangular return-air duct beside its other side, each with a real gap of 22 mm, inside the 1 in. clearance. Runs the soft clash check, then checks.clearanceEvidence on each pair: how each body was measured, the clearance, the gap on the solids and the least the real gap can be. The round pair's corners clear 1 in. and its least gap does not; the rectangular pair is exact. Set gap_mm to 30 and both pass.
@@ -28108,6 +28148,48 @@ export default defineScript({
         thickness: units.in(6), height: units.ft(10) });
       building.window(ctx, { wall, along: units.ft(6), width, height: units.ft(3), sill: units.ft(3), mark: "GROUP-1" });
     }
+  },
+});
+```
+
+## A floor plan for each floor
+
+Draws walls on two of three levels and makes a floor plan for each of the two; the empty third gets none, and the report says why. A second call makes nothing. With sample off it reads the open model: on Showcase it makes none, since every floor with something to draw has one.
+
+Run it: `npm run example -- floor-plans`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/floor-plans.ts`](../../packages/bim-script/examples/floor-plans.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- floor-plans
+ *
+ * A floor plan for each floor that has something to draw and no plan yet, as
+ * the IFC import makes them. With `sample` on, the script first draws a small
+ * building: walls on two levels and a third level left empty.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sample: { type: "boolean", label: "Draw a small sample building first", default: true } },
+  run(ctx, { sample }) {
+    ctx.label("A floor plan for each floor");
+    ctx.note({ publicNote: "Make the floor plans this model is missing, one for each floor." });
+    if (sample) {
+      for (const [i, name] of ["Level 1", "Level 2", "Level 3"].entries()) {
+        const level = ctx.model.levels().find((l) => l.name === name)?.id ?? building.level(ctx, { name, elevation: units.ft(12 * i) });
+        if (name === "Level 3") continue;
+        building.walls(ctx, { level, points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)], closed: true, height: units.ft(10), thickness: units.in(8) });
+      }
+    }
+    const { made, passedOver, strays } = documents.floorPlans(ctx);
+    ctx.report("Made", made.map((plan) => plan.name));
+    ctx.report("Floors without one", passedOver);
+    if (strays > 0) ctx.report("Objects too far away to show", strays);
+    ctx.report("Made by a second call", documents.floorPlans(ctx).made.length);
   },
 });
 ```
@@ -51239,7 +51321,9 @@ Run it: `npm run example -- ifc-mesh --showcase`, or paste it to an assistant co
  * G-921 has two planters and a faceted boulder whose shape in their file was a
  * free-form mesh (triangles, not a box or an extrusion). Each came in as a
  * native part whose shape is a mesh file: named by its content digest, kept
- * beside the model, never inside it. The two planters share one file.
+ * beside the model, never inside it. The two planters share one file. RP-1,
+ * a roof plate from an IFC slab with slanted edges that no slab or roof here
+ * holds, came in the same way and is written back as an IfcSlab.
  *
  * `ifc.mesh` gives the file's digest, its triangle and corner counts, its box,
  * the volume and surface measured from the mesh, and whether this host has it
@@ -51251,10 +51335,11 @@ import { defineScript, ifc } from "@permitzip/bim-script";
 
 const PLANTERS = ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002"];
 const BOULDER = "imp.showcase-mesh.3mEsH0Boulder000000003";
+const ROOF_PLATE = "imp.showcase-mesh.3mEsH0RoofPlate0000004";
 
 export default defineScript({
   kind: "layout",
-  reads: { ids: ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003"] },
+  reads: { ids: ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"] },
   parameters: {},
   run(ctx) {
     let planters;
@@ -51268,6 +51353,8 @@ export default defineScript({
     ctx.report("Planter mesh", planters[0] && { triangles: planters[0].triangles, vertices: planters[0].vertices, volumeM3: planters[0].volumeMm3 / 1e9, bounds: planters[0].bounds });
     ctx.report("Planters share one file", planters[0]?.digest === planters[1]?.digest);
     ctx.report("Boulder mesh", boulder && { triangles: boulder.triangles, volumeM3: boulder.volumeMm3 / 1e9, areaM2: boulder.areaMm2 / 1e6 });
+    const roofPlate = ifc.mesh(ctx, ROOF_PLATE);
+    ctx.report("Roof plate RP-1 mesh", roofPlate && { triangles: roofPlate.triangles, volumeM3: roofPlate.volumeMm3 / 1e9, areaM2: roofPlate.areaMm2 / 1e6 });
     ctx.report("Shape editable", planters[0]?.shapeEditable);
   },
 });
