@@ -17,6 +17,10 @@ A 45-minute door sits in a one-hour wall. The example table calls for 0.6 hours 
 | Keep the 45-minute door and add conflicting two-hour rows requiring 75 and 90 minutes | An informational finding on the door and wall. Resolve the two-hour rows and rerun the check. |
 | Start with no table and try to save wall ratings in feet | The save is refused. The check reports that the model has no rating table. |
 
+For the conflicting rows, the finding on door `D` and wall `W` reads as follows.
+
+> `D: fire rating not checked; rating table Test-only rating table: rows for a 2 h wall disagree.`
+
 ## Diagnostic IDs for scripts
 
 | Diagnostic / guard | ID | Rule scope | Severity | When it fires |
