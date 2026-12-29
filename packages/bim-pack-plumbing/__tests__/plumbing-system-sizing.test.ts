@@ -11,7 +11,8 @@
  * 9.8 (fixed) − 25 (critical fixture) − static = the pressure for friction;
  * the sanitary main runs 20 → 26 → 59 → 88 DFU to the outfall.
  */
-import { DEFAULT_SETTINGS, executeCommand, planCommit, type BimElement, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { PackSet, activePackSet, contribute, definePack, withPackSet } from "@permitzip/bim-kernel/packs";
+import { DEFAULT_SETTINGS, PIPE_RUN_CHECK_POINT, executeCommand, planCommit, type BimElement, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { PLUMBING_SETTINGS_NAME, flowTestSupplyPsi, hunterStyleGpm, waterReportOf } from "../src";
 import { sampleMarketLoadPointCommand, sampleMarket } from "../../bim-kernel/__tests__/fixtures/sample-market";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
@@ -143,6 +144,21 @@ describe("sanitary sizing (plumbing.size_system)", () => {
     const built = size(sampleMarketModel(), "sys-san");
     expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(built, id))).toEqual(["3", "3", "4", "4"]);
     expect(built.findings.find((f) => f.code === "system_slope_rule")).toBeUndefined();
+  });
+
+  it("uses an additional pack's minimum in the same size check as the routing command", () => {
+    const model = sampleMarketModel();
+    const district = definePack(
+      { id: "district", name: "District drain standard", version: "1.0.0", kernel: "^1.0.0" },
+      [contribute(PIPE_RUN_CHECK_POINT, [{
+        id: "district.sanitary",
+        minSlope: (_read, system, inches) => system.systemKind === "sanitary" && inches <= 3 ? 0.25 : null,
+      }])],
+    );
+    const report = withPackSet(PackSet.create([...activePackSet().packs, district]), () => size(model, "sys-san"));
+    expect(proposed(report, "san-s1")).toBe("4");
+    expect(report.findings.some(f => f.code === "system_slope_rule")).toBe(true);
+    expect(proposed(size(model, "sys-san"), "san-s1")).toBe("3");
   });
 
   it("where the system asks 1/4\" of 3\" the 1/8\" main stays 4\", and says the rule is stricter than the code", () => {

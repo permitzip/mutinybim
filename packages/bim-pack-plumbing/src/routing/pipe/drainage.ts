@@ -1,4 +1,4 @@
-import type { BimElement, MepSystem, RunFitting, RunPoint, RunSegment, FlowTurn, PipeRunCheckDef, SlopedSystem } from "@permitzip/bim-kernel";
+import type { BimElement, MepSystem, RunFitting, RunPoint, RunSegment, FlowTurn, PipeRunCheckDef, PipeSlopeRead, SlopedSystem } from "@permitzip/bim-kernel";
 import { resolveSegmentFlowSign, fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, leastSlopeFor, serviceOf, slopeAssessment, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
 import { projectPlumbingSettings } from "./plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry, type DrainMinSlopeBand } from "./plumbing-settings";
@@ -148,7 +148,7 @@ export function drainageFittingIssue(elements: Elements, f: RunFitting): string 
 }
 
 /** IPC 704.1 (2018, 2021 and 2024 editions): drainage pipe upstream of a grease interceptor falls at least 1/4 in. per ft, whatever its size. */
-export const GREASE_MIN_SLOPE_IN_PER_FT = 0.25;
+const GREASE_MIN_SLOPE_IN_PER_FT = 0.25;
 
 /** A settings record's slope bands, smallest size first; worked out once per record, as every drain asks. */
 const BANDS = new WeakMap<object, readonly DrainMinSlopeBand[]>();
@@ -159,13 +159,13 @@ function minSlopeBands(entry: ReturnType<typeof projectPlumbingSettings>): reado
 }
 
 /**
- * The least fall the project's plumbing rules ask of a drain: its `codeRules.drainage.minSlopes`, else its code
+ * Unless the system specifies its own slope bands, use the project's plumbing rules: its `codeRules.drainage.minSlopes`, else its code
  * basis's own (`drainSlopeEditionDefaults`), and never under 1/4 in. per ft in a grease waste system, which is
  * the pipe upstream of the interceptor. Null for a system that isn't drainage, or a size past the last band.
  */
-export function drainMinSlope(elements: Elements, system: SlopedSystem, nominalIn: number): number | null {
+export function drainMinSlope(read: PipeSlopeRead, system: SlopedSystem, nominalIn: number): number | null {
   if (serviceOf(system.systemKind) !== "drainage") return null;
-  const byCode = minSlopeBands(projectPlumbingSettings(elements)).find((b) => nominalIn <= b.maxNominalIn + 1e-6)?.inPerFt ?? null;
+  const byCode = minSlopeBands(projectPlumbingSettings(read)).find((b) => nominalIn <= b.maxNominalIn + 1e-6)?.inPerFt ?? null;
   return system.systemKind === "grease_waste" ? Math.max(byCode ?? 0, GREASE_MIN_SLOPE_IN_PER_FT) : byCode;
 }
 

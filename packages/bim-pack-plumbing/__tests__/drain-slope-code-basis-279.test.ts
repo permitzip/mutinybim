@@ -8,7 +8,7 @@
  *
  * 1/8 in. per ft over 10 ft is 1.25 in. (31.75 mm) of fall.
  */
-import { validateModel, slopeInPerFt, withUpgradePolicy, type Command, type ModelState, type RunSize } from "@permitzip/bim-kernel";
+import { catalogElementId, executeCommand, validateModel, slopeInPerFt, withUpgradePolicy, type Command, type ModelState, type RunSize } from "@permitzip/bim-kernel";
 import { drainSlopeEditionDefaults } from "../src";
 import { DrainageBuilding, FT } from "../../bim-kernel/__tests__/drainage-fixtures";
 
@@ -78,6 +78,25 @@ describe("rules stricter than the table hold", () => {
     const b = project(rules);
     expect(slopeInPerFt(segment(b.ok(run(3))))).toBeCloseTo(0.25, 4);
     expect(b.try({ type: "set_slope", segmentId: "d-s1", inPerFt: 0.125 })).toMatch(/flatter than the 1\/4" per ft/);
+  });
+
+  it("tracks the project rule on routing and re-pitching, but skips it for a system with its own rule", () => {
+    const b = project({ codeBasis: "IPC 2021" });
+    const key = catalogElementId("plumbing_settings", "Project");
+    const reads = (command: Command) => {
+      const result = executeCommand(b.head, command);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.readSet;
+    };
+    const version = b.head.elements[key]!.version;
+    expect(reads(run(3))[key]).toBe(version);
+    b.ok(run(3));
+    const change = { type: "set_slope", segmentId: "d-s1", inPerFt: 0.125 } as const;
+    expect(reads(change)[key]).toBe(version);
+    b.ok({ type: "set_system_design", systemId: "sys-san", design: { pipe: { slopes: [{ maxNominalIn: 1000, inPerFt: 0.125 }] } } });
+    const after = reads(change);
+    expect(after["sys-san"]).toBe(b.head.elements["sys-san"]!.version);
+    expect(after[key]).toBeUndefined();
   });
 
   it("a 3\" drain drawn at 1/8 is reported once the project adopts 1/4", () => {

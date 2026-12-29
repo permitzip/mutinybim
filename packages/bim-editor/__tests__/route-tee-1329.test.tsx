@@ -1,6 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { catalogElementId, type BimElement } from '@permitzip/bim-kernel'
+import { EditorHostProvider } from '../src/host'
+import { createLocalEditorHost } from '../src/host/local'
+import { RunHydraulics } from '../src/editor/plumbing/run/RunHydraulics'
+import { DrainageBuilding, FT } from '../../bim-kernel/__tests__/drainage-fixtures'
+import { catalogElementId, slopeInPerFt, type BimElement } from '@permitzip/bim-kernel'
 import '@permitzip/bim-pack-plumbing'
 import { DEFAULT_ROUTE, RoutePanel, routeFittings, type RouteChoices } from '../src/editor/RoutePanel'
 
@@ -40,4 +44,27 @@ it('shows the slope the route will be drawn at, by the project\'s own rule (#279
   expect(screen.getByTestId('route-slope')).toHaveTextContent(/System rule \(1\/4" per ft\)/)
   rerender(<RoutePanel {...panel(sizes).props} catalog={{ [id]: project as unknown as BimElement }} />)
   expect(screen.getByTestId('route-slope')).toHaveTextContent(/System rule \(1\/2" per ft\)/)
+})
+
+it('shows the default fall restored by clearing the slope on a 3-inch sanitary drain', () => {
+  const b = new DrainageBuilding()
+  const model = b.ok({
+    type: 'route_run', levelId: 'lvl-1', idPrefix: 'drain', domain: 'pipe', elevationMm: -FT,
+    system: { id: 'san', kind: 'sanitary', name: 'Sanitary' }, size: { shape: 'pipe', nominalMm: 76.2, material: 'pvc' },
+    points: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }], slopeInPerFt: 0.125,
+  })
+  const pipe = model.elements['drain-s1']
+  if (pipe?.kind !== 'run_segment') throw new Error('No drain')
+  const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+  render(<EditorHostProvider host={host}>
+    <RunHydraulics element={pipe} model={model} canEdit onCommand={command => b.try(command)} />
+  </EditorHostProvider>)
+  const input = screen.getByLabelText('Slope (in per ft)')
+  fireEvent.change(input, { target: { value: '' } })
+  expect(input).toHaveAttribute('placeholder', '0.25')
+  expect(screen.getByTestId('pipe-slope')).toHaveTextContent('at least 1/8" per ft. Leave blank for 1/4" per ft.')
+  fireEvent.click(screen.getByRole('button', { name: 'Set slope' }))
+  const after = b.head.elements[pipe.id]
+  if (after?.kind !== 'run_segment') throw new Error('No drain after edit')
+  expect(slopeInPerFt(after)).toBeCloseTo(0.25, 4)
 })

@@ -1,4 +1,4 @@
-import { accumulateBelow, connectionSizeIn, elementsOfKind, levelElevationOf, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, mergePipeDesign, minSlopeFor, nominalInOf, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, typicalEdgeFactor, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
+import { accumulateBelow, connectionSizeIn, elementsOfKind, levelElevationOf, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, leastSlopeFor, mergePipeDesign, nominalInOf, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, typicalEdgeFactor, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
 import { resolvePlumbingCodeRulesFromEntry, sizingInputs } from "../../routing/pipe/plumbing-settings";
 import {
   branchCappedFlow,
@@ -26,7 +26,6 @@ import {
 } from "../../routing/pipe/hydraulics";
 import { buildDhwrPumpMetadata } from "../../routing/pipe/hydraulics-extras";
 import { PLUMBING_STARTER_CONNECTION_TYPES } from "../../library/plumbing";
-import { GREASE_MIN_SLOPE_IN_PER_FT, drainMinSlope } from "../../routing/pipe/drainage";
 import { projectPlumbingSettings } from "../../routing/pipe/plumbing-catalog";
 import { z } from "zod";
 import { nominalLabel, methodCite, ipcCite, isIpcEdition, type IpcEdition, defineCalc, round, ipcTables } from "@permitzip/bim-calc";
@@ -820,11 +819,7 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
   let total = 0;
   let intervalsNoted = false;
   let stricterNoted = false;
-  const design = mergePipeDesign(undefined, system.design?.pipe);
-  const effectiveSystemMinSlope = (nominalIn: number): number =>
-    design.slopes ? minSlopeFor(nominalIn, design) : Math.max(minSlopeFor(nominalIn, design), drainMinSlope(model.elements, system, nominalIn) ?? minSlope(nominalIn));
-  // What the code alone asks: Table 704.1, and 704.1's 1/4 in. per ft ahead of a grease interceptor.
-  const codeMinSlope = (nominalIn: number): number => (system.systemKind === "grease_waste" ? Math.max(minSlope(nominalIn), GREASE_MIN_SLOPE_IN_PER_FT) : minSlope(nominalIn));
+  const effectiveSystemMinSlope = (nominalIn: number): number => leastSlopeFor(model.elements, system, nominalIn);
   const pieces = walks(model, system, findings);
   // Where the walk warned (a fixture with no drainage fixture units): what drains from there is unknown, not zero.
   const unknownLoadAt = new Set(findings.filter((f) => f.elementId !== null && isUnknownDrainLoad(model, f)).map((f) => f.elementId as string));
@@ -896,10 +891,10 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       if (drawnSlope && dfu > 0) checkSlopePrecision(seg, label, [...TABLE_710_1_1_SLOPES, effectiveSystemMinSlope(nominalInOf(seg.size))], findings);
       const intervalDfu = role === "stack" ? Math.max(0, ...branchIntervalLoads(stacks.entering.get(n) ?? [])) : 0;
       const sizeIn = drainSize(role, dfu, drawnSlope, closet, effectiveSystemMinSlope, intervalDfu);
-      const byCodeAlone = drainSize(role, dfu, drawnSlope, closet, codeMinSlope, intervalDfu);
+      const byCodeAlone = drainSize(role, dfu, drawnSlope, closet, undefined, intervalDfu);
       if (sizeIn !== null && byCodeAlone !== null && sizeIn > byCodeAlone + 1e-9 && !stricterNoted) {
         stricterNoted = true;
-        findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (this project's ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(codeMinSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's or the project's minimum slopes from Table 704.1 to size them at the code's minimum.` });
+        findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (this project's ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's or the project's minimum slopes from Table 704.1 to size them at the code's minimum.` });
       }
       const carries = `${round(dfu, 2)} DFU${slope !== null ? ` at ${round(slope, 3)} in/ft` : ""}`;
       if (unknownBelow.has(n)) {

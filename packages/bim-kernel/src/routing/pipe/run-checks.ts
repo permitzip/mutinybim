@@ -30,8 +30,11 @@ export interface PipeRunCheckDef {
   segment?(elements: Elements, seg: RunSegment): readonly RunIssue[];
   fitting?(elements: Elements, fitting: RunFitting): readonly RunIssue[];
   /** The least fall (in/ft) the adopted rule asks of this size in this gravity system; null: no rule. It can only steepen the built-in minimum, and a system with its own `slopes` keeps those. */
-  minSlope?(elements: Elements, system: SlopedSystem, nominalIn: number): number | null;
+  minSlope?(read: PipeSlopeRead, system: SlopedSystem, nominalIn: number): number | null;
 }
+
+/** Resolve individual records so an edit can track the versions used by a slope rule. */
+export type PipeSlopeRead = (id: ElementId) => BimElement | undefined;
 
 /** What a slope rule reads of a system, drawn or about to be. */
 export interface SlopedSystem {
@@ -46,10 +49,15 @@ export const PIPE_RUN_CHECK_POINT = defineExtensionPoint<PipeRunCheckDef>({ id: 
  * steeper of the built-in band and what the packs' adopted rules ask. Drawing, checks, sizing and the
  * editor all read this one answer.
  */
-export function leastSlopeFor(elements: Elements, system: SlopedSystem, nominalIn: number): number {
+export function pipeSlopeRule(read: PipeSlopeRead, system: SlopedSystem, nominalIn: number): { least: number; usual: number } {
   const base = minSlopeFor(nominalIn, system.design?.pipe);
-  if (system.design?.pipe?.slopes) return base;
-  return activePackSet().items(PIPE_RUN_CHECK_POINT).reduce((least, c) => Math.max(least, c.minSlope?.(elements, system, nominalIn) ?? 0), base);
+  if (system.design?.pipe?.slopes) return { least: base, usual: base };
+  const least = activePackSet().items(PIPE_RUN_CHECK_POINT).reduce((slope, c) => Math.max(slope, c.minSlope?.(read, system, nominalIn) ?? 0), base);
+  return { least, usual: Math.max(least, nominalIn <= 3 + 1e-6 ? 0.25 : 0.125) };
+}
+
+export function leastSlopeFor(elements: Elements, system: SlopedSystem, nominalIn: number): number {
+  return pipeSlopeRule(id => elements[id], system, nominalIn).least;
 }
 
 /**
@@ -58,8 +66,7 @@ export function leastSlopeFor(elements: Elements, system: SlopedSystem, nominalI
  * still meets the smaller arms opposite it on a double fitting. A system with its own `slopes` is drawn at those.
  */
 export function usualSlopeFor(elements: Elements, system: SlopedSystem, nominalIn: number): number {
-  const least = leastSlopeFor(elements, system, nominalIn);
-  return system.design?.pipe?.slopes ? least : Math.max(least, nominalIn <= 3 + 1e-6 ? 0.25 : 0.125);
+  return pipeSlopeRule(id => elements[id], system, nominalIn).usual;
 }
 
 function systemOf(elements: Elements, el: RunSegment | RunFitting): MepSystem | null {

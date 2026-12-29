@@ -44,7 +44,7 @@ import { branchFitMessage, branchFitsTrunk, systemRules, connectorDomainOf, doma
 import { PIPE_TURN_TOLERANCE_DEG, partLabelOf, routingIssues, runLabel, type RunIssue } from "./validate";
 import { pitchNodes } from "./pipe/commands";
 import { gradeRule, inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT } from "./pipe/design";
-import { leastSlopeFor, usualSlopeFor } from "./pipe/run-checks";
+import { pipeSlopeRule } from "./pipe/run-checks";
 import { pipeBranchForAngle } from "./pipe/families";
 import { branchOrientation, isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment, slopeMeets, turnOrientation } from "./pipe/gravity";
 import { resolveSegmentFlowSign } from "./flow-direction";
@@ -793,8 +793,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   if (graded && cmd.size.shape === "pipe") {
     const inches = Math.round((cmd.size.nominalMm / 25.4) * 1000) / 1000;
     // Graded on request: no minimum fall of its own, the slope given is the grade.
-    const need = gravity ? leastSlopeFor(model.elements, system, inches) : 0;
-    const slope = cmd.slopeInPerFt ?? (gravity ? usualSlopeFor(model.elements, system, inches) : need);
+    const { least: need, usual } = gravity ? pipeSlopeRule(id => b.reader.find(id), system, inches) : { least: 0, usual: 0 };
+    const slope = cmd.slopeInPerFt ?? usual;
     if (!slopeMeets(slope, need)) refuse("invalid_value", `${inPerFtLabel(slope, unitSystemOf(model))} is flatter than the ${inPerFtLabel(need, unitSystemOf(model), true)} ${system.name} needs for ${inches}" pipe; change the system's slope rule to go flatter`);
     const flowWithPoints = cmd.flow ? cmd.flow === "with_points" : start?.kind !== "run_branch";
     // An explicit height on the stack itself fixes the tee. A height upstream still lets the tee follow the fall.
