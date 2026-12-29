@@ -7524,7 +7524,8 @@ export const documents = {
    * Queues a 3D mesh, BIM, CAD or sheet export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
    * `dxf`, `pdf`, or an add-on export target) to be written by the host and returned
    * with a download URL or file path in `bim_run_script`'s answer.
-   * IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements }`.
+   * IFC writes the whole model, or only chosen slabs, walls (with the doors, windows and openings cut in them), parts,
+   * run segments and fittings with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
     assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");

@@ -243,7 +243,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("puts G-926 in the sheet list once, with the two IFC samples' table on it", () => {
+  it("puts G-926 in the sheet list once, with the three IFC samples' table on it", () => {
     expect(model.elements[IFC_CHOSEN_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-926", title: "IFC OF CHOSEN PIECES" });
     expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-926")).toHaveLength(1);
     const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === IFC_CHOSEN_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
@@ -253,9 +253,10 @@ describe("createShowcaseDemoModel", () => {
     const { findings } = sheetProof(model, IFC_CHOSEN_SHOWCASE_SHEET, { projectName: "Showcase" });
     expect(findings.filter((f) => f.kind === "collision" || f.kind === "tight")).toEqual([]);
     expect(svg).toContain("CAMPUS-IFC");
-    // Every id the table names is a slab or run segment of this Showcase.
+    expect(svg).toContain("STUDIO-FIT-OUT");
+    // Every id the table names is a piece of this Showcase that an IFC selection takes.
     for (const row of showcaseIfcChosenRows()) {
-      for (const id of (row.chosen ?? "").split(", ")) expect(["slab", "run_segment"]).toContain(model.elements[id]?.kind);
+      for (const id of (row.chosen ?? "").split(", ")) expect(["slab", "run_segment", "wall", "opening", "part", "run_fitting"]).toContain(model.elements[id]?.kind);
     }
   });
 
@@ -1682,6 +1683,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1132",
       "A-1134",
       "A-1156",
+      "A-1147",
       "A-1135",
       "A-1136",
       "A-1137",

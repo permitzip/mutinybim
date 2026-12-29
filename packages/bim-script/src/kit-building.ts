@@ -242,6 +242,8 @@ export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } fro
 import { ScriptReadError, sliceHoldsAll, unreadLinksWords } from "./slice";
 import { makeCompartment, reportCompartments, type CompartmentReportSpec, type CompartmentSpec } from "./kit-compartments";
 import type { CompartmentReport } from "@permitzip/bim-pack-architecture";
+import { readRatedCrossings, type RatedCrossingSpec } from "./kit-rated-crossings";
+import type { RatedCrossingReport } from "@permitzip/bim-pack-architecture";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
@@ -2569,6 +2571,10 @@ export const building = {
   /** Each compartment's rooms, the walls, doors and windows round them with their fire ratings, and what is beyond. Edits nothing. */
   compartmentReport(ctx: ScriptContext, spec: CompartmentReportSpec = {}): CompartmentReport {
     return reportCompartments(ctx, spec);
+  },
+  /** What goes through each fire-rated wall and floor, and the firestop note typed for it. Edits nothing. */
+  ratedCrossings(ctx: ScriptContext, spec: RatedCrossingSpec = {}): RatedCrossingReport {
+    return readRatedCrossings(ctx, spec);
   },
   /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
   wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
