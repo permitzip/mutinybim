@@ -223,9 +223,11 @@ const VIEW_CATEGORY_ORDER: Readonly<Record<string, number>> = {
   'Ceiling plans': 20,
   Sections: 30,
   Elevations: 40,
-  Details: 50,
+  Profiles: 45,
+  'Detail views': 50,
   Diagrams: 60,
   Schedules: 70,
+  Charts: 75,
   '3D views': 80,
 }
 
