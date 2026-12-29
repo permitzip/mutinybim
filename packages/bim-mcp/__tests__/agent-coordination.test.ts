@@ -741,14 +741,17 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
         },
       }),
     };
+    const openedModels: string[] = [];
     const partialHost = {
-      withModel: async (_extra: unknown, _target: unknown, modelId: string, fn: () => Promise<unknown>) => {
-        if (modelId.endsWith("~open-mech")) return fn();
+      withModel: async (_extra: unknown, args: { readonly model_id?: string }, fn: (session: unknown) => Promise<unknown>) => {
+        const modelId = args.model_id ?? "";
+        openedModels.push(modelId);
+        if (modelId.endsWith("~open-mech")) return fn({ model: () => ({ modelId }) });
         throw new Error(`Access denied to ${modelId}`);
       },
     };
 
-    // 1. Board read: strips hidden leadClaimId, promotes structClaim to lead, and redacts multi-trade baseline containing secret-elec!
+    // 1. Board read: confirms open-mech WAS opened, strips hidden leadClaimId, promotes structClaim to lead, and redacts multi-trade baseline containing secret-elec!
     const readView = await readBranchCoordination(
       partialHost as never,
       {},
@@ -756,6 +759,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       fakeSession as never,
       { opens: 6, waitMs: 2000 },
     );
+    expect(openedModels).toContain("m-1~open-mech");
     expect(readView?.claims).toHaveLength(1);
     expect(readView?.claims[0]?.role).toBe("lead");
     expect(readView?.claims[0]?.leadClaimId).toBeUndefined();
@@ -783,5 +787,94 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(writeRes.message).not.toContain("earlier claimant");
       expect(JSON.stringify(writeRes)).not.toContain("claim-hidden-mech");
     }
+
+    // 3. Claude R9 B1 / Codex R9 B4: With 9 other readable branches ahead of the lead AND under slow/timed-out host opens,
+    // a supporting claimant is NEVER falsely promoted to `lead`!
+    const leadClaimB0 = {
+      ...hiddenClaim,
+      id: "claim-lead-b0",
+      line: "b0",
+      lineName: "B0 Lead",
+      updatedAt: "2026-12-28T00:00:01.000Z",
+    };
+    const unrelatedClaims = Array.from({ length: 9 }, (_, i) => ({
+      ...hiddenClaim,
+      id: `claim-unrel-${i + 1}`,
+      line: `b-unrel-${i + 1}`,
+      lineName: `Unrelated ${i + 1}`,
+      title: `Unrelated task ${i + 1}`,
+      scope: { disciplines: ["plumbing"], areas: [`Zone ${i + 1}`] },
+      overlapsCurrentLine: false,
+      updatedAt: `2026-12-28T00:1${i}:00.000Z`,
+    }));
+    const supporterClaim = {
+      ...structClaim,
+      id: "claim-supporter",
+      role: "supporting" as const,
+      leadClaimId: "claim-lead-b0",
+    };
+    const busySession = {
+      coordinationAvailable: () => true,
+      branch: () => ({ branchId: "b-struct", name: "Structural" }),
+      model: () => ({ modelId: "m-1~b-struct" }),
+      request: async () => ({
+        type: "coordination_state",
+        requestId: "r-busy",
+        policy: { routine: "autonomous" },
+        claim: supporterClaim,
+        overlaps: [{ claim: leadClaimB0, lineName: "B0 Lead", reasons: ["same area"], strength: "exact" }],
+        message: 'Recorded "Roof RTU" on branch "Structural" as supporting; an earlier claimant already leads overlapping work.',
+        view: {
+          note: "Shared coordination records.",
+          currentLine: { id: "b-struct", name: "Structural" },
+          latestSeq: 20,
+          lastSeenSeq: 0,
+          // Newest unrelated claims listed BEFORE the oldest lead claim!
+          claims: [...unrelatedClaims, supporterClaim, leadClaimB0],
+          dependencies: [],
+          relevantChanges: [],
+          decisions: [],
+          pendingConfirmations: [],
+        },
+      }),
+    };
+    const allReadableHost = {
+      withModel: async (_extra: unknown, args: { readonly model_id?: string }, fn: (s: unknown) => Promise<unknown>) =>
+        fn({ model: () => ({ modelId: args.model_id ?? "" }) }),
+    };
+    // 3a. Readable host with 9 unrelated branches: lead B0 is prioritized FIRST -> stays `supporting` with B0 overlap!
+    const busyWrite = await executeCoordinationAction(
+      busySession as never,
+      { action: "coordination_claim", claim: { title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } } },
+      { hostAccess: { host: allReadableHost as never, extra: {}, target: { project_id: "p-1" } } },
+    );
+    expect(busyWrite.status).toBe("coordination_saved");
+    if (busyWrite.status === "coordination_saved") {
+      const savedClaim = busyWrite.claim as { readonly role?: string; readonly leadClaimId?: string } | undefined;
+      const savedOverlaps = (busyWrite.overlaps as readonly { readonly claim: { readonly id: string } }[] | undefined) ?? [];
+      expect(savedClaim?.role).toBe("supporting");
+      expect(savedClaim?.leadClaimId).toBe("claim-lead-b0");
+      expect(savedOverlaps.some((o) => o.claim.id === "claim-lead-b0")).toBe(true);
+      expect(busyWrite.message).toContain("supporting");
+    }
+
+    // 3b. Timed-out host read (`waitMs: 5` while host takes 80ms): unchecked lead does NOT falsely promote supporter to `lead`!
+    const slowHost = {
+      withModel: async (_extra: unknown, args: { readonly model_id?: string }, fn: (s: unknown) => Promise<unknown>) => {
+        await new Promise((r) => setTimeout(r, 80));
+        return fn({ model: () => ({ modelId: args.model_id ?? "" }) });
+      },
+    };
+    const timedOutRead = await readBranchCoordination(
+      slowHost as never,
+      {},
+      { project_id: "p-1" },
+      busySession as never,
+      { opens: 6, waitMs: 5 },
+    );
+    const myTimedOutClaim = timedOutRead?.claims.find((c) => c.id === "claim-supporter");
+    expect(myTimedOutClaim?.role).toBe("supporting");
+    expect(myTimedOutClaim?.leadClaimId).toBeUndefined();
+    expect(timedOutRead?.notRead).toBeGreaterThan(0);
   });
 });

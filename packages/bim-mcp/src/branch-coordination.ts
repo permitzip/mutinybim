@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  branchModelId,
   connectedElementIdsFor,
   coordinationElementLabel,
   MAIN_LINE_ID,
@@ -11,8 +12,7 @@ import {
 } from "@permitzip/bim-kernel";
 import type { ScriptBranchAction, SliceBranchCoordination } from "@permitzip/bim-script";
 import type { AgentSession, BranchServerMessage } from "@permitzip/bim-sync";
-import { inTime } from "./branch-reader";
-import { readableLines } from "./branch-questions";
+import { baseModelOf, inTime, openLine } from "./branch-reader";
 import type { AgentBranchResult } from "./branches";
 import type { ModelAccess } from "./host";
 
@@ -81,6 +81,11 @@ export function coordinationLines(
     add(d.questionLine);
   }
   for (const r of coord.relevantChanges) add(r.event.sourceLine);
+  // Prioritize incumbent lead claims and overlapping claims ahead of unrelated claims (Claude R9 B1 / Codex R9 B4).
+  const claimById = new Map(coord.claims.map((c) => [c.id, c] as const));
+  for (const c of coord.claims) {
+    if (c.onCurrentLine && c.leadClaimId) add(claimById.get(c.leadClaimId)?.line);
+  }
   for (const c of coord.claims) if (c.overlapsCurrentLine) add(c.line);
   for (const d of coord.decisions) {
     add(d.line);
@@ -90,26 +95,102 @@ export function coordinationLines(
   return ordered;
 }
 
+interface HostLineProbe {
+  readonly open: ReadonlySet<string>;
+  readonly denied: ReadonlySet<string>;
+  readonly unchecked: ReadonlySet<string>;
+}
+
 /**
- * Filters claim view items to host-readable lines and recomputes leadership strictly within
- * those host-readable claims so hidden branches can never leak via `role` or `leadClaimId` (Codex R8 B2).
+ * Probes host readability for `orderedLineIds` in priority order, keeping explicit host
+ * denials separate from lines skipped due to the open cap or timeout (Claude R9 B1 / Codex R9 B4).
  */
-function projectClaimsForHost(claims: readonly ClaimViewItem[], keepLine: (lineId: string) => boolean): ClaimViewItem[] {
-  const kept = claims.filter((c) => keepLine(c.line));
-  const reconciled = reconcileClaimLeadership(kept);
+async function probeHostLines(
+  host: Pick<ModelAccess, "withModel">,
+  extra: unknown,
+  target: { readonly project_id: string },
+  modelId: string,
+  orderedLineIds: readonly string[],
+  opensLimit: number,
+  waitMs: number,
+): Promise<HostLineProbe> {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const id of orderedLineIds) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  const toCheck = unique.slice(0, Math.max(0, opensLimit));
+  const unchecked = new Set<string>(unique.slice(toCheck.length));
+  const open = new Set<string>();
+  const denied = new Set<string>();
+  if (toCheck.length === 0) return { open, denied, unchecked };
+
+  const baseModelId = baseModelOf(modelId);
+  const endsAt = Date.now() + Math.max(0, waitMs);
+  const attempted = new Set<string>();
+  const waiting = toCheck.values();
+  const lane = async (): Promise<void> => {
+    for (const id of waiting) {
+      if (Date.now() >= endsAt) return;
+      attempted.add(id);
+      const ok = await inTime(
+        openLine(
+          host,
+          extra,
+          target,
+          { id, modelId: id === MAIN_LINE_ID ? baseModelId : branchModelId(baseModelId, id) },
+          () => true,
+        ),
+        endsAt,
+      );
+      if (ok === true) open.add(id);
+      else if (ok === null) denied.add(id);
+      else unchecked.add(id);
+    }
+  };
+  await inTime(Promise.all(Array.from({ length: Math.min(4, toCheck.length) }, lane)), endsAt);
+  for (const id of toCheck) {
+    if (!open.has(id) && !denied.has(id)) unchecked.add(id);
+  }
+  return { open, denied, unchecked };
+}
+
+/**
+ * Filters claim view items to host-readable lines and recomputes leadership excluding ONLY
+ * host-denied lines (never promoting a supporting claim to `lead` when its incumbent lead
+ * branch was merely unchecked due to an open cap or timeout — Claude R9 B1 / Codex R9 B4).
+ */
+function projectClaimsForHost(
+  claims: readonly ClaimViewItem[],
+  here: string,
+  probe: HostLineProbe,
+): { readonly claims: ClaimViewItem[]; readonly unverifiedLeadClaimIds: ReadonlySet<string> } {
+  const keepLine = (lineId: string) => lineId === here || probe.open.has(lineId);
+  // Exclude ONLY explicitly host-denied lines from leadership reconciliation so a denied private
+  // branch cannot leak via `role` or `leadClaimId`, while an unchecked line never causes a false `lead`.
+  const notDenied = claims.filter((c) => c.line === here || !probe.denied.has(c.line));
+  const reconciled = reconcileClaimLeadership(notDenied);
   const byId = new Map(reconciled.map((c) => [c.id, c] as const));
-  const activeIds = new Set(reconciled.filter((c) => c.status !== "done").map((c) => c.id));
-  return kept.map((orig) => {
+  const kept = claims.filter((c) => keepLine(c.line));
+  const keptActiveIds = new Set(kept.filter((c) => c.status !== "done").map((c) => c.id));
+  const unverifiedLeadClaimIds = new Set<string>();
+  const projected = kept.map((orig) => {
     const rec = byId.get(orig.id);
     if (!rec) return orig;
-    const safeLeadId = rec.leadClaimId && activeIds.has(rec.leadClaimId) ? rec.leadClaimId : undefined;
+    const leadVisible = rec.leadClaimId !== undefined && keptActiveIds.has(rec.leadClaimId);
+    if (rec.leadClaimId !== undefined && !leadVisible) {
+      unverifiedLeadClaimIds.add(orig.id);
+    }
     const { leadClaimId: _dropLead, ...rest } = orig;
     return {
       ...rest,
       role: rec.role,
-      ...(safeLeadId ? { leadClaimId: safeLeadId } : {}),
+      ...(leadVisible && rec.leadClaimId ? { leadClaimId: rec.leadClaimId } : {}),
     };
   });
+  return { claims: projected, unverifiedLeadClaimIds };
 }
 
 /**
@@ -130,12 +211,13 @@ export async function readBranchCoordination(
   const reply = stateOf(await inTime(session.request({ type: "coordination_read" }), endsAt));
   const here = hereId(session);
   const others = coordinationLines(reply.view, here);
-  const open = others.length > 0
-    ? await readableLines(host, extra, target, session.model().modelId, others.slice(0, limits.opens), Math.max(0, endsAt - Date.now()))
-    : new Set<string>();
-  const keepLine = (lineId: string) => lineId === here || open.has(lineId);
-  const notRead = others.length - open.size;
-  const claims = projectClaimsForHost(reply.view.claims, keepLine);
+  const probe: HostLineProbe =
+    others.length > 0
+      ? await probeHostLines(host, extra, target, session.model().modelId, others, limits.opens, Math.max(0, endsAt - Date.now()))
+      : { open: new Set<string>(), denied: new Set<string>(), unchecked: new Set<string>() };
+  const keepLine = (lineId: string) => lineId === here || probe.open.has(lineId);
+  const notRead = others.length - probe.open.size;
+  const { claims } = projectClaimsForHost(reply.view.claims, here, probe);
   const decisions = reply.view.decisions.filter((d) => keepLine(d.line) && (!d.questionLine || keepLine(d.questionLine)));
   const visibleDecisionIds = new Set(decisions.map((d) => d.id));
   const pendingConfirmations = reply.view.pendingConfirmations.filter((d) => visibleDecisionIds.has(d.id));
@@ -367,19 +449,22 @@ export async function executeCoordinationAction(
   const branch = session.branch();
   const here = hereId(session);
   const agentTag = opts?.onBehalfOfAgent ? { onBehalfOfAgent: opts.onBehalfOfAgent } : {};
-  const verifyOtherLines = async (lineIds: readonly (string | undefined)[]): Promise<ReadonlySet<string> | null> => {
+  const probeOtherLines = async (
+    lineIds: readonly (string | undefined)[],
+    limits: CoordinationReadLimits = SCRIPT_COORDINATION_LIMITS,
+  ): Promise<HostLineProbe | null> => {
     if (!opts?.hostAccess) return null;
     const others = [...new Set(lineIds.filter((id): id is string => Boolean(id) && id !== "any" && id !== here))];
-    if (others.length === 0) return new Set<string>([here]);
-    const opened = await readableLines(
+    if (others.length === 0) return { open: new Set<string>(), denied: new Set<string>(), unchecked: new Set<string>() };
+    return probeHostLines(
       opts.hostAccess.host,
       opts.hostAccess.extra,
       opts.hostAccess.target,
       session.model().modelId,
-      others.slice(0, SUMMARY_COORDINATION_LIMITS.opens),
-      SUMMARY_COORDINATION_LIMITS.waitMs,
+      others,
+      limits.opens,
+      limits.waitMs,
     );
-    return new Set<string>([here, ...opened]);
   };
   if (action.action === "coordination_claim") {
     const reply = await session.request({
@@ -391,30 +476,39 @@ export async function executeCoordinationAction(
     if (reply.type !== "coordination_state") {
       return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
     }
-    const allowed = await verifyOtherLines([
+    // Claude R9 B1 / Codex R9 B4: Prioritize the incumbent lead and overlapping claims BEFORE unrelated claims!
+    const leadClaimLine = reply.claim?.leadClaimId
+      ? reply.view.claims.find((c) => c.id === reply.claim?.leadClaimId)?.line
+      : undefined;
+    const probe = await probeOtherLines([
+      leadClaimLine,
+      ...(reply.overlaps ?? []).map((o) => o.claim.line),
       reply.claim?.line,
       ...reply.view.claims.map((c) => c.line),
-      ...(reply.overlaps ?? []).map((o) => o.claim.line),
     ]);
     let safeClaim = reply.claim;
     let safeOverlaps = reply.overlaps;
     let finalMessage = reply.message ?? "Updated coordination claim.";
-    if (allowed) {
-      const projectedClaims = projectClaimsForHost(reply.view.claims, (id) => allowed.has(id));
+    if (probe) {
+      const keepLine = (id: string) => id === here || probe.open.has(id);
+      const { claims: projectedClaims, unverifiedLeadClaimIds } = projectClaimsForHost(reply.view.claims, here, probe);
       const projectedById = new Map(projectedClaims.map((c) => [c.id, c] as const));
       safeOverlaps = reply.overlaps?.flatMap((o) => {
-        if (!allowed.has(o.claim.line)) return [];
+        if (!keepLine(o.claim.line)) return [];
         const proj = projectedById.get(o.claim.id);
         return proj ? [{ ...o, claim: proj }] : [];
       });
       if (reply.claim) {
-        if (allowed.has(reply.claim.line)) {
+        if (keepLine(reply.claim.line)) {
           safeClaim = projectedById.get(reply.claim.id) ?? reply.claim;
           const where = branch ? `branch "${branch.name}"` : "Main";
-          finalMessage =
-            safeOverlaps && safeOverlaps.length > 0 && safeClaim.leadClaimId
-              ? `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}; an earlier claimant already leads overlapping work.`
-              : `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}.`;
+          if (safeOverlaps && safeOverlaps.length > 0 && safeClaim.leadClaimId) {
+            finalMessage = `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}; an earlier claimant already leads overlapping work.`;
+          } else if (unverifiedLeadClaimIds.has(safeClaim.id)) {
+            finalMessage = `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}; overlapping lead branch could not be verified within host read limits.`;
+          } else {
+            finalMessage = `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}.`;
+          }
         } else {
           safeClaim = undefined;
         }
@@ -525,10 +619,11 @@ export async function executeCoordinationAction(
     if (reply.type !== "coordination_state") {
       return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
     }
-    const allowed = await verifyOtherLines([reply.decision?.line, reply.decision?.questionLine]);
+    const probe = await probeOtherLines([reply.decision?.line, reply.decision?.questionLine]);
+    const keepLine = (id: string) => id === here || (probe ? probe.open.has(id) : true);
     const safeDecision =
       reply.decision &&
-      (!allowed || (allowed.has(reply.decision.line) && (!reply.decision.questionLine || allowed.has(reply.decision.questionLine))))
+      (!probe || (keepLine(reply.decision.line) && (!reply.decision.questionLine || keepLine(reply.decision.questionLine))))
         ? reply.decision
         : undefined;
     return {
@@ -551,10 +646,11 @@ export async function executeCoordinationAction(
   if (reply.type !== "coordination_state") {
     return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
   }
-  const allowed = await verifyOtherLines([reply.decision?.line, reply.decision?.questionLine]);
+  const probe = await probeOtherLines([reply.decision?.line, reply.decision?.questionLine]);
+  const keepLine = (id: string) => id === here || (probe ? probe.open.has(id) : true);
   const safeDecision =
     reply.decision &&
-    (!allowed || (allowed.has(reply.decision.line) && (!reply.decision.questionLine || allowed.has(reply.decision.questionLine))))
+    (!probe || (keepLine(reply.decision.line) && (!reply.decision.questionLine || keepLine(reply.decision.questionLine))))
       ? reply.decision
       : undefined;
   return {

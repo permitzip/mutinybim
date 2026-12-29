@@ -578,12 +578,9 @@ const FIELD_LABEL_OVERRIDES: Readonly<Record<string, string>> = {
 }
 
 const FIELD_UNIT_OVERRIDES: Readonly<Record<string, string>> = {
-  operating_weight: 'lb',
-  weight: 'lb',
   mca: 'A',
   mop: 'A',
   mocp: 'A',
-  voltage: 'V',
   supply_cfm: 'CFM',
   return_cfm: 'CFM',
   exhaust_cfm: 'CFM',
@@ -613,19 +610,27 @@ function formatFieldLabel(raw: string): string {
   return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : shortKey
 }
 
-function summarizeBaseline(baseline: DependencyViewItem['baseline']): string[] {
+function summarizeBaseline(
+  baseline: DependencyViewItem['baseline'],
+  fieldMeta?: DependencyViewItem['baselineFieldMeta'],
+): string[] {
   if (!baseline) return []
+  const entries = Object.entries(baseline)
+  const multiElement = entries.length > 1
   const items: string[] = []
   const seen = new Set<string>()
-  for (const bag of Object.values(baseline)) {
+  for (const [elId, bag] of entries) {
     for (const [k, v] of Object.entries(bag)) {
+      const meta = fieldMeta?.[elId]?.[k]
       const shortKey = k.includes('.') ? k.slice(k.indexOf('.') + 1) : k
-      const label = formatFieldLabel(shortKey)
-      if (seen.has(label)) continue
-      seen.add(label)
-      const unit = typeof v === 'number' ? FIELD_UNIT_OVERRIDES[shortKey.toLowerCase()] : undefined
-      const formattedVal = formatDeltaVal(v)
-      items.push(unit ? `${label}: ${formattedVal} ${unit}` : `${label}: ${formattedVal}`)
+      const label = meta?.label ?? formatFieldLabel(shortKey)
+      const dedupeKey = multiElement ? `${elId}:${label}` : label
+      if (seen.has(dedupeKey)) continue
+      seen.add(dedupeKey)
+      const fallbackUnit = typeof v === 'number' ? FIELD_UNIT_OVERRIDES[shortKey.toLowerCase()] : undefined
+      const unit = meta?.unit ?? fallbackUnit
+      const prefix = multiElement ? `${elId} · ${label}` : label
+      items.push(`${prefix}: ${formatDeltaVal(v, unit)}`)
       if (items.length >= 6) return items
     }
   }
@@ -697,7 +702,7 @@ function DependencyCard({
   const reviewing = reviewSnapshot !== null
   const latest = dep.matchingEvents?.at(-1)
   const liveDrifts = dep.baselineDrifts ?? []
-  const baselineItems = summarizeBaseline(dep.baseline)
+  const baselineItems = summarizeBaseline(dep.baseline, dep.baselineFieldMeta)
   const showLiveDriftsFirst =
     liveDrifts.length > 0 &&
     (!latest || latest.deltas.length === 0 || liveDrifts.some((d) => !latest.deltas.some((ld) => ld.field === d.field && ld.next === d.next)))

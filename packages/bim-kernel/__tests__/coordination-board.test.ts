@@ -1458,5 +1458,39 @@ describe("cross-branch coordination model (#2793)", () => {
     });
     expect(trimmedView.dependencies[0]?.status).toBe("holds");
     expect(trimmedView.dependencies[0]?.baselineDrifts).toBeUndefined();
+
+    // Codex R9 B5: `claimsOverlap` treats elementIds as exact identifiers (`unit-1` vs `unit_1` do NOT overlap!).
+    const cHyphen = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-ext", actor: alex, title: "Exterior chiller", scope: { elementIds: ["unit-1"] } },
+      NOW,
+      () => "c-unit-hyphen",
+    );
+    expect(cHyphen.ok).toBe(true);
+    if (!cHyphen.ok) return;
+    const cUnder = upsertCoordinationClaim(
+      cHyphen.state,
+      { line: "b-int", actor: ben, title: "Interior lighting", scope: { elementIds: ["unit_1"] } },
+      NOW + 1000,
+      () => "c-unit-under",
+    );
+    expect(cUnder.ok).toBe(true);
+    if (!cUnder.ok) return;
+    expect(cUnder.claim.role).toBe("lead");
+    expect(cUnder.overlaps).toHaveLength(0);
+
+    // Claude R9 Should-fix #4 & #5: Closing a reviewed branch WITHOUT merging makes the dep `unverified`,
+    // and internal `createdSeq` is stripped from public DependencyViewItem.
+    const closedContribView = buildCoordinationView(twoTradeState.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], ["b-elec", "Elec"]]),
+      closedLines: new Set(["b-mech"]),
+      mergedLines: new Set(),
+      readLiveBaseline: () => ({ "rtu-1": { weight: 10800, mca: 28 } }),
+    });
+    expect(closedContribView.dependencies[0]?.status).toBe("unverified");
+    expect(Reflect.get(closedContribView.dependencies[0] ?? {}, "createdSeq")).toBeUndefined();
   });
 });

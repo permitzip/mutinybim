@@ -524,7 +524,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(screen.getByTestId('coordination-dep-mark-reviewed')).toHaveTextContent('Re-verify baseline')
   })
 
-  it('formats Watching fields and Current baseline values with human-readable labels and display units', () => {
+  it('formats Watching fields and Current baseline values with server-derived labels, units, and multi-element prefixes', () => {
     const view: CoordinationView = {
       ...SAMPLE_VIEW,
       dependencies: [
@@ -536,8 +536,30 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
           kind: 'element',
           elementIds: ['rtu-1'],
           fields: ['operating_weight', 'mca', 'supply_cfm'],
-          assumption: 'Sized for RTU-1 at 1,850 lb',
-          baseline: { 'rtu-1': { operating_weight: 1850, mca: 28, supply_cfm: 2800 } },
+          assumption: 'Sized for RTU-1 at 840 kg',
+          baseline: { 'rtu-1': { operating_weight: 840, mca: 28, supply_cfm: 2800 } },
+          baselineFieldMeta: {
+            'rtu-1': {
+              operating_weight: { label: 'Operating weight', unit: 'kg' },
+              mca: { label: 'MCA', unit: 'A' },
+              supply_cfm: { label: 'Supply airflow', unit: 'CFM' },
+            },
+          },
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'holds',
+          matchingEvents: [],
+        },
+        {
+          id: 'dep-multi-el',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          elementIds: ['deck-a', 'deck-b'],
+          fields: ['elevationMm'],
+          assumption: 'Both decks verified',
+          baseline: { 'deck-a': { elevationMm: 3200 }, 'deck-b': { elevationMm: 3500 } },
           recordedAt: '2026-12-28T05:00:00.000Z',
           updatedAt: '2026-12-28T05:05:00.000Z',
           status: 'holds',
@@ -562,8 +584,8 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     )
     fireEvent.click(screen.getByTestId('coordination-tab-changes'))
     expect(screen.getByText('Watching: Operating weight, MCA, Supply airflow')).toBeVisible()
-    expect(screen.getByTestId('coordination-dep-baseline')).toHaveTextContent(
-      'Current baseline: Operating weight: 1,850 lb · MCA: 28 A · Supply airflow: 2,800 CFM',
-    )
+    const baselines = screen.getAllByTestId('coordination-dep-baseline')
+    expect(baselines[0]).toHaveTextContent('Current baseline: Operating weight: 840 kg · MCA: 28 A · Supply airflow: 2,800 CFM')
+    expect(baselines[1]).toHaveTextContent('Current baseline: deck-a · Elevation: 3,200 mm · deck-b · Elevation: 3,500 mm')
   })
 })
