@@ -49,7 +49,7 @@ function check(ctx: RuleContext, el: BimElement): void {
 /** A part cast into another element (a reinforcing cage in its pier) has to stand in it, and a sleeve has to go right through it. The clash rules leave that one pair to this. */
 export const castInHostRule: RuleDef = {
   id: "cast-in-host",
-  version: 1,
+  version: 2,
   pack: "coordination",
   hardClash: true,
   severity: "error",
@@ -64,4 +64,3 @@ export const castInHostRule: RuleDef = {
   settles: (_, part, host) => castInHost(part) === host.id,
   run: check,
 };
-

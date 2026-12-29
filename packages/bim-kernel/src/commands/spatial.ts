@@ -164,6 +164,15 @@ function setCastIn(model: ModelState, command: Extract<SpatialCommand, { type: "
       if (host.castInId !== undefined) refuse("invalid_value", `${partName(host)} is itself cast into ${host.castInId}. Name the element that holds both.`, [hostId]);
     }
   }
+  // A batch may contain 200 parts. Look up dependent inserts once, preserving
+  // the first witness in model order. Clearing a declaration needs no scan.
+  const inserts = new Map<ElementId, PartInstance>();
+  if (hostId !== null) {
+    const selected = new Set<string>(ids);
+    for (const part of elementsOfKind(model.elements, "part")) {
+      if (part.castInId && selected.has(part.castInId) && !inserts.has(part.castInId)) inserts.set(part.castInId, part);
+    }
+  }
   const writes: AuthoredWrite[] = [];
   for (const id of ids) {
     const part = requireKind(reader.get(asElementId(id)), "part");
@@ -172,7 +181,7 @@ function setCastIn(model: ModelState, command: Extract<SpatialCommand, { type: "
     else {
       if (part.id === hostId) refuse("invalid_value", `${partName(part)} can't be cast into itself.`, [part.id]);
       if (!solidWithoutPorts(part)) refuse("invalid_value", `${partName(part)} has service connectors or isn't placed. Cast in is for reinforcing, embedded plates and the like.`, [part.id]);
-      const holds = elementsOfKind(model.elements, "part").find((p) => p.castInId === part.id);
+      const holds = inserts.get(part.id);
       if (holds) refuse("invalid_value", `${partName(holds)} is cast into ${partName(part)}, so it can't be cast into something else itself.`, [part.id, holds.id]);
       working[part.id] = { ...base, castInId: hostId };
     }

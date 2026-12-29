@@ -112,6 +112,20 @@ describe("a sleeve cast into a wall", () => {
     }
   }));
 
+  it("a future or removed sleeve cannot clear an existing pipe clash", at(() => {
+    const m = room();
+    sleeve(m);
+    pipe(m, "p", across());
+    m.ok(castIn("w"));
+    m.ok({ type: "set_element_phases", ids: ["w", "p-s1"], phaseCreated: "phase-existing" });
+    m.ok({ type: "set_element_phases", ids: ["sl"], phaseCreated: "phase-new" });
+    expect(found(m)).toContain("clash-hard p-s1 w");
+    m.ok({ type: "set_element_phases", ids: ["sl"], phaseCreated: "phase-existing" });
+    expect(found(m)).toEqual(["penetration p-s1 w"]);
+    m.ok({ type: "set_element_phases", ids: ["sl"], phaseDemolished: "phase-new" });
+    expect(found(m)).toContain("clash-hard p-s1 w");
+  }));
+
   it("has to come out at both faces: one that stops inside, stands beside the wall or hangs past its end is reported", at(() => {
     const cases = [
       [{ length: 6 * IN }, /stops 0'-1" short of the face/],

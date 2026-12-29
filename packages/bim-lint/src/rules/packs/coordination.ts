@@ -667,11 +667,13 @@ function threadsShell(model: ModelState, run: BimElement | undefined, pieces: re
  * it, if there is one. The sleeve has to go right through the host, and all of
  * the body there has to be in its bore.
  */
-function castInSleeve(ctx: RuleContext, body: BodyRecord, hostBody: BodyRecord, host: BimElement): ElementId | undefined {
+function castInSleeve(ctx: RuleContext, el: BimElement, body: BodyRecord, hostBody: BodyRecord, host: BimElement): ElementId | undefined {
   if (host.kind !== "wall" && host.kind !== "slab") return undefined;
   for (const near of ctx.obstaclesNear(body.box)) {
     const sleeve = near.elementId ? ctx.model.elements[near.elementId] : undefined;
-    if (!sleeve || near.key === body.key || castInHost(sleeve) !== host.id || !ctx.coexists(sleeve.id, host.id)) continue;
+    if (!sleeve || near.key === body.key || castInHost(sleeve) !== host.id) continue;
+    // A sleeve can clear only the phases it actually protects.
+    if (!phaseCoversOverlap(organizationOf(ctx.model), sleeve, el, host)) continue;
     const seat = seatOf(near.pieces(), hostBody.pieces(), ctx.config.tolerance_in * MM_PER_IN);
     if (seat && !("fault" in seat) && inBoreOf(body.pieces(), near.pieces(), seat)) return sleeve.id;
   }
@@ -815,7 +817,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       if (shell && threadsShell(ctx.model, obstacle, body.pieces())) continue;
       if (el.kind === "run_segment" && obstacle?.kind === "part" && threadsShell(ctx.model, el, other.pieces())) continue;
     }
-    const sleeve = measure.kind === "overlap" && obstacle ? castInSleeve(ctx, body, other, obstacle) : undefined;
+    const sleeve = measure.kind === "overlap" && obstacle ? castInSleeve(ctx, el, body, other, obstacle) : undefined;
     // A pipe through a sleeve is still a crossing to seal, so the penetration rule lists it.
     if (sleeve !== undefined && el.kind !== "run_segment") continue;
     // An ordinary uncut riser retains its penetration review. A riser
@@ -1307,7 +1309,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 13,
+    version: 14,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1327,7 +1329,7 @@ export const coordinationRules: readonly RuleDef[] = [
     // overlap with those may be with a hole. It is a place to look, with an id of its own: accepted here, the same
     // pair still comes up under clash-hard once its real shape is measured.
     id: CLASH_OUTLINE,
-    version: 4,
+    version: 5,
     pack: "coordination",
     hardClash: true,
     softens: "clash-hard",
@@ -1344,7 +1346,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "penetration",
-    version: 2,
+    version: 3,
     pack: "coordination",
     severity: "info",
     title: "A run passes through a wall opening or a floor slab: it needs a sleeve and a seal",

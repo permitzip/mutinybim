@@ -113,6 +113,11 @@ describe("a cage cast into its pier (#274)", () => {
 describe("what stands out of a host of several solids", () => {
   const box = (x0: number, x1: number, z0 = 0, z1 = 100) => boxConvex({ min: { x: x0, y: 0, z: z0 }, max: { x: x1, y: 100, z: z1 } });
   const bar = (x0: number, x1: number) => boxConvex({ min: { x: x0, y: 40, z: 40 }, max: { x: x1, y: 60, z: 60 } });
+  it("does not let faceting of a distant curved piece hide a 5 mm projection through a flat face", () => {
+    const host = [box(0, 100), { ...box(300, 400), facetMm: 10 }];
+    expect(pastHost([bar(10, 105)], host, 1)?.mm).toBeCloseTo(5, 5);
+    expect(pastHost([bar(10, 101)], host, 1)).toBeNull();
+  });
   it("counts two lifts as one, and a hole between them as outside", () => {
     expect(pastHost([bar(10, 190)], [box(0, 100), box(100, 200)], 1)).toBeNull();
     // 30 mm between them: the middle of it is 15 mm from either.
