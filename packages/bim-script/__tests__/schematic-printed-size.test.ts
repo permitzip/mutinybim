@@ -15,9 +15,9 @@ import { controls, defineScript, documents, runScript, searchReference, sliceMod
 installFirstPartyAddOns();
 const showcase = createShowcaseDemoModel("printed-size");
 
-async function runOn(run: (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0]) => void) {
+async function runOn(run: (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0]) => void, model = showcase) {
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run });
-  return runScript(script, { slice: sliceModel(showcase, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "printed-size" });
+  return runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "printed-size" });
 }
 
 describe("documents.printedSize", () => {
@@ -81,6 +81,33 @@ describe("documents.printedSize", () => {
       expect(() => fit(after.widthMm, after.heightMm)).toThrow(/title/);
       ctx.note({ publicNote: "Fit the live diagram to its panel while keeping the point tags visible." });
       ctx.report("fit", after);
+    });
+  });
+
+  it("keeps the panel at its original anchor when the compact frame would snap back onto paper", async () => {
+    // The schematic has shrunk since this wider viewport was placed. Its
+    // centre is on paper but only the rightmost edge of the frame still is.
+    const view = "view-m213-unit-a-schematic";
+    const vp = showcase.elements["vp-m213-unit-a-schematic"] as Viewport;
+    const prior = { ...vp, center: { x: 5, y: 110 }, size: { x: 660, y: 140 }, title: "none" as const };
+    await runOn(ctx => {
+      const before = documents.printedSize(ctx, view);
+      expect(before.placed!.box.xMm).toBe(-325);
+      expect(() => documents.fitDiagram(ctx, view, { width: units.mm(before.widthMm - 5), height: units.mm(220) })).toThrow(/compact frame/);
+      expect(documents.printedSize(ctx, view)).toEqual(before);
+      ctx.report("original", before);
+    }, { ...showcase, elements: { ...showcase.elements, [prior.id]: prior } });
+  });
+
+  it("checks title overhang before rounding the paper dimensions for display", async () => {
+    await runOn(ctx => {
+      const view = "view-m213-unit-a-schematic";
+      documents.setViewportTitle(ctx, "vp-m213-unit-a-schematic", { offset: { x: units.mm(-0.004), y: units.mm(0) } });
+      ctx.note({ publicNote: "Check the title against the exact paper coordinates." });
+      const before = documents.printedSize(ctx, view);
+      expect(() => documents.fitDiagram(ctx, view, { width: units.mm(500), height: units.mm(260) })).toThrow(/title/);
+      expect(documents.printedSize(ctx, view)).toEqual(before);
+      ctx.report("original", before);
     });
   });
 
