@@ -1078,6 +1078,7 @@ export const thermal = {
   /**
    * Draw external cell-centre speed magnitudes on a floor plan. First centre
    * (x0Mm, y0Mm) is lower left. Columns increase in model +X, rows in +Y.
+   * Choose scale "room" to distinguish speeds above 0.1 m/s. Refresh retains the chosen scale.
    * Reuse the plan and supply replacesRunId to refresh existing sheets.
    */
   setVelocitySlice(ctx: ScriptContext, viewId: string, spec: VelocitySliceInput): void {
