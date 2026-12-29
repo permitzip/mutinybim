@@ -12592,7 +12592,7 @@ export interface GasRegulatorParams {
   readonly vent?: "vent_limiter" | "vent_to_outdoors" | "none"; readonly capacityMbh?: number;
 }
 export interface PlacePlumbingAccessorySpec {
-  readonly segment: string; readonly kind?: PlumbingAccessoryKind; readonly family?: string; readonly partTypeId?: string;
+  readonly segment: string | RouteHandle; readonly kind?: PlumbingAccessoryKind; readonly family?: string; readonly partTypeId?: string;
   readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly regulator?: GasRegulatorParams; readonly nippleLength?: Measure | number;
   readonly params?: Readonly<Record<string, number | string>>; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
@@ -12888,6 +12888,30 @@ export interface HotWaterLoopReview {
   readonly problems: readonly {
     readonly problem: "not_connected" | "no_return" | "return_open" | "no_pump" | "no_check_valve" | "too_far";
     readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
+export interface TrapArmSpec {
+  /** Placed fixtures' ids. Leave out to read every plumbing fixture. */
+  readonly fixtures?: readonly string[];
+}
+export interface TrapArmReview {
+  /** The code basis and table the limits come from. */
+  readonly limitSource: string;
+  /** Length, fall and vertical drop problems come first, followed by unknown results. */
+  readonly fixtures: readonly {
+    readonly id: string; readonly mark: string; readonly trapSize: Measure | null;
+    readonly ventedBy: "own" | "dry" | "wet" | "stack" | null;
+    /** Trap to vent, along the pipe drawn. Null when it can't be measured, and why says so. */
+    readonly length: Measure | null;
+    /** vent_pipe: only the level vent pipe after the fixture's own vent connector, so the status is never within. */
+    readonly measuredFrom: "drain_pipe" | "vent_pipe" | null;
+    readonly fall: Measure | null; readonly limit: Measure | null;
+    readonly status: "within" | "too_long" | "excessive_fall" | "drops_before_vent" | "no_limit" | "not_known";
+    readonly why: string | null;
+    readonly pipeIds: readonly string[];
+    readonly problems: readonly { readonly rule: string; readonly severity: "error" | "warning"; readonly message: string; readonly fix: string }[];
   }[];
   readonly notChecked: readonly string[];
 }
@@ -13203,7 +13227,7 @@ export interface PlaceDamperSpec {
   readonly typeId?: string; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
 }
 export interface PlaceMechanicalAccessorySpec {
-  readonly segment: string; readonly typeId?: string; readonly partType?: PartTypeDefinition; readonly family?: string;
+  readonly segment: string | RouteHandle; readonly typeId?: string; readonly partType?: PartTypeDefinition; readonly family?: string;
   readonly params?: Readonly<Record<string, number | string>>;
   readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly mark?: string; readonly flip?: boolean; readonly id?: string;
