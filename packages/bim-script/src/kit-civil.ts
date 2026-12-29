@@ -10,6 +10,7 @@ import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, t
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { pathReview as reviewPathNetwork, type CivilPathReview, type CivilPathReviewSpec } from "./kit-path-review";
 import { lengthOptionIn, refuseExtraUnit } from "./length-option";
 import { levelOf } from "./levels";
 import { CADASTRAL_PARCEL_OPTIONS, CadastralParcelRefusal, reviewParcelFile, type CivilCadastralParcel, type CivilCadastralParcelSpec } from "./civil-parcel-file";
@@ -2269,6 +2270,15 @@ export const civil = {
         ...(options.peripheralTreeSpacingFt !== undefined ? { peripheralTreeSpacingFt: options.peripheralTreeSpacingFt } : {}),
       },
     });
+  },
+
+  /**
+   * Reviews a network of walks: which ends join, which are loose, where walks cross, how steep the ground is along and
+   * across each straight length, and where a walk has no ground or no paving under it. Limits are yours, with their
+   * source. Paving comes back with its area and volume. Declare reads: { all: true }. Changes nothing.
+   */
+  pathReview(ctx: ScriptContext, spec: CivilPathReviewSpec): CivilPathReview {
+    return reviewPathNetwork(ctx, spec);
   },
 
   /**

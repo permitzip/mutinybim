@@ -8254,6 +8254,13 @@ export default defineScript({
     topics: ["civil", "clear vision", "sight triangle", "vision clearance", "corner visibility", "visibility triangle", "intersection", "driveway", "fence height at corner", "landscape", "obstruction"],
   },
   {
+    name: "civil.pathReview",
+    summary: "Reviews a network of walks or paths against a grading surface. For each straight length: the steepest running slope and cross slope anywhere over its width, the area with no surface under it, and the area with no paving. For the network: which ends join, loose ends, places where two walks cross, and the groups that connect. Give limits with their source to have each length judged; without them it only measures. Name the paving slabs to get their area, thickness, volume and overlaps. Widths and lines are yours; the paving is ordinary slabs. Not an accessibility finding: landings, ramps, rails and curb ramps aren't read. Changes nothing. Needs reads: { all: true }.",
+    signature: "pathReview(ctx: ScriptContext, spec: CivilPathReviewSpec): CivilPathReview",
+    example: kitExampleSource("path-network"),
+    topics: ["path network", "walkway", "sidewalk", "hardscape", "running slope", "cross slope", "loose end", "path junction", "paving area", "paving quantity", "C-149"],
+  },
+  {
     name: "civil.plantSpread",
     summary: "Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Narrow the selection with plantIds or parcelIds if there are more than 5000 plants, parcels, overlapping or touching pairs, or parcel crossings. The read refuses oversized results and never reports partial totals. Changes nothing (civil.plant_spread).",
     signature: "plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview",
