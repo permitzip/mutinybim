@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SYSTEM_KINDS, inchSizeText, inheritedDuctDesign, segmentsKeepingStoredFlow, sizeLabel, type ModelState } from "@permitzip/bim-kernel";
-import { sizingCriteriaFor, suggestDuctSize } from "./duct-sizing";
+import { ductSizingBasis, sizingCriteriaFor, suggestDuctSize } from "./duct-sizing";
 import type { MechanicalPackRead } from "../agent-tools";
 
 /**
@@ -14,6 +14,7 @@ import type { MechanicalPackRead } from "../agent-tools";
  * When no width at that depth meets the criteria within the aspect limit,
  * `suggested` is the least sheet metal at any depth; the answer then says
  * so: `heightHeld: false` and a `note`. `holdHeightMm` is the depth asked for.
+ * `basis` says which inputs were chosen for this project and which are general values, and what the size leaves out.
  */
 
 const INPUT = z.object({
@@ -45,6 +46,10 @@ function ductSizeRead(model: ModelState, input: unknown) {
   const cfm = a.cfm ?? (seg && seg.flow > 0 ? seg.flow : undefined);
   if (cfm === undefined) return { refused: seg ? `${seg.id} carries no air yet; give cfm.` : "Give cfm, or element_id of a segment that carries air." };
   const base = sizingCriteriaFor(kind, design);
+  const basis = ductSizingBasis(
+    { ...(a.friction_in_per_100ft !== undefined ? { frictionInPer100Ft: a.friction_in_per_100ft } : {}), ...(a.max_velocity_fpm !== undefined ? { maxVelocityFpm: a.max_velocity_fpm } : {}), ...(a.max_aspect_ratio !== undefined ? { maxAspectRatio: a.max_aspect_ratio } : {}) },
+    design, system ? "system" : "same_kind_system", a.cfm === undefined ? "carried" : "given",
+  );
   const criteria = { frictionInPer100Ft: a.friction_in_per_100ft ?? base.frictionInPer100Ft, maxVelocityFpm: a.max_velocity_fpm ?? base.maxVelocityFpm, maxAspectRatio: a.max_aspect_ratio ?? base.maxAspectRatio };
   const shape = a.shape ?? (seg?.size.shape === "round" ? "round" : "rect");
   const holdHeightMm = a.height_mm ?? (seg?.size.shape === "rect" && shape === "rect" ? seg.size.height : undefined);
@@ -58,7 +63,7 @@ function ductSizeRead(model: ModelState, input: unknown) {
     holds && !heightHeld
       ? `No width at the ${inchSizeText(holdHeightMm)} depth asked for carries ${Math.round(cfm)} CFM within the sizing criteria and ${criteria.maxAspectRatio}:1; suggested is ${sizeLabel(pick.size)}, the least sheet metal at any depth. Allow more depth, or split the air into more than one run.`
       : undefined;
-  return { cfm, shape, criteria, suggested: pick, leastSheetMetal: s.best, ...held, ...(note ? { note } : {}), ...(seg ? { current: seg.size } : {}) };
+  return { cfm, shape, criteria, basis, suggested: pick, leastSheetMetal: s.best, ...held, ...(note ? { note } : {}), ...(seg ? { current: seg.size } : {}) };
 }
 
 export const DUCT_SIZE_READ_ROW: MechanicalPackRead = { id: "mechanical.duct_size", label: "The duct size a system's criteria call for", run: ductSizeRead };
