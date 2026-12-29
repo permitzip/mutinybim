@@ -194,7 +194,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
 
     // Expand compact decision card and confirm sourced decision bound to its exact proposal seq.
     fireEvent.click(screen.getByTestId('coordination-expand-decision'))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm decision' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => {
       expect(board.confirmDecision).toHaveBeenCalledWith('dec-1', 'confirmed', 5, '', undefined)
     })

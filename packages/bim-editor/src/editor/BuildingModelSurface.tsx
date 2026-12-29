@@ -5684,7 +5684,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             // Opaque over a drawing, schedule pane, or docked review drawer: what sits underneath must not show through.
             <ResizableSideRail
               key={activeReview ? 'approval' : 'inspector'}
-              initiallyExpanded={!!activeReview}
+              initiallyExpanded={!!activeReview || reviewDrawer !== 'none'}
               ref={propertiesRef}
               side="right"
               surface={PROPERTIES_SURFACE}

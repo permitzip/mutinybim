@@ -242,7 +242,7 @@ function DecisionConfirmationCard({
               data-testid="coordination-confirm-decision"
             >
               {busy === 'confirmed' ? <Spinner /> : <Check className="size-3.5" aria-hidden />}
-              Confirm decision
+              Confirm
             </Button>
             <Button
               size="sm"
