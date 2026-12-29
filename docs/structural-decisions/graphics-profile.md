@@ -99,9 +99,9 @@ Code: `c8336d23`. Three fresh sessions drew a retaining wall, an equipment pad w
 
 | ID | Decision or finding | Status | Consequence | Reopen if |
 | --- | --- | --- | --- | --- |
-| G24 | The graphic conventions are frozen: widths, built-in styles, default activation, lettering, datums, dimensions, titles, concrete, earth, grout, breaks, landings, one angled leg, mixed fractions | Approved by the owner | Changes need a concrete defect | A drawing or a print shows one |
+| G24 | The graphic conventions are frozen: widths, built-in styles, default activation, lettering, datums, dimensions, titles, concrete, earth, grout, breaks, landings, one angled leg, mixed fractions | Approved, with final acceptance by the owner, 29 December 2026 | Changes need a concrete defect | A drawing or a print shows one |
 | G25 | 0.13 and 0.09 stay provisional | Approved by the owner | Values may still change | A print is made |
-| G26 | Leader length and note distribution are left to the author | Proposed, awaiting the owner | Hand-placed notes sit in far columns with long leaders (retaining wall, pad) | The owner judges it blocks use |
+| G26 | Composition quality (leader length, note distribution) is deferred and left to the author. Agent drawings are not claimed to match a draftsman's | Deferred by the owner | Hand-placed notes can sit in far columns with long leaders, as in the retaining wall and pad | Real drawings show crossed or covered notes that the check does not get fixed |
 | G27 | The fillet weld symbol's arrow can't be aimed; mirroring it flips the triangle | Deferred, proposed. A new option needs a peer feature gate | Weld symbols can only point up and left (`bim-pack-structural/src/detail-components.ts`) | A steel detail needs another direction |
 | G28 | Title block lettering is not embedded | Open | Breaks a mandatory lettering rule in every PDF, profiled or not | Before an issued set relies on it |
 
@@ -111,10 +111,23 @@ Not verified: the full test suite and CI (the pull request is a draft and the he
 
 The professional drawings measured in the first phase were not recorded, so the comparison used the owner's anchor rod sheet, a public Washington State DOT bollard plan and the ERDC standard's figures.
 
+## Outstanding verification
+
+Acceptance of the standard does not close these.
+
+| Item | State |
+| --- | --- |
+| Printing on paper | Not done. 0.13 and 0.09 stay provisional (G25) |
+| CI and the full test suite | Not run: no check runs on the draft pull request |
+| Dark theme | Not verified |
+| Editing the new geometry by hand in the editor | Not verified |
+| Sign-off check | Five earlier commits have a sign-off that does not match their author |
+
 ## Approval status
 
 - The owner accepted pen resolution (G5, G6) and the implementation direction of the pull request, subject to the remaining merge gates.
 - Default activation for new structural detail views (G7) was directed by the owner and awaits review of its effect on the Showcase.
-- The owner froze the conventions (G24) on 29 December 2026.
+- The owner gave final acceptance to the graphical standard (G24) on 29 December 2026. That covers the conventions, not the composition quality of drawings (G26) and not merging the pull request.
+- G27 and G28 are recorded findings without an owner decision.
 - The line widths have not been checked on paper and may still change.
 - The pull request is not merged.
