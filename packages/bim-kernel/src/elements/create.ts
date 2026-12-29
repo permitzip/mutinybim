@@ -1,3 +1,4 @@
+import { organizationOf, phasesCoexist } from "../organization/model";
 import { useSettingsProblem } from "../use/settings";
 import { geometryAt } from "../math/geometry-index";
 import { glazingMaterialProblem } from "../materials";
@@ -12,7 +13,7 @@ import { roundVec } from "../geometry";
 import { ELEMENT_ID_MAX_LENGTH, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import type { TrackedReader } from "../model";
 import { openingNameOf } from "../joins/hosted-openings";
-import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingWallFit } from "../hosting/rows";
+import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHolesOverlap, openingHoleSpan, openingWallFit } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
 import { bindingFaceRow } from "../surfaces/faces";
@@ -877,16 +878,6 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const hole = { a: c.s - width / 2 - cut.start, b: c.s + width / 2 + cut.end, lo: newLo - cut.below, hi: newLo + height + cut.above };
   const holeWhy = openingHoleProblem(what, hole, len, units);
   if (holeWhy) refuse("invalid_value", holeWhy, [host.id]);
-  for (const id of hostedIds(d.reader.model.elements, host.id)) {
-    const other = d.reader.model.elements[id];
-    if (other?.kind !== "opening") continue;
-    const o = openingHoleSpan(other, d.reader.model.elements);
-    const horizOverlap = hole.a < o.b && o.a < hole.b;
-    const vertOverlap = hole.lo < o.hi && o.lo < hole.hi;
-    if (horizOverlap && vertOverlap && openingType === "opening" && (other.openingType === "door" || other.openingType === "window"))
-      refuse("invalid_value", openingOverDoorWords(hole, o, openingNameOf(other), len, host.kind === "wall" ? host.height : null, units), [other.id]);
-    if (horizOverlap && vertOverlap) refuse("invalid_value", `The ${what} would overlap ${other.mark ? `${other.openingType.replace(/_/g, " ")} ${other.mark}` : `the ${other.openingType.replace(/_/g, " ")} already there`} in this wall; move it along the wall`, [other.id]);
-  }
   const eid = fresh(d, c.elementId);
   const opening: Opening = {
     id: eid,
@@ -904,6 +895,18 @@ function createHosted(d: Draft, c: CreateHosted): string {
     ...(type ? { typeId: type.id } : {}),
     ...(Object.keys(values).length > 0 ? { values } : {}),
   };
+  for (const id of hostedIds(d.reader.model.elements, host.id)) {
+    const other = d.reader.model.elements[id];
+    if (other?.kind !== "opening") continue;
+    const o = openingHoleSpan(other, d.reader.model.elements);
+    if (!openingHolesOverlap(hole, o)) continue;
+    // New openings are stamped with the active phase after creation.
+    const org = organizationOf(d.reader.model);
+    if (!phasesCoexist(org, { ...opening, phaseCreated: org.activePhaseId }, other)) continue;
+    if (openingType === "opening" && (other.openingType === "door" || other.openingType === "window"))
+      refuse("invalid_value", openingOverDoorWords(hole, o, openingNameOf(other), len, host.kind === "wall" ? host.height : null, units), [other.id]);
+    refuse("invalid_value", `The ${what} would overlap ${other.mark ? `${other.openingType.replace(/_/g, " ")} ${other.mark}` : `the ${other.openingType.replace(/_/g, " ")} already there`} in this wall; move it along the wall`, [other.id]);
+  }
   const upgraded = upgradeToElementCore(opening);
   d.working[eid] = { ...(upgraded.kind === "opening" ? upgraded : opening), schemaVersion: currentSchemaVersion("opening") };
   d.touched.push(eid);
