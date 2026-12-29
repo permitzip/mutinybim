@@ -97,6 +97,7 @@ export class ModelCreator {
    * it is an ordinary model of the same owner. Sending the form again marks it.
    */
   async template(owner: string, nonce: string, name: string, source: ModelState | null, keeps: TemplateKeeps, limit: number): Promise<CreateResult> {
+    if (!this.db.markTemplate) throw new Error("This store cannot save templates.");
     const key = copyKey(["new-template/v1", nonce]);
     const result = source
       ? await this.createPinned(owner, key, name, `${keeps}:${source.modelId}`, limit,
