@@ -162,11 +162,14 @@ function legend(ctx: ViewGraphicsContext, raw: unknown) {
   }
   if (typeof s === "string") return text(left, bottom, s, true);
   const elevation = fineLengthText(s.zMm, unitSystemOf(ctx.model));
+  // Keep adjacent plan geometry out of the legend without changing existing low-speed plots.
+  if (s.unit === "C/Cref" || s.scale === "room") {
+    const height = s.unit === "C/Cref" ? 33 : 21;
+    ctx.prims.push({ kind: "fill", points: box(min.x, max.y - height, max.x - min.x, height), grey: 1 });
+  }
   if (s.unit === "C/Cref") {
     const p = ctx.toPaper({ x: s.x0Mm + s.dxMm * s.sourceColumn, y: s.y0Mm + s.dyMm * s.sourceRow });
     const visible = p.x >= min.x + 2 && p.x <= max.x - 2 && p.y >= min.y + 3 && p.y <= max.y - 34;
-    // Keep other plan geometry out of the reserved legend, including lines from outside the room.
-    ctx.prims.push({ kind: "fill", points: box(min.x, bottom - 31, max.x - min.x, 33), grey: 1 });
     if (visible) ctx.prims.push({ kind: "text", text: "S", at: { x: p.x, y: p.y + 1.5 }, size: 4, bold: true, anchor: "middle", mask: true });
     text(left, bottom - 27, `EXTERNAL CFD   /   Local tracer   /   ${s.minutesAfterStop} min after release stopped`, true);
     text(left, bottom - 23, `${visible ? "S =" : "Off plan:"} ${s.source}   /   Z = ${elevation} absolute   /   Blank = masked`);

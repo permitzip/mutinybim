@@ -20,7 +20,7 @@ function draw(raw: unknown, m = model, width = 210) {
   VELOCITY_SLICE_GRAPHICS.draw(ctx, raw);
   const cells = prims.filter(p => p.kind === "fill");
   VELOCITY_SLICE_GRAPHICS.drawOver?.(ctx, raw);
-  return { cells, swatches: prims.filter(p => p.kind === "fill").slice(cells.length), text: prims.flatMap(p => p.kind === "text" ? p.text : []).join(" ") };
+  return { cells, legend: prims.filter(p => p.kind === "fill").slice(cells.length), text: prims.flatMap(p => p.kind === "text" ? p.text : []).join(" ") };
 }
 
 it("maps cell centres from +X/+Y to paper, skips nulls, distinguishes zero, threshold and overflow", () => {
@@ -100,7 +100,10 @@ it("distinguishes room speeds with the same fixed bands on cells and legend", ()
   const low = velocitySliceCommand(model, "plan", { ...spec, rows });
   expect(new Set(draw(low.props.velocitySlice).cells.map(c => c.color)).size).toBe(3);
   const cmd = velocitySliceCommand(model, "plan", { ...spec, scale: "room", rows });
-  const { cells, text, swatches } = draw(cmd.props.velocitySlice, model, 170);
+  const { cells, text, legend } = draw(cmd.props.velocitySlice, model, 170);
+  const [mask, ...swatches] = legend;
+  expect(mask?.grey).toBe(1);
+  expect(mask?.points).toContainEqual({ x: 0, y: 119 });
   expect(new Set(cells.map(c => c.color)).size).toBe(7);
   expect(cells.slice(0, 7).map(c => [c.color, c.grey])).toEqual(swatches.map(c => [c.color, c.grey]));
   expect(cells[7]?.color).toBe(cells[6]?.color);
