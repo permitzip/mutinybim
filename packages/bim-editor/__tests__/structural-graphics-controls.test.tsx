@@ -3,8 +3,9 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { asElementId, asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type DrawingItem, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
+import { PackSet, setModelStateBinder } from '@permitzip/bim-kernel/packs'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
-import { LinesFields } from '../src/editor/views-sheets/ViewPropertyFields'
+import { GraphicsProfileField } from '../src/editor/views-sheets/ViewPropertyFields'
 import { DetailSelectionProperties } from '../src/editor/views-sheets/draft/DetailSelectionProperties'
 
 beforeAll(() => {
@@ -24,12 +25,16 @@ const viewOf = (m: ModelState) => m.elements[asElementId('v')] as ViewElement
 const open = (testId: string) => fireEvent.keyDown(screen.getByTestId(testId), { key: 'ArrowDown' })
 
 it('shows a new structural detail on the profile, and turns it off', () => {
-  const set = jest.fn()
-  render(<LinesFields view={viewOf(withView('structure'))} canEditDetail canEditVisual set={set} setQuick={jest.fn()} />)
-  expect(screen.getByTestId('vp-graphics-profile')).toHaveTextContent('Structural graphics')
-  open('vp-graphics-profile')
-  fireEvent.click(screen.getByRole('option', { name: 'None' }))
-  expect(set).toHaveBeenCalledWith({ graphicsProfile: null }, 'turn the graphics profile off')
+  const model = withView('structure')
+  const onChange = jest.fn<void, [string | null]>()
+  render(<GraphicsProfileField id="vp-graphics-profile" model={model} value={viewOf(model).props?.graphicsProfile} disabled={false} onChange={onChange} />)
+  const trigger = screen.getByLabelText('Graphics profile')
+  expect(trigger).toHaveTextContent('Structural graphics')
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  fireEvent.click(screen.getByRole('option', { name: 'No profile' }))
+  expect(onChange).toHaveBeenCalledWith(null)
+  const changed = run(model, { type: 'set_view_properties', viewId: 'v', props: { graphicsProfile: onChange.mock.calls[0]?.[0] } })
+  expect(viewOf(changed).props?.graphicsProfile).toBeUndefined()
 })
 
 it('offers built-in styles on a detail item, and keeps an outline-only region from turning grey when one is removed', () => {
@@ -50,4 +55,31 @@ it('does not offer structural styles on a detail of another discipline', () => {
   const m = run(withView('mechanical'), { type: 'add_drawing_item', itemId: 'l', ownerId: 'v', shape: 'line', points: [{ x: 0, y: 0 }, { x: 9, y: 0 }] })
   render(<DetailSelectionProperties items={[m.elements[asElementId('l')] as DrawingItem]} model={m} ownerId="v" canEdit blockedReason="" send={jest.fn(() => true)} onCleared={jest.fn()} />)
   expect(screen.queryByTestId('detail-graphic-style')).toBeNull()
+})
+
+it('can clear an unavailable style without offering styles from a different open model', () => {
+  const m = run(withView('structure'), { type: 'add_drawing_item', itemId: 'l', ownerId: 'v', shape: 'line', points: [{ x: 0, y: 0 }, { x: 9, y: 0 }], styleRef: 'struct.cut-outline' })
+  const send = jest.fn(() => true)
+  const empty = PackSet.create([])
+  const restore = setModelStateBinder(() => empty)
+  try {
+    render(<DetailSelectionProperties items={[m.elements[asElementId('l')] as DrawingItem]} model={m} ownerId="v" canEdit blockedReason="" send={send} onCleared={jest.fn()} />)
+    expect(screen.getByTestId('detail-graphic-style')).toHaveTextContent('Unavailable (struct.cut-outline)')
+    open('detail-graphic-style')
+    expect(screen.queryByRole('option', { name: 'Structural: reinforcement' })).toBeNull()
+    fireEvent.click(screen.getByRole('option', { name: 'None' }))
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'l', styleRef: null }), expect.any(String))
+  } finally {
+    restore()
+  }
+})
+
+it('distinguishes a project style whose id is none from clearing the style', () => {
+  const base = run(withView('structure'), { type: 'create_graphic_style', styleId: 'none', name: 'Project outline', projectionPen: 'thin' })
+  const m = run(base, { type: 'add_drawing_item', itemId: 'l', ownerId: 'v', shape: 'line', points: [{ x: 0, y: 0 }, { x: 9, y: 0 }] })
+  const send = jest.fn(() => true)
+  render(<DetailSelectionProperties items={[m.elements[asElementId('l')] as DrawingItem]} model={m} ownerId="v" canEdit blockedReason="" send={send} onCleared={jest.fn()} />)
+  open('detail-graphic-style')
+  fireEvent.click(screen.getByRole('option', { name: 'Project outline' }))
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'l', styleRef: 'none' }), expect.any(String))
 })

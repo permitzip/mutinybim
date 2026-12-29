@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { DETAIL_LINE_STYLES, HATCH_PATTERNS, REGION_TONES, detailComponent, expandDetailGroups, detailLineStyleOf, documentIndex, graphicsProfileOf, lineStyleFor, organizationOf, sheetsByNumber, undrawnStyleFields, type BatchCommand, type DetailLineStyleId, type DrawingItem, type HatchPattern, type ModelState, type RegionFill, type RegionTone, type ViewCommand } from '@permitzip/bim-kernel'
+import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { Button } from '../../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../../ui/field'
 import { Input } from '../../../ui/input'
@@ -88,14 +89,18 @@ export function DetailSelectionProperties({
   const owner = model.elements[ownerId]
   // A built-in role style only means something under a profile, so a view without one (another trade's detail) lists
   // it only for an item that already names it.
-  const profiled = owner?.kind === 'view' && graphicsProfileOf(model, owner) !== null
-  const graphicStyles = owner?.kind === 'view' && owner.viewType === 'detail'
-    ? [...organizationOf(model).graphicStyleById.values()].filter(
-        (s) => (profiled || !s.builtIn || styled.some((i) => i.styleRef === s.id)) && styled.every((i) => undrawnStyleFields(s.entry, `item:detail:${i.shape}`).length === 0),
-      )
-    : []
-  const styleRefs = new Set(styled.map((i) => i.styleRef ?? 'none'))
+  const graphicStyles = withModelStatePacks(model, () => {
+    if (owner?.kind !== 'view' || owner.viewType !== 'detail') return []
+    const profile = graphicsProfileOf(model, owner)
+    return [...organizationOf(model).graphicStyleById.values()].filter((s) => {
+      const role = s.entry.lineRole
+      const supported = !s.builtIn || (profile && role && Object.hasOwn(profile.roleMm, role))
+      return (supported || styled.some((i) => i.styleRef === s.id)) && styled.every((i) => undrawnStyleFields(s.entry, `item:detail:${i.shape}`).length === 0)
+    })
+  })
+  const styleRefs = new Set(styled.map((i) => i.styleRef ?? null))
   const styleRef = styleRefs.size === 1 ? [...styleRefs][0] : undefined
+  const unavailable = styleRef && !graphicStyles.some((s) => s.id === styleRef)
   const groups = [...new Set(items.flatMap((i) => (i.detailGroup ? [i.detailGroup] : [])))]
   const index = documentIndex(model)
   // Only offer to delete one complete group. Mixed selections may include unrelated items.
@@ -161,18 +166,29 @@ export function DetailSelectionProperties({
           </Select>
         </Field>
       )}
-      {styled.length > 0 && graphicStyles.length > 0 && (
+      {styled.length > 0 && owner?.kind === 'view' && owner.viewType === 'detail' && (graphicStyles.length > 0 || styled.some((i) => i.styleRef)) && (
         <Field>
           <FieldLabel htmlFor="detail-graphic-style">Graphic style</FieldLabel>
-          <Select value={styleRef ?? ''} onValueChange={(v) => setGraphicStyle(v === 'none' ? null : v)} disabled={!canEdit || styled.some((i) => i.pinned)}>
+          <Select
+            value={styleRef === undefined ? '' : styleRef === null ? 'none' : `style:${styleRef}`}
+            onValueChange={(value) => {
+              if (value === 'none') setGraphicStyle(null)
+              else {
+                const selected = graphicStyles.find((s) => `style:${s.id}` === value)
+                if (selected) setGraphicStyle(selected.id)
+              }
+            }}
+            disabled={!canEdit || styled.some((i) => i.pinned)}
+          >
             <SelectTrigger id="detail-graphic-style" size="sm" data-testid="detail-graphic-style">
               <SelectValue placeholder="Mixed" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
                 <SelectItem value="none">None</SelectItem>
+                {unavailable && <SelectItem value={`style:${styleRef}`} disabled>Unavailable ({styleRef})</SelectItem>}
                 {graphicStyles.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
+                  <SelectItem key={s.id} value={`style:${s.id}`}>
                     {s.entry.name}
                   </SelectItem>
                 ))}
