@@ -2990,6 +2990,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "wall base", "existing wall", "raise walls", "slab above", "structure above", "underside of slab", "top offset", "top constraint", "attach top", "slab below", "gap above wall", "building.setWallTop", "building.setWallBase", "set_element_placement"],
   },
   {
+    name: "move-slab",
+    title: "Move a slab with its hole and equipment",
+    builds: "Draws an equipment pad with a drain hole and a turned-down edge, stands a water heater on it, then moves the pad 6 ft east and 4 in up with building.moveSlab. Reports that its id and net area stay and the heater rides along, and tries a move that would leave a wall without the slab it runs up to, which is refused.",
+    topics: ["slab", "floor", "move slab", "raise slab", "pad", "hole", "equipment on slab", "building.moveSlab", "move_elements"],
+  },
+  {
     name: "opening-effective-sill",
     title: "Opening effective sill",
     builds: "In Showcase, reads the existing A-1076 windows and A-1098 doors without edits. In an empty model, places two windows without instance sills (900 mm default and 1100 mm inherited) and a third given its own 1500 mm sill with building.setOpeningSill (stored as opening.sill_mm), reads each with building.openingSill, and shows how to reproduce the refusal when the inherited sill puts the head above the wall. In a second wall, three 930 x 2100 doors cut holes of their own size, a 1045 x 2190 frame opening (building.door hole) and one off to a side (building.setOpeningHole), each read back with building.openingHole.",

@@ -2366,6 +2366,19 @@ export default defineScript({
     searchPhrases: ["move a whole beam", "move a column", "relocate a structural frame", "shift beams and columns"],
   },
   {
+    name: "building.moveSlab",
+    summary:
+      "Move an existing slab without drawing its outline again: across by `by`, up or down by `rise` (negative lowers), or both. Holes, slope and turned-down edges go with it; its id, thickness, area and values stay. Parts standing on it follow, with what is mounted on them and their connected runs, and walls bound to its surface are measured again where it lands. Refused, with nothing moved, when a wall would lose the surface it is tied to, a connected run can't follow or something is locked. Runs that only pass through a hole stay where they are, so check clashes after. One `move_elements`, one undo step.",
+    signature: "moveSlab(ctx: ScriptContext, slabId: string, move: { by?: PlanPoint; rise?: Measure }): void",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const pad = building.floor(ctx, { level, points: [at(0, 0), at(20, 0), at(20, 12), at(0, 12)], holes: [[at(8, 4), at(12, 4), at(12, 8), at(8, 8)]], thickness: units.in(6) });
+    // 10 ft east and 4 in up, hole and all.
+    building.moveSlab(ctx, pad, { by: at(10, 0), rise: units.in(4) });`, '{ levels: true, kinds: ["slab"] }'),
+    topics: ["slab", "floor", "move slab", "raise slab", "lower slab", "translate slab", "pad", "housekeeping pad", "slab opening", "hole", "move_elements"],
+    searchPhrases: ["move an existing slab", "shift a floor without redrawing it", "raise a slab", "lower a slab", "move a slab with its holes"],
+  },
+  {
     name: "building.copyMembers",
     summary:
       "Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order. Copies keep level, heights, section, material and values, and start unlocked with no mark and no IFC identity; references and anchors join copies of what was copied together and are dropped otherwise. One `copy_elements`, one undo step.",

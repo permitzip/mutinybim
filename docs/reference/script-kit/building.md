@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.wall`](#buildingwall): One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above.
 - [`building.setWallTop`](#buildingsetwalltop): Move the tops of walls that already exist (one id or many): the same `top` building.walls takes. `{ level, offset }` runs each top up to a level (offset negative: below it) and follows it; "structure above" runs it to the underside of the slab or deck over it, "ceiling" or "roof" to theirs, sloped with a roof; `{ to, elementId, offset }` names one slab, ceiling or roof and an offset from its face.
 - [`building.moveMembers`](#buildingmovemembers): Move whole beams, columns and footings by a plan delta (`by`), as dragging them in the editor does: a beam's two ends go together, so length and direction stay, and levels, heights, section, material and values stay.
+- [`building.moveSlab`](#buildingmoveslab): Move an existing slab without drawing its outline again: across by `by`, up or down by `rise` (negative lowers), or both.
 - [`building.copyMembers`](#buildingcopymembers): Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order.
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
 - [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
@@ -470,6 +471,38 @@ export default defineScript({
     const column = building.column(ctx, { level, at: at(0, 0), width: units.in(16), depth: units.in(16), height: units.ft(12) });
     const beam = building.beam(ctx, { level, from: at(0, 0), to: at(20, 0), width: units.in(8), depth: units.in(18) });
     building.moveMembers(ctx, [column, beam], at(0, 10));
+  },
+});
+```
+
+</details>
+
+## building.moveSlab
+
+Move an existing slab without drawing its outline again: across by `by`, up or down by `rise` (negative lowers), or both. Holes, slope and turned-down edges go with it; its id, thickness, area and values stay. Parts standing on it follow, with what is mounted on them and their connected runs, and walls bound to its surface are measured again where it lands. Refused, with nothing moved, when a wall would lose the surface it is tied to, a connected run can't follow or something is locked. Runs that only pass through a hole stay where they are, so check clashes after. One `move_elements`, one undo step.
+
+```ts
+moveSlab(ctx: ScriptContext, slabId: string, move: { by?: PlanPoint; rise?: Measure }): void
+```
+
+Topics: slab, floor, move slab, raise slab, lower slab, translate slab, pad, housekeeping pad, slab opening, hole, move_elements
+
+Search phrases: move an existing slab, shift a floor without redrawing it, raise a slab, lower a slab, move a slab with its holes
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const pad = building.floor(ctx, { level, points: [at(0, 0), at(20, 0), at(20, 12), at(0, 12)], holes: [[at(8, 4), at(12, 4), at(12, 8), at(8, 8)]], thickness: units.in(6) });
+    // 10 ft east and 4 in up, hole and all.
+    building.moveSlab(ctx, pad, { by: at(10, 0), rise: units.in(4) });
   },
 });
 ```
