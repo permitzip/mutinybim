@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   elementsOfKind,
+  isLiveElement,
   leafSpaceIndex,
   resolveConnectors,
   spaceOf,
@@ -107,7 +108,7 @@ const markOf = (el: BimElement): string => ("mark" in el && typeof el.mark === "
 
 function definitionOf(elements: Elements, part: PartInstance): PartTypeDefinition | null {
   const type = elements[part.typeId];
-  return type?.kind === "part_type" ? type.definition : null;
+  return type?.kind === "part_type" && isLiveElement(type) ? type.definition : null;
 }
 
 /** Air handlers and other sources with a supply outlet: the parts a diffuser's air can come from. */
@@ -427,7 +428,16 @@ export function systemZoneReads(elements: Elements, unitId: ElementId): readonly
     for (const source of sourcesInRoom(elements, id) ?? []) for (const read of supplyOutletsOf(elements, source.id).reads) out.add(read);
   }
   for (const part of elementsOfKind(elements, "part")) {
-    if (definitionOf(elements, part)?.category !== "air_terminal") continue;
+    const type = elements[part.typeId];
+    if (type?.kind !== "part_type") continue;
+    // A duct-only source disappears from the room index until its type is restored.
+    // Watch the type once, even when no zone names the unit.
+    const def = type.definition;
+    if (def.category === "mechanical_equipment" && !isLiveElement(type) && !out.has(part.typeId)
+      && def.connectors.some(c => c.domain === "duct" && c.systemKind === "supply_air" && c.flowDirection === "out")) {
+      out.add(part.typeId);
+    }
+    if (def.category !== "air_terminal") continue;
     const at = spaceOf(elements, part.id);
     if (at && rooms.has(at.id)) out.add(part.id).add(part.typeId);
   }

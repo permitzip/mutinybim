@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { leafSpaceIndex, orderedPartSections, paramValue, spacesOfZone, type BimElement, type ElementId, type Space, type Zone } from "@permitzip/bim-kernel";
+import { isLiveElement, leafSpaceIndex, orderedPartSections, paramValue, spacesOfZone, type BimElement, type ElementId, type Space, type Zone } from "@permitzip/bim-kernel";
 import { coolingStageAirflowParam, ENERGY_CODE_PARAMS } from "@permitzip/bim-pack-thermal";
 import { to } from "@permitzip/bim-units";
 import { exhaustByRoom } from "../../automation/airflow";
@@ -34,7 +34,7 @@ const list = (names: readonly string[]): string => (names.length <= 1 ? (names[0
 /** Any lower speed a unit or a fan states, in words. Null: it states none. */
 function lowerSpeedOf(elements: Elements, el: BimElement | undefined, mark: string): string | null {
   const type = el?.kind === "part" ? elements[el.typeId] : undefined;
-  if (el?.kind !== "part" || type?.kind !== "part_type") return null;
+  if (el?.kind !== "part" || type?.kind !== "part_type" || !isLiveElement(type)) return null;
   const read = (name: string): unknown => {
     const value = el.values[name];
     if (value !== undefined) return value;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { convert } from "@permitzip/bim-units";
-import { paramNamed, paramValue, parameterUnitForKind, type BimElement, type PartInstance } from "@permitzip/bim-kernel";
+import { isLiveElement, paramNamed, paramValue, parameterUnitForKind, type BimElement, type PartInstance } from "@permitzip/bim-kernel";
 
 /**
  * What a part takes out of the air passing through it: a balancing, fire or
@@ -66,7 +66,7 @@ export function partPressureEntry(elements: Elements, part: PartInstance): PartP
   const own = entry("instance", entered(part.values[PRESSURE_DROP_KEY]), positive(part.values[PRESSURE_DROP_AIRFLOW_KEY]), entered(part.values[LOSS_COEFFICIENT_KEY]));
   if (own) return own;
   const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return null;
+  if (type?.kind !== "part_type" || !isLiveElement(type)) return null;
   const def = type.definition;
   const read = (name: string): unknown => {
     if (!paramNamed(def, name)) return undefined;
@@ -99,7 +99,7 @@ export function partPressureEntry(elements: Elements, part: PartInstance): PartP
 /** A part as a pressure step names it: its mark and what it is ("VD-3 volume damper"), else what it is. */
 export function partPressureLabel(elements: Elements, part: PartInstance): string {
   const type = elements[part.typeId];
-  const family = type?.kind === "part_type" ? (type.definition.familyName.split(",")[0] ?? "").trim() : "";
+  const family = type?.kind === "part_type" && isLiveElement(type) ? (type.definition.familyName.split(",")[0] ?? "").trim() : "";
   if (!part.mark) return family || part.id;
   if (!family) return part.mark;
   // "Volume damper" reads "volume damper" after a mark; "VAV terminal unit" keeps its capitals.

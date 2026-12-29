@@ -47,7 +47,7 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
   const part = elements[unitId];
   if (part?.kind !== "part" || !isLiveElement(part)) return null;
   const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return null;
+  if (type?.kind !== "part_type" || !isLiveElement(type)) return null;
   const def = type.definition;
   const sections = orderedPartSections(def.sections);
   const withRole = (role: string) => sections.find((s) => s.role === role);

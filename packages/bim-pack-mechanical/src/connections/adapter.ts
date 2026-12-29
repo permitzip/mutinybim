@@ -1,4 +1,4 @@
-import { paramValue, resolveConnectors, serviceLabel, systemKindsWithAdapter, type BimElement, type MemberCandidate, type PartInstance, type SourceInfo, type TradeAdapter } from "@permitzip/bim-kernel";
+import { isLiveElement, paramValue, resolveConnectors, serviceLabel, systemKindsWithAdapter, type BimElement, type MemberCandidate, type PartInstance, type SourceInfo, type TradeAdapter } from "@permitzip/bim-kernel";
 import { isHydronicSystemKind } from "./couplings";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -28,7 +28,7 @@ function airServices(): ReadonlySet<string> {
 
 function typeOf(elements: Elements, part: PartInstance) {
   const type = elements[part.typeId];
-  return type?.kind === "part_type" ? type.definition : null;
+  return type?.kind === "part_type" && isLiveElement(type) ? type.definition : null;
 }
 
 interface AirConnector {
