@@ -63,6 +63,7 @@ const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   "builtin:plumbing-booster-pump@1": ["IfcPump", "USERDEFINED"],
   "builtin:plumbing-sump-pump@1": ["IfcPump", "SUMPPUMP"],
   "builtin:plumbing-sewage-ejector@1": ["IfcPump", "SUBMERSIBLEPUMP"],
+  "builtin:plumbing-condensate-pump@1": ["IfcPump", "SUMPPUMP"],
   "builtin:plumbing-grease-interceptor@1": ["IfcInterceptor", "GREASE"],
   "builtin:plumbing-roof-drain@1": ["IfcWasteTerminal", "ROOFDRAIN"],
   "builtin:plumbing-overflow-roof-drain@1": ["IfcWasteTerminal", "ROOFDRAIN"],

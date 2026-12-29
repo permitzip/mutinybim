@@ -116,11 +116,12 @@ interface HomeSpec {
   readonly heater: PartEntity | null;
 }
 
-// Some valves have no connection load designator. These exact family names
+// Some accessories have no connection load designator. These exact family names
 // also identify their previously saved variants without changing pinned types.
-const VALVE_FAMILIES: ReadonlyMap<string, PartEntity> = new Map([
+const ACCESSORY_FAMILIES: ReadonlyMap<string, PartEntity> = new Map([
   ["Air admittance valve", row("IfcValve", "ANTIVACUUM")],
   ["Utility gas service pressure reducer", row("IfcValve", "PRESSUREREDUCING")],
+  ["Condensate pump", row("IfcPump", "SUMPPUMP")],
 ]);
 
 const NO_ROWS: ReadonlyMap<string, PartEntity> = new Map();
@@ -158,7 +159,7 @@ export function partEntity(home: string, typeValues: Readonly<Record<string, Par
     const inherited = at.byConnectionType.get(starter);
     if (inherited) return inherited;
   }
-  const valve = at.entity === "IfcValve" ? VALVE_FAMILIES.get(familyName) : undefined;
+  const valve = at.entity === "IfcValve" ? ACCESSORY_FAMILIES.get(familyName) : undefined;
   return valve ?? row(at.entity);
 }
 
