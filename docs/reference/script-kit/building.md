@@ -197,7 +197,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.reviewSurveyControl`](#buildingreviewsurveycontrol): Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks, by id.
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
-- [`building.room`](#buildingroom): A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read.
+- [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
@@ -8472,24 +8472,36 @@ export default defineScript({
 
 ## building.room
 
-A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read. Returns its id.
+Draw a room on a level for schedules, receptacle spacing and circuit templates. Give its floor-to-ceiling height for IFC export. If omitted, export uses the next storey or reports an assumed height. Returns the room id.
 
 ```ts
-room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string
+room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; height?: Measure; id?: string }): string
 ```
 
-Topics: room, rooms, room outline, room number
+Topics: room, rooms, room outline, room number, room height, floor to ceiling, IfcSpace
+
+Search phrases: set room height, draw a room
 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- room-height
+import { building, defineScript, ifc, units } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    building.room(ctx, { level: "L1", number: "101", name: "Office", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(12), y: units.ft(0) }, { x: units.ft(12), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }] });
+    ctx.note({ publicNote: "Give the new office the same clear height as the mezzanine office on G-916." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const at = (x: number, y: number) => ({ x: units.m(-300 + x), y: units.m(328 + y) });
+    const outline = [at(0, 0), at(4, 0), at(4, 3), at(0, 3)];
+    const height = units.m(2.7);
+    const room = building.room(ctx, { level, number: "EX-101", name: "Office", outline, height });
+    ctx.report("Room body for IFC export", ifc.roomBody(ctx, room));
+    ctx.label("Draw a 2.7 m high office");
   },
 });
 ```

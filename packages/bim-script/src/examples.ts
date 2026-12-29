@@ -3344,6 +3344,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "classification", "cost code", "MasterFormat", "UniFormat", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "type code", "G-952", "round trip"],
   },
   {
+    name: "room-height",
+    title: "Set a room height for IFC export",
+    builds: "Draws a 4 m by 3 m office with the same 2.7 m clear height as the mezzanine office on G-916. Reads the height back with ifc.roomBody.",
+    topics: ["room", "room height", "floor to ceiling", "building.room", "ifc.roomBody", "IfcSpace", "export"],
+  },
+  {
     name: "room-body",
     title: "Read the height and floor offset of rooms brought in from an IFC file",
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",

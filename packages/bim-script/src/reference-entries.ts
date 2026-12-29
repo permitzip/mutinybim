@@ -5832,10 +5832,11 @@ export default defineScript({
   },
   {
     name: "building.room",
-    summary: "A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read. Returns its id.",
-    signature: "room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string",
-    example: layout(`    building.room(ctx, { level: "L1", number: "101", name: "Office", outline: ${EDGE(0, 12)} });`),
-    topics: ["room", "rooms", "room outline", "room number"],
+    summary: "Draw a room on a level for schedules, receptacle spacing and circuit templates. Give its floor-to-ceiling height for IFC export. If omitted, export uses the next storey or reports an assumed height. Returns the room id.",
+    signature: "room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; height?: Measure; id?: string }): string",
+    example: kitExampleSource("room-height"),
+    searchPhrases: ["set room height", "draw a room"],
+    topics: ["room", "rooms", "room outline", "room number", "room height", "floor to ceiling", "IfcSpace"],
   },
   {
     name: "building.surfacesAt",
@@ -8683,7 +8684,7 @@ export default defineScript({
   },
   {
     name: "ifc.roomBody",
-    summary: "A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to. A room brought in from an IFC file keeps both from its space's body (extrusion depth, and where it sits relative to its storey); `heightMm` is null for a room that states none, which an export sweeps to the next storey.",
+    summary: "A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to. The height comes from building.room or the imported space body. When heightMm is null, export uses the next storey or reports an assumed height.",
     signature: "roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead",
     example: kitExampleSource("room-body"),
     searchPhrases: ["how tall is this imported room", "room height from the IFC file", "is the room floor below its level"],

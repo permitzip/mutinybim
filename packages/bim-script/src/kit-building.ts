@@ -1757,6 +1757,8 @@ export interface RoomSpec {
   readonly level: string;
   readonly number: string;
   readonly name: string;
+  /** Floor to ceiling. If omitted, IFC uses the next storey or reports an assumed height. */
+  readonly height?: Measure;
   /** Corners in order (either direction), on wall centrelines or faces. */
   readonly outline: readonly PlanPoint[];
   readonly id?: string;
@@ -1819,7 +1821,7 @@ const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   tread: true, landingDepth: true, wellGap: true, material: true, id: true,
 });
 const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
-const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, number: true, name: true, outline: true, id: true });
+const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, height: true, number: true, name: true, outline: true, id: true });
 /** building.floorRoomCoverage's fourth argument as an object. Later reads (an area budget) add their own keys here. */
 export interface FloorRoomCoverageOptions { readonly mode?: FloorRoomCoverageMode }
 const FLOOR_ROOM_COVERAGE_OPTIONS = knownOptionKeys<FloorRoomCoverageOptions>({ mode: true });
@@ -2387,7 +2389,14 @@ export const building = {
   room(ctx: ScriptContext, spec: RoomSpec): string {
     assertKnownOptions(spec, ROOM_OPTIONS, "room");
     const roomId = spec.id ?? ctx.id("room");
-    ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
+    ctx.edit({
+      type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [],
+      rooms: [{
+        roomId, number: spec.number, name: spec.name,
+        outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)),
+        ...(spec.height !== undefined ? { heightMm: mm(spec.height, "Room height") } : {}),
+      }],
+    });
     return roomId;
   },
   /**
