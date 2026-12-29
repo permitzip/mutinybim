@@ -83,6 +83,26 @@ it.each([
   expect(Math.abs(modelToPaper(frame, target!).y - label.at.y)).toBeGreaterThan(5);
 });
 
+it("rejoins a hidden top takeoff and centers the printed and interactive code on the clear trunk", () => {
+  const base = apply(plan("domestic_cold_water", false), {
+    type: "route_run", idPrefix: "rise", domain: "pipe", levelId: "level", elevationMm: 1200, riseStyle: "vertical",
+    size: { shape: "pipe", nominalMm: 25.4, material: "copper" }, system: { id: "sys", kind: "domestic_cold_water" },
+    from: { kind: "run_branch", segmentId: "trunk-s1", face: "top" }, points: [ORIGIN, { x: 1500, y: 0 }],
+  });
+  const visible = read(base);
+  expect(visible.seg.branches).toHaveLength(1);
+  expect(visible.codes.some(label => Math.abs(label.at.y - visible.center.y) < 1)).toBe(false);
+  const hiddenElementIds = Object.values(base.elements)
+    .filter(el => el.kind === "run_fitting" || (el.kind === "run_segment" && el.id !== "trunk-s1")).map(el => el.id);
+  const hidden = read(apply(base, { type: "set_view_properties", viewId: "v", props: { hiddenElementIds } }));
+  expect(hidden.codes).toHaveLength(1);
+  expect(hidden.codes[0]).toMatchObject({ text: "CW", at: hidden.center });
+  expect(hidden.lines).toHaveLength(2);
+  expect(hidden.gaps).toHaveLength(1);
+  const [start, end] = hidden.gaps[0]!;
+  expect((start + end) / 2).toBeCloseTo(0.5);
+});
+
 it("fits a full-size code between crossings and uses its printed gap for leader placement", () => {
   let m = plan("sanitary", false, 600);
   // Pass below the trunk so the separate crossover breaks fall on the water lines.

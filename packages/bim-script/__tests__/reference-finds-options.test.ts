@@ -3,8 +3,8 @@
  * traces (#256, failure mode F5): an option by its name ("cap" → capEnd on
  * routes.along and route_run), a command by a guessed name (`rotate_part`,
  * `update_part`, `set_part_mark`, `cap_run_end`), the model's element reads
- * (ofKind, not ctx.model.elements), and that IFC export is an app step that
- * writes IFC 4.3 only. Each case fails on the reference before this change.
+ * (ofKind, not ctx.model.elements), and that IFC import is an app step
+ * while a script can export IFC. Each case fails on the reference before this change.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { KIT_ENTRIES, KIT_RECIPES, nearCommandNames, nearTopicNames, searchReference, type ReferenceHit } from "../src/reference";
@@ -19,6 +19,19 @@ const optionsOf =(hits: readonly ReferenceHit[], name: string) => {
 
 describe("reference-finds-options", () => {
   beforeAll(() => installFirstPartyAddOns());
+
+  it.each(["ceiling space", "ceiling space id", "link ceiling to room", "ceiling room outline"])("explains the optional ceiling link for %s", (query) => {
+    const [first] = searchReference(query, 3);
+    expect(first?.name).toBe("building.ceiling");
+    expect(summaryOf(first)).toContain("space on the same level");
+    expect(summaryOf(first)).toContain("room outline");
+    expect(summaryOf(first)).toContain("building.planArea(ctx, roomId).outline.map");
+    expect(summaryOf(first)).toContain("x: units.mm(x), y: units.mm(y)");
+  });
+
+  it("still finds the return plenum for a ceiling air path", () => {
+    expect(searchReference("ceiling space return air", 3)[0]?.name).toBe("thermal.returnPlenum");
+  });
 
   it.each(["Check linked files before copying", "Check conflicting aliases"])("finds source intake for %s", (query) => {
     expect(names(searchReference(query, 3))).toContain("documents.reviewSourceIntake");
@@ -96,6 +109,17 @@ describe("reference-finds-options", () => {
     expect(summaryOf(exact.find((h) => h.name === "route_run"))).toContain("takes capEnd");
   });
 
+  it("finds a new run by a plain end cap search and keeps guidance for graded drops", () => {
+    const hits = searchReference("end cap");
+    const first = hits.find((hit) => hit.kind === "function");
+    expect(first?.name).toBe("routes.along");
+    expect(optionsOf(hits, "routes.along")).toContain("capEnd");
+    expect(summaryOf(first)).toMatch(/capEnd: true.*end cap/);
+    expect(summaryOf(first)).toContain("condensate-short-drop");
+    expect(summaryOf(first)).toContain("preserve grade");
+    expect(names(searchReference("capEnd")).filter((name) => name !== CAP_RECIPE)[0]).toBe("routes.capEnd");
+  });
+
   it('"end cap" puts routes.along first after the cap recipe; "capEnd" puts routes.capEnd first, then routes.along', () => {
     expect(names(searchReference("end cap")).filter((n) => n !== CAP_RECIPE)[0]).toBe("routes.along");
     expect(names(searchReference("capEnd")).filter((n) => n !== CAP_RECIPE).slice(0, 2)).toEqual(["routes.capEnd", "routes.along"]);
@@ -170,10 +194,14 @@ describe("reference-finds-options", () => {
     expect(recipe?.steps.join(" ")).toContain("Export IFC");
   });
 
-  it.each(["import ifc", "ifc import", "link a model"])('"%s" finds the IFC import entry: an app step, no file read by a script', (query) => {
+  it.each(["import ifc", "ifc import", "link a model", "upload IFC", "IFC upload", "attach IFC", "upload IFC in chat"])('"%s" finds the IFC import entry: an app step, no file read by a script', (query) => {
     const hit = searchReference(query)[0];
     expect(hit?.name).toBe("IFC import (app step)");
     expect(summaryOf(hit)).toContain("can't read");
+    const steps = KIT_RECIPES.find((r) => r.name === hit?.name)?.steps.join(" ");
+    expect(steps).toContain("Linked models");
+    expect(steps).toContain("Upload and link");
+    expect(steps).toContain("extract it first");
   });
 
   // #802: the runner refuses `reads: { kinds: "all" }` (kinds is a list); the whole model is `reads: { all: true }`.
