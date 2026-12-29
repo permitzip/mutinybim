@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { asElementId, datumSnapLines } from "@permitzip/bim-kernel";
+import { serverProtocol } from "@permitzip/bim-sync";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { building, defineScript, runScript, searchReference, sliceModel, units, type ScriptContext } from "../src";
 
@@ -10,7 +11,7 @@ async function draw(run: (ctx: ScriptContext) => void) {
   const log = twoLevels();
   const script = defineScript({ kind: "layout", reads: { levels: true, kinds: ["reference_plane"] }, run });
   const result = await runScript(script, {
-    slice: sliceModel(log.head, script.manifest.reads), values: {}, scriptHash: "sha256:reference-plane",
+    slice: sliceModel(log.head, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "sha256:reference-plane",
   });
   if (result.kind !== "edits") throw new Error("Expected plane edits");
   for (const batch of result.batches) log.ok(batch);
