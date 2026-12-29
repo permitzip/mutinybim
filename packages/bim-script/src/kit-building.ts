@@ -3080,6 +3080,9 @@ export const building = {
     let totalRisers = spec.risers;
     let flight1Risers = spec.flight1Risers;
     if (spec.flightRisers !== undefined) {
+      if (!Array.isArray(spec.flightRisers) || spec.flightRisers.length !== 2) {
+        throw new Error("Stair flightRisers needs exactly two counts, one for each flight (e.g. [14, 9])");
+      }
       const [r1, r2] = spec.flightRisers;
       if (!Number.isInteger(r1) || !Number.isInteger(r2) || r1 < 2 || r2 < 2) {
         throw new Error("Stair flightRisers must be two whole numbers of at least 2 (e.g. [14, 9])");
