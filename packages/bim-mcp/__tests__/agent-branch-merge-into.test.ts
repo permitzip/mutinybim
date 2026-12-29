@@ -180,6 +180,29 @@ describe("branch to branch through the core MCP tools (#1339)", () => {
     expect((ns.functions as { name: string }[]).map((f) => f.name)).toEqual(expect.arrayContaining(["branches.mergeInto", "branches.rebase", "branches.rebaseFromMain"]));
   });
 
+  it("offers no apply for an unavailable or closed source, even without a revision", async () => {
+    const parent = await apply(script('branches.create(ctx, { name: "Study source" });'), { branch: "main" });
+    const id = (parent.branch as { id: string }).id;
+    const copy = (from: string, revision?: number) => call("bim_run_script", {
+      model_id, branch: "main",
+      script: { source: script(`branches.create(ctx, ${JSON.stringify({ name: "Study copy", from, fromRevision: revision })});`) },
+    });
+    expect(await copy("Study source")).toMatchObject({ status: "previewed", apply_with: expect.anything() });
+    await apply(script(`branches.close(ctx, { target: "${id}", reason: "Study finished" });`), { branch: "main" });
+    const before = prompts.length;
+    for (const [from, revision, reason] of [
+      ["Unknown design", undefined, /No hosted branch/],
+      ["other~unavailable", 0, /isn't available/],
+      ["Study source", undefined, /closed/],
+      [id, 0, /closed/],
+    ] as const) {
+      const preview = await copy(from, revision);
+      expect(preview).toMatchObject({ status: "has_issues", nothing_changed: true, message: expect.stringMatching(reason) });
+      expect(preview.apply_with).toBeUndefined();
+    }
+    expect(prompts).toHaveLength(before);
+  }, 120_000);
+
   it("checks fromRevision against the source branch even when Main is behind", async () => {
     const main = await models.head(model_id);
     const parent = await apply(script('branches.create(ctx, { name: "Issued plans" });'), { branch: "main" });

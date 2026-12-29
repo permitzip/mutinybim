@@ -389,6 +389,16 @@ export function resolveBranchTarget(
   };
 }
 
+/** Preview and apply resolve an explicit source against the caller's current branch list. */
+export function resolveBranchSource(branches: readonly BranchRef[], from: string): ResolvedBranchTarget {
+  const source = resolveBranchTarget(branches, from);
+  if (source.ok && source.branch && !branchAcceptsEdits(source.branch.state)) {
+    const { name, branchId, state } = source.branch;
+    return { ok: false, message: `Branch "${name}" (${branchId}) is ${state}, so a new branch can't start from it.` };
+  }
+  return source;
+}
+
 export const MAIN_CANNOT_CLOSE_MESSAGE =
   "Main can't be closed. Name the branch to close (its id or exact name); see branches.list(ctx).";
 
@@ -776,14 +786,11 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         }
         let fromId: string | undefined;
         if (from !== undefined) {
-          const resolved = resolveBranchTarget(await listSessionBranches(session), from);
+          const resolved = resolveBranchSource(await listSessionBranches(session), from);
           if (!resolved.ok) return { status: "refused", message: resolved.message };
           fromId = resolved.branchId ?? "main";
           const own = session.branch()?.branchId ?? "main";
           if (fromId !== own && !session.mergeIntoAvailable()) return { status: "refused", message: MERGE_INTO_UNAVAILABLE_WORDS };
-          if (resolved.branch && !branchAcceptsEdits(resolved.branch.state)) {
-            return { status: "refused", message: `Branch "${resolved.branch.name}" (${resolved.branch.branchId}) is ${resolved.branch.state}, so a new branch can't start from it.` };
-          }
         }
         const reply = await session.request({
           type: "branch_create",
