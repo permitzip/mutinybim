@@ -14,7 +14,7 @@ import {
   type WalkActivity, type WalkChase, type WalkGame, type WalkGameObjective, type WalkGamePenalty, type WalkMove, type WalkRole,
   type WalkStop,
 } from "./game";
-import { WalkFlight, type WalkThrow } from "./flight";
+import { WalkFlight, releaseFor, type WalkThrow } from "./flight";
 import { WalkNearWatch } from "./near";
 import { walkCheckpointReached, walkDistanceMm } from "./place";
 import { walkActions, walkHappened, walkHolds, WalkRules } from "./rules";
@@ -371,6 +371,7 @@ export class WalkGamePlay {
   /** Everyone in the play now. People come and go. */
   private readonly roles = new Map<string, Role>();
   private readonly items: ReadonlyMap<string, Item>;
+  private readonly replies = new Map<string, { due: number; from: string; to: string }>();
   private readonly flights = new Map<string, {
     path: WalkFlight; launch: number; role: string; spec: WalkThrow; floor: number; scored: boolean;
   }>();
@@ -835,6 +836,10 @@ export class WalkGamePlay {
     return this.tossOf(roleId, partId) !== null;
   }
 
+  throwSpec(roleId: string, partId: string): WalkThrow | null {
+    return this.tossOf(roleId, partId)?.spec ?? null;
+  }
+
   private tossOf(roleId: string, partId: string) {
     const role = this.roles.get(roleId);
     if (!role?.at || !this.playing()) return null;
@@ -854,7 +859,8 @@ export class WalkGamePlay {
     const held = this.tossOf(roleId, partId);
     if (!held) return false;
     const { role, feet, part, item, spec, target } = held;
-    const path = new WalkFlight(spec, target, feet, headingDeg, pitchDeg);
+    const path = new WalkFlight(spec, target, feet, headingDeg, pitchDeg, releaseFor(spec, pitchDeg));
+    this.replies.delete(part);
     letGo(role, part);
     item.heldBy = null;
     item.leans = null;
@@ -863,26 +869,68 @@ export class WalkGamePlay {
     return true;
   }
 
+  private reply(now: number): void {
+    for (const [part, reply] of this.replies) {
+      if (now < reply.due) continue;
+      this.replies.delete(part);
+      const item = this.items.get(part);
+      const from = this.roles.get(reply.from);
+      if (!item || !from?.npc || !from.at || item.heldBy !== from.id) continue;
+      const to = this.roles.get(reply.to)?.at;
+      const held = this.tossOf(from.id, item.partId);
+      if (!to || !held?.spec.handling || Math.abs(to.z - from.at.z) > 150) {
+        this.setDown(from, now, undefined, part);
+        continue;
+      }
+      const x = to.x - from.at.x, y = to.y - from.at.y;
+      // Low ballistic arc to the receiver's position at release. No homing after release.
+      const ratio = Math.hypot(x, y) * 9810 / held.spec.handling.passSpeedMmPerSec ** 2;
+      const pitch = Math.min(19, Math.asin(Math.min(1, ratio)) * 90 / Math.PI);
+      this.toss(from.id, item.partId, Math.atan2(y, x) * 180 / Math.PI, pitch - 16);
+    }
+  }
+
   private fly(now: number): void {
     for (const [part, shot] of this.flights) {
       const item = this.items.get(part);
       if (!item) continue;
       const { role, spec, floor } = shot;
       const elapsed = now - shot.launch;
-      const { center, through, settled } = shot.path.at(Math.min(elapsed, spec.returnSeconds ?? 8));
+      const { release } = shot.path;
+      const handling = spec.handling;
+      const caught: Role[] = [];
+      const receivers = handling && release !== "Throw" ? [...this.roles.values()].filter(r =>
+        (release === "Dribble" ? r.id === role : r.id !== role) && r.at && Math.abs(r.at.z - floor) <= 150 && this.canCarry(r, part)) : [];
+      const { center, through, settled } = shot.path.at(Math.min(elapsed, spec.returnSeconds ?? 8),
+        handling && receivers.length ? (x, y, z) => {
+          if (z - floor < (release === "Dribble" ? 850 : 650) || z - floor > 1850) return false;
+          const receiver = receivers.find(r => r.at && Math.hypot(r.at.x - x, r.at.y - y) <= handling.reachMm);
+          if (receiver) caught.push(receiver);
+          return !!receiver;
+        } : undefined);
+      const receiver = caught[0];
+      if (receiver) {
+        this.flights.delete(part);
+        this.take(receiver, part, now);
+        this.happen({ kind: release === "Dribble" ? "dribble" : "catch", role: receiver.id, part }, now);
+        if (release === "Pass" && receiver.npc && !this.roles.get(role)?.npc && handling?.replySeconds) {
+          this.replies.set(part, { from: receiver.id, to: role, due: now + handling.replySeconds });
+        }
+        continue;
+      }
       const back = spec.returnSeconds !== undefined && elapsed >= spec.returnSeconds;
       const end = back || (settled && spec.returnSeconds === undefined);
       item.at = back ? item.from : { x: center.x, y: center.y, z: floor };
       item.raisedMm = end ? 0 : Math.max(0, center.z - floor - spec.radiusMm);
       this.version++;
       this.effects.push({ type: "drop", role, partId: item.partId, at: { ...item.at, z: item.at.z + item.raisedMm } });
-      if (through && !shot.scored) {
+      if (release === "Throw" && through && !shot.scored) {
         shot.scored = true;
         this.happen({ kind: "through", role, part }, now);
       }
       if (end) {
         this.flights.delete(part);
-        if (!shot.scored) this.happen({ kind: "miss", role, part }, now);
+        if (!shot.scored) this.happen({ kind: release === "Throw" ? "miss" : "turnover", role, part }, now);
         this.happen({ kind: "drop", role, part, at: item.at }, now);
       }
     }
@@ -1019,7 +1067,6 @@ export class WalkGamePlay {
       const span = to - this.elapsed;
       last = to >= end;
       this.elapsed = to;
-      if (this.flights.size) this.fly(to);
       for (const role of this.roles.values()) {
         if (role.npc) this.walkNpc(role, span);
         else {
@@ -1028,6 +1075,8 @@ export class WalkGamePlay {
         }
         if (this.over()) break;
       }
+      if (this.flights.size) this.fly(to);
+      if (this.replies.size) this.reply(to);
       if (this.looks) this.meet(to);
       this.drain();
       if (this.playing() && due <= to + NO_TIME) this.ring(to);
@@ -1220,6 +1269,7 @@ export class WalkGamePlay {
     // The runner now owns the item poses. A previous local throw must
     // not score or move a ball again if this page takes over later.
     this.flights.clear();
+    this.replies.clear();
     this.followed ??= { ahead: 0 };
     this.followed.ahead = seconds - this.elapsed;
     if (Math.abs(this.followed.ahead) > DRIFT_SECONDS) {
@@ -1897,6 +1947,7 @@ export class WalkGamePlay {
   private place(role: Role, part: string, to: RunPoint | undefined, wantedBy: Task | undefined, at: number, stands?: WalkStands): void {
     const item = this.items.get(part);
     if (!item || !role.at) return;
+    this.replies.delete(part);
     item.at = stands?.at ?? wantedBy?.area?.at ?? to ?? role.at;
     item.leans = stands ? { turnDeg: stands.turnDeg, tiltDeg: stands.tiltDeg } : null;
     item.heldBy = null;

@@ -592,7 +592,7 @@ export function walkGameProblems(game: WalkGame): readonly WalkGameProblem[] {
     for (const what of ["part", "place", "role", "counter", "objective"] as const) {
       if (walkWordFields(use, word.kind)?.includes(what)) uses(what, (word as Readonly<Record<string, unknown>>)[what], [...path, what]);
     }
-    if ((word.kind === "pick" || word.kind === "drop" || word.kind === "through" || word.kind === "miss" || word.kind === "holds") && known.part.has(word.part) && !items.has(word.part)) out.push({ path: [...path, "part"], message: `"${word.part}" isn't one of the game's items` });
+    if ((word.kind === "pick" || word.kind === "drop" || word.kind === "dribble" || word.kind === "catch" || word.kind === "turnover" || word.kind === "through" || word.kind === "miss" || word.kind === "holds") && known.part.has(word.part) && !items.has(word.part)) out.push({ path: [...path, "part"], message: `"${word.part}" isn't one of the game's items` });
     if (word.kind === "counter") {
       if (word.atLeast === undefined && word.atMost === undefined) out.push({ path, message: "say atLeast, atMost or both" });
       else if ((word.atLeast ?? -Infinity) > (word.atMost ?? Infinity)) out.push({ path, message: "atLeast is above atMost" });

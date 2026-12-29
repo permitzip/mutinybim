@@ -106,6 +106,9 @@ export type GameWhen =
   /** A counter came into the range. `score` is one. */
   | { readonly kind: "counter"; readonly counter: string; readonly atLeast?: number; readonly atMost?: number }
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "dribble"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "catch"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "turnover"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "through"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "miss"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
@@ -226,6 +229,13 @@ export interface GameItemSpec {
     readonly edge?: Measure;
     readonly bounce?: number;
     readonly returnSeconds?: number;
+    /** Optional ball handling. Look down 18–55 degrees to bounce, level to pass, up to shoot.
+     * NPC receivers can pass back after replySeconds. Follow is a right palm path relative to the eyes on a shot. */
+    readonly handling?: {
+      readonly passSpeedPerSecond: Measure; readonly reach: Measure; readonly pushPerSecond: Measure;
+      readonly replySeconds?: number;
+      readonly follow?: readonly { readonly seconds: number; readonly ahead: Measure; readonly below: Measure; readonly side: Measure }[];
+    };
     /** Vertical rebound surface behind the opening. Direction from target, east = 0, north = 90. */
     readonly board?: { readonly directionDeg: number; readonly distance: Measure; readonly width: Measure; readonly bottom: Measure; readonly top: Measure };
   };
@@ -765,9 +775,21 @@ class GameReader {
         const el = this.model.elements[this.tables.parts[part] ?? ""];
         const t = item.toss;
         const board = t?.board;
-        if (t) assertKnownOptions(t, new Set(["target", "radius", "release", "speedPerSecond", "loftDeg", "height", "opening", "edge", "bounce", "returnSeconds", "board"]), what + " toss");
+        if (t) assertKnownOptions(t, new Set(["target", "radius", "release", "speedPerSecond", "loftDeg", "height", "opening", "edge", "bounce", "returnSeconds", "handling", "board"]), what + " toss");
         if (board) assertKnownOptions(board, new Set(["directionDeg", "distance", "width", "bottom", "top"]), what + " toss board");
+        const h = t?.handling;
+        if (h) assertKnownOptions(h, new Set(["passSpeedPerSecond", "reach", "pushPerSecond", "replySeconds", "follow"]), what + " handling");
+        const handling = h && said({
+          passSpeedMmPerSec: lengthMm(h.passSpeedPerSecond, what + " pass speed"),
+          reachMm: lengthMm(h.reach, what + " reach"), pushMmPerSec: lengthMm(h.pushPerSecond, what + " push"),
+          replySeconds: h.replySeconds,
+          follow: h.follow?.map(p => {
+            assertKnownOptions(p, new Set(["seconds", "ahead", "below", "side"]), what + " follow");
+            return { seconds: p.seconds, aheadMm: lengthMm(p.ahead, what + " ahead"), belowMm: lengthMm(p.below, what + " below"), sideMm: lengthMm(p.side, what + " side") };
+          }),
+        });
         const toss = t && said({
+          handling,
           target: this.place(t.target, what + " toss target", part + "-target"),
           radiusMm: lengthMm(t.radius, what + " radius"), releaseMm: lengthMm(t.release, what + " release"),
           speedMmPerSec: lengthMm(t.speedPerSecond, what + " speedPerSecond"), heightMm: lengthMm(t.height, what + " height"),

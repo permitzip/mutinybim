@@ -376,6 +376,52 @@ describe("aimed throws", () => {
     expect(play.status().score).toBe(0);
     expect(play.pickUp("me", "ball")).toBe(true);
   });
+  const drill: WalkGame = {
+    ...game, roles: [...game.roles, { id: "partner", name: "Partner", start: "x4000" }],
+    items: [{ part: "ball", name: "Ball", at: "x0", toss: { ...toss, handling: {
+      passSpeedMmPerSec: 8500, pushMmPerSec: 5000, reachMm: 680, replySeconds: 0.4,
+    } } }],
+    rules: [
+      { id: "loss", when: [{ kind: "turnover", part: "ball" }], do: [{ kind: "count", counter: "score", by: -1 }] },
+      { id: "handle", when: [{ kind: "dribble", part: "ball" }], do: [{ kind: "count", counter: "score", by: 1 }] },
+    ],
+  };
+  function begin(pitch: number, heading = 0, people = ["me"]) {
+    const play = playOf(drill, { people });
+    play.step(0, feet("me", 0));
+    expect(play.pickUp("me", "ball")).toBe(true);
+    expect(play.toss("me", "ball", heading, pitch)).toBe(true);
+    return play;
+  }
+  it("requires staying with the bounce to regain control", () => {
+    const play = begin(-35);
+    play.step(0.2, feet("me", 0));
+    expect(play.carriedBy("me")).toBeNull();
+    play.step(0.4, feet("me", 600));
+    expect(play.carriedBy("me")?.partId).toBe("ball");
+    expect(play.status().score).toBe(1);
+    const lost = begin(-35);
+    lost.step(3.1, feet("me", 2400));
+    expect(lost.status().score).toBe(-1);
+    expect(lost.carriedBy("me")).toBeNull();
+  });
+  it("lets a partner catch and return, and a wide pass turn over", () => {
+    const play = begin(0);
+    play.step(0.55, feet("me", 0));
+    expect(play.carriedBy("partner")?.partId).toBe("ball");
+    play.step(0.5, feet("me", 0));
+    expect(play.carriedBy("partner")).toBeNull();
+    play.step(0.55, feet("me", 0));
+    expect(play.carriedBy("me")?.partId).toBe("ball");
+    const lost = begin(0, 20);
+    lost.step(3.2, feet("me", 0));
+    expect(lost.status().score).toBe(-1);
+  });
+  it("leaves possession with a human receiver", () => {
+    const play = begin(0, 0, ["me", "partner"]);
+    play.step(2, feet("partner", 4000));
+    expect(play.carriedBy("partner")?.partId).toBe("ball");
+  });
   it("rejects unknown targets, impossible openings and unbounded speeds", () => {
     for (const bad of [{ target: "missing" }, { radiusMm: 230 }, { speedMmPerSec: Infinity }]) {
       expect(walkGameSchema.safeParse({ ...game, items: [{ part: "ball", name: "Ball", toss: { ...toss, ...bad } }] }).success).toBe(false);

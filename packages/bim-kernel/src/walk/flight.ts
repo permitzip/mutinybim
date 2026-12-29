@@ -16,6 +16,19 @@ export const walkThrowSchema = z.object({
   openingMm: z.number().min(30).max(2000),
   edgeMm: z.number().min(2).max(100).default(10),
   bounce: z.number().min(0).max(0.9).default(0.7),
+  handling: z.object({
+    passSpeedMmPerSec: z.number().min(2000).max(12000),
+    reachMm: z.number().min(200).max(1100),
+    pushMmPerSec: z.number().min(1000).max(6500),
+    replySeconds: z.number().min(0.2).max(4).optional(),
+    follow: z.array(z.object({
+      seconds: z.number().min(0).max(1),
+      aheadMm: z.number().min(80).max(900),
+      belowMm: z.number().min(-400).max(1000),
+      sideMm: z.number().min(-500).max(500),
+    }).strict()).min(2).max(12).refine(points => points.every((p, i) => !i || (points[i - 1]?.seconds ?? Infinity) < p.seconds),
+      "Hand motion times must increase").optional(),
+  }).strict().optional(),
   board: z.object({
     directionDeg: z.number().min(-360).max(360),
     distanceMm: z.number().min(50).max(5000),
@@ -40,6 +53,14 @@ export interface FlightSample {
 const GRAVITY = 9810;
 const RAD = Math.PI / 180;
 
+export type Release = "Throw" | "Pass" | "Dribble";
+
+/** The same gesture bands drive the prompt and the round runner. */
+export function releaseFor(spec: WalkThrow, pitch: number): Release {
+  if (!spec.handling || pitch > 3) return "Throw";
+  return pitch < -18 ? "Dribble" : "Pass";
+}
+
 export class WalkFlight {
   private x: number;
   private y: number;
@@ -49,13 +70,14 @@ export class WalkFlight {
   private vz: number;
   private readonly stepSeconds: number;
   private steps = 0;
+  private contacts = 0;
   private scored = false;
   private done = false;
   private readonly nx: number;
   private readonly ny: number;
 
   constructor(private readonly spec: WalkThrow, private readonly target: RunPoint, private readonly feet: RunPoint,
-    headingDeg: number, pitchDeg: number) {
+    headingDeg: number, pitchDeg: number, readonly release: Release = "Throw") {
     const aim = headingDeg * RAD;
     const pitch = Math.min(90, pitchDeg + (spec.loftDeg ?? 0)) * RAD;
     const horizontal = spec.speedMmPerSec * Math.cos(pitch);
@@ -65,17 +87,30 @@ export class WalkFlight {
     this.vx = horizontal * Math.cos(aim);
     this.vy = horizontal * Math.sin(aim);
     this.vz = spec.speedMmPerSec * Math.sin(pitch);
+    const h = spec.handling;
+    if (h && release !== "Throw") {
+      this.z = feet.z + 1200;
+      const angle = (pitchDeg + 16) * RAD;
+      const pass = release === "Pass";
+      const speed = pass ? h.passSpeedMmPerSec * Math.cos(angle) : 1400;
+      this.vx = speed * Math.cos(aim);
+      this.vy = speed * Math.sin(aim);
+      this.vz = pass ? h.passSpeedMmPerSec * Math.sin(angle) : -h.pushMmPerSec;
+    }
     this.stepSeconds = 1 / Math.max(240, 60 * Math.ceil(32000 / (60 * spec.radiusMm)));
     this.nx = Math.cos((spec.board?.directionDeg ?? 0) * RAD);
     this.ny = Math.sin((spec.board?.directionDeg ?? 0) * RAD);
   }
 
   /** Elapsed seconds since release. Sample in increasing order. */
-  at(seconds: number): FlightSample {
+  at(seconds: number, caught?: (x: number, y: number, z: number) => boolean): FlightSample {
     const n = Math.floor(Math.min(seconds, 8) / this.stepSeconds + 1e-8);
     while (!this.done && this.steps < n) {
       this.advance();
       this.steps++;
+      // Test the swept path at physics cadence, including the rising half of a bounce.
+      if (caught && (this.release === "Pass" ? this.contacts === 0 :
+        this.release === "Dribble" && this.contacts === 1 && this.vz > 0) && caught(this.x, this.y, this.z)) break;
     }
     if (seconds >= 8) this.done = true;
     return { center: { x: this.x, y: this.y, z: this.z }, through: this.scored, settled: this.done };
@@ -121,6 +156,7 @@ export class WalkFlight {
     if (!this.scored && before > plane && this.z <= plane && this.vz < 0 &&
         Math.hypot(this.x - this.target.x, this.y - this.target.y) + radius <= openingMm) this.scored = true;
     if (this.z <= this.feet.z + radius) {
+      this.contacts++;
       this.z = this.feet.z + radius;
       this.vz = -this.vz * bounce;
       this.vx *= 0.74;
