@@ -1,4 +1,6 @@
-import { linkAdapterId, linkServing, linksFedFrom, paramValue, roomOf, serviceLinkName, type BimElement, type ElementId, type PartInstance, type ServiceEnd, type ServiceLink } from "@permitzip/bim-kernel";
+import { linkServing, linksFedFrom, paramValue, roomOf, serviceLinkName, type BimElement, type ElementId, type PartInstance, type ServiceEnd, type ServiceLink } from "@permitzip/bim-kernel";
+import { isDemolished } from "./loads";
+import { traceableSupply } from "./trace-link";
 import { declaredStandbyRole, type DeclaredStandbyRole } from "./standby-role";
 import { circuitThroughHost, suppliedThrough } from "./host-supply";
 import { readControlEmergencyMode } from "../controls/values";
@@ -60,7 +62,7 @@ export interface OutageReport {
 }
 
 const BASIS =
-  "Follows the model's electrical links from the opened one down. A generator branch serves accessories without feeding the generator output. Other parts keep power only when another of its electrical connectors is served by a link this outage does not reach, or its electrical.emergency_mode is battery_pack. Rooms are the rooms whose outline holds each part.";
+  "Follows electrical links downstream, excluding demolished parts and links. A generator branch serves accessories without feeding the generator output. Other parts keep power only when another of its electrical connectors is served by a link this outage does not reach, or its electrical.emergency_mode is battery_pack. Rooms are the rooms whose outline holds each part.";
 
 function categoryOf(elements: Elements, part: PartInstance): string {
   const type = elements[part.typeId];
@@ -90,8 +92,6 @@ export function emergencyModeOf(elements: Elements, part: PartInstance): string 
   return textValue(elements, part, "electrical.emergency_mode");
 }
 
-const isElectrical = (link: ServiceLink) => linkAdapterId(link) === "electrical";
-
 export interface OutageOptions {
   /** Keep walking below a part that keeps power from elsewhere: everything `start` feeds, not only what goes dark (what a standby source backs up). */
   readonly throughHeld?: boolean;
@@ -103,13 +103,13 @@ export function outageFrom(elements: Elements, start: { readonly linkId: Element
   let opened: OutageReport["opened"];
   if ("linkId" in start) {
     const link = elements[start.linkId];
-    if (link?.kind !== "service_link" || !isElectrical(link)) return null;
+    if (link?.kind !== "service_link" || !traceableSupply(elements, link)) return null;
     first = [link];
     opened = { id: link.id, name: serviceLinkName(elements, link), kind: "link" };
   } else {
     const part = elements[start.partId];
-    if (part?.kind !== "part") return null;
-    first = linksFedFrom(elements, part.id).filter(isElectrical);
+    if (part?.kind !== "part" || isDemolished(elements, part)) return null;
+    first = linksFedFrom(elements, part.id).filter((link) => traceableSupply(elements, link));
     opened = { id: part.id, name: electricalName(elements, part), kind: "panel" };
   }
 
@@ -176,7 +176,7 @@ function walk(elements: Elements, first: readonly ServiceLink[], known: Readonly
     for (const m of suppliedEnds(elements, link)) {
       if (seenParts.has(m.elementId)) continue;
       const part = elements[m.elementId];
-      if (part?.kind !== "part") continue;
+      if (part?.kind !== "part" || isDemolished(elements, part)) continue;
       seenParts.add(part.id);
       const distribution = distributionOf(elements, part);
       if (isGeneratorAccessory(link, distribution)) {
@@ -187,9 +187,9 @@ function walk(elements: Elements, first: readonly ServiceLink[], known: Readonly
       const other = electricalConnectorIds(elements, part)
         .filter((c) => c !== m.connector)
         .map((c) => linkServing(elements, part.id, c))
-        .find((l): l is ServiceLink => l != null && !down.has(l.id) && !known.has(l.id));
+        .find((l): l is ServiceLink => l != null && traceableSupply(elements, l) && !down.has(l.id) && !known.has(l.id));
       const heldBy = other ? `still served by ${serviceLinkName(elements, other)}` : textValue(elements, part, "electrical.emergency_mode") === "battery_pack" ? "on its battery pack (electrical.emergency_mode)" : null;
-      const downstream = linksFedFrom(elements, part.id).filter(isElectrical);
+      const downstream = linksFedFrom(elements, part.id).filter((link) => traceableSupply(elements, link));
       if (heldBy) {
         held.push(entry(part, link, heldBy));
         if (!throughHeld) continue;

@@ -8,7 +8,7 @@
  * Synthetic fixture: the reference building's panel L1.
  */
 import { resolveField, withUpgradePolicy, type Changeset, type Command } from "@permitzip/bim-kernel";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, loadScenarios, outageFrom, standbyReport, circuitThroughHost, electricalCheck, uncircuitedLoads, SUPPLY_FROM_HOST_KEY, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
+import { CONNECTED_LOAD_ONLY, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, loadScenarios, outageFrom, standbyReport, circuitThroughHost, electricalCheck, uncircuitedLoads, SUPPLY_FROM_HOST_KEY, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
 import { ELECTRICAL_FIELD_PROVIDER } from "../src/fields/providers/electrical";
 import { Building, TYPES, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -103,6 +103,43 @@ describe("a part takes its circuit from the part it hangs on (idea #242)", () =>
     expect(summary?.read?.(b.el("c-track"), { elements })).toContain("1 traced, 1 on battery, 0 untraced");
     const ordinary = standbyReport({ ...elements, l1: panel }, null);
     expect(ordinary.lifeSafety.findings).toEqual([expect.objectContaining({ id: "hd-1", says: expect.stringContaining("L1-21") })]);
+  });
+
+  it("excludes demolished heads and stops at a removed feed or source, including undo", () => {
+    const b = railWithHeads(true);
+    const run = (cmd: Command) => withUpgradePolicy(ALL, () => b.ok(cmd));
+    run({ type: "set_element_values", elementIds: ["l1"], values: { "electrical.standby_role": "ups" } });
+    run({ type: "set_element_values", elementIds: ["hd-1"], values: { "electrical.egress_fixture": true } });
+    run({ type: "set_element_values", elementIds: ["hd-2"], values: { "electrical.emergency_mode": "battery_pack" } });
+    const check = (removed?: string) => {
+      const disconnected = removed === "l1" || removed === "c-track";
+      const elements = b.head.elements;
+      const outage = outageFrom(elements, { linkId: b.el("c-track").id });
+      const backup = standbyReport(elements, b.el("l1").id);
+      if (disconnected) {
+        const read = ELECTRICAL_SCRIPT_READS.find(r => r.id === "electrical.outage");
+        const target = removed === "l1" ? { panel: removed } : { breaker: removed };
+        expect(read?.run(b.head, target)).toEqual({ refused: expect.stringContaining("demolished") });
+      }
+      const lost = disconnected ? [] : removed === "hd-1" ? ["rail"] : ["rail", "hd-1"];
+      const held = disconnected || removed === "hd-2" ? [] : ["hd-2"];
+      expect(outage?.lost.map(p => p.id) ?? []).toEqual(lost);
+      expect(outage?.held.map(p => p.id) ?? []).toEqual(held);
+      expect(backup.backedUp?.loads.map(p => p.id) ?? []).toEqual(lost);
+      expect(backup.backedUp?.alsoServed.map(p => p.id) ?? []).toEqual(held);
+      expect(backup.lifeSafety.traced).toBe(disconnected || removed === "hd-1" ? 0 : 1);
+      expect(backup.lifeSafety.onOwnBattery).toBe(removed === "hd-2" ? 0 : 1);
+      expect(backup.lifeSafety.findings.map(f => f.id)).toEqual(disconnected ? ["hd-1"] : []);
+    };
+    const ids = ["hd-1", "hd-2", "c-track", "l1"];
+    run({ type: "set_element_phases", ids, phaseCreated: "phase-existing" });
+    check();
+    for (const id of ids) {
+      const demo = run({ type: "demolish_elements", ids: [id], phaseId: "phase-new" });
+      check(id);
+      run({ type: "undo", revision: demo.revision });
+      check();
+    }
   });
 
   it("counts the same 50 VA only once when a provisional head load names another panel", () => {
