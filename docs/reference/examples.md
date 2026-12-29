@@ -29018,6 +29018,35 @@ export default defineScript({
 });
 ```
 
+## Check metal wireway fill and splice space
+
+Screen a wire trough and a narrower sheet metal auxiliary gutter under NEC 2020. Report the fill percentages, minimum area and current-carrying conductor review flag without changing the model.
+
+Run it: `npm run example -- wireway-fill`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway-fill.ts`](../../packages/bim-script/examples/wireway-fill.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- wireway-fill. Repeat at each section with its own inventory. */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    for (const enclosure of ["metal_wireway", "sheet_metal_auxiliary_gutter"] as const) {
+      const answer = electrical.wirewayFill(ctx, {
+        necEdition: "2020", enclosure, clearHeight: units.in(4), clearDepth: units.in(enclosure === "metal_wireway" ? 5 : 3),
+        conductors: [{ size: "1", count: 16, insulation: "THHN" }], currentCarrying: 12,
+        additionalSpliceArea: units.of("area", 5, "in2"),
+      });
+      if (!answer.ok) throw new Error(answer.reason);
+      ctx.report(enclosure, Object.fromEntries(answer.run.values.map(v => [v.key, v.value])));
+    }
+  },
+});
+```
+
 ## Check wires and devices against a box's volume
 
 Checks three electrical boxes under NEC 2023 314.16: a receptacle and a switch that each count by their own wire size, a junction box that is over its limit, and one that can't be verified because its clamps and terminal blocks weren't stated. Volumes and wires are example inputs. Makes no edits.

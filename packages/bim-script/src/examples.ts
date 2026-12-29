@@ -1589,6 +1589,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical.setBranchWire", "voltage drop", "equipment ground", "EGC", "branch circuit", "panel schedule", "NEC 250.122(B)"],
   },
   {
+    name: "wireway-fill",
+    title: "Check metal wireway fill and splice space",
+    builds: "Screen a wire trough and a narrower sheet metal auxiliary gutter under NEC 2020. Report the fill percentages, minimum area and current-carrying conductor review flag without changing the model.",
+    topics: ["wireway fill", "wire trough", "metal auxiliary gutter", "NEC 376", "NEC 366", "electrical.wirewayFill"],
+  },
+  {
     name: "box-fill",
     title: "Check wires and devices against a box's volume",
     builds: "Checks three electrical boxes under NEC 2023 314.16: a receptacle and a switch that each count by their own wire size, a junction box that is over its limit, and one that can't be verified because its clamps and terminal blocks weren't stated. Volumes and wires are example inputs. Makes no edits.",
