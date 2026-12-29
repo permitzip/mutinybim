@@ -8227,6 +8227,18 @@ export interface DemandProfileItem {
   readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
   readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
+export interface OfficeReceptacleMinimum {
+  readonly areaFt2: number;
+  readonly vaPerFt2: number;
+  readonly areaVa: number;
+  readonly areaCitation: string;
+  readonly yokes: number;
+  readonly vaPerYoke: number;
+  readonly yokeVa: number;
+  readonly yokeCitation: string;
+  readonly minimumVa: number;
+  readonly verified: boolean;
+}
 export interface SchoolLightingMinimum {
   readonly areaFt2: number;
   readonly vaPerFt2: number;
@@ -8235,6 +8247,35 @@ export interface SchoolLightingMinimum {
   readonly citation: string;
   readonly verified: boolean;
 }
+/** One drawing record. All section and hub dimensions use mm, except the nominal inch trade size. */
+export type RacewayProductSpec = {
+  readonly maker: string;
+  readonly catalog: string;
+  readonly source: string;
+  readonly conduitType: Exclude<ConduitType, "ser" | "seu">;
+  readonly tradeInches: number;
+  readonly outsideDiameterMm: number;
+  readonly internalAreaMm2: number;
+} & ({
+  readonly kind: "LB" | "LL" | "LR" | "T" | "C";
+  readonly widthMm: number;
+  readonly lengthMm: number;
+  readonly depthMm: number;
+  readonly hubs: readonly {
+    readonly face: "top" | "bottom" | "left" | "right" | "back";
+    readonly offsetMm: readonly [number, number];
+    readonly projectionMm: number;
+    readonly diameterMm: number;
+  }[];
+  readonly pullPointSource?: string;
+} | {
+  readonly kind: "sweep";
+  readonly angleDeg: number;
+  readonly radiusMm: number;
+  readonly inletStraightMm: number;
+  readonly outletStraightMm: number;
+});
+
 export interface LuminaireSourceEvidenceSpec {
   /** Exact placed native lighting fixture IDs, at most eight. */
   readonly fixtureIds: readonly string[];
@@ -10758,7 +10799,7 @@ export interface StructuralSymbolLink {
   readonly stated: string | null; readonly current: string | null;
 }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
-export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
+export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; graphicsProfile?: string | null; id?: string }
 /** A target for a note leader to follow on a plan, section, elevation or detail; made by drafting.follow. */
 export interface DraftFollow { follows: string; anchor?: string; index?: number }
 /** Where a reference stands in a view: ok carries the point in view mm; the others say why not. */
@@ -11588,6 +11629,16 @@ export interface UnderlayOpeningImpactReport {
     readonly removedExample?: UnderlayLineworkComparison["removed"][number];
   }[];
 }
+export type PdfMarkupStyle = "highlight" | "rect" | "arrow";
+export type PdfMarkupEvidence = DocumentEvidenceAnchor & { readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region: EvidenceRegion } };
+export interface PdfMarkupSpec {
+  readonly elementIds: readonly string[]; readonly note: string; readonly style: PdfMarkupStyle; readonly evidence: DocumentEvidenceAnchor;
+}
+export interface PdfMarkup extends PdfMarkupSpec {
+  readonly id: string; readonly version: number; readonly status: "open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope";
+  readonly evidence: PdfMarkupEvidence;
+}
+export interface PdfMarkupFilter { readonly assetRef?: string; readonly digest?: string; readonly page?: number; readonly elementId?: string }
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
@@ -11978,6 +12029,20 @@ export interface BranchWireResult {
   readonly minimum: string;
   readonly tableGround: string;
   readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
+}
+
+/** Check one rectangular section. Include non-current-carrying conductors in the inventory. */
+export interface WirewayFillSpec {
+  readonly necEdition?: "2020" | "2023";
+  readonly enclosure: "metal_wireway" | "sheet_metal_auxiliary_gutter";
+  readonly clearHeight: Measure;
+  readonly clearDepth: Measure;
+  readonly conductors: readonly { readonly size: string; readonly insulation: "THHN" | "XHHW-2"; readonly count: number }[];
+  readonly currentCarrying: number;
+  /** Occupied area beyond the conductors at this section. Give zero for no splices or taps. */
+  readonly additionalSpliceArea: Measure;
+  /** Optional tighter conductor fill target in percent, at most 20. */
+  readonly targetPct?: number;
 }
 
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
@@ -16058,6 +16123,70 @@ export interface AssemblyPattern {
   readonly stockLength: Measure;
   /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
   readonly allowancePct: number;
+}
+
+/** One way out, as a person names it. */
+export interface EgressRouteSpec {
+  readonly name: string;
+  /** Room, door and stair ids, room numbers, or door and stair marks, in order. A stair is named between two levels. */
+  readonly stops: readonly string[];
+}
+
+export interface EgressRoutesSpec {
+  /** Each route's name and the places it goes through in order: rooms, doors and stairs by id, number or mark. */
+  readonly routes: readonly EgressRouteSpec[];
+  /** The width kept clear all the way. Yours to give: no code is assumed. */
+  readonly width: Measure;
+  /** The width kept clear in a doorway. Default: width. */
+  readonly doorWidth?: Measure;
+  /** The longest a route may be. */
+  readonly longest?: Measure;
+  /** The longest two routes from one place may run together. */
+  readonly longestShared?: Measure;
+  /** Ids in unreadIds, such as a ground surface, that a person looked at and says are not in the way. */
+  readonly setAside?: readonly string[];
+}
+
+/** continuous: a clear way was found and measured. obstructed: something named is in it. unknown: neither is shown. */
+export type EgressStatus = "continuous" | "obstructed" | "unknown";
+
+export interface EgressLeg {
+  readonly kind: "walk" | "stair";
+  readonly from: string;
+  readonly to: string;
+  readonly levelId: string;
+  readonly status: EgressStatus;
+  /** Why it has that status. */
+  readonly basis: string;
+  readonly lengthMm: number | null;
+  /** The doors it goes through, in order. */
+  readonly through: readonly string[];
+  /** The narrowest place outside a doorway, mm. For a stair, its width. */
+  readonly narrowestMm: number | null;
+  /** In plan, model coordinates. */
+  readonly points: readonly { readonly x: number; readonly y: number }[];
+  /** What is in the way, when it is known. */
+  readonly blockedBy: readonly string[];
+}
+
+export interface EgressRoute {
+  readonly name: string;
+  readonly status: EgressStatus;
+  /** Null until every leg is continuous. */
+  readonly lengthMm: number | null;
+  /** Null when there is no limit or no length to compare. */
+  readonly overLongest: boolean | null;
+  readonly legs: readonly EgressLeg[];
+}
+
+export interface EgressReport {
+  readonly routes: readonly EgressRoute[];
+  /** Routes that leave one place, and how far they run before the last door or stair they share. Two at a time. */
+  readonly shared: readonly { readonly routes: readonly [string, string]; readonly until: string | null; readonly lengthMm: number; readonly over: boolean | null }[];
+  /** Elements on a level walked that couldn't be read. A walk there is unknown while any is listed. */
+  readonly unreadIds: readonly string[];
+  /** The ones a person set aside, so they didn't make a walk unknown. */
+  readonly setAsideIds: readonly string[];
 }
 
 /** A piece to try in a room before you place it: a box turned about its middle. */
