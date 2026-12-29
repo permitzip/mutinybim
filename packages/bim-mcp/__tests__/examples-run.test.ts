@@ -50,6 +50,14 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  it("balances the two simultaneous compressed air loads around the routed ring", async () => {
+    const { model, report } = await run("compressed-air-loop");
+    expect(ofKind(model, "run_segment")).toHaveLength(7);
+    expect(report?.find(r => r.label === "Total SCFM")?.value).toBeCloseTo(55, 8);
+    expect(report?.find(r => r.label === "Maximum drop in psi")?.value).toBeCloseTo(0.239898, 5);
+    expect(report?.find(r => r.label === "Pipe spans")?.value).toHaveLength(10);
+  });
+
   it("runs The Garage as a read-only report on Showcase A-109 through the core tools", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["the-garage"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
     expect(result.report?.[0]?.value).toMatchObject({
@@ -1903,7 +1911,13 @@ describe("examples: every showcase script runs through the core tools", () => {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
-    expect(result.report).toMatchObject(["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })));
+    expect(result.report).toMatchObject([
+      ...["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })),
+      { value: {
+        part: "PLAY-1", grade: "outer", reason: "saved-modeled-convex-extrusion-envelope",
+        unresolved: false, contacts: 0,
+      } },
+    ]);
   }, 120_000);
 
   it("yard-race names what stops each machine on G-452 and finishes the race without saving", async () => {
@@ -2418,6 +2432,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Showcase wh-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "22 30 00", from: "instance" })]));
     expect(report["Showcase rtu-1"]).toEqual(expect.arrayContaining([expect.objectContaining({ list: "firm:csi_2018", code: "23 74 00", from: "instance" })]));
   }, 120_000);
+
+  it("ifc-classification-import reads the codes the two partitions on Showcase G-952 brought from their file, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-classification-import"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["W-CODE-1 codes"]).toEqual([
+      { list: "ifc:uniformat_ii", code: "C1010", title: null, status: "unknown_system" },
+      { list: "ifc:masterformat_2018", code: "04 22 00", title: null, status: "unknown_system" },
+    ]);
+    expect(report["W-CODE-2 codes"]).toEqual([
+      { list: "ifc:uniformat_ii", code: "C1010", title: null, status: "unknown_system" },
+      { list: "ifc:masterformat_2018", code: "04 22 19", title: null, status: "unknown_system" },
+    ]);
+    expect(report["Code lists from the file"]).toEqual(["ifc:masterformat_2018", "ifc:uniformat_ii"]);
+  }, 120_000);
+
+  it("ifc-classification-import reports and stops on a model without the walls", async () => {
+    const result = await run("ifc-classification-import");
+    expect(result.steps).toBe(0);
+    expect((result.report ?? []).map((r) => r.label)).toEqual(["No imported walls"]);
+  });
 
   it("ifc-import-checks compares the five imported objects on Showcase G-934 with what their file says, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-import-checks"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
@@ -5003,6 +5038,25 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const vis = text(files.get(rfiPath.replace("markup.bcf", "viewpoint.bcfv")));
     expect(vis).toContain("<OrthogonalCamera>");
     expect(vis).toMatch(/<Component IfcGuid="[0-9A-Za-z_$]{22}">.*<AuthoringToolId>d-104<\/AuthoringToolId>/s);
+  }, 300_000);
+
+  it("clash-findings-bcf writes the hard clashes on Showcase Level 2 as BCF 3.0 topics: G-984's GUIDs, GlobalIds of the IFC export, a camera on each clash", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["clash-findings-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["bcf", "application/x-bcf", "level-2-clashes.bcf"]);
+    const listed = report?.find((r) => r.label === "BCF topics")?.value as { topic: string; type: string; priority: string; elements: string[]; viewpoint: string }[];
+    expect(listed).toHaveLength(5);
+    for (const t of listed) expect(t).toMatchObject({ type: "Clash", viewpoint: "looks at the clash point" });
+    expect(file?.metadata).toMatchObject({ counts: { topics: 5, viewpoints: 5 } });
+    const files = readStoredZip(new Uint8Array(await readFile(file!.filePath!)));
+    const text = (b: Uint8Array | undefined) => new TextDecoder().decode(b);
+    const markups = [...files].filter(([n]) => n.endsWith("/markup.bcf"));
+    expect(markups.map(([, b]) => /<Title>([^<]*)<\/Title>/.exec(text(b))?.[1])).toEqual(listed.map((t) => t.topic.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;")));
+    // Each viewpoint selects the finding's elements by GlobalId, on an orthographic camera.
+    const [firstPath] = markups[0]!;
+    const vis = text(files.get(firstPath.replace("markup.bcf", "viewpoint.bcfv")));
+    expect(vis).toContain("<OrthogonalCamera>");
+    for (const id of listed[0]!.elements) expect(vis).toContain(`<AuthoringToolId>${id}</AuthoringToolId>`);
   }, 300_000);
 
   it("questions-bcf on a model with no questions says so and writes no file", async () => {
