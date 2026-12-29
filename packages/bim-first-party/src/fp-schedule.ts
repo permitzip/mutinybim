@@ -1,4 +1,6 @@
 import { fpTeeCommand, readTee, validateTeeMarkers } from "./fp-tee";
+import { valveLoss, transitionLoss, checkBodyLinks } from "./fp-fittings";
+import { evaluateFpSupply, fpSupplyCommand, supplyMarginCoverage, supplySchema } from "./fp-supply";
 import { z } from "zod";
 import { auditWet } from "./fp-evidence";
 import { contentDigestOfSync, parseContentDigest, utf8Bytes, copyPlainData, rederiveHosted, canonicalJson, commandSchema, isLiveElement, elementsOfKind, runEndOf, pipeDesignSchema, pipeDims, segmentLength3, portInfoIn, resolveConnectors, connectorRunFit, fittingFamily, familyMismatch, paramIssue, jointIssue, branchFitMessage, systemRules, type ModelState } from "@permitzip/bim-kernel";
@@ -44,7 +46,9 @@ export function readTree(model: ModelState, systemId: string) {
   if (design?.frictionMethod !== "hazen_williams" || typeof c !== "number" || !pipeDesignSchema.safeParse(design).success)
     throw Error("Explicit Hazen-Williams system C required");
   if (design.fixedLossesPsi) throw Error("Fixed system losses unsupported");
-  const markers = validateTeeMarkers(model, sys.id);
+  // Both marker checks must see the same connection evidence for this read.
+  const connected = { elements:e, connections:model.connections };
+  const markers = validateTeeMarkers(connected, sys.id);
   const devices = new Map(readFpDevices(model,sys.id).map(d => [d.id,d] as const));
   const pipes: Pipe[] = [];
   const seen = new Set<string>();
@@ -160,7 +164,7 @@ export function readTree(model: ModelState, systemId: string) {
         edge.fromMm = from;
         edge.toMm = s;
         jobs.push({ id: branch.id, parent: index, fitting: id, port: port.id });
-        const rest: Edge = { ...edge, parent: index, children: [], fromMm: s,
+        const rest: Edge = { ...edge, minor:undefined, parent: index, children: [], fromMm: s,
           toMm: span, lengthFt: (span - s) / 304.8, riseFt: rise * ((span - s) / span) };
         edge.children.push(edges.length);
         index = edges.push(rest) - 1;
@@ -168,7 +172,8 @@ export function readTree(model: ModelState, systemId: string) {
         from = s;
         continue;
       }
-      throw Error("Unsupported hosted fitting " + id);
+      if (v?.kind !== "run_fitting") throw Error("Missing hosted fitting " + id);
+      (edge.minor ??= []).push(valveLoss(model,r,v));
     }
     const next = e[end.elementId];
     if (!isLiveElement(next) || next.id !== end.elementId) throw Error("Missing or mismatched downstream record " + end.elementId);
@@ -235,6 +240,13 @@ export function readTree(model: ModelState, systemId: string) {
       edge.head = { id: d.id, k: d.kGpmSqrtPsi, min: d.minPsi };
       continue;
     }
+    if (next?.kind === "run_fitting" && next.fittingType === "transition") {
+      take(next.id);
+      const { loss, downstreamId, downstreamPort } = transitionLoss(model,r,next);
+      (edge.minor ??= []).push(loss);
+      jobs.push({id:downstreamId,parent:index,fitting:next.id,port:downstreamPort});
+      continue;
+    }
     throw Error("Unsupported junction or unserved pipe " + r.id);
   }
   const unused = elementsOfKind(e,"run_segment","run_fitting")
@@ -249,8 +261,6 @@ export function readTree(model: ModelState, systemId: string) {
       throw Error("Unsupported load point " + load.id + " on " + at.elementId + " " + at.port);
   }
   for (const part of elementsOfKind(e,"part")) {
-    if (part.values.fp_supply_system === sys.id || part.values.fp_supply_entry === sys.entryId)
-      throw Error("Unsupported study marker " + part.id);
     for (const link of Object.values(part.links ?? {})) {
       if (link && seen.has(link.elementId) && (!seen.has(part.id) || Object.keys(part.links ?? {}).length !== 1))
         throw Error("Unexpected outlet link " + part.id);
@@ -280,7 +290,9 @@ export function readTree(model: ModelState, systemId: string) {
     branch.tee = { ...basis, role:"branch", k:marker.branchK };
     charged.add(parent);
   }
+  checkBodyLinks(model,edges);
   const solved = solveWet(edges);
+  const supplyCurve = evaluateFpSupply(connected,sys.id,solved.totalGpm,solved.entryPsi);
   const audit = auditWet(model,sys.id,edges,solved,pipes);
   const junctions = Array.from(splits,([parent,id]) => {
     const tee = e[id];
@@ -290,7 +302,7 @@ export function readTree(model: ModelState, systemId: string) {
       stationMm:tee.host?.s ?? null,ports:tee.ports.map(p => ({id:p.id,link:p.link ? {...p.link} : null})),
       parent,children:[...children],loss:charged.has(parent) ? "tee losses included" : "tee loss omitted" };
   });
-  return { systemId:sys.id, ...solved, audit:{ ...audit,junctions,entryId:sys.entryId,systemVersion:sys.version ?? null } };
+  return { systemId:sys.id, ...solved, audit:{ ...audit,...(supplyCurve ? { supplyCurve:supplyMarginCoverage(supplyCurve,junctions) } : {}),junctions,entryId:sys.entryId,systemVersion:sys.version ?? null } };
 }
 
 function complete(model: ModelState, scope: Parameters<PackReadDef["run"]>[2]) {
@@ -322,7 +334,7 @@ export const FP_PIN = {
 
 export const FP_SCHEDULE = {
   id: "fire_protection.hydraulic_schedule",
-  label: "Wet sprinkler tree scenario in gpm and psi. Use fire_protection.hydraulic_pin or pass modelId, revision, snapshotDigest (sha384 or sha512 tagged digest of canonicalJson of the entire model) and systemId. Requires rated sprinklers, listed straight pipes, hosted tees only and explicit system Hazen-Williams C. Uses stored centreline lengths for friction and elevation. Authored tee K uses outgoing flow and bore per path. An absent study means tee loss omitted. Incomplete pairs refuse. No supply or compliance assessment.",
+  label: "Wet sprinkler tree scenario in gpm and psi. Use fire_protection.hydraulic_pin or pass modelId, revision, snapshotDigest (sha384 or sha512 tagged digest of canonicalJson of the entire model) and systemId. Requires rated sprinklers, listed straight pipes, supported fittings and explicit system Hazen-Williams C. Uses stored centreline lengths for friction and elevation. Authored tee K uses outgoing flow and bore per path. An absent study means tee loss omitted. Incomplete pairs refuse. Open study valves and same-material water reducers require authored body K referenced to the incoming bore. Optional entry supply uses static psi at zero flow and residual psi at the authored residual gpm, with exponent 1.852 and no extrapolation. Omitted tee losses allow only a modeled margin. No compliance assessment.",
   run(model, input, scope) {
     if (!complete(model,scope)) return { refused:"INCOMPLETE_SCOPE Complete FP scope required" };
     try {
@@ -356,6 +368,25 @@ export const FP_PREPARE_TEE = {
       return { command: commandSchema.parse(marker), geometryDigest: marker.values.fp_tee_geometry };
     } catch (err) {
       return { refused:err instanceof Error ? err.message : "Invalid tee study" };
+    }
+  },
+} satisfies PackReadDef;
+
+const supplyRequest = supplySchema.extend({systemId:z.string().min(1)});
+
+// Validate the same complete native tree used for the subsequent pinned study.
+export const FP_PREPARE_SUPPLY = {
+  id: "fire_protection.prepare_supply",
+  label: "Prepare one disconnected entry study marker on a complete wet tree. Provide systemId, staticPsi at zero flow, residualPsi at residualGpm and source. Requires a free upstream entry. Apply the command and re-pin before evaluating.",
+  run(model, input, scope) {
+    if (!complete(model,scope)) return {refused:"INCOMPLETE_SCOPE Complete FP scope required"};
+    try {
+      const {systemId,...points} = supplyRequest.parse(snapshotRequest(input));
+      const marker = fpSupplyCommand(model,systemId,points);
+      readTree(model,systemId);
+      return {command:commandSchema.parse(marker), markerId:marker.partId};
+    } catch (err) {
+      return {refused:err instanceof Error ? err.message : "Invalid supply study"};
     }
   },
 } satisfies PackReadDef;

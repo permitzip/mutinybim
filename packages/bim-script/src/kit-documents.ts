@@ -1,12 +1,12 @@
+import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
-import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput } from "@permitzip/bim-kernel";
+import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -73,6 +73,7 @@ import {
   checkUnderlayAlignment,
   compareUnderlayLinework,
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
+  findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
   readRegisteredPlan, type PlanFrame, type RegisteredPlan,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -129,6 +130,7 @@ import {
   oneLineCropCommand,
   organizationOf,
   paperLengthText,
+  paperSizeText,
   fineLengthText,
   pickAt,
   planAutoTags,
@@ -299,6 +301,7 @@ import {
 } from "@permitzip/bim-kernel";
 export type { IssueVariantPlan, IssueVariantSelection, IssueVariantSheetSelection, IssueVariantViewSelection } from "@permitzip/bim-kernel";
 export type { VectorMarkFit, VectorMarkReview, VectorMarkReviewSpec, VectorMarkTransform } from "@permitzip/bim-kernel";
+export type { VectorMarkCopy, VectorMarkRegion, VectorMarkSearch, VectorMarkSearchSpec } from "@permitzip/bim-kernel";
 import {
   builtinLibraryBundle,
   decisionTemplateFromDetermination,
@@ -310,7 +313,7 @@ import {
 } from "@permitzip/bim-library";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
-export type { ReviewArrival, ReviewAssignment, ReviewAssignmentEvidence, ReviewAssignmentRow, ReviewAssignmentsReport, ReviewAssignmentState,
+export type { ConfirmedReviewDelegation, ReviewArrival, ReviewAssignment, ReviewAssignmentEvidence, ReviewAssignmentRow, ReviewAssignmentsReport, ReviewAssignmentState,
   ReviewChoice, ReviewHistoryEntry, ReviewHistoryReason, ReviewResponse } from "@permitzip/bim-kernel";
 import {
   mapConstructionActivities as reviewStageLinks,
@@ -945,7 +948,10 @@ export interface DimensionInViewSpec extends DimensionTextSpec {
   readonly to: { readonly x: Measure; readonly y: Measure };
   /** Elements the ends follow when they move (each end: an element and where on it), or null for a free end. */
   readonly refs?: DimOf["refs"];
-  /** How far the dimension line sits from the measured points (on paper). */
+  /**
+   * Paper distance. Positive linear offsets go down for horizontal dimensions and left for vertical ones.
+   * Aligned dimensions (the default) follow the order of the two ends. Negative offsets reverse the side.
+   */
   readonly offset?: Measure;
   readonly kind?: "linear" | "aligned";
   /** Linear only: measure along the page's horizontal or vertical, whichever the line runs (a grid line to a footing's centre or edge, across the grid). Default: horizontal. */
@@ -1845,6 +1851,8 @@ export interface PlanViewSpec {
   readonly showClearanceLabels?: boolean;
   /** Plans: hide automatic per-instance marks on repetitive devices (receptacles, switches, fixtures) while keeping equipment & manual tags visible. Default false. */
   readonly hideDeviceMarks?: boolean;
+  /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
+  readonly typeMarkFallback?: boolean;
   /**
    * Drafting categories to hide on this view only (tags, callouts, and the rest).
    * tags hides every tag: placed tags (documents.tag, documents.autoTag) and automatic labels and marks; to hide only the placed ones use explicit_tags. Enlarged-plan callouts stay until callouts is listed.
@@ -1875,6 +1883,7 @@ export interface FloorPlansSpec {
 }
 
 const FLOOR_PLANS_OPTIONS = knownOptionKeys<FloorPlansSpec>({ levels: true });
+const FOOTPRINT_OPTIONS = knownOptionKeys<ComponentFootprintsSpec>({ furniture: true, casework: true });
 
 export interface FloorPlansResult {
   /** The new plans, lowest floor first. */
@@ -1951,12 +1960,21 @@ export interface ViewChanges {
    * grey what earlier steps put in this way.
    */
   readonly halftoneElements?: readonly string[];
+  /**
+   * Replaces the individual element ids whose seen faces this view hatches (`[]` clears them): diagonal lines, as a
+   * drafting region draws them, hidden where something nearer covers the face, so the elements read on a black and
+   * white print. 3D views, sections and elevations draw it; a hidden element stays hidden. Install sheets hatch each
+   * step's own elements this way.
+   */
+  readonly hatchedElements?: readonly string[];
   /** Plans and sections: hide clearance outlines and labels with false. Checks still run. Default true. */
   readonly showClearanceOutlines?: boolean;
   /** Show text inside visible clearance zones. Default true. */
   readonly showClearanceLabels?: boolean;
   /** Plans: hide automatic per-instance marks on repetitive devices (receptacles, switches, fixtures) while keeping equipment & manual tags visible. */
   readonly hideDeviceMarks?: boolean;
+  /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
+  readonly typeMarkFallback?: boolean;
   /**
    * Drafting categories to hide on this view only (tags, callouts, and the rest).
    * tags hides every tag: placed tags (documents.tag, documents.autoTag) and automatic labels and marks; to hide only the placed ones use explicit_tags. Enlarged-plan callouts stay until callouts is listed.
@@ -1995,7 +2013,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
-  hideElements: true, halftoneElements: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
+  hideElements: true, halftoneElements: true, hatchedElements: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
 
@@ -2339,6 +2357,8 @@ export interface ViewTemplateSpec {
   readonly showClearanceOutlines?: boolean;
   readonly showClearanceLabels?: boolean;
   readonly hideDeviceMarks?: boolean;
+  /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
+  readonly typeMarkFallback?: boolean;
   /** Drafting categories this template hides. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); callouts stay until callouts is listed. Granular toggles (`run_labels`, `run_insulation`, `part_marks`, `space_labels`, `explicit_tags`) apply too. Applied when category_overrides is locked. */
   readonly hideDrafting?: readonly HideDrafting[];
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
@@ -2390,6 +2410,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.showClearanceOutlines !== undefined ? { showClearanceOutlines: spec.showClearanceOutlines } : {}),
     ...(spec.showClearanceLabels !== undefined ? { showClearanceLabels: spec.showClearanceLabels } : {}),
     ...(spec.hideDeviceMarks !== undefined ? { hideDeviceMarks: spec.hideDeviceMarks } : {}),
+    ...(spec.typeMarkFallback !== undefined ? { typeMarkFallback: spec.typeMarkFallback } : {}),
     ...(spec.hideDrafting !== undefined ? { hideDrafting: [...spec.hideDrafting] } : {}),
     ...(spec.categoryOverrides !== undefined ? { categoryOverrides: toCategoryOverrides(spec.categoryOverrides) } : {}),
   };
@@ -2399,7 +2420,7 @@ const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
   stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true, hideElements: true,
-  showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
+  showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
   id: true,
 } as const;
 const PLAN_VIEW_OPTIONS = knownOptionKeys<PlanViewSpec>(PLAN_VIEW_KEYS);
@@ -2435,7 +2456,7 @@ const VIEW_TEMPLATE_OPTIONS = knownOptionKeys<ViewTemplateSpec>({
   viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, detailLevel: true, visualStyle: true,
   surfaceColors: true, showHiddenLines: true, hiddenLineCategories: true, cutPattern: true, cutFill: true, embeddedBeyond: true, lineWeights: true,
   showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true,
-  symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, packProps: true,
+  symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, packProps: true,
   sourceLibraryId: true,
 });
 const SHEET_OPTIONS = knownOptionKeys<SheetSpec>({
@@ -2449,6 +2470,7 @@ const SHEET_CHANGE_OPTIONS = knownOptionKeys<SetSheetSpec>({
 const PLACE_OPTIONS = knownOptionKeys<Exclude<NonNullable<Parameters<typeof documents.place>[5]>, string>>({
   offset: true, ruleLength: true, northArrowOffset: true, title: true,
 });
+const FIT_DIAGRAM_OPTIONS = knownOptionKeys<Parameters<typeof documents.fitDiagram>[2]>({ width: true, height: true });
 const VIEWPORT_TITLE_OPTIONS = knownOptionKeys<Parameters<typeof documents.setViewportTitle>[2]>({ offset: true, ruleLength: true, title: true });
 const NORTH_ARROW_OPTIONS = knownOptionKeys<Parameters<typeof documents.setViewportNorthArrow>[2]>({ show: true, offset: true });
 const TAG_OPTIONS = knownOptionKeys<TagSpec>({
@@ -2498,6 +2520,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.showClearanceOutlines !== undefined ? { showClearanceOutlines: spec.showClearanceOutlines } : {}),
     ...(spec.showClearanceLabels !== undefined ? { showClearanceLabels: spec.showClearanceLabels } : {}),
     ...(spec.hideDeviceMarks !== undefined ? { hideDeviceMarks: spec.hideDeviceMarks } : {}),
+    ...(spec.typeMarkFallback !== undefined ? { typeMarkFallback: spec.typeMarkFallback } : {}),
     ...(spec.categoryOverrides ? { categoryOverrides: toCategoryOverrides(spec.categoryOverrides) } : {}),
     ...(cropPolygon ? { cropPolygon } : {}),
   };
@@ -2686,6 +2709,9 @@ const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScop
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
 const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true });
 const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
+const REVISION_COMPARE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput>({ previous: true, current: true, reviewDate: true, selection: true, catalog: true, condition: true });
+const REVISION_SIDE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput["previous"]>({ submittalId: true, revision: true, lines: true, cover: true, documents: true });
+const REVISION_DOCUMENT_OPTIONS = knownOptionKeys<NonNullable<SubmittalRevisionCompareInput["previous"]["documents"]>[number]>({ id: true, label: true, validFrom: true, validUntil: true });
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
@@ -2854,6 +2880,16 @@ function applyScheduleCells(ctx: ScriptContext, commands: readonly Command[]): v
 const CSV_FILL_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec>({ csv: true, match: true, columns: true, apply: true });
 const VECTOR_MARK_OPTIONS = knownOptionKeys<VectorMarkReviewSpec>({ underlayId: true, exemplar: true, candidate: true, allow: true });
 const VECTOR_MARK_TRANSFORMS: readonly VectorMarkTransform[] = ["quarter_turn", "uniform_scale", "mirror"];
+const VECTOR_MARK_SEARCH_OPTIONS = knownOptionKeys<VectorMarkSearchSpec>({ underlayId: true, exemplar: true, allow: true, region: true });
+
+function assertVectorMarkAllow(allow: readonly VectorMarkTransform[] | undefined, fn: string): void {
+  for (const t of allow ?? []) {
+    if (!VECTOR_MARK_TRANSFORMS.includes(t)) {
+      const near = nearestOf(String(t), VECTOR_MARK_TRANSFORMS);
+      throw new ScriptRunError(`${fn}: allow holds "${String(t)}"${near ? ` (did you mean "${near}"?)` : ""}. Use ${VECTOR_MARK_TRANSFORMS.join(", ")}.`);
+    }
+  }
+}
 const CSV_MATCH_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["match"]>({ csv: true, column: true });
 const CSV_COLUMN_OPTIONS = knownOptionKeys<ScheduleCsvFillSpec["columns"][number]>({ csv: true, column: true, unit: true, unitFrom: true });
 
@@ -3176,6 +3212,35 @@ export interface PrintedSize {
   } | null;
 }
 
+function measurePrint(model: ModelState, view: ViewElement, scale?: number) {
+  const ownSize = printsAtOwnSize(view);
+  const vp = viewPlacement(documentIndex(model), view.id);
+  const frame = vp ? frameForViewport(model, vp, view) : null;
+  let placed = null;
+  if (vp && frame) {
+    const sheet = model.elements[vp.sheetId];
+    if (sheet?.kind !== "sheet") {
+      throw new ScriptReadError(`documents.printedSize: viewport "${vp.id}" is placed on sheet "${vp.sheetId}". Include that sheet in reads.ids or add "sheet" to reads.kinds to measure it.`);
+    }
+    const number = sheetViewports(model, sheet).find(row => row.viewport.id === vp.id)?.number ?? 1;
+    placed = { viewportId: vp.id, sheetId: vp.sheetId, boxes: viewportPrintBoxes(model, vp, view, number, frame) };
+  }
+  if (scale !== undefined && !(scale > 0)) throw new ScriptRunError(`documents.printedSize: scale must be a positive number (48 = 1/4" = 1'-0"), got ${String(scale)}.`);
+  const s = ownSize ? 1 : (scale ?? vp?.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
+  const size = frame && (ownSize || s === vp?.scale) ? frame.size : viewportFrameSize(model, view, s);
+  return { viewId: view.id, size, scale: ownSize ? null : s, placed };
+}
+
+// Rounding belongs to the report. A fit check needs the actual paper bounds.
+function printSizeOf({ viewId, size, scale, placed }: ReturnType<typeof measurePrint>): PrintedSize {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const frame = { viewId, widthMm: r2(size.x), heightMm: r2(size.y), scale };
+  if (!placed) return { ...frame, placed: null };
+  const { viewportId, sheetId, boxes: [first, ...rest] } = placed;
+  const box = paperBox(first);
+  return { ...frame, placed: { viewportId, sheetId, box, printBoxes: [box, ...rest.map(paperBox)] } };
+}
+
 function paperBox({ min, max }: ReturnType<typeof viewportPrintBoxes>[number]): SheetLayoutItemBox["box"] {
   const round = (n: number) => Math.round(n * 100) / 100;
   return { xMm: round(min.x), yMm: round(min.y), widthMm: round(max.x - min.x), heightMm: round(max.y - min.y) };
@@ -3244,6 +3309,8 @@ export interface ViewSettingsReport {
   readonly hiddenElementIds: readonly string[];
   /** Elements this view draws halftone by id (`setView`'s `halftoneElements`). */
   readonly halftoneElementIds: readonly string[];
+  /** Elements whose seen faces this view hatches by id (`setView`'s `hatchedElements`). */
+  readonly hatchedElementIds: readonly string[];
   readonly categoryOverrides: CategoryOverrides;
 }
 
@@ -3263,7 +3330,7 @@ export interface BcfFindingLike {
 }
 
 export interface ExportModelSpec {
-  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (sheet review), or `"<pack>.<name>"`. */
+  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model or selected elements; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (sheet review), or `"<pack>.<name>"`. */
   readonly format?: string;
   /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space), or `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, or a review PDF), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
@@ -3484,7 +3551,7 @@ export interface GridHeadsSpec {
   readonly clear?: readonly string[] | "all";
 }
 
-/** Which furniture and casework outlines a floor plan draws, as `documents.componentFootprints` takes it. A switch left out keeps what the plan has. */
+/** Which furniture and casework outlines a floor plan draws, as `documents.componentFootprints` takes it. A switch left out stays as the plan has it, unset when it was never set. */
 export interface ComponentFootprintsSpec {
   readonly furniture?: boolean;
   readonly casework?: boolean;
@@ -3643,8 +3710,8 @@ export const documents = {
    * a finding) and `viewport_overhang` (a viewport whose printed frame runs past the drawing area, inside the border
    * and left of the title block: the same rule and words as the warning an edit gets, and as
    * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
-   * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags a sheet's
-   * own notes, keynote lists, tables and blocks printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
+   * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags sheet notes,
+   * notes inside fitting detail frames, keynote lists, tables and blocks printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
    * surfaces passing through each other to put in order, so some may print over nearer ones. `labelsOnly` skips these
    * layout checks.
    * `printHash` names the sheet's native drawing as it prints now (not the model revision, nor linked backgrounds).
@@ -3979,7 +4046,7 @@ export const documents = {
     ));
   },
 
-  /** Who reviews each deliverable, when each revision reached them and what they answered. Sends nothing and checks no delegate. */
+  /** Who reviews each deliverable, when each revision reached them and what they answered. Sends nothing. Only a host can confirm a delegate. */
   reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments: readonly ReviewAssignment[];
     readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence }): ReviewAssignmentsReport {
     return onWorking(ctx, "documents.reviewAssignments", (model) => buildReviewAssignments(
@@ -4162,9 +4229,10 @@ export const documents = {
     const view = onWorking(ctx, "documents.componentFootprints", (model) => model.elements[viewId]);
     if (!view || view.kind !== "view" || view.deleted) throw new ScriptRunError(`documents.componentFootprints: ${viewId} isn't a view the script reads. Give its id and include views in reads.kinds.`);
     if (view.viewType !== "floor_plan") throw new ScriptRunError("documents.componentFootprints: choose a floor plan.");
-    if (spec.furniture === undefined && spec.casework === undefined) throw new ScriptRunError("documents.componentFootprints: say whether to draw furniture, casework or both.");
-    const current = componentFootprintsOf(view.props);
-    ctx.edit({ type: "set_view_properties", viewId, props: { componentFootprints: { furniture: spec.furniture ?? current.furniture, casework: spec.casework ?? current.casework } } });
+    assertKnownOptions(spec, FOOTPRINT_OPTIONS, "documents.componentFootprints");
+    const { furniture, casework } = spec;
+    if (furniture === undefined && casework === undefined) throw new ScriptRunError("documents.componentFootprints: say whether to draw furniture, casework or both.");
+    ctx.edit({ type: "set_view_properties", viewId, props: { componentFootprints: changedComponentFootprints(view.props, { furniture, casework }) } });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
@@ -4577,7 +4645,8 @@ export const documents = {
       ...(sectionUpdate ? { section: sectionUpdate } : {}),
     });
   },
-  /** Changes a view's detail level, visual style, inline service codes, scale, discipline, view template, polygonal crop, or per-category/service graphics overrides; `locked: true` locks a saved 3D view so it can take notes, tags and dimensions. */
+  /** Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots. A span too crowded for a code stays continuous.
+   * Changes a view's detail level, visual style, inline service codes, scale, discipline, view template, polygonal crop, or per-category/service graphics overrides; `locked: true` locks a saved 3D view so it can take notes, tags and dimensions. */
   setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
     assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
@@ -4624,9 +4693,11 @@ export const documents = {
         ...(changes.hide !== undefined ? { hiddenCategories: changes.hide } : {}),
         ...(changes.hideElements !== undefined ? { hiddenElementIds: [...changes.hideElements] } : {}),
         ...(changes.halftoneElements !== undefined ? { halftoneElementIds: [...changes.halftoneElements] } : {}),
+        ...(changes.hatchedElements !== undefined ? { hatchedElementIds: [...changes.hatchedElements] } : {}),
         ...(changes.showClearanceOutlines !== undefined ? { showClearanceOutlines: changes.showClearanceOutlines } : {}),
         ...(changes.showClearanceLabels !== undefined ? { showClearanceLabels: changes.showClearanceLabels } : {}),
         ...(changes.hideDeviceMarks !== undefined ? { hideDeviceMarks: changes.hideDeviceMarks } : {}),
+        ...(changes.typeMarkFallback !== undefined ? { typeMarkFallback: changes.typeMarkFallback } : {}),
         ...(changes.hideDrafting !== undefined ? { hideDrafting: [...changes.hideDrafting] } : {}),
         ...(changes.categoryOverrides !== undefined ? { categoryOverrides: toCategoryOverrides(changes.categoryOverrides) } : {}),
         ...(cropPolygon !== undefined ? { cropPolygon } : {}),
@@ -4837,6 +4908,7 @@ export const documents = {
         hiddenCategories: props.hiddenCategories ?? [],
         hiddenElementIds: props.hiddenElementIds ?? [],
         halftoneElementIds: props.halftoneElementIds ?? [],
+        hatchedElementIds: props.hatchedElementIds ?? [],
         categoryOverrides: props.categoryOverrides ?? {},
       };
     });
@@ -4850,26 +4922,47 @@ export const documents = {
   printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize {
     return onWorking(ctx, "documents.printedSize", (model) => {
       const view = viewIn(model, viewRef, "view");
-      const ownSize = printsAtOwnSize(view);
-      const vp = viewPlacement(documentIndex(model), view.id);
-      const r2 = (n: number) => Math.round(n * 100) / 100;
-      const frame = vp ? frameForViewport(model, vp, view) : null;
-      let placed: PrintedSize["placed"] = null;
-      if (vp && frame) {
-        const sheet = model.elements[vp.sheetId];
-        if (sheet?.kind !== "sheet") {
-          throw new ScriptReadError(`documents.printedSize: viewport "${vp.id}" is placed on sheet "${vp.sheetId}". Include that sheet in reads.ids or add "sheet" to reads.kinds to measure it.`);
-        }
-        const number = sheetViewports(model, sheet).find(row => row.viewport.id === vp.id)?.number ?? 1;
-        const [first, ...rest] = viewportPrintBoxes(model, vp, view, number, frame);
-        const box = paperBox(first);
-        placed = { viewportId: vp.id, sheetId: vp.sheetId, box, printBoxes: [box, ...rest.map(paperBox)] };
-      }
-      if (scale !== undefined && !(scale > 0)) throw new ScriptRunError(`documents.printedSize: scale must be a positive number (48 = 1/4" = 1'-0"), got ${String(scale)}.`);
-      const s = ownSize ? 1 : (scale ?? vp?.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
-      const size = frame && (ownSize || s === vp?.scale) ? frame.size : viewportFrameSize(model, view, s);
-      return { viewId: view.id, widthMm: r2(size.x), heightMm: r2(size.y), scale: ownSize ? null : s, placed };
+      return printSizeOf(measurePrint(model, view, scale));
     });
+  },
+  /**
+   * Check a live diagram against a paper panel at its current top left.
+   * Try tighter spacing only when needed. Check again after model edits.
+   */
+  fitDiagram(ctx: ScriptContext, viewRef: string, panel: { width: Measure; height: Measure }): PrintedSize {
+    assertKnownOptions(panel, FIT_DIAGRAM_OPTIONS, "documents.fitDiagram");
+    if (!sliceOf(ctx)?.complete) throw new ScriptReadError("documents.fitDiagram needs reads: { all: true } to measure every device and the placed view.");
+    const width = mm(panel.width, "Panel width");
+    const height = mm(panel.height, "Panel height");
+    if (!(Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0)) throw new ScriptRunError("Give the panel a positive width and height.");
+    // Measure both layouts before emitting any edit. A failed fit leaves the view alone.
+    const choice = onWorking(ctx, "documents.fitDiagram", model => {
+      const view = viewIn(model, viewRef, "diagram view");
+      const diagram = view.props?.diagram;
+      if (!diagram) throw new ScriptRunError(`Choose a live diagram view. "${view.name}" is not a diagram.`);
+      const current = measurePrint(model, view);
+      // A shrinking diagram can be pulled back onto the page by the renderer.
+      // Keep checking against the original panel, even if that happens.
+      const origin = current.placed?.boxes[0].min;
+      const fits = ({ size, placed }: typeof current) => {
+        const tolerance = 1e-6;
+        if (size.x > width + tolerance || size.y > height + tolerance) return false;
+        if (!placed || !origin) return true;
+        return placed.boxes.every(({ min, max }) => min.x >= origin.x - tolerance && min.y >= origin.y - tolerance &&
+          max.x <= origin.x + width + tolerance && max.y <= origin.y + height + tolerance);
+      };
+      if (fits(current)) return { current, change: false };
+      const hints = { ...diagram.hints, compact: true };
+      const tight = diagram.hints?.compact ? current : measurePrint(model, { ...view, props: { ...view.props, diagram: { ...diagram, hints } } });
+      if (!fits(tight)) {
+        const units = unitSystemOf(model);
+        throw new ScriptRunError(`"${view.name}" does not fit the ${paperSizeText(width, height, units)} panel. The compact frame is ${paperSizeText(tight.size.x, tight.size.y, units)}. Check the title and arrow, allow more space or split the diagram by scope.`);
+      }
+      return { current, change: true };
+    });
+    if (!choice.change) return printSizeOf(choice.current);
+    documents.setDiagram(ctx, choice.current.viewId, { hints: { compact: true } });
+    return documents.printedSize(ctx, choice.current.viewId);
   },
   /**
    * Puts a view (a plan, a schedule, a detail) on a sheet; returns the viewport's id. A live diagram or schedule
@@ -5433,6 +5526,49 @@ export const documents = {
       }
     });
   },
+  /**
+   * Two revisions of one supplier submittal, line by line (#2346). `previous` and `current` each give a submittalId,
+   * the bill lines (as documents.submittalLineReview takes them), an optional cover and optional documents with their
+   * validity dates (`{ id, label, validFrom, validUntil }`, YYYY-MM-DD). The two are one record read twice (each side
+   * then gives its `revision` label) or a later record that supersedes the earlier one through a `supersedes` link.
+   * Both bills are read against one selection (what the current record is offered for, unless given), one pinned
+   * catalog and one design condition. Lines match by id: `added`, `removed`, `changed` (with each field that differs)
+   * or `unchanged`, each with its standing before and after and an `effect` (`improves`, `worsens`, `mixed`,
+   * `neutral`). Also lists selected parts and types `nowBilled` and `noLongerBilled`, and each document's status at
+   * `reviewDate`: `valid`, `expired`, `not_yet_valid` or `no_dates`. Reads only; it never sets a review state or
+   * approves a revision. Needs `reads: { all: true }`.
+   */
+  compareSubmittalRevisions(ctx: ScriptContext, spec: SubmittalRevisionCompareInput): SubmittalRevisionComparison {
+    const helper = "documents.compareSubmittalRevisions";
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(spec, REVISION_COMPARE_OPTIONS, helper);
+    for (const which of ["previous", "current"] as const) {
+      const side: unknown = spec[which];
+      if (typeof side !== "object" || side === null || Array.isArray(side)) throw new ScriptRunError(`${helper} takes ${which}: { submittalId, revision, lines, cover, documents }.`);
+      assertKnownOptions(side, REVISION_SIDE_OPTIONS, `${helper} ${which}`);
+      const { lines, documents } = side as SubmittalRevisionCompareInput["previous"];
+      if (!Array.isArray(lines)) throw new ScriptRunError(`${helper}: ${which}.lines is a list of bill lines.`);
+      for (const line of lines) {
+        if (typeof line !== "object" || line === null || Array.isArray(line)) throw new ScriptRunError(`${helper}: each ${which} line is an object.`);
+        assertKnownOptions(line, LINE_OPTIONS, `${helper} ${which} line`);
+      }
+      if (documents !== undefined) {
+        if (!Array.isArray(documents)) throw new ScriptRunError(`${helper}: ${which}.documents is a list.`);
+        for (const doc of documents) {
+          if (typeof doc !== "object" || doc === null || Array.isArray(doc)) throw new ScriptRunError(`${helper}: each ${which} document is an object.`);
+          assertKnownOptions(doc, REVISION_DOCUMENT_OPTIONS, `${helper} ${which} document`);
+        }
+      }
+    }
+    const input = structuredClone(spec);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return compareSubmittalRevisions(model.elements, input);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
   /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
   recordDivergence(
     ctx: ScriptContext,
@@ -5701,7 +5837,7 @@ export const documents = {
       }
     });
   },
-  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
+  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. A template about a space, zone or element needs `subject`: what it is about, or `{ kind: "model" }`. */
   applyDecisionTemplate(
     ctx: ScriptContext,
     template: DecisionTemplateItem,
@@ -5718,7 +5854,11 @@ export const documents = {
     },
   ): string {
     const determinationId = spec.id ?? ctx.id("det");
-    const subject = spec.subject ?? { kind: template.subjectKind === "model" ? "model" : "model" };
+    const subject = spec.subject ?? { kind: template.subjectKind ?? "model" };
+    // An unknown kind is refused by the command, which lists the ones there are.
+    if (["space", "zone", "element"].includes(subject.kind) && (typeof subject.id !== "string" || !subject.id.trim())) {
+      throw new ScriptRunError(`documents.applyDecisionTemplate: subject with kind "${subject.kind}" requires a non-empty string id. Pass subject: { kind: "${subject.kind}", id: "..." }, or { kind: "model" } to record it for the whole model.`);
+    }
     const privateNotes: PartyPrivateNote[] =
       template.firmPrivateNote && spec.firmPartyId
         ? [{ partyId: spec.firmPartyId, text: template.firmPrivateNote, updatedBy: spec.decidedBy, updatedAt: spec.decidedAt }]
@@ -6835,13 +6975,15 @@ export const documents = {
   /**
    * Every text label rendered on a plan view (paper mm, including rotated tags
    * and laid-out text blocks) plus any colliding pairs, so a script can verify
-   * legibility and move overlapping tags.
+   * legibility and move overlapping tags. A printed load designator carries
+   * its loadPointId even when several loads share a plan position.
    */
   planLabels(ctx: ScriptContext, viewRef: string): {
     readonly viewId: string;
     readonly scale: number;
     readonly labels: readonly {
       readonly text: string;
+      readonly loadPointId?: string;
       readonly at: { readonly xMm: number; readonly yMm: number };
       readonly sizeMm: number;
       readonly anchor: "start" | "middle" | "end";
@@ -6851,7 +6993,7 @@ export const documents = {
   } {
     return onWorking(ctx, "documents.planLabels", (m) => {
       const v = viewIn(m, viewRef, "planLabels");
-      const { scene, frame } = buildViewScene(m, v.id);
+      const { scene, frame } = buildViewScene(m, v.id, [], { traceSources: true });
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const rotatedBounds = (
         origin: { readonly x: number; readonly y: number },
@@ -6889,6 +7031,7 @@ export const documents = {
       };
       const labels: {
         readonly text: string;
+        readonly loadPointId?: string;
         readonly at: { readonly xMm: number; readonly yMm: number };
         readonly sizeMm: number;
         readonly anchor: "start" | "middle" | "end";
@@ -6901,8 +7044,10 @@ export const documents = {
           const y0 = p.at.y - p.size;
           const x1 = x0 + w;
           const y1 = p.at.y + p.size * 0.25;
+          const id = p.source?.elementId;
           return {
             text: p.text,
+            ...(id && m.elements[id]?.kind === "load_point" ? { loadPointId: id } : {}),
             at: { xMm: r2(p.at.x), yMm: r2(p.at.y) },
             sizeMm: p.size,
             anchor: p.anchor,
@@ -7684,7 +7829,7 @@ export const documents = {
    * Queues a 3D mesh, BIM, CAD or sheet export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
    * `dxf`, `pdf`, or an add-on export target) to be written by the host and returned
    * with a download URL or file path in `bim_run_script`'s answer.
-   * IFC writes the whole model, or only chosen slabs, walls (with the doors, windows and openings cut in them), parts,
+   * IFC writes the whole model, or only chosen rooms, ceilings, slabs, walls (with the doors, windows and openings cut in them), parts,
    * run segments and fittings with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
@@ -8188,17 +8333,28 @@ export const documents = {
    */
   reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview {
     assertKnownOptions(spec, VECTOR_MARK_OPTIONS, "documents.reviewUnderlayVectorMarks");
-    for (const t of spec.allow ?? []) {
-      if (!VECTOR_MARK_TRANSFORMS.includes(t)) {
-        const near = nearestOf(String(t), VECTOR_MARK_TRANSFORMS);
-        throw new ScriptRunError(`documents.reviewUnderlayVectorMarks: allow holds "${String(t)}"${near ? ` (did you mean "${near}"?)` : ""}. Use ${VECTOR_MARK_TRANSFORMS.join(", ")}.`);
-      }
-    }
+    assertVectorMarkAllow(spec.allow, "documents.reviewUnderlayVectorMarks");
     return onWorking(ctx, "documents.reviewUnderlayVectorMarks", (model) => {
       if (!model.elements[spec.underlayId]) {
         throw new ScriptRunError(`documents.reviewUnderlayVectorMarks: "${spec.underlayId}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       }
       return reviewUnderlayVectorMarks(model, spec);
+    });
+  },
+  /**
+   * Finds every copy of a chosen exemplar on a linked vector PDF page, or in a region of it, with each copy's
+   * segments, transform and position (page points, and model millimetres when the drawing is calibrated and its
+   * level was read). Each candidate goes through the same exact review as reviewUnderlayVectorMarks, so a turned,
+   * scaled or mirrored copy is listed under needsOptIn until `allow` names that transform. Read only (#2356).
+   */
+  findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch {
+    assertKnownOptions(spec, VECTOR_MARK_SEARCH_OPTIONS, "documents.findUnderlayVectorMarks");
+    assertVectorMarkAllow(spec.allow, "documents.findUnderlayVectorMarks");
+    return onWorking(ctx, "documents.findUnderlayVectorMarks", (model) => {
+      if (!model.elements[spec.underlayId]) {
+        throw new ScriptRunError(`documents.findUnderlayVectorMarks: "${spec.underlayId}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      }
+      return findUnderlayVectorMarks(model, spec);
     });
   },
   /** Checks only the persisted input snapshot, never an unapplied opening or drawing. */

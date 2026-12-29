@@ -20,11 +20,12 @@ import { solveFrame } from "./plane-frame";
  * its ends can be pulled by, and the whole wall's, for the chords, hold-downs
  * and track. docs/review/cfs-verification/S400-20-WALLS.md goes part by part.
  * `seismic` is LRFD only, because that comparison is written at strength level.
- * `other` follows AISI S240-15 B5.3 for wind and for seismic systems with no
- * special detailing.
+ * `other` follows AISI S240-15 or S240-20 B5.3 for wind and for seismic systems
+ * with no special detailing.
  *
- * Only a tension strap counts. Past 1.9 times as tall as long (2 for `other`)
- * the chords also bend as a frame, so such a wall needs `frame`: chords and
+ * Only a tension strap counts. Past 1.9 times as tall as long (past 2 for
+ * `other`, and at 2 under S240-20) the chords also bend as a frame, so such a
+ * wall needs `frame`: chords and
  * top member joined rigidly at every corner and at the base, as S400 E3.4.1
  * requires. The chords are then checked for that moment about their weak axis,
  * just above the hold-down. The frame's help is never counted in the wall's
@@ -36,7 +37,7 @@ const plus = n.positive();
 const words = z.string().trim().min(3).max(200);
 
 export const cfsStrapWallSchema = z.strictObject({
-  /** The edition of S240 and S400 to work it out under. Left out: 2015. 2020 is worked out for `seismic` only. */
+  /** The edition of S240 and S400 to work it out under. Left out: 2015. */
   edition: cfsFramingEditionSchema.optional(),
   basis: z.enum(["seismic", "other"]),
   method: z.enum(["ASD", "LRFD"]),
@@ -69,7 +70,7 @@ export const cfsStrapWallSchema = z.strictObject({
   shearAnchorage: z.strictObject({ availableLb: plus, source: words }).optional(),
   /** Seismic: the overstrength factor from the building code, if that lower load is to be used. */
   overstrength: z.strictObject({ factor: plus.min(1).max(4), source: words }).optional(),
-  /** Required past 1.9 times as tall as long (2 for `other`). */
+  /** Required past 1.9 times as tall as long (past 2 for `other`, and at 2 under S240-20). */
   frame: z.strictObject({
     /** What joins the chords' tops: its inertia for bending in the wall's own plane, and area. A track lying flat bends about its weak axis. */
     topInertiaIn4: plus, topAreaIn2: plus,
@@ -84,7 +85,7 @@ export const cfsStrapWallSchema = z.strictObject({
   above: z.strictObject({ overturningLb: n.nonnegative(), source: words, /** The edition that story was worked out under. Left out: 2015. */ edition: cfsFramingEditionSchema.optional() }).optional(),
   /** Seismic, S400-20 only: how strong the wall's finish is, all of it on both faces, or that there is none. It has to be said. */
   finish: cfsFinishSchema.optional(),
-  /** Whether the shear has the building's lean in it, or the B2 that adds it. A seismic wall is not complete until it is said. */
+  /** Whether the shear has the building's lean in it, or the B2 that adds it. A seismic wall is not complete until it is said, nor is any wall under 2020. */
   sway: cfsSwaySchema.optional(),
   /** Drift under the shear times `amplify`, against the limit. */
   drift: z.strictObject({ amplify: plus.max(10), limitIn: plus, source: words }).optional(),
@@ -130,19 +131,19 @@ export function checkCfsStrapWall(stated: z.output<typeof cfsStrapWallSchema>): 
   const seismic = i.basis === "seismic";
   const edition = cfsEditionOf(i);
   const [S400, S240] = edition === "2020" ? ["S400-20", "S240-20"] : ["S400-15", "S240-15"];
-  const refused = editionRefusal(i, { clause: seismic ? "E3.3.3" : "B5.3", finish: true, built: true });
+  const refused = editionRefusal(i, { clause: seismic ? "E3.3.3" : "B5.3", finish: true });
   if (refused) return { refused };
   if (seismic && i.method !== "LRFD") return { refused: "The seismic check compares strengths at strength level. State LRFD loads." };
   const swayRefused = swayRefusal(i.sway, i);
   if (swayRefused) return { refused: swayRefused };
   const ratio = i.heightFt / i.lengthFt;
-  const slim = ratio > (seismic ? 1.9 : 2) + 1e-9;
-  if (slim && !i.frame) return { refused: `The wall is ${ratio.toFixed(2)} times as tall as it is long. Past ${seismic ? "1.9" : "2"} the chords bend as a frame (${S400} E3.4.1, ${S240} B5.3). State the top member and the hold-down's height (frame) so that can be worked out.` };
+  // S240-15 asks for the frame past 2 to 1. S240-20 asks at exactly 2 to 1 as well. S400 asks past 1.9 in both.
+  const atTwo = !seismic && edition === "2020";
+  const slim = atTwo ? ratio >= 2 - 1e-9 : ratio > (seismic ? 1.9 : 2) + 1e-9;
+  if (slim && !i.frame) return { refused: `The wall is ${ratio.toFixed(2)} times as tall as it is long. ${atTwo ? "From 2" : `Past ${seismic ? "1.9" : "2"}`} the chords bend as a frame (${S400} E3.4.1, ${S240} ${atTwo ? "B5.3.1" : "B5.3"}). State the top member and the hold-down's height (frame) so that can be worked out.` };
   if (i.strap.fuKsi < i.strap.fyKsi) return { refused: "The strap's Fu is less than its Fy." };
   if (seismic && (i.strap.ry === undefined || i.strap.rt === undefined)) return { refused: `State the strap's ry and rt from ${S400} Table A3.2-1 for its grade.` };
   if (edition === "2020" && (i.strap.ry ?? 1) > STRAP_RY_MOST + 1e-9) return { refused: `Check the strap's ry against S400-20 Table A3.2-1, which stops at 1.5. Over ${STRAP_RY_MOST} the most E3.3.3 allows is less than the strap with its least finish.` };
-  // How the stud's end sits in track changed with S240-20, and that rule is not worked out here.
-  if (edition === "2020" && i.chord.end?.kind !== "connector") return { refused: "Under the 2020 edition, state the chord's end as a connector that carries it (chord.end). An end seated in track follows S240-20 B3.2.5, which is not worked out here yet." };
   const section = shapeOf(i.chord);
   if (!section.ok) return { refused: section.reason };
   if (i.chord.leastGravityLb > i.chord.gravityLb) return { refused: "The least gravity load on the chord is more than the most." };
@@ -204,7 +205,7 @@ export function checkCfsStrapWall(stated: z.output<typeof cfsStrapWallSchema>): 
   const offCenterLbFt = (lift * offCenterIn) / 12;
   // Everything the frame puts on the chord, on two C-sections as two: neither leans on the other.
   const chordAt = (grown: number) => checkCfsMember({
-    designation: i.chord.designation, ...(i.chord.dimensions ? { dimensions: i.chord.dimensions } : {}), count: i.chord.count, fyKsi: i.chord.fyKsi, fuKsi: i.chord.fuKsi, materialSource: i.chord.materialSource, method: i.method, lengthFt: i.heightFt, lyIn: i.chord.lyIn, ltIn: i.chord.ltIn,
+    ...(edition === "2020" ? { edition } : {}), designation: i.chord.designation, ...(i.chord.dimensions ? { dimensions: i.chord.dimensions } : {}), count: i.chord.count, fyKsi: i.chord.fyKsi, fuKsi: i.chord.fuKsi, materialSource: i.chord.materialSource, method: i.method, lengthFt: i.heightFt, lyIn: i.chord.lyIn, ltIn: i.chord.ltIn,
     bracingSource: i.chord.bracingSource, flangeBraced: false, axialLb: compression, uniformPlf: 0, combination: i.combination, loadSource: i.loadSource,
     // Straps on one face pull the chord half its depth off center. Finish pushes at a face as well, and which one isn't
     // stated. With all of it on the straps' face the two add, and no other share between the faces bends the chord more.
@@ -232,9 +233,10 @@ export function checkCfsStrapWall(stated: z.output<typeof cfsStrapWallSchema>): 
   else checks.push({ key: "drift", label: "Drift", status: "not_checked", demand: deflectionIn, capacity: null, unit: "in", ratio: null, clause: "-", how: "State the drift limit, its amplification and the hold-down's stretch." });
   if (frame) checks.push({ key: "frame", label: "Chord moment from frame action", status: "ok", demand: frame.chordMomentLbFt, capacity: null, unit: "lbf.ft", ratio: null, clause: seismic ? `${S400} E3.4.1` : `${S240} B5.3`, how: `${Math.round(frame.shearLb)} lb of the shear goes into the rigid frame, ${Math.round(frame.baseMomentLbFt)} lb-ft at the base. It is in the chord's weak-axis checks` });
 
-  // Every seismic wall says how the lean gets into its shear. Another wall says it where its chords bend, or where it wants to.
+  // Every seismic wall says how the lean gets into its shear, and every wall under 2020, whose commentary puts it on the
+  // chords, hold-downs and anchorage. A 2015 wind wall says it where its chords bend, or where it wants to.
   const bends = offCenterIn > 0 || !!frame;
-  const asked = seismic || bends || !!i.sway;
+  const asked = seismic || edition === "2020" || bends || !!i.sway;
   if (asked) {
     // The force the wall yields at doesn't move with the shear. What B2 did raise is the force with it over the force without.
     const most = counted ? counted.factor * nominalShear : (expected * w) / diagonal;

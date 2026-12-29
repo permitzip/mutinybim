@@ -3,13 +3,14 @@ import { z } from "zod";
 import type { CfsCheck } from "./cfs-check";
 
 /**
- * How the building's lean gets into a strap wall's shear. S100 C1.2.1.1 grows
+ * How the building's lean gets into a wall's shear, strapped or sheathed. S100 C1.2.1.1 grows
  * every force that comes from the lean by B2, a number for a whole story and
  * direction that one wall can't work out. So the engineer says: the shear has
- * the lean in it, or it doesn't and this is its B2, or the building code lets
- * it be left out. Silence is not one of the answers.
+ * the lean in it, or it doesn't and this is its B2. Silence is not one of the
+ * answers. Nor is the building code's own limit on when to count the lean: that
+ * can be said, but S100 asks for B2 all the same, so it closes nothing.
  *
- * All of a strap wall's own force is in proportion to its shear, so B2
+ * All of a wall's own force is in proportion to its shear, so B2
  * multiplies that, once. Gravity on the chord comes without the lean and is
  * never multiplied, and the story above has its own B2.
  * docs/review/cfs-verification/SWAY.md has the reasons and what isn't settled.
@@ -21,14 +22,18 @@ export const cfsSwaySchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("included"), b2: z.number().finite().min(1).max(5).optional(), source: words }),
   /** The shear is first-order. `method` is the one B2 was worked out for: ASD's B2 is larger, and is not LRFD's. */
   z.strictObject({ kind: z.literal("factor"), b2: z.number().finite().min(1).max(5), method: z.enum(["ASD", "LRFD"]), source: words }),
-  /** Seismic only: the building code's stability coefficient for the story is small enough to leave the lean out. */
+  /** Seismic only: the building code leaves the lean out at this story's stability coefficient. It is recorded, and S100's B2 stays open. */
   z.strictObject({ kind: z.literal("not_required"), stabilityCoefficient: z.number().finite().nonnegative().max(1), source: words }),
 ]);
 export type CfsSway = z.output<typeof cfsSwaySchema>;
 
 /** S100 C1.1.1.2: past this the notional loads go in with the lateral ones too, which a factor on the shear leaves out. */
 export const B2_MOST = 1.7;
-/** ASCE 7-16 12.8.7: the lean may be left out of a seismic design up to this stability coefficient. */
+/**
+ * The stability coefficient ASCE 7-16 12.8.7 counts the lean from. Read in the 2015 NEHRP Provisions (FEMA P-1050),
+ * whose commentary on that section says it doesn't set aside a material standard that always asks for the lean.
+ * S100 C1 is one, so no coefficient closes the check.
+ */
 export const STABILITY_MOST = 0.1;
 
 export function swayRefusal(sway: CfsSway | undefined, i: { readonly basis: "seismic" | "other"; readonly method: "ASD" | "LRFD" }): string | null {
@@ -63,6 +68,6 @@ export function swayCheck(sway: CfsSway | undefined, w: { readonly firstOrderLb:
     : sway.kind === "factor" ? `${Math.round(w.firstOrderLb)} lb times a B2 of ${sway.b2} is ${Math.round(w.shearLb)} lb, from ${sway.source}`
     : `left out at a stability coefficient of ${sway.stabilityCoefficient}, from ${sway.source}`;
   if (w.over) return { ...row, status: "not_checked", how: `${said}. The wall yields before the chords' moments grow by all of it, and they are checked at that force. AISI's 2020 commentary grows the moment by B2 and doesn't mention that limit. Grown ${w.left.toFixed(2)} times more, the chord would be over${sway.kind === "included" && sway.b2 === undefined ? `. That is the most S100 allows without more loads: state how much the lean grew the shear (sway.b2)` : ""}. Settle which applies` };
-  if (sway.kind === "not_required") return { ...row, status: "ok", how: said, caution: `ASCE 7 12.8.7 allows this. S100 C1.2.1.1 has no such limit, and by it the forces would be up to about ${Math.ceil((1 / (1 - sway.stabilityCoefficient) - 1) * 100)}% more. Compare any ratio that close to 1.` };
+  if (sway.kind === "not_required") return { ...row, status: "not_checked", how: `${said}. ASCE 7 12.8.7 allows that for its own drift and story forces, and doesn't set aside S100 C1.2.1.1, which multiplies member forces by B2 with no such limit. At this coefficient B2 is about ${(1 / (1 - sway.stabilityCoefficient)).toFixed(2)} or more. State a B2 (kind factor), or a shear that has it (kind included)` };
   return { ...row, status: "ok", how: said };
 }

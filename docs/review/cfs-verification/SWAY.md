@@ -1,33 +1,32 @@
-# The wall's lean (B2) on strap walls
+# The building's lean (B2) on strap and sheathed walls
 
-Written 2026-12-29. It covers what a strap wall has to say of the building's lean and
-what the program does with it, what the first tracking of it got wrong, and what
-sheathed walls would need. Nobody else has checked this reading of AISI's text, which
-is copyrighted and not quoted.
+Written 2026-12-29. What a wall has to say of the building's lean, what the program
+does with it, and what the first tracking of it got wrong. Nobody else has checked
+this reading of AISI's text, which is copyrighted and not quoted.
 
 S100 C1.2.1.1 works out a member's force from a first-order analysis in two parts.
 What comes without the building leaning keeps its size, or grows by the member's
 own bow (B1). What comes from the building leaning grows by B2.
 
-## What a strap wall says
+## What a wall says
 
-`sway`, on a strap wall by itself or a strap panel of a model:
+`sway`, on a strap or sheathed wall by itself or a panel of a model:
 
 ```ts
 sway:
   | { kind: "included", b2?, source }                      // the shear already has the lean in it
   | { kind: "factor", b2, method: "ASD" | "LRFD", source } // the shear is first-order: multiply it
-  | { kind: "not_required", stabilityCoefficient, source } // seismic: the building code lets it be left out
+  | { kind: "not_required", stabilityCoefficient, source } // seismic: recorded, and still open
 ```
 
-| Wall | Nothing said |
-| --- | --- |
-| Seismic, any strap wall, both editions | "The building's lean (P-Delta, B2)" is not checked and the wall is incomplete |
-| Wind or other, with straps on one face or a frame | The same |
-| Wind or other, straps on both faces and no frame | It keeps its line under what the wall still needs, and can pass. It can say `sway` too |
+| Wall | 2015, nothing said | 2020, nothing said |
+| --- | --- | --- |
+| Strap, seismic | Not checked, so the wall is incomplete | The same |
+| Strap, wind, straps on one face or a frame | The same | The same |
+| Strap, wind, straps on both faces and no frame | A line under what the wall still needs. It can pass | **Not checked** |
+| Sheathed, seismic or wind | A line under what the wall still needs. It can pass | **Not checked** |
 
-The last row is a gap: a wind wall can still pass on a first-order shear. It was
-left because only seismic walls were asked for.
+[Why the editions differ](#sheathed-and-wind-walls).
 
 | Rule | Why |
 | --- | --- |
@@ -39,15 +38,35 @@ left because only seismic walls were asked for.
 | Drift uses the multiplied shear | The lean moves the wall further. This may be more than the building code asks where the effect is small |
 | A B2 under 1 is refused. Over 1.7 it is refused as a factor, with a request for an analysis (`included`) | Past 1.7, C1.1.1.2 also wants the notional loads beside the lateral ones |
 | `method` has to be the wall's | ASD puts 1.6 times the loads in B2, so an LRFD value isn't an ASD one |
-| `not_required` is for seismic walls, up to a stability coefficient of 0.1 | ASCE 7-16 12.8.7. S100 has no such limit, so the row passes with a caution that says how much more the forces could be |
+| `not_required` is for seismic walls, up to a stability coefficient of 0.1. It is recorded, and the check stays open | [The building code's threshold isn't S100's](#the-building-codes-threshold) |
 
 `source` should name the story, the direction and the load combination: B2 is one
 number for those three. The program can't see whether the B2 used C1.1.1.3's reduced
 stiffness, or the drift of this line of walls where the floor is flexible. The result
 lists both as the source's job. It is the engineer's number, and is not checked.
 
-ASCE 7 itself wasn't read for this. The 0.1 comes from published summaries of it, so
-compare it with the standard. A project under another edition should too.
+### The building code's threshold
+
+ASCE 7-16 12.8.7 lets a seismic design leave P-Delta out where the story's stability
+coefficient is 0.10 or less. It was offered here at first as a third way to close the
+check, on the strength of summaries. The text behind it has since been read:
+
+- **Read:** the 2015 NEHRP Provisions, FEMA P-1050-1, its simplified chapter's own rule
+  (24.9.7) and its commentary on 12.8.7; the same commentary in the 2020 Provisions, FEMA
+  P-2082. ASCE 7-16 is based on the first. **Not read:** ASCE 7-16's own page, which
+  isn't open. Compare it.
+- **The threshold is real.** The coefficient is story gravity times drift times the
+  importance factor, over shear times story height times Cd. At 0.10 or less the rule
+  asks for nothing more. Above it, forces and drifts grow by 1/(1 - coefficient) or by a
+  rational analysis. It may never pass 0.5/(beta x Cd), nor 0.25.
+- **It doesn't reach S100.** The commentary says the rule doesn't set aside a material
+  standard's own requirement to count P-Delta in member strength. S100 C1 is such a
+  requirement, and has no small-effect exemption.
+
+So nothing is exempt. At 0.10, B2 is about 1.11. The input is kept: a project that relies
+on the threshold can record it, and the row says what S100 still wants. This changes
+what [the earlier follow-up](https://github.com/vibhanshu-mishra/mutinybim/pull/315)
+did, where such a wall passed with a caution. No saved example used it. CFS-P2-20.
 
 What was said is part of the wall's fingerprint, source included. An acceptance goes
 stale when any of it changes. Leaving it out adds nothing to the fingerprint, so what
@@ -71,33 +90,38 @@ and that isn't worked out in either reading.
 **Not built:** working out B2 from a story's gravity and drift, notional loads, and one
 B2 kept for a whole story of a model.
 
-## Sheathed walls, looked at separately
+## Sheathed and wind walls
 
-**No rule is built for them, and none of the above applies to them.** A sheathed panel
-refuses `sway`.
+Looked at apart from the seismic strap wall, by their own clauses and load paths.
 
-- C1.2.1.1 is about the whole frame, so it doesn't depend on what braces the wall.
-- The 2020 commentaries take it up for shear walls on their own (S400-20 E1.4.1.2,
-  S240-20 B5.2). The 2015 ones don't mention it for shear walls.
-- A sheathed wall's chords aren't bent off center, so there is usually no moment for
-  B2 to grow. It grows the axial force from overturning, and with that the hold-down.
-- What the program's own check would do with a larger shear:
+- S100 C1.2.1.1 is about the whole frame, so it doesn't depend on what braces the wall
+  or on whether wind or an earthquake pushes it.
+- The 2020 commentaries take it up for shear walls on their own: S400-20 E1.4.1.2 for
+  sheathed ones, S240-20 B5.2 for wind. The lateral part of a chord's axial force grows
+  by B2, the gravity part doesn't, and hold-downs and anchors should be looked at the same
+  way. The 2015 commentaries say nothing of it for shear walls.
+- A sheathed wall's chords aren't bent off center, so there is no moment for B2 to
+  grow, and the two readings [at yield](#at-yield) don't part. A ledger or beam
+  fastened to a chord can bend it as the wall leans. That is named under what the wall
+  still needs.
 
-| Sheathed wall | What a B2 on the shear would raise |
+| Sheathed wall | What a B2 on the shear raises |
 | --- | --- |
 | Wind or other | Wall shear, chords, hold-down, track, collector, drift |
 | Seismic, parts held for the wall's expected strength | Wall shear and drift only |
 | Seismic, parts held for the load with overstrength | All of them, until that strength |
 
-- Differences that keep the strap rule from being copied over: its strength is a
-  tested value per foot and not a yielding strap; a Type II wall spreads its overturning
-  by the opening factor; gypsum and fiberboard have other expected strengths; and its
-  drift isn't linear, so a story B2 has to come from a stiffness at the right load.
-- So the gap is real and simpler than a strap wall's: nothing on a sheathed wall says
-  whether its shear has the lean, and it can pass without. **The smallest honest step
-  is a line under what the wall still needs, which changes no status.** Making
-  it a check would leave every seismic sheathed wall incomplete until it is said.
-  Neither is done. It is decision CFS-P2-15.
+**Under 2020 every wall has to say.** The commentary of the edition in force raises it
+for these very parts, and no 2020 result existed to disturb.
+
+**Under 2015 it is a line, and changes no status.** S100 asks for it there as much. But
+its silence is an open item on every wall accepted so far, and making it a check would
+fail them all at once for something their result now names. So a 2015 sheathed or
+two-face wind wall can still pass on a first-order shear. CFS-P2-19 holds that choice open.
+
+A story's B2 has to come from the walls' stiffness at the right load. Sheathing isn't
+linear, so a stiffness from a light load gives a B2 that is too small. The program
+can't see which was used.
 
 ## Before: what the first tracking changed
 
@@ -148,7 +172,7 @@ strap still has to hold the larger shear.
    frame, and a force set by the stated shear. Their chords don't bend, so they get
    no row. They have only the line that asks for a shear with the lean in it. The 4 seismic ones
    are now incomplete until it is said. The 32 wind ones still pass.
-4. **Sheathed walls don't say anything**, not even that line. This one is still so.
+4. **Sheathed walls didn't say anything**, not even that line. Now they do.
 
 The same 1,109 results after the input was built: no force, strength, ratio, clause or
 digest differs, and those 4 are the only strap walls whose status changed.
@@ -168,5 +192,7 @@ only 1.36 and 1.14 times to fail the two with a frame.
 wrote the code. It also holds that a B2 of 1 gives the numbers of a wall that says
 nothing, that a factor and the same shear `included` agree, that gravity and the story
 above aren't multiplied, the yield limit, each refusal, and both readings at yield.
+`cfs-2020.test.ts` does the same for sheathed walls, and `cfs-edition.test.ts` for the stale
+acceptance of a 2020 one.
 `showcase-steel-framing-s631.test.ts` holds the fingerprint and the stale acceptance in
 a model.

@@ -7,7 +7,7 @@
  * acceptance goes stale, and a guest gets boxes only.
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsSolids, cfsWallOf, cfsWallValues, readCfsWallSettings, wallFramingOf, type CfsWallSettingsInput } from "@permitzip/bim-pack-structural";
 import { GUEST_STUDY, guestStudy } from "../testing/showcase";
@@ -148,6 +148,21 @@ describe("Showcase S-631", () => {
       expect(steel(guest, south).members.map((m) => m.boxes)).toEqual(steel(model, south).members.map((m) => m.boxes));
       expect(JSON.stringify(guest.elements[south])).not.toMatch(/Synthetic|studAxialLb|cfs_design|cfs_products|cfs_systems|coating/);
     });
+  });
+
+  it("shows a strap wall and a sheathed wall worked out under S400-20, each with its finish and its lean", () => {
+    const words = JSON.stringify(withModelStatePacks(model, () => buildSheetSceneFor(model, STEEL_FRAMING_SHEET, { projectName: "Showcase" })));
+    for (const said of ["STRAP WALL UNDER S400-20", "SHEATHED WALL UNDER S400-20", "1.344 times nominal", "9680 lb across the wall", "S400-20 E1.3.2"]) expect(words).toContain(said);
+  });
+
+  it("shows a strap wall beside an opening whose two-stud chords are checked against punching through their track", () => {
+    const words = JSON.stringify(withModelStatePacks(model, () => buildSheetSceneFor(model, STEEL_FRAMING_SHEET, { projectName: "Showcase" })));
+    for (const said of ["STRAP WALL BESIDE AN OPENING, S240-20", "S240-20 B3.2.5.1(c)"]) expect(words).toContain(said);
+  });
+
+  it("shows a loaded stud's end beside an opening held by S100 G5 under LRFD", () => {
+    const words = JSON.stringify(withModelStatePacks(model, () => buildSheetSceneFor(model, STEEL_FRAMING_SHEET, { projectName: "Showcase" })));
+    for (const said of ["THE SAME BY LRFD, ONE LOADED STUD", "G5, Table G5-2"]) expect(words).toContain(said);
   });
 
   it("prints with nothing overlapping or cut off", () => {

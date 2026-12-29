@@ -27,6 +27,9 @@ import {
   EPJSON_VERSION,
   designDayImport,
   designDayImportKeys,
+  type VelocityPlaybackInput,
+  velocityPlaybackKeys,
+  velocityPlaybackCommand,
   type DesignDayImport,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
@@ -53,6 +56,10 @@ import {
   synthesizeClimateZoneEpw,
   preflightEpJson,
   verifyEquipmentCutSheet,
+  encodeTracerRuns,
+  tracerVolumeCommand,
+  tracerVolumeInputKeys,
+  type TracerVolumeInput,
   tracerSliceCommand,
   tracerSliceInputKeys,
   type TracerSliceInput,
@@ -108,6 +115,8 @@ import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy
 import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
 
 export type {
+  VelocityPlaybackInput,
+  TracerVolumeInput,
   TracerSliceInput,
   VelocitySliceInput,
   CompiledRoomCapacitance,
@@ -459,6 +468,7 @@ export interface VentilationChartSpec {
   readonly title?: string;
 }
 
+const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
@@ -991,6 +1001,20 @@ export const thermal = {
     });
   },
 
+  /** Store supplied XYZ samples on a dedicated plan. Scrubbing in Thermal Loads leaves the print selection unchanged. */
+  importVelocityFrames(ctx: ScriptContext, viewId: string, spec: VelocityPlaybackInput): void {
+    const what = "thermal.importVelocityFrames";
+    assertKnownOptions(spec, new Set(velocityPlaybackKeys), what);
+    const command = onCompleteWorking(ctx, what, model => {
+      try {
+        return velocityPlaybackCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the samples."}`);
+      }
+    });
+    ctx.edit(command);
+  },
+
   /**
    * Import one external EnergyPlus design day. Give an unquoted two-column
    * extract of eplusout.csv, Date/Time and one KEY:Variable [unit](TimeStep)
@@ -1078,6 +1102,7 @@ export const thermal = {
   /**
    * Draw external cell-centre speed magnitudes on a floor plan. First centre
    * (x0Mm, y0Mm) is lower left. Columns increase in model +X, rows in +Y.
+   * Choose scale "room" to distinguish speeds above 0.1 m/s. Refresh retains the chosen scale.
    * Reuse the plan and supply replacesRunId to refresh existing sheets.
    */
   setVelocitySlice(ctx: ScriptContext, viewId: string, spec: VelocitySliceInput): void {
@@ -1093,7 +1118,26 @@ export const thermal = {
     ctx.edit(cmd);
   },
 
-  /** Plot externally calculated local concentration divided by a fixed reference after release stops. */
+  /** Compress one binary air mask or one frame of air-cell concentration bands. */
+  encodeTracerRuns(values: readonly number[]): string {
+    return encodeTracerRuns(values);
+  },
+
+  /** Attach external three-dimensional samples to the matching timed tracer plan. */
+  setTracerVolume(ctx: ScriptContext, viewId: string, spec: TracerVolumeInput): void {
+    const what = "thermal.setTracerVolume";
+    assertKnownOptions(spec, TRACER_VOLUME_OPTIONS, what);
+    const cmd = onCompleteWorking(ctx, what, model => {
+      try {
+        return tracerVolumeCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the tracer volume and plan."}`);
+      }
+    });
+    ctx.edit(cmd);
+  },
+
+  /** Plot a local concentration snapshot and optionally play measured grids from the same run. */
   setTracerSlice(ctx: ScriptContext, viewId: string, spec: TracerSliceInput): void {
     const what = "thermal.setTracerSlice";
     assertKnownOptions(spec, TRACER_SLICE_OPTIONS, what);
