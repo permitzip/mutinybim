@@ -36,8 +36,9 @@ test("checks bounds, structure, file names, base64 encoding and incomplete trans
   const read = pdfParts();
   const file = Buffer.from("%PDF-1.4\n%%EOF");
   const complete = encode(file, file.length);
-  for (const change of [{ name: "../sample.pdf" }, { name: "sheet.html" }, { extra: "something" },
-    { totalBytes: String(pdfLimit + 1) }, { part0: complete.part0 + " " }, { part0: Buffer.from("no header").toString("base64") }])
+  const invalid: Record<string, string>[] = [{ name: "../sample.pdf" }, { name: "sheet.html" }, { extra: "something" },
+    { totalBytes: String(pdfLimit + 1) }, { part0: complete.part0 + " " }, { part0: Buffer.from("no header").toString("base64") }];
+  for (const change of invalid)
     expect(read(session, "main", { ...complete, ...change })).toBeUndefined();
   const first = encode(file.subarray(0, 8), file.length);
   const token = read(session, "main", first);
