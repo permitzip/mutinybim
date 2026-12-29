@@ -5438,6 +5438,50 @@ export default defineScript({
 });
 ```
 
+## Compare plan coverage with modeled floor contact
+
+Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the two rooms whose floors are at the deck top (24 m², 6 m² unclaimed) and gives the workshop's 2700 mm gap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.
+
+Run it: `npm run example -- floor-room-contact`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/floor-room-contact.ts`](../../packages/bim-script/examples/floor-room-contact.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Which rooms stand on a slab: plan overlap on the slab's level, or modeled floor contact on any level.
+// A mezzanine deck hosted on the ground level 2.7 m up, the workshop under it and the mezzanine office on it,
+// read in both modes. Set showcase to true to read the saved Level 2 slab on G-468 with a Level 1 space below.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const rect = (x0: number, x1: number, y0: number, y1: number) =>
+  ([[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const).map(([x, y]) => ({ x: units.mm(x), y: units.mm(y) }));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase Level 2 slab without edits", default: false } },
+  run(ctx, { showcase }) {
+    ctx.label("Compare plan coverage with modeled floor contact");
+    if (showcase) {
+      const rooms = ["sp-201", "sp-202", "sp-203", "sp-204", "sp-103"];
+      ctx.report("Plan: Level 2 spaces on the Level 2 slab", building.floorRoomCoverage(ctx, "slab-l2-main", rooms));
+      ctx.report("Contact: floors at the slab top", building.floorRoomCoverage(ctx, "slab-l2-main", rooms, "horizontal_contact"));
+      return;
+    }
+    ctx.note({ publicNote: "Build a mezzanine deck over a workshop, then read which rooms stand on it in plan and contact modes." });
+    const ground = building.level(ctx, { name: "Ground", elevation: units.mm(0) });
+    const mezzanine = building.level(ctx, { name: "Mezzanine", elevation: units.mm(2700) });
+    // The deck is hosted on the ground level, its top 2.7 m up: at the mezzanine floor. 30 m².
+    const deck = building.floor(ctx, { level: ground, thickness: units.mm(200), points: rect(0, 6000, 0, 5000), baseOffset: units.mm(2700) });
+    const workshop = building.room(ctx, { level: ground, name: "Workshop", number: "101", outline: rect(0, 10000, 0, 8000) });
+    const office = building.room(ctx, { level: mezzanine, name: "Mezzanine office", number: "M01", outline: rect(0, 4000, 0, 5000) });
+    const store = building.room(ctx, { level: mezzanine, name: "Mezzanine store", number: "M02", outline: rect(4000, 6000, 0, 2000) });
+    // Plan mode reads the deck's level: the workshop under it claims all 30 m², the mezzanine rooms are on another level.
+    ctx.report("Plan mode", building.floorRoomCoverage(ctx, deck, [workshop, office, store]));
+    // Contact mode reads the deck's top: the office and store claim 24 m², the workshop floor is 2700 mm below.
+    ctx.report("Contact mode", building.floorRoomCoverage(ctx, deck, [workshop, office, store], { mode: "horizontal_contact" }));
+  },
+});
+```
+
 ## Read IFC revisions on Main
 
 Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.
@@ -10611,6 +10655,87 @@ export default defineScript({
     ctx.report("Lines", result.csv?.lines.map((l) => `${l.line} ${l.key}: ${l.status}`));
     ctx.report("Counts", result.csv?.counts);
     ctx.label(`${result.edited} CSV lines filled from the supplier's list`);
+  },
+});
+```
+
+## Check a pasted CSV before choosing lines
+
+Checks a supplier's CSV against a schedule with documents.previewScheduleCsv, which writes nothing: each line gets a status (ready, invalid, no_row and so on) and `ready` lists the lines that would write. It then fills only those lines with documents.editScheduleCells. A length with no unit and a mark with no row are reported and never chosen. On Showcase it uses sheet G-467's schedule; on a new model it places four markers first.
+
+Run it: `npm run example -- schedule-csv-dry-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-csv-dry-run.ts`](../../packages/bim-script/examples/schedule-csv-dry-run.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check a pasted CSV against a schedule before choosing lines (#2320).
+ *
+ * documents.previewScheduleCsv takes the same `{ csv, match, columns }` as the
+ * CSV form of documents.editScheduleCells, with no `apply` list. It reads and
+ * matches every line exactly as the fill would and writes nothing. Each line
+ * gets a status: ready, blank_key, duplicate_key, no_row, several_rows,
+ * invalid or nothing_to_apply. `ready` lists the lines that would write.
+ *
+ * This script checks the supplier's list first, then fills only the ready
+ * lines, so a line with a missing unit or an unknown mark is reported and
+ * never chosen.
+ *
+ * On Showcase it uses sheet G-467's schedule (G-470 prints the same kind of
+ * dry run). On a new model it first places four markers and their schedule.
+ * Run it: `npm run example -- schedule-csv-dry-run --showcase`.
+ */
+import { building, defineScript, documents, parts, units } from "@permitzip/bim-script";
+
+const SHOWCASE_SCHEDULE = "view-sched-g467-csv-fill";
+
+/** The supplier's list: two lines would write, one length has no unit, one mark has no row. */
+const csv = [
+  "Mark,Length,Unit,Note",
+  "CSV-2,1.8,m,Measured on second visit",
+  "CSV-1,2.6,,Unit left out",
+  "CSV-4,3.1,m,Duplicate resolved",
+  "CSV-8,1,m,No such mark",
+].join("\n");
+
+const match = { csv: "Mark", column: "mark" };
+const columns = [{ csv: "Length", column: "run_length", unitFrom: "Unit" }, { csv: "Note", column: "supplier_note" }];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Check the supplier's CSV against the schedule, then fill only the lines that read cleanly. Values are supplied, not measured." });
+    let schedule = SHOWCASE_SCHEDULE;
+    if (!ctx.model.find(SHOWCASE_SCHEDULE)) {
+      // A new model: four proof markers with a run length and a note, listed by mark.
+      const marker = parts.part("CSV fill equipment marker", { type: "CSV equipment marker", category: "generic" });
+      marker.box({ length: units.mm(600), width: units.mm(600), height: units.mm(200) });
+      marker.instanceParam("run_length", { label: "Run length", kind: "length", min: 0 });
+      marker.instanceParam("supplier_note", { label: "Supplier note", kind: "text" });
+      const typeId = "example.csv-fill.marker";
+      ctx.edit({ type: "save_part_types", label: "CSV equipment marker", types: [{ typeId, definition: marker.build() }] });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      ["csv-1", "csv-2", "csv-3", "csv-4"].forEach((partId, i) => ctx.edit({
+        // Kernel commands take plain millimetres.
+        type: "place_part", partId, typeId, levelId: level, position: { x: 3_000 + i * 3_000, y: 3_000 }, mark: partId.toUpperCase(),
+      }));
+      schedule = documents.schedule(ctx, {
+        id: "sched-csv-fill-markers", name: "Equipment From The Supplier's CSV",
+        classes: ["gen.generic_model"], columns: ["mark", "run_length", "supplier_note"],
+        filters: [{ path: "type_name", op: "equals", value: "CSV equipment marker" }],
+      });
+    }
+    // The dry run: every line's status, nothing written.
+    const check = documents.previewScheduleCsv(ctx, schedule, { csv, match, columns });
+    // An unreadable line says why on the cell that failed: here, the length with no unit.
+    const why = (l: (typeof check.lines)[number]) => l.cells.find((c) => c.reason)?.reason ?? l.reason;
+    ctx.report("Dry run", check.lines.map((l) => `${l.line} ${l.key || "(no mark)"}: ${l.status}${why(l) ? ` (${why(l)})` : ""}`));
+    ctx.report("Ready lines", check.ready);
+    // Choose from the ready lines. Here: all of them.
+    const result = documents.editScheduleCells(ctx, schedule, { csv, match, columns, apply: check.ready });
+    ctx.report("Counts", result.csv?.counts);
+    ctx.label(`${result.edited} of ${check.lines.length} CSV lines filled after a dry run`);
   },
 });
 ```
@@ -23470,6 +23595,100 @@ export default defineScript({
 });
 ```
 
+## Check one supplier submittal's lines against the selected parts and the catalog ratings
+
+Two air handlers and a pump, a submittal offered for the air handlers, and a small synthetic rating catalog. The read finds one line that matches and meets its need, one whose design condition is outside its tested range, one line for a pump nobody selected, and a cover that names a different variant from the bill.
+
+Run it: `npm run example -- supplier-submittal`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/supplier-submittal.ts`](../../packages/bim-script/examples/supplier-submittal.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check one supplier submittal's lines against what the design selected and
+ * against the catalog ratings at the design condition.
+ *
+ * The script places two air handlers of one type and a pump of another, and
+ * logs a submittal offered for the two air handlers. The supplier's bill has
+ * three lines: air handler AHU-1 as the standard variant, AHU-2 as the
+ * compact variant, and a pump nobody selected for this submittal. The cover
+ * calls AHU-2 the standard variant, so the cover and the bill disagree.
+ *
+ * documents.submittalLineReview reads it: AHU-1 matches the selection and
+ * its tested heating output meets the need at -7 °C; AHU-2 matches but -7 °C
+ * is outside the range its rating was tested over; the pump line is not in
+ * the selection. Both cover and bill values are listed, with no winner. It
+ * reads only and never sets a review state. Sheet M-156 shows the same read
+ * for SUB-26-01 in the data hall.
+ *
+ * Products, variants, ratings and the catalog are illustrative only.
+ *
+ * Run: npm run example -- supplier-submittal
+ */
+import { building, defineScript, documents, equipment, parts, units, type ComponentCatalog, type ComponentRatingQuery } from "@permitzip/bim-script";
+
+// Clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: units.mm(780_000 + x), y: units.mm(660_000 + y) });
+const source = { id: "synthetic-datasheet", revision: "01", digest: "sha384:" + "1".repeat(96) };
+const installation = { environment: "exterior", orientation: "horizontal", mounting: "freestanding" } as const;
+const design: ComponentRatingQuery["conditions"] = { mode: "heating", ambient: { value: -7, unit: "degC" }, inletTemperature: null, pressure: null, installation };
+const catalog: ComponentCatalog = { format: "mutiny-component-catalog/v1", id: "synthetic-air-handlers", revision: "01", variants: [
+  { id: "ahu-standard", componentId: "example-ahu", modelVariant: "standard", family: "air_treatment", ratings: [
+    { id: "standard-heating", source: { ...source, sourceLine: "Table 2!4" }, metric: "heating_output", basis: "test", conditions: design,
+      range: { unit: "kW", minimum: 24, typical: 25, maximum: 26 } },
+  ] },
+  { id: "ahu-compact", componentId: "example-ahu", modelVariant: "compact", family: "air_treatment", ratings: [
+    { id: "compact-heating", source: { ...source, sourceLine: "Table 3!4" }, metric: "heating_output", basis: "test",
+      conditions: { ...design, ambient: { value: 2, unit: "degC" } }, range: { unit: "kW", minimum: 21, typical: 22, maximum: 23 },
+      testedExtent: { ambient: { lower: { value: -2, unit: "degC" }, upper: { value: 7, unit: "degC" } } } },
+  ] },
+] };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: one supplier submittal's lines against the selected parts and the catalog ratings." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const box = (name: string, type: string) => {
+      const p = parts.part(name, { category: "mechanical_equipment", type });
+      p.box({ length: units.mm(1800), width: units.mm(900), height: units.mm(1200) });
+      return p.build();
+    };
+    const ahuType = ctx.id("example-air-handler");
+    const pumpType = ctx.id("example-pump");
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: ahuType, definition: box("Air handler", "Packaged, illustrative") },
+      { typeId: pumpType, definition: box("Circulating pump", "Inline, illustrative") },
+    ] });
+    const ahu1 = equipment.place(ctx, { level, type: ahuType, at: at(0, 0), mark: "AHU-1" });
+    const ahu2 = equipment.place(ctx, { level, type: ahuType, at: at(4000, 0), mark: "AHU-2" });
+    equipment.place(ctx, { level, type: pumpType, at: at(8000, 0), mark: "P-1" });
+
+    const submittalId = documents.addSubmittal(ctx, {
+      id: ctx.id("sub-23-74"), title: "SUB 23-74 Air handlers", revision: "0", elementIds: [ahu1.id, ahu2.id],
+      items: [{ id: "ahu", label: "Air handlers AHU-1 and AHU-2" }],
+    });
+
+    const need = { metric: "heating_output", atLeast: { value: 22, unit: "kW" } } as const;
+    const review = documents.submittalLineReview(ctx, {
+      submittalId,
+      lines: [
+        { id: "1", partIds: [ahu1.id], typeId: ahuType, variantId: "ahu-standard", quantity: 1, need },
+        { id: "2", partIds: [ahu2.id], typeId: ahuType, variantId: "ahu-compact", quantity: 1, need },
+        { id: "3", typeId: pumpType, quantity: 1 },
+      ],
+      cover: { summary: "Two standard air handlers and one pump", lines: [{ lineId: "1", variantId: "ahu-standard" }, { lineId: "2", variantId: "ahu-standard" }] },
+      catalog: { catalog, digest: documents.componentCatalogDigest(catalog) },
+      condition: design,
+    });
+    ctx.report("Submittal lines", review.totals);
+    ctx.report("Lines", review.lines.map((l) => ({ line: l.id, label: l.label, selection: l.selection, rating: l.rating.status, why: l.rating.words, notes: l.notes })));
+    ctx.report("Cover and bill disagree", review.coverDisagrees.map((d) => `Line ${d.lineId}: cover says ${d.cover}, bill says ${d.bill}`));
+  },
+});
+```
+
 ## Name fire compartments and check their walls
 
 Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.
@@ -28300,13 +28519,15 @@ export default defineScript({
 
 ## Review electrical symbols against the drawing legend
 
-Checks for boxed disconnect labels and overlapping downlight symbols. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
+Checks for wall receptacles that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
 
 Run it: `npm run example -- electrical-plan-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/electrical-plan-symbols.ts`](../../packages/bim-script/examples/electrical-plan-symbols.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Compare the source PDF's legend, schedules and plan with the rendered sheet.
+// Compare wall GFCI-M1 and floor box FB-1 on Showcase E-101. A square
+// around a wall outlet may mean a floor box in the source legend.
 // This report cannot see the reference or decide which symbol a project requires.
 import { checks, defineScript } from "@permitzip/bim-script";
 
@@ -28435,6 +28656,31 @@ function buildPlant(ctx: ScriptContext): void {
   ctx.edit({ type: "create_service_link", linkId: "ckt-rtu1", sourceId: hp.id, positions: [1, 3, 5], members: [{ elementId: rtu.id }], electrical: { ratingA: 40 }, description: "RTU-1" });
   ctx.edit({ type: "create_service_link", linkId: "ckt-ltg", sourceId: hp.id, positions: [7], members: [{ elementId: f1.id }, { elementId: f2.id }], electrical: { ratingA: 20 }, description: "Office lighting" });
 }
+```
+
+## Compare an exhaust fan, its disconnect and a separate receptacle
+
+Checks EF-1 and its inline switch against a separate convenience outlet on the Showcase power plan and E-201. Reports the proven circuits from LP-1 without inferring equipment identity or changing the model.
+
+Run it: `npm run example -- equipment-supply-review --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/equipment-supply-review.ts`](../../packages/bim-script/examples/equipment-supply-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // Compare actual part IDs. A circuit number by itself cannot tell us which load it serves.
+    ctx.report("Fan and candidate connections", electrical.reviewEquipmentSupply(ctx, {
+      sourceId: "lp-1",
+      equipmentId: "ef-1",
+      candidateIds: ["disc-ef-1", "rec-105"],
+    }));
+  },
+});
 ```
 
 ## Check modeled power connections from a named source
@@ -45096,9 +45342,11 @@ Run it: `npm run example -- ifc-export-report`, or paste it to an assistant conn
  * coverage by IFC class (how many elements of each class carry a property set
  * and a quantity set of their own).
  *
- * The script prints the coverage as a table per IFC class, and names the
+ * The script prints the coverage as a table per IFC class, names the
  * walls, slabs, beams, columns and footings that would leave with no quantity
- * set. On Showcase, sheet G-932 shows the same coverage for ten classes. Run
+ * set, and counts the elements the writer approximates (a proxy, an adjusted
+ * predefined type, a placeholder body, no body, triangles) by kind, with the
+ * first few by id and the writer's words. On Showcase, sheet G-932 shows the same coverage for ten classes. Run
  * it: `npm run example -- ifc-export-report --showcase`. Writes no file and
  * makes no edit.
  */
@@ -45128,6 +45376,11 @@ export default defineScript({
       return c && c.withQuantitySet < c.elements ? [`${name}: ${c.elements - c.withQuantitySet} of ${c.elements} with no quantity set`] : [];
     });
     ctx.report("Building elements with no quantity set", short.length > 0 ? short : "none");
+    const byKind: Record<string, number> = {};
+    for (const a of r.approximated) byKind[a.kind] = (byKind[a.kind] ?? 0) + 1;
+    ctx.report("Approximated by the writer", r.approximated.length > 0
+      ? { byKind, first: r.approximated.slice(0, 5).map((a) => `${a.ifcClass} ${a.why}`) }
+      : "none");
     ctx.report("Left out of the file", r.skipped.slice(0, 5).map((s) => `${s.count} ${s.label}: ${s.reason}`));
   },
 });
