@@ -1,5 +1,5 @@
+import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
-import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
@@ -129,6 +129,7 @@ import {
   oneLineCropCommand,
   organizationOf,
   paperLengthText,
+  paperSizeText,
   fineLengthText,
   pickAt,
   planAutoTags,
@@ -1875,6 +1876,7 @@ export interface FloorPlansSpec {
 }
 
 const FLOOR_PLANS_OPTIONS = knownOptionKeys<FloorPlansSpec>({ levels: true });
+const FOOTPRINT_OPTIONS = knownOptionKeys<ComponentFootprintsSpec>({ furniture: true, casework: true });
 
 export interface FloorPlansResult {
   /** The new plans, lowest floor first. */
@@ -2449,6 +2451,7 @@ const SHEET_CHANGE_OPTIONS = knownOptionKeys<SetSheetSpec>({
 const PLACE_OPTIONS = knownOptionKeys<Exclude<NonNullable<Parameters<typeof documents.place>[5]>, string>>({
   offset: true, ruleLength: true, northArrowOffset: true, title: true,
 });
+const FIT_DIAGRAM_OPTIONS = knownOptionKeys<Parameters<typeof documents.fitDiagram>[2]>({ width: true, height: true });
 const VIEWPORT_TITLE_OPTIONS = knownOptionKeys<Parameters<typeof documents.setViewportTitle>[2]>({ offset: true, ruleLength: true, title: true });
 const NORTH_ARROW_OPTIONS = knownOptionKeys<Parameters<typeof documents.setViewportNorthArrow>[2]>({ show: true, offset: true });
 const TAG_OPTIONS = knownOptionKeys<TagSpec>({
@@ -3176,6 +3179,35 @@ export interface PrintedSize {
   } | null;
 }
 
+function measurePrint(model: ModelState, view: ViewElement, scale?: number) {
+  const ownSize = printsAtOwnSize(view);
+  const vp = viewPlacement(documentIndex(model), view.id);
+  const frame = vp ? frameForViewport(model, vp, view) : null;
+  let placed = null;
+  if (vp && frame) {
+    const sheet = model.elements[vp.sheetId];
+    if (sheet?.kind !== "sheet") {
+      throw new ScriptReadError(`documents.printedSize: viewport "${vp.id}" is placed on sheet "${vp.sheetId}". Include that sheet in reads.ids or add "sheet" to reads.kinds to measure it.`);
+    }
+    const number = sheetViewports(model, sheet).find(row => row.viewport.id === vp.id)?.number ?? 1;
+    placed = { viewportId: vp.id, sheetId: vp.sheetId, boxes: viewportPrintBoxes(model, vp, view, number, frame) };
+  }
+  if (scale !== undefined && !(scale > 0)) throw new ScriptRunError(`documents.printedSize: scale must be a positive number (48 = 1/4" = 1'-0"), got ${String(scale)}.`);
+  const s = ownSize ? 1 : (scale ?? vp?.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
+  const size = frame && (ownSize || s === vp?.scale) ? frame.size : viewportFrameSize(model, view, s);
+  return { viewId: view.id, size, scale: ownSize ? null : s, placed };
+}
+
+// Rounding belongs to the report. A fit check needs the actual paper bounds.
+function printSizeOf({ viewId, size, scale, placed }: ReturnType<typeof measurePrint>): PrintedSize {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const frame = { viewId, widthMm: r2(size.x), heightMm: r2(size.y), scale };
+  if (!placed) return { ...frame, placed: null };
+  const { viewportId, sheetId, boxes: [first, ...rest] } = placed;
+  const box = paperBox(first);
+  return { ...frame, placed: { viewportId, sheetId, box, printBoxes: [box, ...rest.map(paperBox)] } };
+}
+
 function paperBox({ min, max }: ReturnType<typeof viewportPrintBoxes>[number]): SheetLayoutItemBox["box"] {
   const round = (n: number) => Math.round(n * 100) / 100;
   return { xMm: round(min.x), yMm: round(min.y), widthMm: round(max.x - min.x), heightMm: round(max.y - min.y) };
@@ -3263,7 +3295,7 @@ export interface BcfFindingLike {
 }
 
 export interface ExportModelSpec {
-  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (sheet review), or `"<pack>.<name>"`. */
+  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model or selected elements; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (sheet review), or `"<pack>.<name>"`. */
   readonly format?: string;
   /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space), or `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, or a review PDF), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
@@ -3484,7 +3516,7 @@ export interface GridHeadsSpec {
   readonly clear?: readonly string[] | "all";
 }
 
-/** Which furniture and casework outlines a floor plan draws, as `documents.componentFootprints` takes it. A switch left out keeps what the plan has. */
+/** Which furniture and casework outlines a floor plan draws, as `documents.componentFootprints` takes it. A switch left out stays as the plan has it, unset when it was never set. */
 export interface ComponentFootprintsSpec {
   readonly furniture?: boolean;
   readonly casework?: boolean;
@@ -4162,9 +4194,10 @@ export const documents = {
     const view = onWorking(ctx, "documents.componentFootprints", (model) => model.elements[viewId]);
     if (!view || view.kind !== "view" || view.deleted) throw new ScriptRunError(`documents.componentFootprints: ${viewId} isn't a view the script reads. Give its id and include views in reads.kinds.`);
     if (view.viewType !== "floor_plan") throw new ScriptRunError("documents.componentFootprints: choose a floor plan.");
-    if (spec.furniture === undefined && spec.casework === undefined) throw new ScriptRunError("documents.componentFootprints: say whether to draw furniture, casework or both.");
-    const current = componentFootprintsOf(view.props);
-    ctx.edit({ type: "set_view_properties", viewId, props: { componentFootprints: { furniture: spec.furniture ?? current.furniture, casework: spec.casework ?? current.casework } } });
+    assertKnownOptions(spec, FOOTPRINT_OPTIONS, "documents.componentFootprints");
+    const { furniture, casework } = spec;
+    if (furniture === undefined && casework === undefined) throw new ScriptRunError("documents.componentFootprints: say whether to draw furniture, casework or both.");
+    ctx.edit({ type: "set_view_properties", viewId, props: { componentFootprints: changedComponentFootprints(view.props, { furniture, casework }) } });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
@@ -4577,7 +4610,8 @@ export const documents = {
       ...(sectionUpdate ? { section: sectionUpdate } : {}),
     });
   },
-  /** Changes a view's detail level, visual style, inline service codes, scale, discipline, view template, polygonal crop, or per-category/service graphics overrides; `locked: true` locks a saved 3D view so it can take notes, tags and dimensions. */
+  /** Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots. A span too crowded for a code stays continuous.
+   * Changes a view's detail level, visual style, inline service codes, scale, discipline, view template, polygonal crop, or per-category/service graphics overrides; `locked: true` locks a saved 3D view so it can take notes, tags and dimensions. */
   setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
     assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
@@ -4850,26 +4884,47 @@ export const documents = {
   printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize {
     return onWorking(ctx, "documents.printedSize", (model) => {
       const view = viewIn(model, viewRef, "view");
-      const ownSize = printsAtOwnSize(view);
-      const vp = viewPlacement(documentIndex(model), view.id);
-      const r2 = (n: number) => Math.round(n * 100) / 100;
-      const frame = vp ? frameForViewport(model, vp, view) : null;
-      let placed: PrintedSize["placed"] = null;
-      if (vp && frame) {
-        const sheet = model.elements[vp.sheetId];
-        if (sheet?.kind !== "sheet") {
-          throw new ScriptReadError(`documents.printedSize: viewport "${vp.id}" is placed on sheet "${vp.sheetId}". Include that sheet in reads.ids or add "sheet" to reads.kinds to measure it.`);
-        }
-        const number = sheetViewports(model, sheet).find(row => row.viewport.id === vp.id)?.number ?? 1;
-        const [first, ...rest] = viewportPrintBoxes(model, vp, view, number, frame);
-        const box = paperBox(first);
-        placed = { viewportId: vp.id, sheetId: vp.sheetId, box, printBoxes: [box, ...rest.map(paperBox)] };
-      }
-      if (scale !== undefined && !(scale > 0)) throw new ScriptRunError(`documents.printedSize: scale must be a positive number (48 = 1/4" = 1'-0"), got ${String(scale)}.`);
-      const s = ownSize ? 1 : (scale ?? vp?.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
-      const size = frame && (ownSize || s === vp?.scale) ? frame.size : viewportFrameSize(model, view, s);
-      return { viewId: view.id, widthMm: r2(size.x), heightMm: r2(size.y), scale: ownSize ? null : s, placed };
+      return printSizeOf(measurePrint(model, view, scale));
     });
+  },
+  /**
+   * Check a live diagram against a paper panel at its current top left.
+   * Try tighter spacing only when needed. Check again after model edits.
+   */
+  fitDiagram(ctx: ScriptContext, viewRef: string, panel: { width: Measure; height: Measure }): PrintedSize {
+    assertKnownOptions(panel, FIT_DIAGRAM_OPTIONS, "documents.fitDiagram");
+    if (!sliceOf(ctx)?.complete) throw new ScriptReadError("documents.fitDiagram needs reads: { all: true } to measure every device and the placed view.");
+    const width = mm(panel.width, "Panel width");
+    const height = mm(panel.height, "Panel height");
+    if (!(Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0)) throw new ScriptRunError("Give the panel a positive width and height.");
+    // Measure both layouts before emitting any edit. A failed fit leaves the view alone.
+    const choice = onWorking(ctx, "documents.fitDiagram", model => {
+      const view = viewIn(model, viewRef, "diagram view");
+      const diagram = view.props?.diagram;
+      if (!diagram) throw new ScriptRunError(`Choose a live diagram view. "${view.name}" is not a diagram.`);
+      const current = measurePrint(model, view);
+      // A shrinking diagram can be pulled back onto the page by the renderer.
+      // Keep checking against the original panel, even if that happens.
+      const origin = current.placed?.boxes[0].min;
+      const fits = ({ size, placed }: typeof current) => {
+        const tolerance = 1e-6;
+        if (size.x > width + tolerance || size.y > height + tolerance) return false;
+        if (!placed || !origin) return true;
+        return placed.boxes.every(({ min, max }) => min.x >= origin.x - tolerance && min.y >= origin.y - tolerance &&
+          max.x <= origin.x + width + tolerance && max.y <= origin.y + height + tolerance);
+      };
+      if (fits(current)) return { current, change: false };
+      const hints = { ...diagram.hints, compact: true };
+      const tight = diagram.hints?.compact ? current : measurePrint(model, { ...view, props: { ...view.props, diagram: { ...diagram, hints } } });
+      if (!fits(tight)) {
+        const units = unitSystemOf(model);
+        throw new ScriptRunError(`"${view.name}" does not fit the ${paperSizeText(width, height, units)} panel. The compact frame is ${paperSizeText(tight.size.x, tight.size.y, units)}. Check the title and arrow, allow more space or split the diagram by scope.`);
+      }
+      return { current, change: true };
+    });
+    if (!choice.change) return printSizeOf(choice.current);
+    documents.setDiagram(ctx, choice.current.viewId, { hints: { compact: true } });
+    return documents.printedSize(ctx, choice.current.viewId);
   },
   /**
    * Puts a view (a plan, a schedule, a detail) on a sheet; returns the viewport's id. A live diagram or schedule
@@ -5701,7 +5756,7 @@ export const documents = {
       }
     });
   },
-  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
+  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. A template about a space, zone or element needs `subject`: what it is about, or `{ kind: "model" }`. */
   applyDecisionTemplate(
     ctx: ScriptContext,
     template: DecisionTemplateItem,
@@ -5718,7 +5773,11 @@ export const documents = {
     },
   ): string {
     const determinationId = spec.id ?? ctx.id("det");
-    const subject = spec.subject ?? { kind: template.subjectKind === "model" ? "model" : "model" };
+    const subject = spec.subject ?? { kind: template.subjectKind ?? "model" };
+    // An unknown kind is refused by the command, which lists the ones there are.
+    if (["space", "zone", "element"].includes(subject.kind) && (typeof subject.id !== "string" || !subject.id.trim())) {
+      throw new ScriptRunError(`documents.applyDecisionTemplate: subject with kind "${subject.kind}" requires a non-empty string id. Pass subject: { kind: "${subject.kind}", id: "..." }, or { kind: "model" } to record it for the whole model.`);
+    }
     const privateNotes: PartyPrivateNote[] =
       template.firmPrivateNote && spec.firmPartyId
         ? [{ partyId: spec.firmPartyId, text: template.firmPrivateNote, updatedBy: spec.decidedBy, updatedAt: spec.decidedAt }]
@@ -6835,13 +6894,15 @@ export const documents = {
   /**
    * Every text label rendered on a plan view (paper mm, including rotated tags
    * and laid-out text blocks) plus any colliding pairs, so a script can verify
-   * legibility and move overlapping tags.
+   * legibility and move overlapping tags. A printed load designator carries
+   * its loadPointId even when several loads share a plan position.
    */
   planLabels(ctx: ScriptContext, viewRef: string): {
     readonly viewId: string;
     readonly scale: number;
     readonly labels: readonly {
       readonly text: string;
+      readonly loadPointId?: string;
       readonly at: { readonly xMm: number; readonly yMm: number };
       readonly sizeMm: number;
       readonly anchor: "start" | "middle" | "end";
@@ -6851,7 +6912,7 @@ export const documents = {
   } {
     return onWorking(ctx, "documents.planLabels", (m) => {
       const v = viewIn(m, viewRef, "planLabels");
-      const { scene, frame } = buildViewScene(m, v.id);
+      const { scene, frame } = buildViewScene(m, v.id, [], { traceSources: true });
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const rotatedBounds = (
         origin: { readonly x: number; readonly y: number },
@@ -6889,6 +6950,7 @@ export const documents = {
       };
       const labels: {
         readonly text: string;
+        readonly loadPointId?: string;
         readonly at: { readonly xMm: number; readonly yMm: number };
         readonly sizeMm: number;
         readonly anchor: "start" | "middle" | "end";
@@ -6901,8 +6963,10 @@ export const documents = {
           const y0 = p.at.y - p.size;
           const x1 = x0 + w;
           const y1 = p.at.y + p.size * 0.25;
+          const id = p.source?.elementId;
           return {
             text: p.text,
+            ...(id && m.elements[id]?.kind === "load_point" ? { loadPointId: id } : {}),
             at: { xMm: r2(p.at.x), yMm: r2(p.at.y) },
             sizeMm: p.size,
             anchor: p.anchor,
@@ -7684,7 +7748,7 @@ export const documents = {
    * Queues a 3D mesh, BIM, CAD or sheet export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
    * `dxf`, `pdf`, or an add-on export target) to be written by the host and returned
    * with a download URL or file path in `bim_run_script`'s answer.
-   * IFC writes the whole model, or only chosen slabs, walls (with the doors, windows and openings cut in them), parts,
+   * IFC writes the whole model, or only chosen rooms, ceilings, slabs, walls (with the doors, windows and openings cut in them), parts,
    * run segments and fittings with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
