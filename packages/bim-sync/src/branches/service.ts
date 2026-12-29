@@ -1269,6 +1269,17 @@ export class BranchService {
             candidateLines.add(ev.sourceLine);
           }
         }
+        // Claude R12 B2: Also preload heads for open readable lines recorded in durable `touchedByLine`
+        // so late-joining dependencies after >500-event trimming still get authoritative live comparisons!
+        for (const [ln, byEl] of Object.entries(state.touchedByLine ?? {})) {
+          if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
+          for (const id of watchedSet) {
+            if (id in byEl) {
+              candidateLines.add(ln);
+              break;
+            }
+          }
+        }
         if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) {
           candidateLines.add(MAIN_LINE_ID);
         }
@@ -1552,27 +1563,26 @@ export class BranchService {
             }
           }
         }
-        // Claude R8 B3 + Claude R11 B2 / Codex R11 B1:
-        // - `preserveExistingOnNoChange`: re-saving an existing dependency by `id` (e.g. rewording assumption text)
-        //   with no `reviewFromLine` and no `expectedEventSeq` keeps its reviewed baseline AND its `baselineSeq`.
-        // - `isOpenReverify`: re-verifying an open-branch dependency after history trim (no `reviewFromLine`, WITH
-        //   `expectedEventSeq` guard) preserves all accepted open-branch values and provenance while advancing `baselineSeq`!
-        const preserveExistingOnNoChange =
+        // Claude R8 B3 + Claude R11 B2 / Codex R11 B1 + Claude R12 #1:
+        // - `preserveExistingOnNoChange`: re-saving a non-trimmed existing dependency by `id` (e.g. rewording
+        //   assumption text) keeps its reviewed baseline AND its `baselineSeq`.
+        // - `isOpenReverify`: re-verifying an open-branch dependency after history trim (no `reviewFromLine`, either
+        //   with `expectedEventSeq` OR re-saving by `id` while `existingDep.baselineSeq < trimmedBeforeSeq`) preserves
+        //   ALL existing values (peer AND locally owned) while advancing `baselineSeq`!
+        const depHadHistoryTrim =
+          existingDep !== undefined &&
+          currentState !== null &&
+          ((currentState.trimmedBeforeSeq ?? 0) > (existingDep.baselineSeq ?? 0) ||
+            (currentState.historyGapSeq ?? 0) > (existingDep.baselineSeq ?? 0));
+        const noExplicitReviewTarget =
           existingDep !== undefined &&
           !explicitBaselineSource &&
           baselineSourceLine === undefined &&
           item.baseline === undefined &&
           item.expectedBaseline === undefined &&
-          item.expectedSourceRevision === undefined &&
-          item.expectedEventSeq === undefined;
-        const isOpenReverify =
-          existingDep !== undefined &&
-          !explicitBaselineSource &&
-          baselineSourceLine === undefined &&
-          item.baseline === undefined &&
-          item.expectedBaseline === undefined &&
-          item.expectedSourceRevision === undefined &&
-          item.expectedEventSeq !== undefined;
+          item.expectedSourceRevision === undefined;
+        const isOpenReverify = noExplicitReviewTarget && (item.expectedEventSeq !== undefined || depHadHistoryTrim);
+        const preserveExistingOnNoChange = noExplicitReviewTarget && !isOpenReverify;
         const closedUnmergedContributors = new Set<string>();
         if (existingDep) {
           const checkClosed = (ln: string | undefined) => {
@@ -1614,12 +1624,21 @@ export class BranchService {
             advisories.push(`Note: element${missingIds.length === 1 ? "" : "s"} ${missingIds.slice(0, 3).map((id) => `"${id}"`).join(", ")} not found on the captured branch.`);
           }
         }
-        // Claude B2 / Codex B5 + Codex R8 B4 + Codex R11 B4: bind review baseline capture to the complete watched
-        // snapshot shown using the shared canonical `lookupBagValue` resolver (never letting case/prefix aliases
-        // like `elevationmm: null` bypass value validation or exempt a newer event).
+        const fieldLabelOf = (elId: string, field: string): string | undefined =>
+          (sourceHead ? fieldMetaForElement(sourceHead, elId, field)?.label : undefined) ??
+          (currentHead ? fieldMetaForElement(currentHead, elId, field)?.label : undefined);
+        // Claude B2 / Codex B5 + Codex R8 B4 + Codex R11 B4 + Codex R12 B4: bind review baseline capture to the
+        // complete watched snapshot shown using bidirectional canonical field resolution (`createCanonicalFieldResolver`
+        // + `lookupBagValue`), so display-label aliases (`Operating weight` <-> `weight`) validate symmetrically!
         if (item.expectedBaseline !== undefined) {
           const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
           const currentSnap = currentBaselineSnap ?? {};
+          const canonExpected = createCanonicalFieldResolver({
+            ...(item.fields ? { watchedFields: item.fields } : {}),
+            callerSnap: currentSnap,
+            sourceSnap: currentSnap,
+            fieldLabelOf,
+          });
           const normalizeJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
           for (const [elId, expectedFields] of Object.entries(item.expectedBaseline)) {
             const actualFields = currentSnap[elId];
@@ -1629,8 +1648,9 @@ export class BranchService {
               );
             }
             for (const [field, expectedVal] of Object.entries(expectedFields)) {
-              const metaLabel = sourceHead ? fieldMetaForElement(sourceHead, elId, field)?.label : undefined;
-              const actualGot = lookupBagValue(actualFields, field, metaLabel);
+              const resolvedKey = canonExpected(elId, field) ?? field;
+              const metaLabel = fieldLabelOf(elId, resolvedKey) ?? fieldLabelOf(elId, field);
+              const actualGot = lookupBagValue(actualFields, resolvedKey, metaLabel);
               const actualVal = actualGot.found ? actualGot.value : null;
               if (normalizeJson(expectedVal) !== normalizeJson(actualVal)) {
                 throw new BranchRefusal(
@@ -1661,9 +1681,8 @@ export class BranchService {
             : currentHead && item.elementIds && item.elementIds.length > 0
               ? expandDerivedWatchedElementIds(currentHead, item.elementIds)
               : undefined;
-        // Claude R7 B2 + Codex R7 B1 + Codex R11 B4: Use the shared kernel `eventMatchesDependency` and `lookupBagValue`
-        // rules for `expectedEventSeq` so reverted changes never deadlock review while real newer watched-field changes
-        // on ANY readable peer branch refuse cleanly!
+        // Claude R7 B2 + Codex R7 B1 + Codex R11 B4 + Codex R12 B4: Use the shared kernel `eventMatchesDependency`,
+        // `createCanonicalFieldResolver`, and `lookupBagValue` rules for `expectedEventSeq`.
         if (item.expectedEventSeq !== undefined && currentState && item.elementIds && item.elementIds.length > 0) {
           const expectedEventSeq = item.expectedEventSeq;
           const watchDep = {
@@ -1679,8 +1698,8 @@ export class BranchService {
             if (ev.seq <= expectedEventSeq || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine)) return false;
             if (restrictToLine && ev.sourceLine !== restrictToLine) return false;
             if (!eventMatchesDependency(ev, watchDep, mergedLines)) return false;
-            // Codex R10 B3 + Codex R11 B4: Skip a newer event on `baselineSourceLine` ONLY when every watched element
-            // AND every matched delta field touched by `ev` was explicitly verified in `item.expectedBaseline` via `lookupBagValue`!
+            // Codex R10 B3 + Codex R11 B4 + Codex R12 B4: Skip a newer event on `baselineSourceLine` ONLY when every
+            // watched element AND every matched delta field touched by `ev` was explicitly verified in `item.expectedBaseline`!
             if (item.expectedBaseline && baselineSourceLine && ev.sourceLine === baselineSourceLine && ev.kind === "element_changed") {
               const watchedIds = new Set<string>(item.elementIds ?? []);
               const touchedWatched: string[] = [];
@@ -1703,17 +1722,23 @@ export class BranchService {
                   const actBag = currentSnap[elId];
                   if (!expBag || !actBag) return false;
                   return ev.deltas.every((d) => {
+                    const deltaLabel = d.label ?? fieldLabelOf(elId, d.field);
                     if (item.fields && item.fields.length > 0) {
-                      const wanted = new Set(item.fields.flatMap((f) => [normF(f), normF(shortF(f))]));
+                      const wanted = new Set(
+                        item.fields.flatMap((f) => {
+                          const fl = fieldLabelOf(elId, f);
+                          return [normF(f), normF(shortF(f)), ...(fl ? [normF(fl)] : [])];
+                        }),
+                      );
                       const matchesWatched =
                         wanted.has(normF(d.field)) ||
                         wanted.has(normF(shortF(d.field))) ||
-                        (d.label !== undefined && wanted.has(normF(d.label)));
+                        (deltaLabel !== undefined && wanted.has(normF(deltaLabel)));
                       if (!matchesWatched) return true;
                     }
-                    const expGot = lookupBagValue(expBag, d.field, d.label);
+                    const expGot = lookupBagValue(expBag, d.field, deltaLabel);
                     if (!expGot.found) return false;
-                    const actGot = lookupBagValue(actBag, d.field, d.label);
+                    const actGot = lookupBagValue(actBag, d.field, deltaLabel);
                     const expVal = expGot.value === undefined ? null : expGot.value;
                     const actVal = actGot.found && actGot.value !== undefined ? actGot.value : null;
                     return normJson(expVal) === normJson(actVal);
@@ -1730,14 +1755,9 @@ export class BranchService {
             );
           }
         }
-        // Claude R8 B1/B2/B3 + Codex R8 B1/B3/B4 + Claude R11 B2 + Codex R11 B1/B3: compute exact merged baseline,
-        // explicit presence, per-field source provenance, and per-branch reviewed checkpoints so multi-trade reviews,
-        // open re-verification, closed-contributor partial resets, field narrowing/widening, and historical Main edits
-        // all stay exact and leak-free.
+        // Claude R8 B1/B2/B3 + Codex R8 B1/B3/B4 + Claude R11 B2 + Codex R11/R12: compute exact merged baseline,
+        // explicit presence, per-field source provenance, and per-branch reviewed checkpoints.
         const preserveExistingValues = preserveExistingOnNoChange || isOpenReverify;
-        const fieldLabelOf = (elId: string, field: string): string | undefined =>
-          (sourceHead ? fieldMetaForElement(sourceHead, elId, field)?.label : undefined) ??
-          (currentHead ? fieldMetaForElement(currentHead, elId, field)?.label : undefined);
         const reviewLineForMerge = preserveExistingValues
           ? (existingDep.baselineLine ?? currentLine)
           : (baselineSourceLine ?? currentLine);
@@ -1766,8 +1786,8 @@ export class BranchService {
           }
         } else if (item.elementIds && item.elementIds.length > 0) {
           if (preserveExistingValues) {
-            // Keep existing reviewed open-branch values and provenance; seed newly added elements/fields (and any
-            // fields owned by closed-unmerged branches) from caller's head, and canonicalize aliases across narrow/widen.
+            // Codex R12 B3: Explicit `preserveExisting: true` preserves EVERY existing baseline value (including
+            // locally owned values on `currentLine`), dropping ONLY closed-unmerged owners and seeding brand-new fields.
             const merged = mergeReviewedBaselineDetailed({
               elementIds: item.elementIds,
               ...(item.fields ? { watchedFields: item.fields } : {}),
@@ -1788,6 +1808,7 @@ export class BranchService {
               modifiedByEl: new Map(),
               removedOnSource: new Set(),
               replaceAll: false,
+              preserveExisting: true,
               ...(closedUnmergedContributors.size > 0 ? { closedUnmergedLines: closedUnmergedContributors } : {}),
               fieldLabelOf,
             });
@@ -1799,23 +1820,23 @@ export class BranchService {
             const isExplicitTarget = Boolean(resolvedTargetLine && resolvedTargetLine !== "any");
             const modByEl =
               baselineSourceLine && currentState
-                ? modifiedFieldsOnLine(currentState.events, baselineSourceLine)
+                ? modifiedFieldsOnLine(currentState.events, baselineSourceLine, currentState.touchedByLine)
                 : new Map<string, ReadonlySet<string>>();
             const modSeqByEl =
               baselineSourceLine && currentState
-                ? modifiedFieldsOnLineWithSeq(currentState.events, baselineSourceLine)
+                ? modifiedFieldsOnLineWithSeq(currentState.events, baselineSourceLine, currentState.touchedByLine)
                 : new Map<string, ReadonlyMap<string, number>>();
             const remOnSource =
               baselineSourceLine && currentState
-                ? removedElementsOnLine(currentState.events, baselineSourceLine)
+                ? removedElementsOnLine(currentState.events, baselineSourceLine, currentState.touchedByLine)
                 : new Set<string>();
             const remSeqOnSource =
               baselineSourceLine && currentState
-                ? removedElementsOnLineWithSeq(currentState.events, baselineSourceLine)
+                ? removedElementsOnLineWithSeq(currentState.events, baselineSourceLine, currentState.touchedByLine)
                 : new Map<string, number>();
             const appSeqOnSource =
               baselineSourceLine && currentState
-                ? appearedElementsOnLineWithSeq(currentState.events, baselineSourceLine)
+                ? appearedElementsOnLineWithSeq(currentState.events, baselineSourceLine, currentState.touchedByLine)
                 : new Map<string, number>();
             const merged = mergeReviewedBaselineDetailed({
               elementIds: item.elementIds,
@@ -1966,6 +1987,15 @@ export class BranchService {
                   peerLinesToCheck.add(ev.sourceLine);
                 }
               }
+              for (const [ln, byEl] of Object.entries(currentState.touchedByLine ?? {})) {
+                if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
+                for (const id of watchedIds) {
+                  if (id in byEl) {
+                    peerLinesToCheck.add(ln);
+                    break;
+                  }
+                }
+              }
             }
             if (baselinePresence && Object.values(baselinePresence).some((p) => p === false)) {
               for (const ln of readableLines.keys()) {
@@ -2016,9 +2046,9 @@ export class BranchService {
                   ? currentBaselineSnap
                   : captureElementBaseline(peerHead, item.elementIds, item.fields);
               const isReviewedSource = peerLine === baselineSourceLine;
-              const peerModSeq = currentState ? modifiedFieldsOnLineWithSeq(currentState.events, peerLine) : undefined;
-              const peerAppSeq = currentState ? appearedElementsOnLineWithSeq(currentState.events, peerLine) : undefined;
-              const peerRemSeq = currentState ? removedElementsOnLineWithSeq(currentState.events, peerLine) : undefined;
+              const peerModSeq = currentState ? modifiedFieldsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
+              const peerAppSeq = currentState ? appearedElementsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
+              const peerRemSeq = currentState ? removedElementsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
 
               for (const elId of item.elementIds) {
                 const peerBag = peerSnap[elId];
@@ -2052,17 +2082,19 @@ export class BranchService {
                       }
                     }
                   } else if (oldBase[elId]) {
-                    // Claude R10 Should-fix #2 + Claude R11 Should-fix #2 / Codex R11 Note 1:
+                    // Claude R10 #2 + Claude R11 #2 + Codex R12 B5:
                     // For a brand-new untargeted dependency created after a local edit, check per-field whether Main
-                    // modified `(elId, cf)` after `branch.baseRevision` — unrelated post-fork commits on Main must not
-                    // fabricate a false reversal against inherited pre-fork ancestor state!
+                    // modified `(elId, cf)` after `branch.baseRevision` using durable `touchedByLine` (which survives
+                    // routine >500-event trimming, failing closed only on actual `historyGapSeq` or Main overflow!).
                     const isNewUntargetedMainPeer =
                       !existingDep &&
                       !explicitBaselineSource &&
                       peerLine === MAIN_LINE_ID &&
                       this.branch !== null &&
                       this.branch !== undefined;
-                    const mainHistoryIntact = (currentState?.trimmedBeforeSeq ?? 0) === 0;
+                    const mainTouchedIntact =
+                      (currentState?.historyGapSeq ?? 0) === 0 &&
+                      !(currentState?.touchedOverflowLines?.includes(MAIN_LINE_ID) === true);
                     for (const [field, oldVal] of Object.entries(oldBase[elId])) {
                       const cf = canonFieldForEl(elId, field);
                       if (!cf) continue;
@@ -2073,13 +2105,14 @@ export class BranchService {
                         this.branch !== null &&
                         this.branch !== undefined &&
                         (Number(peerHead.revision) <= this.branch.baseRevision ||
-                          (mainHistoryIntact &&
+                          (mainTouchedIntact &&
                             latestFieldRevisionOnLine(
                               currentState?.events ?? [],
                               MAIN_LINE_ID,
                               elId,
                               cf,
                               fieldLabelOf(elId, cf),
+                              currentState?.touchedByLine,
                             ) <= this.branch.baseRevision));
                       if (normJson(peerVal) === normJson(oldVal) || mainFieldUnchangedSinceBranchBase) {
                         recordFieldCheckpoint(peerLine, elId, cf, peerVal);

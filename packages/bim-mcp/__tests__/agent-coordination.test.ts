@@ -1014,4 +1014,106 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       await models.close();
     }
   });
+
+  test("same-level position nudges stay silent across trades (Claude R12 B1 / AC8) while late-joining dependencies after >500 events still catch live RTU weight drift (Claude R12 B2 / AC3)", async () => {
+    let base = seedBuildingModel(MODEL_ID);
+    const rtuDef = exampleRooftopUnit();
+    for (const [id, disc] of [
+      ["p-mech", "mechanical"],
+      ["p-elec", "electrical"],
+      ["p-plumb", "plumbing"],
+      ["p-struct", "structure"],
+    ] as const) {
+      const r = executeCommand(base, {
+        type: "place_part",
+        partId: asElementId(id),
+        typeId: `type-${id}`,
+        partType: { ...rtuDef, name: `Unit ${id}` },
+        levelId: asElementId("lvl-l1"),
+        discipline: disc,
+        position: { x: 1000, y: 1000 },
+        mark: id.toUpperCase(),
+        values: {},
+      });
+      if (!r.ok) throw new Error(r.error.message);
+      base = { ...r.model, revision: asRevision(base.revision + 1) };
+    }
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(base);
+    const agents = await Promise.all([
+      connectAgent(models, { personId: "m", personName: "M", agentName: "Mech", approve: "auto" }),
+      connectAgent(models, { personId: "e", personName: "E", agentName: "Elec", approve: "auto" }),
+      connectAgent(models, { personId: "p", personName: "P", agentName: "Plumb", approve: "auto" }),
+      connectAgent(models, { personId: "s", personName: "S", agentName: "Struct", approve: "auto" }),
+    ]);
+    const [mech, elec, plumb, struct] = agents;
+    if (!mech || !elec || !plumb || !struct) throw new Error("Expected 4 agents");
+    try {
+      const specs = [
+        [mech, "mechanical", "p-mech", "Mech L1"],
+        [elec, "electrical", "p-elec", "Elec L1"],
+        [plumb, "plumbing", "p-plumb", "Plumb L1"],
+        [struct, "structure", "p-struct", "Struct L1"],
+      ] as const;
+      const branchIds: string[] = [];
+      for (const [ag, disc, _pid, name] of specs) {
+        const b = (await ag.save(`branches.create(ctx, { name: ${JSON.stringify(name)} });`)).saved.branch as { id: string };
+        branchIds.push(b.id);
+        await ag.save(
+          `branches.claimWork(ctx, { title: ${JSON.stringify(name)}, scope: { disciplines: [${JSON.stringify(disc)}], areas: ["Level 1"] } });`,
+          b.id,
+        );
+      }
+      // Each of the 4 trades nudges ONLY its own unconnected part on Level 1 by 100 mm:
+      for (let i = 0; i < specs.length; i += 1) {
+        const [ag, , pid] = specs[i]!;
+        const bid = branchIds[i]!;
+        await ag.save(
+          `ctx.edit({ type: "move_elements", ids: [${JSON.stringify(pid)}], delta: { x: 100, y: 0 } });`,
+          bid,
+          "{ all: true }",
+        );
+      }
+      // Every single agent must have ZERO unseen `relevant_changes` (AC8 quiet guarantee)!
+      for (let i = 0; i < specs.length; i += 1) {
+        const [ag] = specs[i]!;
+        const sum = await ag.call("bim_model_summary", { branch: branchIds[i]! });
+        const coord = sum.coordination as { readonly relevant_changes?: readonly unknown[] } | undefined;
+        expect(coord?.relevant_changes ?? []).toHaveLength(0);
+      }
+
+      // Claude R12 B2 (late joiner after >500 events): Mech updates RTU-3 weight to 12,400 lb,
+      // then Elec pushes 520 unrelated edits so seq #1 is trimmed, then Struct joins late and watches RTU-3!
+      await mech.save(
+        `const p = ctx.model.get("rtu-3"); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 12400 } });`,
+        branchIds[0]!,
+        "{ all: true }",
+      );
+      for (let batch = 0; batch < 22; batch += 1) {
+        const creates = Array.from({ length: 24 }, (_, j) =>
+          `ctx.edit({ type: "create_level", levelId: "noise-${batch}-${j}", name: "Noise ${batch}-${j}", elevationMm: ${(batch * 24 + j + 1) * 10} });`,
+        ).join(" ");
+        await elec.save(creates, branchIds[1]!, "{ all: true }");
+      }
+      // Structural joins late and records dependency on RTU-3 weight (10,800 lb on Struct):
+      await struct.save(
+        `branches.dependOn(ctx, { kind: "element", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Beams sized for RTU-3 at 10,800 lb" });`,
+        branchIds[3]!,
+      );
+      const lateSum = await struct.call("bim_model_summary", { branch: branchIds[3]! });
+      const lateCoord = lateSum.coordination as {
+        readonly changed_dependencies?: readonly {
+          readonly baseline_drifts?: readonly { readonly previous: unknown; readonly next: unknown; readonly elementId?: string }[];
+        }[];
+      };
+      expect(
+        lateCoord.changed_dependencies?.some((d) =>
+          d.baseline_drifts?.some((dr) => dr.elementId === "rtu-3" && dr.previous === 10800 && dr.next === 12400),
+        ),
+      ).toBe(true);
+    } finally {
+      await Promise.all(agents.map((a) => a.close()));
+      await models.close();
+    }
+  });
 });

@@ -55,9 +55,13 @@ const claimViewSchema: z.ZodType<ClaimViewItem> = z.looseObject({
 const deltaSchema = z.looseObject({
   field: z.string(),
   label: z.string().optional(),
+  elementId: z.string().optional(),
+  elementLabel: z.string().optional(),
   previous: z.unknown(),
   next: z.unknown(),
   unit: z.string().optional(),
+  sourceLine: z.string().optional(),
+  sourceBranchName: z.string().optional(),
 });
 
 const eventSchema = z.looseObject({
@@ -105,6 +109,10 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
   status: z.enum(["holds", "changed", "untracked", "unverified"]),
   matchingEvents: z.array(eventSchema),
   baselineDrifts: z.array(deltaSchema).optional(),
+  baselineSourceLines: z.array(z.string()).optional(),
+  closedBaselineLines: z.array(z.string()).optional(),
+  targetClosedUnmerged: z.boolean().optional(),
+  recoveryBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
 const relevantChangeSchema: z.ZodType<RelevantChangeItem> = z.looseObject({

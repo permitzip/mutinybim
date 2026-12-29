@@ -162,8 +162,10 @@ const SOURCE_KIND_LABEL: Readonly<Record<DecisionSourceKind, string>> = {
   other: 'Reference',
 }
 
-function DeltaPill({ delta }: { readonly delta: PropertyDelta }) {
-  const label = delta.label ?? delta.field
+function DeltaPill({ delta, showElement = false }: { readonly delta: PropertyDelta; readonly showElement?: boolean }) {
+  const baseLabel = delta.label ?? delta.field
+  const elPrefix = showElement ? (delta.elementLabel ?? delta.elementId) : undefined
+  const label = elPrefix && baseLabel.toLowerCase() !== elPrefix.toLowerCase() ? `${elPrefix} · ${baseLabel}` : baseLabel
   return (
     <span className="inline-flex flex-wrap items-center gap-1 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) px-2 py-0.5 text-xs tabular-nums">
       <span className="font-medium text-(--mutiny-text)">{label}:</span>
@@ -687,8 +689,10 @@ function freezeReviewSnapshot(
     dep.targetClosedUnmerged === true ||
     (dep.targetLine !== undefined && dep.targetLine !== 'any' && dep.targetLine !== 'main' && closedUnmerged.has(dep.targetLine))
   const nextTargetLine = dep.status === 'unverified' && targetClosedUnmerged ? undefined : dep.targetLine
-  const expectedBaseline = dep.status === 'unverified' && hasClosedContributor ? undefined : dep.liveBaseline
-  // When `liveBaseline` is present, bind to exact watched values shown so unrelated commits on the peer branch never block review.
+  // Codex R12 B3: Bind closed-branch recovery to `recoveryBaseline` (current branch's live values shown in the form)
+  // so a local edit made after opening the review form refuses cleanly instead of being silently accepted!
+  const expectedBaseline = dep.status === 'unverified' && hasClosedContributor ? dep.recoveryBaseline : dep.liveBaseline
+  // When `liveBaseline` / `recoveryBaseline` is present, bind to exact watched values shown so unrelated commits never block review.
   const expectedSourceRevision = expectedBaseline
     ? undefined
     : dep.status === 'unverified' && (hasClosedContributor || isOpenReverify)
@@ -740,9 +744,23 @@ function DependencyCard({
   const latest = dep.matchingEvents?.at(-1)
   const liveDrifts = dep.baselineDrifts ?? []
   const baselineItems = summarizeBaseline(dep.baseline, dep.baselineFieldMeta)
-  const showLiveDriftsFirst =
-    liveDrifts.length > 0 &&
-    (!latest || latest.deltas.length === 0 || liveDrifts.some((d) => !latest.deltas.some((ld) => ld.field === d.field && ld.next === d.next)))
+  const recoveryItems = summarizeBaseline(dep.recoveryBaseline, dep.baselineFieldMeta)
+  const hasClosedSource = Boolean(dep.closedBaselineLines && dep.closedBaselineLines.length > 0)
+  const isMultiElement =
+    (dep.elementIds?.length ?? 0) > 1 ||
+    new Set(liveDrifts.map((d) => d.elementId).filter(Boolean)).size > 1
+  // Codex R12 B1: ALWAYS render authoritative `baselineDrifts` when present (1:1 WYSIWYG with what `Mark reviewed`
+  // actually submits via `liveSourceLine` / `liveBaseline` — never substituting an event from another element or branch!).
+  const showAuthoritativeDrifts = liveDrifts.length > 0
+  const driftSourceName =
+    liveDrifts[0]?.sourceBranchName ??
+    (dep.liveSourceLine === 'main'
+      ? 'Main'
+      : branches.find((b) => b.branchId === dep.liveSourceLine)?.name ?? dep.liveSourceLine)
+  const hasOtherBranchPendingEvent =
+    showAuthoritativeDrifts &&
+    dep.liveSourceLine !== undefined &&
+    dep.matchingEvents.some((ev) => ev.sourceLine !== dep.liveSourceLine)
   return (
     <div
       className="flex flex-col gap-2 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-3"
@@ -759,7 +777,9 @@ function DependencyCard({
                 : dep.status === 'unverified'
                   ? dep.sourceRedacted
                     ? 'Restricted branch — unverified'
-                    : 'History incomplete'
+                    : hasClosedSource
+                      ? 'Source branch closed'
+                      : 'History incomplete'
                   : 'Holds'}
           </Badge>
           <Badge variant="outline">{dep.origin === 'auto' ? 'Auto-captured' : 'Declared'}</Badge>
@@ -775,18 +795,23 @@ function DependencyCard({
           Current baseline: {baselineItems.join(' · ')}
         </p>
       ) : null}
-      {showLiveDriftsFirst && dep.baselineDrifts ? (
+      {showAuthoritativeDrifts ? (
         <div className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs">
           <span className="font-medium text-(--mutiny-text)">
-            {dep.baselineDrifts[0]?.sourceBranchName
-              ? `Live values on ${dep.baselineDrifts[0].sourceBranchName}`
+            {driftSourceName
+              ? `Live values on ${driftSourceName}`
               : 'Live value differs from recorded baseline'}
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {dep.baselineDrifts.map((d) => (
-              <DeltaPill key={`${d.field}:${String(d.next)}`} delta={d} />
+            {liveDrifts.map((d) => (
+              <DeltaPill key={`${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={isMultiElement} />
             ))}
           </div>
+          {hasOtherBranchPendingEvent ? (
+            <span className="text-[11px] text-(--mutiny-muted)">
+              Additional changes on another branch remain pending after reviewing {driftSourceName ?? 'this branch'}.
+            </span>
+          ) : null}
         </div>
       ) : latest ? (
         <div className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs">
@@ -796,7 +821,7 @@ function DependencyCard({
           {latest.deltas.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
               {latest.deltas.map((d) => (
-                <DeltaPill key={`${d.field}:${String(d.next)}`} delta={d} />
+                <DeltaPill key={`${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={isMultiElement} />
               ))}
             </div>
           ) : null}
@@ -806,16 +831,29 @@ function DependencyCard({
         <div className="flex flex-col gap-2 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2.5" data-testid="coordination-dep-review-form">
           <Label htmlFor={`coord-review-${dep.id}`} className="text-xs font-medium text-(--mutiny-text)">
             {dep.status === 'unverified'
-              ? dep.closedBaselineLines && dep.closedBaselineLines.length > 0
+              ? hasClosedSource
                 ? 'Source branch closed without merging — confirm recaptured assumption'
                 : 'Re-verify existing baseline against open branches'
-              : 'Update assumption to reflect reviewed values'}
+              : driftSourceName
+                ? `Accepting reviewed values from ${driftSourceName}`
+                : 'Update assumption to reflect reviewed values'}
           </Label>
-          {dep.status === 'unverified' && baselineItems.length > 0 ? (
+          {dep.status === 'changed' && showAuthoritativeDrifts ? (
+            <div className="flex flex-wrap gap-1.5">
+              {liveDrifts.map((d) => (
+                <DeltaPill key={`rev:${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={isMultiElement} />
+              ))}
+            </div>
+          ) : null}
+          {dep.status === 'unverified' ? (
             <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
-              {dep.closedBaselineLines && dep.closedBaselineLines.length > 0
-                ? `Closed-branch values will recapture from ${currentBranch?.name ?? 'Main'}${dep.targetClosedUnmerged ? ' and clear the closed branch target' : ''}; values from open branches stay intact.`
-                : `Preserving recorded baseline: ${baselineItems.join(' · ')}`}
+              {hasClosedSource
+                ? recoveryItems.length > 0
+                  ? `Will recapture closed-branch values from ${currentBranch?.name ?? 'Main'}: ${recoveryItems.join(' · ')}${dep.targetClosedUnmerged ? ' (and clear the closed branch target)' : ''}; values from open branches stay intact.`
+                  : `Closed-branch values will recapture from ${currentBranch?.name ?? 'Main'}${dep.targetClosedUnmerged ? ' and clear the closed branch target' : ''}; values from open branches stay intact.`
+                : baselineItems.length > 0
+                  ? `Preserving recorded baseline: ${baselineItems.join(' · ')}`
+                  : 'Re-verifying open branches without overwriting recorded values.'}
             </p>
           ) : null}
           <Input
@@ -926,6 +964,7 @@ export function AgentCoordinationDrawer({
 }: AgentCoordinationDrawerProps) {
   const [tab, setTab] = useState<TabId>('work')
   const [search, setSearch] = useState('')
+  const [attentionOpen, setAttentionOpen] = useState(true)
   const [claimFormOpen, setClaimFormOpen] = useState(false)
   const [depFormOpen, setDepFormOpen] = useState(false)
   const [decisionFormOpen, setDecisionFormOpen] = useState(false)
@@ -1278,10 +1317,10 @@ export function AgentCoordinationDrawer({
             })}
           </div>
 
-          {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, matching header count 1:1 */}
+          {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, collapsible & height-bounded so tab content stays above the fold */}
           {actionablePendingDecisions.length > 0 || unseenChanges.length > 0 || flaggedDepsWithoutEvent.length > 0 ? (
             <section className="flex flex-col gap-2" aria-label="Needs your attention" data-testid="coordination-attention">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-(--mutiny-text)">
                   <Sparkles className="size-3.5 text-(--mutiny-text)" aria-hidden />
                   Needs you
@@ -1289,75 +1328,100 @@ export function AgentCoordinationDrawer({
                     {actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length}
                   </Badge>
                 </h3>
-                {unseenChanges.length > 0 ? (
+                <div className="flex items-center gap-1">
+                  {unseenChanges.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => {
+                        void board.acknowledge(ready.view.latestSeq).catch((err: unknown) => {
+                          toast.error(err instanceof Error ? err.message : 'Could not mark updates seen.')
+                        })
+                      }}
+                      data-testid="coordination-mark-all-seen"
+                    >
+                      Mark all {unseenChanges.length} seen
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => {
-                      void board.acknowledge(ready.view.latestSeq).catch((err: unknown) => {
-                        toast.error(err instanceof Error ? err.message : 'Could not mark updates seen.')
-                      })
-                    }}
-                    data-testid="coordination-mark-all-seen"
+                    className="h-6 px-1.5 text-xs text-(--mutiny-muted)"
+                    aria-expanded={attentionOpen}
+                    onClick={() => setAttentionOpen((v) => !v)}
+                    data-testid="coordination-toggle-attention"
                   >
-                    Mark all {unseenChanges.length} seen
+                    {attentionOpen ? 'Hide' : 'Show'}
                   </Button>
-                ) : null}
+                </div>
               </div>
 
-              {unseenChanges.map((item) => (
-                <RelevantChangeCard
-                  key={`${item.event.seq}:${item.matchKind}`}
-                  item={item}
-                  branches={branches}
-                  onSelectElements={onSelectElements}
-                  onOpenBranch={onOpenBranch}
-                  onAck={async (seq) => {
-                    await board.acknowledgeEvent(seq)
-                  }}
-                />
-              ))}
-
-              {flaggedDepsWithoutEvent.map((dep) => (
+              {attentionOpen ? (
                 <div
-                  key={`attn-dep-${dep.id}`}
-                  className="flex flex-col gap-1.5 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-2.5"
-                  data-testid="coordination-attention-dep"
+                  className={
+                    actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length > 1
+                      ? 'flex max-h-60 flex-col gap-2 overflow-y-auto pr-0.5'
+                      : 'flex flex-col gap-2'
+                  }
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant={dep.status === 'changed' ? 'destructive' : 'outline'}>
-                      {dep.status === 'changed'
-                        ? 'Changed on another branch'
-                        : dep.sourceRedacted
-                          ? 'Restricted branch — unverified'
-                          : 'Needs verification'}
-                    </Badge>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 px-2 text-xs"
-                      onClick={() => setTab('changes')}
-                    >
-                      {dep.status === 'changed' ? 'Review' : 'Inspect'}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-(--mutiny-text) [overflow-wrap:anywhere]">{dep.assumption}</p>
-                </div>
-              ))}
+                  {unseenChanges.map((item) => (
+                    <RelevantChangeCard
+                      key={`${item.event.seq}:${item.matchKind}`}
+                      item={item}
+                      branches={branches}
+                      onSelectElements={onSelectElements}
+                      onOpenBranch={onOpenBranch}
+                      onAck={async (seq) => {
+                        await board.acknowledgeEvent(seq)
+                      }}
+                    />
+                  ))}
 
-              {actionablePendingDecisions.map((dec) => (
-                <DecisionConfirmationCard
-                  key={`${dec.id}:${dec.seq}`}
-                  decision={dec}
-                  canEdit={canEdit}
-                  defaultExpanded={false}
-                  onConfirm={async (id, outcome, expectedSeq, note, shareSource) => {
-                    const got = await board.confirmDecision(id, outcome, expectedSeq, note, shareSource)
-                    return got.message
-                  }}
-                  onSelectElements={onSelectElements}
-                />
-              ))}
+                  {flaggedDepsWithoutEvent.map((dep) => (
+                    <div
+                      key={`attn-dep-${dep.id}`}
+                      className="flex flex-col gap-1.5 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-2.5"
+                      data-testid="coordination-attention-dep"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant={dep.status === 'changed' ? 'destructive' : 'outline'}>
+                          {dep.status === 'changed'
+                            ? 'Changed on another branch'
+                            : dep.sourceRedacted
+                              ? 'Restricted branch — unverified'
+                              : dep.closedBaselineLines && dep.closedBaselineLines.length > 0
+                                ? 'Source branch closed'
+                                : 'Needs verification'}
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => setTab('changes')}
+                        >
+                          {dep.status === 'changed' ? 'Review' : 'Inspect'}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-(--mutiny-text) [overflow-wrap:anywhere]">{dep.assumption}</p>
+                    </div>
+                  ))}
+
+                  {actionablePendingDecisions.map((dec) => (
+                    <DecisionConfirmationCard
+                      key={`${dec.id}:${dec.seq}`}
+                      decision={dec}
+                      canEdit={canEdit}
+                      defaultExpanded={false}
+                      onConfirm={async (id, outcome, expectedSeq, note, shareSource) => {
+                        const got = await board.confirmDecision(id, outcome, expectedSeq, note, shareSource)
+                        return got.message
+                      }}
+                      onSelectElements={onSelectElements}
+                    />
+                  ))}
+                </div>
+              ) : null}
               <Separator />
             </section>
           ) : null}

@@ -1493,4 +1493,97 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(closedContribView.dependencies[0]?.status).toBe("unverified");
     expect(Reflect.get(closedContribView.dependencies[0] ?? {}, "createdSeq")).toBeUndefined();
   });
+
+  it("aggregates shared part_type areas past the 32-instance cap and applies per-area exclusions symmetrically in preview and delivery (Codex R12 B2)", () => {
+    const alex = agent("alex", "Alex", "a-1", "Mech Agent");
+    const sam = agent("sam", "Sam", "s-1", "Struct Agent");
+    const rtuDef = exampleRooftopUnit();
+    let model = emptyModel("m-shared-type");
+    for (const cmd of [
+      { type: "create_level", levelId: asElementId("lvl-base"), name: "Basement", elevationMm: -3000 },
+      { type: "create_level", levelId: asElementId("lvl-roof"), name: "Roof", elevationMm: 4500 },
+    ] as const) {
+      const r = executeCommand(model, cmd);
+      if (!r.ok) throw new Error(r.error.message);
+      model = { ...r.model, revision: asRevision(model.revision + 1) };
+    }
+    // Place 32 instances in Basement FIRST, then 1 instance on Roof (33 total > 32 cap)!
+    for (let i = 0; i < 33; i += 1) {
+      const r = executeCommand(model, {
+        type: "place_part",
+        partId: asElementId(`u-${i}`),
+        typeId: "shared-rtu",
+        ...(i === 0 ? { partType: { ...rtuDef, typeValues: { ...rtuDef.typeValues, weight: 10800 } } } : {}),
+        levelId: asElementId(i < 32 ? "lvl-base" : "lvl-roof"),
+        discipline: "mechanical",
+        position: { x: 1000 + i * 200, y: 1000 },
+        mark: `U-${i}`,
+        values: {},
+      });
+      if (!r.ok) throw new Error(r.error.message);
+      model = { ...r.model, revision: asRevision(model.revision + 1) };
+    }
+    const edited = executeCommand(model, {
+      type: "set_parameters",
+      id: asElementId("shared-rtu"),
+      scope: "type",
+      values: { weight: 12400 },
+    });
+    if (!edited.ok) throw new Error(edited.error.message);
+
+    // Structural claims Roof while explicitly excluding Basement:
+    const claimRes = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: sam,
+        title: "Roof framing",
+        scope: { disciplines: ["structure"], areas: ["Roof"], excludes: ["Basement"] },
+      },
+      NOW,
+      () => "claim-roof-excl-base",
+    );
+    expect(claimRes.ok).toBe(true);
+    if (!claimRes.ok) return;
+
+    const readable = new Map([["b-mech", "Mech"], ["b-struct", "Struct"]]);
+    const mechView = buildCoordinationView(claimRes.state, {
+      line: "b-mech",
+      lineName: "Mech",
+      actor: alex,
+      readableLines: readable,
+      nowMs: NOW,
+    });
+    // Preview MUST surface Roof framing even with 32 Basement instances before Roof AND `excludes: ["Basement"]`!
+    const preview = evaluateCoordinationForEdit({
+      view: mechView,
+      model: edited.model,
+      touchedIds: edited.changedIds,
+    });
+    expect(preview.suggestedImpacts.some((s) => s.claim.id === "claim-roof-excl-base")).toBe(true);
+
+    // Delivery MUST ALSO deliver the weight change to Structural's Roof claim!
+    const evs = diffElementsForCoordination({
+      before: model,
+      after: edited.model,
+      changedIds: edited.changedIds,
+      removedIds: edited.removedIds,
+      sourceLine: "b-mech",
+      sourceBranchName: "Mech",
+      sourceRevision: Number(edited.model.revision),
+      actor: alex,
+      at: new Date(NOW + 1000).toISOString(),
+      newEventId: () => "ev-shared-type",
+    });
+    expect(evs[0]?.affectedAreas).toEqual(expect.arrayContaining(["Basement", "Roof"]));
+    const appended = appendCoordinationEvents(claimRes.state, evs);
+    const structView = buildCoordinationView(appended.state, {
+      line: "b-struct",
+      lineName: "Struct",
+      actor: sam,
+      readableLines: readable,
+      nowMs: NOW + 2000,
+    });
+    expect(structView.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 10800 && d.next === 12400))).toBe(true);
+  });
 });

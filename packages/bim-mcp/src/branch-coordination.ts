@@ -263,6 +263,7 @@ export async function readBranchCoordination(
         baselineSourceLines: _dropSources,
         closedBaselineLines: _dropClosedSources,
         targetClosedUnmerged: _dropTargetClosed,
+        recoveryBaseline: _dropRecoveryBaseline,
         baselineFieldMeta: _dropFieldMeta,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,
@@ -344,6 +345,7 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
     unverifiedDeps.length > 0 ||
     coord.pendingConfirmations.length > 0 ||
     confirmedShown.length > 0 ||
+    Boolean(coord.historyTrimmedBeforeSeq) ||
     Boolean(coord.notRead);
   if (!hasAnything) return undefined;
   const shownClaims = activeClaims.slice(0, 8);
@@ -355,6 +357,12 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
     },
     latest_seq: coord.latestSeq,
     last_seen_seq: coord.lastSeenSeq,
+    ...(coord.historyTrimmedBeforeSeq !== undefined
+      ? {
+          history_trimmed_before_seq: coord.historyTrimmedBeforeSeq,
+          history_note: `Background events before #${coord.historyTrimmedBeforeSeq} were trimmed; watched dependencies and active claim alerts are preserved.`,
+        }
+      : {}),
     ...(changedDeps.length > 0
       ? {
           changed_dependencies: changedDeps.slice(0, 8).map((d) => ({
@@ -371,7 +379,13 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
           unverified_dependencies: unverifiedDeps.slice(0, 6).map((d) => ({
             id: d.id,
             assumption: d.assumption,
-            reason: "History or unread branches prevented live verification; inspect before assuming it holds.",
+            ...(d.closedBaselineLines && d.closedBaselineLines.length > 0 ? { closed_baseline_lines: d.closedBaselineLines } : {}),
+            ...(d.targetClosedUnmerged ? { target_closed_unmerged: true } : {}),
+            reason: d.sourceRedacted
+              ? "A contributing branch is restricted; baseline cannot be verified from your access."
+              : d.closedBaselineLines && d.closedBaselineLines.length > 0
+                ? "A contributing branch closed without merging; recapture affected values from your branch before relying on it."
+                : "History or unread branches prevented live verification; re-save by id (without reviewFromLine) to re-verify open branches while preserving accepted values.",
           })),
         }
       : {}),

@@ -765,4 +765,134 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       expect(secondCall?.targetLine).toBeUndefined()
     })
   })
+
+  it('displays authoritative multi-element baselineDrifts matching review submission (Codex R12 B1), shows Source branch closed with recoveryBaseline binding (Codex R12 B3 / Claude #2/#3), and toggles Needs you', async () => {
+    const firstBranch = BRANCHES[0]
+    const structBranch = BRANCHES[1]
+    if (!firstBranch || !structBranch) throw new Error('Expected seeded branches')
+    const closedBranch: BranchRef = {
+      ...firstBranch,
+      branchId: 'branch-closed-r12',
+      name: 'Abandoned Mech',
+      state: 'closed',
+    }
+    const view: CoordinationView = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          id: 'dep-multi-cd',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          elementIds: ['lvl-c', 'lvl-d'],
+          fields: ['elevationMm'],
+          baseline: { 'lvl-c': { elevationMm: 3000 }, 'lvl-d': { elevationMm: 3000 } },
+          baselineDrifts: [
+            {
+              field: 'elevationMm',
+              label: 'Elevation',
+              elementId: 'lvl-c',
+              elementLabel: 'Level C',
+              previous: 3000,
+              next: 3600,
+              unit: 'mm',
+              sourceLine: 'branch-mech',
+              sourceBranchName: 'MEP option: 2N CRAH study',
+            },
+          ],
+          liveSourceLine: 'branch-mech',
+          liveBaseline: { 'lvl-c': { elevationMm: 3600 }, 'lvl-d': { elevationMm: 3000 } },
+          evaluatedAtSeq: 11,
+          assumption: 'Levels C and D at 3,000 mm',
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'changed',
+          matchingEvents: [
+            {
+              seq: 11,
+              id: 'ev-elec-d',
+              sourceLine: 'branch-elec',
+              sourceBranchName: 'Elec',
+              sourceRevision: 5,
+              actor: { personId: 'p-elec', kind: 'human', name: 'Elec' },
+              at: '2026-12-28T05:05:00.000Z',
+              kind: 'element_changed',
+              elementId: 'lvl-d',
+              elementLabel: 'Level D',
+              deltas: [{ field: 'elevationMm', label: 'Elevation', elementId: 'lvl-d', elementLabel: 'Level D', previous: 3000, next: 3600, unit: 'mm' }],
+              summary: 'Level D updated (3,000 mm -> 3,600 mm)',
+            },
+          ],
+        },
+        {
+          id: 'dep-closed-rec',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          elementIds: ['lvl-c', 'lvl-d'],
+          fields: ['elevationMm'],
+          baseline: { 'lvl-c': { elevationMm: 3500 }, 'lvl-d': { elevationMm: 3600 } },
+          baselineLine: 'branch-closed-r12',
+          baselineSourceLines: ['branch-closed-r12', 'branch-elec'],
+          closedBaselineLines: ['branch-closed-r12'],
+          recoveryBaseline: { 'lvl-c': { elevationMm: 3900 } },
+          assumption: 'Closed branch recovery test',
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'unverified',
+          matchingEvents: [],
+        },
+      ],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    const board = makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })
+    render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={structBranch}
+        branches={[...BRANCHES, closedBranch]}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    // Needs you toggle hides & restores the attention cards cleanly.
+    const toggleBtn = screen.getByTestId('coordination-toggle-attention')
+    expect(toggleBtn).toHaveTextContent('Hide')
+    fireEvent.click(toggleBtn)
+    expect(toggleBtn).toHaveTextContent('Show')
+    fireEvent.click(toggleBtn)
+    expect(toggleBtn).toHaveTextContent('Hide')
+
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    // Codex R12 B1: Card MUST display Mech's authoritative Level C drift (matching what Mark reviewed submits), NOT Elec's Level D!
+    expect(screen.getByText(/Live values on MEP option: 2N CRAH study/)).toBeVisible()
+    expect(screen.getByText(/Level C · Elevation:/)).toBeVisible()
+    expect(screen.queryByText(/Level D updated/)).toBeNull()
+
+    // Claude R12 #2/#3 + Codex R12 B3: Closed branch displays "Source branch closed" (not "History incomplete"),
+    // previews exact recovery value (3,900 mm), and binds `expectedBaseline` to `recoveryBaseline`!
+    expect(screen.getAllByText('Source branch closed').length).toBeGreaterThanOrEqual(1)
+    const buttons = screen.getAllByTestId('coordination-dep-mark-reviewed')
+    const closedReverifyBtn = buttons[1]
+    if (!closedReverifyBtn) throw new Error('Expected closed re-verify button')
+    fireEvent.click(closedReverifyBtn)
+    expect(screen.getByText(/3,900 mm/)).toBeVisible()
+    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
+    await waitFor(() => {
+      expect(board.recordDependency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'dep-closed-rec',
+          reviewFromLine: 'branch-struct',
+          expectedBaseline: { 'lvl-c': { elevationMm: 3900 } },
+        }),
+      )
+    })
+  })
 })

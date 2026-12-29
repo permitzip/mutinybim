@@ -2208,4 +2208,229 @@ describe("cross-branch coordination sync service (#2793)", () => {
     structBob.close();
     mainAlice.close();
   });
+
+  test("R12 service invariants: local baseline preserved across trimmed re-verify & closed recovery (Codex B3), symmetric display-label expectedBaseline (Codex B4), Main post-fork protection survives trimming (Codex B5), script re-verify by id clears trimmed unverified (Claude #1), and active-claim alert + historyTrimmedBeforeSeq survive >500-event trim (Claude B2)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, canManage: true, displayName: "Alice" }, "r12-ma");
+    await settle();
+
+    const rtuDef = exampleRooftopUnit();
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-a"), name: "Level A", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-b"), name: "Level B", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-c"), name: "Level C", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-x"), name: "Level X", elevationMm: 4000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-y"), name: "Level Y", elevationMm: 1000 });
+    mainAlice.client.submit({
+      type: "place_part",
+      partId: asElementId("rtu-r12"),
+      typeId: "rtu-r12-type",
+      partType: { ...rtuDef, typeValues: { ...rtuDef.typeValues, weight: 10800 } },
+      levelId: asElementId("lvl-x"),
+      discipline: "mechanical",
+      position: { x: 1000, y: 2000 },
+      mark: "RTU-12",
+      values: {},
+    });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech R12" });
+    const elecB = await mainAlice.client.request({ type: "branch_create", name: "Elec R12" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct R12" });
+    if (mechB.type !== "branch_saved" || elecB.type !== "branch_saved" || structB.type !== "branch_saved") return;
+
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const elecServed = (await host.open(elecB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r12-mech");
+    const elecAlice = connect(elecServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r12-elec");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r12-struct");
+    await settle();
+
+    // 1. Codex B4: Symmetric display-label validation in `expectedBaseline` when watching `fields: ["weight"]`.
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r12-label", kind: "element", elementIds: ["rtu-r12"], fields: ["weight"], assumption: "RTU 10800" }],
+    });
+    mechAlice.client.submit({ type: "set_parameters", id: asElementId("rtu-r12"), scope: "type", values: { weight: 12400 } });
+    await settle();
+    const labelNullRefused = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r12-label",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedBaseline: { "rtu-r12": { "Operating weight": null } },
+        elementIds: ["rtu-r12"],
+        fields: ["weight"],
+        assumption: "Should refuse null label",
+      }],
+    });
+    expect(labelNullRefused.type).toBe("request_refused");
+    const labelValAccepted = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r12-label",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedBaseline: { "rtu-r12": { "Operating weight": 12400 } },
+        elementIds: ["rtu-r12"],
+        fields: ["weight"],
+        assumption: "Accepted 12400 by display label",
+      }],
+    });
+    expect(labelValAccepted.type).toBe("coordination_state");
+    if (labelValAccepted.type === "coordination_state") {
+      expect(labelValAccepted.view.dependencies.find((d) => d.id === "dep-r12-label")?.status).toBe("holds");
+    }
+
+    // 2. Claude B2: Structural active claim on Level X sees Mech's RTU weight change AND keeps it across >500 filler events!
+    await structBob.client.request({
+      type: "coordination_claim_set",
+      claim: { title: "Level X Framing", scope: { disciplines: ["structure"], areas: ["Level X"] } },
+    });
+
+    // 3. Codex B3 + B5: Set up local baseline (lvl-x = 4700), mixed 3-element baseline (a=Mech 3500, b=Elec 3600, c=Struct 3000),
+    //    and make an unrelated Main edit to lvl-y BEFORE trimming.
+    structBob.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 4700 });
+    await settle();
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [
+        { id: "dep-r12-local", kind: "element", elementIds: ["lvl-x"], fields: ["elevationMm"], assumption: "Local 4700" },
+        { id: "dep-r12-mix", kind: "element", elementIds: ["lvl-a", "lvl-b", "lvl-c"], fields: ["elevationMm"], assumption: "Three levels" },
+      ],
+    });
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-a"), elevationMm: 3500 });
+    elecAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-b"), elevationMm: 3600 });
+    mainAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-y"), elevationMm: 1200 });
+    await settle();
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r12-mix", kind: "element", reviewFromLine: mechB.branch.branchId, elementIds: ["lvl-a", "lvl-b", "lvl-c"], fields: ["elevationMm"], assumption: "A=3500" }],
+    });
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r12-mix", kind: "element", reviewFromLine: elecB.branch.branchId, elementIds: ["lvl-a", "lvl-b", "lvl-c"], fields: ["elevationMm"], assumption: "A=3500, B=3600, C=3000" }],
+    });
+
+    // Push 520 unrelated filler events to trigger trimming.
+    await host.registry.changeCoordination(MODEL, (st) => {
+      const fillers = Array.from({ length: 520 }, (_, i) => ({
+        id: `ev-r12-fill-${i}`,
+        sourceLine: MAIN_LINE_ID,
+        sourceRevision: 500 + i,
+        actor: { personId: "alice", kind: "human" as const, name: "Alice" },
+        at: new Date().toISOString(),
+        kind: "handoff_note" as const,
+        summary: `R12 noise ${i}`,
+        deltas: [],
+      }));
+      return appendCoordinationEvents(st, fillers).state;
+    });
+
+    // Claude B2: Unread RTU weight event survived trimming for active claim AND `historyTrimmedBeforeSeq` is reported!
+    const afterTrim = await structBob.client.request({ type: "coordination_read" });
+    expect(afterTrim.type).toBe("coordination_state");
+    if (afterTrim.type === "coordination_state") {
+      expect(afterTrim.view.historyTrimmedBeforeSeq).toBeGreaterThan(0);
+      expect(afterTrim.view.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 10800 && d.next === 12400))).toBe(true);
+      expect(afterTrim.view.dependencies.find((d) => d.id === "dep-r12-local")?.status).toBe("unverified");
+    }
+
+    // Codex B3 + Claude #1: Edit local lvl-x to 5100, then re-verify `dep-r12-local` by id (no reviewFromLine) ->
+    // MUST preserve recorded 4700 (NOT overwrite with 5100!) and clear to `holds`!
+    structBob.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 5100 });
+    await settle();
+    const localReverify = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r12-local", kind: "element", elementIds: ["lvl-x"], fields: ["elevationMm"], assumption: "Local 4700 re-verified" }],
+    });
+    expect(localReverify.type).toBe("coordination_state");
+    if (localReverify.type === "coordination_state") {
+      const dep = localReverify.view.dependencies.find((d) => d.id === "dep-r12-local");
+      expect(dep?.status).toBe("holds");
+      expect(dep?.baseline?.["lvl-x"]?.elevationMm).toBe(4700);
+    }
+
+    // Codex B5: Brand-new dependency on `lvl-x` (5100) after unrelated Main edit + trim MUST report `holds` (no false Main 5100->4000)!
+    const freshAfterTrim = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r12-fresh-main", kind: "element", elementIds: ["lvl-x"], fields: ["elevationMm"], assumption: "Fresh after trim 5100" }],
+    });
+    expect(freshAfterTrim.type).toBe("coordination_state");
+    if (freshAfterTrim.type === "coordination_state") {
+      expect(freshAfterTrim.view.dependencies.find((d) => d.id === "dep-r12-fresh-main")?.status).toBe("holds");
+    }
+    // And a REAL Main edit to lvl-x (4900) MUST still alert!
+    mainAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-x"), elevationMm: 4900 });
+    await settle();
+    const afterRealMain = await structBob.client.request({ type: "coordination_read" });
+    expect(afterRealMain.type).toBe("coordination_state");
+    if (afterRealMain.type === "coordination_state") {
+      expect(afterRealMain.view.dependencies.find((d) => d.id === "dep-r12-fresh-main")?.status).toBe("changed");
+    }
+
+    // Codex B3 (mixed closed-branch recovery + recoveryBaseline binding):
+    // Struct edits local lvl-a -> 3900 and local lvl-c -> 3800, then Mech closes unmerged.
+    structBob.client.submit({ type: "update_level", levelId: asElementId("lvl-a"), elevationMm: 3900 });
+    structBob.client.submit({ type: "update_level", levelId: asElementId("lvl-c"), elevationMm: 3800 });
+    await settle();
+    await mainAlice.client.request({ type: "branch_close", branchId: mechB.branch.branchId });
+    await settle();
+    const closedView = await structBob.client.request({ type: "coordination_read" });
+    expect(closedView.type).toBe("coordination_state");
+    let recBaseline: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+    if (closedView.type === "coordination_state") {
+      const mixDep = closedView.view.dependencies.find((d) => d.id === "dep-r12-mix");
+      expect(mixDep?.status).toBe("unverified");
+      expect(mixDep?.closedBaselineLines).toContain(mechB.branch.branchId);
+      // `recoveryBaseline` scopes strictly to closed-branch element `lvl-a` (3900), NOT `lvl-b` or `lvl-c`!
+      expect(mixDep?.recoveryBaseline).toEqual({ "lvl-a": { elevationMm: 3900 } });
+      recBaseline = mixDep?.recoveryBaseline;
+    }
+    // If Struct edits `lvl-a` to 4100 AFTER reading `recoveryBaseline`, submitting stale `recoveryBaseline` refuses!
+    structBob.client.submit({ type: "update_level", levelId: asElementId("lvl-a"), elevationMm: 4100 });
+    await settle();
+    const staleRecovery = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r12-mix",
+        kind: "element",
+        reviewFromLine: structB.branch.branchId,
+        expectedBaseline: recBaseline,
+        elementIds: ["lvl-a", "lvl-b", "lvl-c"],
+        fields: ["elevationMm"],
+        assumption: "Stale recovery should refuse",
+      }],
+    });
+    expect(staleRecovery.type).toBe("request_refused");
+    // Refresh and accept with live 4100: recovers ONLY closed `lvl-a` -> 4100, preserving open Elec `lvl-b` = 3600 AND local `lvl-c` = 3000!
+    const validRecovery = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r12-mix",
+        kind: "element",
+        reviewFromLine: structB.branch.branchId,
+        expectedBaseline: { "lvl-a": { elevationMm: 4100 } },
+        elementIds: ["lvl-a", "lvl-b", "lvl-c"],
+        fields: ["elevationMm"],
+        assumption: "Recovered A=4100, preserved B=3600 and C=3000",
+      }],
+    });
+    expect(validRecovery.type).toBe("coordination_state");
+    if (validRecovery.type === "coordination_state") {
+      const dep = validRecovery.view.dependencies.find((d) => d.id === "dep-r12-mix");
+      expect(dep?.status).toBe("holds");
+      expect(dep?.baseline?.["lvl-a"]?.elevationMm).toBe(4100);
+      expect(dep?.baseline?.["lvl-b"]?.elevationMm).toBe(3600);
+      expect(dep?.baseline?.["lvl-c"]?.elevationMm).toBe(3000);
+    }
+
+    mechAlice.close();
+    elecAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
 });
