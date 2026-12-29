@@ -18,4 +18,4 @@ An 18-riser straight stair (`17 × 280 mm = 4760 mm` run, `1000 mm` wide) runs f
 
 - A `valid` result from `checks.stairArrival(ctx, stairId)` proves **upper exit contact** against the named upper slab within the configured tolerance.
 - Missing lower support (no lower slab, footing, or bearing datum under the stair foot) will **not** fail `architecture.stair_arrival` — verify lower bearing/support separately rather than treating a passing upper-arrival check as proof of structural support.
-- See the [`stair-arrival`](../reference/examples.md#stair-arrival) example for inspecting and repairing an upper arrival gap in a script.
+- See the [`stair-arrival`](../reference/examples.md#check-a-stair-at-its-upper-slab) example for inspecting and repairing an upper arrival gap in a script.
