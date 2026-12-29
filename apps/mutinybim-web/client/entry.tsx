@@ -22,7 +22,10 @@ import { AiError, ask, providerName, readAiSettings } from './ai'
 import { ApprovalNotices } from './ApprovalNotices'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 
+import { Decision, type BranchReview } from './Decision'
+
 interface PageData {
+  readonly branchReview?: BranchReview
   readonly modelId: string
   readonly modelName: string
   readonly userId: string
@@ -49,6 +52,7 @@ function readPageData(): PageData {
   }
   const access = p.access === 'edit' || p.access === 'view' ? p.access : 'owner'
   return {
+    ...(p.branchReview && typeof p.branchReview === 'object' ? { branchReview: p.branchReview as BranchReview } : {}),
     modelId: text('modelId'),
     modelName: text('modelName'),
     userId: text('userId'),
@@ -196,23 +200,84 @@ function AskAiPanel({ onClose }: { readonly onClose: () => void }) {
   )
 }
 
-/** Use the existing session check even when cross-window messaging is unavailable.
- * Unmount the dialog and any pending decisions together on a confirmed sign-out. */
+const request = data.branchReview
+const branchReview = request?.model.branchId ? {
+  branchId: request.model.branchId, mainRevision: request.review.mainRevision, copyRevision: request.model.revision,
+  title: request.review.title, reason: request.review.reason, sheetId: request.review.sheet?.id,
+  context: [request.review.project, request.review.firm, request.review.location].join(' · '),
+  items: request.review.groups.flatMap(group => group.items.map(item => ({ ...item, group: group.label, state: group.state }))),
+  controls: <Decision detail={request} />,
+} : undefined
+
+// Only show a decision while its original model, login and review still agree.
+// A background tab or a reconnected editor must qualify again before display.
+const reviewUrl = window.location.href
+function useCurrentReview(enabled: boolean) {
+  const [state, setState] = useState<'pending' | 'current' | 'lost'>('pending')
+  useEffect(() => {
+    if (!enabled || !request) {
+      setState('pending')
+      return
+    }
+    const version = request.version
+    let pending: AbortController | undefined
+    let timer: number | undefined
+    function pause() {
+      pending?.abort()
+      window.clearTimeout(timer)
+    }
+    async function check() {
+      pause()
+      if (document.hidden || !navigator.onLine) {
+        setState('pending')
+        return
+      }
+      const controller = new AbortController()
+      pending = controller
+      let ok = false
+      try {
+        const response = await fetch(reviewUrl, {
+          headers: { 'x-approval-version': version }, redirect: 'error', credentials: 'same-origin',
+          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        })
+        ok = response.status === 200 && (await response.json()).current === true
+      } catch { /* No decision controls without a fresh check. */ }
+      if (controller.signal.aborted) return
+      setState(ok ? 'current' : 'lost')
+      if (ok) timer = window.setTimeout(check, 10000)
+    }
+    void check()
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
+    window.addEventListener('offline', check)
+    return () => {
+      pause()
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('online', check)
+      window.removeEventListener('offline', check)
+    }
+  }, [enabled])
+  return enabled ? state : 'pending'
+}
+
 function HostedEditor() {
   const [activeCopy, setActiveCopy] = useState<ActiveCopy>(null)
   const [comparison, setComparison] = useState<ReviewComparisonSession | null>(null)
   const [signedOut, setSignedOut] = useState(false)
+  const reviewState = useCurrentReview(!signedOut && !!branchReview && activeCopy?.branchId === branchReview.branchId)
   const onSignedOut = useCallback(() => setSignedOut(true), [])
   return <>
     <HostedBar signedOut={signedOut} activeCopy={activeCopy} onComparison={setComparison} />
     {signedOut
       ? <p role="alert" className="px-3 py-2 text-sm">You are signed out. Log in again and reopen this model.</p>
       : <ApprovalNotices modelId={data.modelId} modelName={data.modelName} onSignedOut={onSignedOut} />}
+    {reviewState === 'lost' && <p role="alert">This review needs to be checked again. <a href="/approvals">Reopen from Approvals</a></p>}
     <EditorHostProvider host={host}>
       <BuildingModelSurface projectId={data.modelId} projectName={data.modelName} projectNumber="" userId={data.userId} userName={data.displayName} initialView={initialView}
+        branchReview={reviewState === 'current' ? branchReview : undefined}
         publishedReview={!signedOut ? comparison?.review : null} onClosePublishedReview={comparison?.close} onPublishedReviewDetails={comparison?.details}
         publishedReviewDetailsLabel={comparison?.detailsLabel}
-        onBranchChange={data.reviewsEnabled && !signedOut ? setActiveCopy : undefined} />
+        onBranchChange={(data.reviewsEnabled || branchReview) && !signedOut ? setActiveCopy : undefined} />
     </EditorHostProvider>
   </>
 }
