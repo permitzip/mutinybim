@@ -26,10 +26,26 @@ it("explains the same inline source limit in search, preflight and preview", asy
     // A supplementary character counts as two UTF-16 code units.
     const source = ('import { defineScript } from "@permitzip/bim-script";\n' +
       'export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {} });\n// 🏠').padEnd(200_000, " ");
-    expect(await call("bim_check_output", { script: { source } })).toMatchObject({ status: "ok" });
+    const checked = await call("bim_check_output", { script: { source } }) as { script_id?: string };
+    expect(checked).toMatchObject({ status: "ok", script_id: expect.any(String) });
     for (const name of ["bim_check_output", "bim_run_script"]) {
-      const refused = await call(name, { model_id: "demo", script: { source: source + " " } });
-      expect(refused).toEqual({ error: expect.stringMatching(/script\.source.*200,000.*source\.length.*bim_check_output/) });
+      const oversized = source + " ";
+      // A stale reference next to edited source must never select an older script.
+      for (const script of [
+        { source: oversized },
+        { source: oversized, id: checked.script_id },
+        { source: oversized, key: "demo.saved", version: "1.0.0" },
+        { source: "a".repeat(200_001) },
+      ]) {
+        const refused = await call(name, { model_id: "demo", script });
+        expect(refused).toEqual({ error: expect.stringMatching(/script\.source.*200,000.*source\.length.*bim_check_output/) });
+      }
+      for (const reference of [{ id: checked.script_id }, { key: "demo.saved", version: "1.0.0" }]) {
+        for (const inline of [{ source: "" }, { source: null }, { source: 42 }, { source: "edit", reads: "levels" }]) {
+          const refused = await call(name, { model_id: "demo", script: { ...reference, ...inline } });
+          expect(refused).toEqual({ error: expect.stringMatching(/source|reads/) });
+        }
+      }
     }
     expect(run).not.toHaveBeenCalled();
     for (const search of ["script too large", "script.source maxLength", "script size limit", "script too long"]) {
