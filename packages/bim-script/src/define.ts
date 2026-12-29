@@ -1,5 +1,5 @@
 import { scriptManifestSchema, valueIssues, type ScriptKind, type ScriptManifest, type ScriptParameter, type ScriptPreset, type ScriptReads, type ScriptValue } from "@permitzip/bim-library";
-import { formatBearingDms, formatSlopeRatio, measure, measureIn, parseMeasure, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, readDurationText, type BearingDmsFormatOptions, type DurationReading, type Kind, type Measure, type SlopeRatioFormatOptions, type UnitCode } from "@permitzip/bim-units";
+import { asQuantity, formatBearingDms, formatSlopeRatio, measure, measureIn, parseMeasure, PROFILE_METRIC_MM, PROFILE_US_FEET_INCHES, readDurationText, UnitError, type BearingDmsFormatOptions, type DurationReading, type Kind, type Measure, type SlopeRatioFormatOptions, type UnitCode } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import type { ScriptResult } from "./output";
 import type { WorkNotes } from "./provenance";
@@ -76,10 +76,19 @@ export class ScriptDefinitionError extends Error {
   }
 }
 
+/** A measure's SI value. The number alone is stored, so a label on it would be lost here. */
+function storedValue(m: Measure, what: string): number {
+  try {
+    return asQuantity(m, m.kind);
+  } catch (error) {
+    throw error instanceof UnitError ? new ScriptDefinitionError(`${what}: ${error.message}`) : error;
+  }
+}
+
 function si(name: string, decl: Extract<ParameterDecl, { type: "quantity" }>, b: Bound | undefined): number | undefined {
   if (b === undefined || typeof b === "number") return b;
   if (b.kind !== decl.kind) throw new ScriptDefinitionError(`Parameter ${name} is a ${decl.kind}, and one of its bounds is a ${b.kind}.`);
-  return b.value;
+  return storedValue(b, `Parameter ${name}`);
 }
 
 function storedParameter(name: string, decl: ParameterDecl): ScriptParameter {
@@ -233,7 +242,7 @@ export function resolveValues(manifest: ScriptManifest, given: Readonly<Record<s
     if (typeof raw === "object") {
       if (p.type !== "quantity") throw new ScriptDefinitionError(`${p.label} (${name}) isn't a quantity, so it can't take a measure.`);
       if (raw.kind !== p.kind) throw new ScriptDefinitionError(`${p.label} (${name}) is a ${p.kind}; the value given is a ${raw.kind}.`);
-      value = raw.value;
+      value = storedValue(raw, `${p.label} (${name})`);
     } else value = raw;
     const issues = valueIssues(p, value);
     if (issues[0]) throw new ScriptDefinitionError(`${p.label} (${name}) ${issues[0]}`);

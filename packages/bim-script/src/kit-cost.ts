@@ -533,7 +533,7 @@ export const cost = {
     if (!spec?.tile || !spec.start || !spec.waste || typeof spec.target !== "string") throw new ScriptRunError(`${helper} needs target, tile, start and waste.`);
     assertKnownOptions(spec.tile, TILE_OPTIONS, `${helper}.tile`);
     const inUnit = (m: Measure, unit: "mm" | "1", what: string): number => {
-      refuseExtraUnit(m, `${helper}: a length`);
+      refuseExtraUnit(m, `${helper}: the length in "${what}"`);
       try {
         return measureIn(m, unit);
       } catch {
@@ -720,7 +720,7 @@ export const cost = {
     if (!Array.isArray(spec?.products as unknown)) throw new ScriptRunError(`${helper} needs products, a list like [{ materialId, covers, waste }].`);
     checkElementIds(spec.elementIds, helper);
     const inUnit = (m: Measure, unit: "mm" | "m2" | "1", what: string): number => {
-      refuseExtraUnit(m, `${helper}: a length`);
+      refuseExtraUnit(m, `${helper}: the length in "${what}"`);
       try {
         return measureIn(m, unit);
       } catch {

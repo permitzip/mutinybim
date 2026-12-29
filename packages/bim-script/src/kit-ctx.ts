@@ -1,4 +1,4 @@
-import { ScriptRunError } from "./context";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { units } from "./define";
 import { acoustics } from "./kit-acoustics";
 import { anchorage } from "./kit-anchorage";
@@ -30,7 +30,7 @@ import { charts } from "./kit-charts";
 import { thermal } from "./kit-thermal";
 import { use } from "./kit-use";
 import { KIT_ENTRIES } from "./reference";
-import { mayBeScriptContext } from "./working";
+import { mayBeScriptContext, wholeOrNothing } from "./working";
 
 /**
  * The script context as a kit call's first argument, in one place for every
@@ -157,7 +157,9 @@ const GUARDED = new WeakSet<object>();
 /**
  * Wraps every ctx-first namespace function so a call without the script
  * context stops with words that say so (`missingCtxMessage`), before the
- * function reads its spec. In place, once; the kit's index calls it, so
+ * function reads its spec, and so a call that is refused part way leaves none
+ * of its edits (a call that returns a promise keeps those it made before it
+ * failed). In place, once; the kit's index calls it, so
  * every script (and the sealed runner, which imports the index) gets it.
  */
 export function guardKitNamespaces(): void {
@@ -168,8 +170,9 @@ export function guardKitNamespaces(): void {
     if (typeof fn !== "function" || GUARDED.has(fn) || !descriptor?.writable) continue;
     const original = fn as (...args: unknown[]) => unknown;
     const guarded = function (this: unknown, ...args: unknown[]): unknown {
-      if (!mayBeScriptContext(args[0])) throw new ScriptRunError(missingCtxMessage(call, args[0], args.length));
-      return original.apply(this, args);
+      const [ctx] = args;
+      if (!mayBeScriptContext(ctx)) throw new ScriptRunError(missingCtxMessage(call, ctx, args.length));
+      return wholeOrNothing(ctx as ScriptContext, () => original.apply(this, args));
     };
     Object.defineProperty(guarded, "name", { value: original.name });
     Object.defineProperty(guarded, "length", { value: original.length });

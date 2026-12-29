@@ -155,19 +155,42 @@ export function measure(kind: Kind, value: number, unit: UnitCode): Measure {
   return { kind, value: toSI(value, unit) };
 }
 
+/** Every spelling of a unit of length, in lower case. */
+const LENGTH_WORDS: ReadonlySet<string> = new Set(KIND_UNITS.length.flatMap((code) => [code, UNITS[code].symbol, ...UNITS[code].aliases]).filter(Boolean).map((word) => word.toLowerCase()));
+
+/** True for a key one letter off "unit" or "units", such as "unti" or "Uints". */
+function isNearlyUnit(key: string): boolean {
+  if (key.length < 3 || key.length > 6) return false;
+  const given = key.toLowerCase();
+  return ["unit", "units"].some((name) => {
+    let i = 0;
+    while (i < given.length && given[i] === name[i]) i++;
+    const [a, b] = [given.slice(i), name.slice(i)];
+    return a === b || a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1) || (a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2));
+  });
+}
+
 /**
  * The `unit` or `units` field on a length when it says anything but meters,
- * which is what the value is in. A getter is refused without running it.
+ * which is what the value is in. A misspelled one counts when it names a unit
+ * of length: any other added field, such as a source, says nothing about the
+ * value. A getter is refused without running it.
  */
-export function strayLengthUnit(length: object): { readonly key: "unit" | "units"; readonly says?: unknown } | null {
-  for (const key of ["unit", "units"] as const) {
+export function strayLengthUnit(length: object): { readonly key: string; readonly says?: unknown } | null {
+  const spelled: string[] = ["unit", "units"];
+  for (const key in length) if (key !== "kind" && key !== "value" && isNearlyUnit(key)) spelled.push(key);
+  for (const key of spelled) {
     if (!(key in length)) continue;
     let owner: object | null = length;
     while (owner && !Object.hasOwn(owner, key)) owner = Reflect.getPrototypeOf(owner);
     const field = owner && Object.getOwnPropertyDescriptor(owner, key);
-    if (!field || !("value" in field)) return { key };
+    const exact = key === "unit" || key === "units";
+    if (!field || !("value" in field)) {
+      if (exact) return { key };
+      continue;
+    }
     const says: unknown = field.value;
-    if (says !== "m" && says !== undefined && says !== null) return { key, says };
+    if (exact ? says !== "m" && says !== undefined && says !== null : typeof says === "string" && says !== "m" && LENGTH_WORDS.has(says.trim().toLowerCase())) return { key, says };
   }
   return null;
 }

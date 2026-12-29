@@ -2,8 +2,9 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { building, charts, checks, civil, cost, defineScript, documents, drafting, electrical, games, mechanical, parts, plumbing, rendering, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
+import { building, charts, checks, civil, cost, defineScript, documents, drafting, electrical, games, mechanical, parts, plumbing, rendering, resolveValues, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
+import { onWorking } from "../src/working";
 
 installFirstPartyAddOns();
 const empty: ModelState = { modelId: "length-extra-unit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -71,7 +72,7 @@ it.each<[string, Call]>([
   ["cost.caseworkRuns", (ctx, _, gapsUpTo) => cost.caseworkRuns(ctx, { gapsUpTo })],
   ["civil.alignment", (ctx, level, x) => civil.alignment(ctx, { name: "Road", level, points: [{ x, y: zero }, { x: ft(99), y: zero }] })],
 ])("%s refuses a length with an extra unit", async (_name, call) => {
-  await expect(run(call, { kind: "length", value: 1, unit: "ft" })).rejects.toThrow("has an extra unit field");
+  for (const label of ["unit", "units", "unti"]) await expect(run(call, { kind: "length", value: 1, [label]: "ft" })).rejects.toThrow(/has an extra (unit )?field/);
 });
 
 it("documents.editScheduleCells refuses a cell value with an extra unit", async () => {
@@ -90,7 +91,7 @@ it("takes a length with a note on it, or labelled with the meters it holds", asy
   const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation });
   const wall: Call = (ctx, id, offset) => building.wall(ctx, { level: id, from: { x: zero, y: zero }, to: { x: ft(9), y: zero }, thickness: inch(8), base: { offset } });
   const computed = { get kind() { return "length"; }, value: 3.048 };
-  for (const length of [{ ...ft(10), source: "survey" }, { ...ft(10), unit: "m" }, { ...ft(10), unit: undefined }, computed]) {
+  for (const length of [{ ...ft(10), source: "survey" }, { ...ft(10), unitId: "ft-12", init: 3 }, { ...ft(10), unit: "m" }, { ...ft(10), unit: undefined }, computed]) {
     expect(JSON.stringify(await run(level, length))).toContain('"elevationMm":3048');
     await expect(run(wall, length)).resolves.toBeDefined();
   }
@@ -132,4 +133,43 @@ it("rejects an inherited or hidden units label and a changing kind even where th
   await expect(run((ctx, id, offset) => building.wall(ctx, {
     level: id, from: { x: zero, y: zero }, to: { x: ft(9), y: zero }, thickness: inch(8), base: { offset },
   }), changes)).rejects.toThrow(/extra unit field/);
+});
+
+it.each<[string, Call]>([
+  ["electrical: gridSpacing", (ctx, _, gridSpacing) => electrical.runPhotometrics(ctx, { gridSpacing })],
+  ["checks.move: from", (ctx, _, from) => partial(checks.move, ctx, { kind: "slide", parts: ["door"], axis: "x", from, to: ft(1) })],
+])("names the option %s", async (name, call) => {
+  await expect(run(call, { kind: "length", value: 1, unit: "ft" })).rejects.toThrow(`${name} has an extra unit field`);
+});
+
+it("leaves none of a refused call's edits when the script goes on without it", async () => {
+  const seen: unknown[] = [];
+  const output = await run((ctx, level, x) => {
+    const view = drafting.view(ctx, { name: "Detail" });
+    const count = () => onWorking(ctx, "test", (model) => Object.keys(model.elements).length);
+    const before = count();
+    const at = { x: zero, y: zero };
+    for (const call of [
+      () => drafting.calloutStack(ctx, { view, side: "left", x: ft(-1), topY: ft(2), notes: [{ text: "First", to: at }, { text: "Second", to: { x, y: zero } }] }),
+      () => building.walls(ctx, { level, points: [at, { x: ft(9), y: zero }, { x, y: ft(9) }], thickness: inch(8), height: ft(9) }),
+    ]) {
+      expect(call).toThrow("has an extra unit field");
+      seen.push(count() - before);
+    }
+    building.wall(ctx, { level, from: at, to: { x: ft(9), y: zero }, thickness: inch(8), height: ft(9) });
+    seen.push(count() - before);
+  }, { kind: "length", value: 1, unit: "ft" });
+  expect(seen).toEqual([0, 0, 1]);
+  expect(JSON.stringify(output)).not.toContain("First");
+});
+
+it("refuses a labelled length as a parameter's value, default or limit", () => {
+  const labelled = { kind: "length", value: 10, unit: "ft" } as const;
+  const make = (more: object) => defineScript({
+    kind: "layout", reads: { all: true }, parameters: { height: { type: "quantity", kind: "length", unit: "ft", label: "Height", default: ft(10), ...more } },
+    run(ctx, { height }) { building.level(ctx, { name: "Level 2", elevation: height as ReturnType<typeof ft> }); },
+  });
+  for (const field of ["default", "min", "max"]) expect(() => make({ [field]: labelled })).toThrow("Parameter height: This length has an extra unit field");
+  expect(() => resolveValues(make({}).manifest, { height: labelled })).toThrow("Height (height): This length has an extra unit field");
+  expect(resolveValues(make({}).manifest, { height: ft(10) })).toEqual({ height: ft(10).value });
 });

@@ -95,6 +95,7 @@ import { markScriptRefusal } from "./refusal";
 import { presentationRenderSchema, renderExportIssue } from "./render-job";
 import { checkBcfRead, checkBcfReferences } from "./bcf-reads";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
+import { UndoableSet } from "./undoable-set";
 import { ScriptBuildError, bindWorking, onCompleteWorking, reportKeys } from "./working";
 
 export { ScriptBuildError };
@@ -549,11 +550,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let working: ModelState = initialModel;
   let calcKeys = new Map<string, CalcModelKey>();
   const steps: EditStep[] = [];
-  const touched = new Set<string>();
-  const modifiedOrDeleted = new Set<string>();
-  const deletedModelIds = new Set<string>();
+  const touched = new UndoableSet();
+  const modifiedOrDeleted = new UndoableSet();
+  const deletedModelIds = new UndoableSet();
   const supersededInRun = new Map<string, string>();
-  const recordedInRun = new Set<string>();
+  const recordedInRun = new UndoableSet();
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let branchAction: ScriptBranchAction | null = null;
@@ -589,7 +590,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     const queues = [steps, renders, refreshCrops, exportsList, analysesList].map(items => ({ items, length: items.length }));
     // Overflow can replace earlier entries with a notice, so length alone cannot restore reports.
     const savedReports = reports.slice();
-    const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun, reportKeys(ctx)].map(set => ({ set, saved: [...set] }));
+    // Every kit call takes a snapshot, so it must not copy sets that grow with the script's edits.
+    const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun].map(set => ({ set, changes: set.changes }));
+    const reported = [...reportKeys(ctx)];
     const superseded = [...supersededInRun];
     const metadata = { label, publicNote, privateNote, reportBytes, reportsCut, reviewActions };
     return { restore() {
@@ -597,10 +600,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       calcKeys.clear();
       for (const { items, length } of queues) items.length = length;
       reports.splice(0, reports.length, ...savedReports);
-      for (const { set, saved } of sets) {
-        set.clear();
-        for (const id of saved) set.add(id);
-      }
+      for (const { set, changes } of sets) set.undoTo(changes);
+      reportKeys(ctx).clear();
+      for (const key of reported) reportKeys(ctx).add(key);
       supersededInRun.clear();
       for (const [from, to] of superseded) supersededInRun.set(from, to);
       ({ label, publicNote, privateNote, reportBytes, reportsCut, reviewActions } = metadata);
