@@ -13,6 +13,7 @@
  *   the move here, since it would otherwise keep a height that is no longer
  *   anything's.
  */
+import { boxOf } from "../spaces/space-geometry";
 import { refuse } from "../command-core";
 import { elementCoreWritable } from "../elements/feature";
 import { elementPlacementOf } from "../elements/read";
@@ -65,10 +66,7 @@ export function refuseStrandedBodies(before: ModelState, working: Elements, slab
       const slab = before.elements[id];
       const ring = slab ? (bindingFaceRow(slab.kind)?.footprint(slab, before.elements) ?? []) : [];
       if (!slab || ring.length === 0) continue;
-      const box = {
-        minX: Math.min(...ring.map((p) => p.x)), minY: Math.min(...ring.map((p) => p.y)),
-        maxX: Math.max(...ring.map((p) => p.x)), maxY: Math.max(...ring.map((p) => p.y)),
-      };
+      const box = boxOf(ring);
       // Every level: a wall below runs up to this slab, one on it stands on it.
       for (const lineId of levels.flatMap((level) => [...joinLinesInBox(before.elements, level.id, box)])) {
         if (checked.has(lineId)) continue;

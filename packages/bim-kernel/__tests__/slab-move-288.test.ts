@@ -8,7 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
-  DEFAULT_SETTINGS, builtinPartType, executeCommand, hostState, readSlabEdgeThickenings, validateModel, withUpgradePolicy,
+  DEFAULT_SETTINGS, builtinPartType, commandSchema, planCommit, executeCommand, hostState, readSlabEdgeThickenings, validateModel, withUpgradePolicy,
   type Command, type ModelState, type PartInstance, type Revision, type RunFitting, type Slab, type Wall,
 } from "../src";
 import { measuredPlanRings } from "../src/placement/plan-rings";
@@ -179,5 +179,26 @@ describe("runs and old slabs", () => {
     expect(across.placement).toBeUndefined();
     expect(across.outline).toEqual(rect(100, 200, 12100, 8200));
     expect(slabOf(ok(old, move(0, 0, 50))).placement).toMatchObject({ kind: "area", levelId: "L2", offsetMm: 50 });
+  });
+});
+
+it.each(["plan", "height"])("prevents a stale second %s move from shifting the slab twice", (axis) => {
+  const start = base();
+  const across = move(100, 0);
+  const up = move(0, 0, 100);
+  const commit = (id: string, command: ReturnType<typeof move>) => ({
+    actor: { id, name: id, kind: "human" as const }, baseRevision: start.revision,
+    idempotencyKey: id, command: commandSchema.parse(command),
+  });
+  withUpgradePolicy(() => true, () => {
+    const command = axis === "plan" ? across : up;
+    const first = planCommit(start, [], commit("first", command));
+    if (!first.ok) throw new Error(first.error.message);
+    const stale = planCommit(first.model, [first.changeset], commit("second", command));
+    expect(stale.ok ? "moved again" : stale.conflict?.reason).toBe("competing_authored_value");
+    const other = planCommit(first.model, [first.changeset], commit("third", axis === "plan" ? up : across));
+    if (!other.ok) throw new Error(other.error.message);
+    expect(slabOf(other.model).outline[0]?.x).toBe(100);
+    expect(slabOf(other.model).placement).toMatchObject({ offsetMm: 100 });
   });
 });

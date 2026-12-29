@@ -747,9 +747,15 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         if (el.kind === "column") authored.push({ elementId: id, field: "position", value: position });
         break;
       }
-      case "slab":
-        p.set(translatedSlab(model.elements, el, d, dz));
+      case "slab": {
+        const next = translatedSlab(model.elements, el, d, dz);
+        p.set(next);
+        // Translation moves every vertex equally. Record a single plan anchor
+        // independently of height so an unrelated rise can still rebase.
+        if ((d.x !== 0 || d.y !== 0) && next.outline[0]) authored.push({ elementId: id, field: "position", value: next.outline[0] });
+        if (dz !== 0 && next.placement?.kind === "area") authored.push({ elementId: id, field: "offsetMm", value: next.placement.offsetMm });
         break;
+      }
       case "beam": {
         if (el.placement && !elementCoreWritable()) refuse("invalid_value", `Moving ${label(el)} requires a server that supports element placements`, [id]);
         // Both ends move by the same amount, so length and direction stay as they were.
