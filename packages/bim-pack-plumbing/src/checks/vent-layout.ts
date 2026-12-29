@@ -90,11 +90,13 @@ export type VentLayoutRule =
   | "wet-vent-order"
   | "wet-vent-connections"
   | "dry-vent-rise"
+  | "dry-vent-rise-review"
   | "vent-drain-back"
   | "air-admittance-valve-check"
   | "vent-roof-terminal"
   | "vent-roof-review"
   | "vent-header-sizing"
+  | "vent-header-review"
   | "common-vent";
 
 export const VENT_LAYOUT_RULES: readonly VentLayoutRule[] = [
@@ -104,11 +106,13 @@ export const VENT_LAYOUT_RULES: readonly VentLayoutRule[] = [
   "wet-vent-order",
   "wet-vent-connections",
   "dry-vent-rise",
+  "dry-vent-rise-review",
   "vent-drain-back",
   "air-admittance-valve-check",
   "vent-roof-terminal",
   "vent-roof-review",
   "vent-header-sizing",
+  "vent-header-review",
   "common-vent",
 ];
 
@@ -1362,7 +1366,7 @@ function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out:
     if (!f.rimKnown) {
       // Measured from the fixture's base instead, a vent that joins too low could pass.
       out.push({
-        rule: "dry-vent-rise",
+        rule: "dry-vent-rise-review",
         code: "dry_vent_rim_unknown",
         severity: "warning",
         elementIds: [f.part.id],
@@ -1690,7 +1694,7 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
       if (!first) continue;
       const outlets = terminal ? "one end that is not confirmed as an outlet" : comp.terminals.length === 0 ? "no modeled outlet to the open air" : `${comp.terminals.length} outlets`;
       out.push({
-        rule: "vent-header-sizing",
+        rule: "vent-header-review",
         code: "vent_header_limit_unknown",
         severity: "warning",
         ...firstOf([...stacks.map((s) => s.node), ...comp.terminals.map((t) => idOfNode(t.node))], LIST_CAP),
@@ -1747,7 +1751,7 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
     if ("reason" in table) {
       const first = headers[0] as SegInfo;
       out.push({
-        rule: "vent-header-sizing",
+        rule: "vent-header-review",
         code: "vent_header_limit_unknown",
         severity: "warning",
         ...firstOf(headers.map((s) => s.seg.id), LIST_CAP),

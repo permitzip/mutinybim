@@ -80,11 +80,22 @@ describe("the rules as lint sees them", () => {
   it("each rule has its own id, a version and a clause in its title", () => {
     expect(ventLayoutRules.map((r) => r.id)).toEqual([...VENT_LAYOUT_RULES]);
     for (const r of ventLayoutRules) {
-      expect(r.version).toBe(({ "vent-roof-terminal": 3, "vent-roof-review": 2, "air-admittance-valve-check": 2 } as Record<string, number>)[r.id] ?? 1);
+      expect(r.version).toBe(({
+        "dry-vent-rise": 2, "air-admittance-valve-check": 2, "vent-roof-terminal": 3,
+        "vent-roof-review": 2, "vent-header-sizing": 2,
+      } as Record<string, number>)[r.id] ?? 1);
       // The roof terminal rule applies no code clause: it only compares an outlet with the modeled roof.
       expect(r.title).toMatch(r.id === "common-vent" ? /IPC 706\.3/ : r.id === "vent-roof-terminal" ? /roof/ : /IPC (Table )?9\d\d/);
       expect(r.scope).toBe("system");
     }
+  });
+
+  it.each([
+    ["dry-vent-rise", "dry-vent-rise-review"],
+    ["vent-header-sizing", "vent-header-review"],
+  ])("keeps measured errors under %s separate from warnings under %s", (error, review) => {
+    expect(ventLayoutRules.find(r => r.id === error)?.severity).toBe("error");
+    expect(ventLayoutRules.find(r => r.id === review)?.severity).toBe("warning");
   });
 
   it("a finding comes out of the lint engine under the fixture's own drain system, with the clause in its words", () => {
@@ -486,8 +497,9 @@ describe("dry-vent-rise (IPC 905.4 / 905.5)", () => {
     const b = new VentBuilding();
     trunk(b);
     dryVentedLav(b, "lav-1", 5 * FT, 912 + 2 * IN, "free", { ...LAV, typeParams: LAV.typeParams.filter((p) => p.name !== "rim_height"), typeValues });
-    expect(of(checkVentLayout(b.head), "dry-vent-rise")).toMatchObject([{ code: "dry_vent_rim_unknown", severity: "warning", elementIds: ["lav-1"], message: expect.stringContaining("no flood level rim or height") }]);
-    expect(lint(b.head).filter((f) => f.rule === "dry-vent-rise")).toMatchObject([{ subject: "dry_vent_rim_unknown", severity: "warning" }]);
+    expect(codes(b.head, "dry-vent-rise")).toEqual([]);
+    expect(of(checkVentLayout(b.head), "dry-vent-rise-review")).toMatchObject([{ code: "dry_vent_rim_unknown", severity: "warning", elementIds: ["lav-1"], message: expect.stringContaining("no flood level rim or height") }]);
+    expect(lint(b.head).filter((f) => f.rule === "dry-vent-rise-review")).toMatchObject([{ subject: "dry_vent_rim_unknown", severity: "warning" }]);
   });
 
   it("checks a vent below the rim using fixture height when rim height is absent", () => {
@@ -774,15 +786,15 @@ describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
 
   it.each([900, 1600])("asks for review beyond the 3 in., 21 DFU row without borrowing a larger stack row (%i ft terminal)", (ft) => {
     const b = scene(2, ft);
-    const rule = "vent-header-sizing";
+    const rule = "vent-header-review";
     expect(of(checkVentLayout(b.head), rule)).toMatchObject([{ code: "vent_header_limit_unknown", severity: "warning", message: expect.stringContaining("Table 906.1") }]);
-    expect(lint(b.head).filter((f) => f.rule === rule)).toMatchObject([{ subject: "vent_header_limit_unknown", severity: "warning" }]);
+    expect(lint(b.head).filter((f) => f.rule === rule)).toMatchObject([{ subject: "vent_header_limit_unknown", severity: "warning", fix: { tool: "bim_run_script" } }]);
   });
 
   it("a 1-1/2 in. header on two stacks is reported with the summed units and the longest length; 2 in. is left alone", () => {
     const model = scene(1.5).head;
     const found = of(checkVentLayout(model), "vent-header-sizing");
-    expect(lint(model).find((f) => f.rule === "vent-header-sizing")?.subject).toBe("vent_header_undersized");
+    expect(lint(model).find((f) => f.rule === "vent-header-sizing")).toMatchObject({ subject: "vent_header_undersized", fix: { tool: "bim_resize_run" } });
     expect(found.map((f) => f.code)).toEqual(["vent_header_undersized"]);
     expect(found[0]?.message).toMatch(/joins 2 stacks carrying 16 DFU/);
     expect(found[0]?.message).toMatch(/needs 2 in\. \(IPC 904\.5 \/ Table 906\.1\)/);
@@ -790,7 +802,7 @@ describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
   });
   // #261: with any other number of outlets this passed without a word.
   describe("checking how many outlets serve the header", () => {
-    const rule = "vent-header-sizing";
+    const rule = "vent-header-review";
     const header = (b: VentBuilding): string => {
       const h = Object.values(b.head.elements).find((el) => el.kind === "run_segment" && el.id.startsWith("sv-b") && Math.abs(el.end.x - el.start.x) > 1000);
       if (!h) throw new Error("Missing header");
@@ -806,7 +818,7 @@ describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
       const before = b.head;
       const found = of(checkVentLayout(b.head), rule);
       expect(found).toMatchObject([{ code: "vent_header_limit_unknown", severity: "warning", message: expect.stringMatching(/2 stacks share this vent piping, which has 2 outlets/) }]);
-      expect(lint(b.head).filter((f) => f.rule === rule)).toMatchObject([{ subject: "vent_header_limit_unknown", severity: "warning" }]);
+      expect(lint(b.head).filter((f) => f.rule === rule)).toMatchObject([{ subject: "vent_header_limit_unknown", severity: "warning", fix: { tool: "bim_run_script" } }]);
       expect(b.head).toBe(before);
     });
 
@@ -819,8 +831,11 @@ describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
     it("requires a declared outlet before using a terminal part to size the header", () => {
       const closed = scene(1.5, 14, "closed-part").head;
       expect(of(checkVentLayout(closed), rule)).toMatchObject([{ code: "vent_header_limit_unknown", severity: "warning", message: expect.stringContaining("not confirmed as an outlet") }]);
-      expect(lint(closed).filter((f) => f.rule === rule)).toMatchObject([{ subject: "vent_header_limit_unknown", severity: "warning" }]);
-      expect(codes(scene(1.5, 14, "vtr").head, rule)).toEqual(["vent_header_undersized"]);
+      expect(lint(closed).filter((f) => f.rule === rule)).toMatchObject([{ subject: "vent_header_limit_unknown", severity: "warning", fix: { tool: "bim_run_script" } }]);
+      expect(codes(closed, "vent-header-sizing")).toEqual([]);
+      const verified = scene(1.5, 14, "vtr").head;
+      expect(codes(verified, rule)).toEqual([]);
+      expect(codes(verified, "vent-header-sizing")).toEqual(["vent_header_undersized"]);
     });
 
     it("stays quiet for one stack with two outlets: there is no header to size", () => {
@@ -833,6 +848,7 @@ describe("vent-header-sizing (IPC 904.5 / Table 906.1)", () => {
       b.ok({ type: "route_run", idPrefix: "second", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 11 * FT, system: VENT,
         from: { kind: "run_branch", segmentId: branch?.id ?? "" }, points: [{ x: 5 * FT, y: 0, elevationMm: 11 * FT }, { x: 5 * FT, y: 4 * FT, elevationMm: 11 * FT }, { x: 5 * FT, y: 4 * FT, elevationMm: 14 * FT }] });
       expect(codes(b.head, rule)).toEqual([]);
+      expect(codes(b.head, "vent-header-sizing")).toEqual([]);
     });
   });
 });
