@@ -6594,6 +6594,113 @@ export default defineScript({
 });
 ```
 
+## Review adjacent cold water taps for a shared feed
+
+Read-only review of neighbouring tees on one cold main feeding aligned plumbing fixtures in the same room. See the wet wall on P-101. Skip shared local headers, valves and listed dedicated supplies.
+
+Run it: `npm run example -- cold-water-taps --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/cold-water-taps.ts`](../../packages/bim-script/examples/cold-water-taps.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * On P-101 compare adjacent cold takeoffs along the wet wall. This is a
+ * routing review only. Verify capacity, pressure, shutoffs and access before
+ * considering a common feed. The spacing and alignment limits are examples.
+ */
+import { defineScript, routes, schedule, units } from "@permitzip/bim-script";
+
+type Ref = { elementId: string; port: string };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "space", "room", "part", "part_type", "run_segment", "run_fitting", "mep_system", "service_link"] },
+  parameters: {
+    spacing: { type: "quantity", kind: "length", unit: "mm", label: "Maximum adjacent spacing", default: units.mm(1500), min: units.mm(1), max: units.mm(5000) },
+    offset: { type: "number", integer: true, label: "Pairs to skip", default: 0, min: 0, max: 1000000 },
+    exempt: { type: "text", label: "Dedicated fixture or product type IDs, comma separated", default: "", maxLength: 400 },
+  },
+  run(ctx, { spacing, exempt, offset }) {
+    const limit = units.in_(spacing, "mm");
+    const keep = new Set(exempt.split(",").map(id => id.trim()));
+    const cold = new Set(ctx.model.ofKind("mep_system").filter(s => s.systemKind === "domestic_cold_water").map(s => s.id));
+    const assets = schedule.assetRegister(ctx, { categories: ["plumbing_fixture"] });
+    const rooms = new Map(assets.rows.map(row => [row.elementId, row.space.value?.id]));
+
+    // Follow only reciprocal, single-purpose paths. A valve on the fixture
+    // branch excludes it. A valve on a shared feed leaves its parent tee upstream.
+    const walk = (system: string, from: Ref, to: Ref | undefined, target: "fixture" | "parent") => {
+      for (let n = 0; to && n < 32; n++) {
+        const el = ctx.model.find(to.elementId);
+        const port = to.port;
+        const returns = (r?: Ref) => r?.elementId === from.elementId && r.port === from.port;
+        if (el?.kind === "part") {
+          if (returns(el.links?.[port])) return el;
+          return;
+        }
+        if (el?.kind === "run_segment" && el.systemId === system && el.domain === "pipe") {
+          if ((port !== "start" && port !== "end") || !returns(el.links[port])) return;
+          for (const id of el.branches) {
+            const fit = ctx.model.find(id);
+            if (target === "fixture" || fit?.kind !== "run_fitting" || fit.host?.segmentId !== el.id ||
+                fit.fittingType !== "accessory" || fit.ports.length !== 0) return;
+          }
+          const far = port === "start" ? "end" : "start";
+          from = { elementId: el.id, port: far };
+          to = el.links[far];
+        } else if (el?.kind === "run_fitting" && el.systemId === system && el.domain === "pipe") {
+          if (!returns(el.ports.find(p => p.id === port)?.link)) return;
+          if (el.host) return el;
+          if (el.ports.length !== 2 || (el.fittingType !== "elbow" && el.fittingType !== "transition")) return;
+          const far = el.ports.find(p => p.id !== port);
+          if (!far) return;
+          from = { elementId: el.id, port: far.id };
+          to = far.link;
+        } else return;
+      }
+      return;
+    };
+
+    const pairs = [];
+    let noRoom = 0;
+    for (const main of ctx.model.ofKind("run_segment")) {
+      if (!cold.has(main.systemId) || main.domain !== "pipe" || main.branches.length < 2 || Math.abs(main.start.z - main.end.z) > 0.01) continue;
+      // A downstream header with just one connection to the parent is
+      // already sharing a feed. Do not flag the outlets on that header.
+      if (["start", "end"].some(port => walk(main.systemId, { elementId: main.id, port }, port === "start" ? main.links.start : main.links.end, "parent")?.kind === "run_fitting")) continue;
+      const taps = routes.hostedOn(ctx, main.id).map(tap => {
+        const tee = ctx.model.find(tap.id);
+        const [opening] = tap.openings;
+        if (tee?.kind !== "run_fitting" || tee.fittingType !== "tee" || tee.host?.segmentId !== main.id || tee.systemId !== main.systemId ||
+            tap.openings.length !== 1 || !opening?.joinedTo) return;
+        const part = walk(main.systemId, { elementId: tee.id, port: opening.port }, opening.joinedTo, "fixture");
+        if (part?.kind !== "part" || part.levelId !== main.levelId || !rooms.has(part.id) || keep.has(part.id) || keep.has(part.typeId)) return;
+        const space = rooms.get(part.id);
+        if (!space) { noRoom++; return; }
+        return { part, space, tap };
+      });
+
+      // Compare immediate neighbours only. Skipped taps and valves divide a row.
+      for (let i = 1; i < taps.length; i++) {
+        const a = taps[i - 1], b = taps[i];
+        if (!a || !b || a.space !== b.space || a.part.id === b.part.id || b.tap.stationMm - a.tap.stationMm > limit) continue;
+        const ah = a.part.host, bh = b.part.host;
+        if ((ah?.kind === "wall_face" || bh?.kind === "wall_face") &&
+            (ah?.kind !== "wall_face" || bh?.kind !== "wall_face" || ah.elementId !== bh.elementId || ah.side !== bh.side)) continue;
+        const dx = b.part.position.x - a.part.position.x, dy = b.part.position.y - a.part.position.y;
+        const angle = a.part.rotationDeg * Math.PI / 180;
+        const mm = Math.hypot(dx, dy);
+        if (mm <= 0 || mm > limit || Math.cos(angle - b.part.rotationDeg * Math.PI / 180) < 0.999 ||
+            Math.abs(dy * Math.cos(angle) - dx * Math.sin(angle)) > 200) continue;
+        pairs.push({ main: main.id, space: a.space, fixtures: [a.part.id, b.part.id], taps: [a.tap.id, b.tap.id], spacingMm: Math.round(mm) });
+      }
+    }
+    ctx.report("Review cold water taps", pairs.slice(offset, offset + 20));
+    ctx.report("Coverage", { pairs: pairs.length, nextOffset: pairs.length > offset + 20 ? offset + 20 : null, noRoom,
+      advice: "Check wall alignment, demand, pressure, isolation and product requirements before sharing any feed. No changes made." });
+  },
+});
+```
+
 ## Review an open water drop for a shorter route
 
 Finds an open hot or cold water branch with one elbow below its own main. Read-only check on the middle main on P-116.
@@ -8761,6 +8868,36 @@ export default defineScript({
 });
 ```
 
+## Set out a finish face on two floors
+
+Creates a named vertical reference plane on each of two levels at the same plan coordinates. Reports the two independent snap lines and their level ids.
+
+Run it: `npm run example -- reference-planes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-planes.ts`](../../packages/bim-script/examples/reference-planes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["reference_plane"] },
+  parameters: {},
+  notes: { publicNote: "Set out the same finish face independently on two floors." },
+  run(ctx) {
+    const from = { x: units.mm(150), y: units.mm(0) };
+    const to = { x: units.mm(150), y: units.m(4) };
+    const faces = [0, 3].map((height, i) => {
+      const name = "Study floor " + (i + 1);
+      const level = building.level(ctx, { name, elevation: units.m(height) });
+      const id = building.referencePlane(ctx, { level, name: name + " finish face", from, to });
+      return { level, id };
+    });
+    ctx.report("Finish faces", faces);
+    ctx.label("Set out two floor references");
+  },
+});
+```
+
 ## Ring and radial grid lines of a round building
 
 Draws three concentric ring grid lines (a full circle, a nearly closed ring and a half ring, each a true arc) crossed by eight radial lines, stands a column where each radial crosses the middle ring (building.gridIntersection), anchors a footing to one crossing so it follows the ring, picks one of the two crossings of a diameter with `near`, and shows them on a structural plan. Reports each column's distance from the centre.
@@ -10729,6 +10866,40 @@ export default defineScript({
 });
 ```
 
+## Shorten a drain with a capped inline cleanout
+
+Trims a pitched 4 in. cast iron drain by 2 ft, carrying the inline cleanout, short pieces and named cap without breaking a connection.
+
+Run it: `npm run example -- trim-inline-cleanout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/trim-inline-cleanout.ts`](../../packages/bim-script/examples/trim-inline-cleanout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Move a capped end and its inline cleanout two feet along the pipe's grade.
+// The part, clearance and short spools travel together. Verify access to the
+// plug in the building separately. The command preserves connectivity.
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const run = routes.along(ctx, {
+      id: "demo-trim", level, domain: "pipe", size: routes.pipe(units.in(4), "cast_iron"),
+      system: { id: "demo-trim-san", name: "Cleanout trim", kind: "sanitary" },
+      height: units.ft(-2), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "against_points", capEnd: true,
+      points: [{ x: units.ft(1200), y: units.ft(1100) }, { x: units.ft(1216), y: units.ft(1100) }],
+    });
+    const primaryId = run.segment(1);
+    plumbing.placeAccessory(ctx, { segment: primaryId, at: units.ft(14), partTypeId: "builtin:plumbing-cleanout-inline@1", id: "demo-inline" });
+    routes.trimExtend(ctx, { mode: "axis", primaryId, end: "end", by: units.ft(-2), carryToCap: "demo-trim-f1" });
+    ctx.label("Shorten the drain and move its inline cleanout and cap together");
+    ctx.report("Cleanout and cap", ["demo-inline-part", "demo-trim-f1"].map(id => ctx.model.get(id)));
+  },
+});
+```
+
 ## Vent dead leg trim
 
 Draws a 3 in. PVC vent-through-roof riser with a header tee and a capped dead leg below it, trims the leg back to the tee along the riser's own axis (the tee becomes a 90 degree elbow and the cap goes), then raises the terminal 12 in. above the roof.
@@ -11704,9 +11875,10 @@ export default defineScript({
     const level = building.level(ctx, { name: "Stacked pipe example", elevation: units.mm(30000) });
     const view = documents.planView(ctx, { level, name: "Stacked pipes", scale: 48, discipline: "plumbing",
       crop: { from: point(0, 0), to: point(6000, 4000) } });
-    documents.setView(ctx, view, { offsetStackedRuns: true, stackedRunSpacingMm: 3 });
+    // Pin the cold leader at midspan. Its inline service code slides along the pipe to clear the dot.
+    documents.setView(ctx, view, { offsetStackedRuns: true, stackedRunSpacingMm: 3, showLineCodes: true });
     for (const [name, kind, height, size, anchorT, y] of [
-      ["Cold", "domestic_cold_water", 500, 1, 0.25, 1000],
+      ["Cold", "domestic_cold_water", 500, 1, 0.5, 1000],
       ["Hot", "domestic_hot_water", 750, 0.75, 0.75, 3000],
     ] as const) {
       const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(size), "copper"),
@@ -23558,6 +23730,37 @@ export default defineScript({
 });
 ```
 
+## Shallow box offset on a vertical EMT riser
+
+Routes a plumb conduit through exact XYZ vertices with two 15 degree bends. Reads back their angles and radii.
+
+Run it: `npm run example -- box-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/box-offset.ts`](../../packages/bim-script/examples/box-offset.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A measured two-bend offset from a box. Synthetic, open at both ends. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a 2.5 inch offset using two 15 degree bends on a vertical run." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Box offset example", elevation: units.mm(0) });
+    const point = (x: number, z: number) => ({ x: units.mm(x), y: units.mm(0), height: units.mm(z) });
+    const route = routes.along(ctx, {
+      id: "example-box-offset", level, height: units.mm(200), domain: "conduit",
+      size: routes.conduit(units.in(0.75), "emt"), system: { id: "offset-power", kind: "power" },
+      riseStyle: "vertices",
+      points: [point(0, 200), point(0, 650), point(63.5, 886.985), point(63.5, 1750)],
+    });
+    const path = routes.tracePath(ctx, [route.segment(1), route.segment(2), route.segment(3)]);
+    ctx.report("Bends", path.pieces.filter(p => p.turnDeg).map(p => [p.id, p.turnDeg, p.radiusMm]));
+  },
+});
+```
+
 ## Conduit routes round a column, suggested and measured
 
 Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.
@@ -30392,7 +30595,7 @@ export default defineScript({
 
 ## Review electrical symbols against the drawing legend
 
-Checks for wall receptacles that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
+Checks for wall receptacles that have no host or look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
 
 Run it: `npm run example -- electrical-plan-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/electrical-plan-symbols.ts`](../../packages/bim-script/examples/electrical-plan-symbols.ts).
 
@@ -30409,8 +30612,8 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["electrical-plan-symbol-review"], maxFindings: 20 });
-    ctx.report("Electrical symbols for visual review", {
+    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["electrical-plan-symbol-review", "wall-receptacle-host"], maxFindings: 20 });
+    ctx.report("Electrical symbols and receptacle hosts", {
       total: review.total, findings: review.findings, notChecked: review.not_checked, warning: review.warning,
     });
   },
@@ -43301,7 +43504,7 @@ export default defineScript({
   kind: "layout",
   parameters: {},
   // plumbing.sizeSystem and plumbing.waterReport run calcs that read the model: naming them here brings all they need.
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system", "plumbing.pipe_system"] },
+  reads: { levels: true, kinds: ["sheet", "view", "part_type", "service_catalog"], calc: ["plumbing.size_system", "plumbing.pipe_system"] },
   notes: { publicNote: "Laid out domestic cold/hot water & DHWR recirculation loop with RPZ, IPC sizing, pressure loss calc, and riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
@@ -43474,14 +43677,11 @@ export default defineScript({
     plumbing.setSystemDesign(ctx, "dhwr-1", {
       maxVelocityFps: 4,
       waterTempF: 130,
+      // Let the loop calculation determine flow from heat loss and the temperature drop.
       dhwr: {
         deltaTF: 10,
-        heatLossBtuPerHrFt: 12,
+        heatLossBtuhPerFt: 12,
         maxVelocityFps: 4,
-        supplyTempF: 140,
-        returnTempF: 130,
-        pumpGpm: 6,
-        pumpHeadFt: 12,
       },
     });
 
@@ -45108,9 +45308,10 @@ export default defineScript({
     const latent = own.reduce((sum, s) => sum + Number(s.coolingLatentBtuh) - part(s, "ventilationLatentBtuh"), 0);
 
     // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
+    // Saving the load uses the reheat setpoint on RTU-C1. The room humidity limit is a separate check.
     const selection = mechanical.selectUnit(ctx, {
       unit: unit.id,
-      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value", humiditySetpointPct: reheat_setpoint },
+      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value" },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through", stageWatts: [{ stage: 1, watts: 350 }] },
