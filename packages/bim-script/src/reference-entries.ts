@@ -647,6 +647,13 @@ export default defineScript({
     example: kitExampleSource("layer-packages"),
   },
   {
+    name: "cost.runInsulation",
+    summary: "How much insulation the duct and pipe runs carry, read from each run's own wrap or liner. One line per system, kind, material, thickness and size, with lengthM (straight pieces between fitting faces), centrelineM (through the fittings) and the area of both faces in m² for the straight pieces: onMetalM2 against the duct or pipe, and exposedM2 on the other side. A pipe is taken at its outside diameter. Give waste for a second set of figures; none is assumed. bare lists duct and pipe with no insulation, without saying it needs any. Insulated fittings are in fittingsNotMeasured by type: their insulation isn't in the lines. Runs being taken out are in notMeasured. No prices, laps, tape, jackets or stretch-out. Needs reads: { all: true }.",
+    signature: "runInsulation(ctx: ScriptContext, spec?: RunInsulationSpec): RunInsulationTakeoff",
+    topics: ["duct insulation takeoff", "duct wrap area", "duct liner area", "pipe insulation length", "insulation quantity", "bare duct", "waste", "takeoff", "bill of materials", "M-410"],
+    example: kitExampleSource("run-insulation"),
+  },
+  {
     name: "cost.tileLayout",
     summary: "Lay a tile pattern over one slab, room or floor finish and count it: whole tiles, cut tiles by size, the smallest cut, and the tiles and boxes to order. Give the tile's length, width and joint, the corner it starts from, and the waste; add angle, rowOffset (50 % for half), perBox, and minCut to count thin cuts. Move start and run it again to lose them. Openings drawn in a slab or floor finish are left out; a room is taken as its whole outline. A slope is measured along the slope. Each cut takes a new tile, so offcuts aren't used again. A slab cut by something hosted on it is refused. To print it on a sheet and have it follow the floor, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.tile_layout\", at, { subjectId: floorId, options: { lengthMm: 597, widthMm: 297, jointMm: 3, startXMm: 0, startYMm: 0, rowOffset: 0.5, wastePct: 10, perBox: 8, minCutMm: 75 } }). No prices. Set reads: { all: true }. Edits nothing.",
     signature: "tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout",
