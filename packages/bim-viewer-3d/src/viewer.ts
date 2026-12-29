@@ -2273,7 +2273,58 @@ export class ModelViewer3D {
       // Samples are shared. Replace the sample, never change the material on another draw's sample.
       const sample = object.sample;
       if (isMesh(sample) && sample.material !== material) object.sample = sampleOf(material, sample instanceof THREE.BatchedMesh, sample.receiveShadow);
-    } else if (isMesh(object)) object.material = material;
+    } else if (isMesh(object)) {
+      object.material = material;
+      this.walkUvs?.get(object.geometry)?.(this.visualStyle === "realistic");
+    }
+  }
+
+  private readonly walkUvs = new WeakMap<THREE.BufferGeometry, (realistic: boolean) => void>();
+
+  /**
+   * Shaded stretches one tile across a primitive. Realistic repeats it at real size. Keep the
+   * same vertex buffer and prepare the other UVs only on the first switch. A batch needs one
+   * set per distinct shape, however many times that shape is placed.
+   */
+  private keepWalkUvs(mesh: THREE.Mesh, first: Solid, material: THREE.Material): void {
+    if (!this.walkUvs || first.shape === "mesh" || this.finishOf(first)?.textures?.paint ||
+      !(material instanceof THREE.MeshStandardMaterial && (material.map || wearsPictures(material)))) return;
+    const { geometry } = mesh;
+    const uv = geometry.getAttribute("uv");
+    if (!(uv instanceof THREE.BufferAttribute) || !(uv.array instanceof Float32Array)) return;
+    let shown = this.visualStyle === "realistic";
+    let other: Float32Array | undefined;
+    this.walkUvs.set(geometry, realistic => {
+      if (realistic === shown) return;
+      if (!other) {
+        other = new Float32Array(uv.array.length);
+        const add = (s: Solid, start: number) => {
+          const shape = solidGeometry(s);
+          if (realistic) layPrimitiveAtRealSize(shape);
+          const el = this.lastAuthored?.view.elements[s.elementId];
+          if (el && this.lastAuthored) {
+            const transform = resolveElementMaterialUvTransform(this.lastAuthored.view, el);
+            if (!isIdentityMaterialUvTransform(transform)) applyMaterialUvTransform(shape, transform);
+          }
+          other?.set(shape.getAttribute("uv").array, start * 2);
+        };
+        if (mesh instanceof SolidBatch) {
+          const seen = new Set<number>();
+          mesh.solids.forEach((solid, piece) => {
+            const id = mesh.getGeometryIdAt(piece);
+            if (seen.has(id)) return;
+            seen.add(id);
+            add(solid, mesh.getGeometryRangeAt(id).vertexStart);
+          });
+        } else add(first, 0);
+      }
+      const current = uv.array;
+      if (!(current instanceof Float32Array)) return;
+      uv.array = other;
+      other = current;
+      uv.needsUpdate = true;
+      shown = realistic;
+    });
   }
 
   /** Change just the surfaces that the camera mode affects. No model traversal or scene replacement. */
@@ -2851,8 +2902,7 @@ export class ModelViewer3D {
   private surface(s: Solid, alike = false): THREE.BufferGeometry {
     const textures = this.finishOf(s)?.textures;
     const geometry = paintedSolid(s, textures);
-    // Keep the same texture coordinates when a walk changes lighting and finish.
-    if (s.shape !== "mesh" && !textures?.paint) layPrimitiveAtRealSize(geometry);
+    if (this.visualStyle === "realistic" && s.shape !== "mesh" && !textures?.paint) layPrimitiveAtRealSize(geometry);
     const cut = this.boardCut(s, alike);
     if (cut !== null && !s.mesh?.uvs) layBoards(geometry, cut);
     return geometry;
@@ -3812,6 +3862,7 @@ export class ModelViewer3D {
     }
     if (uv && !isIdentityMaterialUvTransform(uv)) applyMaterialUvTransform(geometry, uv);
     const mesh = new THREE.Mesh(geometry, material);
+    if (modelEl?.kind !== "ceiling") this.keepWalkUvs(mesh, s, material);
     mesh.castShadow = castsShadow(s.group);
     mesh.receiveShadow = true;
     placeSolid(mesh, s);
@@ -3994,6 +4045,8 @@ export class ModelViewer3D {
         const batch = new SolidBatch(own.map((s) => pieceOf(s, material, own.length >= COPIES)), material, this.palette.edge);
         // An edit has its lines at once. A building that opens gets them a little each frame, once it stands (`tick`).
         if (this.palette.edge.visible) batch.outline(() => meshes.outlined < OUTLINED_AT_ONCE);
+        const first = batch.solids[0];
+        if (first) this.keepWalkUvs(batch, first, material);
         shadeBatch(batch, this.batchesShaded);
         return { object: holdStill(batch), elementId: batch.solids[0]?.elementId ?? asElementId(""), solids: batch.solids, lines: batch };
       } };
