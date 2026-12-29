@@ -1535,13 +1535,21 @@ function ApprovalListActions({ item, outdated }: { item: PendingApproval; outdat
   );
 }
 
-export function approvalsPage(config: WebConfig, user: UserRow, items: readonly PendingApproval[], hosted: readonly HostedApprovalCard[] = [], unavailable = false): string {
+export function approvalsPage(config: WebConfig, user: UserRow, items: readonly PendingApproval[], hosted: readonly HostedApprovalCard[] = [],
+  unavailable = false, navigation?: { back: boolean; next: string | undefined }): string {
+  const more = navigation?.next && <Button asChild variant="outline"><a href={`/approvals?after=${navigation.next}`}>More requests</a></Button>;
   const outdated = new Map(waitingApprovalsOf(user.id).map((w) => [w.id, w.outdated]));
   return page(
     <>
       <PageTitle lede="Review a request and its exact scope before choosing what happens next.">Approvals</PageTitle>
       {unavailable && <p role="alert">Project checkpoints are unavailable. <a href="/approvals">Reload approvals</a></p>}
-      {items.length === 0 && hosted.length === 0 && !unavailable ? (
+      {(more || navigation?.back) && <nav aria-label="Project requests" className="flex flex-wrap items-center gap-3">
+        {navigation?.back && <Button asChild variant="outline"><a href="/approvals">Back to first requests</a></Button>}
+        {more && <span>{hosted.length} project {hosted.length === 1 ? "request" : "requests"} on this page. More available.</span>}
+        {more}
+      </nav>}
+      {navigation?.back && !hosted.length && !more && <p>No more project requests on this page.</p>}
+      {!items.length && !hosted.length && !unavailable && !navigation?.back && !more ? (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>Nothing waiting</EmptyTitle>
@@ -1574,6 +1582,7 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
         </ul>
       )}
       {hosted.length ? <ul className="flex flex-col gap-3" aria-label="Project checkpoints">{hosted.map(item => <li key={item.id}><Card><CardHeader><CardTitle>{item.title}</CardTitle><CardDescription>{item.summary}</CardDescription></CardHeader><CardFooter><Button asChild variant="outline"><a href={`/approvals/${item.id}`}>Review request</a></Button></CardFooter></Card></li>)}</ul> : null}
+      {hosted.length > 1 && more}
     </>,
     { title: "Approvals", user: frameUser(user), quote: config.quote, current: "approvals" },
   );

@@ -42,7 +42,7 @@ import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
-import { parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
+import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalTitle, needsReviewAccess } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
@@ -147,7 +147,7 @@ function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   return req.socket.remoteAddress ?? "?";
 }
 
-export type { HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
+export type { HostedApprovalPage, HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
 export type { ModelReview, ModelReviewProvider, ModelReviewTarget, ReviewDetail, ReviewProposal, ReviewAlternativeRequest, ReviewAlternativeResponse } from "./model-reviews";
 
 /** Identity read from the app's existing native session, never from a request body. */
@@ -2534,15 +2534,24 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!options.approvalProvider) return html(res, 200, approvalsPage(config, user, pending));
       try {
         const login = await checkpointSession();
-        let hosted: ReturnType<typeof parseHostedApprovalList>;
+        const provider = options.approvalProvider;
+        const position = approvalPosition(url.searchParams);
+        if (provider.listPage && !position.success) {
+          return html(res, 400, messagePage(config, user, "Invalid request page", "Open Approvals to see current requests.", { href: "/approvals", label: "Back to approvals" }), { "cache-control": "no-store" });
+        }
+        const after = provider.listPage && position.data?.[0];
+        let hosted: ReturnType<typeof parseHostedApprovalPage>;
         try {
-          hosted = parseHostedApprovalList(await options.approvalProvider.list(login.target));
+          hosted = provider.listPage
+            ? parseHostedApprovalPage(await provider.listPage(login.target, after), after)
+            : { items: parseHostedApprovalList(await provider.list(login.target)) };
         } catch {
           await login.recheck();
           return html(res, 503, approvalsPage(config, user, pending, [], true), { "cache-control": "no-store" });
         }
         await login.recheck();
-        return html(res, 200, approvalsPage(config, user, pending, hosted.filter(item => !pending.some(existing => existing.id === item.id))), { "cache-control": "no-store" });
+        const cards = hosted.items.filter(item => !pending.some(existing => existing.id === item.id));
+        return html(res, 200, approvalsPage(config, user, after ? [] : pending, cards, false, { back: !!after, next: hosted.next }), { "cache-control": "no-store" });
       } catch {
         return html(res, 503, messagePage(config, user, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
       }
