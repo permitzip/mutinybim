@@ -50,7 +50,7 @@ export function egressRouteSheetSpec(model: ModelState, request: CalcSheetBuildR
       { key: "open", label: "Routes not shown to be continuous", unit: "1", bind: { from: "typed", value: open }, basis: `of ${report.routes.length} named by a person` },
     ],
     lookups: [], steps: [], checks: [],
-    citations: [{ section: "Read from", note: "Everything modeled between 50 mm and 2 m above the floor, and holes in it. Not read: door locks and swings, headroom, rails, ramps, signs, lighting and people. No code is applied." }],
+    citations: [{ section: "Read from", note: "Everything modeled between 50 mm and 2 m above the floor, and holes in it. Not read: linked models, door locks, headroom, rails, ramps, signs, lighting and people. No code is applied." }],
     sections: [
       { title: "Routes", headers: ["Route", "Result", "Length"], rows: report.routes.map((r) => [r.name, WORDS[r.status], r.lengthMm === null ? "Not measured" : `${long(r.lengthMm)}${r.overLongest ? ", over your longest" : ""}`]) },
       {

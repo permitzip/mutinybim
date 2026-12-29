@@ -3,7 +3,7 @@ import { egressRoutes, type EgressReport, type EgressRouteSpec } from "@permitzi
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking } from "./working";
+import { onCompleteWorking, sliceOf } from "./working";
 
 export interface EgressRoutesSpec {
   /** Each route's name and the places it goes through in order: rooms, doors and stairs by id, number or mark. */
@@ -16,7 +16,7 @@ export interface EgressRoutesSpec {
   readonly longest?: Measure;
   /** The longest two routes from one place may run together. */
   readonly longestShared?: Measure;
-  /** Ids in `unreadIds`, such as a ground surface, that a person looked at and says are not in the way. */
+  /** Ids in `unreadIds` or `linkedNearIds`, such as a ground surface or a linked wall you go through at a door, that a person looked at and says are not in the way. */
   readonly setAside?: readonly string[];
 }
 
@@ -34,10 +34,18 @@ export function readEgressRoutes(ctx: ScriptContext, spec: EgressRoutesSpec): Eg
   const widthMm = mm(spec.width, "width");
   if (widthMm === undefined) throw new ScriptRunError("building.egressRoutes: give width, the clear width each route must have.");
   const doorWidthMm = mm(spec.doorWidth, "doorWidth"), longestMm = mm(spec.longest, "longest"), longestSharedMm = mm(spec.longestShared, "longestShared");
+  const slice = sliceOf(ctx), linked = slice?.linkedSources ?? [];
+  const loaded = new Set(linked.filter((s) => s.elements.length > 0 || s.verifiedEmpty).flatMap((s) => [s.modelId, s.linkId ?? s.modelId]));
+  const linkedUnread = [
+    ...(slice?.linkedUnread ?? []), ...linked.filter((s) => s.partlyRead).map((s) => s.label),
+    ...ctx.model.linkedModels().filter((l) => !loaded.has(l.id)).map((l) => l.name),
+    ...(slice?.linkedIncomplete && !slice.linkedUnread?.length && !linked.some((s) => s.partlyRead) ? ["some not named"] : []),
+  ];
   return onCompleteWorking(ctx, "building.egressRoutes", (model) => {
     const read = egressRoutes(model, {
       routes: spec.routes, widthMm, ...(doorWidthMm === undefined ? {} : { doorWidthMm }), ...(longestMm === undefined ? {} : { longestMm }),
       ...(longestSharedMm === undefined ? {} : { longestSharedMm }), ...(spec.setAside ? { setAside: spec.setAside } : {}),
+      linked, linkedUnread,
     });
     if ("refused" in read) throw new ScriptRunError(`building.egressRoutes: ${read.refused}`);
     return read;

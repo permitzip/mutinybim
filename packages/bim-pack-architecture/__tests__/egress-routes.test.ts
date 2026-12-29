@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { findImpactedSheets, segmentOutlineDistance, withUpgradePolicy, type Command, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { findImpactedSheets, segmentOutlineDistance, withUpgradePolicy, type BimElement, type Command, type LinkedSurfaceSource, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { EGRESS_ROUTE_SHEET_ID, egressRoutes, egressRouteSheetSpec, parseEgressRoutes, type EgressReport, type EgressRouteOptions } from "../src";
+import { doorLeafSweeps, EGRESS_ROUTE_SHEET_ID, egressRoutes, egressRouteSheetSpec, parseEgressRoutes, type EgressReport, type EgressRouteOptions } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -179,6 +179,74 @@ describe("egressRoutes", () => {
     expect(read(m)).toMatchObject({ unreadIds: ["odd"], setAsideIds: [] });
     expect(read(m, { setAside: ["odd"] })).toMatchObject({ unreadIds: [], setAsideIds: ["odd"], routes: [{ status: "continuous" }] });
     expect(egressRoutes(m, { routes: [OFFICE], ...WIDTHS, setAside: ["gone"] })).toEqual({ refused: "gone to set aside isn't in the model." });
+  });
+
+  // #264: a linked wall used to be passed over in silence, and the way called clear.
+  describe("linked models", () => {
+    const G = 20_000;
+    const source = (elements: LinkedSurfaceSource["elements"], more: Partial<LinkedSurfaceSource> = {}): LinkedSurfaceSource => ({ modelId: "arch", linkId: "link-a", label: "Architect", elements, ...more });
+    const body = (globalId: string, x0: number, x1: number, z0: number, z1: number, more: Partial<LinkedSurfaceSource["elements"][number]> = {}): LinkedSurfaceSource["elements"][number] =>
+      ({ globalId, name: globalId, ifcClass: "IfcWall", kind: "wall", box: [x0, 0, z0, x1, 6000, z1], ...more });
+    const last = (r: EgressReport) => r.routes[0]?.legs[3];
+
+    it("doesn't call a way clear through a linked wall, until a person sets that wall aside", () => {
+      const linked = [source([body("wall-1", 11_000, 11_100, G, G + 2800)])];
+      const found = read(model(), { linked });
+      expect(last(found)).toMatchObject({ status: "unknown", linkedNear: ["linked:link-a:wall-1"], blockedBy: [], basis: expect.stringContaining("1 linked body stands on it") });
+      expect(last(found)?.lengthMm).toBeGreaterThan(0);
+      expect(found).toMatchObject({ linkedNearIds: ["linked:link-a:wall-1"], routes: [{ status: "unknown", lengthMm: null }] });
+      const aside = read(model(), { linked, setAside: ["linked:link-a:wall-1"] });
+      expect(aside).toMatchObject({ linkedNearIds: [], setAsideIds: ["linked:link-a:wall-1"], routes: [{ status: "continuous" }] });
+      expect(egressRoutes(model(), { routes: [OFFICE], ...WIDTHS, linked, setAside: ["linked:link-a:other"] })).toEqual({ refused: expect.stringContaining("linked:link-a:other") });
+    });
+
+    it("passes a linked body at another height, off the way, or that is only a room", () => {
+      const linked = [source([
+        body("floor", 0, 12_000, G - 200, G), body("beam", 11_000, 11_100, G + 2000, G + 2400), body("upstairs", 11_000, 11_100, G + RISE + 100, G + RISE + 2800),
+        body("room", 0, 12_000, G, G + 2800, { kind: "space", ifcClass: "IfcSpace" }), body("west", 100, 300, G, G + 2800),
+        // Its box crosses the way, its outline doesn't.
+        body("corner", 9000, 12_000, G, G + 2800, { hull: [9000, 5800, 9100, 6000, 9000, 6000] }),
+      ])];
+      expect(read(model(), { linked })).toMatchObject({ linkedNearIds: [], routes: [{ status: "continuous" }] });
+      // One millimetre more of the beam or the floor and it is in the way.
+      expect(last(read(model(), { linked: [source([body("beam", 11_000, 11_100, G + 1999, G + 2400)])] }))?.status).toBe("unknown");
+      expect(last(read(model(), { linked: [source([body("curb", 11_000, 11_100, G, G + 51)])] }))?.status).toBe("unknown");
+    });
+
+    it("says a way isn't known where a linked model wasn't read", () => {
+      const r = read(model(), { linkedUnread: ["Structure", "Structure"] });
+      expect(r).toMatchObject({ linkedUnread: ["Structure"], routes: [{ status: "unknown", lengthMm: null }] });
+      expect(last(r)?.basis).toContain("linked models weren't fully read (Structure)");
+      // What this model itself puts in the way is still known.
+      expect(read(model(cabinet("box", "U", 4200, 100, 700, 5800)), { linkedUnread: ["Structure"] }).routes[0]?.status).toBe("obstructed");
+    });
+  });
+
+  describe("doors", () => {
+    const opens = (m: ModelState, stops: readonly string[], doorId = "d1") => read(m, { routes: [{ name: "A", stops }] }).routes[0]?.legs.flatMap((l) => l.doors).find((d) => d.id === doorId);
+    const hall = cmd({ type: "create_space", spaces: [{ spaceId: "hall", number: "202", name: "Hall", levelId: "U", outline: rect(4100, 3500, 11_900, 5900) }] });
+    const swing = (value: string) => cmd({ type: "set_element_values", elementIds: ["d1"], values: { "architecture.door_swing": value } });
+    const operation = (value: string) => cmd({ type: "set_element_values", elementIds: ["d1"], values: { "architecture.door_operation": value } });
+
+    it("says which way a door opens for the way someone walks", () => {
+      for (const [value, sign] of [["INWARD", 1], ["OUTWARD", -1]] as const) {
+        const m = model(hall, swing(value)), leaf = doorLeafSweeps(m.elements.d1 as BimElement, m.elements)?.[0];
+        // The wall runs up the page at x = 4,000, so its left normal points west, back into the office.
+        expect(Math.sign(leaf?.out.x ?? 0)).toBe(-sign);
+        expect(opens(m, ["201", "202"])).toMatchObject({ leaves: 1, opens: sign === 1 ? "against_travel" : "with_travel" });
+        expect(opens(m, ["202", "201"])).toMatchObject({ leaves: 1, opens: sign === 1 ? "with_travel" : "against_travel" });
+        // Stopping at the door, or setting out from it, reads the same.
+        expect(opens(m, ["201", "D1"])?.opens).toBe(opens(m, ["201", "202"])?.opens);
+        expect(opens(m, ["D1", "202"])?.opens).toBe(opens(m, ["201", "202"])?.opens);
+      }
+    });
+
+    it("reads a double-acting and a sliding door, and changes no status for either", () => {
+      const both = model(hall, operation("DOUBLE_SWING_LEFT")), slides = model(hall, operation("SLIDING_TO_LEFT"));
+      expect(opens(both, ["201", "202"])).toMatchObject({ opens: "both" });
+      expect(opens(slides, ["201", "202"])).toMatchObject({ leaves: 0, opens: "no_swing" });
+      for (const m of [both, slides]) expect(read(m).routes[0]?.status).toBe("continuous");
+    });
   });
 
   it("refuses in plain words", () => {
