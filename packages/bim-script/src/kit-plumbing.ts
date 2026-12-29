@@ -1566,15 +1566,18 @@ export interface DrainFallReport {
 
 function readFallBasis(basis: FallBasis | undefined, field: string) {
   if (basis === undefined) return null;
+  // Each is read once, so the ratio comes from the lengths that were checked.
+  const drop = basis?.drop, per = basis?.per;
+  const fall = drop?.value, run = per?.value;
   if (!basis || typeof basis.source !== "string" || !basis.source.trim() ||
-      basis.drop?.kind !== "length" || basis.per?.kind !== "length" ||
-      !Number.isFinite(basis.drop.value) || !Number.isFinite(basis.per.value) ||
-      basis.drop.value < 0 || basis.per.value <= 0 || !Number.isFinite(basis.drop.value / basis.per.value)) {
+      drop?.kind !== "length" || per?.kind !== "length" ||
+      !Number.isFinite(fall) || !Number.isFinite(run) ||
+      fall < 0 || run <= 0 || !Number.isFinite(fall / run)) {
     throw new ScriptRunError(`plumbing.drainFall needs a sourced ${field} with a nonnegative drop and positive horizontal length (per).`);
   }
-  refuseExtraUnit(basis.drop, `plumbing.drainFall ${field} drop`);
-  refuseExtraUnit(basis.per, `plumbing.drainFall ${field} per`);
-  return { ratio: basis.drop.value / basis.per.value, source: basis.source.trim() };
+  refuseExtraUnit(drop, `plumbing.drainFall ${field} drop`);
+  refuseExtraUnit(per, `plumbing.drainFall ${field} per`);
+  return { ratio: fall / run, source: basis.source.trim() };
 }
 
 /** Where a proposed cleanout goes along its pipe: the fields the cleanout proposer adds to a general proposal. */

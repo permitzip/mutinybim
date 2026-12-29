@@ -85,6 +85,18 @@ it("rejects a labelled function where a plain length belongs", async () => {
   await expect(run((ctx, _, value) => partial(plumbing.drainFall, ctx, { segment: "s", upstream: "start", downstream: "end", design: { drop: value, per: ft(1), source: "Design" } }), drop)).rejects.toThrow("extra unit field");
 });
 
+it("works a drain's fall from the lengths it checked, when one changes between reads", async () => {
+  let reads = 0;
+  const design = { drop: inch(0.5), get per() { return ++reads % 2 ? ft(1) : { kind: "length", value: 1, unit: "ft" }; }, source: "Design" };
+  await expect(run((ctx) => partial(plumbing.drainFall, ctx, { segment: "s", upstream: "start", downstream: "end", design }), null)).rejects.toThrow("Read a pipe segment");
+  expect(reads).toBe(1);
+});
+
+it("takes a plain length whose kind is worked out when read", async () => {
+  const worked = { get kind() { return "length"; }, value: 3.048 };
+  expect(JSON.stringify(await run((ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation }), worked))).toContain('"elevationMm":3048');
+});
+
 it("converts and passes on the lengths of a route review", async () => {
   const read: unknown[] = [];
   await run((ctx, level) => {

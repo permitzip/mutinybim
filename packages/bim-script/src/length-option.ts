@@ -18,7 +18,7 @@ function refuseLabel(length: object, what: string): void {
  * the label would be ignored and the value read at the wrong scale. Anything
  * that isn't a length is left for the caller's own checks. */
 export function refuseExtraUnit(value: { readonly kind?: unknown } | number | null | undefined, what: string): void {
-  if (!value || (typeof value !== "object" && typeof value !== "function") || !("kind" in value)) return;
+  if (!value || (typeof value !== "object" && typeof value !== "function") || !("kind" in value) || !("unit" in value || "units" in value)) return;
   // A reader may rebuild a measure from kind and value before converting it.
   // Check the original object without giving a getter a second chance to hide a label.
   const kind = Object.getOwnPropertyDescriptor(value, "kind");
