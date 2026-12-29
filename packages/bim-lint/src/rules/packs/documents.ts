@@ -219,7 +219,10 @@ export const documentRules: readonly RuleDef[] = [
             ? frameForViewport(ctx.model, v, view) : v;
           const r = { id: v.id, name, x0: center.x - size.x / 2, y0: center.y - size.y / 2, x1: center.x + size.x / 2, y1: center.y + size.y / 2 };
           boxes.push(r);
-          if (r.x0 < -1 || r.y0 < -1 || r.x1 > paper.x + 1 || r.y1 > paper.y + 1) {
+          // A completely off-paper schedule is pulled back for printing. Still flag
+          // its stored placement for repair, but use the printed box for overlaps.
+          const rescued = Math.abs(r.x0 - (v.center.x - v.size.x / 2)) > 1 || Math.abs(r.y0 - (v.center.y - v.size.y / 2)) > 1;
+          if (rescued || r.x0 < -1 || r.y0 < -1 || r.x1 > paper.x + 1 || r.y1 > paper.y + 1) {
             ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, v.id], at: noAt(), message: clip(`${name} hangs off sheet ${el.number}'s paper`), fix: { tool: "bim_edit_viewport", hint: "move or crop it onto the sheet" } });
           }
         } catch (err) {

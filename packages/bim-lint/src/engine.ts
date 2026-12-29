@@ -562,7 +562,7 @@ export class LintEngine {
     // Documents the edit touched, and the ones related to them.
     const docRules = rules.filter((r) => r.scope === "document");
     if (docRules.length > 0) {
-      for (const id of this.documentTargets(model, scope)) {
+      for (const id of this.documentTargets(model, scope, opts.previous)) {
         const el = model.elements[id];
         if (!el) continue;
         for (const r of docRules) {
@@ -754,7 +754,7 @@ export class LintEngine {
     return el.partition?.level ?? "";
   }
 
-  private documentTargets(model: ModelState, scope: LintScope): string[] {
+  private documentTargets(model: ModelState, scope: LintScope, previous?: ModelState | null): string[] {
     const targets = new Set<string>();
     if (scope.all) {
       for (const el of elementValues(model.elements)) if ((el.kind === "view" || el.kind === "sheet") && !el.deleted) targets.add(el.id);
@@ -777,7 +777,9 @@ export class LintEngine {
     }
     // A model edit can resize an untouched schedule. Use the row engine's
     // dependencies and cached paper rows, including the kinds a deletion read.
-    if (scope.changedKinds?.size) {
+    // A check limited to ids has no precomputed edit kinds. Use the same fallback as other readers.
+    const changedKinds = scope.changedKinds ?? kindsChangedIn(scope.changed, model, previous);
+    if (changedKinds === null || changedKinds.size > 0) {
       index ??= documentIndex(model);
       for (const [viewId, placements] of index.placementsByView) {
         const view = model.elements[viewId];
@@ -788,7 +790,7 @@ export class LintEngine {
             const def = props?.scheduleV2 ?? (props?.schedule && scheduleV1ToV2(props.schedule));
             if (!def || def.presentation.kind !== "list" || def.source.kind === "static") continue;
             const reads = scheduleRowsOf(model, def, props).reads;
-            if (reads && !reads.whole && !reads.connections && !reads.kinds.some(k => scope.changedKinds?.has(k))) continue;
+            if (changedKinds && reads && !reads.whole && !reads.connections && !reads.kinds.some(k => changedKinds.has(k))) continue;
           } catch (err) {
             // not skipped: all placements below stay in scope and the sheet rule reports any measurement failure.
             console.error("[bim-lint] a schedule could not be evaluated for scope", { viewId, err });
