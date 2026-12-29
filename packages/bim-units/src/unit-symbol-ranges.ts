@@ -27,7 +27,11 @@ const REST = `(?:[\u00b7\u22c5*/-]\\(?(?:${SYMBOL}|${CAPITAL_UNIT}|${LOOSE}|\u00
 /** Match the whole gauge unit before checking the final letter boundary:
  * neither mmHg nor inHg has a word break before the fluid. */
 const GAUGE = `(?:mm|cm|in|ft|")\\.?${SPACE}?(?:Hg|[Ww]\\.?[GgCc]\\.?|H[2\u2082]O)`;
-const UNIT = new RegExp(`(?<![\\p{L}\\p{M}_])(?:${GAUGE}|${SYMBOL}|${LEAD}|${AFTER_NUMBER}|${HEADING})${END}${POWER}${REST}`, "gu");
+// Only a lowercase ASCII letter can start any of the context-dependent
+// spellings. Test that first so a long run of digits or padding isn't
+// rescanned backwards from every position in it.
+const CONTEXT_UNIT = `(?=[a-z])(?:${AFTER_NUMBER}|${HEADING})`;
+const UNIT = new RegExp(`(?<![\\p{L}\\p{M}_])(?:${GAUGE}|${SYMBOL}|${LEAD}|${CONTEXT_UNIT})${END}${POWER}${REST}`, "gu");
 const SMALL_LETTER = /\p{Ll}/u;
 const SYMBOL_LETTER = /[\u00b5\u0370-\u03ff\u1f00-\u1fff]/;
 const PROTECTED_TEXT = new RegExp(`${UNIT.source}|${SYMBOL_LETTER.source}+`, "gu");

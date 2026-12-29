@@ -28,6 +28,10 @@ function preservedRanges(text: string): readonly (readonly [number, number])[] {
   return ids.length ? [...units, ...ids].sort((a, b) => a[0] - b[0]) : units;
 }
 
+// Numbers, marks and already capitalized ASCII labels are unchanged under
+// either policy, including any protected identifiers and unit symbols.
+const unchangedAscii = (text: string): boolean => !/[a-z\u0080-\uffff]/.test(text);
+
 /** Each character of `text` (by code point) as a drawing prints it. One can print as two: `ß` is `SS`. */
 export function drawnCharacters(text: string): string[] {
   const ranges = preservedRanges(text);
@@ -50,6 +54,7 @@ export function drawnCharacters(text: string): string[] {
  * spacing match it. Doing it twice changes nothing.
  */
 export function drawingCaps(text: string): string {
+  if (unchangedAscii(text)) return text;
   return drawnCharacters(text).join("");
 }
 
@@ -75,4 +80,4 @@ export function withDrawingCapitals<T>(enabled: boolean, layout: () => T): T {
 
 export const measuringCapitals = (): boolean => capitals;
 export const drawingText = (text: string): string => capitals ? drawingCaps(text) : text;
-export const layoutCharacters = (text: string): readonly string[] => capitals ? drawnCharacters(text) : [...text];
+export const layoutCharacters = (text: string): readonly string[] => capitals && !unchangedAscii(text) ? drawnCharacters(text) : [...text];

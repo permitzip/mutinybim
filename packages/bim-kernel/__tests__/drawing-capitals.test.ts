@@ -22,6 +22,21 @@ function sheet() {
 }
 
 describe("capitals on drawings", () => {
+  it("recognizes unit starts after padded cells and long numeric fields", () => {
+    const digits = "7".repeat(4096);
+    const padding = " ".repeat(4096);
+    for (const [input, expected] of [
+      [digits + "m", digits + "m"],
+      [padding + "in.", padding + "in."],
+      ["Width," + digits + ",sec,", "WIDTH," + digits + ",sec,"],
+      ["Reading " + digits + " in the room", "READING " + digits + " IN THE ROOM"],
+      ["Time (min), area 25 ha, 3+ fc", "TIME (min), AREA 25 ha, 3+ fc"],
+    ] as const) {
+      expect(drawingCaps(input)).toBe(expected);
+      expect(drawingCaps(expected)).toBe(expected);
+    }
+  });
+
   it("keeps case-sensitive IFC GlobalIds intact alongside ordinary drawing labels and units", () => {
     const id = "2O2Fr$t4X7Zf8NOew3FLOH";
     const text = `wall-1 (${id}), 25 mm`;
