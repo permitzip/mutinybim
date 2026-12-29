@@ -33,7 +33,7 @@ const size = (input: RunSize) => {
       materialId: input.materialId ?? null };
   }
 };
-/** A measure is in meters already. A unit label would make it one that scripts can't convert or pass on. */
+/** A measure is in meters already. Some Civil script calls refuse a length with a unit label. */
 const mm = (value: number) => ({ kind: "length" as const, value: value / 1000 });
 
 /** One deliberately bounded selection, not an installed-stock, capacity, or export claim. */

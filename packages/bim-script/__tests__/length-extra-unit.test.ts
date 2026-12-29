@@ -105,8 +105,11 @@ it("reads a contact point's and a route's lengths once", async () => {
 });
 
 it("takes a plain length whose kind is worked out when read", async () => {
-  for (const more of [{}, { unit: "m" }]) {
-    const worked = { ...more, get kind() { return "length"; }, value: 3.048 };
+  const labeled = Object.create({ unit: "m" }) as object;
+  for (const worked of [
+    { get kind() { return "length"; }, value: 3.048 }, { get kind() { return "length"; }, value: 3.048, unit: "m" },
+    { kind: "length", value: 3.048, get unit() { return "m"; } }, Object.assign(labeled, { kind: "length", value: 3.048 }),
+  ]) {
     expect(JSON.stringify(await run((ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation }), worked))).toContain('"elevationMm":3048');
   }
 });
