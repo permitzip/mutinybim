@@ -11330,6 +11330,16 @@ export interface UnderlayOpeningImpactReport {
     readonly removedExample?: UnderlayLineworkComparison["removed"][number];
   }[];
 }
+export type PdfMarkupStyle = "highlight" | "rect" | "arrow";
+export type PdfMarkupEvidence = DocumentEvidenceAnchor & { readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region: EvidenceRegion } };
+export interface PdfMarkupSpec {
+  readonly elementIds: readonly string[]; readonly note: string; readonly style: PdfMarkupStyle; readonly evidence: DocumentEvidenceAnchor;
+}
+export interface PdfMarkup extends PdfMarkupSpec {
+  readonly id: string; readonly version: number; readonly status: "open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope";
+  readonly evidence: PdfMarkupEvidence;
+}
+export interface PdfMarkupFilter { readonly assetRef?: string; readonly digest?: string; readonly page?: number; readonly elementId?: string }
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
