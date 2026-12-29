@@ -1653,6 +1653,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical.setBranchWire", "voltage drop", "equipment ground", "EGC", "branch circuit", "panel schedule", "NEC 250.122(B)"],
   },
   {
+    name: "raceway-cost",
+    title: "Compare conduit costs for splitting EMT or upsizing conductors",
+    fixture: "showcase",
+    builds: "Use E-104 geometry and synthetic rates to compare installed cost. Reject an inexpensive bundle on ampacity, then rank split runs and larger copper.",
+    topics: ["electrical.compareRacewayCosts", "raceway cost", "conduit costs", "conduit optimization", "cheapest conduit", "installed cost", "routing alternatives", "labor", "wire upsizing", "takeoff", "E-104"],
+  },
+  {
     name: "raceway-adjustment",
     title: "Check assigned EMT fill and current-carrying conductors",
     fixture: "showcase",

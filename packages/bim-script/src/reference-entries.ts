@@ -5010,6 +5010,13 @@ export default defineScript({
     topics: ["branch wire", "voltage drop", "upsize wire", "equipment ground", "grounding conductor", "EGC", "panel schedule wire", "manual wire override", "NEC 250.122(B)"],
   },
   {
+    name: "electrical.compareRacewayCosts",
+    summary: "Compare installed cost of splitting conduit runs vs upsizing wire. Use reads.kinds run_segment and determination. Study 2–12 alternatives for the same 1–24 ordinary, single-phase, noncontinuous branches using the recorded NEC. For each EMT group supply length template segmentIds (QTO straight lengths only), extraLengthM for bends, metric designator and each circuit id and size. Two Cu THHN current carriers plus one full-size ground per circuit. Check Chapter 9 fill, 310.15 adjustment, 110.14 terminals, conservative 240.4 protection and Table 9 voltage drop. Give material and labor per metre plus fixed fittings, supports and labor per option in one currency's minor units. Excludes failed or unpriced choices. First declared tie wins. This read neither infers installed circuits nor changes routes. Check continuity, local rules and equipment separately.",
+    signature: "compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison",
+    example: kitExampleSource("raceway-cost"),
+    topics: ["raceway cost", "compare raceway costs", "electrical routing cost", "cheapest raceway", "wire and conduit labor", "conduit alternatives", "installed cost", "conduit cost", "wire cost", "installed raceway cost", "compare conduit costs", "raceway optimization", "routing alternatives", "split conduits", "conductor upsizing", "wire labor", "conduit takeoff", "EMT alternatives", "electrical.raceway_cost"],
+  },
+  {
     name: "electrical.conduitReview",
     summary: "Read electrical.conduit_fill for one assigned EMT segment. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary EMT over 24 inches and one complete set per link. No automatic path inference, ambient correction or final ampacity.",
     signature: "conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview",
