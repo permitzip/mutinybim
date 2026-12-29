@@ -6,7 +6,7 @@ import {
   type Bounds, type Poly, type Seg, type TextBox,
 } from "../drawing/annotation-geometry";
 import type { Primitive } from "../drawing/sheet";
-import { boxToPaper, paperToBox, type TextBlock } from "./text-note";
+import { boxToPaper, paperToBox, textExtent, type TextBlock } from "./text-note";
 
 /**
  * Automatic leader routing (Phase 5B-3).
@@ -157,18 +157,6 @@ const pr = (p: Vec2): Vec2 => ({ x: r3(p.x), y: r3(p.y) });
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Candidate paths in the fixed order, in paper mm. */
-/** Where the note's words are, in its own axes: the box around its non-empty lines (the whole box when it has none). */
-function textExtent(block: TextBlock): { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } {
-  const lines = block.layout.lines.filter((l) => l.pieces.some((p) => p.text.trim().length > 0));
-  if (lines.length === 0) return { left: 0, right: block.layout.width, top: 0, bottom: block.layout.height };
-  return {
-    left: Math.min(...lines.map((l) => l.left)),
-    right: Math.max(...lines.map((l) => l.right)),
-    top: Math.min(...lines.map((l) => l.top)),
-    bottom: Math.max(...lines.map((l) => l.top + l.height)),
-  };
-}
-
 /** The note's words as a paper outline, pulled in by `OWN_TEXT_SHRINK_MM`: no leg may run back through it. */
 function ownTextOutline(block: TextBlock): Poly {
   const e = textExtent(block);

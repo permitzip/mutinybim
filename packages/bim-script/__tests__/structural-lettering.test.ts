@@ -83,6 +83,18 @@ describe("notes on a profiled view", () => {
     expect(route(await drawn(false, arranged))).toBeUndefined();
   });
 
+  it("starts a placed landing at the words, not at the far edge of a wide box", async () => {
+    const landing = async (profiled: boolean) => {
+      const m = await drawn(profiled, (ctx, view) => {
+        drafting.note(ctx, { view, at: p(-40, 4), width: units.mm(80), text: "CAP", leaders: [{ to: p(0, 0), elbow: p(-6, 2), arrow: "filled_arrow" }] });
+      });
+      const lines = buildViewScene(m, asElementId("v")).scene.primitives.filter((q) => q.kind === "line" && q.noteId !== undefined) as Array<Extract<Primitive, { kind: "line" }>>;
+      return lines[0]!.a.x;
+    };
+    // The box is 80 mm wide on paper and the word a few millimetres: the landing moves most of that way back.
+    expect((await landing(false)) - (await landing(true))).toBeGreaterThan(45);
+  });
+
   it("puts a note on its target's side when an elevation datum stands far off to one side", async () => {
     const m = await drawn(true, (ctx, view) => {
       drafting.region(ctx, { view, rect: { at: p(-12, -24), width: units.in(24), height: units.in(24) }, hatch: "concrete" });
