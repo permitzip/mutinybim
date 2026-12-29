@@ -621,7 +621,7 @@ export class ModelViewer3D {
       return el?.kind === "wall" ? el : null;
     },
     units: () => unitSystemOf(this.lastAuthored?.view),
-    guest: () => this.options.guest || this.walksAsGuest,
+    guest: () => this.walksAsGuest,
     touched: (touch) => {
       // An edit landed or they let go: the ghost is worked out from the wall as it is now.
       const wall = touch && touch.wallId === this.wallGhost?.wall.id ? this.wristHost.wall(touch.wallId) : null;
@@ -988,6 +988,7 @@ export class ModelViewer3D {
     private readonly container: HTMLElement,
     private readonly options: ViewerOptions,
   ) {
+    this.walksAsGuest = options.guest ?? false;
     this.elevations = options.elevations ?? DEFAULT_ELEVATIONS;
     this.palette = new ViewerPalette(options.colors);
     const redraw = () => this.requestRedraw();
@@ -5492,7 +5493,7 @@ export class ModelViewer3D {
       light: (atmosphere) => this.setWalkLook(atmosphere),
       steady: (on) => this.setSteadyLight(on),
       others: () => (id === undefined ? [] : this.together?.others() ?? []),
-      guest: (connection) => (connection === "" ? this.options.guest || this.walksAsGuest : this.together?.isGuest(connection) ?? false),
+      guest: (connection) => (connection === "" ? this.walksAsGuest : this.together?.isGuest(connection) ?? false),
       tell: (said, runs) => { if (id !== undefined) this.together?.say({ id, said, ...(runs ? { runs } : {}) }); },
     }, game, report);
     this.gameRun = run;
@@ -5530,7 +5531,7 @@ export class ModelViewer3D {
   shareWalk(publish: (pose: WalkPose | null) => void, count: (n: number) => void, guest = false) {
     this.endSharedWalk();
     if (!this.gameWalkOn) return;
-    this.walksAsGuest = guest;
+    this.walksAsGuest = guest || this.options.guest === true;
     const walk = new WalkTogether(this.scene, publish, count,
       () => this.walkUse?.takePending(), (action, pose, from) => {
         const receive = () => this.walkUse?.receive(action, pose, from);

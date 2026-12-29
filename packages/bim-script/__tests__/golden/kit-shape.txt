@@ -1055,6 +1055,7 @@ rendering.setMaterialUv :: setMaterialUv(ctx: ScriptContext, elementIds: string 
 rendering.setSiteContext :: setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext
 rendering.setSiteImageryGeoBounds :: setSiteImageryGeoBounds(ctx: ScriptContext, spec: SiteImageryGeoBoundsSpec): SiteImageryDrape
 rendering.setViewAtmosphere :: setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void
+rendering.showcaseSnapshot :: showcaseSnapshot(ctx: ScriptContext): { revision: number, startViewId: string | null, records: number, shapes: number, omitted: { kinds: Readonly<Record<string, number>>, fileParts: number, pictures: number, sounds: number, lamps: number }, sceneJson: string }
 rendering.solarPosition :: solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition
 rendering.stillSpec :: stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec
 rendering.visualAsset :: visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null
