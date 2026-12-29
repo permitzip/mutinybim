@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, GLOBAL_PARTITION, MESH_FILE_KIND, canonicalJson, convexHullCcw, cross, distance, flatSlabTopOffsetMm, hostedCuts, importedAssetRefs, keptFlowWarning, keptSetsCurrent, keptSetsFingerprint, keptSetsOf, landImport, localBounds, meshFileBodies, meshFileBodyOf, meshFileIdsOf, meshFileDigestsOf, meshFileInfoOf, partBaseMm, partToWorld, partTypeIsSlab, placedGeometry, planBoxOf, planIfcImport, rotatePlanVector, sharedKeptSetIds, sub, withUpgradePolicy, withoutGroupPhasesAndStage, withoutIfcImports, type BimElement, type Connection, type ImportSource, type ImportStorey, type ModelState, type PartInstance, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, GLOBAL_PARTITION, MESH_FILE_KIND, canonicalJson, flatSlabTopOffsetMm, hasPointPairAtLeast, hostedCuts, importedAssetRefs, keptFlowWarning, keptSetsCurrent, keptSetsFingerprint, keptSetsOf, landImport, localBounds, meshFileBodies, meshFileBodyOf, meshFileIdsOf, meshFileDigestsOf, meshFileInfoOf, partBaseMm, partToWorld, partTypeIsSlab, placedGeometry, planBoxOf, planIfcImport, rotatePlanVector, sharedKeptSetIds, withUpgradePolicy, withoutGroupPhasesAndStage, withoutIfcImports, type BimElement, type Connection, type ImportSource, type ImportStorey, type ModelState, type PartInstance, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { IfcBaseRefusal, moveInFile, objectWords, type BaseMove, type BaseObject, type BasePlacement } from "./base-moves";
 import { RecordContradicted, chosenPlace, placeText, rememberedImport, samePlace, type ImportThen, type Remembered } from "./base-record";
 import { exportIfc } from "./export";
@@ -190,27 +190,6 @@ function boxesApart(slab: Slab, part: PartInstance, levels: readonly BimElement[
   const middle = ([a, b]: readonly [Vec3, Vec3]): Vec2 => partToWorld(part, { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 });
   const [x, y, upMm] = ([0, 1, 2] as const).map((axis) => Math.max(Math.abs(now[0][axis] - was[0][axis]), Math.abs(now[1][axis] - was[1][axis]))) as [number, number, number];
   return { planMm: Math.max(x, y), upMm, was: middle(was), now: middle(now) };
-}
-
-/** Any two centres at least 100 mm apart establish the placement. The first may be between them.
- * For a tight cluster, rotating calipers on its convex hull avoid comparing every pair. */
-function separatedCentres(points: readonly Vec2[]): boolean {
-  const first = points[0];
-  if (!first || points.length < 2) return false;
-  if (points.some((p) => distance(first, p) >= 100)) return true;
-  const hull = convexHullCcw(points);
-  const at = (i: number): Vec2 => hull[i % hull.length] as Vec2;
-  let j = 1;
-  for (let i = 0; i < hull.length; i++) {
-    const a = at(i), b = at(i + 1);
-    const edge = sub(b, a);
-    const area = (k: number) => cross(edge, sub(at(k), a));
-    // For each edge, check both ends against the opposite vertex or parallel edge.
-    while (j + 1 < i + hull.length && area(j + 1) > area(j)) j++;
-    if (distance(a, at(j)) >= 100 || distance(b, at(j)) >= 100) return true;
-    if (area(j + 1) === area(j) && (distance(a, at(j + 1)) >= 100 || distance(b, at(j + 1)) >= 100)) return true;
-  }
-  return false;
 }
 
 /** The plain move that turns `was` into `now`, `null` when nothing moved, or "changed" when it isn't a plain move. */
@@ -913,7 +892,7 @@ function ontoBase(input: IfcBaseExportInput, drawnAs: string, then?: ImportThen,
   // Turned round its middle, by a half or for a square a quarter, a box is the same box. So one of them, or several round
   // one middle, shows where the link sat only when nothing would be written as moved.
   const [middle] = boxesFit;
-  const apartEnough = separatedCentres(boxesFit);
+  const apartEnough = hasPointPairAtLeast(boxesFit, 100);
   if (apartEnough || ((middle !== undefined || nearlyFits) && ![...moves.values()].some((m) => m.move))) placeProved = true;
   const noneInPlace = middle !== undefined || nearlyFits ? "only the box of a slab is where the file has it, which a turned link can leave as it is" : "not one object is where the file has it";
 
