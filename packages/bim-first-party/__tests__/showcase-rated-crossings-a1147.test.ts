@@ -15,7 +15,9 @@ describe("Showcase A-1147 rated crossings", () => {
     expect(read.hosts.map((h) => h.hours)).toEqual([2, 2]);
     expect(all.filter((c) => c.status === "documented").map((c) => [c.runId, c.evidenceOn]).sort()).toEqual([["dcw-main-s7", "dcw-main-s7"], ["gas-7in-hdr-s4", "gas-opening-w-l1-core"]]);
     // The busways cross the gallery wall with no hole modeled for them.
-    expect(all.filter((c) => c.runId.startsWith("show-hall-busway")).every((c) => c.way === "through" && c.opening === null && c.status === "missing")).toBe(true);
+    const busways = all.filter((c) => c.runId.startsWith("show-hall-busway"));
+    expect(busways.length).toBeGreaterThan(0);
+    expect(busways.every((c) => c.way === "through" && c.opening === null && c.status === "missing")).toBe(true);
   });
 
   it.each(["imperial", "metric"] as const)("prints in %s with nothing overlapping", (units) => {
