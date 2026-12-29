@@ -8,12 +8,16 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { reviewEquipmentSupply } from "./kit-equipment-supply";
+export type { EquipmentSupplyReview, EquipmentSupplySpec } from "./kit-equipment-supply";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
+import { loadBasis } from "./kit-load-basis";
 import { documents } from "./kit-documents";
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
+export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -508,7 +512,9 @@ export const electrical = {
   },
   schoolLightingMinimum2020,
   powerScenario,
+  reviewEquipmentSupply,
   comparePowerVariants,
+  loadBasis,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);

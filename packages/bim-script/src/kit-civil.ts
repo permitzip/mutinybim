@@ -4,6 +4,7 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { zoningEnvelope, type CivilZoningEnvelope, type CivilZoningEnvelopeSpec } from "./civil-zoning-envelope";
 import { PLANT_LIST_OPTIONS, type CivilPlantList, type CivilPlantListSpec } from "./civil-plant-list";
 import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, type SlopeTieIn } from "./civil-slope-tie-in";
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
@@ -14,6 +15,7 @@ import { levelOf } from "./levels";
 import { CADASTRAL_PARCEL_OPTIONS, CadastralParcelRefusal, reviewParcelFile, type CivilCadastralParcel, type CivilCadastralParcelSpec } from "./civil-parcel-file";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, sliceOf } from "./working";
+import { layPool, reportPool, type PoolReport, type PoolReportSpec, type PoolSpec } from "./kit-pools";
 import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec, joinRoads, type JunctionSpec, type RoadJunctionReport, type RoadNetwork } from "./kit-roads";
 import { markSafetyZone, safetyZoneSeries, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSeries, type SafetyZoneSeriesSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
@@ -1814,6 +1816,19 @@ export const civil = {
   },
 
   /**
+   * Lays out a pool from its outline, depths, steps, finishes, coping and deck. Each part is an element with its own
+   * material and quantities, worked out from the pool each time. Returns the pool's id.
+   */
+  pool(ctx: ScriptContext, spec: PoolSpec): string {
+    return layPool(ctx, spec);
+  },
+
+  /** A pool's depths, water, inside faces, steps, coping and deck, and what is missing. Edits nothing. */
+  poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport {
+    return reportPool(ctx, spec);
+  },
+
+  /**
    * Joins a side road to a through road with a radius at each corner. The curb and sidewalk open and turn the corner, the
    * side road stops at its mouth, and the mouth is paved. Follows both roads when they move. Returns the junction's id.
    */
@@ -1873,6 +1888,18 @@ export const civil = {
       ...(options.id !== undefined ? { id: options.id } : {}),
       ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
     });
+  },
+
+  /**
+   * Zoning envelope: the buildable footprint a parcel's setbacks leave, derived from the parcel outline. Give each
+   * parcel edge a role (front, side or rear, in outline order) and each role a setback with its source, or take the feet
+   * value stored on the parcel. A convex parcel's footprint is exact; a concave one's is flagged approximate. A drawn
+   * setback zone in the parcel is checked against it, so one left behind by a changed lot or setback is caught. A
+   * missing role or setback gives `not_checked` with no footprint; an unverified one gives the footprint, still
+   * `not_checked`. Nothing is assumed. Writes nothing.
+   */
+  zoningEnvelope(ctx: ScriptContext, parcelId: string, spec: CivilZoningEnvelopeSpec): CivilZoningEnvelope {
+    return zoningEnvelope(ctx, parcelId, spec);
   },
 
   /**
