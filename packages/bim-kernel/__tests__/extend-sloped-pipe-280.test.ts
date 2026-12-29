@@ -50,6 +50,26 @@ describe("extending a sloped pipe by a free end", () => {
     expect(slopeInPerFt(seg(model, "d-s1"))).toBeCloseTo(0.125, 3);
   });
 
+  it("a sideways pull moves the pipe across without lowering either end", () => {
+    const moved = seg(commit(m, drag("end", 0, 0, 15 * FT)), "d-s1");
+    expect(moved.start).toEqual({ ...before.start, y: 15 * FT });
+    expect(moved.end).toEqual({ ...before.end, y: 15 * FT });
+  });
+
+  it("a rounded minimum fall is not magnified into a flatter drain", () => {
+    const short = drain([{ x: 0, y: 0 }, { x: 2005, y: 0 }]);
+    const longer = seg(commit(short, drag("end", 6015)), "d-s1");
+    expect(longer.start).toEqual(seg(short, "d-s1").start);
+    expect(longer.end.x).toBe(8020);
+    expect(longer.start.z - longer.end.z).toBeCloseTo(83.542, 4);
+  });
+
+  it("returning to the original span restores the original height", () => {
+    let model = m;
+    for (let i = 0; i < 10; i++) model = commit(commit(model, drag("end", 100)), drag("end", -100));
+    expect(seg(model, "d-s1").end).toEqual(before.end);
+  });
+
   it("the drag limit allows the whole pull", () => {
     expect(dragLimit(m, drag("end", 10 * FT) as Parameters<typeof dragLimit>[1])).toMatchObject({ fraction: 1, binding: null });
   });

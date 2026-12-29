@@ -193,6 +193,26 @@ describe('WS-7 Step 1: Configurable snap grid increment & UI toggle', () => {
 })
 
 describe('WS-7 Step 2: Vertical pipe stretch, horizontal-to-vertical auto-tee, and + vertical-port grip', () => {
+  test('a sloped pipe cap and the pipe end underneath it both stretch the pipe', () => {
+    const m = run(modelWithLevel(), {
+      type: 'route_run', idPrefix: 'drain', levelId: 'lvl-1', domain: 'pipe', capEnd: true,
+      size: { shape: 'pipe', nominalMm: 101.6, material: 'pvc' }, elevationMm: 900,
+      system: { id: 'san', kind: 'sanitary', name: 'Sanitary' }, slopeInPerFt: 0.125,
+      points: [{ x: 0, y: 0 }, { x: 6096, y: 0 }],
+    })
+    const pipe = m.elements['drain-s1']
+    if (pipe?.kind !== 'run_segment' || !pipe.links.end) throw Error('Missing capped pipe')
+    const cap = m.elements[pipe.links.end.elementId]
+    for (const hit of [pipe, cap]) {
+      const grab = grabFor(m.elements, hit, pipe.end)
+      expect(grab).toMatchObject({ id: pipe.id, kind: 'end', grip: 'end' })
+      if (!grab?.grip) throw Error('Expected an end grip')
+      const next = run(m, { type: 'drag_run', elementId: grab.id, grip: grab.grip, delta: { x: 3048, y: 0, z: 0 } })
+      expect(next.elements[pipe.id]).toMatchObject({ start: pipe.start, end: { x: 9144, z: 804.75 } })
+      expect(next.elements[pipe.links.end.elementId]).toMatchObject({ position: { x: 9144, z: 804.75 } })
+    }
+  })
+
   test('vertical pipe open end is grabbed as plumb end and stretches along Z in kernel', () => {
     let m = modelWithLevel()
     m = run(m, {

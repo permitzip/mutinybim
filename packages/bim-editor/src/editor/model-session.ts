@@ -2853,14 +2853,18 @@ export class ModelSession {
       this.clearRoutePreview()
       return `Dragging the ${d.label} (${snapDragHint(stepMm, strict)}). Release to save, Esc to cancel.`
     }
-    const cmd = { type: 'drag_run' as const, elementId: d.id, delta: snapped.delta, ...(effectiveGrip ? { grip: effectiveGrip } : {}) }
+    // Projecting a plan pull onto a pitched axis gives it an incidental Z.
+    // Leave the fall to the same command used by scripts and the drag limit.
+    let delta = snapped.delta
+    if (!exact && raw.z === 0 && d.kind === 'end' && effectiveGrip && draggedEl?.kind === 'run_segment' &&
+        draggedEl.domain === 'pipe' && !draggedEl.flex && kernel.isPitchedOrLevel(draggedEl)) delta = { ...delta, z: 0 }
+    const cmd = { type: 'drag_run' as const, elementId: d.id, delta, ...(effectiveGrip ? { grip: effectiveGrip } : {}) }
     // Evaluate live geometric drag preview with strictProvenance relaxed so the user sees the preview
     // and gets the EOR Provenance Override Dialog on release instead of silent drag cancellation.
     const pv = this.previewViewOf(view)
     const preservesVertical = (result: ReturnType<typeof kernel.executeCommand>) =>
       result.ok && (draggedEl?.kind !== 'run_segment' || isSegmentStillVertical(draggedEl, result.model.elements[d.id]))
     let res = kernel.executeCommand(pv, cmd)
-    let delta = snapped.delta
     let rerouted = false
     let rerouteRefusal: string | null = null
     let stopped: { message: string; canFlip: boolean } | null = null

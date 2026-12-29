@@ -1,7 +1,8 @@
 import type { TrackedReader } from "../model";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
-import { isPitchedOrLevel } from "./pipe/gravity";
-import { dot3, segmentAxis, sub3 } from "./geometry";
+import { isGravity, minSlopeFor } from "./pipe/design";
+import { isPitchedOrLevel, isPumpedSegment, nominalInOf } from "./pipe/gravity";
+import { RUN_POINT_UNITS_PER_MM, dot3, round3, segmentAxis, sub3 } from "./geometry";
 import type { RunPoint, RunSegment } from "./types";
 
 /**
@@ -31,7 +32,7 @@ export function moveTrimEnd(
 
 /**
  * A level pull on the free end of a sloped pipe, with the height that keeps the
- * pipe's grade. The far end stays where it is. The command as given for any
+ * pipe's grade. Only travel along the pipe changes its fall. Keep the command for any
  * other drag: one that gives a height, a level or steep piece, or an end
  * joined to more than a cap, where what it joins decides the height.
  */
@@ -44,12 +45,25 @@ export function dragAtGrade<T extends { readonly exactDelta?: boolean | undefine
   if (link && !(joined?.kind === "run_fitting" && joined.fittingType === "cap")) return cmd;
   const from = el[cmd.grip];
   const held = el[cmd.grip === "start" ? "end" : "start"];
-  const was = Math.hypot(from.x - held.x, from.y - held.y);
-  const now = { x: from.x + cmd.delta.x - held.x, y: from.y + cmd.delta.y - held.y };
-  // Pulled back past the held end: the drag says so itself.
-  if (now.x * (from.x - held.x) + now.y * (from.y - held.y) <= 0) return cmd;
+  const dx = from.x - held.x, dy = from.y - held.y;
+  const was = Math.hypot(dx, dy);
+  const d = round3(cmd.delta);
+  // RunPropagator carries the far end sideways too. Only the projection
+  // along the original plan axis extends or shortens the pipe.
+  const along = (d.x * dx + d.y * dy) / was;
+  if (along === 0 || was + along <= 0) return cmd;
   const rise = from.z - held.z;
-  // Never a hair flatter than it was: a pipe at its least grade is pulled many times.
-  const next = Math.sign(rise) * Math.ceil((Math.abs(rise) * Math.hypot(now.x, now.y) * 1000) / was - 1e-6) / 1000;
-  return { ...cmd, delta: { ...cmd.delta, z: Math.round((next - rise) * 1000) / 1000 } };
+  const units = RUN_POINT_UNITS_PER_MM;
+  let pitch = Math.abs(rise) / was;
+  const system = model.elements[el.systemId];
+  if (system?.kind === "mep_system" && isGravity(system.systemKind) && !isPumpedSegment(el)) {
+    // A minimum grade stored on the coordinate grid can be half a unit
+    // high or low. Do not multiply that error when lengthening a short run.
+    const minimum = minSlopeFor(nominalInOf(el.size), system.design?.pipe) / 12;
+    const nominal = minimum * was * units;
+    const stored = Math.round(Math.abs(rise) * units);
+    if (minimum > 0 && Math.abs(nominal - stored) <= 0.5 + Number.EPSILON * nominal * 4) pitch = minimum;
+  }
+  const next = Math.sign(rise) * Math.round(pitch * (was + along) * units) / units;
+  return { ...cmd, delta: round3({ ...d, z: next - rise }) };
 }
