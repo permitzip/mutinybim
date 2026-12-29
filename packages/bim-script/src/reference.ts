@@ -12359,6 +12359,45 @@ export interface CombustionAirReview {
   readonly notChecked: readonly string[];
 }
 
+export interface CompressedAirLoopSpec {
+  /** One connected compressed_air ring, including all laterals. */
+  readonly system: string;
+  readonly source: { readonly segment: string; readonly end: "start" | "end"; readonly pressure: Measure; readonly reference: "absolute" | "gauge" };
+  /** Local barometric pressure, absolute. */
+  readonly atmosphericPressure: Measure;
+  /** Constant gas temperature. */
+  readonly temperature: Measure;
+  /** Define standard flow explicitly. Pressure here is absolute. */
+  readonly standardTemperature: Measure;
+  readonly standardPressure: Measure;
+  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). */
+  readonly loads: readonly {
+    readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
+  }[];
+  /** Actual bore and absolute roughness for every pipe. Enter one combined K per span, ordered from start to end, split at hosted tees. */
+  readonly pipes: readonly { readonly segment: string; readonly bore: Measure; readonly roughness: Measure; readonly localK: readonly number[] }[];
+}
+export interface CompressedAirLoopReport {
+  readonly system: string;
+  readonly sourceAbsolute: Measure;
+  readonly minimumGauge: Measure;
+  readonly maximumDrop: Measure;
+  readonly totalStandardFlow: Measure;
+  readonly massFlow: Measure;
+  readonly outlets: readonly {
+    readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
+    readonly absolute: Measure; readonly gauge: Measure; readonly drop: Measure; readonly margin?: Measure;
+  }[];
+  /** Zero-based index along the pipe. Negative standardFlow travels toward its start. */
+  readonly spans: readonly {
+    readonly segment: string; readonly index: number; readonly length: Measure; readonly bore: Measure; readonly localK: number;
+    readonly standardFlow: Measure; readonly startAbsolute: Measure; readonly endAbsolute: Measure; readonly drop: Measure;
+    readonly peakVelocity: Measure; readonly mach: number; readonly reynolds: number; readonly friction: number;
+  }[];
+  readonly warnings: readonly string[];
+  readonly basis: readonly string[];
+}
+
 export interface HotWaterLoopSpec {
   /** The water heater. */
   readonly heater: string;

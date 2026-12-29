@@ -7108,6 +7108,14 @@ export default defineScript({
     example: kitExampleSource("combustion-air-review"),
   },
   {
+    name: "plumbing.compressedAirLoop",
+    signature: "compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport",
+    summary: "Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals. Give every pipe's actual bore, absolute roughness and summed K per span in start-to-end order, splitting at hosted branch fittings. Use the end of a segment for the source and each load. Supply atmospheric and standard absolute pressures and both gas and standard temperatures. Standard CFM is dry flow_air at the named conditions. Low-speed isothermal screening only, limited to Mach 0.1, 20% absolute drop, 2 MPa absolute and 240–360 K. No elevation head, regulator, moisture, leak or transient model. Read mep_system, run_segment, run_fitting, part and load_point.",
+    topics: ["compressed air", "shop air", "SCFM", "compressed_air", "pipe sizing", "ring main", "pressure drop", "Darcy-Weisbach", "P-146"],
+    searchPhrases: ["compressed air loop pressure loss", "shop air SCFM", "compressed air pipe sizing"],
+    example: kitExampleSource("compressed-air-loop"),
+  },
+  {
     name: "plumbing.reviewHotWaterLoop",
     summary: "Follow one water heater's hot water through the pipe drawn. It says whether a return pipe gets back to the heater or to the cold pipe that feeds it, finds the circulating pump and a check valve on the return, and measures the pipe from each outlet back to the nearest moving hot water, with what that pipe holds. Where nothing moves, it measures from the heater. Give maxLength, maxVolume or both, with source, to find the outlets that are too far. No limit is built in. A pump with a check valve inside counts when its check_valve value is true. notChecked lists what it never looks at, such as loop flow and balancing: size the return with plumbing.sizeSystem. Read part, part_type, run_segment, run_fitting, mep_system and load_point. The live sheet block plumbing.hot_water_loop prints it.",
     signature: "reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview",
