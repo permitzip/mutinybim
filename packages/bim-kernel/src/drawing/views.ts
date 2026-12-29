@@ -1734,6 +1734,7 @@ function drawPlan(
           ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode, inlineText } : {}),
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
           clipBounds: { min: p.min, max: p.max },
+          fittingHidden: f => hiddenById(view.props, f.id),
           fittingIsSingleLine,
           riseSymbol,
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
@@ -6002,6 +6003,7 @@ function planLineObstacles(
         ...(offset ? { displayOffset: offset } : {}),
         ...(ends?.start ? { startDisplayOffset: ends.start } : {}),
         ...(ends?.end ? { endDisplayOffset: ends.end } : {}),
+        fittingHidden: f => hiddenById(view.props, f.id),
         fittingIsSingleLine: (f) => {
           const style = elementLook(model, view, f);
           return isSingleLineRun(f.domain, f.ports[0]?.size ?? el.size, style.detailLevel ?? display.detail, style.singleLineBelowMm);
@@ -6247,6 +6249,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
         {
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
+          fittingHidden: f => hiddenById(view.props, f.id),
           ...(code ? { lineCode: code, inlineText: labels.reserve } : {}),
           deferLabel: labels.defer,
           ...(displayOffset ? { displayOffset } : {}),
