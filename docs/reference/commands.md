@@ -194,6 +194,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_beam_depth`](#set_beam_depth) | kernel |
 | [`set_branch_approvals`](#set_branch_approvals) | kernel |
 | [`set_branch_system`](#set_branch_system) | kernel |
+| [`set_cast_in`](#set_cast_in) | kernel |
 | [`set_classification`](#set_classification) | kernel |
 | [`set_construction_stage`](#set_construction_stage) | kernel |
 | [`set_element_anchor`](#set_element_anchor) | kernel |
@@ -1827,6 +1828,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - takeoffId: string
 - system: { id: string; kind: string; name?: string }
+
+## set_cast_in
+
+- partIds: string[]
+- hostId: string | null
 
 ## set_classification
 

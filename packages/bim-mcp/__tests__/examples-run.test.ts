@@ -5513,4 +5513,17 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(report?.find((r) => r.label === "Footer notes")?.value).toEqual(expected);
     expect(label).toBe("Condensate Stack Schedule footer notes updated (2 notes)");
   }, 120_000);
+
+  it("cast-in-cage: a cage that names its pier stops clashing with it, and nothing else does (#274)", async () => {
+    const { model: m, report } = await run("cast-in-cage");
+    const before = report?.find((r) => r.label === "Before")?.value as string[];
+    const after = report?.find((r) => r.label === "After the cages name their piers")?.value as string[];
+    expect(before).toHaveLength(4);
+    expect(before.filter((t) => /CAGE-1/.test(t) && /P-1/.test(t))).toHaveLength(1);
+    // The long cage is now told it sticks out of its pier, and the pipe still hits the first cage and its pier.
+    expect(after).toHaveLength(3);
+    expect(after.filter((t) => /CAGE-2 stands .* out of P-2, the element it is cast into/.test(t))).toHaveLength(1);
+    expect(after.some((t) => /CAGE-1/.test(t) && /P-1\b/.test(t) && !/pipe/i.test(t))).toBe(false);
+    expect(Object.values(m.elements).filter((p) => p.kind === "part" && p.castInId !== undefined)).toHaveLength(2);
+  }, 120_000);
 });
