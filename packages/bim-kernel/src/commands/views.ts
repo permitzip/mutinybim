@@ -58,7 +58,9 @@ import {
   VIEW_3D_ANNOTATIONS_FEATURE,
   VIEW_CUT_FILL_FEATURE,
   VIEW_EMBEDDED_BEYOND_FEATURE,
+  VIEW_PART_MARK_FILTER_FEATURE,
   VIEW_TYPE_MARK_FALLBACK_FEATURE,
+  VIEW_RUN_LABEL_MOVES_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
   VIEW_MARKER_LEVEL_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
@@ -430,6 +432,8 @@ const MAX_CATEGORY_OVERRIDES = 500;
 const siteImagerySchema = z.object({ show: z.boolean(), opacityPct: z.number().finite().min(10).max(100).optional(), halftone: z.boolean().optional() }).strict();
 
 /** How a plan prints its grid heads: automatic jogging on or off, and heads placed by hand (paper mm from the grid line, within the sheet's reach). */
+const partMarkFilterSchema = z.object({ disciplines: z.array(disciplineSchema).min(1).max(20).optional(), categories: z.array(categoryIdSchema).min(1).max(40).optional() })
+  .refine((f) => f.disciplines !== undefined || f.categories !== undefined, "Give disciplines, categories or both. To mark every part, clear the filter");
 const gridHeadsSchema = z
   .object({
     auto: z.boolean().optional(),
@@ -473,6 +477,8 @@ const viewPropsPatchObject = z
     showClearanceOutlines: z.boolean(),
     showClearanceLabels: z.boolean(),
     hideDeviceMarks: z.boolean(),
+    /** null: mark every part again. */
+    partMarkFilter: partMarkFilterSchema.nullable(),
     typeMarkFallback: z.boolean(),
     /** Grid head jogging and hand-placed heads; `null` returns to automatic jogging. Offsets are paper mm from the grid line. */
     gridHeads: gridHeadsSchema.nullable(),
@@ -490,6 +496,10 @@ const viewPropsPatchObject = z
     /** Plans: emit a combined multi-line callout tag listing each stacked single-line run's service code, size, and elevation. */
     stackedRunCallout: z.boolean(),
     gridHeadOffsetsMm: z.record(id, z.number().finite().min(-50).max(50)).refine((o) => Object.keys(o).length <= 512, "Offset at most 512 grid heads in a view."),
+    /** Plans: a run's own labels moved in this view, paper mm, by run id. Replaces the whole setting; {} puts them all back. */
+    runLabelMoves: z
+      .record(id, z.object({ code: z.record(z.string().regex(/^(all|0|[1-9]\d{0,3})$/, 'a code\'s place from the run\'s start ("0"), or "all"'), z.number().finite().min(-500).max(500)).optional(), size: z.object({ x: z.number().finite().min(-500).max(500), y: z.number().finite().min(-500).max(500) }).strict().optional() }).strict())
+      .refine((o) => Object.keys(o).length <= 512, "Move the labels of at most 512 runs in a view."),
     showReferenceDisciplines: z.array(z.string().min(1).max(64)).max(20),
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
@@ -590,7 +600,9 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
 
 const CUT_FILL_UNREAD = "Cut fills by material can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
+const PART_MARK_FILTER_UNREAD = "A part mark filter can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const TYPE_MARK_FALLBACK_UNREAD = "Turning off the type mark fallback can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const RUN_LABEL_MOVES_UNREAD = "A moved run label can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const EMBEDDED_BEYOND_UNREAD = "Embedded parts past the cut can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 const SURFACE_COLORS_UNREAD = "Color or gray surfaces can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
@@ -685,7 +697,9 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
     if (!existing?.gridHeads || canonicalJson(existing.gridHeads) !== canonicalJson(restored.props.gridHeads)) return GRID_HEADS_UNREAD;
   }
   if (restored.props?.cutFill !== undefined && restored.props.cutFill !== existing?.cutFill && !peersReadStoredFeature(VIEW_CUT_FILL_FEATURE)) return CUT_FILL_UNREAD;
+  if (restored.props?.partMarkFilter !== undefined && canonicalJson(restored.props.partMarkFilter) !== canonicalJson(existing?.partMarkFilter ?? null) && !peersReadStoredFeature(VIEW_PART_MARK_FILTER_FEATURE)) return PART_MARK_FILTER_UNREAD;
   if (restored.props?.typeMarkFallback !== undefined && restored.props.typeMarkFallback !== existing?.typeMarkFallback && !peersReadStoredFeature(VIEW_TYPE_MARK_FALLBACK_FEATURE)) return TYPE_MARK_FALLBACK_UNREAD;
+  if (restored.props?.runLabelMoves !== undefined && !peersReadStoredFeature(VIEW_RUN_LABEL_MOVES_FEATURE) && canonicalJson(existing?.runLabelMoves ?? null) !== canonicalJson(restored.props.runLabelMoves)) return RUN_LABEL_MOVES_UNREAD;
   if (restored.props?.embeddedBeyond !== undefined && restored.props.embeddedBeyond !== existing?.embeddedBeyond && !peersReadStoredFeature(VIEW_EMBEDDED_BEYOND_FEATURE)) return EMBEDDED_BEYOND_UNREAD;
   if (restored.props?.surfaceColors !== undefined && restored.props.surfaceColors !== existing?.surfaceColors && !peersReadStoredFeature(VIEW_SURFACE_COLORS_FEATURE)) return SURFACE_COLORS_UNREAD;
   if (restored.props?.graphicsProfile !== undefined && !peersReadStoredFeature(DRAFTING_GRAPHICS_PROFILE_FEATURE) && existing?.graphicsProfile !== restored.props.graphicsProfile) return GRAPHICS_PROFILE_UNREAD;
@@ -720,7 +734,9 @@ function checkColumnAlign(next: ScheduleDefinitionV2 | null | undefined, stored:
 function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string): void {
   checkGridHeadsPatch(patch?.gridHeads, viewId);
   if (patch?.cutFill !== undefined && !peerReads(VIEW_CUT_FILL_FEATURE)) fail(CUT_FILL_UNREAD, [viewId]);
+  if (patch?.partMarkFilter != null && !peerReads(VIEW_PART_MARK_FILTER_FEATURE)) fail(PART_MARK_FILTER_UNREAD, [viewId]);
   if (patch?.typeMarkFallback !== undefined && !peerReads(VIEW_TYPE_MARK_FALLBACK_FEATURE)) fail(TYPE_MARK_FALLBACK_UNREAD, [viewId]);
+  if (patch?.runLabelMoves !== undefined && !peerReads(VIEW_RUN_LABEL_MOVES_FEATURE)) fail(RUN_LABEL_MOVES_UNREAD, [viewId]);
   if (patch?.embeddedBeyond !== undefined && !peerReads(VIEW_EMBEDDED_BEYOND_FEATURE)) fail(EMBEDDED_BEYOND_UNREAD, [viewId]);
   if (patch?.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) fail(SURFACE_COLORS_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
@@ -761,7 +777,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "schedule", "detail", "profile", "chart"]),
     cropMin: vec2,
     cropMax: vec2,
-    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, cropPolygon: z.array(vec2).min(3).max(200).readonly(), linkedElementIds: z.array(id.transform(asElementId)).max(500).readonly(), linkedSystemIds: z.array(id.transform(asElementId)).max(200).readonly(), lastReviewedRevision: z.number().int().min(0), atmosphere: viewAtmosphereSchema, flythrough: flythroughSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema, ...view3dPropsShape }).partial().optional(),
+    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, partMarkFilter: partMarkFilterSchema, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, cropPolygon: z.array(vec2).min(3).max(200).readonly(), linkedElementIds: z.array(id.transform(asElementId)).max(500).readonly(), linkedSystemIds: z.array(id.transform(asElementId)).max(200).readonly(), lastReviewedRevision: z.number().int().min(0), atmosphere: viewAtmosphereSchema, flythrough: flythroughSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema, ...view3dPropsShape }).partial().optional(),
   }),
   z.object({
     ...base,
@@ -770,7 +786,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     description: z.string().max(400).optional(),
     viewTypes: z.array(z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule", "profile", "chart"])).max(9).optional(),
     locks: z.array(z.enum(VIEW_TEMPLATE_LOCK_KEYS)).max(VIEW_TEMPLATE_LOCK_KEYS.length),
-    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, atmosphere: viewAtmosphereSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema }).partial(),
+    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, partMarkFilter: partMarkFilterSchema, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, atmosphere: viewAtmosphereSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema }).partial(),
     sourceLibraryId: z.string().min(1).max(200).optional(),
   }),
   z.object({
@@ -1372,7 +1388,7 @@ function replacedScheduleKinds(current: ViewProps | undefined, patch: z.infer<ty
 
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). `diagramHints` merges into `diagram.hints`. */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, hiddenElementIds, halftoneElementIds, hatchedElementIds, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, ...rest } = patch;
+  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, runLabelMoves, hiddenElementIds, halftoneElementIds, hatchedElementIds, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, partMarkFilter, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
   if (level !== undefined) {
     const { level: _old, ...without } = merged;
@@ -1461,6 +1477,10 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { detailSource: _oldSource, ...withoutSource } = merged;
     merged = detailSource === null ? withoutSource : { ...withoutSource, detailSource };
   }
+  if (runLabelMoves !== undefined) {
+    const { runLabelMoves: _oldMoves, ...withoutMoves } = merged;
+    merged = Object.keys(runLabelMoves).length === 0 ? withoutMoves : { ...withoutMoves, runLabelMoves };
+  }
   if (hiddenElementIds !== undefined) {
     const { hiddenElementIds: _oldHidden, ...withoutHidden } = merged;
     const deduped = [...new Set(hiddenElementIds)];
@@ -1511,7 +1531,7 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { [key]: _replaced, ...without } = merged;
     merged = without;
   }
-  for (const [key, value] of [["viewBottomMm", viewBottomMm], ["viewTopMm", viewTopMm], ["viewTopRef", viewTopRef], ["viewTemplateId", viewTemplateId], ["browserGroup", browserGroup], ["sortOrder", sortOrder], ["graphicStyleSetId", graphicStyleSetId], ["graphicsProfile", graphicsProfile]] as const) {
+  for (const [key, value] of [["viewBottomMm", viewBottomMm], ["viewTopMm", viewTopMm], ["viewTopRef", viewTopRef], ["viewTemplateId", viewTemplateId], ["browserGroup", browserGroup], ["sortOrder", sortOrder], ["graphicStyleSetId", graphicStyleSetId], ["graphicsProfile", graphicsProfile], ["partMarkFilter", partMarkFilter]] as const) {
     if (value === undefined) continue;
     const { [key]: _old, ...without } = merged;
     merged = value === null ? without : { ...without, [key]: key === "viewTemplateId" ? asElementId(String(value)) : value };
@@ -1711,6 +1731,20 @@ function refuseArcGridHeads(model: Pick<ModelState, "elements">, props: { readon
   for (const id of [...Object.keys(props?.gridHeadOffsetsMm ?? {}), ...Object.keys(props?.gridHeads?.manual ?? {})]) {
     const el = model.elements[id];
     if (el?.kind === "grid" && gridArcOf(el)) fail(`Grid line ${el.label} is drawn on an arc, so its bubble can't be offset sideways. Start or end the arc somewhere else to move its bubble`, [id]);
+  }
+}
+
+/** A label moves with the run it names, on a view that prints it. */
+function refuseRunLabelMoves(model: Pick<ModelState, "elements">, viewType: ViewElement["viewType"], moves: ViewProps["runLabelMoves"], stored: ViewProps["runLabelMoves"], viewId: string): void {
+  if (!moves || Object.keys(moves).length === 0) return;
+  if (viewType !== "floor_plan" && viewType !== "ceiling_plan") fail("Only a floor or ceiling plan prints a run's own labels, so there is none to move here.", [viewId], "wrong_kind");
+  for (const [id, move] of Object.entries(moves)) {
+    const el = model.elements[id];
+    // One kept from a run deleted since does nothing, and must not stop the next label from moving.
+    if (!el && stored?.[id]) continue;
+    if (!el) fail(`${id} isn't in this model, so it has no label to move.`, [viewId], "element_not_found");
+    if (el.kind !== "run_segment") fail(`${id} isn't a straight run, so it prints no label of its own to move.`, [id], "wrong_kind");
+    if (!move.size && Object.keys(move.code ?? {}).length === 0) fail(`Say how far to move ${id}'s label, or leave it out to put it back.`, [id]);
   }
 }
 
@@ -2566,6 +2600,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkProps(command.viewType, props, command.viewId, unitSystemOf(model));
         checkGraphicStyleSetChange(model, undefined, props.graphicStyleSetId, command.viewId);
         refuseArcGridHeads(model, command.props);
+        refuseRunLabelMoves(model, command.viewType, command.props?.runLabelMoves, undefined, command.viewId);
         checkGraphicsProfileChange(undefined, props.graphicsProfile, command.viewType, command.viewId);
         if (props.viewTemplateId) checkProps(command.viewType, bakeResolvedTemplateProps(model.elements, { viewType: command.viewType, props }), command.viewId, unitSystemOf(model));
         uniqueViewName(docs(), command.name, null);
@@ -2666,6 +2701,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         // Checks the resulting value, so one baked in from a detached template is gated like a typed one.
         checkGraphicStyleSetChange(model, view.props?.graphicStyleSetId, props.graphicStyleSetId, view.id);
         refuseArcGridHeads(model, command.props);
+        refuseRunLabelMoves(model, view.viewType, command.props.runLabelMoves, view.props?.runLabelMoves, view.id);
         checkGraphicsProfileChange(view.props?.graphicsProfile, props.graphicsProfile, view.viewType, view.id);
         if (props.viewTemplateId) checkProps(view.viewType, bakeResolvedTemplateProps(model.elements, { viewType: view.viewType, props }), view.id, unitSystemOf(model));
         // A view that stays locked keeps its picture. Its scale is free: its annotation is paper-sized at any scale.

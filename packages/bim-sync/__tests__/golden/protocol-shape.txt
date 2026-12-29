@@ -77,6 +77,7 @@ lineagesGrants = lineages:grants
 lineagesReview = lineages:review
 lineagesRoles = lineages:roles
 linksDesign = links:design
+materialsEmission = materials:emission_1
 materialsPaint = materials:paint_1
 materialsPaint2 = materials:paint_2
 meetings = presence:meetings
@@ -205,7 +206,9 @@ viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
+viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
+viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
 viewsTemplates = views:templates
@@ -302,6 +305,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+materials:emission_1
 materials:paint_1
 materials:paint_2
 organization:element_locks
@@ -410,10 +414,12 @@ views:hatched_elements
 views:hidden_elements
 views:linked_hidden_elements
 views:marker_level
+views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:run_label_moves
 views:site_imagery
 views:surface_colors
 views:templates
@@ -506,6 +512,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+materials:emission_1
 materials:paint_1
 materials:paint_2
 model:saved_snapshot_receipts
@@ -617,10 +624,12 @@ views:hatched_elements
 views:hidden_elements
 views:linked_hidden_elements
 views:marker_level
+views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:run_label_moves
 views:site_imagery
 views:surface_colors
 views:templates
