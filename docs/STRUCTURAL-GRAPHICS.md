@@ -124,6 +124,8 @@ Placed grout spreads past what bears on it, so a rectangle misdescribes it. The 
 | Inches only under one foot (keeping 0' allowed) | Default | Judgment | Yes, unless the dimension names its units |
 | One zig-zag break running 1.25h past the object; object lines stop at it | Default | Published, measured | Lines stop. The overrun is where the author puts the break's ends |
 
+**Lettering.** Level dimension text reads from the bottom of the sheet. Text on a vertical or sloped dimension line runs along it and reads from the right of the sheet; a value too long for its segment stays level beside the line. On a profiled view a whole number and its fraction (`11 5/8"`) stay on one line unless the two together are wider than the note.
+
 A break stops only what is in its detail group and crosses it: lines, polylines, arcs, circles and filled regions. Notes, dimensions, symbols and ungrouped neighbours are never cut, and no geometry changes. In a script: `drafting.breakLine(ctx, { view, from, to, cuts: [wall, bars] })`. In the editor: place **Break line (stops the lines grouped with it)** and group it with what it breaks.
 
 ## 7. Note layout
@@ -150,8 +152,8 @@ If no placement satisfies all six, say so. Do not pick one silently.
 In the product, on a profiled view:
 
 - **Leaders bend by themselves.** An automatic leader, or one with no elbow placed, draws with a landing and a bend. An elbow a person placed is kept.
-- **Composing lays out the notes.** `drafting.composeNotes` proposes the arrangement above; `drafting.applyComposition` applies it. Notes written with `drafting.note` can be composed without any extra setting. Styling never moves a note.
-- **Composing needs room.** Notes stay inside the view's crop. Fit the crop with a generous margin, compose, then fit it again.
+- **Placing notes by hand is the dependable way today.** Put them in a column beside the detail and give each leader an `elbow`; a profiled landing starts at the words. **For small details, one call can lay them out.** `drafting.arrangeNotes` makes room round the drawing, composes, applies and fits the crop again. `drafting.composeNotes` and `drafting.applyComposition` do the same in two steps, inside the crop as it is. Notes written with `drafting.note` can be composed without any extra setting; `arrangeNotes` also takes in a callout stack made earlier in the same script. Styling never moves a note.
+- **What composing can't place, it reports.** A note with no clear place stays where it was written and the result says `unresolved`. This still happens on dense details: check the drawing.
 
 The numbers are provisional until printed: total leader 8 mm or more, angled leg 5 mm or more, turn 15 degrees or more, stacked notes 1.5 mm or more apart.
 

@@ -30,6 +30,9 @@ Elevation datum (added after G18):
 | # | Decision | Why | Where | Status | Revisit when |
 | --- | --- | --- | --- | --- | --- |
 | G19 | A profiled elevation is one datum: a line from just off the point to a quartered circle at its far end, description over, value under, no added "EL.". The helper and the native spot elevation both draw it, sized by the profile | Owner direction, after rejecting the symbol-at-the-target arrangement | `annotation/annotations.ts`, `kit-drafting-paths.ts`, profile `elevationMark` | Built; awaiting the owner's visual approval | Original reference sheets are available to measure |
+| G21 | Note columns are laid out at a few fixed distances from the cut work, and from everything drawn, and the best is kept. A note goes to the far column only for a target near the middle, or when nothing else holds it | A column set by whichever note landed first came out ragged. The search is a heuristic with a fixed budget, not a proof that no better layout exists | `drawing/annotation-composition.ts` | Built from validation findings | A dense detail stays unresolved where a hand arrangement is clear |
+| G22 | `drafting.arrangeNotes` composes in one call, and re-routes the callout stacks made earlier in the same script. `calloutStack` itself draws as before | Agents reached for the stack helper, whose computed elbows looked hand-placed to composing, so their notes were never composed. Changing the helper's own output broke an existing example | `kit-drafting.ts` | Built from validation findings | Authors want a stack's placed column kept exactly |
+| G23 | Non-level dimension text runs along its line, read from the right; a whole number and its fraction don't split | Owner direction. Both apply only to profiled views | `annotation/annotations.ts`, `annotation/text-layout.ts` | Directed by the owner | Another discipline adopts a profile and wants level text |
 | G20 | Words may stand in place of a value (`valueText`), for levels another discipline sets | A structural drawing often points to civil or architectural drawings; a made-up number would be worse than a reference | `kit-drafting-paths.ts` | Directed by the owner | Civil grades can be read from a shared civil model |
 
 ## Why each width
@@ -52,12 +55,14 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - A detail holding a styled item still can't be saved to the detail library, built-in styles included.
 - Breaks do not cut components, notes or dimensions. A member drawn as a component keeps its lines past a break.
 - Components are sized in model units, so a weld symbol must be sized for the view's scale.
-- Composing keeps notes inside the view's crop. With no room beside the structure it leaves notes where they are and reports them.
-- The side is chosen from the middle of the cut work, or of all linework when nothing is filled. A very wide detail may want notes on both sides of one face; the layout does not do that.
+- **Automatic layout did not carry the independent test.** Six fresh sessions drew six details on one revision; none of the final drawings used it. Two reported runs past the 30 s script limit, two rejected long or bent leaders, and two never reached for it. All six placed notes by hand. Whether to make it fast or remove `arrangeNotes` is open.
+- `composeNotes` keeps notes inside the view's crop; `arrangeNotes` widens the crop first. A note with no clear place stays where it was written and is reported.
+- The side is chosen from the middle of the cut work, or of all linework when nothing is filled. A drawing that reaches far past its cut work, as a wall with its grades does, gets long leaders.
+- Layout of ten or more notes can still leave one unresolved or a leader passing within 1 mm of a line, and can take several seconds.
+- Targets on opposite sides of a detail with one note are served from above, below or one side; a shared landing is drawn when both legs leave the same end.
 - Weld and other symbols are obstacles, not laid out: they stay where placed.
 - An elbow placed by hand in the editor or by `elbow` in a script is kept, straight or not.
 - A typed note that has not been composed stays where it is: it bends, but may cross another leader or hide structure.
-- Dense details, several leaders from one note and dimension-heavy sections have not been exercised.
 - The multiline text pitch is 1.67h, not the proposed 1.5h.
 - A spot elevation reads words at "EL.", a feet value, "REF." or "SEE" as the value line; a typed new line sets the split exactly.
 - A stacked pair of datums closer than about 10 mm on paper is not spread apart for the author.

@@ -999,6 +999,13 @@ function linearSegment(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec
     const up = { x: d.y, y: -d.x };
     return place({ at: add(mid, mul(up, 1.2)), anchor: "middle", line: axis, side: up, rotate: (Math.atan2(d.y, d.x) * 180) / Math.PI });
   }
+  // A value longer than its own segment stays level beside the line, where it can't run into its neighbours in a string.
+  if (symbols && !spec.anchors3d && Math.abs(axis.y) > 1e-6 && paperTextWidth(label, size) <= len(sub(b2, a2)) - 1) {
+    // A graphics profile aligns lettering with its line, above it as read from the bottom or the right of the sheet.
+    const d = readingDirection(axis);
+    const up = { x: d.y, y: -d.x };
+    return place({ at: add(mid, mul(up, 1.0)), anchor: "middle", line: axis, side: up, rotate: (Math.atan2(d.y, d.x) * 180) / Math.PI });
+  }
   // Unidirectional text (always horizontal): above a horizontal or sloped line, beside a vertical one.
   if (!vertical) {
     // A level label needs room for the rise under the uphill half of its width.
