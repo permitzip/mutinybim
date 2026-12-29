@@ -67,7 +67,7 @@ test.each([['/other', 'issued'], ['/drawing', 'revised']])(
     const get = jest.fn(slow).mockResolvedValueOnce(answer(true))
     globalThis.fetch = get as never
     const { result, rerender } = renderHook(
-      ([path, id]) => useCurrentReview(path, id), { initialProps: ['/drawing', 'issued'] },
+      ([path, id]: [string, string]) => useCurrentReview(path, id), { initialProps: ['/drawing', 'issued'] },
     )
     await advance(0)
     expect(result.current).toBe('current')
