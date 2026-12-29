@@ -16,5 +16,6 @@ it("prices the cold-water main by its system's rate and names the coded fitting"
   expect(text).toMatch(/Remove cold-water main \(-14 ft of [^)]*\) · -\$481\.\d\d at the book's domestic cold water rate/);
   expect(text).toContain("Code one cold-water fitting 22 30 00 · UNPRICED: The takeoff has no quantity for this element, so no rate can price it");
   const page = sceneToSvg(buildSheetSceneFor(model, "sheet-g901-budget-review", { projectName: "Showcase" }));
-  expect(page).toContain("Unmeasured item example");
+  // Sheets print in capitals by default.
+  expect(page).toMatch(/unmeasured item example/i);
 });
