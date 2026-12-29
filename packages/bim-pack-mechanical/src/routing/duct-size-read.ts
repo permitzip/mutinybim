@@ -40,7 +40,13 @@ function ductSizeRead(model: ModelState, input: unknown) {
   const systemEl = model.elements[a.system_id ?? seg?.systemId ?? ""];
   const system = systemEl?.kind === "mep_system" ? systemEl : null;
   const kind = system?.systemKind ?? a.system_kind ?? "supply_air";
-  const design = system?.design ?? (a.system_kind ? inheritedDuctDesign(model, { systemKind: a.system_kind }) : undefined);
+  if (system && a.system_kind && a.system_kind !== system.systemKind) {
+    return { refused: `System ${system.id} is ${system.systemKind}, not ${a.system_kind}. Check the system before sizing.` };
+  }
+  // A named system may have no design of its own. The source follows the
+  // design that provided the criteria, even when the caller also named a system.
+  const ownDesign = system?.design;
+  const design = ownDesign ?? (a.system_kind ? inheritedDuctDesign(model, { systemKind: kind }) : undefined);
   const insulation = seg ? seg.insulation : design?.insulation;
   if (a.cfm === undefined && seg && segmentsKeepingStoredFlow(model, [seg.id]).length > 0) return { refused: `this script read only part of the system ${seg.id} is on, so what it carries isn't known. Add "run_segment", "run_fitting" and "part" to reads.kinds and run it on the whole model, or give cfm.` };
   const cfm = a.cfm ?? (seg && seg.flow > 0 ? seg.flow : undefined);
@@ -48,7 +54,7 @@ function ductSizeRead(model: ModelState, input: unknown) {
   const base = sizingCriteriaFor(kind, design);
   const basis = ductSizingBasis(
     { ...(a.friction_in_per_100ft !== undefined ? { frictionInPer100Ft: a.friction_in_per_100ft } : {}), ...(a.max_velocity_fpm !== undefined ? { maxVelocityFpm: a.max_velocity_fpm } : {}), ...(a.max_aspect_ratio !== undefined ? { maxAspectRatio: a.max_aspect_ratio } : {}) },
-    design, system ? "system" : "same_kind_system", a.cfm === undefined ? "carried" : "given",
+    design, ownDesign ? "system" : "same_kind_system", a.cfm === undefined ? "carried" : "given",
   );
   const criteria = { frictionInPer100Ft: a.friction_in_per_100ft ?? base.frictionInPer100Ft, maxVelocityFpm: a.max_velocity_fpm ?? base.maxVelocityFpm, maxAspectRatio: a.max_aspect_ratio ?? base.maxAspectRatio };
   const shape = a.shape ?? (seg?.size.shape === "round" ? "round" : "rect");

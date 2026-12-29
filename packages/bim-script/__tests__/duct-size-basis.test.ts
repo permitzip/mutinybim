@@ -51,6 +51,18 @@ describe("what a duct size rests on", () => {
     expect(r.segments[0]?.basis.criteria).toEqual({ frictionInPer100Ft: "typical", maxVelocityFpm: "same_kind_system", maxAspectRatio: "typical" });
   });
 
+  it("distinguishes the selected system from the source of inherited criteria", async () => {
+    let read: unknown;
+    await size({ system: "sa", cfm: 1600 }, (ctx) => {
+      duct(ctx);
+      routes.along(ctx, { id: "B", level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sb", kind: "supply_air", name: "Supply B" }, height: ft(10), points: [{ x: ft(0), y: ft(8) }, { x: ft(30), y: ft(8) }] });
+      mechanical.setSystemDesign(ctx, "sb", { sizing: { maxVelocityFpm: 1300 } });
+      read = ctx.read("mechanical.duct_size", { system_id: "sa", system_kind: "supply_air", cfm: 1600 });
+      expect(() => ctx.read("mechanical.duct_size", { system_id: "sa", system_kind: "return_air", cfm: 1600 })).toThrow(/sa is supply_air/);
+    });
+    expect(read).toMatchObject({ criteria: { maxVelocityFpm: 1300 }, basis: { criteria: { maxVelocityFpm: "same_kind_system" } } });
+  });
+
   it("agrees with Darcy-Weisbach and Colebrook worked out here", async () => {
     const [p] = (await size({ cfm: 1600, shape: "round", frictionInPer100Ft: 0.08 })).segments;
     if (p?.suggested.shape !== "round" || p.frictionInPer100Ft === null || p.velocityFpm === null) throw new Error("no round size");
