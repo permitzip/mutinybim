@@ -17,13 +17,16 @@ export function VelocityPlaybackPanel({ model }: { model: ModelState }) {
   const series = useMemo(() => view && open ? readVelocityPlayback(model, view) : null, [model, view, open])
   if (!view) return null
   return (
-    <section aria-label="Velocity playback" className="grid min-w-0 gap-2 text-xs">
+    <section aria-label="Velocity playback" className="grid min-w-0 grid-cols-1 gap-2 text-xs [overflow-wrap:anywhere] [&>*]:min-w-0">
       <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Close airflow playback' : 'Airflow playback'}
       </Button>
       {open && <>
         <Select value={view.id} onValueChange={setChoice}>
-          <SelectTrigger size="sm" aria-label="Velocity plan"><SelectValue /></SelectTrigger>
+          <SelectTrigger size="sm" aria-label="Velocity plan" title={view.name}
+            className="h-auto min-h-7 whitespace-normal py-1 text-left [&>span]:line-clamp-3 [&>svg]:shrink-0">
+            <SelectValue />
+          </SelectTrigger>
           <SelectContent>{plans.map(v => <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>)}</SelectContent>
         </Select>
         {typeof series === 'string' ? <p role="status">{series}</p> : series &&
@@ -89,11 +92,11 @@ function Player({ series, model }: { series: VelocityPlayback; model: ModelState
     </svg>
     {!symbols.length && <p role="status">All cells masked at this elevation and time.</p>}
     <p>+Y up. Arrows show horizontal direction only. Blue rises, orange falls, grey stays level. A diamond has no horizontal flow. Blank cells are masked.</p>
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Button type="button" size="sm" onClick={() => { if (index === last) seek(0); setPlaying(!playing) }}>{playing ? 'Pause' : 'Play'}</Button>
       <Button type="button" size="sm" variant="outline" onClick={() => { setPlaying(false); seek(0) }}>Stop</Button>
       <Select value={String(rate)} onValueChange={value => setRate(Number(value))}>
-        <SelectTrigger size="sm" aria-label="Playback speed"><SelectValue /></SelectTrigger>
+        <SelectTrigger size="sm" aria-label="Playback speed" className="min-w-16 flex-1"><SelectValue /></SelectTrigger>
         <SelectContent>{[1, 5, 30, 60].map(n => <SelectItem key={n} value={String(n)}>{n}×</SelectItem>)}</SelectContent>
       </Select>
     </div>
