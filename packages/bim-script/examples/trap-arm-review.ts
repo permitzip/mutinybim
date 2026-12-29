@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Run with npm run example -- trap-arm-review
- * Measures the trap arms of three sample sinks: one vented 4 ft from its trap, one 9 ft from it, and one with no
- * drain pipe yet. The last has no length, and the review says why instead of passing it.
+ * Compare four sinks. One arm passes, one is too long, one has no drain and one falls too far
+ * even though the vent is close enough.
  */
 import { building, defineScript, equipment, parts, plumbing, routes, units } from "@permitzip/bim-script";
 
@@ -14,7 +14,7 @@ const TYPE = "example.trap-arm-sink";
 
 export default defineScript({
   kind: "route",
-  notes: { publicNote: "Draw three sample sinks and measure the pipe from each trap to its vent." },
+  notes: { publicNote: "Draw four sample sinks and measure the pipe from each trap to its vent." },
   reads: { all: true },
   parameters: {},
   run(ctx) {
@@ -27,10 +27,10 @@ export default defineScript({
     const sanitary = { id: "trap-arm-example-san", kind: "sanitary", name: "Sanitary (trap arms)" } as const;
     const vent = { id: "trap-arm-example-vent", kind: "vent", name: "Vent (trap arms)" } as const;
     const size = routes.pipe(inch(1.5), "pvc");
-    for (const [mark, y, ventAt] of [["S-A", 0, 4], ["S-B", 6, 9]] as const) {
+    for (const [mark, y, ventAt, slope] of [["S-A", 0, 4, 0.25], ["S-B", 6, 9, 0.25], ["S-D", 18, 5, 0.5]] as const) {
       const placed = equipment.place(ctx, { level, type: TYPE, at: at(0, y), height: ft(3), mark });
-      // The tailpiece drops 18 in. to the trap; the drain runs on at 1/4 in. per ft, and the vent rises off its top.
-      const drain = routes.along(ctx, { level, domain: "pipe", size, system: sanitary, from: placed.connector("waste"), height: ft(1.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(0, y), at(12, y)] });
+      // The tailpiece drops 18 in. to the trap; S-D then falls 2½ in. in 5 ft, more than its 1½ in. trap diameter.
+      const drain = routes.along(ctx, { level, domain: "pipe", size, system: sanitary, from: placed.connector("waste"), height: ft(1.5), slope: { rise: inch(slope), per: ft(1) }, points: [at(0, y), at(12, y)] });
       routes.branch(ctx, { trunk: drain.segment(2), face: "top", level, domain: "pipe", size, system: vent, points: [at(ventAt, y), { ...at(ventAt, y), height: ft(8) }] });
     }
     equipment.place(ctx, { level, type: TYPE, at: at(0, 12), height: ft(3), mark: "S-C" });
@@ -44,6 +44,6 @@ export default defineScript({
         problems: f.problems.map((p) => p.rule),
       })),
     });
-    ctx.label("Trap arms measured on three sample sinks");
+    ctx.label("Trap arms measured on four sample sinks");
   },
 });

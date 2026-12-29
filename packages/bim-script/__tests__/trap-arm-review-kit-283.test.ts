@@ -19,10 +19,12 @@ describe("plumbing.reviewTrapArms", () => {
     expect(searchReference(query, 5).map((h) => h.name)).toContain("plumbing.reviewTrapArms");
   });
 
-  it("runs its example: one within, one too long, one that can't be measured", async () => {
+  it("distinguishes excess length, excess fall, a missing drain and a passing arm in the example", async () => {
     const { fixtures } = ((await run(example)).report ?? [])[0]?.value as { fixtures: { mark: string; status: string; lengthFt: number | null; limitFt: number | null; problems: string[] }[] };
-    expect(fixtures.map((f) => [f.mark, f.status, f.lengthFt, f.limitFt])).toEqual([["S-B", "too_long", 9, 6], ["S-C", "not_known", null, null], ["S-A", "within", 4, 6]]);
+    expect(fixtures.map((f) => [f.mark, f.status, f.lengthFt, f.limitFt])).toEqual([["S-B", "too_long", 9, 6], ["S-D", "excessive_fall", 5, 6], ["S-C", "not_known", null, null], ["S-A", "within", 4, 6]]);
     expect(fixtures[0]?.problems).toEqual(expect.arrayContaining(["trap-arm-length", "trap-arm-fall"]));
+    expect(fixtures[1]?.problems).toEqual(["trap-arm-fall"]);
+    expect(fixtures[3]?.problems).toEqual([]);
   });
 
   it("refuses in plain words", async () => {

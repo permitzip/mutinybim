@@ -6,7 +6,7 @@ import { measure, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
 import { projectPlumbingSettings, savedPlumbingSettings } from "../routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry } from "../routing/pipe/plumbing-settings";
-import { analyzeVentLayout, type FixtureVenting, type VentLayoutRule } from "./vent-layout";
+import { analyzeVentLayout, type FixtureVenting, type VentLayoutFinding, type VentLayoutRule } from "./vent-layout";
 import { isPlumbingFixturePart, partDefOf } from "./venting";
 
 /**
@@ -21,7 +21,7 @@ const inputSchema = z.object({ fixtures: z.array(z.string().trim().min(1)).min(1
 const ARM_RULES: ReadonlySet<VentLayoutRule> = new Set<VentLayoutRule>(["trap-arm-length", "trap-arm-fall", "fixture-drain-vertical-before-vent"]);
 const KINDS = ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point"] as const;
 
-export type TrapArmStatus = "within" | "too_long" | "drops_before_vent" | "no_limit" | "not_known";
+export type TrapArmStatus = "within" | "too_long" | "excessive_fall" | "drops_before_vent" | "no_limit" | "not_known";
 
 export interface TrapArm {
   readonly id: string;
@@ -48,7 +48,7 @@ export interface TrapArm {
 export interface TrapArmReview {
   /** The code basis and table the limits come from. */
   readonly limitSource: string;
-  /** The ones to look at first: too long, then not known. */
+  /** Length, fall and vertical drop problems come first, followed by unknown results. */
   readonly fixtures: readonly TrapArm[];
   readonly notChecked: readonly string[];
 }
@@ -59,7 +59,7 @@ const NOT_CHECKED = [
   "A second drain on the same fixture. The first connected one is measured.",
   "Fixtures drawn only as load points.",
 ] as const;
-const ORDER: Readonly<Record<TrapArmStatus, number>> = { too_long: 0, drops_before_vent: 1, not_known: 2, within: 3, no_limit: 4 };
+const ORDER: Readonly<Record<TrapArmStatus, number>> = { too_long: 0, excessive_fall: 1, drops_before_vent: 2, not_known: 3, within: 4, no_limit: 5 };
 
 function armOf(f: FixtureVenting, problems: TrapArm["problems"], codes: ReadonlySet<string>): TrapArm {
   const own = f.ventedBy === "own";
@@ -73,6 +73,7 @@ function armOf(f: FixtureVenting, problems: TrapArm["problems"], codes: Readonly
   if (f.selfSiphoning) return { ...measured, status: "no_limit", why: "Its trap siphons itself, so the table doesn't limit it." };
   if (codes.has("drain_vertical_before_vent")) return { ...measured, status: "drops_before_vent", why: null };
   if (codes.has("trap_arm_too_long")) return { ...measured, status: "too_long", why: null };
+  if (codes.has("trap_arm_fall")) return { ...measured, status: "excessive_fall", why: null };
   if (f.limitMm === null) return { ...measured, status: "not_known", why: "The project's trap-to-vent table has no row for this trap size." };
   if (own) return { ...measured, status: "not_known", why: "Its vent joins the fixture's own vent connector, so the pipe from trap to vent isn't drawn. The length is only the level vent pipe after that." };
   return { ...measured, status: "within", why: null };
@@ -96,6 +97,13 @@ export function reviewTrapArms(model: ModelState, input: unknown, scope?: PackRe
 
   const { fixtures: vented, findings } = analyzeVentLayout(model);
   const byId = new Map(vented.map((f) => [f.fixtureId, f]));
+  const byFixture = new Map<string, VentLayoutFinding[]>();
+  for (const finding of findings) {
+    if (!ARM_RULES.has(finding.rule)) continue;
+    const group = byFixture.get(finding.anchorId);
+    if (group) group.push(finding);
+    else byFixture.set(finding.anchorId, [finding]);
+  }
   const rows = fixtures.filter((p) => !wanted || wanted.has(p.id)).map((part): TrapArm => {
     const f = byId.get(part.id);
     if (!f) {
@@ -106,7 +114,7 @@ export function reviewTrapArms(model: ModelState, input: unknown, scope?: PackRe
         why: indirect ? "Its drain is indirect waste, which this doesn't measure." : "No drain pipe is on it.",
       };
     }
-    const own = findings.filter((x) => x.anchorId === part.id && ARM_RULES.has(x.rule));
+    const own = byFixture.get(part.id) ?? [];
     return armOf(f, own.map((x) => ({ rule: x.rule, severity: x.severity, message: x.message, fix: x.fixHint })), new Set(own.map((x) => x.code)));
   });
   rows.sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.mark.localeCompare(b.mark, "en", { numeric: true }));

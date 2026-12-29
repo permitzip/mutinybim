@@ -12868,7 +12868,7 @@ export interface TrapArmSpec {
 export interface TrapArmReview {
   /** The code basis and table the limits come from. */
   readonly limitSource: string;
-  /** The ones to look at first: too long, then a drop before the vent, then not known. */
+  /** Length, fall and vertical drop problems come first, followed by unknown results. */
   readonly fixtures: readonly {
     readonly id: string; readonly mark: string; readonly trapSize: Measure | null;
     readonly ventedBy: "own" | "dry" | "wet" | "stack" | null;
@@ -12877,7 +12877,7 @@ export interface TrapArmReview {
     /** vent_pipe: only the level vent pipe after the fixture's own vent connector, so the status is never within. */
     readonly measuredFrom: "drain_pipe" | "vent_pipe" | null;
     readonly fall: Measure | null; readonly limit: Measure | null;
-    readonly status: "within" | "too_long" | "drops_before_vent" | "no_limit" | "not_known";
+    readonly status: "within" | "too_long" | "excessive_fall" | "drops_before_vent" | "no_limit" | "not_known";
     readonly why: string | null;
     readonly pipeIds: readonly string[];
     readonly problems: readonly { readonly rule: string; readonly severity: "error" | "warning"; readonly message: string; readonly fix: string }[];

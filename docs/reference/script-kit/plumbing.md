@@ -20,7 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.reviewCombustionAir`](#plumbingreviewcombustionair): Check whether a room gives its gas appliances enough air to burn.
 - [`plumbing.compressedAirLoop`](#plumbingcompressedairloop): Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals.
 - [`plumbing.reviewHotWaterLoop`](#plumbingreviewhotwaterloop): Follow one water heater's hot water through the pipe drawn.
-- [`plumbing.reviewTrapArms`](#plumbingreviewtraparms): Get each plumbing fixture's trap arm length: the pipe from its trap to its vent, measured along the pipe drawn, with its fall and the project's limit for the trap size (IPC Table 909.1 unless plumbing.configureCodeRules set another).
+- [`plumbing.reviewTrapArms`](#plumbingreviewtraparms): Read each plumbing fixture's trap arm length and fall along the drawn drain, from trap to vent.
 - [`plumbing.reviewRoofDrainage`](#plumbingreviewroofdrainage): Compare one roof's drains with the roof itself.
 - [`plumbing.proposeCleanouts`](#plumbingproposecleanouts): Proposes the cleanouts the project's code asks for on sanitary and grease waste drains, and inserts them in line when `apply: true`.
 - [`plumbing.moveStack`](#plumbingmovestack): Moves a whole sanitary, vent, storm or condensate stack in plan in one undo step, without a delete and re-lay. `stack` is any one of its pipes, a takeoff or stub on it, the route that drew it, or a named stack's id, number or name.
@@ -791,7 +791,7 @@ export default defineScript({
 
 ## plumbing.reviewTrapArms
 
-Get each plumbing fixture's trap arm length: the pipe from its trap to its vent, measured along the pipe drawn, with its fall and the project's limit for the trap size (IPC Table 909.1 unless plumbing.configureCodeRules set another). It reuses the trap-arm-length and trap-arm-fall checks, so the two never disagree, and problems carries what they say. pipeIds names the pipes measured. Nothing is assumed: with no drain pipe, no vent, or no table row for the size, status is not_known and why gives the reason. A fixture vented at its own vent connector is not_known too, because the pipe between trap and vent isn't drawn. A water closet has no_limit. Name fixtures, or leave it out for all of them. Read level, part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog.
+Read each plumbing fixture's trap arm length and fall along the drawn drain, from trap to vent. The project sets the length limit by trap size and the fall limit in trap diameters (IPC Table 909.1 and IPC 909.2 by default). Status is within when both checks pass, too_long for excess length, excessive_fall for excess fall alone, or drops_before_vent for a vertical drop before venting. If both limits fail, too_long takes priority and problems lists both findings. pipeIds names the measured pipes. Without a drain, vent or table row, or with only a vent connector on the fixture, expect not_known unless a check finds a problem. A self-siphoning trap has no_limit. Name fixtures, or leave it out for all of them. Read level, part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog.
 
 ```ts
 reviewTrapArms(ctx: ScriptContext, spec?: TrapArmSpec): TrapArmReview
@@ -805,8 +805,8 @@ Topics: trap arm, trap arm length, trap to vent, trap to vent distance, fixture 
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Run with npm run example -- trap-arm-review
- * Measures the trap arms of three sample sinks: one vented 4 ft from its trap, one 9 ft from it, and one with no
- * drain pipe yet. The last has no length, and the review says why instead of passing it.
+ * Compare four sinks. One arm passes, one is too long, one has no drain and one falls too far
+ * even though the vent is close enough.
  */
 import { building, defineScript, equipment, parts, plumbing, routes, units } from "@permitzip/bim-script";
 
@@ -818,7 +818,7 @@ const TYPE = "example.trap-arm-sink";
 
 export default defineScript({
   kind: "route",
-  notes: { publicNote: "Draw three sample sinks and measure the pipe from each trap to its vent." },
+  notes: { publicNote: "Draw four sample sinks and measure the pipe from each trap to its vent." },
   reads: { all: true },
   parameters: {},
   run(ctx) {
@@ -831,10 +831,10 @@ export default defineScript({
     const sanitary = { id: "trap-arm-example-san", kind: "sanitary", name: "Sanitary (trap arms)" } as const;
     const vent = { id: "trap-arm-example-vent", kind: "vent", name: "Vent (trap arms)" } as const;
     const size = routes.pipe(inch(1.5), "pvc");
-    for (const [mark, y, ventAt] of [["S-A", 0, 4], ["S-B", 6, 9]] as const) {
+    for (const [mark, y, ventAt, slope] of [["S-A", 0, 4, 0.25], ["S-B", 6, 9, 0.25], ["S-D", 18, 5, 0.5]] as const) {
       const placed = equipment.place(ctx, { level, type: TYPE, at: at(0, y), height: ft(3), mark });
-      // The tailpiece drops 18 in. to the trap; the drain runs on at 1/4 in. per ft, and the vent rises off its top.
-      const drain = routes.along(ctx, { level, domain: "pipe", size, system: sanitary, from: placed.connector("waste"), height: ft(1.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(0, y), at(12, y)] });
+      // The tailpiece drops 18 in. to the trap; S-D then falls 2½ in. in 5 ft, more than its 1½ in. trap diameter.
+      const drain = routes.along(ctx, { level, domain: "pipe", size, system: sanitary, from: placed.connector("waste"), height: ft(1.5), slope: { rise: inch(slope), per: ft(1) }, points: [at(0, y), at(12, y)] });
       routes.branch(ctx, { trunk: drain.segment(2), face: "top", level, domain: "pipe", size, system: vent, points: [at(ventAt, y), { ...at(ventAt, y), height: ft(8) }] });
     }
     equipment.place(ctx, { level, type: TYPE, at: at(0, 12), height: ft(3), mark: "S-C" });
@@ -848,7 +848,7 @@ export default defineScript({
         problems: f.problems.map((p) => p.rule),
       })),
     });
-    ctx.label("Trap arms measured on three sample sinks");
+    ctx.label("Trap arms measured on four sample sinks");
   },
 });
 ```
