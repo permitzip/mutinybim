@@ -1329,6 +1329,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("unit-operating-model"),
   },
   {
+    name: "thermal.importDesignDay",
+    summary: "Save one external EnergyPlus design day on placed equipment. Use reads: { all: true }. Pass an unquoted two-column eplusout.csv extract with Date/Time and one KEY:Variable [unit](TimeStep) column (W, C, m3/s, %, or empty), 96 rows MM/DD HH:MM:00 ending 00:15 through 24:00. controllerId defaults to equipmentId and must own sequenceId (a step). Create a chart once using the returned data with hour and value fields. Reimport the same equipment, controller, step and seriesId to refresh in place. Use separate seriesIds for summer, winter or other variables. Keep the same EnergyPlus object, variable and units on refresh. The external run and its mapping are supplied by you. Only linked inputs and site changes since import are checked.",
+    topics: ["thermal", "energyplus", "design day", "thermal.design_day", "chart", "eplusout.csv", "sequence"],
+    searchPhrases: ["import external energyplus results", "external energyplus results", "quarter hourly fan power", "refresh a design day"],
+    signature: "importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec",
+    example: kitExampleSource("design-day-chart"),
+  },
+  {
     name: "thermal.unitAirStates",
     summary: "Read the saved EnergyPlus result of one packaged unit. Use `reads: { all: true }` to check the saved inputs against the whole model. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
     topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
@@ -5540,6 +5548,17 @@ export interface SlabAnnotationSpec {
 }
 export interface DeckAnnotationSpec {
   readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
+  readonly selfWeightPsf?: number | null; readonly superimposedDeadPsf?: number | null; readonly allowableLoadPsf?: number | null; readonly maxSpan?: Measure | null; readonly capacitySource?: string | null;
+}
+export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg"> {
+  readonly level: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg: number;
+  readonly depth?: Measure; readonly occupancy?: string; readonly baseOffset?: Measure; readonly id?: string; readonly mark?: string;
+}
+export interface MetalDeckCheck {
+  readonly deckId: string; readonly label: string; readonly status: "ok" | "over" | "not_checked"; readonly why: string;
+  readonly spanMm: number | null; readonly overhangMm: number; readonly unsupported: boolean;
+  readonly selfWeightPsf: number | null; readonly superimposedDeadPsf: number | null; readonly liveLoadPsf: number | null; readonly totalPsf: number | null;
+  readonly allowablePsf: number | null; readonly maxSpanMm: number | null; readonly source: string | null;
 }
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
@@ -5922,6 +5941,15 @@ type FirePerformance =
 type RecordedFirePerformance =
   | { readonly kind: "resistance"; readonly duration: HandoffValue<"time">; readonly criteria: string }
   | Extract<FirePerformance, { kind: "reaction_to_fire" }>;
+/** One reference measurement as stored on its linked PDF page (documents.referenceMeasurement). */
+export interface ReferenceMeasurementReading {
+  readonly id: string; readonly label: string; readonly kind: "count" | "length" | "area";
+  /** For an area with deductions, the outlines' area less them. */
+  readonly quantity: Measure;
+  readonly gross: Measure | null; readonly deducted: Measure | null;
+  readonly outlines: number; readonly deductions: number;
+  readonly review: "pending" | "accepted" | "omitted"; readonly reviewNote: string | null;
+}
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
   readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
@@ -9841,7 +9869,7 @@ export interface ServiceWay {
 }
 
 export interface ServiceCallSpec {
-  /** The 3D view that holds the game. Default: made from the name, so the same name brings the same game up to date. */
+  /** The 3D view that holds the game. Default: made from the name. Rerun only after reviewing and explicitly cleaning up any previously claimed props; choose another name for a new game. */
   readonly id?: string;
   readonly name: string;
   readonly title?: string;
@@ -10056,6 +10084,27 @@ export type VehicleSteerWitnessCheck =
   | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
       readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
   | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
+type FlexPaveBox = readonly [readonly [number, number], readonly [number, number]];
+type FlexMeasureBox = readonly [readonly [Measure, Measure], readonly [Measure, Measure]];
+type FlexPaveBase = {
+  readonly obstacles: readonly FlexMeasureBox[];
+  readonly folds: number;
+  readonly layer: Measure;
+  readonly foldReach: Measure;
+  readonly deployed: Measure;
+  readonly halfDepth: Measure;
+  readonly allowance: Measure;
+  readonly heightLimit: Measure;
+  readonly maxDepth: number;
+};
+/** Caller-declared guided blind or pleated shade, in a typed 2D section. */
+export type FlexPaveInput = FlexPaveBase & (
+  | { readonly kind: "blind"; readonly driver: FlexPaveBox }
+  | { readonly kind: "shade"; readonly driver: FlexMeasureBox }
+);
+export type FlexPaveCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: "certified" | "height-violation" | "rail-order" | "outer-overlap" | "interval-limit" | "invalid-input" }
+  | { readonly ok: false; readonly reason: "shape" | "stale" | "proof" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
@@ -10344,6 +10393,40 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBefo
   closest: { obstacleId: string; piece: string; gapMm: number } | null;
   halt: { reason: "invalid-input" | "steering-lock"; segment: number | null; detail: string } | null;
   assumes: string;
+}
+/** checks.clearanceEvidence input (#2316). */
+export interface ClearanceEvidenceSpec {
+  readonly first: string;
+  readonly second: string;
+  /** Between services (default 1 in.). */
+  readonly softClearance?: Measure;
+  /** To architecture and structure (default 2 in.). */
+  readonly structureClearance?: Measure;
+}
+/** How one body of the pair was measured. */
+export interface ClearanceEvidenceBody {
+  readonly id: string;
+  readonly name: string;
+  readonly role: "structure" | "service" | null;
+  /** exact | sampled (round or oval on 12 corners on its curve) | mesh | envelope (round its lofts) | box (box only) | unread | none (no body). */
+  readonly read: "exact" | "sampled" | "mesh" | "envelope" | "box" | "unread" | "none";
+  /** With sampled: how far its real surface can stand outside the corners. */
+  readonly facet?: Measure;
+}
+/** The numbers behind one pair's clearance. It tests nothing: compare least with clearance. */
+export interface ClearanceEvidence {
+  readonly status: "measured" | "broad_phase_only" | "unread" | "unsupported";
+  readonly first: ClearanceEvidenceBody;
+  readonly second: ClearanceEvidenceBody;
+  /** The clearance the soft clash check holds this pair to; null when not measured. */
+  readonly clearance: Measure | null;
+  /** measured: on the solids, the most the real gap can be. broad_phase_only: between boxes or envelopes, the least it can be. */
+  readonly gap?: Measure;
+  /** measured: the least the real gap can be; equal to gap when both bodies are exact. */
+  readonly least?: Measure;
+  /** measured: how deep the solids overlap, when they do. */
+  readonly overlap?: Measure;
+  readonly note: string;
 }
 export interface ClashReport {
   /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
@@ -10957,7 +11040,7 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen slabs and run segments with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
@@ -13704,6 +13787,16 @@ export interface DuctCutListSettings {
   };
   /** Finished length of a full joint of straight duct. The last joint takes what is left. */
   readonly jointLength: Measure;
+  /** Opt in for rolled round straights only. Both seam additions must be positive.
+   * Use separate couplings, zero connector allowance and zero corner notch.
+   * The neutral surface is at mid-thickness. jointLength is the longest piece. */
+  readonly round?: {
+    readonly seam: "longitudinal";
+    readonly diameter: "inside" | "neutral" | "outside";
+    readonly ends: "plain";
+    readonly minimumJointLength: Measure;
+    readonly maxBlankWidth: Measure;
+  };
   readonly seam: {
     readonly name: string;
     /** Sheet added along the edge with the pocket half of the seam. */
@@ -13723,7 +13816,9 @@ export interface DuctCutListSettings {
 export interface DuctBlankRow {
   readonly mark: string;
   readonly qty: number;
-  /** "Straight joint", or the sides of a transition this shape is cut for. */
+  /** Diameter of the developed mid-surface, for round joints only. */
+  readonly neutralDiameter?: Measure;
+  /** A straight, round or transition blank. */
   readonly piece: string;
   readonly size: string;
   readonly length: Measure;
@@ -16186,6 +16281,62 @@ export interface CompartmentReport {
   readonly shared: readonly { readonly between: readonly [string, string]; readonly elementIds: readonly string[] }[];
   /** Rooms on the same levels that no compartment of this purpose holds. */
   readonly unassignedRoomIds: readonly string[];
+}
+
+export interface RatedCrossingSpec {
+  /** Only these walls and floors. Default: every one with a fire rating. */
+  readonly hostIds?: readonly string[];
+  /** The parameter that holds each crossing's firestop note, on the opening or on the run. */
+  readonly evidenceKey?: string;
+}
+
+/** documented: a note is given. missing: none is. not_assessed: no evidenceKey was given, so none was looked for. */
+export type RatedCrossingStatus = "documented" | "missing" | "not_assessed";
+/** through: in one face and out of another. inside: it ends or runs along in there. edge: part of its section is, and its middle isn't. */
+export type RatedCrossingWay = "through" | "inside" | "edge";
+
+export interface RatedCrossing {
+  readonly runId: string;
+  /** pipe, duct, conduit or profile (cable tray, busway). */
+  readonly domain: string;
+  readonly system: string | null;
+  readonly size: string;
+  readonly insulated: boolean;
+  readonly way: RatedCrossingWay;
+  /** Where its middle is inside, model coordinates, mm. */
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  /** The modeled hole it goes through. Null when none is modeled there. */
+  readonly opening: {
+    /** Null for a hole drawn in the floor itself. */
+    readonly id: string | null;
+    /** What fills it: nothing, or a door, window or other part. */
+    readonly filled: boolean;
+    /** The least space between the run, insulation included, and the hole's edge, mm. Below 0 it doesn't fit. Null when the full crossing cannot be checked. */
+    readonly spaceMm: number | null;
+  } | null;
+  readonly status: RatedCrossingStatus;
+  readonly evidence: string | null;
+  /** The element the note is on. */
+  readonly evidenceOn: string | null;
+}
+
+export interface RatedCrossingHost {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "wall" | "slab";
+  readonly hours: number;
+  readonly crossings: readonly RatedCrossing[];
+}
+
+export interface RatedCrossingReport {
+  /** Rated walls and floors something goes through, most hours first. */
+  readonly hosts: readonly RatedCrossingHost[];
+  /** Rated walls and floors read, those nothing goes through included. */
+  readonly ratedCount: number;
+  readonly count: number;
+  /** Notes on a run that goes through more than one: check it covers each. */
+  readonly sharedNotes: readonly { readonly runId: string; readonly hostIds: readonly string[] }[];
+  readonly notRead: readonly { readonly id: string; readonly reason: string }[];
 }
 
 /** One line of a furniture list to compare with. */
