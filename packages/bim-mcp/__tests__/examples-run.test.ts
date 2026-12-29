@@ -580,6 +580,10 @@ describe("examples: every showcase script runs through the core tools", () => {
       value: expect.objectContaining({ regenerated: [grade], retained: expect.arrayContaining([leg]) }) })]));
     expect(run.model.elements[grade]).toMatchObject({ kind: "part" });
     expect(run.model.elements[leg]).toMatchObject({ kind: "part" });
+    // The growing hall's notched floor and shed roof are placed natively from grid stations.
+    expect(run.model.elements["sample-growing-hall-envelope-hall-floor"]).toMatchObject({ kind: "slab", thickness: 150 });
+    expect(run.model.elements["sample-growing-hall-envelope-hall-cover"]).toMatchObject({ kind: "architecture.roof",
+      values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_direction_deg": 0 }) });
   }, 120_000);
 
   it("standby-sources declares a generic inverter without inventing any connected load", async () => {
@@ -888,6 +892,18 @@ describe("examples: every showcase script runs through the core tools", () => {
         bindingMessage: "FAR limits this site to 27,300 sf, below the 126,000 sf the height and lot coverage allow.",
       } },
       { label: "Without a coverage limit", value: { state: "not_checked", missing: [expect.stringContaining("controls.maxCoverage")], grossArea: null } },
+    ]);
+  }, 120_000);
+
+  it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Parcel B-1 envelope", value: {
+        state: "not_checked", geometry: "exact", parcelSf: 42_000, footprintSf: 31_640,
+        drawn: expect.stringContaining("matches the derived footprint"),
+      } },
+      { label: "With a 25 ft front setback", value: { footprintSf: 28_840, drawn: "outside", message: expect.stringContaining("the front setback on edge 0 by 10 ft") } },
     ]);
   }, 120_000);
 
@@ -1619,6 +1635,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
   });
 
+  it("set-proof reports the callouts that print an unresolved head and reads the issued index against the sheets", async () => {
+    const result = await run("set-proof");
+    const { proof, index } = result.report?.[0]?.value as { proof: { counts: Record<string, number>; sheets: { sheetNumber: string }[]; findings: { kind: string; message: string }[] }; index: { counts: Record<string, number> } };
+    expect(proof.sheets.map((s) => s.sheetNumber)).toEqual(["A-958", "A-959"]);
+    expect(proof.counts.callout_unresolved).toBe(2);
+    expect(proof.findings.map((f) => f.message.match(/prints "([^"]+)"/)?.[1])).toEqual(["SAMPLE STAIR PLAN (NOT ON A SHEET)", "VIEW REMOVED"]);
+    expect(index.counts).toEqual({ not_in_set: 1, not_in_index: 0, title_differs: 1, revision_differs: 1, number_format: 1 });
+    // Reports only: the model gains the sample, nothing more.
+    expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
+  });
+
   it("indoor-air-quality passes with a tested cleaner and not with an untested one, saves the design and prints both", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["indoor-air-quality"] ?? "", { repoRoot: REPO_ROOT, start: "empty" });
     const [tested, untested, notes] = result.report as readonly { label: string; value: Record<string, unknown> }[];
@@ -2169,6 +2196,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Shape editable"]).toBe(false);
   }, 120_000);
 
+  it("ifc-imports lists the import behind the partition on Showcase G-912, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-imports"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Partition from another tool"]).toEqual({ schema: "IFC4", digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/), movedBy: { dx: -200_000, dy: 250_000, dz: 0, rotationDeg: 0 }, objectsLeft: 1 });
+    expect(report["Partition from another tool: storeys"]).toEqual([{ storey: "showcase-ifc-level-1", level: "Level 1" }]);
+  }, 120_000);
+
   it("ifc-holes lists the holes the imported wall and slab on Showcase G-914 came in with, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-holes"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2558,6 +2595,27 @@ export default defineScript({
         { category: "03 Concrete", sourceLine: "BOQ!F16", status: "material_difference" },
         { category: "05 Metals", sourceLine: "BOQ!F24", status: "material_difference" },
       ],
+    } }]);
+  }, 120_000);
+
+  it("reconcile-check-report carries each report's arithmetic beside the line standings without applying anything", async () => {
+    const result = await run("reconcile-check-report");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Reconciled, with each report's arithmetic", value: {
+      overall: "incomplete",
+      lines: [
+        { line: "03 Concrete / credit-rebar", status: "match", findings: [] },
+        { line: "03 Concrete / footings", status: "match", findings: [] },
+        { line: "03 Concrete / formwork", status: "material_difference", findings: ["negative_not_deduction"] },
+        { line: "03 Concrete / slab-on-grade", status: "material_difference", findings: ["amount_mismatch"] },
+        { line: "05 Metals / columns", status: "match", findings: [] },
+        { line: "05 Metals / girders", status: "match", findings: [] },
+        { line: "05 Metals / metals-total", status: "missing_budget", findings: ["possible_subtotal"] },
+      ],
+      arithmetic: { status: "findings", budget: "clean",
+        estimate: { amount_mismatch: 1, unit_missing: 0, negative_not_deduction: 1, possible_subtotal: 1, subtotal_mismatch: 2 } },
     } }]);
   }, 120_000);
 

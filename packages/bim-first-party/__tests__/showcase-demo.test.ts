@@ -17,6 +17,7 @@ import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
 import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-move-copy";
 import { TAG_AUDIT } from "../src/seed/showcase-tag-audit";
+import { SET_PROOF } from "../src/seed/showcase-set-proof";
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
 import { IFC_CHOSEN_SHOWCASE_PLAN, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "../src/seed/showcase-ifc-chosen";
 import { STEEL_DECKS } from "../src/seed/showcase-steel-decks";
@@ -28,7 +29,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { activeClassRegistry, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -223,6 +224,17 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(buildSheetSceneFor(sheet, TAG_AUDIT.sheetId, options));
       for (const text of ["TA-1", "TA-2", "TA-9", "2 of 3", "g035-door-ta2b"]) expect(svg).toContain(text);
       expect(sheetProof(sheet, TAG_AUDIT.sheetId, options).findings).toEqual([]);
+    }
+  });
+
+  it("prints the G-036 callouts and the set proof and index check within ANSI B in both unit systems", () => {
+    for (const sheet of [model, showcaseInUnits(model, "metric")]) {
+      const options = { projectName: "Showcase" };
+      const svg = sceneToSvg(buildSheetSceneFor(sheet, SET_PROOF.sheetId, options));
+      for (const text of ["SET PROOF STAIR PLAN (NOT ON A SHEET)", "VIEW REMOVED", "G36 for G-036", "G-037"]) expect(svg).toContain(text);
+      expect(sheetProof(sheet, SET_PROOF.sheetId, options).findings).toEqual([]);
+      const set = setProof(sheet, { sheetIds: [SET_PROOF.sheetId], projectName: "Showcase" });
+      expect(set.findings.map((f) => [f.kind, f.ids[0]])).toEqual([["callout_unresolved", "co-g036-stair"], ["callout_unresolved", "co-g036-removed"]]);
     }
   });
 
@@ -1048,8 +1060,8 @@ describe("createShowcaseDemoModel", () => {
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(22); // 19 parent spaces, the two sub-rooms in 219, and M-309's return plenum.
     // Keep the original 30 axes (17 building, five S-520 and eight S-530)
-    // and verify the four actual datum lines added for G-057.
-    const hallAxes = ["x-x0", "x-x1", "y-y0", "y-y1"];
+    // and verify the six actual datum lines added for G-057 (two mid stations step its floor).
+    const hallAxes = ["x-x0", "x-xm", "x-x1", "y-y0", "y-ym", "y-y1"];
     for (const axis of hallAxes) {
       expect(model.elements[`propagation-hall-axis-${axis}`]).toMatchObject({ kind: "grid", label: `H-${axis.slice(2).toUpperCase()}` });
     }
@@ -1058,8 +1070,8 @@ describe("createShowcaseDemoModel", () => {
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648, three steel roofs on S-637 and S-638, and P-119's flat roof.
-    // S-656 adds two crossed roofs, S-640 and S-634 one each.
-    expect(count("architecture.roof")).toBe(44);
+    // S-656 adds two crossed roofs, S-640 and S-634 one each, and G-057 one shed roof from its asset basis.
+    expect(count("architecture.roof")).toBe(45);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1668,6 +1680,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1137",
       "A-1141",
       "A-1143",
+      "A-1152",
       "A-1158",
       "A-1160",
       "A-1159",
@@ -1713,6 +1726,7 @@ describe("createShowcaseDemoModel", () => {
       "C-114",
       "C-116",
       "C-118",
+      "C-117",
       "C-120",
       "C-124",
       "C-121",
@@ -1764,6 +1778,7 @@ describe("createShowcaseDemoModel", () => {
       "G-033",
       "G-034",
       "G-035",
+      "G-036",
       "G-057",
       "G-058",
       "G-059",
@@ -1859,6 +1874,7 @@ describe("createShowcaseDemoModel", () => {
       "G-940",
       "G-941",
       "G-942",
+      "G-943",
       "G-945",
       "G-946",
       "G-947",
@@ -2148,6 +2164,11 @@ describe("createShowcaseDemoModel", () => {
         expect(sh.viewIds).toContain(elevation.id);
         expect(model.elements["asset-candidate:propagation-hall-member-axis"]).toMatchObject({ kind: "part", offsetMm: 3000 });
         expect(model.elements["asset-candidate:propagation-hall-member-leg"]).toMatchObject({ kind: "part", offsetMm: 0 });
+        // The basis's notched floor and shed roof are native, from grid stations, not drawn lines.
+        const floor = model.elements["propagation-hall-envelope-floor"], roof = model.elements["propagation-hall-envelope-cover"];
+        expect(floor).toMatchObject({ kind: "slab", thickness: 150 });
+        expect(floor?.kind === "slab" ? floor.outline : []).toHaveLength(6);
+        expect(roof).toMatchObject({ kind: "architecture.roof", values: expect.objectContaining({ "architecture.roof_form": "shed", "architecture.slope_rise": 0.05, "architecture.base_offset_mm": 3400 }) });
         // The revised line rises 50 mm over 12 m, or 2 mm over 480 mm on paper.
         // A bounds box, the original descending grade or a text-only sheet all fail.
         expect(scene.primitives.some((p) => p.kind === "line" && Math.abs(Math.abs(p.b.x - p.a.x) - 480) < 0.01 &&
@@ -2658,6 +2679,9 @@ describe("createShowcaseDemoModel", () => {
         // A plan of the imported ducts and an elevation of the supply trunk, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DUCT FITTINGS FROM AN IFC FILE THAT LEAVES THEIR KIND UNSAID (mm)");
+      } else if (sh.number === "G-943") {
+        // A text sheet: the IFC4 equipment witness read from its own small model, no views.
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IFC4 HANDOFF   |   EQUIPMENT ON A SUPPLY DUCT");
       } else if (sh.number === "G-938") {
         // A plan and an elevation of the imported manhole, reducer and drain, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(30);
@@ -3167,6 +3191,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("REGENERATE IN PLACE");
         expect(plain).toContain("3050 mm");
         expect(plain).toContain("Rebuilt members: 1. Held legs: 1.");
+        expect(plain).toContain("FLOOR AND ROOF FROM GRID STATIONS");
+        // 12 m at 5% lifts the X1 underside from 3400 to 4000 mm.
+        expect(plain).toContain("its underside is 4000 mm and its top 4200 mm");
       }
       if (sh.number === "G-025") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
@@ -3253,7 +3280,10 @@ describe("createShowcaseDemoModel", () => {
       if (sh.number === "G-906") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         for (const text of ["ESTIMATE ARITHMETIC CHECK", "BOQ!A12:F12", "amount_mismatch", "BOQ!A15:F15", "negative_not_deduction",
-          "BOQ!A23:F23", "possible_subtotal", "equals BOQ!A21:F21 + BOQ!A22:F22", "BOQ!F16", "subtotal_mismatch", "material difference"]) expect(plainSvg).toContain(text);
+          "BOQ!A23:F23", "possible_subtotal", "equals BOQ!A21:F21 + BOQ!A22:F22", "BOQ!F16", "subtotal_mismatch", "material difference",
+          // The same estimate reconciled with the budget, with checkReport: standings beside the findings on each line's rows.
+          "RECONCILED WITH BUDGET-03 REV R2, WITH CHECKREPORT", "03 Concrete / slab-on-grade", "missing budget",
+          "Result: budget arithmetic clean; estimate arithmetic 5 findings."]) expect(plainSvg).toContain(text);
         expect(plainSvg).not.toMatch(/\$\d/);
       }
       if (sh.number === "G-902") {
