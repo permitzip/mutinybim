@@ -230,6 +230,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("install-progress"),
   },
   {
+    name: "schedule.installStatusFilter",
+    summary: "The installed-status view filter on a day (on, YYYY-MM-DD; never the clock): the classes the editor colours the live model by, in legend order (inspected, installed, late, not_started, unreadable), each with its element ids. Only elements in a construction stage or with an installed record are classed; the rest keep their own look. late: the stage's planned finish has passed by the day (finish day included) with no install counted. A step recorded after the day doesn't count yet. A record it can't read is its own class, named in problems. Needs reads: { all: true }.",
+    signature: "installStatusFilter(ctx: ScriptContext, options: { on: string }): InstallStatusFilter",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "4d", "late", "site", "progress", "legend"],
+    example: kitExampleSource("install-status-filter"),
+  },
+  {
+    name: "schedule.installStatusKeyBlock",
+    summary: "A live key for the installed-status filter on a sheet: pass template and options to documents.placeCalcBlock. It prints each class (inspected, installed, late, not installed yet, record can't be read) with its element count on the day, and the late and unreadable ones by id. Paper stays black on white: classes are named, never coloured. It stores only the day and reads the model on every draw, so a status edit or its undo reprints it.",
+    signature: "installStatusKeyBlock(options: { on: string }): ProgressBlock",
+    topics: ["installed", "install status", "key", "legend", "live block", "calc block", "sheet", "colour by status"],
+    example: kitExampleSource("install-status-filter"),
+  },
+  {
     name: "schedule.progressBlock",
     summary: "A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock. It stores only the day (and stages, disagreeOver when given) and reads the stages and records again on every draw, so a status edit or its undo reprints it. Same table as schedule.progress.",
     signature: "progressBlock(options: ScheduleProgressOptions): ProgressBlock",
@@ -368,6 +382,14 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     signature: "reviewProcurement(budget: PinnedCostReport, estimate: PinnedCostReport, map: PinnedProcurementPlan, previous?: ProcurementLedger): ProcurementLedger",
     topics: ["procurement", "exclusions", "budget", "schedule", "review", "revisions", "planned event"],
     example: kitExampleSource("procurement-only-ledger"),
+  },
+  {
+    name: "cost.reviewMilestones",
+    summary: "Which contract milestones have their documents and an accepted review on record (#2347). plan: { scopeId, contract, milestones: [{ id, trigger: advance | delivery | commissioning | acceptance, shareBasisPoints, decision, documents: [slot names] }] }. register: { entries: [{ milestoneId, slot, document, receivedOn, review?: { decision: accepted | rejected, on, source } }] }. Every document, decision and review is cited by id, revision and digest (sha384 or sha512 preferred). One row per milestone, first match wins: evidence_changed (an opts.observed digest for the same document revision differs from the pinned one), rejected, documents_missing (with the missing slots), awaiting_decision, accepted_evidence_recorded. shares says whether the shares add up to more than the whole scope. A document check, not a payment tool: every row says no invoice was created, no milestone was marked complete and no amount was worked out. Reads no model.",
+    signature: "reviewMilestones(plan: MilestonePlan, register: MilestoneRegister, opts?: { readonly observed?: readonly MilestoneObservedDocument[] }): MilestoneReview",
+    searchPhrases: ["which contract milestones have their documents", "do we have the delivery letter and an accepted review", "milestone document register", "contract milestone evidence", "payment milestone documents"],
+    topics: ["contract", "milestone", "delivery", "commissioning", "acceptance", "advance", "document register", "evidence", "cost", "G-901"],
+    example: kitExampleSource("contract-milestones"),
   },
   {
     name: "cost.reviewProcurementScopeSet",
@@ -2978,6 +3000,14 @@ export default defineScript({
     topics: ["daylight", "daylight factor", "daylighting", "daylight study", "overcast sky", "CIE sky", "sun position", "solar", "illuminance", "lux", "footcandles", "workplane", "glazing", "window", "skylight", "roof light", "architecture"],
   },
   {
+    name: "building.checkLayout",
+    summary: "Checks whether furniture and casework fit in a room, before or after you place them. Give `pieces` to try boxes that aren't in the model yet, or leave it out to check what stands in the room. Placed library parts such as a sofa count only when you name them in `also`. Each piece is `clear`, `clash` or `unknown`. A clash says what the piece runs into and the floor they share: outside the room, a body such as a wall or column at the same height, another piece, a door's swing, a door's clear path (`approach` deep, 48 in. unless you say) or a placed part's clearance. The touch allowance decides whether to report a clash. Reported overlaps give the full shared area. A wall cabinet above a counter doesn't clash with it. A piece is unknown when it hits nothing found but something on the level, listed in `unread`, couldn't be read. Look at each and list it in `setAside`, which also takes a piece you are about to move. Each piece is read as a box, or as the outline round a part. It applies no code, and doesn't check walking routes: use building.pathOfTravel. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.room_layout\", at, { options: { spaceId } }). Set reads: { all: true }. Edits nothing.",
+    signature: "checkLayout(ctx: ScriptContext, spec: RoomLayoutSpec): RoomLayoutResult",
+    example: kitExampleSource("room-layout"),
+    searchPhrases: ["does this furniture fit in the room", "check a furniture layout", "will the desk block the door", "furniture collisions"],
+    topics: ["furniture layout", "furniture preview", "furnishing", "room layout", "collision", "door swing", "clear path", "casework", "footprint", "A-1154"],
+  },
+  {
     name: "building.countertop",
     summary: "Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.",
     signature: "countertop(ctx: ScriptContext, spec: CountertopSpec): string",
@@ -5230,6 +5260,13 @@ export default defineScript({
     topics: ["underlay", "revision compare", "opening", "drawing changes"],
   },
   {
+    name: "documents.reviewUnderlayVectorMarks",
+    summary: "Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored. Exact integer comparison of the stored segments. A transformed copy counts only when allow names it. Raster or no vectors is unavailable, never no match. Counts and places nothing. Example review-vector-mark-transforms.",
+    signature: "reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const mark = (x: number, flip: number) => [[x, 0, x + 20 * flip, 0], [x + 20 * flip, 0, x + 20 * flip, 12], [x + 20 * flip, 12, x + 30 * flip, 21]].map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, layer: "SYMBOL" }));\n    const pdf = documents.linkCad(ctx, { name: "E-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "SYMBOL" }], segments: [...mark(0, 1), ...mark(100, -1)] } });\n    // Segments 0-2 are the exemplar; 3-5 are the same mark drawn mirrored.\n    ctx.report("Mirrored, not allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5] }));\n    ctx.report("Mirrored, allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5], allow: ["mirror"] }));`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "mirror", "scale", "underlay", "count symbols"],
+  },
+  {
     name: "documents.reviewUnderlayControls",
     summary: "Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks. Reports residuals and an exact saved-basis digest for stale rechecks. Does not verify original files, reproject, or apply alignment.",
     signature: "reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview",
@@ -5926,11 +5963,11 @@ export default defineScript({
   },
   {
     name: "checks.fallHazards",
-    summary: "A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. A slab under a roof laid on it is skipped and the roof walked, with its sloped top. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.",
+    summary: "A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. Where the model has construction stages, each run and opening also gets timing: permanent (open in the finished model) or construction_only (the finished model guards it, but with a piece in a later stage than the surface's own, such as a railing or curtain wall put up after the slab), with openWhile naming the surface's stage, the stage that finishes the guard and the later pieces; stages are compared by sequence order, a piece in no stage counts as there all along, and unstaged lists walked surfaces in no stage. stages: false turns this off. A roof laid on a slab replaces it in the finished totals. A slab built earlier is still checked for construction exposure. Exposure ends at the first stage with adequate protection, including a lower landing within the drop limit. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.",
     signature: "fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport",
     example: kitExampleSource("fall-hazards"),
-    searchPhrases: ["unguarded roof edges", "fall hazards near rooftop equipment"],
-    topics: ["fall hazard", "fall protection", "unguarded edge", "open edge", "leading edge", "slab edge", "roof edge", "parapet", "low parapet", "guard", "guardrail", "railing", "floor opening", "roof opening", "roof hatch", "skylight", "drop", "rooftop unit", "rtu", "safety review", "design for safety", "prevention through design", "constructability"],
+    searchPhrases: ["unguarded roof edges", "fall hazards near rooftop equipment", "edges open only during construction"],
+    topics: ["fall hazard", "fall protection", "unguarded edge", "open edge", "leading edge", "slab edge", "roof edge", "parapet", "low parapet", "guard", "guardrail", "railing", "floor opening", "roof opening", "roof hatch", "skylight", "drop", "rooftop unit", "rtu", "safety review", "design for safety", "prevention through design", "constructability", "construction stage", "temporary edge", "temporary guardrail", "open during construction", "permanent or temporary", "4d", "phasing"],
   },
   {
     name: "checks.constructability",
@@ -7897,6 +7934,22 @@ export default defineScript({
     topics: ["road", "centreline", "alignment", "stationing", "corridor", "cross-section", "lane", "curb", "sidewalk", "cycle lane", "parking lane", "C-123", "road quantities", "pavement area", "paving takeoff"],
     searchPhrases: ["road quantities", "pavement area and volume", "road levels at a station"],
     example: kitExampleSource("road-corridor"),
+  },
+  {
+    name: "civil.pool",
+    summary: "Lay out a pool: a rectangle or a freeform outline with rounded corners, water depths along a line (level, sloped and deep stretches), steps, benches and ledges standing off its straight sides, an interior finish, a coping and a deck. The pool element is the water; every other part is its own element with a material and quantity, worked out from the pool each time. Plans print the depths and where the floor changes slope. replace: true changes an existing pool and keeps its parts' ids. Refuses an outline that crosses itself, depths that don't reach both ends, a floor that drops straight down, steps that leave the pool, overlap or go under its floor, and a coping or deck that doesn't fit. Architectural layout only: no shell, reinforcement, ground, water systems or pool code. Returns the pool's id.",
+    signature: "pool(ctx: ScriptContext, spec: PoolSpec): string",
+    topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "shallow end", "deep end", "waterline"],
+    searchPhrases: ["lay out a swimming pool", "freeform pool", "pool steps and bench", "pool coping and deck"],
+    example: kitExampleSource("pool"),
+  },
+  {
+    name: "civil.poolReport",
+    summary: "A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave. Edits nothing. The live sheet block civil.pool_quantities prints it on a pool.",
+    signature: "poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport",
+    topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "pool volume", "pool finish area", "gallons"],
+    searchPhrases: ["pool volume in gallons", "pool finish takeoff", "pool quantities"],
+    example: kitExampleSource("pool"),
   },
   {
     name: "civil.roadGround",

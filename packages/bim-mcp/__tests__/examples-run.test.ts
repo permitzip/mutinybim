@@ -322,6 +322,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect((report["Submittal coverage"] as { notInDesign: string[] }).notInDesign).toEqual([expect.stringMatching(/^Duct heater DH-1 names .*, which the model doesn't have$/)]);
   }, 120_000);
 
+  // #2347: milestones read from their documents and reviews; a changed digest outranks an accepted review.
+  it("contract-milestones lists each milestone's documents and reviews and never creates an invoice", async () => {
+    const result = await run("contract-milestones");
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Milestones"]).toEqual({ milestones: 4, evidence_changed: 1, rejected: 1, documents_missing: 1, awaiting_decision: 1, accepted_evidence_recorded: 0 });
+    expect(report["Rows"]).toEqual([
+      { id: "Advance", trigger: "advance", status: "evidence_changed", missing: [], invoiceCreated: false },
+      { id: "Delivery", trigger: "delivery", status: "documents_missing", missing: ["test report"], invoiceCreated: false },
+      { id: "Commissioning", trigger: "commissioning", status: "rejected", missing: [], invoiceCreated: false },
+      { id: "Acceptance", trigger: "acceptance", status: "awaiting_decision", missing: [], invoiceCreated: false },
+    ]);
+    expect(report["Shares"]).toBe("The shares add up to 100 % of pump-supply");
+  }, 120_000);
+
   // #2346: one submittal's lines against the selected parts and the catalog ratings; the cover's disagreement is listed.
   it("supplier-submittal reads each line against the selection and its rating at the design condition", async () => {
     const result = await run("supplier-submittal");
@@ -1401,9 +1415,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = run.preview?.report as { label: string; value: unknown }[];
     const edges = report.find((r) => r.label === "Fall hazards: unguarded edges")?.value as { edges: string[]; note: string };
     // The roof and its deck have different holes. Keep both sets of measurements.
-    expect(edges.edges).toHaveLength(6);
-    expect(edges.edges.filter(e => e.includes("roof-east-flat") && e.includes("guard 25 in"))).toHaveLength(3);
-    expect(edges.edges.filter(e => e.includes("deck-roof-east") && e.includes("guard 36 in"))).toHaveLength(3);
+    expect(edges.edges).toHaveLength(9);
+    expect(edges.edges.filter(e => e.includes("roof-east-flat") && e.includes("guard 25 in") && e.endsWith("; permanent"))).toHaveLength(3);
+    expect(edges.edges.filter(e => e.includes("deck-roof-east") && e.includes("guard 36 in") && e.endsWith("; permanent"))).toHaveLength(3);
+    // The terrace guard goes up in a later stage than the terrace: its three edges are open only during construction.
+    expect(edges.edges.filter(e => e.includes("slab-l2-terrace") && e.includes("open during construction") && e.includes("(rail-l2-balcony)"))).toHaveLength(3);
     expect(edges.edges.some((e) => e.includes("rtu-1"))).toBe(true);
     expect(edges.note).toContain("not a code compliance check");
     const surfaces = report.find((r) => r.label === "Fall hazards: guarded length per surface")?.value as { surface: string; unguarded_ft: number; guards: string }[];
