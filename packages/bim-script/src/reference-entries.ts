@@ -7240,10 +7240,10 @@ export default defineScript({
   },
   {
     name: "plumbing.placeAccessory",
-    summary: "Places a typed inline plumbing/gas accessory on a straight pipe segment (`place_run_accessory` for gas regulators with outlet/drop/vent params, shutoff/ball/gate/check/balancing valves, cleanouts, drip legs, P-traps; or inline `insertPartOnRun` for backflow devices `rpz`/`dcva`/`pvb`) using typed length units for `at` or `fromEnd`.",
+    summary: "Places a typed inline plumbing/gas accessory on a straight pipe segment (`place_run_accessory` for gas regulators with outlet/drop/vent params, shutoff/ball/gate/check/balancing valves, cleanouts, drip legs, P-traps; or inline `insertPartOnRun` for backflow devices `rpz`/`dcva`/`pvb`) using typed length units for `at` or `fromEnd`. A `balancing_valve` places a water balancing valve. Supply a verified loss coefficient at its selected setting. See domestic-water-recirc-pressure-loss.",
     signature: "placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1.25), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });\n    plumbing.placeAccessory(ctx, { segment: main.segment(1), at: units.ft(15), kind: "gas_regulator", regulator: { role: "line", outletInWc: 7, dropInWc: 0.5, vent: "vent_limiter" } });\n    plumbing.placeAccessory(ctx, { segment: main.segment(1), at: units.ft(5), kind: "gas_shutoff" });`),
-    topics: ["plumbing", "accessory", "gas regulator", "regulator", "shutoff valve", "ball valve", "check valve", "balancing valve", "drip leg", "cleanout", "backflow", "rpz", "dcva", "pvb"],
+    topics: ["plumbing", "accessory", "gas regulator", "regulator", "shutoff valve", "ball valve", "check valve", "balancing valve", "balancing_valve", "circuit setter", "drip leg", "cleanout", "backflow", "rpz", "dcva", "pvb"],
   },
   {
     name: "plumbing.markOpenEnd",

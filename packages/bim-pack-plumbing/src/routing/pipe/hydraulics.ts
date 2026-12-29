@@ -1182,7 +1182,7 @@ function pressureWalk(
   const segs: WaterSegmentResult[] = [];
   const gasSegs: Array<Omit<GasSegmentResult, "designDropInWc" | "ok">> = [];
   const fits: FittingLossResult[] = [];
-  let missingBendLoss = false;
+  let missingFittingLoss = false;
   const deviceLosses: DeviceLossResult[] = [];
   const endDeviceLoss = new Map<string, number>();
   const ends: FixtureEnd[] = [];
@@ -1341,6 +1341,9 @@ function pressureWalk(
               p -= fl.loss;
               len += fl.equivalentLengthFt;
               fits.push({ elementId: hosted.id, label: runLabel(elements, hosted), family: rf.family.name, paths: [{ role: "body", k: r(v.c, 4), equivalentLengthFt: r(fl.equivalentLengthFt, 2), loss: r(fl.loss, 5), source: v.sourceLabel, verify: v.verify }] });
+            } else if (rf.family.loss === "coefficient_required") {
+              missingFittingLoss = true;
+              warnings.push({ elementId: hosted.id, message: rf.family.name + " loss is omitted. Supply a verified coefficient for the selected setting before relying on the pressure check." });
             }
             remaining = Math.max(0, remaining - e.q);
             continue;
@@ -1434,7 +1437,7 @@ function pressureWalk(
             p -= fl.loss;
             len += fl.equivalentLengthFt;
           } else if (rf.family.loss === "coefficient_required") {
-            missingBendLoss = true;
+            missingFittingLoss = true;
             warnings.push({ elementId: f.id, message: rf.family.name + " loss is omitted. Supply a verified bend coefficient before relying on the pressure check." });
           }
         }
@@ -1618,7 +1621,7 @@ function pressureWalk(
     ends: ends.map(rounded),
     critical: critical ? rounded(critical) : null,
     minFixturePsi: minPsi,
-    pass: missingBendLoss && pressurePass ? null : pressurePass,
+    pass: missingFittingLoss && pressurePass ? null : pressurePass,
     totalFixtureUnits: r(effectiveLoad(walk.root), 2),
     peakGpm: r(peak, 3),
     ...(flowTestResult ? { flowTest: flowTestResult } : {}),

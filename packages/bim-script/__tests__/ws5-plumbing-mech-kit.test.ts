@@ -1234,6 +1234,11 @@ describe("WS-5 worked commercial plumbing examples", () => {
     const dhwr = model.elements["dhwr-1"] as MepSystem | undefined;
     expect(dcw?.kind).toBe("mep_system");
     expect(dhwr?.kind).toBe("mep_system");
+    // Inspect the authored fittings, not their marks or the requested kit options.
+    const valves = Object.values(model.elements).flatMap((e) =>
+      e.kind === "run_fitting" && e.family?.startsWith("pipe.valve.") ? [e.family] : [],
+    );
+    expect(valves.sort()).toEqual(["pipe.valve.balancing", "pipe.valve.ball", "pipe.valve.check"]);
   });
 
   it("runs commercial-kitchen-dwv-grease end-to-end with zero self-clashes", async () => {
