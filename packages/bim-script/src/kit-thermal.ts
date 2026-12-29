@@ -22,6 +22,8 @@ import {
 import {
   BUILT_IN_WEATHER_STATIONS,
   EPJSON_VERSION,
+  velocitySliceCommand,
+  type VelocitySliceInput,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
@@ -96,6 +98,7 @@ import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy
 import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
 
 export type {
+  VelocitySliceInput,
   CompiledRoomCapacitance,
   CompiledStagedRoom,
   CompiledStagedUnit,
@@ -972,6 +975,23 @@ export const thermal = {
       if (!found) throw new ScriptRunError(`${what}: there is no placed unit ${id} in the model.`);
       return found;
     });
+  },
+
+  /**
+   * Draw external cell-centre speed magnitudes on a floor plan. First centre
+   * (x0Mm, y0Mm) is lower left. Columns increase in model +X, rows in +Y.
+   * Reuse the plan and supply replacesRunId to refresh existing sheets.
+   */
+  setVelocitySlice(ctx: ScriptContext, viewId: string, spec: VelocitySliceInput): void {
+    const what = "thermal.setVelocitySlice";
+    const cmd = onCompleteWorking(ctx, what, model => {
+      try {
+        return velocitySliceCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the grid and space."}`);
+      }
+    });
+    ctx.edit(cmd);
   },
 
   /**
