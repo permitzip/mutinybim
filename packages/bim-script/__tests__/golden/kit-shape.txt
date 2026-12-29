@@ -417,6 +417,7 @@ civil.timeOfConcentration :: timeOfConcentration(ctx: ScriptContext, spec: Civil
 civil.utilityDemand :: utilityDemand(ctx: ScriptContext, spec: CivilUtilityDemandSpec): RunResult
 civil.utilityGroundProfile :: utilityGroundProfile(ctx: ScriptContext, spec: CivilUtilityGroundProfileSpec): CivilUtilityGroundProfile
 civil.yieldStudy :: yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy
+civil.zoningEnvelope :: zoningEnvelope(ctx: ScriptContext, parcelId: string, spec: CivilZoningEnvelopeSpec): CivilZoningEnvelope
 controls.addPoints :: addPoints(ctx: ScriptContext, spec: AddControlPointsSpec): AddedControlPoints
 controls.link :: link(ctx: ScriptContext, spec: ControlLinkSpec): string
 controls.moveLink :: moveLink(ctx: ScriptContext, linkId: string, controller: ControlDevice): void

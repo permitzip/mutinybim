@@ -1726,6 +1726,7 @@ describe("createShowcaseDemoModel", () => {
       "C-114",
       "C-116",
       "C-118",
+      "C-117",
       "C-120",
       "C-124",
       "C-121",
@@ -1872,6 +1873,7 @@ describe("createShowcaseDemoModel", () => {
       "G-940",
       "G-941",
       "G-942",
+      "G-943",
       "G-945",
       "G-946",
       "G-947",
@@ -2676,6 +2678,9 @@ describe("createShowcaseDemoModel", () => {
         // A plan of the imported ducts and an elevation of the supply trunk, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DUCT FITTINGS FROM AN IFC FILE THAT LEAVES THEIR KIND UNSAID (mm)");
+      } else if (sh.number === "G-943") {
+        // A text sheet: the IFC4 equipment witness read from its own small model, no views.
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IFC4 HANDOFF   |   EQUIPMENT ON A SUPPLY DUCT");
       } else if (sh.number === "G-938") {
         // A plan and an elevation of the imported manhole, reducer and drain, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(30);

@@ -895,6 +895,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Parcel B-1 envelope", value: {
+        state: "not_checked", geometry: "exact", parcelSf: 42_000, footprintSf: 31_640,
+        drawn: expect.stringContaining("matches the derived footprint"),
+      } },
+      { label: "With a 25 ft front setback", value: { footprintSf: 28_840, drawn: "outside", message: expect.stringContaining("the front setback on edge 0 by 10 ft") } },
+    ]);
+  }, 120_000);
+
   it("site-yield-sheet places a live yield block whose figures follow the parcel's stored FAR", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.report).toMatchObject([

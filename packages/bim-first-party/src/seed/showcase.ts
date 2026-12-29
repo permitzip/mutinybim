@@ -102,6 +102,7 @@ import { showcaseRoad } from "./showcase-road";
 import { showcaseRoadGrading } from "./showcase-road-grading";
 import { showcaseRoadJunction } from "./showcase-road-junction";
 import { showcaseSiteYield } from "./showcase-site-yield";
+import { showcaseZoningEnvelope } from "./showcase-zoning-envelope";
 import { showcaseCadastralParcel } from "./showcase-cadastral-parcel";
 import { showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
@@ -771,6 +772,65 @@ export function ifc4ServiceNote(study: ModelState): Command {
       { runs: [{ text: "The two port locations use the service study's metre grid. Run ifc-interchange-services-site on a blank model for the IFC4 file with the full offset, water and storm lines, and terrain. The campus reducer above uses IFC 4.3." }] },
     ],
   };
+}
+
+/** G-943 uses its own small model: equipment joined by a supply duct is what the IFC4 profile writes (#2333). */
+export function ifc4EquipmentStudy(): ModelState {
+  const box = (size: [number, number, number]) => ({
+    geometry: [{ kind: "box" as const, center: [0, 0, size[2] / 2] as [number, number, number], size }],
+    symbol: [{ kind: "rect" as const, center: [0, 0] as [number, number], size: [size[0], size[1]] as [number, number] }],
+  });
+  const neck = (id: string, label: string, x: number, dx: number, flowDirection: "in" | "out") => ({
+    id, label, domain: "duct" as const, systemKind: "supply_air", flowDirection, position: [x, 0, 300] as [number, number, number],
+    direction: [dx, 0, 0] as [number, number, number], shape: "rect" as const, width: 300, height: 200,
+  });
+  const type = (familyName: string, typeName: string, category: "air_terminal" | "mechanical_equipment", connector: ReturnType<typeof neck>, size: [number, number, number]) => ({
+    familyName, typeName, category, typeParams: [], typeValues: {}, instanceParams: [], connectors: [connector], ...box(size), tagFields: ["mark"], source: { kind: "builtin" as const, libraryVersion: "showcase" },
+  });
+  return runCmds({ modelId: "g943-equipment", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "deck", name: "Equipment deck", elevationMm: 3200 },
+    { type: "save_part_types", label: "G-943 air equipment", types: [
+      { typeId: "g943.air-handler", definition: type("Air handler", "Supply out east", "mechanical_equipment", neck("supply", "Supply", 500, 1, "out"), [1000, 800, 600]) },
+      { typeId: "g943.diffuser", definition: type("Diffuser", "Neck west", "air_terminal", neck("neck", "Neck", -200, -1, "in"), [400, 400, 600]) },
+    ] },
+    { type: "place_part", partId: "g943-ahu", typeId: "g943.air-handler", levelId: "deck", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "AHU-943" },
+    { type: "place_part", partId: "g943-diffuser", typeId: "g943.diffuser", levelId: "deck", position: { x: 4000, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "D-943" },
+    { type: "route_run", domain: "duct", levelId: "deck", idPrefix: "g943-air", system: { id: "g943-system", kind: "supply_air", name: "Supply air" },
+      size: { shape: "rect", width: 300, height: 200 }, points: [],
+      from: { kind: "part", partId: "g943-ahu", connectorId: "supply" }, to: { kind: "part", partId: "g943-diffuser", connectorId: "neck" } },
+  ]);
+}
+
+/** Sheet G-943: what the IFC4 profile writes for each piece of the study's equipment, read from the study model. */
+export function ifc4EquipmentSheet(study: ModelState): Command[] {
+  const sheetId = "sheet-g943-ifc4-equipment";
+  const entity: Record<string, string> = { air_terminal: "IfcAirTerminal", mechanical_equipment: "IfcUnitaryEquipment" };
+  const rows = Object.values(study.elements).flatMap((el) => {
+    if (el.kind !== "part") return [];
+    const type = study.elements[el.typeId];
+    if (type?.kind !== "part_type") throw new Error(`Missing G-943 type for ${el.id}`);
+    const joined = Object.entries(el.links ?? {}).map(([connector, link]) => {
+      const run = study.elements[link.elementId];
+      const system = run?.kind === "run_segment" ? study.elements[run.systemId] : undefined;
+      if (system?.kind !== "mep_system") throw new Error(`Missing G-943 run for ${el.id}`);
+      return `${connector} port to ${run?.id} (${system.name})`;
+    });
+    return [`${el.mark}   |   ${entity[type.definition.category] ?? "not in this profile"} + type "${type.definition.typeName}"   |   ${joined.join(", ")}`];
+  });
+  if (rows.length !== 2) throw new Error("G-943 needs its two pieces of equipment");
+  return [
+    { type: "create_sheet", sheetId, number: "G-943", name: "IFC4 EQUIPMENT EXCHANGE", discipline: "general", group: "Coordination", sortOrder: 943, titleBlock: "ansi_b_mutinybim" },
+    {
+      type: "create_text_note", itemId: "note-g943-ifc4-equipment", ownerId: sheetId, at: { x: 19, y: 21 }, width: 290, textSize: 2.6,
+      paragraphs: [
+        { runs: [{ text: "IFC4 HANDOFF   |   EQUIPMENT ON A SUPPLY DUCT", bold: true }] },
+        { runs: [{ text: "The bounded IFC4 export writes an air handler and a diffuser joined by a supply duct: each with its own type, its ports nested in it, a port joint at each end of the duct, and the supply air system listing the duct and both pieces." }] },
+        ...rows.map((text) => ({ runs: [{ text }] })),
+        { runs: [{ text: "Equipment must be a plain box with supply air duct openings, placed on its storey and joined only to duct runs. Anything else stops the export with the reason, and no file is written." }] },
+        { runs: [{ text: "Run ifc-interchange-equipment on a blank model for the IFC4 file. The campus model holds products outside the profile, so it uses IFC 4.3." }] },
+      ],
+    },
+  ];
 }
 
 /** Keep the G-901 pattern study out of the campus estimate and schedules. */
@@ -9849,6 +9909,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSweptSolids());
   // C-118: the site yield of Parcel B-1 from stated zoning controls; the unverified FAR leaves it not checked.
   m = runCmds(m, showcaseSiteYield(m, CIVIL_C100_SITE_PLAN_HIDE));
+  // C-117: Parcel B-1's buildable footprint derived from a setback per edge, checked against the drawn setback zone; the rear setback is unverified.
+  m = runCmds(m, showcaseZoningEnvelope(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-133: Parcel B-1 read from a made-up survey WKT file through the saved site grid, compared with the drawn parcel; nothing written.
   m = runCmds(m, showcaseCadastralParcel(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-121: three massing options on a lot of their own, each checked live against its zoning envelope; the tower breaks the height cap.
@@ -10639,6 +10701,8 @@ function buildShowcase(modelId: string): ModelState {
   m = showcaseIfcPitchedReducer(m);
   m = runCmds(m, showcaseIfcPitchedReducerSheet(m));
   m = runCmds(m, [ifc4ServiceNote(ifc4ServiceStudy())]);
+  // Sheet G-943 (#2333): equipment joined by a supply duct, as the bounded IFC4 export writes it, from its own small model.
+  m = runCmds(m, ifc4EquipmentSheet(ifc4EquipmentStudy()));
   // Sheet G-939: a wrapped conical takeoff's insulation in the IFC file, a closed shell on a bare trunk and a named reason on a wrapped one (#2332).
   m = runCmds(m, showcaseIfcTapInsulationRuns());
   m = runCmds(m, showcaseIfcTapInsulationSheet(m));
