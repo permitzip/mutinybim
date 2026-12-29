@@ -19,10 +19,15 @@ import {
   reopenCurrencyEvidence,
   priceQuantityDeltas,
   priceTakeoff,
-  reconcileCostReports,
+  reconcileCheckedCostReports,
   procurementPlanDigest,
   reviewProcurementLedger,
   reviewProcurementScopeSet,
+  reviewContractMilestones,
+  type MilestoneObservedDocument,
+  type MilestonePlan,
+  type MilestoneRegister,
+  type MilestoneReview,
   type CostReport,
   type CostReportCheck,
   type CostReportCheckOptions,
@@ -174,6 +179,15 @@ export type {
   ProcurementLedger,
   ProcurementPlan,
   ProcurementScopeSet,
+  MilestoneObservedDocument,
+  MilestonePlan,
+  MilestoneRegister,
+  MilestoneReview,
+  MilestoneRow,
+  MilestoneSlotRow,
+  MilestoneSlotStatus,
+  MilestoneStatus,
+  MilestoneTrigger,
   LaborRateComponent,
   PinnedCostReport,
   PinnedCurrencyRate,
@@ -1040,8 +1054,12 @@ export const cost = {
   fromPricedTakeoff: pricedTakeoffToCostReport,
   /** Canonical SHA-256 digest for pinning a structured `CostReport`. */
   reportDigest: costReportDigest,
-  /** Reconcile an approved budget against a detailed estimate with exact line/category rollups. */
-  reconcile: reconcileCostReports,
+  /**
+   * Reconcile an approved budget against a detailed estimate with exact line/category rollups. With `checkReport`,
+   * also check each report's own arithmetic (as `cost.checkReport` does, with the same tolerance) and carry the
+   * findings in `reportChecks` beside the standings. The standings are the same either way.
+   */
+  reconcile: reconcileCheckedCostReports,
   /**
    * Check a supplied report's own arithmetic before it is pinned: quantity × unit rate against the amount,
    * units, unmarked negative rows, rows that look like subtotals, and the sheet's printed subtotals. Reports only.
@@ -1080,5 +1098,22 @@ export const cost = {
   /** Read retained scopes side by side without coalescing local IDs, costs or quantities. */
   reviewProcurementScopeSet(ledgers: readonly ProcurementLedger[]) {
     return reviewProcurementScopeSet(structuredClone(ledgers));
+  },
+  /**
+   * Which contract milestones have their documents and an accepted review on record (#2347). `plan` names the scope,
+   * the contract and, per milestone, its trigger (advance, delivery, commissioning, acceptance), its share in basis
+   * points of the same scope, the cited decision and the document slots it needs. `register` lists the documents
+   * received per slot, pinned by digest, with an optional cited accept or reject review. One row per milestone:
+   * `evidence_changed` (a supplied `observed` digest differs from the pinned one), `rejected`, `documents_missing`,
+   * `awaiting_decision` or `accepted_evidence_recorded`. `shares` says whether the shares exceed the whole scope.
+   * A document check, not a payment tool: every row says no invoice was created, no milestone was marked complete
+   * and no amount was worked out. Reads no model.
+   */
+  reviewMilestones(plan: MilestonePlan, register: MilestoneRegister, opts?: { readonly observed?: readonly MilestoneObservedDocument[] }): MilestoneReview {
+    try {
+      return reviewContractMilestones(structuredClone(plan), structuredClone(register), opts);
+    } catch (error) {
+      throw new ScriptRunError(`cost.reviewMilestones: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
 };
