@@ -134,8 +134,8 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
       conductors.push(...wires);
     }
     const result = installedConduitFill(nec, conduitType, trade.metric, conductors);
-    if (result.status === "unverified") return { ...unknown(result.reason), conduitType };
-    return { ...subject, conduitType, ...result, adjustment: carryingScreen(nec, links) };
+    if (result.status === "unverified") return { ...unknown(result.reason), conduitType } as const;
+    return { ...subject, conduitType, ...result, adjustment: carryingScreen(nec, links) } as const;
   };
 }
 
