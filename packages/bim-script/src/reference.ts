@@ -8020,6 +8020,8 @@ export interface PlanViewSpec {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
+  typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
@@ -8067,6 +8069,8 @@ export interface ViewChanges {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
+  typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   /** Replaces the view's category override map; pass {} to clear all overrides. */
@@ -8130,6 +8134,8 @@ export interface ViewTemplateSpec {
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceOutlines?: boolean; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
+  /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
+  typeMarkFallback?: boolean;
   /** Drafting categories this template hides. Applied when category_overrides is locked. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
