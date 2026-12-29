@@ -648,6 +648,7 @@ function checkCostRows<T extends object>(rows: readonly T[], keys: ReadonlySet<s
 }
 
 const BRANCH_WIRE_SETTINGS_KEYS = knownOptionKeys<BranchWireSettings>({ copper: true, dropPct: true });
+const BRANCH_COPPER_KEYS = knownOptionKeys<BranchWireSettings["copper"]>({ 15: true, 20: true, 30: true });
 const BRANCH_WIRE_DECISION_KEYS = knownOptionKeys<BranchWireDecision>({ decidedBy: true, decidedAt: true, reasoning: true });
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
 
@@ -665,6 +666,7 @@ export const electrical = {
   /** Record the project defaults without rewriting manual conductor sets. */
   setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void {
     assertKnownOptions(settings, BRANCH_WIRE_SETTINGS_KEYS, "electrical.setBranchWireSettings");
+    if (settings.copper) assertKnownOptions(settings.copper, BRANCH_COPPER_KEYS, "electrical.setBranchWireSettings.copper");
     assertKnownOptions(decision, BRANCH_WIRE_DECISION_KEYS, "electrical.setBranchWireSettings.decision");
     const { command } = ctx.read<{ command: Command }>("electrical.branch_wire_settings", {
       plan: { id: ctx.id("branch-wire-settings"), settings, decision },

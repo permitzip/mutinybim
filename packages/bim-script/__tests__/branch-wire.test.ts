@@ -127,6 +127,8 @@ test("wire settings refuse incomplete slices, typos and an undersized default", 
   // Report typos before attempting to read the missing determinations.
   const settings = { copper: { 15: "14", 20: "12", 30: "10" }, dropPct: 3 };
   const typo = { ...settings, droPct: 5 };
+  const unsupported = { ...settings, copper: { ...settings.copper, 25: "10" } };
+  await expect(run(ctx => electrical.setBranchWireSettings(ctx, unsupported, decision))).rejects.toThrow(/copper.*25/);
   const decisionTypo = { ...decision, decidedAtT: decision.decidedAt };
   await expect(run(ctx => electrical.setBranchWireSettings(ctx, typo, decision))).rejects.toThrow(/"droPct".*"dropPct"/);
   await expect(run(ctx => electrical.setBranchWireSettings(ctx, settings, decisionTypo))).rejects.toThrow(/"decidedAtT".*"decidedAt"/);
