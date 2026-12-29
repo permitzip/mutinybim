@@ -16,8 +16,8 @@ export const RUN_PARTS_NOTE = "note-p147-plan";
 export const RUN_PARTS_POWER_PLAN = "view-p147-power";
 export const RUN_PARTS_GROUP = "group-p147";
 const LEVEL = "L1";
-// Clear of the building and of the air ring's own search range (P-146).
-const at = (x: number, y: number) => ({ x: 740_000 + x, y: 310_000 + y });
+// Keep clear of the G-917 floor footprint and the air ring search on P-146.
+const at = (x: number, y: number) => ({ x: 740_000 + x, y: 120_000 + y });
 const size = (inches: number) => ({ shape: "pipe", nominalMm: Math.round(inches * 254) / 10, material: "copper" }) as const;
 
 const COLD = { id: "p147-cold", kind: "domestic_cold_water", name: "Cold water (P-147)" } as const;

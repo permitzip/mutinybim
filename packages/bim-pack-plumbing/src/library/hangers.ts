@@ -42,8 +42,9 @@ function hanger(slug: string, version: string, d: Pick<PartTypeDefinition, "fami
   const { params, values, ...rest } = d;
   return {
     id: `builtin:hanger-${slug}@1`,
+    hosting: "suspended",
     definition: {
-      ...rest, category: "pipe_accessory", hosting: "suspended",
+      ...rest, category: "pipe_accessory",
       typeParams: [...params, ...ROD_TYPE_PARAMS, { name: "material_id", label: "Material", kind: "text" }],
       typeValues: { ...values, material_id: steel },
       instanceParams: [ROD_LENGTH],
