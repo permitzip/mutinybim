@@ -30,21 +30,26 @@ export function VelocityPlaybackPanel({ model, initialPlanId }: { model: ModelSt
   }, [initialPlanId])
   const view = choice ? plans.find(v => v.id === choice) : plans[0]
   const series = useMemo(() => view && open ? readVelocityPlayback(model, view) : null, [model, view, open])
-  if (!view) return choice ? <p role="status">This velocity plan is no longer available. Open another plan from Views and sheets.</p> : null
+  if (!plans.length) return choice ? <p role="status">This velocity plan is no longer available.</p> : null
   return (
     <section aria-label="Velocity playback" className="grid min-w-0 grid-cols-1 gap-2 text-xs [overflow-wrap:anywhere] [&>*]:min-w-0">
-      <Button ref={toggle} type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button ref={toggle} type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => {
+        // Remember the default case too. A change to the plan list must never switch a running player.
+        if (!open && view) setChoice(view.id)
+        setOpen(!open)
+      }}>
         {open ? 'Close airflow playback' : 'Airflow playback'}
       </Button>
       {open && <>
-        <Select value={view.id} onValueChange={setChoice}>
-          <SelectTrigger size="sm" aria-label="Velocity plan" title={view.name}
+        {!view && <p role="status">This velocity plan is no longer available. Choose another plan.</p>}
+        <Select value={view?.id ?? ''} onValueChange={setChoice}>
+          <SelectTrigger size="sm" aria-label="Velocity plan" title={view?.name}
             className="h-auto min-h-7 whitespace-normal py-1 text-left [&>span]:line-clamp-3 [&>svg]:shrink-0">
-            <SelectValue />
+            <SelectValue placeholder="Choose a velocity plan" />
           </SelectTrigger>
           <SelectContent>{plans.map(v => <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>)}</SelectContent>
         </Select>
-        {typeof series === 'string' ? <p role="status">{series}</p> : series &&
+        {typeof series === 'string' ? <p role="status">{series}</p> : series && view &&
           <Player key={JSON.stringify([model.modelId, model.revision, view.id, series.runId, series.ranAt])} series={series} model={model} />}
       </>}
     </section>

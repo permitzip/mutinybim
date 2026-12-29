@@ -134,3 +134,20 @@ it('opens the requested second plan paused and never substitutes the first when 
   expect(screen.queryByLabelText('Velocity frame')).toBeNull()
   expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
 })
+
+it('stops on removal of the default case and lets the user choose another without reopening the rail', () => {
+  if (!Element.prototype.hasPointerCapture) Element.prototype.hasPointerCapture = () => false
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {}
+  const alternate = { ...plan, id: asElementId('second'), name: 'Remaining case' }
+  const remaining = { ...saved, elements: { ...model.elements, plan: view, second: alternate } } as ModelState
+  const { rerender } = render(<VelocityPlaybackPanel model={saved} />)
+  fireEvent.click(screen.getByText('Airflow playback'))
+  fireEvent.click(screen.getByText('Play'))
+  rerender(<VelocityPlaybackPanel model={remaining} />)
+  expect(screen.queryByLabelText('Velocity frame')).toBeNull()
+  expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
+  fireEvent.click(screen.getByLabelText('Velocity plan'))
+  fireEvent.click(screen.getByRole('option', { name: 'Remaining case' }))
+  expect(screen.getByLabelText('Velocity plan').title).toBe('Remaining case')
+  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+})
