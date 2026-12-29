@@ -576,13 +576,13 @@ export default defineScript({
 
 ## building.floor
 
-A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.
+A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. For a raised floor exposed to outdoor air, set `values: { "boundary.condition": "exterior" }`. This overrides the lowest story ground default only where there is no modeled space below. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.
 
 ```ts
 floor(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg?: number; readonly baseOffset?: Measure; readonly slope?: { readonly directionDeg: number; readonly pitch: number }; readonly classId?: string; readonly occupancy?: string; readonly mark?: string }): string
 ```
 
-Topics: floor, slab, roof deck, floor deck, span direction, holes, stairwell, material, structure, sloped floor, ramp, parking ramp, slope, topping
+Topics: floor, slab, exposed floor, raised floor, floor exposure, roof deck, floor deck, span direction, holes, stairwell, material, structure, sloped floor, ramp, parking ramp, slope, topping
 
 <details><summary>Example script</summary>
 
@@ -8161,6 +8161,17 @@ export default defineScript({
     ctx.report("Merged walls", shell.merged);
     ctx.report("Rooms", shell.spaces.map((s) => ({ id: s.id, number: s.number, name: s.name, areaM2: s.areaM2, linked: s.source })));
     if (shell.notClosed.length > 0 || shell.openEnds.length > 0) throw new Error(`The shell did not close: ${JSON.stringify({ notClosed: shell.notClosed, openEnds: shell.openEnds })}`);
+
+    // As on M-307, this example has a raised floor with outdoor air below.
+    // A ventilated crawl space alone does not establish that assumption.
+    ctx.edit({ type: "set_element_values", elementIds: [...shell.floors], values: { "boundary.condition": "exterior" } });
+    const floors = shell.spaces.map(({ id }) => {
+      const bounds = building.spaceBoundaries(ctx, id);
+      const floor = "surfaces" in bounds ? bounds.surfaces.find(s => s.category.startsWith("floor_")) : undefined;
+      return { id, source: floor?.sourceElementId, exposure: floor?.adjacency.kind };
+    });
+    ctx.report("Raised floors", floors);
+    if (floors.some(f => f.exposure !== "outside")) throw new Error("Check the floor exposure of the raised wing.");
 
     // The shell is what loads read: three zones, each bounded on every side.
     const energy = thermal.compileEpJson(ctx);
