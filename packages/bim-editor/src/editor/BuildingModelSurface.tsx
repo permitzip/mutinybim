@@ -5579,11 +5579,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           <div
             ref={setSheetDiffHost}
             data-testid="sheet-diff-host"
-            className={`pointer-events-none absolute inset-0 z-30 ${activeReview ? 'max-md:z-40' : ''}`}
+            className={`pointer-events-none absolute inset-0 z-30 ${activeReview ? 'max-md:z-50' : ''}`}
           />
           {propertiesOpen && (
             // Opaque over a drawing, schedule pane, or docked review drawer: what sits underneath must not show through.
             <ResizableSideRail
+              key={activeReview ? 'approval' : 'inspector'}
+              initiallyExpanded={!!activeReview}
               ref={propertiesRef}
               side="right"
               surface={PROPERTIES_SURFACE}
