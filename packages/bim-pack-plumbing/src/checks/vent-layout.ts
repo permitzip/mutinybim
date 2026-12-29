@@ -121,6 +121,7 @@ export type VentLayoutCode =
   | "wet_vent_shared_connection"
   | "wet_vent_other_fixture"
   | "dry_vent_level_below_rim"
+  | "dry_vent_rim_unknown"
   | "dry_vent_joins_below_rim"
   | "vent_no_drain"
   | "vent_cannot_drain"
@@ -265,6 +266,8 @@ interface Fixture {
   readonly drainAt: P3;
   readonly trapIn: number;
   readonly rimZ: number;
+  /** Whether the fixture gives a rim or a height. Without either, `rimZ` is only its base. */
+  readonly rimKnown: boolean;
   readonly dfu: number;
   readonly systemId: string | null;
   ownVent: boolean;
@@ -531,6 +534,7 @@ class Dwv {
           drainNode: node,
           drainAt,
           trapIn: connectorIn || firstIn,
+          rimKnown: [rim, height].some((v) => typeof v === "number" && Number.isFinite(v)),
           rimZ: base + (typeof rim === "number" && Number.isFinite(rim) ? rim : typeof height === "number" && Number.isFinite(height) ? height : 0),
           dfu: fixtureDfu(this.els, part),
           systemId: first?.kind === "run_segment" || first?.kind === "run_fitting" ? first.systemId : null,
@@ -1355,6 +1359,22 @@ function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out:
     const limitZ = f.rimZ + need;
     const comp = of.get(idOfNode(starts[0] as string));
     if (comp?.aavs.length) continue; // An air admittance valve's own height rule applies (918.4).
+    if (!f.rimKnown) {
+      // Measured from the fixture's base instead, a vent that joins too low could pass.
+      out.push({
+        rule: "dry-vent-rise",
+        code: "dry_vent_rim_unknown",
+        severity: "warning",
+        elementIds: [f.part.id],
+        anchorId: f.part.id,
+        systemId: comp?.systemId ?? f.systemId,
+        at: f.drainAt,
+        message: `${f.name} has no flood level rim or height, so its vent's rise above the rim wasn't checked (IPC 905.4)`,
+        cite: `${net.rules.codeBasis} / IPC 905.4`,
+        fixHint: "give the fixture type a rim_height, or a height, then check again",
+      });
+      continue;
+    }
     // Everything reached from the fixture without first climbing to the required height.
     const seen = new Set<string>([...starts, ...f.ownLead]);
     const queue = [...starts];
@@ -1614,9 +1634,73 @@ function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: 
   }
 }
 
+/** A stack a vent header may serve: where its vent starts, what drains into it, and its height below that. */
+interface VentStack {
+  readonly node: string;
+  readonly fixtures: readonly string[];
+  readonly dfu: number;
+  readonly stackIn: number;
+  readonly baseMm: number;
+}
+
+/** The stacks: a drainage stack whose top this piping joins (a stack vent), or a vent riser a storey high that starts on a drain (a vent stack). */
+function ventStacks(net: Dwv, comp: VentComponent): VentStack[] {
+  const stacks: VentStack[] = [];
+  const stackKeys = new Set<string>();
+  for (const a of comp.anchors) {
+    if (!a.drainSegId) continue;
+    const di = net.segs.get(a.drainSegId) as SegInfo;
+    const vi = net.segs.get(a.ventNode);
+    const ventRiser = vi?.vertical && Math.abs(vi.a.z - vi.b.z) >= STACK_MIN_RISE_MM;
+    if (!di.vertical && !ventRiser) continue;
+    // The foot of the drainage stack: down the vertical drains from the joint.
+    let foot = a.drainSegId;
+    let footInfo = di;
+    let height = 0;
+    if (di.vertical) {
+      for (let up = net.parent.get(foot) ?? null, guard = 0; up !== null && guard < 10_000; up = net.parent.get(up) ?? null, guard++) {
+        const ui = net.segs.get(up);
+        if (ui && !ui.vertical) break;
+        if (ui) {
+          foot = up;
+          footInfo = ui;
+        }
+      }
+      height = Math.max(0, a.at.z - Math.min(footInfo.a.z, footInfo.b.z));
+      if (height < STACK_MIN_RISE_MM) continue;
+    }
+    if (stackKeys.has(foot)) continue;
+    stackKeys.add(foot);
+    const b = net.branch(foot);
+    stacks.push({ node: a.ventNode, fixtures: b.fixtures, dfu: b.dfu, stackIn: footInfo.nominalIn, baseMm: height });
+  }
+  return stacks;
+}
+
 function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLayoutFinding[]): void {
   for (const comp of comps) {
-    if (comp.terminals.length !== 1 || comp.anchors.length < 2) continue;
+    if (comp.anchors.length < 2) continue;
+    const stacks = ventStacks(net, comp);
+    if (stacks.length < 2) continue;
+    if (comp.terminals.length !== 1) {
+      // Table 906.1 needs the units and length of one way out. With several, or none, the model doesn't say which pipe carries which stack.
+      const first = net.segs.get((stacks[0] as VentStack).node) ?? comp.segs[0];
+      if (!first) continue;
+      const outlets = comp.terminals.length === 0 ? "no modeled outlet to the open air" : `${comp.terminals.length} outlets`;
+      out.push({
+        rule: "vent-header-sizing",
+        code: "vent_header_limit_unknown",
+        severity: "warning",
+        ...firstOf([...stacks.map((s) => s.node), ...comp.terminals.map((t) => idOfNode(t.node))], LIST_CAP),
+        anchorId: first.seg.id,
+        systemId: comp.systemId,
+        at: first.a,
+        message: `Review header sizing: ${stacks.length} stacks share this vent piping, which has ${outlets}, so what each pipe carries isn't known (IPC 904.5)`,
+        cite: `${net.rules.codeBasis} / IPC 904.5`,
+        fixHint: comp.terminals.length === 0 ? "carry the header up to an outlet in the open air, then check again" : "size each header and outlet by hand for the stacks it serves",
+      });
+      continue;
+    }
     const terminal = comp.terminals[0] as VentComponent["terminals"][number];
     const root = terminal.node.includes("#") ? net.neighbours(terminal.node).find((n) => comp.segs.some((s) => s.seg.id === n) || comp.fittings.includes(n)) : terminal.node;
     if (!root) continue;
@@ -1630,44 +1714,6 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
         order.push(nb);
       }
     }
-    // The stacks: a drainage stack whose top this piping joins (a stack vent), or a vent riser a storey high that starts on a drain (a vent stack).
-    interface Stack {
-      readonly node: string;
-      readonly fixtures: readonly string[];
-      readonly dfu: number;
-      readonly stackIn: number;
-      readonly baseMm: number;
-    }
-    const stacks: Stack[] = [];
-    const stackKeys = new Set<string>();
-    for (const a of comp.anchors) {
-      if (!a.drainSegId) continue;
-      const di = net.segs.get(a.drainSegId) as SegInfo;
-      const vi = net.segs.get(a.ventNode);
-      const ventRiser = vi?.vertical && Math.abs(vi.a.z - vi.b.z) >= STACK_MIN_RISE_MM;
-      if (!di.vertical && !ventRiser) continue;
-      // The foot of the drainage stack: down the vertical drains from the joint.
-      let foot = a.drainSegId;
-      let footInfo = di;
-      let height = 0;
-      if (di.vertical) {
-        for (let up = net.parent.get(foot) ?? null, guard = 0; up !== null && guard < 10_000; up = net.parent.get(up) ?? null, guard++) {
-          const ui = net.segs.get(up);
-          if (ui && !ui.vertical) break;
-          if (ui) {
-            foot = up;
-            footInfo = ui;
-          }
-        }
-        height = Math.max(0, a.at.z - Math.min(footInfo.a.z, footInfo.b.z));
-        if (height < STACK_MIN_RISE_MM) continue;
-      }
-      if (stackKeys.has(foot)) continue;
-      stackKeys.add(foot);
-      const b = net.branch(foot);
-      stacks.push({ node: a.ventNode, fixtures: b.fixtures, dfu: b.dfu, stackIn: footInfo.nominalIn, baseMm: height });
-    }
-    if (stacks.length < 2) continue;
     // How many stacks each vent pipe carries, counted up from the stacks toward the terminal.
     const carried = new Map<string, Set<number>>();
     stacks.forEach((s, index) => {
