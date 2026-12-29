@@ -1396,11 +1396,14 @@ function trimCoordinationEvents(
   };
 }
 
-/** Durably marks a history gap (e.g. after a commit event exhausted publish retries) so older dependencies never report false `holds`. */
+/** Durably marks a history gap (e.g. after a commit event exhausted publish retries) so older dependencies stay `unverified` while post-gap reviews cleanly restore `holds`. */
 export function markCoordinationHistoryGap(state: CoordinationState): CoordinationState {
-  const gapSeq = Math.max(1, state.nextSeq - 1);
-  const nextTrimmed = Math.max(state.trimmedBeforeSeq ?? 0, gapSeq);
-  return nextTrimmed === state.trimmedBeforeSeq ? state : { ...state, trimmedBeforeSeq: nextTrimmed };
+  const gapSeq = state.nextSeq;
+  return {
+    ...state,
+    nextSeq: gapSeq + 1,
+    trimmedBeforeSeq: Math.max(state.trimmedBeforeSeq ?? 0, gapSeq),
+  };
 }
 
 export function appendCoordinationEvents(
@@ -1509,7 +1512,8 @@ export function releaseCoordinationDecisionReservation(
 
 function trimCoordinationDecisions(decisions: readonly CoordinationDecision[], nowMs: number): CoordinationDecision[] {
   if (decisions.length <= COORDINATION_MAX_DECISIONS) return [...decisions];
-  // Never evict an actively confirming decision; preserve pending proposals ahead of settled decisions.
+  // Never evict an actively confirming decision; balance pending proposals and confirmed/settled history
+  // so 200 pending proposals cannot evict confirmed project decisions.
   const locked: CoordinationDecision[] = [];
   const proposed: CoordinationDecision[] = [];
   const settled: CoordinationDecision[] = [];
@@ -1518,14 +1522,14 @@ function trimCoordinationDecisions(decisions: readonly CoordinationDecision[], n
     else if (d.status === "proposed") proposed.push(d);
     else settled.push(d);
   }
-  const kept: CoordinationDecision[] = [...locked];
-  const remainingAfterLocked = Math.max(0, COORDINATION_MAX_DECISIONS - kept.length);
-  const keptProposed = proposed.slice(-remainingAfterLocked);
-  kept.push(...keptProposed);
-  const remainingAfterProposed = Math.max(0, COORDINATION_MAX_DECISIONS - kept.length);
-  if (remainingAfterProposed > 0) {
-    kept.push(...settled.slice(-remainingAfterProposed));
+  const budget = Math.max(0, COORDINATION_MAX_DECISIONS - locked.length);
+  const half = Math.floor(budget / 2);
+  let settledTake = Math.min(settled.length, half);
+  let proposedTake = Math.min(proposed.length, budget - settledTake);
+  if (proposedTake + settledTake < budget) {
+    settledTake = Math.min(settled.length, budget - proposedTake);
   }
+  const kept = [...locked, ...proposed.slice(-proposedTake), ...settled.slice(-settledTake)];
   return kept.sort((a, b) => a.seq - b.seq);
 }
 
@@ -1559,7 +1563,7 @@ export function proposeCoordinationDecision(
     line: input.line,
     ...(input.questionId ? { questionId: input.questionId.trim() } : {}),
     ...(input.questionLine ? { questionLine: input.questionLine.trim() } : {}),
-    ...(input.questionText?.trim() ? { questionText: input.questionText.trim().slice(0, COORDINATION_SUMMARY_MAX) } : {}),
+    ...(input.questionText?.trim() ? { questionText: input.questionText.trim().slice(0, COORDINATION_DECISION_MAX) } : {}),
     title: cleanLineText(input.title),
     decision: input.decision.trim(),
     status: "proposed",
@@ -2123,6 +2127,40 @@ function readBaselineFieldFromElement(
   if (norm === "outline") return outlineFingerprint(el);
   const direct: unknown = Reflect.get(el, field);
   if (direct !== undefined) return direct;
+  // Canonical case- and separator-insensitive fallback so `elevationmm` / `ELEVATIONMM` resolve `elevationMm`.
+  for (const k of Object.keys(el)) {
+    if (normalizeFieldKey(k) === norm) {
+      const val: unknown = Reflect.get(el, k);
+      if (val !== undefined) return val;
+    }
+  }
+  return undefined;
+}
+
+/** Resolves a display unit (e.g. `lb`, `mm`, `deg`) for one element field from a live model head. */
+export function unitForElementField(model: ModelState, elementId: string, field: string): string | undefined {
+  const el = model.elements[elementId];
+  if (!el || (el as { deleted?: boolean }).deleted) return undefined;
+  const directUnit = unitForScalarKey(field);
+  if (directUnit) return directUnit;
+  const norm = normalizeFieldKey(field);
+  for (const k of Object.keys(el)) {
+    if (normalizeFieldKey(k) === norm) {
+      const u = unitForScalarKey(k);
+      if (u) return u;
+    }
+  }
+  const bag = readValuesRecord(el, model);
+  for (const k of Object.keys(bag)) {
+    const meta = paramMetaForValueField(model, el, k);
+    if (
+      k === field ||
+      normalizeFieldKey(k) === norm ||
+      (meta?.label !== undefined && normalizeFieldKey(meta.label) === norm)
+    ) {
+      if (meta?.unit) return meta.unit;
+    }
+  }
   return undefined;
 }
 
@@ -2488,6 +2526,8 @@ export interface CoordinationViewer {
   ) => Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
   /** Optional live revision reader for checked readable lines. */
   readonly readLiveRevision?: (lineId: string) => number | undefined;
+  /** Optional display unit resolver for live baseline drift pills. */
+  readonly readLiveFieldUnit?: (lineId: string, elementId: string, field: string) => string | undefined;
   /** Optional explicit cursor override; absent uses the viewer's stored cursor on `line`. */
   readonly sinceSeq?: number;
   readonly includeDone?: boolean;
@@ -2588,7 +2628,7 @@ function baselineValueForField(
   return lookupBagValue(bag, field, label);
 }
 
-function matchedDeltasForDependency(ev: CoordinationChangeEvent, dep: CoordinationDependency): readonly PropertyDelta[] {
+function matchedDeltasForDependency(ev: CoordinationChangeEvent, dep: { readonly fields?: readonly string[] }): readonly PropertyDelta[] {
   if (ev.deltas.length === 0) return [];
   if (!dep.fields || dep.fields.length === 0) return ev.deltas;
   const wanted = new Set<string>();
@@ -2604,6 +2644,29 @@ function matchedDeltasForDependency(ev: CoordinationChangeEvent, dep: Coordinati
       (d.label !== undefined && (wanted.has(d.label.toLowerCase()) || wanted.has(normalizeFieldKey(d.label))))
     );
   });
+}
+
+/**
+ * Shared predicate used by both the kernel view builder and the sync service review guard
+ * to determine whether an `element_changed` / `element_removed` event affects a dependency's
+ * watched elements AND watched fields (never blocking reviews on unrelated field edits).
+ */
+export function eventMatchesWatchedFields(
+  ev: CoordinationChangeEvent,
+  dep: { readonly elementIds?: readonly string[]; readonly derivedElementIds?: readonly string[]; readonly fields?: readonly string[] },
+): boolean {
+  if (ev.kind !== "element_changed" && ev.kind !== "element_removed") return false;
+  const allWatchedIds = [...(dep.elementIds ?? []), ...(dep.derivedElementIds ?? [])];
+  if (allWatchedIds.length === 0) return false;
+  const depIds = new Set(allWatchedIds);
+  const directHit = ev.elementId !== undefined && depIds.has(ev.elementId);
+  const connectedHit = ev.elementKind === "part_type" && (ev.connectedIds ?? []).some((id) => depIds.has(id));
+  if (!directHit && !connectedHit) return false;
+  if (ev.kind === "element_removed") return true;
+  if (dep.fields && dep.fields.length > 0 && ev.deltas.length > 0) {
+    return matchedDeltasForDependency(ev, dep).length > 0;
+  }
+  return true;
 }
 
 function eventAlreadyMatchesBaseline(ev: CoordinationChangeEvent, dep: CoordinationDependency, matchedDeltas: readonly PropertyDelta[]): boolean {
@@ -2714,12 +2777,24 @@ function compareBaselineWithSnapshot(
   liveSnap: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
   sourceLine?: string,
   sourceBranchName?: string,
+  readUnit?: (elementId: string, field: string) => string | undefined,
 ): PropertyDelta[] {
   if (!dep.baseline) return [];
   const drifts: PropertyDelta[] = [];
   for (const [elId, fields] of Object.entries(dep.baseline)) {
     const current = liveSnap[elId];
-    if (!current) continue;
+    if (!current) {
+      // Claude B6 / Codex B2: A missing or deleted watched element must NEVER silently read as `holds`.
+      drifts.push({
+        field: "element",
+        label: elId,
+        previous: "present",
+        next: "removed",
+        ...(sourceLine ? { sourceLine } : {}),
+        ...(sourceBranchName ? { sourceBranchName } : {}),
+      });
+      continue;
+    }
     for (const [field, expected] of Object.entries(fields)) {
       const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
       const got = lookupBagValue(current, field);
@@ -2727,11 +2802,13 @@ function compareBaselineWithSnapshot(
       const normExpected = expected === undefined ? null : expected;
       const normActual = actual === undefined ? null : actual;
       if (!sameSimpleValue(normExpected, normActual)) {
+        const unit = readUnit?.(elId, field);
         drifts.push({
           field,
           label: shortKey.replace(/_/g, " "),
           previous: normExpected,
           next: normActual,
+          ...(unit ? { unit } : {}),
           ...(sourceLine ? { sourceLine } : {}),
           ...(sourceBranchName ? { sourceBranchName } : {}),
         });
@@ -2931,7 +3008,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       return { ...dep, status: "untracked", matchingEvents: [], canManage: canManageDep };
     }
     const depHistoryIncomplete =
-      (trimmedBeforeSeq > 0 && (dep.baselineSeq ?? 0) <= trimmedBeforeSeq) ||
+      (trimmedBeforeSeq > 0 && (dep.baselineSeq ?? 0) < trimmedBeforeSeq) ||
       (historyTrimmed && (dep.baselineSeq ?? 0) < oldestRetainedSeq);
     const hasElementWatch = Boolean(dep.elementIds && dep.elementIds.length > 0);
     const hasBaseline = Boolean(dep.baseline && Object.keys(dep.baseline).length > 0);
@@ -2963,11 +3040,10 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         } else {
           targetLines = viewer.readableLines.has(dep.targetLine) && dep.targetLine !== viewer.line ? [dep.targetLine] : [];
         }
-      } else if (depHistoryIncomplete) {
-        // History was trimmed or had a publish gap since this dependency's baseline: compare against ALL open readable lines
-        // rather than trusting only retained events.
-        targetLines = otherReadableLineIds;
       } else {
+        // Check ONLY branches known to have authored/modified this element (never idle branches or idle Main,
+        // which prevents Claude B2 false drifts after history trimming) PLUS every other open branch with a
+        // recorded modification (which prevents Codex B1 silent clearing of a second peer branch's change).
         const activeLines = new Set<string>();
         const reviewedExternalLine = dep.baselineLine && dep.baselineLine !== viewer.line ? dep.baselineLine : undefined;
         if (reviewedExternalLine && viewer.readableLines.has(reviewedExternalLine) && !viewer.closedLines?.has(reviewedExternalLine)) {
@@ -2978,9 +3054,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         for (const elId of watchIds) {
           for (const [lineId, latestSeqOnLine] of latestModifySeqByElLine.get(elId) ?? []) {
             if (lineId === viewer.line || !viewer.readableLines.has(lineId) || viewer.closedLines?.has(lineId)) continue;
-            if (reviewedExternalLine) {
-              if (lineId === reviewedExternalLine || latestSeqOnLine > baseSeq) activeLines.add(lineId);
-            } else if (lineId !== MAIN_LINE_ID || latestSeqOnLine > baseSeq) {
+            if (lineId === MAIN_LINE_ID) {
+              if (latestSeqOnLine > baseSeq) activeLines.add(lineId);
+            } else {
               activeLines.add(lineId);
             }
           }
@@ -3002,6 +3078,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           snap,
           lineId,
           viewer.readableLines.get(lineId) ?? (lineId === MAIN_LINE_ID ? "Main" : lineId),
+          viewer.readLiveFieldUnit ? (elId, field) => viewer.readLiveFieldUnit?.(lineId, elId, field) : undefined,
         );
         if (drifts.length > 0) {
           baselineDrifts = drifts;
@@ -3042,11 +3119,13 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         }
       }
     }
+    const untargetedHistoryGap = depHistoryIncomplete && (!dep.targetLine || dep.targetLine === "any");
     let status: DependencyStatus;
     if (matching.length > 0 || baselineDrifts.length > 0) {
       status = "changed";
     } else if (
       verificationIncomplete ||
+      untargetedHistoryGap ||
       (hasElementWatch && !hasBaseline) ||
       (!liveChecked &&
         ((hasElementWatch &&

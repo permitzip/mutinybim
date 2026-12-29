@@ -33,7 +33,7 @@ export function BranchApprovalDialog({ main, pending, submit, submitCoordination
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent container={portal}>
         <DialogHeader>
-          <DialogTitle>Branch &amp; coordination rules</DialogTitle>
+          <DialogTitle>{submitCoordination ? 'Branch & coordination rules' : 'Branch approvals'}</DialogTitle>
           <DialogDescription>Applies to all eligible development branches in this model. Main, proposals to Main, closing a branch, exports, sign-offs and sourced decision confirmations still require approval.</DialogDescription>
         </DialogHeader>
         <p className="text-sm font-medium">

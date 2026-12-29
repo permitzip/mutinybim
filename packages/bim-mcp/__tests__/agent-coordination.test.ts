@@ -597,4 +597,69 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       await models.close();
     }
   });
+
+  test("readBranchCoordination strips liveBaseline, liveSourceLine, and liveSourceRevision when host denies opening the source branch (Claude B3 / Codex B4)", async () => {
+    const { readBranchCoordination } = await import("../src/branch-coordination");
+    const fakeSession = {
+      coordinationAvailable: () => true,
+      branch: () => ({ branchId: "b-struct", name: "Structural" }),
+      model: () => ({ modelId: "m-1~b-struct" }),
+      request: async () => ({
+        type: "coordination_state",
+        requestId: "r-1",
+        policy: { routine: "autonomous" },
+        view: {
+          note: "Shared coordination records.",
+          currentLine: { id: "b-struct", name: "Structural" },
+          latestSeq: 5,
+          lastSeenSeq: 0,
+          claims: [],
+          dependencies: [
+            {
+              id: "dep-secret",
+              line: "b-struct",
+              actor: { personId: "u-1", kind: "human", name: "Ben" },
+              origin: "declared",
+              kind: "element",
+              targetLine: "secret-branch",
+              baselineLine: "secret-branch",
+              liveSourceLine: "secret-branch",
+              liveSourceRevision: 9,
+              liveBaseline: { "rtu-1": { weight: 9999 } },
+              elementIds: ["rtu-1"],
+              assumption: "Watch RTU",
+              baseline: { "rtu-1": { weight: 1000 } },
+              recordedAt: "2026-12-28T00:00:00.000Z",
+              updatedAt: "2026-12-28T00:00:00.000Z",
+              status: "changed",
+              matchingEvents: [],
+            },
+          ],
+          relevantChanges: [],
+          decisions: [],
+          pendingConfirmations: [],
+        },
+      }),
+    };
+    const deniedHost = {
+      withModel: async () => {
+        throw new Error("Access denied to secret-branch");
+      },
+    };
+    const result = await readBranchCoordination(
+      deniedHost as never,
+      {},
+      { project_id: "p-1" },
+      fakeSession as never,
+      { opens: 6, waitMs: 2000 },
+    );
+    const dep = result?.dependencies[0] as Record<string, unknown> | undefined;
+    expect(dep?.sourceRedacted).toBe(true);
+    expect(dep?.status).toBe("unverified");
+    expect(dep?.liveSourceLine).toBeUndefined();
+    expect(dep?.liveSourceRevision).toBeUndefined();
+    expect(dep?.liveBaseline).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("secret-branch");
+    expect(JSON.stringify(result)).not.toContain("9999");
+  });
 });

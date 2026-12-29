@@ -4469,7 +4469,17 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                       ? { overlapping_claims: evalEdits.overlappingClaims.slice(0, 6).map((o) => ({ branch: o.claim.lineName, owner: o.claim.actor.personName ?? o.claim.actor.name, role: o.claim.role, title: o.claim.title, reason: o.reason })) }
                       : {}),
                     ...(evalEdits.changedDependencies.length > 0
-                      ? { changed_dependencies: evalEdits.changedDependencies.slice(0, 6).map((d) => ({ id: d.id, assumption: d.assumption, latest_change: d.matchingEvents.at(-1)?.summary, deltas: d.matchingEvents.at(-1)?.deltas })) }
+                      ? {
+                          changed_dependencies: evalEdits.changedDependencies.slice(0, 6).map((d) => ({
+                            id: d.id,
+                            assumption: d.assumption,
+                            ...(d.matchingEvents.at(-1)?.summary ? { latest_change: d.matchingEvents.at(-1)?.summary } : {}),
+                            ...(d.matchingEvents.at(-1)?.deltas && (d.matchingEvents.at(-1)?.deltas.length ?? 0) > 0
+                              ? { deltas: d.matchingEvents.at(-1)?.deltas }
+                              : {}),
+                            ...(d.baselineDrifts && d.baselineDrifts.length > 0 ? { baseline_drifts: d.baselineDrifts } : {}),
+                          })),
+                        }
                       : {}),
                     ...(evalEdits.suggestedImpacts.length > 0
                       ? { suggested_impacts: evalEdits.suggestedImpacts.slice(0, 6).map((s) => ({ branch: s.claim.lineName, owner: s.claim.actor.personName ?? s.claim.actor.name, title: s.claim.title, disciplines: s.claim.scope.disciplines, reason: s.reason })) }

@@ -479,4 +479,43 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     )
     expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('expectedSourceRevision')
   })
+
+  it('never displays All clear when dependencies are changed or unverified with no feed events', () => {
+    const viewWithFlaggedDep = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          id: 'dep-flagged',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'agent' as const, agentId: 'codex-struct', name: 'Codex Structural' },
+          origin: 'declared' as const,
+          kind: 'element' as const,
+          elementIds: ['rtu-1'],
+          assumption: 'Roof framing sized for RTU-1',
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'unverified' as const,
+          matchingEvents: [],
+        },
+      ],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    render(
+      <AgentCoordinationDrawer
+        board={makeBoard({ state: { status: 'ready', view: viewWithFlaggedDep, policy: { routine: 'autonomous' } } })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    expect(screen.queryByText('All clear')).toBeNull()
+    expect(screen.getByText('Dependencies need review')).toBeVisible()
+  })
 })

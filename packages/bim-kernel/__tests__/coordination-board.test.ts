@@ -16,6 +16,7 @@ import {
   evaluateCoordinationForEdit,
   exampleRooftopUnit,
   executeCommand,
+  markCoordinationHistoryGap,
   parseCoordinationStateStrict,
   proposeCoordinationDecision,
   readCoordinationState,
@@ -1161,5 +1162,186 @@ describe("cross-branch coordination model (#2793)", () => {
     });
     expect(b2View.dependencies[0]?.status).toBe("unverified");
     expect(b2View.dependencies[1]?.status).toBe("holds");
+  });
+
+  it("covers R6 kernel invariants: missing element never holds (Codex B2/Claude B6), case-insensitive direct fields (Codex B3), no false idle-Main drift after 500+ trim or gap (Claude B2), 720-char question preserved (B5), and confirmed decisions survive 200 proposals", () => {
+    const alex = agent("alex", "Alex", "a-1", "Alex Agent");
+    const alexHuman = human("alex", "Alex");
+    const ben = agent("ben", "Ben", "b-1", "Ben Agent");
+    const mkModel = (elements: Record<string, unknown>, rev = 1): ModelState => ({
+      modelId: "m-r6",
+      revision: asRevision(rev),
+      elements: elements as unknown as ModelState["elements"],
+      connections: [],
+      settings: { projectName: "R6", units: "imperial" } as unknown as ModelState["settings"],
+    });
+
+    // Codex B3: `elevationMm`, `elevationmm`, and `ELEVATIONMM` all capture 4500 and detect 4500 -> 4800!
+    const m4500 = mkModel({ "lvl-roof": { id: asElementId("lvl-roof"), kind: "level", version: 1, authoredRev: {}, name: "Roof", elevationMm: 4500 } }, 1);
+    const m4800 = mkModel({ "lvl-roof": { id: asElementId("lvl-roof"), kind: "level", version: 2, authoredRev: {}, name: "Roof", elevationMm: 4800 } }, 2);
+    const evRaise = diffElementsForCoordination({
+      before: m4500,
+      after: m4800,
+      changedIds: ["lvl-roof"],
+      removedIds: [],
+      sourceLine: "b-mech",
+      sourceRevision: 2,
+      actor: alex,
+      at: new Date(NOW + 100).toISOString(),
+      newEventId: () => "ev-raise",
+    });
+    for (const fieldSpelling of ["elevationMm", "elevationmm", "ELEVATIONMM"]) {
+      const baseSnap = captureElementBaseline(m4500, ["lvl-roof"], [fieldSpelling]);
+      expect(baseSnap["lvl-roof"]?.[fieldSpelling]).toBe(4500);
+      const depRes = upsertCoordinationDependencies(
+        EMPTY_COORDINATION_STATE,
+        { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["lvl-roof"], fields: [fieldSpelling], baseline: baseSnap, assumption: "Roof 4500" }] },
+        NOW,
+        () => `dep-${fieldSpelling}`,
+      );
+      expect(depRes.ok).toBe(true);
+      if (!depRes.ok) return;
+      const st = appendCoordinationEvents(depRes.state, evRaise).state;
+      const v = buildCoordinationView(st, {
+        line: "b-struct",
+        lineName: "Structural",
+        actor: ben,
+        readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
+        readLiveBaseline: (_lineId, ids, fields) => captureElementBaseline(m4800, ids, fields),
+      });
+      expect(v.dependencies[0]?.status).toBe("changed");
+      expect(v.relevantChanges).toHaveLength(1);
+    }
+
+    // Codex B2 / Claude B6: Missing/deleted watched element in liveSnap MUST NOT return `holds`!
+    const delDep = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", targetLine: "b-mech", elementIds: ["lvl-roof"], fields: ["elevationMm"], baseline: { "lvl-roof": { elevationMm: 4500 } }, assumption: "Roof exists" }] },
+      NOW,
+      () => "dep-del",
+    );
+    expect(delDep.ok).toBe(true);
+    if (!delDep.ok) return;
+    const gapped = markCoordinationHistoryGap(delDep.state);
+    const missingView = buildCoordinationView(gapped, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: () => ({}),
+    });
+    expect(missingView.dependencies[0]?.status).toBe("changed");
+    expect(missingView.dependencies[0]?.baselineDrifts?.[0]?.next).toBe("removed");
+
+    // Claude B2: Reviewing Mechanical (1850) then 520 unrelated Main events NEVER fabricates false `1850 -> 1300` from idle Main;
+    // reports `unverified` while history is trimmed, and cleanly restores `holds` after a post-trim review!
+    const mechDep = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: ben,
+        items: [{
+          origin: "declared",
+          kind: "element",
+          elementIds: ["rtu-1"],
+          fields: ["weight"],
+          baseline: { "rtu-1": { weight: 1850 } },
+          baselineLine: "b-mech",
+          assumption: "Reviewed 1,850 lb on Mechanical",
+        }],
+      },
+      NOW,
+      () => "dep-b2-trim",
+    );
+    expect(mechDep.ok).toBe(true);
+    if (!mechDep.ok) return;
+    const bulkMain = Array.from({ length: 520 }, (_, i) => ({
+      id: `main-lvl-${i}`,
+      sourceLine: MAIN_LINE_ID,
+      sourceRevision: i + 2,
+      actor: alex,
+      at: new Date(NOW + 1000 + i).toISOString(),
+      kind: "element_changed" as const,
+      elementId: `lvl-${i}`,
+      deltas: [{ field: "elevationMm", previous: 0, next: 3000 + i }],
+      summary: `Main level ${i}`,
+    }));
+    const afterTrim = appendCoordinationEvents(mechDep.state, bulkMain).state;
+    const viewAfterTrim = buildCoordinationView(afterTrim, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
+    });
+    expect(viewAfterTrim.dependencies[0]?.status).toBe("unverified");
+    expect(viewAfterTrim.dependencies[0]?.baselineDrifts).toBeUndefined();
+
+    // Post-gap review cleanly restores `holds` immediately (not stuck in `unverified`!).
+    const afterGap = markCoordinationHistoryGap(afterTrim);
+    const postGapReview = upsertCoordinationDependencies(
+      afterGap,
+      {
+        line: "b-struct",
+        actor: ben,
+        items: [{
+          id: "dep-b2-trim",
+          origin: "declared",
+          kind: "element",
+          elementIds: ["rtu-1"],
+          fields: ["weight"],
+          baseline: { "rtu-1": { weight: 1850 } },
+          baselineLine: "b-mech",
+          assumption: "Re-verified 1,850 lb after gap",
+        }],
+      },
+      NOW + 50_000,
+      () => "unused",
+    );
+    expect(postGapReview.ok).toBe(true);
+    if (!postGapReview.ok) return;
+    const viewPostGap = buildCoordinationView(postGapReview.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
+    });
+    expect(viewPostGap.dependencies[0]?.status).toBe("holds");
+
+    // Claude B5 / Codex B5: 720-char questionText is preserved in full without 600-char truncation!
+    const longQ = "Q".repeat(720);
+    const longProp = proposeCoordinationDecision(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-mech", questionId: "q-long", questionText: longQ, title: "Long Q", decision: "Confirmed answer", source: { kind: "meeting", title: "OAC" }, actor: alex },
+      NOW,
+      () => "dec-long",
+    );
+    expect(longProp.ok).toBe(true);
+    if (!longProp.ok) return;
+    expect(longProp.decision.questionText).toBe(longQ);
+
+    // Confirmed decisions are never evicted by 200 pending proposals!
+    const confirmed = confirmCoordinationDecision(
+      longProp.state,
+      { decisionId: "dec-long", outcome: "confirmed", actor: alexHuman, expectedSeq: longProp.decision.seq },
+      NOW + 100,
+      () => "ev-conf",
+    );
+    expect(confirmed.ok).toBe(true);
+    if (!confirmed.ok) return;
+    let stDec = confirmed.state;
+    for (let i = 0; i < 205; i += 1) {
+      const p = proposeCoordinationDecision(
+        stDec,
+        { line: "b-mech", title: `Pending ${i}`, decision: `Pending ${i}`, source: { kind: "meeting", title: "OAC" }, actor: alex },
+        NOW + 200 + i,
+        () => `dec-p-${i}`,
+      );
+      expect(p.ok).toBe(true);
+      if (!p.ok) return;
+      stDec = p.state;
+    }
+    expect(stDec.decisions.some((d) => d.id === "dec-long" && d.status === "confirmed")).toBe(true);
   });
 });

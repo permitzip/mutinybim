@@ -69,6 +69,7 @@ export function coordinationLines(
     if (!dep.sourceRedacted) {
       add(dep.targetLine);
       add(dep.baselineLine);
+      add(dep.liveSourceLine);
     }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);
@@ -116,6 +117,7 @@ export async function readBranchCoordination(
   const dependencies = reply.view.dependencies.map((dep) => {
     const targetUnreadable = dep.targetLine !== undefined && dep.targetLine !== "any" && !keepLine(dep.targetLine);
     const baselineUnreadable = dep.baselineLine !== undefined && !keepLine(dep.baselineLine);
+    const liveSourceUnreadable = dep.liveSourceLine !== undefined && !keepLine(dep.liveSourceLine);
     if (targetUnreadable || baselineUnreadable || dep.sourceRedacted) {
       const {
         targetLine: _dropTarget,
@@ -124,6 +126,9 @@ export async function readBranchCoordination(
         baseline: _dropBaseline,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,
+        liveSourceLine: _dropLiveLine,
+        liveSourceRevision: _dropLiveRev,
+        liveBaseline: _dropLiveBaseline,
         ...safeDep
       } = dep;
       return {
@@ -140,12 +145,21 @@ export async function readBranchCoordination(
     const hasDrift = (filteredDrifts?.length ?? 0) > 0;
     const status =
       dep.status === "changed" && filteredEvents.length === 0 && !hasDrift
-        ? notRead > 0
+        ? notRead > 0 || liveSourceUnreadable
           ? "unverified"
           : "holds"
         : dep.status;
+    const {
+      liveSourceLine: rawLiveLine,
+      liveSourceRevision: rawLiveRev,
+      liveBaseline: rawLiveBaseline,
+      ...depWithoutLive
+    } = dep;
     return {
-      ...dep,
+      ...depWithoutLive,
+      ...(!liveSourceUnreadable && rawLiveLine ? { liveSourceLine: rawLiveLine } : {}),
+      ...(!liveSourceUnreadable && rawLiveRev !== undefined ? { liveSourceRevision: rawLiveRev } : {}),
+      ...(!liveSourceUnreadable && rawLiveBaseline ? { liveBaseline: rawLiveBaseline } : {}),
       status,
       matchingEvents: filteredEvents,
       ...(filteredDrifts && filteredDrifts.length > 0 ? { baselineDrifts: filteredDrifts } : { baselineDrifts: undefined }),

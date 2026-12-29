@@ -1483,19 +1483,28 @@ export function AgentCoordinationDrawer({
               <section className="flex flex-col gap-2">
                 <h4 className="text-xs font-semibold text-(--mutiny-muted)">Relevant cross-branch updates</h4>
                 {filteredRelevantChanges.length === 0 ? (
-                  <Empty data-testid="coordination-changes-empty">
-                    <EmptyHeader>
-                      <EmptyMedia>
-                        <CheckCircle2 />
-                      </EmptyMedia>
-                      <EmptyTitle>{query ? 'No matching updates' : 'All clear'}</EmptyTitle>
-                      <EmptyDescription>
-                        {query
-                          ? 'Clear the filter to see all relevant cross-branch updates.'
-                          : "No cross-branch changes affect this branch's claims or recorded dependencies."}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
+                  (() => {
+                    const hasFlaggedDeps = !query && ready.view.dependencies.some((d) => d.status === 'changed' || d.status === 'unverified')
+                    return (
+                      <Empty data-testid="coordination-changes-empty">
+                        <EmptyHeader>
+                          <EmptyMedia>
+                            {hasFlaggedDeps ? <AlertTriangle /> : <CheckCircle2 />}
+                          </EmptyMedia>
+                          <EmptyTitle>
+                            {query ? 'No matching updates' : hasFlaggedDeps ? 'Dependencies need review' : 'All clear'}
+                          </EmptyTitle>
+                          <EmptyDescription>
+                            {query
+                              ? 'Clear the filter to see all relevant cross-branch updates.'
+                              : hasFlaggedDeps
+                                ? 'One or more recorded dependencies above changed or could not be verified. Review them above before continuing.'
+                                : "No cross-branch changes affect this branch's claims or recorded dependencies."}
+                          </EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
+                    )
+                  })()
                 ) : (
                   filteredRelevantChanges.map((item) => (
                     <RelevantChangeCard

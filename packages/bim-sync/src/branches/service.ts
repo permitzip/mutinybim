@@ -23,6 +23,7 @@ import {
   coordinationPolicyOf,
   decisionInputProblem,
   diffElementsForCoordination,
+  eventMatchesWatchedFields,
   expandDerivedWatchedElementIds,
   forkSteps,
   MAIN_LINE_ID,
@@ -38,6 +39,7 @@ import {
   reserveCoordinationDecisionConfirmation,
   sha256HexOf,
   summarizeChangeset,
+  unitForElementField,
   upsertCoordinationClaim,
   upsertCoordinationDependencies,
   type Actor,
@@ -319,6 +321,7 @@ export function createDurableCoordinationPublisher(opts: {
     if (!needsGapMarker || !opts.registry.changeCoordination) return;
     await opts.registry.changeCoordination(opts.baseModelId, (state) => markCoordinationHistoryGap(state));
     needsGapMarker = false;
+    unrecoverableFailure = false;
   };
 
   const flush = (): void => {
@@ -345,7 +348,10 @@ export function createDurableCoordinationPublisher(opts: {
             markHistoryGap: needsGapMarker,
           });
           pending.delete(rev);
-          needsGapMarker = false;
+          if (needsGapMarker) {
+            needsGapMarker = false;
+            unrecoverableFailure = false;
+          }
           if (pending.size === 0) {
             clearRetryTimer();
           }
@@ -1057,7 +1063,10 @@ export class BranchService {
     const branches = await this.opts.registry.list(this.baseModelId);
     const merged = new Set<string>();
     for (const b of branches) {
-      if (b.state === "merged") merged.add(b.branchId);
+      // Only branches whose parent is Main follow merged work onto Main (never branch-to-branch merges).
+      if (b.state === "merged" && (!b.parentBranchId || b.parentBranchId === MAIN_LINE_ID)) {
+        merged.add(b.branchId);
+      }
     }
     return merged;
   }
@@ -1191,8 +1200,6 @@ export class BranchService {
     if (myBaselineDeps.length > 0 && this.opts.readLineHead) {
       const candidateLines = new Set<string>();
       const watchedSet = new Set<string>();
-      const trimmedBeforeSeq = state.trimmedBeforeSeq ?? 0;
-      let anyHistoryGap = false;
       for (const dep of myBaselineDeps) {
         if (dep.baselineLine && dep.baselineLine !== currentLine && readableLines.has(dep.baselineLine) && !closedLines.has(dep.baselineLine)) {
           candidateLines.add(dep.baselineLine);
@@ -1204,15 +1211,11 @@ export class BranchService {
             candidateLines.add(dep.targetLine);
           }
         } else {
-          if (trimmedBeforeSeq > 0 && (dep.baselineSeq ?? 0) <= trimmedBeforeSeq) anyHistoryGap = true;
           for (const id of dep.elementIds ?? []) watchedSet.add(id);
+          for (const id of dep.derivedElementIds ?? []) watchedSet.add(id);
         }
       }
-      if (anyHistoryGap) {
-        for (const lineId of readableLines.keys()) {
-          if (lineId !== currentLine && !closedLines.has(lineId)) candidateLines.add(lineId);
-        }
-      } else if (watchedSet.size > 0) {
+      if (watchedSet.size > 0) {
         for (const ev of state.events) {
           if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
           if (ev.kind !== "element_changed" && ev.kind !== "element_removed") continue;
@@ -1269,25 +1272,31 @@ export class BranchService {
               const head = liveHeads.get(lineId);
               return head ? Number(head.revision) : undefined;
             },
+            readLiveFieldUnit: (lineId, elementId, field) => {
+              if (!postReadableLines.has(lineId)) return undefined;
+              const head = liveHeads.get(lineId);
+              return head ? unitForElementField(head, elementId, field) : undefined;
+            },
           }
         : {}),
       ...(extra.sinceSeq !== undefined ? { sinceSeq: extra.sinceSeq } : {}),
       ...(extra.includeDone !== undefined ? { includeDone: extra.includeDone } : {}),
     });
 
-    // Always project returned write-result objects through the access-filtered view (never raw records).
+    // Always project returned write-result objects strictly through the final access-filtered view (never raw records or stale pre-async readableLines).
     const safeClaim = extra.claimId ? view.claims.find((c) => c.id === extra.claimId) : undefined;
     const safeDecision = extra.decisionId ? view.decisions.find((d) => d.id === extra.decisionId) : undefined;
     const visibleOverlaps = extra.overlaps
-      ?.filter((o) => readableLines.has(o.claim.line) && !closedLines.has(o.claim.line))
-      .map((o) => {
-        const projected = view.claims.find((c) => c.id === o.claim.id) ?? o.claim;
-        return {
+      ?.flatMap((o) => {
+        if (!postReadableLines.has(o.claim.line) || closedLines.has(o.claim.line)) return [];
+        const projected = view.claims.find((c) => c.id === o.claim.id);
+        if (!projected) return [];
+        return [{
           claim: projected,
-          lineName: readableLines.get(o.claim.line) ?? (o.claim.line === MAIN_LINE_ID ? "Main" : o.claim.line),
+          lineName: postReadableLines.get(projected.line) ?? (projected.line === MAIN_LINE_ID ? "Main" : projected.line),
           reasons: o.reasons,
           strength: o.strength,
-        };
+        }];
       });
     return {
       type: "coordination_state",
@@ -1506,30 +1515,38 @@ export class BranchService {
             `${lineLabel} changed from Rev ${item.expectedSourceRevision} to Rev ${sourceHead.revision} while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
           );
         }
-        if (item.expectedEventSeq !== undefined && currentState && item.elementIds && item.elementIds.length > 0) {
-          const expectedEventSeq = item.expectedEventSeq;
-          const watched = new Set(item.elementIds);
-          const newerEv = currentState.events.find(
-            (ev) =>
-              ev.seq > expectedEventSeq &&
-              ev.sourceLine !== currentLine &&
-              readableLines.has(ev.sourceLine) &&
-              (!baselineSourceLine || ev.sourceLine === baselineSourceLine) &&
-              ev.kind === "element_changed" &&
-              ((ev.elementId && watched.has(ev.elementId)) || (ev.connectedIds ?? []).some((cid) => watched.has(cid))),
-          );
-          if (newerEv) {
-            throw new BranchRefusal(
-              `A newer cross-branch change (#${newerEv.seq}) landed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
-            );
-          }
-        }
         const derivedElementIds =
           sourceHead && item.elementIds && item.elementIds.length > 0
             ? expandDerivedWatchedElementIds(sourceHead, item.elementIds)
             : currentHead && item.elementIds && item.elementIds.length > 0
               ? expandDerivedWatchedElementIds(currentHead, item.elementIds)
               : undefined;
+        // Claude B1 + Codex B1: Use the shared kernel watched-field matcher so unrelated field edits on the
+        // same element never deadlock review, while newer watched-field changes on ANY readable peer branch
+        // (when untargeted) refuse cleanly instead of silently clearing another branch's conflicting change.
+        if (item.expectedEventSeq !== undefined && currentState && item.elementIds && item.elementIds.length > 0) {
+          const expectedEventSeq = item.expectedEventSeq;
+          const watchFilter = {
+            elementIds: item.elementIds,
+            ...(derivedElementIds ? { derivedElementIds } : {}),
+            ...(item.fields ? { fields: item.fields } : {}),
+          };
+          const restrictToLine = resolvedTargetLine && resolvedTargetLine !== "any" ? resolvedTargetLine : undefined;
+          const newerEv = currentState.events.find(
+            (ev) =>
+              ev.seq > expectedEventSeq &&
+              ev.sourceLine !== currentLine &&
+              readableLines.has(ev.sourceLine) &&
+              (!restrictToLine || ev.sourceLine === restrictToLine) &&
+              eventMatchesWatchedFields(ev, watchFilter),
+          );
+          if (newerEv) {
+            const where = readableLines.get(newerEv.sourceLine) ?? newerEv.sourceBranchName ?? newerEv.sourceLine;
+            throw new BranchRefusal(
+              `A newer cross-branch change (#${newerEv.seq} on ${where}) landed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
+            );
+          }
+        }
         const baseline = item.baseline ?? currentBaselineSnap;
         const baselineRevision = item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
         const baselineLine = baselineSourceLine ?? currentLine;

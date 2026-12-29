@@ -20,7 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.approvals`](#branchesapprovals): Read the owner’s rule on Main. `each_step` (default) requires approval. `none` enables unattended work on eligible development branches.
 - [`branches.coordination`](#branchescoordination): Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy.
 - [`branches.claimWork`](#branchesclaimwork): Claim, update, pause, complete, or release responsibility for work on the current branch before drawing.
-- [`branches.dependOn`](#branchesdependon): Record, refresh (`reviewFromLine`), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event).
+- [`branches.dependOn`](#branchesdependon): Record, refresh (`reviewFromLine`, with optional `expectedBaseline` / `expectedEventSeq` / `expectedSourceRevision` guards), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event).
 - [`branches.decide`](#branchesdecide): Propose resolving a question from internal project documentation, correspondence or meeting minutes (`action: "propose"`, citing `source`), or confirm/reject a proposed decision (`action: "confirm" | "reject"`).
 - [`branches.coordinationPolicy`](#branchescoordinationpolicy): Read the model's routine coordination policy (`autonomous` default, or `ask_each_time`).
 - [`branches.setCoordinationPolicy`](#branchessetcoordinationpolicy): Main's owner (model manager) sets whether routine coordination (claims, dependencies, handoffs, acks) runs without per-step prompts (`autonomous`, default) or asks each time (`ask_each_time`).
@@ -403,7 +403,7 @@ coordination(ctx: ScriptContext, filter?: BranchCoordinationFilter): SliceBranch
 
 Topics: coordination, claims, dependencies, decisions, agents, handoff
 
-Search phrases: who is working on what, who is working on this, branch assignments, avoid duplicate work, agent coordination, cross branch changes, what changed on other branches, catch up after returning, recorded assumptions, project decisions
+Search phrases: who is working on what, who is working on this, branch assignments, avoid duplicate work, agent coordination, cross branch changes, what changed on other branches, catch up after returning, returning to my branch, recorded assumptions, project decisions
 
 <details><summary>Example script</summary>
 
@@ -452,7 +452,7 @@ export default defineScript({
 
 ## branches.dependOn
 
-Record, refresh (`reviewFromLine`), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). When a watched element or property changes on another readable branch, this branch receives old/new values, unit, source branch and assumption note. Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.
+Record, refresh (`reviewFromLine`, with optional `expectedBaseline` / `expectedEventSeq` / `expectedSourceRevision` guards), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). When a watched element or property changes on another readable branch, this branch receives old/new values, unit, source branch and assumption note. Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.
 
 ```ts
 dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
@@ -460,7 +460,7 @@ dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
 
 Topics: coordination, dependencies, assumptions, handoff, deltas
 
-Search phrases: record dependency, track assumption, watch an element, watch element across branches, share loads with structural, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
+Search phrases: record dependency, track assumption, watch an element, watch element across branches, mark reviewed, share loads with structural, share an update with structural, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
 
 <details><summary>Example script</summary>
 
