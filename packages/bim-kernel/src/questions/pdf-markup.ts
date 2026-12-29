@@ -37,11 +37,15 @@ function pdfRegion(raw: unknown): PdfMarkupEvidence | null {
 
 /** Ignore other questions, ambiguous pins and newer tools this reader cannot edit safely. */
 export function pdfMarkupOf(el: BimElement | undefined): PdfMarkup | null {
-  if (!isQuestion(el) || el.type !== "question" || !Array.isArray(el.externalRefs)) return null;
+  if (!isQuestion(el) || el.type !== "question") return null;
+  // Check untrusted arrays without widening the declared readonly element types.
+  const refs = el.externalRefs;
+  const subjects = el.anchor?.elementIds;
+  if (!Array.isArray(refs) || !el.externalRefs || !Array.isArray(subjects)) return null;
   const tags = el.externalRefs.filter(r => r?.provider === provider);
   const style = tags.length === 1 ? styleOf(tags[0]?.ref) : undefined;
   if (!style || !Array.isArray(el.evidence) || el.evidence.length !== 1 ||
-      !Array.isArray(el.anchor?.elementIds) || !el.anchor.elementIds.length) return null;
+      !el.anchor.elementIds.length || el.anchor.elementIds.some(id => typeof id !== "string" || !id.trim())) return null;
   const evidence = pdfRegion(el.evidence[0]);
   return evidence ? { id: el.id, version: el.version, status: el.status, elementIds: [...el.anchor.elementIds], note: el.text, evidence, style } : null;
 }
