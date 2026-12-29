@@ -3522,6 +3522,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["page evidence", "worksheet cell", "pdf region", "ocr review", "decision provenance", "storybook"],
   },
   {
+    name: "pdf-markup",
+    title: "Review a PDF cut sheet beside the element it describes",
+    builds: "Pin a region of an exact PDF to a door, revise the review note and read back the markup on this branch. Uses a synthetic drawing from the example fixtures.",
+    topics: ["PDF annotation", "cut sheet", "cutsheet", "PDF redline", "page region", "element review", "question"],
+  },
+  {
     name: "record-evidence",
     title: "Every page and cell a decision cites",
     builds: "Records a synthetic clearance decision once, citing a drawing page region and two schedule cells that disagree, then lists every citation in record order beside the value it supports, with its digest and place. Opens no file.",
