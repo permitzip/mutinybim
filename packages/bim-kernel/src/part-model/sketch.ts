@@ -692,7 +692,9 @@ export function sketchProfile(sketch: Sketch, solution: SketchSolution, radii: R
             const sb = at(se.to);
             const sdu = sb.u - sa.u;
             const sdv = sb.v - sa.v;
-            if (ddu * sdu + ddv * sdv <= 1e-6) {
+            // Compare lengths at the same tolerance. The dot product's sign
+            // checks reversal, its magnitude depends on both edge lengths.
+            if (sdu * sdu + sdv * sdv <= 1e-12 || ddu * sdu + ddv * sdv <= 0) {
               problems.push(`The sketch "${sketch.name}" has a collapsed or reversed edge: a dimension must stay positive`);
               badEdge = true;
               break;
