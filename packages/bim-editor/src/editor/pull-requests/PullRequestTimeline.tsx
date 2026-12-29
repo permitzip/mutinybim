@@ -152,7 +152,7 @@ function Thread({ pull, thread, save, busy, canResolve, viewerId, reactions, loc
       {first?.purpose && <Badge variant="outline">{first.purpose === 'request_review' ? 'Review requested' : 'Finding'}</Badge>}
       {first?.purpose === 'request_review' && !!first.recipients?.length &&
         <span>For <bdi>{first.recipients.map(r => r.name).join(', ')}</bdi></span>}
-      {anchor && <Button size="xs" variant="link" className="max-w-full truncate"
+      {anchor && <Button size="xs" variant="link" className="max-w-full truncate text-foreground underline"
         disabled={anchor.revision !== pull.branchHead} onClick={() => locate(anchor)}>
         {anchor.label || anchor.kind} · Rev {anchor.revision}{anchor.revision !== pull.branchHead && ' · Earlier revision'}
       </Button>}
