@@ -1,6 +1,6 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { elementsOfKind, fineLengthText, isLiveElement, unitSystemOf, type ModelState } from '@permitzip/bim-kernel'
 import { readVelocityPlayback, velocityGlyphs, type VelocityPlayback } from '@permitzip/bim-pack-thermal'
 import { Button } from '../../ui/button'
@@ -40,17 +40,31 @@ function Player({ series, model }: { series: VelocityPlayback; model: ModelState
   const [playing, setPlaying] = useState(false)
   const [rate, setRate] = useState(1)
   const [probe, setProbe] = useState(0)
+  // Keep the elapsed simulation time through pause and speed changes. A seek
+  // gets a new clock so the old timer cleanup cannot move the new position.
+  const clock = useRef({ elapsedMs: 0 })
+  const seek = (position: number) => {
+    clock.current = { elapsedMs: 0 }
+    setIndex(position)
+  }
   const last = frames.length - 1
   const frame = frames[index]
   const symbols = useMemo(() => velocityGlyphs(series, index, layer), [series, index, layer])
   useEffect(() => {
     const next = frames[index + 1]
     if (!playing || !frame || !next) return
+    const interval = clock.current
+    const start = performance.now()
+    const remainingMs = (next.seconds - frame.seconds) * 1000 - interval.elapsedMs
     const timer = window.setTimeout(() => {
-      setIndex(index + 1)
+      if (clock.current !== interval) return
+      seek(index + 1)
       if (index + 1 === last) setPlaying(false)
-    }, (next.seconds - frame.seconds) * 1000 / rate)
-    return () => window.clearTimeout(timer)
+    }, Math.max(0, Math.ceil(remainingMs / rate)))
+    return () => {
+      window.clearTimeout(timer)
+      interval.elapsedMs += (performance.now() - start) * rate
+    }
   }, [playing, index, frame, frames, last, rate])
   if (!frame) return null
   const units = unitSystemOf(model)
@@ -76,8 +90,8 @@ function Player({ series, model }: { series: VelocityPlayback; model: ModelState
     {!symbols.length && <p role="status">All cells masked at this elevation and time.</p>}
     <p>+Y up. Arrows show horizontal direction only. Blue rises, orange falls, grey stays level. A diamond has no horizontal flow. Blank cells are masked.</p>
     <div className="flex items-center gap-2">
-      <Button type="button" size="sm" onClick={() => { if (index === last) setIndex(0); setPlaying(!playing) }}>{playing ? 'Pause' : 'Play'}</Button>
-      <Button type="button" size="sm" variant="outline" onClick={() => { setPlaying(false); setIndex(0) }}>Stop</Button>
+      <Button type="button" size="sm" onClick={() => { if (index === last) seek(0); setPlaying(!playing) }}>{playing ? 'Pause' : 'Play'}</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => { setPlaying(false); seek(0) }}>Stop</Button>
       <Select value={String(rate)} onValueChange={value => setRate(Number(value))}>
         <SelectTrigger size="sm" aria-label="Playback speed"><SelectValue /></SelectTrigger>
         <SelectContent>{[1, 5, 30, 60].map(n => <SelectItem key={n} value={String(n)}>{n}×</SelectItem>)}</SelectContent>
@@ -87,7 +101,7 @@ function Player({ series, model }: { series: VelocityPlayback; model: ModelState
       Time {frame.seconds} s · Frame {index + 1} / {frames.length}
     </div>
     <Input type="range" min={0} max={last} step={1} value={index} aria-label="Velocity frame" aria-valuetext={`${frame.seconds} seconds`}
-      onChange={event => { setPlaying(false); setIndex(Number(event.target.value)) }} />
+      onChange={event => { setPlaying(false); seek(Number(event.target.value)) }} />
     <label>Probe · X {fineLengthText(x, units)}, Y {fineLengthText(y, units)}
       <Input type="range" min={0} max={nx * ny - 1} step={1} value={probe} aria-label="Probe cell"
         onChange={event => setProbe(Number(event.target.value))} />
