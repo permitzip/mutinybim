@@ -963,6 +963,52 @@ function planGridHeads(
   return layoutGridHeads(gridHeadInputs, view.props?.gridHeads);
 }
 
+/**
+ * Two open ends at different heights can project to one point. Keep their
+ * circles on the hosts and stack only the names that would cover one another.
+ * Work on the visible designators in paper space, as for opening marks.
+ */
+function separateLoadNames(p: Painter, frame: ViewFrame, indices: number[], taken: PartLabelIndex, pending: readonly PendingLine[]): void {
+  if (indices.length < 2) return;
+  const placed = new PartLabelIndex(frame.scale, frame.rotationDeg);
+  const names = indices.flatMap(index => {
+    const mark = p.prims[index];
+    if (mark?.kind !== "text") return [];
+    const half = Math.max(paperTextWidth(mark.text, mark.size), mark.text.length * mark.size * 0.6) / 2 + 0.3;
+    const boxAt = (at: Vec2) => paperBoxOnPage(frame, p.page, {
+      min: { x: at.x - half, y: at.y - mark.size },
+      max: { x: at.x + half, y: at.y + mark.size * 0.25 },
+    });
+    return [{ index, mark, boxAt }];
+  });
+  // Give each clear name its original row before moving any neighbour.
+  // Stable ordering keeps a redraw independent of the hosts' insertion order.
+  names.sort((a, b) => compareCodeUnits(a.mark.text, b.mark.text) || a.mark.at.y - b.mark.at.y || a.mark.at.x - b.mark.at.x);
+  const crowded = names.filter(({ mark, boxAt }) => {
+    const box = boxAt(mark.at);
+    if (placed.overlaps(box)) return true;
+    placed.add(box);
+    return false;
+  });
+  if (!crowded.length) return;
+  // In a turned plan the first spare row can fall directly on the host's
+  // marker. Keep the printed strokes clear, including the adjacent pipe.
+  for (const line of pending) {
+    if (line.markerId || line.runMeta) placed.addSegment(p.page.to(line.a), p.page.to(line.b));
+  }
+  for (const { index, mark, boxAt } of crowded) {
+    const pitch = mark.size * 1.25 + 1;
+    for (const row of [-1, 1, -2, 2, -3, 3, -4, 4]) {
+      const at = { x: mark.at.x, y: mark.at.y + row * pitch };
+      const box = boxAt(at);
+      if (!pageBoxFits(p, box) || placed.overlaps(box) || taken.overlaps(box)) continue;
+      p.prims[index] = { ...mark, at };
+      placed.add(box);
+      break;
+    }
+  }
+}
+
 function seedPartLabelObstacles(
   model: ModelState,
   view: ViewElement,
@@ -1508,6 +1554,7 @@ function drawPlan(
       ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
       : null;
   const planKeys: { readonly el: BimElement; readonly key: readonly PlanGraphic[] }[] = [];
+  const loadNames: number[] = [];
   for (const el of candidates) {
     drawing(p, { elementId: el.id });
     if (leftOutOfDisciplineView(view, el, model.elements)) continue;
@@ -1847,12 +1894,15 @@ function drawPlan(
         break;
     }
     if (el.kind === "run_segment" || el.kind === "run_fitting") {
+      const from = p.prims.length;
       drawLoadPoints(model, view, el.id, p, pending, shownAs, tone, frame.scale);
+      for (let i = from; i < p.prims.length; i++) loadNames.push(i);
     }
   }
   drawing(p);
   // Later segments can cross either candidate side of an earlier run.
   labels.finish();
+  separateLoadNames(p, frame, loadNames, takenPartBoxes, pending);
   p.dash = undefined;
   drawSpaceLabels(model, view, p, shownAs, taggedHere);
 

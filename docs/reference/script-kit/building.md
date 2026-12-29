@@ -32,6 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.sweep`](#buildingsweep): A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level.
 - [`building.sweepAlongWall`](#buildingsweepalongwall): `building.sweep` along one face of a straight wall, from its start to its end: a band course, sill line or cornice on one facade; returns its id. `side` is the face: `"left"` / `"right"` of the wall's start → end, or `"exterior"` (the face its `material.exterior_side` value names; refused when it names none). `height` is the path's height above the wall's base; absent, the wall's top. `extend` runs it past both ends (to the outside corners of an 8 in. wall, `units.in(4)`).
 - [`building.trimProfile`](#buildingtrimprofile): A section for `building.sweep` / `building.sweepAlongWall`, as plan points (`x` out, `y` up): `"cornice"` (a cove and corona hanging below its line, 12 x 12 in.), `"band"` (a band course with a weathered top, 4 x 10 in.), `"sill"` (sloped, 3 x 3 in.) or `"half_round"` (a ridge cap or roll centred on its line, 5 in. radius). `projection` and `height` resize it.
+- [`building.referencePlane`](#buildingreferenceplane): Create a vertical reference plane from two distinct plan points.
 - [`building.grid`](#buildinggrid): A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.
 - [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`, or its own plan section `outline` (one outer ring with optional `sectionHole`, in its turned axes around `at`; sets its width and depth); returns its id.
 - [`building.hollowRectangle`](#buildinghollowrectangle): Builds the outer outline and sectionHole for a sharp-cornered tube.
@@ -198,7 +199,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.reviewSurveyControl`](#buildingreviewsurveycontrol): Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks, by id.
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
-- [`building.room`](#buildingroom): A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read.
+- [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
@@ -577,13 +578,13 @@ export default defineScript({
 
 ## building.floor
 
-A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.
+A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id. For a raised floor exposed to outdoor air, set `values: { "boundary.condition": "exterior" }`. This overrides the lowest story ground default only where there is no modeled space below. A sloped floor (a parking ramp, a topping over sloped double tees) takes `slope: { directionDeg, pitch }`: it rises `pitch` (0.05 is 5%) toward `directionDeg` from its low edge, where `baseOffset` is measured; its thickness stays plumb.
 
 ```ts
 floor(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg?: number; readonly baseOffset?: Measure; readonly slope?: { readonly directionDeg: number; readonly pitch: number }; readonly classId?: string; readonly occupancy?: string; readonly mark?: string }): string
 ```
 
-Topics: floor, slab, roof deck, floor deck, span direction, holes, stairwell, material, structure, sloped floor, ramp, parking ramp, slope, topping
+Topics: floor, slab, exposed floor, raised floor, floor exposure, roof deck, floor deck, span direction, holes, stairwell, material, structure, sloped floor, ramp, parking ramp, slope, topping
 
 <details><summary>Example script</summary>
 
@@ -1528,6 +1529,36 @@ export default defineScript({
     const section = building.trimProfile("cornice", { projection: units.in(10), height: units.in(12) });
     building.sweep(ctx, { level: "L1", closed: true, side: "outside", base: units.ft(10), section, material: "architecture.plaster_warm",
       points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(24), y: units.ft(0) }, { x: units.ft(24), y: units.ft(16) }, { x: units.ft(0), y: units.ft(16) }] });
+  },
+});
+```
+
+</details>
+
+## building.referencePlane
+
+Create a vertical reference plane from two distinct plan points. Tools snap to it only on its level. Repeat on each floor that needs the same face. Returns the plane id for use with documents.linkCad. Read it with reads.kinds including `reference_plane`. A plane adds no wall or scheduled quantity.
+
+```ts
+referencePlane(ctx: ScriptContext, spec: ReferencePlaneSpec): string
+```
+
+Topics: reference_plane, reference plane, snap line, layout datum, wall face, exterior face
+
+Search phrases: reference plane, reference planes, create a reference plane, reference line, snap datum
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Ground", elevation: units.mm(0) });
+    const face = building.referencePlane(ctx, { level, name: "Finish face", from: { x: units.mm(150), y: units.mm(0) }, to: { x: units.mm(150), y: units.m(4) } });
+    ctx.report("Finish face", face);
   },
 });
 ```
@@ -8247,6 +8278,17 @@ export default defineScript({
     ctx.report("Rooms", shell.spaces.map((s) => ({ id: s.id, number: s.number, name: s.name, areaM2: s.areaM2, linked: s.source })));
     if (shell.notClosed.length > 0 || shell.openEnds.length > 0) throw new Error(`The shell did not close: ${JSON.stringify({ notClosed: shell.notClosed, openEnds: shell.openEnds })}`);
 
+    // As on M-307, this example has a raised floor with outdoor air below.
+    // A ventilated crawl space alone does not establish that assumption.
+    ctx.edit({ type: "set_element_values", elementIds: [...shell.floors], values: { "boundary.condition": "exterior" } });
+    const floors = shell.spaces.map(({ id }) => {
+      const bounds = building.spaceBoundaries(ctx, id);
+      const floor = "surfaces" in bounds ? bounds.surfaces.find(s => s.category.startsWith("floor_")) : undefined;
+      return { id, source: floor?.sourceElementId, exposure: floor?.adjacency.kind };
+    });
+    ctx.report("Raised floors", floors);
+    if (floors.some(f => f.exposure !== "outside")) throw new Error("Check the floor exposure of the raised wing.");
+
     // The shell is what loads read: three zones, each bounded on every side.
     const energy = thermal.compileEpJson(ctx);
     ctx.report("Energy model", { valid: energy.summary.valid, counts: energy.summary.counts });
@@ -8557,24 +8599,36 @@ export default defineScript({
 
 ## building.room
 
-A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read. Returns its id.
+Draw a room on a level for schedules, receptacle spacing and circuit templates. Give its floor-to-ceiling height for IFC export. If omitted, export uses the next storey or reports an assumed height. Returns the room id.
 
 ```ts
-room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; id?: string }): string
+room(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline: readonly PlanPoint[]; height?: Measure; id?: string }): string
 ```
 
-Topics: room, rooms, room outline, room number
+Topics: room, rooms, room outline, room number, room height, floor to ceiling, IfcSpace
+
+Search phrases: set room height, draw a room
 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- room-height
+import { building, defineScript, ifc, units } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    building.room(ctx, { level: "L1", number: "101", name: "Office", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(12), y: units.ft(0) }, { x: units.ft(12), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }] });
+    ctx.note({ publicNote: "Give the new office the same clear height as the mezzanine office on G-916." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const at = (x: number, y: number) => ({ x: units.m(-300 + x), y: units.m(328 + y) });
+    const outline = [at(0, 0), at(4, 0), at(4, 3), at(0, 3)];
+    const height = units.m(2.7);
+    const room = building.room(ctx, { level, number: "EX-101", name: "Office", outline, height });
+    ctx.report("Room body for IFC export", ifc.roomBody(ctx, room));
+    ctx.label("Draw a 2.7 m high office");
   },
 });
 ```
