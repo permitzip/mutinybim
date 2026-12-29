@@ -43,7 +43,9 @@ it("routes four distinct native systems, checks continuity and dimensions, and r
     expect(result.components).toHaveLength(1);
     expect(result.issues).toEqual([]);
     expect(result.intentionalOpen).toHaveLength(2);
-    expect(result.members.find((member) => member.id === `${kind}-s1`)?.axisLength).toEqual({ kind: "length", value: 6 });
+    expect(result.members.find((member) => member.id === `${kind}-s1`)).toMatchObject({
+      axisLength: { kind: "length", unit: "m", value: 6 },
+    });
   }
   const tray = reviewRouteSelection(model, review("tray"));
   expect(tray.system).toMatchObject({ kind: "electrical.data_tray", domain: "profile", discipline: "electrical" });

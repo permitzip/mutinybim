@@ -31,7 +31,7 @@ import { drawCountertop, reportCountertops, type CountertopReportSpec, type Coun
 import { classificationOf, type ClassificationRead } from "./kit-classification";
 import type { CountertopReport } from "@permitzip/bim-pack-architecture";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { refuseExtraUnit } from "./length-option";
+import { refuseExtraUnit, refuseLabel } from "./length-option";
 import {
   activeClassRegistry,
   classSolidsOf,
@@ -735,9 +735,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** An optional offset as mm; refused in words when it isn't a length. */
 function offsetMmOf(given: unknown, what: string): number | undefined {
   if (given === undefined) return undefined;
-  if (!isRecord(given) || typeof given.kind !== "string" || !isKind(given.kind) || typeof given.value !== "number") throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
-  refuseExtraUnit(given, what);
-  return mm({ kind: given.kind, value: given.value }, what);
+  // Read once, so the length that is checked is the one that is used.
+  const { kind, value } = isRecord(given) ? given : {};
+  if (!isRecord(given) || typeof kind !== "string" || !isKind(kind) || typeof value !== "number") throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
+  if (kind === "length") refuseLabel(given, what);
+  return mm({ kind, value }, what);
 }
 
 function surfaceTo(given: unknown): SurfaceBindingFields["to"] | null {

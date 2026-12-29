@@ -33,8 +33,7 @@ const size = (input: RunSize) => {
       materialId: input.materialId ?? null };
   }
 };
-/** A measure is in meters already. Some Civil script calls refuse a length with a unit label. */
-const mm = (value: number) => ({ kind: "length" as const, value: value / 1000 });
+const mm = (value: number) => ({ kind: "length" as const, value: value / 1000, unit: "m" as const });
 
 /** One deliberately bounded selection, not an installed-stock, capacity, or export claim. */
 export function reviewRouteSelection(model: Pick<ModelState, "revision" | "elements" | "settings">, input: RouteReviewInput,
