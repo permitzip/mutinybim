@@ -335,6 +335,36 @@ describe("fixture flow ceiling edge cases (typical groups and root flow cap)", (
     }
   });
 
+  it("keeps the hydrant lift, riser and developed distance on their own connected paths", () => {
+    const flowTest = { staticPsi: 55, residualPsi: 35, testGpm: 500, elevationFt: 0 };
+    const system = { id: "sys-cw", kind: "domestic_cold_water", name: "Cold Water" } as const;
+    let m: ModelState = { modelId: "risers", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    m = commit(m, { type: "save_catalog_entry", entry: {
+      type: "plumbing_settings", name: PLUMBING_SETTINGS_NAME, sizingMode: "check", flowTests: { "sys-cw": flowTest },
+    } });
+    for (const [idPrefix, y, length, from, to] of [
+      ["riser", 0, 0, 0, 10],
+      ["upper", 1000, 20, 10, 10],
+      ["lower", 2000, 30, 0, 0],
+    ] as const) {
+      m = commit(m, { type: "route_run", idPrefix, levelId: "lvl-1", domain: "pipe", size: copper(0.75), system, elevationMm: from * FT,
+        points: [{ x: 0, y, elevationMm: from * FT }, { x: length * FT, y, elevationMm: to * FT }] });
+      m = commit(m, { type: "create_load_point", points: [{ hostId: idPrefix + "-s1", port: "end", values: { wsfu_cold: 1 }, mark: idPrefix }] });
+    }
+    // Both elevated fixtures finish 10 ft above the hydrant. Each loses 4.33 psi once.
+    m = commit(m, { type: "set_system_design", systemId: "sys-cw", design: { pipe: { demandCurve: "ashrae_a", minFixturePressurePsi: 50.3 } } });
+    const result = size(m, "sys-cw");
+    const upperSupply = 55 - 20 * (1.47 / 500) ** 1.85 - 4.33;
+    expect(result.findings.some(f => f.code === "no_pressure_left")).toBe(false);
+    expect(result.flowTest?.availableAtDesignPsi).toBeCloseTo(upperSupply, 9);
+    expect(result.developedLengthFt).toBe(20);
+    expect(result.availablePsi).toBe(0.37);
+    expect(result.allowablePsiPer100Ft).toBeCloseTo((upperSupply - 50.3) * 100 / 26, 3);
+    // The 10 ft riser needs only half the friction budget of the upper run.
+    expect(["riser", "upper", "lower"].map(id => proposed(result, id + "-s1"))).toEqual(["1/2", "3/4", "1/2"]);
+  });
+
   /** A 2" main outside a 24-instance typical unit whose 3/4" branch serves one lavatory. `teeInUnit` puts the branch's tee on the main inside the unit too. */
   function typicalUnitsOnMain(teeInUnit: boolean): Record<string, BimElement> {
     let m: ModelState = { modelId: "typ-cw", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
