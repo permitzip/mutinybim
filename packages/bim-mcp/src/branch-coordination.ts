@@ -367,7 +367,6 @@ function unverifiedReason(dep: DependencyViewItem): string {
   return "It couldn't be checked. Read again.";
 }
 
-/** Compact, relevance-prioritized, quiet-when-empty `coordination` block for `bim_model_summary`. */
 /** Said when a branch starts, and again on an edit to a branch nobody has claimed. */
 export const HOW_TO_CLAIM = "Before drawing, say what this branch is taking on so other agents don't do it too: branches.claimWork(ctx, { title, scope: { elementIds, disciplines, areas } }), in its own script on this branch.";
 
@@ -384,10 +383,11 @@ export function claimedElsewhereForMcp(coord: SliceBranchCoordination | null): R
       ...(Object.keys(c.scope).length > 0 ? { scope: c.scope } : {}),
     })),
     ...(claims.length > 8 ? { work_already_claimed_total: claims.length } : {}),
-    if_yours_is_there: "If the same assignment is on this list, don't do it again. Tell your person who has it, and offer to help or to work on an alternative.",
+    if_yours_is_there: "If the same assignment is on this list, stop here and don't change the model. Tell your person who has it, and ask whether they want you to help or to try a second version. Claim with role: \"alternative\" only after your person asks for one.",
   };
 }
 
+/** Compact, relevance-prioritized, quiet-when-empty `coordination` block for `bim_model_summary`. */
 export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Record<string, unknown> | undefined {
   const activeClaims = coord.claims
     .filter((c) => c.status !== "done")

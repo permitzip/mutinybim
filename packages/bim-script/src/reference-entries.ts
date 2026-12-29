@@ -8510,7 +8510,7 @@ export default defineScript({
   },
   {
     name: "branches.claimWork",
-    summary: "Claim, update, pause, complete, or release responsibility for work on the current branch before drawing. Kept outside branch revisions (nothing to merge). First claimant on overlapping scope leads; others can narrow scope, divide areas with `excludes` (e.g. interior vs exterior), contribute supporting work, or declare `role: \"alternative\"`. Pass `{ release: true }` to release your claim. Routine coordination runs without extra approval prompts when the model's coordination policy is `autonomous` (default). Run in its own script.",
+    summary: "Claim, update, pause, complete, or release responsibility for work on the current branch before drawing. Kept outside branch revisions (nothing to merge). First claimant on overlapping scope leads; others can narrow scope, divide areas with `excludes` (e.g. interior vs exterior), contribute supporting work, or declare `role: \"alternative\"` when their person asks for a second version. Pass `{ release: true }` to release your claim. Routine coordination runs without extra approval prompts when the model's coordination policy is `autonomous` (default). Run in its own script.",
     signature: "claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void",
     example: layout(`    branches.claimWork(ctx, { title: "Rooftop mechanical equipment", scope: { disciplines: ["mechanical"], areas: ["Roof"], excludes: ["roof framing"] } });`, "{}"),
     searchPhrases: ["claim work", "claim responsibility", "overlapping assignments", "branch assignments", "say what I am working on", "avoid duplicate work", "divide scope", "release claim", "pause work"],
