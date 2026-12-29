@@ -8,6 +8,8 @@ it("opens the selected drawing, including a drawing on a branch", () => {
   expect(openHref("two", entries)).toBe("/m/two?branch=ab12&view=sheet&sheet=A1.1");
   expect(openHref("three", entries)).toBe("/m/three?view=3d");
   expect(openHref("four", entries)).toBe("/m/four?view=plan");
+  expect(openHref("three", "three:copy:ifc")).toBe("/m/three?branch=copy&view=3d");
+  expect(openHref("four", "four:copy:level")).toBe("/m/four?branch=copy&view=plan");
 });
 
 it("keeps the normal plan for missing and malformed settings", () => {
