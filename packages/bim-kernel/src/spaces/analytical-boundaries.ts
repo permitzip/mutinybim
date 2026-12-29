@@ -9,7 +9,7 @@ import { ceilingsOnLevel } from "../ceilings/ceiling-index";
 import { ceilingForm, ceilingSlope, isOpenToStructure } from "../ceilings/read";
 import type { Ceiling } from "../ceilings/types";
 import { distanceToOutline } from "../geometry";
-import { hostLineOf, OPENING_SILL_KEY } from "../hosting/rows";
+import { hostLineOf, OPENING_SILL_KEY, roundOpening } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { GLAZING_CATEGORY, MATERIAL_ID_KEY } from "../materials/contract";
 import { layerSetIn, materialLayerSetCatalogue, materialIn } from "../materials/registry";
@@ -201,7 +201,20 @@ export type SurfaceAdjacency =
   | { readonly kind: "surface"; readonly adjacentSpaceId: ElementId }
   | { readonly kind: "air_boundary"; readonly adjacentSpaceId?: ElementId };
 
+/** Integrate the circle between two wall stations. A room or an adjacent
+ * surface can split the same bore away from its centre. */
+function boreStripM2(bore: { centerMm: number; radiusMm: number }, lo: number, hi: number): number {
+  const { centerMm, radiusMm: r } = bore;
+  const primitive = (x: number) => {
+    const t = Math.max(-1, Math.min(1, (x - centerMm) / r));
+    return Math.asin(t) + t * Math.sqrt(1 - t * t);
+  };
+  return (primitive(hi) - primitive(lo)) * r * r / MM2_PER_M2;
+}
+
 export interface AnalyticalSubSurface {
+  /** For a round wall cut, stations and vertices bound the cut. Area follows its circular profile. */
+  readonly bore?: { readonly centerMm: number; readonly radiusMm: number };
   readonly id: string;
   /** The door, window or opening, or the storefront when this is the glass of one set in a plain opening. */
   readonly elementId: ElementId;
@@ -1414,6 +1427,12 @@ function extractSubSurfacesForWallEdge(
     const h = Math.max(0, op.height);
     if (w <= 0 || h <= 0) continue;
     const sill = openingSillMm(elements, op);
+    if (roundOpening(op, elements)) {
+      // Same inscribed diameter and vertical centre as the wall's host void.
+      const d = Math.min(w, h);
+      consider(op, op.openingType, "open", op.offset - d / 2, op.offset + d / 2, sill + (h - d) / 2, d, d);
+      continue;
+    }
     const parts = fills.partsOf.get(op.id);
     if (parts) {
       for (const p of parts) {
@@ -1480,9 +1499,14 @@ function extractSubSurfacesForWallEdge(
       [p1.x, p1.y, c.zHead],
       [p0.x, p0.y, c.zHead],
     ]);
-    const grossAreaM2 = (c.widthMm * c.heightMm) / MM2_PER_M2;
+    const source = elements[c.elementId];
+    const bore = c.role === "open" && source?.kind === "opening" && roundOpening(source, elements)
+      ? { centerMm: (source.offset - sA) * (ux * ex + uy * ey), radiusMm: c.heightMm / 2 }
+      : undefined;
+    const grossAreaM2 = bore ? boreStripM2(bore, alongStartMm, alongEndMm) : (c.widthMm * c.heightMm) / MM2_PER_M2;
 
     out.push({
+      ...(bore ? { bore } : {}),
       id: `${hostSurfaceId}:sub:${subSurfaceKey(c)}`,
       elementId: c.elementId,
       hostSurfaceId,
@@ -2743,7 +2767,9 @@ function subdivideWallRun(
       const head = geometryAt(sub.verticesMm, sub.verticesMm.length - 1)[2];
       p.openings.push({ ...sub, id: `${id}:sub:${subSurfaceKey(sub)}`, hostSurfaceId: id,
         verticesMm: cleanPoly3([[x0, y0, sill], [x1, y1, sill], [x1, y1, head], [x0, y0, head]]),
-        widthMm: sub.widthMm * fraction, grossAreaM2: sub.grossAreaM2 * fraction,
+        widthMm: sub.widthMm * fraction,
+        grossAreaM2: sub.bore && clip ? boreStripM2(sub.bore, lo, hi) : sub.grossAreaM2 * fraction,
+        ...(sub.bore ? { bore: { ...sub.bore, centerMm: sub.bore.centerMm - p.lo } } : {}),
         ...(clip || sub.openingWidthMm !== undefined ? { openingWidthMm: sub.openingWidthMm ?? sub.widthMm } : {}),
         alongStartMm: roundCoord(lo - p.lo), alongEndMm: roundCoord(hi - p.lo),
         withinHostBounds: sub.withinHostBounds && covered && !crowded,
