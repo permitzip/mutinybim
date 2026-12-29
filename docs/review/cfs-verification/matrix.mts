@@ -64,7 +64,16 @@ for (const name of names) {
   add({ c: `${name} Fcrd, bending, ksi`, f: "cfs-strength.ts distortionalStress", e: `${S100} App. 2 2.3.3.3`, i: "no moment gradient", r: "independent.py", t: same, w: r.bending.minima.at(-1).ksi, g: db.fcrdKsi, tol: "+1%, -15%", why: "Low side is conservative", ls: "distortional buckling", d: "PASS", lim: "Conservative" });
   const A = "AISIS100.cs dd6d888e";
   for (const [L, w] of Object.entries<any>(OUT.aisis100.steel[name].global)) { const c = st.globalColumnStress(g, { lxIn: +L, lyIn: +L, ltIn: +L }); add({ c: `${name} Fcre equation, compression, ${+L / 12} ft, ksi`, f: "cfs-strength.ts globalColumnStress", e: `${S100} E2, App. 2`, i: "same section properties given to both", r: A, t: X, w: w.columnFcre, g: c.fcreKsi, tol: "0.001%", why: "Same equation; rounding only", ls: c.mode, d: "PASS", lim: "Shows the equation is typed right, not that it is accurate" }); }
-  for (const [key, w] of Object.entries<any>(OUT.aisis100.steel[name].crippling)) { const [kind, b] = key.split("@"); const got = st.webCrippling(s, mat, +b, kind.replace(/^(built-up|loose) /, "") as any, { builtUp: kind.startsWith("built-up"), loose: kind.startsWith("loose") }); add({ c: `${name} web crippling ASD, ${kind}, ${b} in bearing, kip`, f: "cfs-strength.ts webCrippling", e: `${S100} G5, Tables G5-1, G5-2`, i: `Fy ${fy} ksi`, r: A, t: X, w: w.refused ? "refused" : w.asd, g: got.ok ? got.nominal / got.safety : "refused", tol: "1e-9", why: "Same equation", ls: "web crippling", d: "PASS", lim: "Equation agreement, not test data" }); }
+  for (const [key, w] of Object.entries<any>(OUT.aisis100.steel[name].crippling)) {
+    const [kind, b, extra] = key.split("@");
+    if (!kind || !b || extra !== undefined || !Number.isFinite(+b) || +b <= 0) {
+      throw new Error("Expected a web crippling case and a positive bearing length in inches, got " + key);
+    }
+    const got = st.webCrippling(s, mat, +b, kind.replace(/^(built-up|loose) /, ""), {
+      builtUp: kind.startsWith("built-up"), loose: kind.startsWith("loose"),
+    });
+    add({ c: `${name} web crippling ASD, ${kind}, ${b} in bearing, kip`, f: "cfs-strength.ts webCrippling", e: `${S100} G5, Tables G5-1, G5-2`, i: `Fy ${fy} ksi`, r: A, t: X, w: w.refused ? "refused" : w.asd, g: got.ok ? got.nominal / got.safety : "refused", tol: "1e-9", why: "Same equation", ls: "web crippling", d: "PASS", lim: "Equation agreement, not test data" });
+  }
 }
 OUT.aisis100.screws.forEach((c: any) => { const got = st.screwShear({ thicknessIn: c.t1, fuKsi: c.f1 }, { thicknessIn: c.t2, fuKsi: c.f2 }, { diameterIn: c.dia, nominalShearKip: 100 }); add({ c: `Screw ${c.dia} in, ${c.t1} on ${c.t2} in, shear, kip`, f: "cfs-strength.ts screwShear", e: `${S100} J4.3.1`, i: `Fu ${c.f1}, ${c.f2} ksi`, r: "AISIS100.cs dd6d888e", t: "Cross-software", w: c.shear, g: V(got), tol: "1e-9", why: "Same equation", ls: "tilting and bearing", d: "PASS", lim: "Screw's own strength is stated by the user" }); });
 OUT.pynite.beams.forEach((b: any, i: number) => { const got = solveBeam(b.breaks, b.supports, b.w, b.points.map(([at, load]: any) => ({ at, load })), 1)!; b.reactions.forEach((w: number, k: number) => add({ c: `Continuous beam ${i + 1}, reaction ${k + 1}, kip`, f: "plane-frame.ts solveBeam", e: "statics", i: `supports ${b.supports.join(", ")} in`, r: "Pynite 3.4.0", t: "Cross-software", w, g: got.reactions[k]!, tol: "1e-6", why: "Same theory", ls: "none (analysis)", d: "PASS", lim: "Prismatic, rigid supports" })); });
