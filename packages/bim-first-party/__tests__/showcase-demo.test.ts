@@ -1897,6 +1897,7 @@ describe("createShowcaseDemoModel", () => {
       "G-947",
       "G-950",
       "G-951",
+      "G-952",
       "G-955",
       "G-957",
       "G-958",
@@ -1983,6 +1984,7 @@ describe("createShowcaseDemoModel", () => {
       "M-622",
       "M-701",
       "M-710",
+      "M-715",
       "M-720",
       "M-730",
       "M-794",
@@ -2704,6 +2706,11 @@ describe("createShowcaseDemoModel", () => {
         expect(text).toContain("AREA OF ITS OUTLINE (M2)");
         expect(text).toContain("CLASSROOM");
         expect(text).toContain("WALL FROM");
+      } else if (sh.number === "M-715") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed).toContain("Velocity at 0 s");
+        expect(printed).toContain("71 of 71 visible");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "M-720") {
         // A plan and an elevation of the imported duct and its flex, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(30);
@@ -3167,6 +3174,12 @@ describe("createShowcaseDemoModel", () => {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("IfcClassificationReference"));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g933-ifc-classification")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-952") {
+        // One live table: the codes two imported partitions stored and the codes the import left in the file (classification-import-showcase.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Left in the linked file");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g952-ifc-classification-import")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-033") {
         // One bar chart, also on G-032, and a note (showcase-live-charts.test.ts compares the two).
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -3238,7 +3251,7 @@ describe("createShowcaseDemoModel", () => {
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "M-794") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const label of ["0 min after release stopped", "20 min after release stopped", "S = Sample release"]) expect(printed).toContain(drawingCaps(label));
+        for (const label of ["0 min after release stopped", "20 min after release stopped", "S = Sample release", "Room air speed (m/s)"]) expect(printed).toContain(drawingCaps(label));
       } else if (sh.number === "S-701") {
         // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

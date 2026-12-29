@@ -396,6 +396,7 @@ import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
 import { showcaseIfcRooms, showcaseIfcRoomsSheet } from "./showcase-ifc-rooms";
 import { showcaseIfcClassificationSheet } from "./showcase-ifc-classification";
+import { showcaseIfcClassificationImport, showcaseIfcClassificationImportSheet } from "./showcase-ifc-classification-import";
 import { IFC_IMPORT_CHECKS_SYSTEM_ID, showcaseIfcImportChecks, showcaseIfcImportChecksSheet } from "./showcase-ifc-import-checks";
 import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elements";
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
@@ -563,6 +564,7 @@ import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcas
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
+import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
 import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
@@ -1325,8 +1327,8 @@ export function createShowcaseDemoModel(modelId = "showcase-demo", options: { op
       const model = addStructuralGridDimensions(addStructuralTags(addOverviewTags(buildShowcase(modelId))));
       const withPacks = options.optIn?.length ? addShowcasePacks(model, options.optIn) : model;
       // Import only after the site and watched room are final. A later site edit invalidates CFD.
-      const plans = runCmds(options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks, showcaseTracerPlans());
-      return runCmds(plans, showcaseTracerSheet(plans));
+      const plans = runCmds(options.unitSystem ? showcaseInUnits(withPacks, options.unitSystem) : withPacks, [...showcaseTracerPlans(), ...velocityPlans()]);
+      return runCmds(plans, [...showcaseTracerSheet(plans), ...velocitySheet(plans)]);
     },
   );
 }
@@ -10786,6 +10788,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(ifcRooms.model, showcaseIfcRoomsSheet(ifcRooms.model, ifcRooms.notes));
   // Sheet G-933 (#2145): the classification codes the data hall stores, and what an IFC export writes for them.
   m = runCmds(m, showcaseIfcClassificationSheet(m));
+  // Sheet G-952 (#2145): two partitions from an IFC file keep the classification codes it gives them and their type; the codes it can't store are named.
+  const ifcCodes = showcaseIfcClassificationImport(m);
+  m = runCmds(ifcCodes.model, showcaseIfcClassificationImportSheet(ifcCodes.model, ifcCodes.leftOut));
   // Sheet G-934 (#2339): the import report checks whether each object kept its IFC class, storey and system, and a plain slab its bottom and thickness.
   const ifcChecks = showcaseIfcImportChecks(m);
   m = runCmds(ifcChecks.model, showcaseIfcImportChecksSheet(ifcChecks.model, ifcChecks.rows));

@@ -196,6 +196,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "duct-pressure-part-losses", title: "Duct static pressure with dampers, attenuators and diffusers counted",
     builds: "A rooftop unit, an 18x12 supply trunk, a sound attenuator whose type carries its pressure drop (PartBuilder.airPressureDrop), a balancing damper and a ceiling diffuser. Reads the fan's external static pressure and the critical path with mechanical.airBalance, enters the damper's and the diffuser's drop with mechanical.setPressureDrop, and reads them again: every part is then a step of the critical path, and the warning naming the parts the total left out is gone.",
     topics: ["static pressure", "external static pressure", "fan esp", "critical path", "pressure drop", "air pressure drop", "balancing damper", "volume damper", "fire damper", "smoke damper", "sound attenuator", "silencer", "filter", "coil", "diffuser pressure drop", "grille", "register", "louver", "terminal", "loss coefficient", "mechanical.pressure_drop", "setPressureDrop", "airPressureDrop", "airBalance", "duct accessory", "in. w.g."] },
+  { name: "sampled-airflow", title: "Play a supplied velocity sequence",
+    builds: "Load synthetic XYZ samples at two heights. Scrub in Thermal Loads and keep M-716 on one frame.",
+    topics: ["CFD playback", "thermal.importVelocityFrames", "velocity vectors", "airflow animation"] },
   { name: "fabric-duct-airflow", title: "Fabric duct: outlets, airflow, static pressure and throw",
     builds: "Draws a 20 in. x 40 ft fabric duct as an air terminal and runs a rooftop unit to it. Finds how many 2 in. orifices at 5 and 7 o'clock pass 1,600 CFM at 0.5 in. w.g. with mechanical.fabricDuctOutlets, then solves every outlet, the static pressure along the duct, throw and the air speed at head height with mechanical.fabricDuct, which puts the airflow on the duct run and the static pressure in the unit's external static. Lists the duct on a fabric duct schedule that names the assumed coefficients.",
     topics: ["fabric duct", "textile duct", "duct sock", "air sock", "cloth duct", "air dispersion", "perforated duct", "perforated", "nozzle", "orifice", "permeable", "static regain", "static pressure", "throw", "terminal velocity", "outlet velocity", "cfm", "fan esp", "fabric duct schedule", "mechanical.fabricDuct", "mechanical.fabricDuctOutlets", "M-406"] },
@@ -1600,6 +1603,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Crop a saved 3D view",
     builds: "A room in 3D cropped to one corner, 1.2 m high, by two model-coordinate corners, then the camera aimed at the new box.",
     topics: ["3d view", "3d crop box", "section box", "model coordinates", "camera"],
+  },
+  {
+    name: "drain-least-slope",
+    title: "3 in. drain at its least slope",
+    builds: "A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, with the project's code basis and minimum slopes.",
+    topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "sanitary"],
   },
   {
     name: "signed-drain-fall",
@@ -3326,6 +3335,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Read classification codes the way an IFC export writes them",
     builds: "Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.",
     topics: ["ifc", "export", "classification", "cost code", "CSI", "MasterFormat", "UniFormat", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "type code", "G-933", "round trip"],
+  },
+  {
+    name: "ifc-classification-import",
+    title: "Read the classification codes walls brought from their IFC file",
+    builds: "Reads the two coded partitions on Showcase G-952 with building.classification: each stored the codes its IFC file gave it, then its type's for every list it doesn't code itself, under lists named from the file (ifc:masterformat_2018, ifc:uniformat_ii), exactly as written and with no title looked up. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "classification", "cost code", "MasterFormat", "UniFormat", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "type code", "G-952", "round trip"],
   },
   {
     name: "room-body",
