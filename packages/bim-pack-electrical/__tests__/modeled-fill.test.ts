@@ -171,12 +171,19 @@ describe("fill of a shared physical raceway", () => {
     const segmentId = "raceway-s2";
     const read = (patch: Partial<DeterminationElement["determination"]>) => conduitFillReader(using(patch))(segmentId);
     expect(read(recorded)).toMatchObject({ status: "within_limit", edition: "2023" });
+    const editorCode = codeOfRecordDecision({ ...nec, instrument: "NFPA 70 (NEC)" });
+    expect(read({ ...editorCode, value: "NFPA 70 (NEC) 2023" })).toMatchObject({
+      status: "within_limit", edition: "2023", adjustment: { status: "screen", currentCarrying: 2, factor: 1 },
+    });
     expect(read({ value: "NFPA 70", edition: "2020" })).toMatchObject({ status: "within_limit", edition: "2020" });
     expect(read({ value: "National Electrical Code 2023" })).toMatchObject({ status: "within_limit", edition: "2023" });
     expect(read({ inputs: [{ key: "source", value: "project record" }] }).status).toBe("within_limit");
     const amended = codeOfRecordDecision({ ...nec, amendment: { id: "local", version: "1" } });
     for (const patch of [
       amended,
+      { ...editorCode, value: "NFPA 70 (NEC) 2020" },
+      { ...editorCode, value: "NFPA 70 (NEC) 2023 amended" },
+      { ...editorCode, value: "NFPA 70 (CEC) 2023" },
       { ...recorded, inputs: [...recorded.inputs, { key: "edition", value: "2020" }] },
       { inputs: [{ key: "amendment", value: "local@1" }] },
       { ...recorded, inputs: codeOfRecordDecision({ ...nec, edition: "2020" }).inputs },

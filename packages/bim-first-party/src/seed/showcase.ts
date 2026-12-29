@@ -7108,17 +7108,6 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "place_viewport", viewportId: "vp-hp1-contact", viewId: "view-hp1-contact", sheetId: "sheet-e104", center: { x: 694, y: 230 }, scale: 4 },
   ]);
-  const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
-  const hp1Grouping = hp1Screen.status === "unverified" ? "unverified. Check the code record and circuit data."
-    : hp1Screen.status === "neutral_review" ? "review neutral duty before applying a factor."
-    : `${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
-  m = runCmds(m, [
-    { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
-      { runs: [{ text: "RS-1    /    CONTACT STUDY", bold: true }] },
-      { runs: [{ text: "Channel and keeper at the HP-1 span. Verify anchorage separately." }] },
-      { runs: [{ text: `HP-1 grouping at seed • ${hp1Grouping}` }] },
-    ] },
-  ]);
 
   const showcaseFireFlow = computeIsoFireFlow({ areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });
   const showcaseUtilityDemand = computeUtilityDemand({
@@ -8739,6 +8728,19 @@ function buildShowcase(modelId: string): ModelState {
     ...showcaseIntakeBriefs(),
     ...audienceDatesShowcaseCommands(),
     ...showcaseDataHall(),
+  ]);
+
+  // The data hall seed records the electrical code used by the HP-1 screen.
+  const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
+  const hp1Grouping = hp1Screen.status === "unverified" ? "unverified. Check the code record and circuit data."
+    : hp1Screen.status === "neutral_review" ? `${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Check neutral duty.`
+    : `${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
+  m = runCmds(m, [
+    { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
+      { runs: [{ text: "RS-1    /    CONTACT STUDY", bold: true }] },
+      { runs: [{ text: "Channel and keeper at the HP-1 span. Verify anchorage separately." }] },
+      { runs: [{ text: `HP-1 grouping at seed • ${hp1Grouping}` }] },
+    ] },
   ]);
 
   // Assign Building B Data Hall MEP segments to Phase 2B stage, then derive Campus 4D / 5D / BEP sheets
