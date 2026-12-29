@@ -409,8 +409,10 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
         Number(b.overlapsCurrentLine) - Number(a.overlapsCurrentLine) ||
         Number(b.yours) - Number(a.yours),
     );
-  const unseenChanges = coord.relevantChanges.filter((r) => r.unseen);
   const changedDeps = coord.dependencies.filter((d) => d.status === "changed");
+  // A change to something this branch depends on is told once, with that dependency.
+  const told = new Set(changedDeps.slice(0, 8).map((d) => d.id));
+  const unseenChanges = coord.relevantChanges.filter((r) => r.unseen && !(r.dependencyId !== undefined && told.has(r.dependencyId)));
   const unverifiedDeps = coord.dependencies.filter((d) => d.status === "unverified");
   const confirmedUnseen = coord.decisions.filter((d) => d.status === "confirmed" && d.unseen);
   const confirmedShown = confirmedUnseen.length > 0 ? confirmedUnseen.slice(0, 4) : coord.decisions.filter((d) => d.status === "confirmed").slice(0, 2);
