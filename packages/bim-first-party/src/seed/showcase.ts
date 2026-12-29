@@ -285,6 +285,7 @@ import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
+import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
@@ -9331,6 +9332,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFinishSchedule());
   // P-134: the building's own hot water return, followed.
   m = runCmds(m, showcaseHotWaterLoop());
+  // A-1187: small trims keep the size they were given (#363).
+  m = runCmds(m, showcaseSweepPrecision());
+  m = runCmds(m, showcaseSweepPrecisionSheet(m));
   m = runCmds(m, airRing());
   m = runCmds(m, airRingSheet(m));
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
