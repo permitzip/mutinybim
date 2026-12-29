@@ -126,7 +126,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Calculations | 24 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
-| Chart data sources | 4 |
+| Chart data sources | 5 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |
