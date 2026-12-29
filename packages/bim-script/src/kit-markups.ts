@@ -29,6 +29,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { renderSize } from "./kit-documents";
 import { MAX_MARKUP_CROP_IDS, MAX_SCRIPT_RENDERS, type ScriptRenderRequest } from "./output";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { resolveSheetElement } from "./sheet-reference";
@@ -210,8 +211,15 @@ export interface RenderSheetMarkupOptions {
   readonly highlightIds?: readonly string[];
   /** Raster resolution in DPI (default 150 full sheet, 220 cropped). */
   readonly dpi?: number;
-  /** Maximum pixel dimension of the returned PNG (default 1800). */
+  /** The most pixels on the longest side (default 1800). A ceiling, never a target. */
   readonly maxPx?: number;
+  /** Pixels wanted on the longest side, instead of `dpi` (up to 400 dpi). */
+  readonly longEdgePx?: number;
+}
+
+/** The size asked for, or this kit's own dpi and ceiling where a target long edge isn't given. */
+function markupSize(opts: Pick<ScriptRenderRequest, "dpi" | "maxPx" | "longEdgePx">, dpi: number): Pick<ScriptRenderRequest, "dpi" | "maxPx" | "longEdgePx"> {
+  return renderSize(opts.longEdgePx !== undefined ? opts : { dpi: opts.dpi ?? dpi, maxPx: opts.maxPx ?? 1800 });
 }
 
 export interface RenderAllMarkedSheetsOptions {
@@ -225,6 +233,8 @@ export interface RenderAllMarkedSheetsOptions {
   readonly monochromeSheet?: boolean;
   readonly dpi?: number;
   readonly maxPx?: number;
+  /** Pixels wanted on each picture's longest side, instead of `dpi` (up to 400 dpi). */
+  readonly longEdgePx?: number;
 }
 
 export interface AddSheetMarkupSpec {
@@ -606,8 +616,7 @@ export const markups = {
         ...(includeResolved ? { includeResolvedMarkups: true } : {}),
         monochromeSheet: opts.monochromeSheet ?? true,
         ...(opts.highlightIds && opts.highlightIds.length > 0 ? { highlightIds: [...opts.highlightIds] } : {}),
-        dpi: opts.dpi ?? (regionMm ? 220 : 150),
-        maxPx: opts.maxPx ?? 1800,
+        ...markupSize(opts, regionMm ? 220 : 150),
       };
     });
     queueWorkingRender(ctx, req, crop);
@@ -640,8 +649,7 @@ export const markups = {
           markups.renderSheet(ctx, sheet.sheetId, {
             includeResolvedMarkups,
             monochromeSheet: opts.monochromeSheet ?? true,
-            dpi: opts.dpi ?? 150,
-            maxPx: opts.maxPx ?? 1800,
+            ...markupSize(opts, 150),
           }),
         );
       }
@@ -653,8 +661,7 @@ export const markups = {
             focusStatus: status,
             padMm: opts.padMm ?? 45,
             monochromeSheet: opts.monochromeSheet ?? true,
-            dpi: opts.dpi ?? 220,
-            maxPx: opts.maxPx ?? 1800,
+            ...markupSize(opts, 220),
           }),
         );
       }
