@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { PLUMBING_GAS_PACK } from "@permitzip/bim-pack-plumbing";
-import { applyChangeset, buildPointReads, DEFAULT_SETTINGS, executeCommand, planCommit, validationStateOf, withUpgradePolicy, type Changeset, type Command, type ModelState } from "../src";
+import { anchorOf, asElementId, applyChangeset, buildPointReads, DEFAULT_SETTINGS, executeCommand, planCommit, validationStateOf, withUpgradePolicy, type Changeset, type Command, type ModelState } from "../src";
 import { installFirstPartyPacks } from "../src/packs";
 import { stackLoadPointCommand, threeStoreyStack } from "./fixtures/three-storey-stack";
 
@@ -78,4 +78,26 @@ it("keeps an already consistent head consistent and still refuses a missing host
   const moved = commit(head, move);
   expect(validationStateOf(moved.model, "test")).toMatchObject({ consistent: true });
   expect(() => commit(moved.model, { type: "add_drawing_item", itemId: "bad", ownerId: "plan", shape: "tag", points: [{ x: 1, y: 2 }], tag: { elementId: "missing", template: "mark", leader: true } })).toThrow();
+});
+
+it("moves and undoes a standalone tag relative to its target without editing the pipes", () => {
+  const { older, addLoad } = stack();
+  const target = older.elements["bd-s2"];
+  const position = target && anchorOf(target);
+  if (!target || !position) throw new Error("Missing drain anchor");
+  const tag = { id: asElementId("standalone"), kind: "tag" as const, version: 1, authoredRev: {}, targetId: target.id, position, offset: { x: 0, y: 0 }, text: "Drain" };
+  const start: ModelState = { ...older, elements: { ...older.elements, [tag.id]: tag } };
+  const moved = commit(start, { type: "move_tag", tagId: tag.id, offset: { x: 300, y: 200 } });
+  expect(moved.model.elements[tag.id]).toMatchObject({ position: { x: position.x + 300, y: position.y + 200 } });
+  const undone = commit(moved.model, { type: "undo", revision: moved.model.revision }, [moved.changeset]);
+  expect(undone.model.elements[tag.id]).toMatchObject({ position, offset: tag.offset });
+  const renamed = commit(undone.model, { type: "set_tag_text", tagId: tag.id, text: "Waste" });
+  for (const change of [moved, undone, renamed]) {
+    expect(change.changeset.elements.map(e => e.id)).toEqual([tag.id]);
+    for (const id of ["bd-s2", "cw-s1"]) expect(change.model.elements[id]).toEqual(start.elements[id]);
+    expect(validationStateOf(change.model, "test")).toMatchObject({ consistent: false });
+  }
+  const loaded = commit(renamed.model, addLoad);
+  expect(loaded.model.elements["bd-s2"]).toMatchObject({ flow: 30 });
+  expect(loaded.model.elements["cw-s1"]).toMatchObject({ flow: 39 });
 });

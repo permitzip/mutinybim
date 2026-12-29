@@ -7,6 +7,7 @@ import { isFullyDerived, recomputeDerivedAfter, type DerivedResult } from "./der
 import { knownConsistent, markKnownIssues, shareNetwork } from "./network";
 import { canonicalJson } from "./canonical";
 import { checkEdit, placedPoseIssue, refreshValidationMessages, type ValidationIssue } from "./validate";
+import { changedTagPosition } from "./annotation/tag-position";
 import { documentFieldValue, isDocument } from "./document-fields";
 import { organizationFieldValue } from "./organization/fields";
 import { lockRefusal, stampNewElements } from "./organization/rules";
@@ -293,6 +294,10 @@ export function nextConnections(current: readonly Connection[], changes: Structu
   return [...kept, ...added.filter((c) => !present.has(c.id))];
 }
 
+function isDrawingOrAbsent(el: BimElement | undefined): boolean {
+  return !el || el.kind === "tag" || isDocument(el);
+}
+
 /** A drawing edit or its undo can be the first write to an older model.
  * Leave pre-existing repairs to the next engineering edit. Check both sides
  * so replacing a physical element or restoring a connection still derives. */
@@ -302,11 +307,16 @@ export function deriveForCommand(
   touched: readonly ElementId[],
   connectionsChanged = false,
 ): DerivedResult & { readonly derivation?: "preserved" } {
-  const documentsOnly = !connectionsChanged && touched.length > 0 && touched.every(id => {
-    const before = base.elements[id], after = working[id];
-    return (!before || isDocument(before)) && (!after || isDocument(after));
-  });
+  const documentsOnly = !connectionsChanged && touched.length > 0 && touched.every(id => isDrawingOrAbsent(base.elements[id]) && isDrawingOrAbsent(working[id]));
   if (documentsOnly && !knownConsistent(base, () => isFullyDerived(base))) {
+    // A standalone tag stores a derived position. Follow its current host on moves and undo,
+    // without refreshing other annotations or engineering values.
+    for (const id of touched) {
+      const el = working[id];
+      if (el?.kind !== "tag") continue;
+      const position = changedTagPosition(working[el.targetId], el);
+      if (position) working[id] = { ...el, position };
+    }
     shareNetwork(base.elements, working, touched);
     return { model: { ...base, elements: working }, changedIds: [], derivation: "preserved" };
   }
