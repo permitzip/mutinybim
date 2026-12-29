@@ -28,6 +28,11 @@ real project or control sequence).
 
 ## Worked two-stream table
 
+Compare simultaneous flows on the same reference air-density basis.
+Assume no bypass, core leakage, carryover or duct leakage for this example.
+The air extracted from the rooms goes outdoors. Recirculated return air
+stays inside the building and contributes nothing to this difference.
+
 | Stream on `ERV-1` | Direction relative to building | Signed flow (CFM) | SI equivalent (L/s) | What it represents |
 | --- | --- | --- | --- | --- |
 | Outdoor air (OA) | In (outdoors → building) | **`+1,000 CFM`** | `+471.9 L/s` | Ventilation air introduced by `ERV-1` |
@@ -55,25 +60,32 @@ Why you must keep the two numbers separate instead of quoting one equipment flow
   flows are unequal, a single balanced airflow input cannot represent both
   streams at once.
 
-## What `−200 CFM` does not prove
+## Follow the air to the coil or the room
 
-A two-stream difference of **`−200 CFM`** for one ERV is **neither a pressure
-measurement nor proof of whole-building balance**:
+The two flow readings alone cannot tell you a cooling load. Trace the
+supply path and use the air state **after** each recovery or conditioning step.
 
-1. **Not a pressure measurement:** Differential pressure across an exterior
-   envelope (`Pa` or `in. w.c.`) depends on envelope airtightness (leakage
-   area), interior partitions, transfer openings, wind, and stack effect. A
-   `−200 CFM` flow difference alone cannot tell you the actual static pressure
-   in Pascals or inches of water column.
-2. **Not proof of whole-building air balance:** One ERV is only two streams in
-   a larger system. Whole-building net airflow (evaluated in
-   `mech.pressurization`) must include **every** active intake and exhaust
-   path — rooftop units, makeup air units, restroom/kitchen/general exhaust
-   fans, relief dampers, and envelope leakage. For example, if another unit in
-   the same building introduces `+500 CFM` of outdoor or makeup air while no
-   other exhaust fans run, the building's modeled net airflow would be
-   `+300 CFM`, even though `ERV-1` alone reads `−200 CFM`.
+| Where the 1,000 CFM goes | Where to account for its effect |
+| --- | --- |
+| ERV → return-air mixer → cooling coil | Mix the ERV supply with the recirculated return on a dry-air mass basis. Use entering and leaving air states at the coil. Counting untreated outdoor air again in the room would double count it. |
+| ERV → room | Compare the delivered air temperature and humidity ratio with the room conditions. It can add heat or moisture, or remove either. |
+| ERV → dedicated outdoor air system (DOAS) → room or mixer | Account for the DOAS coil separately. Use its actual discharge state at the room or mixer, including downstream fan heat where applicable. |
 
-> **Scope note:** Documentation-only worked example on a synthetic ERV. It does
-> not change equipment sizing, control logic, pressurization rules, or thermal
-> simulation.
+Keep the room heat balance, the time-varying room load and each coil's
+load separate. If the path or delivered conditions are unknown, the flow
+difference still stands. The thermal effect remains undetermined.
+
+## Interpreting the 200 CFM shortfall
+
+The ERV alone moves **200 CFM more out than in**. Another unit supplying
+500 CFM of outdoor air in the same operating mode would bring the combined
+mechanical flow difference to **+300 CFM** before any other paths are counted.
+
+This is a hand calculation. `mech.pressurization` assigns one airflow role
+per modeled part. Check that the report includes each physical stream once.
+Entering two values on one part does not guarantee two contributions.
+
+For the whole building, reconcile other intakes, makeup air, exhaust and
+relief. Account separately for leakage, wind, stack effect and internal
+transfer paths when evaluating pressure. The airflow difference alone gives
+neither a pressure in pascals nor proof of building balance.

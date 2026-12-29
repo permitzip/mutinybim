@@ -58,7 +58,7 @@
   <line x1="708" y1="212" x2="486" y2="212" stroke="#b45309" stroke-width="3.2" marker-end="url(#arrow-amber)"/>
   <line x1="394" y1="212" x2="178" y2="212" stroke="#b45309" stroke-width="3.2" marker-end="url(#arrow-amber)"/>
   <rect x="558" y="220" width="118" height="22" fill="#fef3c7" stroke="#fcd34d" stroke-width="1" rx="4"/>
-  <text class="amber" x="617" y="235" text-anchor="middle" style="font-size:11.5px;">Return/EA: 1,200 CFM</text>
+  <text class="amber" x="617" y="235" text-anchor="middle" style="font-size:11.5px;">Extract: 1,200 CFM</text>
   <rect x="202" y="220" width="122" height="22" fill="#fef3c7" stroke="#fcd34d" stroke-width="1" rx="4"/>
   <text class="amber" x="263" y="235" text-anchor="middle" style="font-size:11.5px;">EA OUT: −1,200 CFM</text>
 
