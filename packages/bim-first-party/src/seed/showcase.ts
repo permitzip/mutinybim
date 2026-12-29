@@ -10366,6 +10366,7 @@ function buildShowcase(modelId: string): ModelState {
                 "1.01 Furnish all labor, materials, and equipment required for complete domestic water, sanitary DWV, storm, and condensate piping systems per IPC 2021.",
                 "1.02 Pressure-test domestic water piping at 100 psig minimum for 4 hours with zero pressure drop prior to concealing or insulating; hydro-test DWV stacks to 10 ft head.",
                 "1.03 Insulate domestic hot water supply, recirculation, and exposed cold water mains per IECC Table C403.12.3 with vapor-retarder jacketing.",
+                "1.04 Submittals:\nProduct data, shop drawings and test reports.",
               ],
             },
             {
