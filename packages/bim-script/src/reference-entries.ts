@@ -6394,6 +6394,13 @@ export default defineScript({
     topics: ["design options sheet", "options side by side", "live comparison table", "calc block", "alternatives sheet", "compare options on a sheet"],
   },
   {
+    name: "thermal.encodeTracerRuns",
+    summary: "Encode one air mask or one frame of concentration bands for thermal.setTracerVolume. Pass integer codes 0 through 7 in cell order. For external encoders, split equal codes into runs of 1 to 512 cells. Write code × 512 + length − 1 as two digits in ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/, high digit first, without padding.",
+    signature: "encodeTracerRuns(values: readonly number[]): string",
+    example: kitExampleSource("tracer-volume"),
+    topics: ["thermal", "run length encoding", "tracer bands", "air mask", "encode tracer runs"],
+  },
+  {
     name: "thermal.compareMeasured",
     summary: "Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`\"typical\"` for a typical-year file), or `\"model_estimate\"` for the model's analytical annual estimate (reads the whole model). Each `measured` series is a meter (a label, or `{ element }` for a meter in the model), a fuel, a unit (kWh, MWh, MJ, GJ, therm, kBtu, MMBtu) and `\"YYYY-MM\"` readings of one calendar year, each with a source (a bill page, or an export file and its sha384 digest). Gives each month's predicted, measured, difference and percent in kWh with the source of every reading, and the totals of the months compared. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero; two meters of one fuel add only in months both read. A fuel the prediction lacks, or whose meter measures something other than what it covers (`scope`), is `withheld` with the reason. `weatherMismatch` says when a typical-year or other-year run is compared with the measured year. Nothing is adjusted for weather and nothing is written.",
     signature: "compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison",
