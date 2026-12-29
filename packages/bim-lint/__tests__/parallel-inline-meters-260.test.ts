@@ -5,7 +5,7 @@
  * every stored flow was counted from one meter, chosen by id.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { recomputeDerived, validateModel, withUpgradePolicy, type LibraryEntry } from "@permitzip/bim-kernel";
+import { pipeComponent, recomputeDerived, supplySourceNodes, validateModel, withUpgradePolicy, type LibraryEntry } from "@permitzip/bim-kernel";
 import { config, engineFor, FT, IN, Model } from "./fixtures";
 import { lib } from "../../bim-kernel/__tests__/k15-fixtures";
 
@@ -47,6 +47,19 @@ function twoMeters(service: Service, first: string, second: string, stubs: reado
   return m;
 }
 
+const sources = (m: Model) => supplySourceNodes(m.head.elements, pipeComponent(m.head.elements, "main-s1"), SYSTEM.water.kind);
+
+const waterPipe = {
+  type: "route_run", levelId: "lvl-1", domain: "pipe", system: SYSTEM.water,
+  size: { shape: "pipe", nominalMm: 2 * IN, material: "copper" },
+} as const;
+
+function thirdMeter(m: Model, x: number, y: number, rotationDeg: number) {
+  const meter = lib("builtin:plumbing-water-meter@1");
+  m.ok({ type: "place_part", partId: "mc", typeId: meter.id, partType: meter.definition,
+    levelId: "lvl-1", position: p(x, y), rotationDeg, offsetMm: 7 * FT, mark: "MC" });
+}
+
 describe("two inline meters on one header", () => {
   it.each([
     ["water", "ma", "mb", ["s1", "s2"]], ["water", "mb", "ma", ["s2", "s1"]],
@@ -73,14 +86,37 @@ describe("two inline meters on one header", () => {
     expect(findings(m)).toEqual([]);
   });
 
-  it("does not count two meters in parallel off one service as two supplies", () => {
+  it("does not count a downstream meter in series, even when its id sorts first", () => {
+    const m = twoMeters("water", "ma", "mb", ["s1"]);
+    withUpgradePolicy(() => true, () => {
+      thirdMeter(m, 68, 0, 180);
+      m.ok({ ...waterPipe, idPrefix: "series", from: port("mc", "out"), points: [], to: port("mb", "in") });
+    });
+    expect(validateModel(m.head)).toEqual([]);
+    expect(sources(m)).toEqual(["ma#in", "mc#in"]);
+    expect(findings(m)).toHaveLength(1);
+    m.ok({ type: "disconnect_run", elementId: "ma", port: "out" });
+    expect(sources(m)).toEqual(["mc#in"]);
+    expect(findings(m)).toEqual([]);
+  });
+
+  it("counts a shared metered service once and still sees an independent supply", () => {
     const m = twoMeters("water", "ma", "mb", ["s1"]);
     // Bring the second meter's inlet back to the first one's service pipe, round the outside.
     const stub = m.head.elements["s1-s1"];
     if (stub?.kind !== "run_segment") throw new Error("Missing service pipe");
     const tee = { x: (stub.start.x + stub.end.x) / 2, y: (stub.start.y + stub.end.y) / 2 };
-    withUpgradePolicy(() => true, () => m.ok({ type: "route_run", levelId: "lvl-1", domain: "pipe", system: SYSTEM.water, idPrefix: "by",
-      size: { shape: "pipe", nominalMm: 2 * IN, material: "copper" }, from: port("mb", "in"), points: [p(58, 0), p(58, -20), { x: tee.x, y: -20 * FT }, tee], to: { kind: "run_branch", segmentId: "s1-s1" } }));
+    withUpgradePolicy(() => true, () => m.ok({ ...waterPipe, idPrefix: "by",
+      from: port("mb", "in"), points: [p(58, 0), p(58, -20), { x: tee.x, y: -20 * FT }, tee], to: { kind: "run_branch", segmentId: "s1-s1" } }));
     expect(findings(m)).toEqual([]);
+    expect(sources(m)).toEqual(["ma#in"]);
+    withUpgradePolicy(() => true, () => {
+      thirdMeter(m, 20, 4, 0);
+      m.ok({ ...waterPipe, idPrefix: "extra", from: port("mc", "out"), points: [p(30, 4)], to: { kind: "run_branch", segmentId: "main-s1" } });
+    });
+    expect(validateModel(m.head)).toEqual([]);
+    expect(findings(m)).toEqual([expect.objectContaining({ message: expect.stringContaining("2 sources") })]);
+    expect(sources(m)).toEqual(["ma#in", "mc#in"]);
+    expect(recomputeDerived(m.head).changedIds).toEqual([]);
   });
 });

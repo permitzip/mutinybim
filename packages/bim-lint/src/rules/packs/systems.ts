@@ -1,4 +1,4 @@
-import { declaredConnectorDemand, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, pipeComponent, pipeNodeId, quantityText, routingIssues, runLoadTree, runNeighbours, runOpenEnds, segmentAxisLengthMm, serviceById, supplySourceNodes, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, pipeComponent, pipeNodeId, quantityText, routingIssues, runLoadTree, runNeighbours, runOpenEnds, segmentAxisLengthMm, serviceById, supplySourceNodes, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import { emitNotChecked } from "../not-checked";
@@ -150,7 +150,7 @@ export const systemRules: readonly RuleDef[] = [
   },
   {
     id: "parallel-supply-flow",
-    version: 1,
+    version: 2,
     pack: "systems",
     severity: "warning",
     title: "Stored pipe flow counts from one source on a shared supply header",
@@ -192,7 +192,7 @@ export const systemRules: readonly RuleDef[] = [
           at: atOf(ctx, elements[legs[0] ?? ""] ?? segment),
           message: peaks
             ? `${total}Stored flows differ from the source designs. Recalculate the run before sizing.`
-            : `${total}${sources.length} sources feed this header. Stored flows count from one source by ID. Verify the split before sizing the supply legs.`,
+            : `${total}${sources.length} sources feed this header. Stored flows count from one ${isSourceNode(elements, first) ? "source" : "starting point"} chosen by ID. Verify the split before sizing the supply legs.`,
         });
       }
     },
