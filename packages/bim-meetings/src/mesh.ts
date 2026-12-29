@@ -146,11 +146,13 @@ export function connections(self: string, callbacks: MeshCallbacks, certificate:
     if (!link.retried) return retry(link);
     clearInterval(link.watchdog);
     link.failed = true;
-    callbacks.warn("Voice could not connect to " + link.name + ". Retry or use your call for audio.");
+    callbacks.warn("Voice could not connect to " + link.name + (lock ? "." : ". Retry or use your call for audio."));
     callbacks.state();
   }
 
   function reached(link: Link) {
+    // A later network handoff is a new failure, even after an earlier successful retry.
+    link.retried = false;
     clearInterval(link.watchdog);
     link.failed = false;
     link.waiting = false;

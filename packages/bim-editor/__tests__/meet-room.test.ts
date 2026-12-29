@@ -21,6 +21,7 @@ class MockMesh {
   update = (people: readonly { id: string; relayOnly?: boolean }[]) => { this.people = people.map((p) => p.id); this.relayed = people.filter((p) => p.relayOnly).map((p) => p.id) }
   silence = (id: string, on: boolean) => { this.silenced.set(id, on) }
   setIceServers = (next: unknown) => { this.ice = next }
+  retry = jest.fn(() => 1)
   receive = jest.fn(() => Promise.resolve())
   microphone = () => this.mic
   muted = () => this.mic === null
@@ -61,7 +62,7 @@ function setup(online = true, voiceWorker: (() => Worker) | null = () => new Eve
   const over = jest.fn()
   const line = { online }
   const hear = jest.fn((id: string) => (id === 'a' ? { volume: 0.4, balance: -0.5 } : null))
-  const room = new MeetRoom({ send: (act) => { if (line.online) sent.push(act); return line.online }, hear, gather, over, ...(voiceWorker ? { voiceWorker } : {}), relay: () => Promise.resolve({ iceServers: [{ urls: 'stun:x' }], expiresAt: Date.now() + 7_200_000 }) })
+  const room = new MeetRoom({ send: (act) => { if (line.online) sent.push(act); return line.online }, hear, gather, over, ...(voiceWorker ? { voiceWorker } : {}), relay: () => Promise.resolve({ iceServers: [{ urls: 'turn:x' }], expiresAt: Date.now() + 7_200_000 }) })
   return { room, sent, hear, gather, over, line, mesh: () => meshes.at(-1)! }
 }
 
@@ -82,7 +83,7 @@ test('joins with relay access, connects to everyone else, and starts muted witho
   expect(sent).toEqual([{ kind: 'join', start: true }])
   expect(room.snapshot()).toBeNull()
   room.receive(entered('b'))
-  expect(mesh().ice).toEqual([{ urls: 'stun:x' }])
+  expect(mesh().ice).toEqual([{ urls: 'turn:x' }])
   expect(mesh().certificate).toBe('strong')
   expect(mesh().people).toEqual(['a'])
   expect(mesh().mic).toBeNull()
@@ -328,4 +329,85 @@ test('plays everyone at full volume until this person chooses otherwise, and kee
   expect(mesh().places?.('a')).toEqual({ volume: 0.4, balance: -0.5 })
   room.fadeVoices(false)
   expect(mesh().places).toBeNull()
+})
+
+const turn = { iceServers: [{ urls: ['stun:discovery.test', 'turns:relay.test'] }], expiresAt: Date.now() + 7_200_000 }
+const noTurn = { iceServers: [{ urls: 'stun:discovery.test' }], expiresAt: turn.expiresAt }
+const relayRoom = (relay: () => Promise<{ iceServers: RTCIceServer[]; expiresAt: number }>) =>
+  new MeetRoom({ send: () => true, gather: jest.fn(), hear: () => null, over: jest.fn(), voiceWorker: () => new EventTarget() as Worker, relay })
+
+test('discovery alone never starts a guest connection, and retry recovers queued offers on a real relay', async () => {
+  const relay = jest.fn().mockResolvedValueOnce(noTurn).mockResolvedValueOnce(turn)
+  const room = relayRoom(relay)
+  await room.join(false)
+  room.receive(entered('a', [person('a'), person('b'), person('g', { guest: true })]))
+  const mesh = meshes.at(-1)!
+  expect(mesh.people).toEqual(['b'])
+  expect(room.snapshot()).toMatchObject({ direct: false, failed: ['g'], voiceHint: expect.stringMatching(/relay/) })
+  const offer = { type: 'offer', sdp: 'v=0' } as const
+  room.receive({ kind: 'signal', from: 'g', data: offer })
+  expect(mesh.receive).not.toHaveBeenCalled()
+  await room.retry()
+  expect(mesh.ice).toEqual(turn.iceServers)
+  expect(mesh.relayed).toEqual(['g'])
+  expect(mesh.receive).toHaveBeenCalledWith({ sender: 'g', payload: offer })
+  expect(room.snapshot()).toMatchObject({ direct: false, failed: [], voiceHint: null })
+})
+
+test('retry refreshes access once, before retrying a failed peer, and a late response cannot revive a dropped connection', async () => {
+  const fresh = Promise.withResolvers<typeof turn>()
+  const late = Promise.withResolvers<typeof turn>()
+  const relay = jest.fn().mockResolvedValueOnce(noTurn).mockReturnValueOnce(fresh.promise).mockReturnValueOnce(late.promise)
+  const room = relayRoom(relay)
+  await room.join(false)
+  room.receive(entered('a'))
+  const mesh = meshes.at(-1)!
+  mesh.failed = ['b']
+  mesh.callbacks.state()
+  const retry = room.retry()
+  void room.retry()
+  expect(room.snapshot()).toMatchObject({ retrying: true })
+  expect(relay).toHaveBeenCalledTimes(2)
+  expect(mesh.retry).not.toHaveBeenCalled()
+  fresh.resolve(turn)
+  await retry
+  expect(mesh.ice).toEqual(turn.iceServers)
+  expect(mesh.retry).toHaveBeenCalledTimes(1)
+  const again = room.retry()
+  room.dropped()
+  late.resolve(turn)
+  await again
+  expect(mesh.retry).toHaveBeenCalledTimes(1)
+  expect(room.snapshot()).toMatchObject({ retrying: false, failed: [] })
+})
+
+test('guest relay outage offers retry and never silently switches to direct', async () => {
+  const relay = jest.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(noTurn).mockResolvedValueOnce(turn)
+  const room = relayRoom(relay)
+  await room.join(false)
+  room.receive(entered('g', [person('a'), person('g', { guest: true })]))
+  const mesh = meshes.at(-1)!
+  expect(room.snapshot()).toMatchObject({ direct: false, failed: ['a'] })
+  await room.retry()
+  expect(mesh.people).toEqual([])
+  expect(room.snapshot()).toMatchObject({ direct: false, failed: ['a'] })
+  await room.retry()
+  expect(mesh.relayed).toEqual(['a'])
+})
+
+test('an empty or discovery-only refresh never downgrades an existing guest relay', async () => {
+  const relay = jest.fn().mockResolvedValueOnce(turn).mockResolvedValueOnce({ ...turn, iceServers: [] }).mockResolvedValueOnce(noTurn)
+  const room = relayRoom(relay)
+  await room.join(false)
+  room.receive(entered('a', [person('a'), person('g', { guest: true })]))
+  const mesh = meshes.at(-1)!
+  mesh.failed = ['g']
+  mesh.callbacks.state()
+  await room.retry()
+  await jest.advanceTimersByTimeAsync(60_000)
+  expect(relay).toHaveBeenCalledTimes(2)
+  await room.retry()
+  expect(mesh.ice).toEqual(turn.iceServers)
+  expect(mesh.relayed).toEqual(['g'])
+  expect(room.snapshot()?.direct).toBe(false)
 })

@@ -592,3 +592,16 @@ describe("hearing voices from where people stand", () => {
     expect(AudioStub.all).toHaveLength(0);
   });
 });
+
+test("a recovered encrypted peer gets one automatic retry on a later network loss", () => {
+  const lock: VoiceLock = { protect: jest.fn(), setKey: jest.fn(), close: jest.fn() };
+  const { rtc, pc, pcs } = setup("a", strong, lock);
+  rtc.update([{ id: "b", name: "b", voice: "voice-b" }]);
+  pc(0).fail();
+  pc(1).connectionState = "connected";
+  pc(1).onconnectionstatechange?.();
+  pc(1).fail();
+  expect(pcs).toHaveLength(3);
+  pc(2).fail();
+  expect(rtc.state("b")).toBe("failed");
+});
