@@ -372,6 +372,7 @@ civil.detentionRouting :: detentionRouting(ctx: ScriptContext, spec: CivilDetent
 civil.earthwork :: earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult
 civil.escTakeoff :: escTakeoff(ctx: ScriptContext, options?: CivilEscTakeoffSpec): RunResult
 civil.exportLandXml :: exportLandXml(ctx: ScriptContext, options?: CivilExportLandXmlSpec): unknown
+civil.exportLandXmlFile :: exportLandXmlFile(ctx: ScriptContext, spec?: CivilExportLandXmlFileSpec): ScriptExportRequest
 civil.featureLine :: featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string
 civil.featureLineExchange :: featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange
 civil.fireFlow :: fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult
@@ -829,6 +830,7 @@ electrical.conduitReview :: conduitReview(ctx: ScriptContext, segmentId: string)
 electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
+electrical.exportRadianceFile :: exportRadianceFile(ctx: ScriptContext, spec?: RadianceExportFileSpec): ScriptExportRequest
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
 electrical.loadBasis :: loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
