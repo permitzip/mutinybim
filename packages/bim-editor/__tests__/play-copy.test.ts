@@ -126,7 +126,11 @@ test("a guest sees a recessed door at its measured offset without exposing arbit
   const key = "opening.fill_offset_mm";
   const copied = (value: string | number) => {
     const changed = { ...door, values: { ...door.values, [key]: value } };
-    const guest = playCopy({ ...model, elements: { ...model.elements, [door.id]: changed } }).model.elements[door.id];
+    // A-208 is outside the saved guest views. Show the actual door and its host
+    // in a standalone model so the test exercises the guest value filter.
+    const wall = model.elements["a208-wall-3"];
+    if (wall?.kind !== "wall") throw new Error("Missing A-208 host wall");
+    const guest = playCopy({ ...model, elements: { [wall.id]: wall, [door.id]: changed } }).model.elements[door.id];
     if (guest?.kind !== "opening") throw new Error("Missing guest door");
     return guest.values?.[key];
   };
