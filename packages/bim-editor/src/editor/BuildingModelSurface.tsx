@@ -1983,9 +1983,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setVerticalViewTool(kind)
         return
       }
-      const plan = index?.views.find((v) => v.viewType === 'floor_plan')
+      const views = index?.views ?? []
+      const active = resolveActiveInspectedView(openView, openSheet, sheetModelView, views)
+      const plan = planForVerticalView(active, views)
       if (plan) {
-        openItem({ kind: 'view', id: plan.id })
+        // The cut overlay needs a live plan even when this view normally opens on paper.
+        openItem({ kind: 'view', id: plan.id }, 'model')
+        if (openSheet) setReturnSheet(openSheet.id)
         setVerticalViewTool(kind)
         toast(kind === 'elevation' ? `Opened ${plan.name}. Drag across it where the elevation looks.` : `Opened ${plan.name}. Drag across it where the section cuts.`)
       } else {
@@ -1993,7 +1997,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setRequest({ kind: 'new_view', viewType: 'floor_plan' })
       }
     },
-    [planOpen, index, openItem],
+    [planOpen, index, openItem, openView, openSheet, sheetModelView],
   )
   const startSection = useCallback(() => startVerticalView('section'), [startVerticalView])
 
@@ -6818,6 +6822,11 @@ export function resolveCreateSimilarRoute(
     levelId: el.levelId,
     elevationMm: sourceElevationMm,
   }
+}
+
+export function planForVerticalView(active: ViewElement | null, views: readonly ViewElement[]): ViewElement | undefined {
+  if (active?.viewType === 'floor_plan' || active?.viewType === 'ceiling_plan') return active
+  return views.find((v) => v.viewType === 'floor_plan')
 }
 
 /**
