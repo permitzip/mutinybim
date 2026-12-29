@@ -158,17 +158,20 @@ describe("the structural graphics profile", () => {
     if (view?.kind !== "view") throw new Error("no view");
     const saved = { ...m, elements: { ...m.elements, [view.id]: { ...view, props: { ...view.props, graphicsProfile: profile.id } } } };
     const draw = () => buildSheetSceneFor(saved, "s", { projectName: "p" });
-    const restore = setModelStateBinder(() => packs);
+    let selected = packs;
+    const restore = setModelStateBinder(() => selected);
     try {
       const supported = draw();
       expect(supported.graphicsProfileProblems).toBeUndefined();
       expect(supported.primitives.some((p) => p.kind === "line" && p.widthMm === 0.47)).toBe(true);
+      // A null binding would explicitly inherit the caller's scope, so bind an independent set.
+      selected = PackSet.create([]);
+      const unavailable = withPackSet(packs, draw);
+      expect(unavailable.graphicsProfileProblems?.[0]).toContain(profile.id);
+      await expect(renderSheetPdf(unavailable, { title: "gp", snapshotSha256: "0".repeat(64), modelRevision: 1, renderer: "gp" })).rejects.toThrow(profile.id);
     } finally {
       restore();
     }
-    const unavailable = withPackSet(packs, draw);
-    expect(unavailable.graphicsProfileProblems?.[0]).toContain(profile.id);
-    await expect(renderSheetPdf(unavailable, { title: "gp", snapshotSha256: "0".repeat(64), modelRevision: 1, renderer: "gp" })).rejects.toThrow(profile.id);
   });
 
   it("is one set of values", () => {
