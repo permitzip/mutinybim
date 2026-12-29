@@ -20,6 +20,8 @@ describe("Showcase C-136 pool", () => {
   it.each(["imperial", "metric"] as const)("prints in %s with nothing overlapping", (units) => {
     const switched = showcaseInUnits(model, units);
     const svg = sceneToSvg(buildSheetSceneFor(switched, POOL_SHOWCASE.sheet, { projectName: "Showcase" }));
+    // Title block, section cut on the plan, and return reference under the section.
+    expect(svg.match(/>C-\d+</g)).toEqual([">C-136<", ">C-136<", ">C-136<"]);
     expect(svg).toContain("Sun ledge");
     expect(svg).toContain(units === "imperial" ? "31,243 US gal" : "m³");
     expect(sheetProof(switched, POOL_SHOWCASE.sheet).findings).toEqual([]);

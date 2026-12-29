@@ -11,7 +11,7 @@ installFirstPartyAddOns();
 const empty: ModelState = { modelId: "pool-kit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 async function run(script: ScriptDefinition): Promise<ScriptOutput> {
   const slice = sliceModel(empty, script.manifest.reads, [], serverProtocol().features);
-  return withUpgradePolicy(() => true, () => runScript(script, { slice, values: { sheet: "C-134" }, scriptHash: "sha256:pool-kit" }));
+  return withUpgradePolicy(() => true, () => runScript(script, { slice, values: { sheet: "C-137" }, scriptHash: "sha256:pool-kit" }));
 }
 const { ft, in: inch } = units;
 

@@ -1908,7 +1908,7 @@ const { ft, in: inch, mm } = units;
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: { sheet: { type: "text", default: "C-134", label: "New sheet number" } },
+  parameters: { sheet: { type: "text", default: "C-137", label: "New sheet number" } },
   run(ctx, params) {
     ctx.note({ publicNote: "Lay out a pool with its steps, finishes, coping and deck, and list its quantities on a new sheet." });
     const level = building.level(ctx, { name: "Pool terrace", elevation: ft(130) });
@@ -1977,7 +1977,7 @@ const { ft, in: inch, mm } = units;
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: { sheet: { type: "text", default: "C-134", label: "New sheet number" } },
+  parameters: { sheet: { type: "text", default: "C-137", label: "New sheet number" } },
   run(ctx, params) {
     ctx.note({ publicNote: "Lay out a pool with its steps, finishes, coping and deck, and list its quantities on a new sheet." });
     const level = building.level(ctx, { name: "Pool terrace", elevation: ft(130) });

@@ -383,6 +383,8 @@ civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
 civil.plantList :: plantList(ctx: ScriptContext, spec?: CivilPlantListSpec): CivilPlantList
 civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview
 civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout
+civil.pool :: pool(ctx: ScriptContext, spec: PoolSpec): string
+civil.poolReport :: poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
 civil.reviewCadUtilityRevision :: reviewCadUtilityRevision(ctx: ScriptContext, spec: CivilCadUtilityRevisionSpec): CivilCadUtilityRevision
@@ -1325,6 +1327,7 @@ civil.import_landxml_pipe_networks (add-on)
 civil.import_landxml_surfaces (add-on)
 civil.import_street_reference (add-on)
 civil.layout_junction (add-on)
+civil.layout_pool (add-on)
 civil.layout_road (add-on)
 civil.layout_storm (add-on)
 clear_classification (kernel)

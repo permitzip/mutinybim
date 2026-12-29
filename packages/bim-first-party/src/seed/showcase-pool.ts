@@ -4,7 +4,8 @@ import { POOL_SHEET_ID } from "@permitzip/bim-pack-civil";
 
 /** C-136: a pool with a sloping floor, steps, a bench and a ledge, in its own hidden group south-east of the campus. Every size is made up. */
 const FT = 304.8, IN = 25.4;
-const EAST = 3300, NORTH = 1450;
+// Leave the entire cut east of C-126’s slope plan so its section title points back to the pool plan.
+const EAST = 3600, NORTH = 1450;
 const ft = (n: number) => n * FT;
 const at = (x: number, y: number) => ({ x: ft(EAST + x), y: ft(NORTH + y) });
 const TILE = "architecture.ceramic_tile";
@@ -39,7 +40,7 @@ export function showcasePool(): readonly Command[] {
       type: "create_view", viewId: SECTION, name: "Terrace pool section", viewType: "section", crop: { min: { x: 0, y: ft(-9.5) }, max: { x: ft(56), y: ft(1.5) } },
       props: { scale: 120, detailLevel: "fine", cutFill: "material", discipline: "civil", groupDisplay: { [GROUP]: "show" }, hiddenCategories: ["grids"], section: { start: at(-8, 8), end: at(48, 8), direction: 1, depthMm: ft(12) } },
     },
-    { type: "create_sheet", sheetId: sheet, number: "C-136", name: "POOL LAYOUT", discipline: "civil", group: "Civil", sortOrder: 133, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: sheet, number: "C-136", name: "POOL LAYOUT", discipline: "civil", group: "Civil", sortOrder: 136, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-c136-plan", sheetId: sheet, viewId: PLAN, center: { x: 98, y: 66 } },
     { type: "place_viewport", viewportId: "vp-c136-section", sheetId: sheet, viewId: SECTION, center: { x: 98, y: 152 } },
     {
