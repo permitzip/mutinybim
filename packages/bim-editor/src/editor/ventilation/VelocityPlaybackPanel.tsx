@@ -1,6 +1,6 @@
 'use client'
 // SPDX-License-Identifier: Apache-2.0
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSampleClock } from '../use-sample-clock'
 import { elementsOfKind, fineLengthText, isLiveElement, unitSystemOf, type ModelState } from '@permitzip/bim-kernel'
 import { readVelocityPlayback, velocityGlyphs, type VelocityPlayback } from '@permitzip/bim-pack-thermal'
@@ -13,28 +13,48 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 type PlaybackProps = Pick<RailSectionProps, 'vectorViewer' | 'onOpenModel3d'> & { model: ModelState }
 
 /** Playback never dispatches model commands. Unmount on close, room change, revision or stale data. */
-export function VelocityPlaybackPanel({ model, ...viewer }: PlaybackProps) {
+export function VelocityPlaybackPanel({ model, initialPlanId, ...viewer }: PlaybackProps & { initialPlanId?: string }) {
   const plans = useMemo(() => elementsOfKind(model.elements, 'view')
     .filter(v => isLiveElement(v) && v.props?.velocityPlayback), [model.elements])
-  const [choice, setChoice] = useState('')
-  const [open, setOpen] = useState(false)
-  const view = plans.find(v => v.id === choice) ?? plans[0]
+  const [choice, setChoice] = useState(initialPlanId ?? '')
+  const [open, setOpen] = useState(!!initialPlanId)
+  const toggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const button = toggle.current
+    if (!initialPlanId || !button) return
+    button.focus()
+    // A folded browser keeps children mounted while its rail expands.
+    if (document.activeElement === button || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!button.getClientRects().length) return
+      observer.disconnect()
+      button.focus()
+    })
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [initialPlanId])
+  const view = choice ? plans.find(v => v.id === choice) : plans[0]
   const series = useMemo(() => view && open ? readVelocityPlayback(model, view) : null, [model, view, open])
-  if (!view) return null
+  if (!plans.length) return choice ? <p role="status">This velocity plan is no longer available.</p> : null
   return (
     <section aria-label="Velocity playback" className="grid min-w-0 grid-cols-1 gap-2 text-xs [overflow-wrap:anywhere] [&>*]:min-w-0">
-      <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button ref={toggle} type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => {
+        // Remember the default case too. A change to the plan list must never switch a running player.
+        if (!open && view) setChoice(view.id)
+        setOpen(!open)
+      }}>
         {open ? 'Close airflow playback' : 'Airflow playback'}
       </Button>
       {open && <>
-        <Select value={view.id} onValueChange={setChoice}>
-          <SelectTrigger size="sm" aria-label="Velocity plan" title={view.name}
+        {!view && <p role="status">This velocity plan is no longer available. Choose another plan.</p>}
+        <Select value={view?.id ?? ''} onValueChange={setChoice}>
+          <SelectTrigger size="sm" aria-label="Velocity plan" title={view?.name}
             className="h-auto min-h-7 whitespace-normal py-1 text-left [&>span]:line-clamp-3 [&>svg]:shrink-0">
-            <SelectValue />
+            <SelectValue placeholder="Choose a velocity plan" />
           </SelectTrigger>
           <SelectContent>{plans.map(v => <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>)}</SelectContent>
         </Select>
-        {typeof series === 'string' ? <p role="status">{series}</p> : series &&
+        {typeof series === 'string' ? <p role="status">{series}</p> : series && view &&
           <Player key={JSON.stringify([model.modelId, model.revision, view.id, series.runId, series.ranAt])} series={series} model={model} {...viewer} />}
       </>}
     </section>

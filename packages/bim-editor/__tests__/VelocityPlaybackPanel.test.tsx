@@ -121,6 +121,41 @@ it('carries elapsed simulation time across pauses and rate changes, and resets o
   } finally { jest.useRealTimers() }
 })
 
+it('opens the requested second plan paused and never substitutes the first when that plan disappears', () => {
+  const second = { ...view, id: asElementId('second'), name: 'Second case' }
+  const base = { ...saved, elements: { ...saved.elements, second } } as ModelState
+  const props = velocityPlaybackCommand(base, 'second', { ...spec, runId: 'B' }).props
+  const both = { ...base, elements: { ...base.elements, second: { ...second, props: { ...second.props, ...props } } } } as ModelState
+  const viewer = { setVectorField: jest.fn(), frameVectorField: jest.fn() }
+  const { rerender } = render(<VelocityPlaybackPanel model={both} initialPlanId="second" vectorViewer={viewer} />)
+  expect(screen.getByLabelText('Velocity plan').title).toBe('Second case')
+  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+  expect(document.activeElement === screen.getByRole('button', { name: 'Close airflow playback' })).toBe(true)
+  fireEvent.click(screen.getByText('Show in 3D'))
+  expect(viewer.setVectorField.mock.lastCall?.[0]).toHaveLength(3)
+  rerender(<VelocityPlaybackPanel model={saved} initialPlanId="second" vectorViewer={viewer} />)
+  expect(viewer.setVectorField).toHaveBeenLastCalledWith(null)
+  expect(screen.queryByLabelText('Velocity frame')).toBeNull()
+  expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
+})
+
+it('stops on removal of the default case and lets the user choose another without reopening the rail', () => {
+  if (!Element.prototype.hasPointerCapture) Element.prototype.hasPointerCapture = () => false
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {}
+  const alternate = { ...plan, id: asElementId('second'), name: 'Remaining case' }
+  const remaining = { ...saved, elements: { ...model.elements, plan: view, second: alternate } } as ModelState
+  const { rerender } = render(<VelocityPlaybackPanel model={saved} />)
+  fireEvent.click(screen.getByText('Airflow playback'))
+  fireEvent.click(screen.getByText('Play'))
+  rerender(<VelocityPlaybackPanel model={remaining} />)
+  expect(screen.queryByLabelText('Velocity frame')).toBeNull()
+  expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
+  fireEvent.click(screen.getByLabelText('Velocity plan'))
+  fireEvent.click(screen.getByRole('option', { name: 'Remaining case' }))
+  expect(screen.getByLabelText('Velocity plan').title).toBe('Remaining case')
+  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+})
+
 it('shows actual XYZ samples in the live viewer, follows time and clears them on stale data', () => {
   const setVectorField = jest.fn()
   const viewer = { setVectorField, frameVectorField: jest.fn() }

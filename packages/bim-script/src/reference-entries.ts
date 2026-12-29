@@ -3801,10 +3801,10 @@ export default defineScript({
   },
   {
     name: "building.envelopeAudit",
-    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall.",
+    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall. For a high window, openingGeometryIssues.elevations compares the opening and room face at absolute heights in mm. Separated means no vertical overlap with that room, even if the physical wall continues.",
     signature: "envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport",
-    example: layout(`    const audit = building.envelopeAudit(ctx);\n    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
-    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "storefront", "empty opening", "energyplus", "thermal readiness"],
+    example: layout(`    const audit = building.envelopeAudit(ctx);\n    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length, openingFits: audit.openingGeometryIssues });`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
+    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "storefront", "empty opening", "energyplus", "thermal readiness", "clerestory", "high window", "room face", "opening heights"],
   },
   {
     name: "equipment.setPosition",
