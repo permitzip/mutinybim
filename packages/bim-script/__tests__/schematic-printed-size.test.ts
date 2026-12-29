@@ -62,6 +62,7 @@ describe("documents.printedSize", () => {
       expect(result.placed?.box.yMm).toBeCloseTo(original.placed!.box.yMm, 1);
       expect(documents.fitDiagram(ctx, view, panel)).toEqual(result);
       expect(documents.setDiagram(ctx, view, {}).hints).toMatchObject({ systemScope: "m701-rp-1", compact: true });
+      ctx.note({ publicNote: "Fit the live diagram to its panel while keeping the point tags visible." });
       ctx.report("fit", result);
     });
   });
@@ -78,6 +79,7 @@ describe("documents.printedSize", () => {
       expect(after.widthMm).toBeLessThan(before.widthMm);
       expect(after.placed!.printBoxes.length).toBeGreaterThan(1);
       expect(() => fit(after.widthMm, after.heightMm)).toThrow(/title/);
+      ctx.note({ publicNote: "Fit the live diagram to its panel while keeping the point tags visible." });
       ctx.report("fit", after);
     });
   });
