@@ -299,6 +299,7 @@ export async function exportScriptRequests(
       ...(req.columns !== undefined ? { columns: req.columns } : {}),
       ...(req.zones !== undefined ? { zones: req.zones } : {}),
       ...(req.questions !== undefined ? { questions: req.questions } : {}),
+      ...(req.findings !== undefined ? { findings: req.findings } : {}),
       ...(req.metrics !== undefined ? { metrics: req.metrics } : {}),
     },
   });
