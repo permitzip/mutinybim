@@ -12,7 +12,7 @@ import { builtinPartType, type ParamValue } from "@permitzip/bim-kernel";
  * - `drainage_role`: a building-sewer part the drainage checks read;
  * - `default_connection_type`: its starter connection type's designator
  * - `reference_type`: the original library type behind a product variant
- * - the explicit valve family for valves with no calculated service load.
+ * - the accessory family for types with no calculated service load.
  *
  * A row applies only under the entity its category's class is homed on, so
  * a pack or firm class with an entity of its own is never changed, and the
@@ -116,9 +116,14 @@ interface HomeSpec {
   readonly heater: PartEntity | null;
 }
 
-// Some valves have no connection load designator. These exact family names
+// Some accessories have no connection load designator. These exact family names
 // also identify their previously saved variants without changing pinned types.
-const VALVE_FAMILIES: ReadonlyMap<string, PartEntity> = new Map([
+const ACCESSORY_FAMILIES: ReadonlyMap<string, PartEntity> = new Map([
+  ["Pipe hanger, clevis", row("IfcDiscreteAccessory")],
+  ["Strut hanger, one rod", row("IfcDiscreteAccessory")],
+  ["Trapeze hanger, strut and rods", row("IfcDiscreteAccessory")],
+  ["Roof scupper, through wall", row("IfcWasteTerminal", "ROOFDRAIN")],
+  ["Downspout nozzle, overflow", row("IfcWasteTerminal")],
   ["Air admittance valve", row("IfcValve", "ANTIVACUUM")],
   ["Utility gas service pressure reducer", row("IfcValve", "PRESSUREREDUCING")],
 ]);
@@ -158,8 +163,8 @@ export function partEntity(home: string, typeValues: Readonly<Record<string, Par
     const inherited = at.byConnectionType.get(starter);
     if (inherited) return inherited;
   }
-  const valve = at.entity === "IfcValve" ? VALVE_FAMILIES.get(familyName) : undefined;
-  return valve ?? row(at.entity);
+  const accessory = at.entity === "IfcValve" ? ACCESSORY_FAMILIES.get(familyName) : undefined;
+  return accessory ?? row(at.entity);
 }
 
 const homesOf = new Map<string, Array<{ readonly home: string; readonly predefinedType: string }>>();
@@ -178,7 +183,13 @@ for (const at of HOMES.values()) {
  * first: the one whose rows write this PredefinedType, then any other that
  * writes the entity. Empty for an entity written from none.
  */
-export function partHomes(entity: string, predefinedType: string | null): readonly string[] {
+export function partHomes(entity: string, predefinedType: string | null, objectType?: string | null): readonly string[] {
+  // USERDEFINED hangers and nozzles carry their family as ObjectType. Never classify an
+  // unrelated discrete accessory (such as a structural bracket) as plumbing.
+  const family = objectType ? ACCESSORY_FAMILIES.get(objectType) : undefined;
+  if (family?.predefinedType === "USERDEFINED" && family.entity.toUpperCase() === entity.toUpperCase() && predefinedType?.toUpperCase() === "USERDEFINED") {
+    return ["IfcValve"];
+  }
   const list = homesOf.get(entity.toUpperCase()) ?? [];
   const pt = predefinedType?.toUpperCase() ?? null;
   const exact = list.filter((x) => x.predefinedType === pt).map((x) => x.home);

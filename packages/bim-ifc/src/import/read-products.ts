@@ -1744,7 +1744,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     // A user-defined kind named on the type is named in the type's ElementType.
     const objectType = str(e.args[4]) ?? (typed === "USERDEFINED" ? str(type?.args[TYPE_OWN_START - 1]) : null);
     const name = str(e.args[2]);
-    const general = specific ? [...generalEntitiesOf(entity, predefinedType).filter((g) => g !== written), written] : generalEntitiesOf(entity, predefinedType);
+    const general = specific ? [...generalEntitiesOf(entity, predefinedType, objectType).filter((g) => g !== written), written] : generalEntitiesOf(entity, predefinedType, objectType);
     if (!placed && e.type !== "IFCALIGNMENT") {
       const label = name ? `${name} (${sourceId})` : sourceId;
       let reason = `${label} has no placement reference in the file`;
