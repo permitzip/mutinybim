@@ -1690,6 +1690,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "sanitary"],
   },
   {
+    name: "drainage-angles",
+    title: "Fewer bends into a drain",
+    builds: "Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.",
+    topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
+  },
+  {
     name: "signed-drain-fall",
     title: "Signed drain fall",
     builds: "One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.",

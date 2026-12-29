@@ -55,6 +55,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.setRodLength`](#routessetrodlength): Changes the rods of hangers already placed: a length, or `"to_structure"` to reach the slab, deck or beam above again after it moved.
 - [`routes.connectInto`](#routesconnectinto): Join open ends to a run with its fittings and slope.
 - [`routes.legalAngles`](#routeslegalangles): Returns the legal plan headings and discrete elbow turn angles (`allowsAnyAngle`, `turnAnglesDeg`, `planStepsDeg`, `headingsDeg`, `maxTurnDeg`) for any pipe, duct, or conduit run.
+- [`routes.branchOptions`](#routesbranchoptions): The ways a pipe can join a trunk from a point: straight into a 45° wye or a square takeoff, or with one elbow.
 - [`routes.planLRoute`](#routesplanlroute): Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.
 - [`routes.setSystemGraphics`](#routessetsystemgraphics): Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots.
 - [`routes.reachableFrom`](#routesreachablefrom): Every part, segment and fitting reachable from `seeds`, and the segments and fittings (of `system`, when given) none of them reaches.
@@ -2945,6 +2946,34 @@ export default defineScript({
   run(ctx) {
     const legal = routes.legalAngles({ domain: "pipe", systemKind: "domestic_cold_water", size: routes.pipe(units.in(2), "copper") });
     ctx.report("legal", legal);
+  },
+});
+```
+
+</details>
+
+## routes.branchOptions
+
+The ways a pipe can join a trunk from a point: straight into a 45° wye or a square takeoff, or with one elbow. Fewest bends come first, with `angleDeg` and `points` ready for `routes.branch`. Only angles a fitting is made at for this service, material and size are offered; `refused` says why each other takeoff has no route. Give `headingDeg` when the pipe already heads one way. It reads the plan only: the fall, the fittings' lengths and clashes are checked when the branch is routed. See the drainage-angles example.
+
+```ts
+branchOptions(ctx: ScriptContext, spec: BranchOptionsSpec): BranchOptions
+```
+
+Topics: wye, 45 degree, takeoff angle, fewer bends, fewest elbows, drainage angle, branch angle, lateral, 22.5 degree, 60 degree, plan heading, straight into it, drain, condensate
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), slope: { rise: units.in(0.25), per: units.ft(1) }, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });
+    const found = routes.branchOptions(ctx, { trunk: main.segment(1), from: { x: units.ft(10), y: units.ft(6) }, size: routes.pipe(units.in(2), "pvc") });
+    ctx.report("ways in", found.options.map((o) => ({ angleDeg: o.angleDeg, bends: o.bends })));
   },
 });
 ```
