@@ -295,6 +295,7 @@ import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
+import { noticeWithUndo } from './undo-notice'
 import { typingInField } from './input/typing-in-field'
 import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
@@ -346,6 +347,8 @@ interface Props {
   userName: string
   userId: string
   initialView: BuildingModelView
+  /** A host's explicit 3D opening takes priority over a previously saved tab. */
+  preferInitial3D?: boolean
   /** An explicit sheet link takes priority over the last open document. */
   initialSheetNumber?: string
   initialHubSection?: ProjectHubSection
@@ -439,7 +442,7 @@ function ModelToolDock({ store, ...props }: Omit<ComponentProps<typeof ToolDock>
   return <ToolDock {...props} focus={focus} />
 }
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -1669,12 +1672,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (!index || openViewId) return
     const scopeKey = `${projectId}:${authorityModelId ?? 'default'}`
     if (restoredOpenScopeRef.current === scopeKey) return
+    const opening3D = !restoredOpenScopeRef.current && preferInitial3D && initialView === '3d'
     restoredOpenScopeRef.current = scopeKey
     setRestoredOpenScope(scopeKey)
     const scope = { projectId, modelId: authorityModelId, userId }
     const savedTabs = (readOpenTabs(scope) ?? []).filter((item) => tabStillThere(item, index))
     const requested = initialView === 'sheet' && initialSheetNumber ? index.sheets.find(sheet => sheet.number === initialSheetNumber) : null
-    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : null
+    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : opening3D ? { kind: 'model', mode: '3d' } : null
     if (item) {
       const next = withOpenedTab(savedTabs, item)
       tabsRef.current = next
@@ -1689,7 +1693,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setTabs(session.tabs)
     writeOpenTabs(scope, session.tabs)
     openItem(session.active)
-  }, [index, openViewId, initialView, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
+  }, [index, openViewId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
 
   const openedReview = useRef<string | null>(null)
   useEffect(() => {
@@ -1787,14 +1791,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     [requestedView, viewDisplayPrefs],
   )
 
-  /** After an edit, a toast with Undo (Ctrl+Z does the same). */
+  /** After an edit, a notice whose Undo takes back that edit and no other. */
   const submitWithUndo = useCallback<SubmitCommand>(
     (command, label = 'change') => {
       const refusal = submit(command, label)
-      if (!refusal) toast(`${label.charAt(0).toUpperCase()}${label.slice(1)}`, { action: { label: 'Undo', onClick: undo } })
-      return refusal
+      if (refusal) return refusal
+      const title = `${label.charAt(0).toUpperCase()}${label.slice(1)}`
+      const edit = sessionRef.current?.sentEdit()
+      if (edit) noticeWithUndo(title, edit, () => sessionRef.current)
+      else toast(title)
+      return null
     },
-    [submit, undo],
+    [submit],
   )
 
   // Sync 3D Focus / X-Ray isolation to ModelViewer3D and allow Escape to exit focus cleanly.
@@ -3529,6 +3537,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const sheetPlan = showDrawing && open.kind === 'sheet' && sheetPlanPointer && sheetPlanPointer.viewId === sheetModelView ? sheetPlanPointer : null
   const sheetOpenedViewType = sheetOpenedView?.kind === 'view' ? sheetOpenedView.viewType : null
   const workflowServices: WorkflowServices = {
+    actorName: userName,
     modelCopy: {
       scope: JSON.stringify([projectId, authorityModelId, pageBranch, onBranch?.branchId, userId]),
       generation: syncChannel?.confirmedCopyGeneration(),
@@ -4341,7 +4350,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onOpenSpaces: () => setSpacesOpen(true),
             onOpenView: (id: string) => openItem({ kind: 'view', id }, 'model'),
             onClose: () => setOpenRail(null),
-            ...(live3dOpen && viewer && !scheduleGridOpen ? { vectorViewer: viewer } : {}),
+            ...(live3dOpen && viewer && !scheduleGridOpen ? { vectorViewer: viewer, scalarViewer: viewer } : {}),
             onOpenModel3d: () => openItem({ kind: 'model', mode: '3d' }),
             projectId,
             canEdit,

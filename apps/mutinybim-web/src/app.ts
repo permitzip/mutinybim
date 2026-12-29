@@ -79,6 +79,7 @@ import type { LargeModelFile } from "./model-file-size";
 import { organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
+import { openingSheet, openHref } from "./model-opening";
 import { organizationMail, oneLine, confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { bindOAuthState, CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -262,6 +263,17 @@ class Refusal extends Error {
   constructor(readonly status: number, readonly words: string) {
     super(words);
   }
+}
+
+/** Main has no branch parameter. A damaged link must not silently open a different model. */
+function modelLinkBranch(url: URL): string | null {
+  const branches = url.searchParams.getAll("branch");
+  if (!branches.length) return null;
+  const [branch] = branches;
+  if (branches.length !== 1 || !branch?.trim()) {
+    throw new Refusal(400, "This link needs a single branch. Open the model and choose the branch again.");
+  }
+  return branch;
 }
 
 /** An opened stored file, or a refusal saying the file store isn't answering (the failure is logged, never shown). */
@@ -3040,7 +3052,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const decodedModelId = safeDecodeUriComponent(buildingModel[1]);
       if (!decodedModelId) return json(res, 400, { error: "Invalid model id." });
       const { model, access } = await reachableModel(user, decodedModelId);
-      const branch = url.searchParams.get("branch");
+      const branch = modelLinkBranch(url);
       if (branch && !await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view")) {
         return json(res, 404, { error: "No such branch on this model." });
       }
@@ -3116,14 +3128,24 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
     if (user && method === "GET" && editorPage?.[1]) {
       const { model, access } = await reachableModel(user, editorPage[1]);
-      const branch = url.searchParams.get("branch");
+      // Resolve only the model card's link, leaving direct and approval links untouched.
+      if (url.search === "?opening=1") {
+        const entries = process.env.MUTINYBIM_WEB_OPENING_SHEET ?? "";
+        const target = openingSheet(model.id, entries);
+        if (target && target.branch !== "main" && !await models.copyAdmission(model.id, `${model.id}~${target.branch}`, user.id, access !== "view")) {
+          return redirect(res, `/m/${model.id}?view=plan`);
+        }
+        return redirect(res, openHref(model.id, entries));
+      }
+      const approvalId = url.searchParams.get("approval");
+      // Reviews have their own check below so an outdated review can ask the reader to reopen it.
+      const branch = approvalId && options.approvalProvider ? url.searchParams.get("branch") : modelLinkBranch(url);
       const copy = branch ? await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view") : undefined;
       if (copy === null) return html(res, 404, messagePage(config, user, "Copy not found", "Switch back to Main, or open a copy shared with you."));
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
       const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
       let branchReview;
-      const approvalId = url.searchParams.get("approval");
       if (approvalId && options.approvalProvider) {
         const unavailable = () => expectedVersion !== undefined ? json(res, 409, { current: false }) : html(res, 409, messagePage(config, user, "Reopen this review",
           "Check your access and the latest revisions before deciding.", { href: "/approvals", label: "All approvals" }), { "cache-control": "no-store" });

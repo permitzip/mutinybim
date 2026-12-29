@@ -10,6 +10,8 @@ automated test. It is not an engineer's approval of these calculations.
 - `buckling_study.py` takes the buckling differences apart: mesh, corner shape,
   length, and how far the section changes shape. `buckling-study.json` is what
   it printed.
+- `short_columns.py` finds where a closely braced column reads high, over 225
+  sections. `short-columns.json` is what it printed.
 - `outside_programs.py` and `AisiS100Check.cs` run the same cases in three
   programs by other people. `outside-programs.json` is what they gave.
 - `packages/bim-pack-structural/__tests__/cfs-verification.test.ts` and
@@ -28,14 +30,19 @@ Beside it:
 
 - [matrix.csv](matrix.csv): every comparison, one row each, with the reference,
   both numbers, the tolerance and what it leaves out. `matrix.mts` writes it.
-- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change.
+- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change, clause
+  by clause, and what the program does with each.
+- [SWAY.md](SWAY.md): what a wall says of the building's lean (B2), and what the
+  program does with it.
+- [S400-20-WALLS.md](S400-20-WALLS.md): which force each part of an S400-20 wall
+  has to hold, and how its rule is applied to each kind of wall.
 - [EXTERNAL-PROGRAMS.md](EXTERNAL-PROGRAMS.md): the outside projects looked at,
   their licenses and what each was used for.
 
 ## Editions and sources
 
-The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15,
-S400-15 and S230-19. The published numbers come from:
+The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15 or -20,
+S400-15 or -20, and S230-19. The published numbers come from:
 
 | Source | Used for | Read |
 | --- | --- | --- |
@@ -146,6 +153,19 @@ within 0.001 in.
    narrow section braced that closely and near its limit in compression, compare
    with a finite strip analysis.
 
+   The program now says so on the check. `short_columns.py` takes 225 standard
+   sections (2-1/2 to 12 in deep, 33 to 97 mil), braced equally every way at 3 to
+   10 ft. At 33 and 50 ksi that is 2,112 columns the program checks, and 392 read
+   more than 10% high by the same upper estimate. The caution is on a column
+   braced within 12 web depths whose web is over 55 thicknesses deep:
+
+   - It is on all 392. The most any column without it reads high is 7.8%.
+   - It is on 884, so for more than half of them the difference is under 10%.
+   - The limits were fitted to these sections. They are not from a standard, and
+     other shapes were not tried. Studs braced by sheathing, two studs acting as
+     one, and members held all along don't get it, because they were not compared.
+   - It changes no strength, ratio, status or acceptance.
+
    Splitting the strip's lowest mode into global and distortional parts was
    tried with pyCUFSM 0.2.0's constrained modes. Its results did not agree with
    beam theory for a plain long column, so none are used and the split is open.
@@ -163,7 +183,7 @@ within 0.001 in.
 Findings 1 to 3 are not departures from the standard. The first two are kept as
 decisions CFS-V1 and CFS-V2. **CFS-V1 is open again:** at 4 to 6 ft between
 braces the difference passes the 10% it was to be looked at again for. The
-equations have not changed.
+equations have not changed, and the caution doesn't settle it.
 [The ledger](../../structural-decisions/steel-verification.md) has both.
 
 ## Read against the standards' own text
@@ -181,12 +201,15 @@ not a calculation, and it doesn't show that a clause was the right one to use.
 | S100 H3(a), H3(b) | bending with web crippling, one web and two | agree |
 | S100 I1.2 | columns of two sections | agree |
 | S100 J4.3.1, J4.4.1, J4.4.2, J4.5 | screws | agree |
-| S240-15 B3.2.5.1(a), (b) | stud ends in track, beside openings too | coefficients, factors and stud ranges agree. The rule's limits on the track's flange (1-1/4 to 2-3/8 in), its yield and the screw size are not asked for |
+| S240-15 B3.2.5.1 | stud ends in track, beside openings too | coefficients and stud ranges agree. The factors do since two studs were given 1.90 under S240-15 too (CFS-P2-21). (c), for jambs back to back, was left out until CFS-P2-26. The rule's limits on the track's yield and the screw size are not asked for, nor its flange (1-1/4 to 2-3/8 in) except for those jambs |
 | S240-15 B3.2.5.2 | slip track | agree. The stud's least distance from the track's end is not checked |
 | S400-15 E1.3, E2.3, E6.3 | seismic factors and expected strength | agree |
 | S400-15 E3.4.1 | strap walls: grade, net section, height limit | agree |
 
-Not read this way: S230-19, S240-15's L-headers and B1.2.2, S400-15's strength
+S240-20 and S400-20 were then read beside the 2015 ones, for every clause the program
+checks. [EDITIONS.md](EDITIONS.md) says which changed. The other clauses are the same.
+
+Not read this way: S230-19, S240-15's L-headers, S400's strength
 tables (the program has none: they are typed in), and S100 clauses not listed.
 
 ## Checked elsewhere, by hand arithmetic in the tests
