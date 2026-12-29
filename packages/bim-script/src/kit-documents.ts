@@ -60,6 +60,9 @@ import {
   buildSheetSceneFor,
   buildViewScene,
   buildViewPickIndex,
+  levelFloorPlans,
+  modelLevels,
+  partitionOf,
   builtinFormTemplate,
   cameraLookingFrom,
   canonicalJson,
@@ -1820,6 +1823,23 @@ export interface PlanViewSpec {
   /** Optional `view_template` id or name to bind live to this view. */
   readonly viewTemplate?: string;
   readonly id?: string;
+}
+
+/** Which floors `documents.floorPlans` answers for. */
+export interface FloorPlansSpec {
+  /** Level ids or names. Left out: every level. */
+  readonly levels?: readonly string[];
+}
+
+const FLOOR_PLANS_OPTIONS = knownOptionKeys<FloorPlansSpec>({ levels: true });
+
+export interface FloorPlansResult {
+  /** The new plans, lowest floor first. */
+  readonly made: readonly { readonly id: string; readonly name: string; readonly level: string }[];
+  /** Floors that got no plan, and why. A floor that already has one isn't listed. */
+  readonly passedOver: readonly { readonly level: string; readonly reason: string }[];
+  /** Objects too far from the rest for the plans to reach. */
+  readonly strays: number;
 }
 
 /** Ceiling plan creation options (adds `showFloorUnderlay` for below-cut floor-plan coordination). */
@@ -4089,6 +4109,35 @@ export const documents = {
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
     return view(ctx, "floor_plan", spec);
+  },
+  /**
+   * One floor plan for each floor that has something to draw and no floor plan yet: what the import's "Make a floor plan
+   * for each floor" makes. All get one box round the work on every floor, so they line up. A plan made here before and
+   * since renamed or deleted isn't made again. Linked models don't count. Needs `reads: { all: true }`.
+   */
+  floorPlans(ctx: ScriptContext, spec: FloorPlansSpec = {}): FloorPlansResult {
+    assertKnownOptions(spec, FLOOR_PLANS_OPTIONS, "documents.floorPlans");
+    const { levels: wanted }: { readonly levels?: unknown } = spec;
+    if (wanted !== undefined && !(Array.isArray(wanted) && wanted.every((ref) => typeof ref === "string"))) {
+      throw new ScriptRunError('documents.floorPlans: give levels as a list of level ids or names, for example { levels: ["Level 1"] }.');
+    }
+    const plans = onCompleteWorking(ctx, "documents.floorPlans", (model) => {
+      const levels = modelLevels(model);
+      const chosen = !spec.levels ? levels : spec.levels.map((ref) => {
+        const level = levels.find((l) => l.id === ref) ?? levels.find((l) => l.name === ref);
+        if (!level) throw new ScriptRunError(`documents.floorPlans: there is no level ${JSON.stringify(ref)}. Give a level's id or name.`);
+        return level;
+      });
+      const names = new Set(chosen.map((l) => l.name));
+      const elementIds = Object.values(model.elements).filter((el) => names.has(partitionOf(el).level)).map((el) => el.id);
+      return levelFloorPlans(model, { elementIds, levelIds: chosen.map((l) => l.id), removedLevelIds: sliceOf(ctx)?.removedFloorPlans ?? [] });
+    });
+    for (const command of plans.commands) ctx.edit(command);
+    return {
+      made: plans.commands.map((c) => ({ id: c.viewId, name: c.name, level: c.props?.level ?? "" })),
+      passedOver: plans.passedOver,
+      strays: plans.strays,
+    };
   },
   /** The authored elements a saved plan's drawing can pick at a model point, best first. Never writes or queries linked models. */
   planPicks(ctx: ScriptContext, spec: { readonly view: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly tolerance?: Measure }): readonly { readonly id: string; readonly kind: BimElement["kind"] }[] {
