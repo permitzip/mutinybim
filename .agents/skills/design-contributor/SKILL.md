@@ -9,6 +9,13 @@ description: Use when designing, modeling, routing or coordinating a building in
 process. Use native, editable elements and relationships. Verify the result
 by reading back the model. A line over a gap does not connect two ports.
 
+**Keep the model branch current.** Run the [branch checkpoint](references/branch-checkpoint/README.md)
+at the start of work, after upstream changes and at each coherent milestone.
+Compare the base revision with the actual parent head. Refresh the branch
+when authorized and safe, then verify saved work and repeat coordination
+checks. Preview the whole change at each review milestone. Respect trade
+ownership and approval rules before submitting or merging.
+
 **Match the source drawings.** Before placing devices, read the reference
 legend, equipment schedules and the plan at the actual location. Check the
 symbol, orientation, device type and rating separately. A generated legend
