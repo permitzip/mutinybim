@@ -11875,9 +11875,10 @@ export default defineScript({
     const level = building.level(ctx, { name: "Stacked pipe example", elevation: units.mm(30000) });
     const view = documents.planView(ctx, { level, name: "Stacked pipes", scale: 48, discipline: "plumbing",
       crop: { from: point(0, 0), to: point(6000, 4000) } });
-    documents.setView(ctx, view, { offsetStackedRuns: true, stackedRunSpacingMm: 3 });
+    // Pin the cold leader at midspan. Its inline service code slides along the pipe to clear the dot.
+    documents.setView(ctx, view, { offsetStackedRuns: true, stackedRunSpacingMm: 3, showLineCodes: true });
     for (const [name, kind, height, size, anchorT, y] of [
-      ["Cold", "domestic_cold_water", 500, 1, 0.25, 1000],
+      ["Cold", "domestic_cold_water", 500, 1, 0.5, 1000],
       ["Hot", "domestic_hot_water", 750, 0.75, 0.75, 3000],
     ] as const) {
       const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(size), "copper"),
@@ -30545,7 +30546,7 @@ export default defineScript({
 
 ## Review electrical symbols against the drawing legend
 
-Checks for wall receptacles that look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
+Checks for wall receptacles that have no host or look like floor boxes, boxed disconnect labels and overlapping downlight symbols. Check the project GFI mark and preserve protection. Compare wall GFCI-M1 with floor box FB-1 on Showcase E-101. Compare the plan and live legend with the reference PDF. Showcase E-101 has both fused and non-fused switches.
 
 Run it: `npm run example -- electrical-plan-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/electrical-plan-symbols.ts`](../../packages/bim-script/examples/electrical-plan-symbols.ts).
 
@@ -30562,8 +30563,8 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["electrical-plan-symbol-review"], maxFindings: 20 });
-    ctx.report("Electrical symbols for visual review", {
+    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["electrical-plan-symbol-review", "wall-receptacle-host"], maxFindings: 20 });
+    ctx.report("Electrical symbols and receptacle hosts", {
       total: review.total, findings: review.findings, notChecked: review.not_checked, warning: review.warning,
     });
   },

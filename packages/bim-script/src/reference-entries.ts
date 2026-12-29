@@ -1615,10 +1615,10 @@ export default defineScript({
   },
   {
     name: "routes.setSystemGraphics",
-    summary: "Overrides a system's colour, line pattern, line weight, or repeating inline service code (\"CW\", \"SAN\", \"G\"; \"\" hides the code, null resets to default).",
+    summary: "Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots. A span too crowded for a code stays continuous. Overrides a system's colour, line pattern, line weight, or repeating inline service code (\"CW\", \"SAN\", \"G\"; \"\" hides the code, null resets to default).",
     signature: "setSystemGraphics(ctx: ScriptContext, systemId: string, changes: { colour?: string | null; pattern?: SystemLinePattern | null; weight?: SystemLineWeight | null; lineCode?: string | null }): void",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.setSystemGraphics(ctx, "san-1", { pattern: "solid", weight: "medium", lineCode: "SAN" });`),
-    topics: ["system graphics", "line pattern", "line weight", "line code", "schematic", "colour", "piping style"],
+    topics: ["showLineCodes", "inline code", "system graphics", "line pattern", "line weight", "line code", "schematic", "colour", "piping style"],
   },
   {
     name: "routes.reachableFrom",
@@ -4548,10 +4548,10 @@ export default defineScript({
   },
   {
     name: "documents.setWirePath",
-    summary: "Pins one or more spline/orthogonal control vertices on a circuit or switch-leg wire span (`hintKey` is the link id or `\"switch:<leg>\"`). 1 point draws a smooth arc, 2+ points draw a Catmull-Rom spline, and `null` resets to automatic routing.",
+    summary: "Pins one or more spline/orthogonal control vertices on a circuit or switch-leg wire span (`hintKey` is the link id or `\"switch:<leg>\"`). 1 point draws a smooth arc, 2+ points draw a Catmull-Rom spline, and `null` resets to automatic routing. For an electrical feeder, pin its source and load to show the path when both are visible and circuit lines are on. Reset hides the feeder.",
     signature: "setWirePath(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, waypoints: readonly PlanPoint[] | null): void",
     example: layout(`${WALLS}\n${PLAN}\n    documents.setWirePath(ctx, plan, "ckt-1", "r-1", "r-2", [{ x: units.ft(10), y: units.ft(12) }, { x: units.ft(16), y: units.ft(13) }]);`),
-    topics: ["spline wire", "wire vertices", "wire path", "bend circuit", "arc wire"],
+    topics: ["spline wire", "wire vertices", "wire path", "bend circuit", "arc wire", "draw feeder", "feeder path"],
   },
   {
     name: "documents.setHomeRun",
