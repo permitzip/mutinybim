@@ -13,3 +13,4 @@ export * from "./across-lines";
 export * from "./bcf-topics";
 export * from "./bcf-import";
 export { BCF_ARCHIVE_LIMITS, bcfEntryNameProblem, readBcfArchive, type BcfArchiveRead } from "./bcf-archive";
+export * from "./pdf-markup";
