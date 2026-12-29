@@ -1,4 +1,5 @@
 import { assignedMaterialId, faceHoldsUp, forEachRingEdge, inspectPlanRings, planHostHoles, pointInOutline, portInfo, surfaceFaceRow, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, openingWrapOf, partFootprint, partIsSlab, partToWorld, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, SEATED_TOLERANCE_MM, type BimElement, type ModelState, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { castInHost, isCastInPair, pastHost } from "../../cast-in";
 import { facetDepthMm, growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type ConvexCorners, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { extrusionFootprint, footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
@@ -82,6 +83,10 @@ import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-cro
  * An add-on's rule can read a pair closer than two solids can (a pipe in a
  * hole its joist's code allows). While that rule runs, the pair is its own to
  * report and none of these rules list it (`RuleDef.settles`).
+ *
+ * A part cast into another element (`castInId`: a reinforcing cage in its
+ * pier) meets that one element by design, as far as it stands inside it.
+ * What comes out is `cast-in-host`'s to report (`cast-in-host.ts`).
  *
  * What stands wholly in the studs of a wall that states its layers (a riser, a
  * device box) meets no wall either, nor does a pipe that comes square through
@@ -716,6 +721,9 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     const gap = boxGap(body.box, other.box);
     if (gap > 0 && (gap >= clearanceMm || linkedContact(el, other))) continue;
     yield;
+    // Reinforcing in the pier it says it is cast into: only what comes out of the pier is a clash.
+    const cast = obstacle && isCastInPair(el, obstacle) ? (castInHost(el) === obstacle.id ? { part: el, host: obstacle } : { part: obstacle, host: el }) : null;
+    if (cast && !pastHost((cast.part === el ? body : other).pieces(), (cast.part === el ? other : body).pieces(), ctx.config.tolerance_in * MM_PER_IN)) continue;
     const ownFacet = facetDepthMm(body.pieces());
     yield;
     // A round or oval section is measured on corners that sit on its curve, so the real solids can be nearer by
@@ -787,6 +795,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !inHostOpening(ctx, body, other, floor))) continue;
     // An add-on's rule that reads this pair closer than two solids (a pipe in a joist's hole) speaks for it.
     if (obstacle && ctx.settled(obstacle, el, measure)) continue;
+    if (cast && ctx.settled(cast.part, cast.host, measure)) continue;
     out.push({
       other, measure, clearanceMm, isStructure,
       ...(leastMm !== undefined ? { leastMm } : {}),
@@ -1263,7 +1272,7 @@ export const coordinationRules: readonly RuleDef[] = [
         elementIds: [el.id],
         at: { level: hint?.kind === "level" ? hint.name : (el.partition?.level ?? ""), x_ft: 0, y_ft: 0, z_ft: 0 },
         message: clip(`${ctx.name(el.id)} isn't placed yet: ${n} planned element${n === 1 ? "" : "s"} not checked for clashes`),
-        fix: { tool: "bim_place_part", hint: clip(`place ${ctx.name(el.id)} (Not placed yet › Place, or bim_place_part with part_id) to check it`, 120) },
+        fix: { tool: "bim_place_part", hint: "place it: Not placed yet › Place, a place_planned_part edit, or bim_place_part with part_id" },
       });
     },
   },
@@ -1321,7 +1330,7 @@ export const coordinationRules: readonly RuleDef[] = [
         const crossing = p.crossing;
         if (!crossing) continue;
         const opening = ctx.name(crossing.void.elementId);
-        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, `sleeve and seal ${a} where it passes ${opening}`, "bim_set_element_values");
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, `sleeve and seal ${a} where it passes ${opening}`, "bim_run_script");
       }
       // Risers: the clash pairs leave plumb runs and slabs alone, so every floor they pass is listed here.
       const body = ctx.body(el.id);
@@ -1335,7 +1344,7 @@ export const coordinationRules: readonly RuleDef[] = [
         if (pairsOf(ctx, el).some((pair) => pair.clipsHole && pair.other.key === other.key)) continue;
         if ((ctx.measured(body.key, other.key, 1) ?? measureNeighbor(ctx, body, other, 1)).kind !== "overlap") continue;
         const p: PairResult = { other, measure: { kind: "gap", gapMm: 0 }, clearanceMm: 0, isStructure: true };
-        emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `sleeve and seal ${a} where it passes ${otherName(ctx, other)}, or model a shaft`, "bim_set_element_values");
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `sleeve and seal ${a} where it passes ${otherName(ctx, other)}, or model a shaft`, "bim_run_script");
       }
     },
   },

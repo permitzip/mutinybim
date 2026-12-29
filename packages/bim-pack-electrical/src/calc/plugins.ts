@@ -4,7 +4,7 @@ import { wirewayExample, wirewayFill, wirewayReference } from "./wireway-fill";
 import { boxFillInput, boxFillOutput } from "./box-fill";
 import { BOX_FILL_REFERENCES } from "./box-fill-references";
 import { demandInput, demandLoad } from "./demand";
-import { conductorAmpacity, conduitFill, conduitLabel, effectiveImpedance, equipmentGround, voltageDrop } from "./nec";
+import { conductorAmpacity, conduitFill, conduitLabel, effectiveImpedance, equipmentGround, meetsVoltageDropTarget, voltageDrop } from "./nec";
 import { motorCircuit, motorCircuitInput } from "./motor";
 import { CIRCUIT_SYSTEMS, sizeCircuit, sizeCircuitInput } from "./size-circuit";
 import { serviceSize, serviceSizeInput } from "./service-size";
@@ -33,7 +33,7 @@ const temp = z.union([z.literal(60), z.literal(75), z.literal(90)]);
 
 export const sizeCircuitCalc = defineCalc({
   id: "nec.size_circuit",
-  version: "1.2.0",
+  version: "1.2.1",
   domain: "electrical",
   title: "Size a branch circuit or feeder (NEC)",
   summary:
@@ -122,7 +122,7 @@ const vdInput = z
 
 export const voltageDropCalc = defineCalc({
   id: "nec.voltage_drop",
-  version: "1.1.0",
+  version: "1.1.1",
   domain: "electrical",
   title: "Voltage drop (NEC Chapter 9 Table 9)",
   summary: "Effective impedance Ze = R x PF + XL x sin(arccos PF) from Chapter 9 Table 9 (75°C, by raceway), then 2 x I x Ze x L single-phase or √3 x I x Ze x L three-phase; percent of the nominal voltage, against the design target.",
@@ -149,7 +149,7 @@ export const voltageDropCalc = defineCalc({
         { key: "voltage_drop_pct", label: "Voltage drop", value: round(vd.pct, 2), unit: "pct", cite },
       ],
       steps: [{ label: "Voltage drop", detail: `${phases === 3 ? "√3" : "2"} x ${input.load_a} A x ${round(z9.ze, 4)} Ω/kft x ${input.length_ft} ft${input.parallel_sets > 1 ? ` / ${input.parallel_sets} sets` : ""} = ${round(vd.volts, 2)} V = ${round(vd.pct, 2)}% of ${input.voltage_v} V`, cite }],
-      issues: vd.pct > target + 1e-9 ? [{ severity: "warning", message: `${round(vd.pct, 2)}% is over the ${target}% design target.`, cite: [] }] : [],
+      issues: !meetsVoltageDropTarget(vd.pct, target) ? [{ severity: "warning", message: `${round(vd.pct, 2)}% is over the ${target}% design target.`, cite: [] }] : [],
       detail: { ...z9, ...vd },
     };
   },
@@ -194,17 +194,17 @@ export const egcCalc = defineCalc({
 
 const fillInput = z
   .object({
-    conduit: z.enum(["emt", "pvc40", "pvc80"]),
+    conduit: z.enum(["fmc", "emt", "pvc40", "pvc80"]),
     conductors: z.array(z.object({ size, insulation: z.enum(["THHN", "XHHW-2"]).default("THHN"), count: z.number().int().min(1).max(200) }).strict()).min(1).max(50),
   })
   .strict();
 
 export const conduitFillCalc = defineCalc({
   id: "nec.conduit_fill",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "electrical",
   title: "Conduit size by fill (NEC Chapter 9)",
-  summary: "Sum of conductor areas (Chapter 9 Table 5) against the allowed fill (Table 1: 53% one conductor, 31% two, 40% over two) of each trade size (Table 4) for EMT, PVC Schedule 40 or 80; the smallest that fits.",
+  summary: "Sum of conductor areas (Chapter 9 Table 5) against the allowed fill (Table 1: 53% one conductor, 31% two, 40% over two) of each trade size (Table 4) for EMT, PVC Schedule 40 or 80, or FMC (NEC 2023 only, 1/2 through 1-1/4 in). Check built-in values before permit use.",
   codeFamily: "nec",
   needsModel: false,
   input: fillInput,
@@ -212,7 +212,11 @@ export const conduitFillCalc = defineCalc({
   run: (input, ctx) => {
     const n = nec(ctx);
     const fill = conduitFill(n, input.conduit, input.conductors.map((c) => ({ ...c, role: "conductor" })));
-    const issues: CalcIssue[] = fill.missing.length > 0 ? [{ severity: "error", message: `Chapter 9 Table 5 has no area for ${fill.missing.join(", ")}.`, cite: [necCite(n, "conductor_areas")] }] : !fill.conduit ? [{ severity: "error", message: `Too much for one ${conduitLabel(input.conduit)}; split into two raceways.`, cite: fill.cite }] : [];
+    const issues: CalcIssue[] = fill.missing.length > 0 ? [{ severity: "error", message: `Chapter 9 Table 5 has no area for ${fill.missing.join(", ")}.`, cite: [necCite(n, "conductor_areas")] }] : !fill.conduit && input.conduit === "fmc" ? [{
+      severity: "error",
+      message: n.edition === "2023" ? "No supported FMC size fits. Check Table 4 above 1-1/4 in separately." : `FMC areas are unverified for NEC ${n.edition}. Check Chapter 9 Table 4.`,
+      cite: fill.cite,
+    }] : !fill.conduit ? [{ severity: "error", message: `Too much for one ${conduitLabel(input.conduit)}; split into two raceways.`, cite: fill.cite }] : [];
     return {
       values: [
         { key: "area_in2", label: "Conductor area", value: round(fill.areaIn2, 4), unit: "in2", cite: [necCite(n, "conductor_areas")] },
@@ -272,7 +276,7 @@ export const boxFillCalc = defineCalc({
 
 export const motorCircuitCalc = defineCalc({
   id: "nec.motor_circuit",
-  version: "1.0.0",
+  version: "1.0.1",
   domain: "electrical",
   title: "Size a motor branch circuit (NEC Article 430)",
   summary:
