@@ -29621,6 +29621,31 @@ export default defineScript({
 });
 ```
 
+## Check assigned EMT fill and current-carrying conductors
+
+Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.
+
+Run it: `npm run example -- raceway-adjustment --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/raceway-adjustment.ts`](../../packages/bim-script/examples/raceway-adjustment.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the HP-1 span on E-104. Only explicit circuit assignments count. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
+  parameters: {
+    segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
+  },
+  run(ctx, { segmentId }) {
+    const review = electrical.conduitReview(ctx, segmentId);
+    ctx.report("Assigned circuits and fill", { links: review.linkIds, fill: review.status, edition: review.edition });
+    ctx.report("Current-carrying conductors", review.adjustment);
+  },
+});
+```
+
 ## Check metal wireway fill and splice space
 
 Screen a wire trough and a narrower sheet metal auxiliary gutter under NEC 2020. Report the fill percentages, minimum area and current-carrying conductor review flag without changing the model.

@@ -164,7 +164,7 @@ import {
   stormProfileHydraulicSeries,
 } from "@permitzip/bim-pack-civil";
 import { unitAirPath } from "@permitzip/bim-pack-thermal";
-import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modeledSupplyPaths } from "@permitzip/bim-pack-electrical";
+import { LIGHTING_FIXTURE_SCHEDULE, conduitFillReader, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modeledSupplyPaths } from "@permitzip/bim-pack-electrical";
 import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
 import { officeReceptacleMinimum2020, SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
@@ -7107,9 +7107,16 @@ function buildShowcase(modelId: string): ModelState {
       cropBox: { center: { x: FT, y: 5.65 * FT, z: 8 * FT }, halfSize: { x: 132, y: 145, z: 92 }, rotationDeg: 0 },
     },
     { type: "place_viewport", viewportId: "vp-hp1-contact", viewId: "view-hp1-contact", sheetId: "sheet-e104", center: { x: 694, y: 230 }, scale: 4 },
+  ]);
+  const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
+  const hp1Grouping = hp1Screen.status === "unverified" ? "unverified. Check the code record and circuit data."
+    : hp1Screen.status === "neutral_review" ? "review neutral duty before applying a factor."
+    : `${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
+  m = runCmds(m, [
     { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
       { runs: [{ text: "RS-1    /    CONTACT STUDY", bold: true }] },
       { runs: [{ text: "Channel and keeper at the HP-1 span. Verify anchorage separately." }] },
+      { runs: [{ text: `HP-1 grouping at seed • ${hp1Grouping}` }] },
     ] },
   ]);
 

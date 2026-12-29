@@ -1635,6 +1635,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical.setBranchWire", "voltage drop", "equipment ground", "EGC", "branch circuit", "panel schedule", "NEC 250.122(B)"],
   },
   {
+    name: "raceway-adjustment",
+    title: "Check assigned EMT fill and current-carrying conductors",
+    fixture: "showcase",
+    builds: "Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.",
+    topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
+  },
+  {
     name: "wireway-fill",
     title: "Check metal wireway fill and splice space",
     builds: "Screen a wire trough and a narrower sheet metal auxiliary gutter under NEC 2020. Report the fill percentages, minimum area and current-carrying conductor review flag without changing the model.",

@@ -5002,6 +5002,13 @@ export default defineScript({
     topics: ["branch wire", "voltage drop", "upsize wire", "equipment ground", "grounding conductor", "EGC", "panel schedule wire", "manual wire override", "NEC 250.122(B)"],
   },
   {
+    name: "electrical.conduitReview",
+    summary: "Read electrical.conduit_fill for one assigned EMT segment. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary EMT over 24 inches and one complete set per link. No automatic path inference, ambient correction or final ampacity.",
+    signature: "conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview",
+    example: kitExampleSource("raceway-adjustment"),
+    topics: ["conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "EMT", "electrical.conduit_fill"],
+  },
+  {
     name: "electrical.wirewayFill",
     summary: "Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366. Use clear internal lengths and the insulated conductor inventory including grounds. Set additionalSpliceArea to zero for no splices or taps. Checks 20% conductor fill, 75% splice fill and an optional tighter targetPct. Reports minimum_in2 for fill only and flags over 30 current-carrying conductors for ampacity review. Repeat at each section. Verify bend and pull space, listing, access, amendments and wire areas separately. Read only.",
     signature: "wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult",
