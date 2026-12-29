@@ -7278,6 +7278,13 @@ export default defineScript({
     example: kitExampleSource("hot-water-loop-review"),
   },
   {
+    name: "plumbing.reviewTrapArms",
+    summary: "Get each plumbing fixture's trap arm length: the pipe from its trap to its vent, measured along the pipe drawn, with its fall and the project's limit for the trap size (IPC Table 909.1 unless plumbing.configureCodeRules set another). It reuses the trap-arm-length and trap-arm-fall checks, so the two never disagree, and problems carries what they say. pipeIds names the pipes measured. Nothing is assumed: with no drain pipe, no vent, or no table row for the size, status is not_known and why gives the reason. A fixture vented at its own vent connector is not_known too, because the pipe between trap and vent isn't drawn. A water closet has no_limit. Name fixtures, or leave it out for all of them. Read level, part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog.",
+    signature: "reviewTrapArms(ctx: ScriptContext, spec?: TrapArmSpec): TrapArmReview",
+    topics: ["trap arm", "trap arm length", "trap to vent", "trap to vent distance", "fixture drain length", "developed length", "ipc 909.1", "table 909.1", "ipc 909.2", "trap siphon", "vent distance"],
+    example: kitExampleSource("trap-arm-review"),
+  },
+  {
     name: "plumbing.reviewRoofDrainage",
     summary: "Compare one roof's drains with the roof itself. Storm sizing trusts the roof area typed on each drain; this adds those up and compares them with the area the roof is drawn at, to within 1%. It also looks for an overflow drain or a scupper you name, an overflow piped to the same system as the primary (which storm sizing would count twice), an overflow that would run before the primary, and a drain above the low point of its roof plane. Each drain gets its flow at the design rainfall, to compare with the maker's rating. standsAtDrain and deepest say how deep water stands, at the drain and at the roof's lowest point, when an overflow starts to run. problems lists what doesn't add up. notChecked lists what it never looks at, such as drain and scupper capacity and the roof structure. Read part, part_type, load_point, run_segment, run_fitting and mep_system. The live sheet block plumbing.roof_drainage prints it.",
     signature: "reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview",
