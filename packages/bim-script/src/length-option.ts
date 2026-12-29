@@ -5,10 +5,13 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 const MEASURE_KEYS = knownOptionKeys<Measure>({ kind: true, value: true });
 
-function refuseExtraFields(length: object, what: string): void {
-  if ("unit" in length) throw new ScriptRunError(`${what} has an extra unit field. Use units.mm(…) for millimeters.`);
+const HELPERS = new Map<unknown, string>([["mm", "units.mm(…) for millimeters"], ["in", "units.in(…) for inches"], ["ft", "units.ft(…) for feet"]]);
+
+function refuseLabel(length: object, what: string): void {
+  const unit: unknown = Object.getOwnPropertyDescriptor(length, "unit")?.value;
+  // A report can label the meters it holds.
+  if ("unit" in length && unit !== "m") throw new ScriptRunError(`${what} has an extra unit field. Use ${HELPERS.get(unit) ?? "the helper for its unit, such as units.ft(…) for feet"}.`);
   if ("units" in length) throw new ScriptRunError(`Unknown ${what} option "units". Use kind, value.`);
-  assertKnownOptions(length, MEASURE_KEYS, what);
 }
 
 /** Refuse a length with a second unit label. A measure is already in SI, so
@@ -20,7 +23,7 @@ export function refuseExtraUnit(value: { readonly kind?: unknown } | number | nu
   // Check the original object without giving a getter a second chance to hide a label.
   const kind = Object.getOwnPropertyDescriptor(value, "kind");
   if (!kind || !("value" in kind)) throw new ScriptRunError(`${what} needs a plain value for kind.`);
-  if (kind.value === "length") refuseExtraFields(value, what);
+  if (kind.value === "length") refuseLabel(value, what);
 }
 
 /** For kit options accepting either a number in the stated unit or an SI
@@ -31,7 +34,8 @@ export function lengthOptionIn(value: Measure | number, unit: "mm" | "ft" | "in"
     return value;
   }
   if (value?.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value?.kind}.`);
-  refuseExtraFields(value, what);
+  refuseLabel(value, what);
+  assertKnownOptions(value, MEASURE_KEYS, what);
   const amount = value.value;
   if (!Number.isFinite(amount)) throw new ScriptRunError(`${what} must be a finite length.`);
   return measureIn({ kind: "length", value: amount }, unit);

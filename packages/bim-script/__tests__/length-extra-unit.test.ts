@@ -19,9 +19,9 @@ const partial = (helper: (...args: never[]) => unknown, ...args: readonly unknow
 async function run(call: Call, length: unknown) {
   const script = defineScript({
     kind: "layout", reads: { all: true }, parameters: {},
-    run(ctx) {
+    async run(ctx) {
       const level = building.level(ctx, { name: "Ground", elevation: zero });
-      Reflect.apply(call, undefined, [ctx, level, length]);
+      await Reflect.apply(call, undefined, [ctx, level, length]);
     },
   });
   const slice = sliceModel(empty, script.manifest.reads, [], serverProtocol().features);
@@ -63,9 +63,17 @@ it.each<[string, Call]>([
   ["games.fromFindings", (ctx, level, passage) => partial(games.fromFindings, ctx, { name: "Finds", level, passage })],
   ["civil.plantingLayout", (ctx, _, spacing) => partial(civil.plantingLayout, ctx, { bed: "bed", plant: { species: "ornamental_grass" }, spacing, edgeSetback: ft(1), pattern: "square" })],
   ["civil.yieldStudy", (ctx, _, typical) => partial(civil.yieldStudy, ctx, "parcel", { display: "imperial", floorToFloor: { typical } })],
+  ["checks.move", (ctx, _, to) => partial(checks.move, ctx, { kind: "straight", partId: "p", direction: [1, 0, 0], from: zero, to })],
+  ["building.hollowMetalFrame", (ctx, _, wall) => building.hollowMetalFrame(ctx, { mark: "HM-1", wall })],
   ["civil.alignment", (ctx, level, x) => civil.alignment(ctx, { name: "Road", level, points: [{ x, y: zero }, { x: ft(99), y: zero }] })],
 ])("%s refuses a length with an extra unit", async (_name, call) => {
   await expect(run(call, { kind: "length", value: 1, unit: "ft" })).rejects.toThrow("has an extra unit field");
+});
+
+it("takes a length labelled with the meters it holds, or with a note on it", async () => {
+  const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation });
+  for (const more of [{ unit: "m" }, { source: "survey" }]) expect(JSON.stringify(await run(level, { ...ft(10), ...more }))).toContain('"elevationMm":3048');
+  for (const [unit, advice] of [["ft", "units.ft(…) for feet."], ["mm", "units.mm(…) for millimeters."], ["yd", "the helper for its unit, such as units.ft(…) for feet."]]) await expect(run(level, { kind: "length", value: 10, unit })).rejects.toThrow(`extra unit field. Use ${advice}`);
 });
 
 it("still names the wrong kind for a measure that isn't a length", async () => {
