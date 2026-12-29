@@ -292,6 +292,7 @@ building.wallOpening :: wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): 
 building.wallRecess :: wallRecess(ctx: ScriptContext, spec: WallRecessSpec): string
 building.wallRecesses :: wallRecesses(ctx: ScriptContext, wall: string): WallRecessesRead
 building.wallSupport :: wallSupport(ctx: ScriptContext, wallId: string): SupportStatus
+building.wallType :: wallType(ctx: ScriptContext, spec: WallTypeSpec): string
 building.walls :: walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle
 building.window :: window(ctx: ScriptContext, spec: WindowSpec): string
 building.woodTruss :: woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo
