@@ -33,6 +33,19 @@ test("walk-only water moves with time, keeps its mount and removes its resources
   expect(scene.children).toHaveLength(0);
 });
 
+test("a sideways mount keeps gravity vertical in the viewer", () => {
+  const scene = new THREE.Group();
+  const water = new RunningWater(jet, new THREE.Matrix4().makeScale(0.001, 0.001, 0.001), scene);
+  const mesh = scene.children[0] as THREE.InstancedMesh;
+  water.step(jet.flightSeconds / 2);
+  const drop = new THREE.Matrix4();
+  mesh.getMatrixAt(0, drop);
+  const middle = new THREE.Vector3().setFromMatrixPosition(drop).applyMatrix4(mesh.matrix);
+  expect(middle.y).toBeCloseTo(0.120 + 4.905 * jet.flightSeconds ** 2 / 4);
+  expect(middle.z).toBeCloseTo(0.135);
+  water.dispose();
+});
+
 test("reject invalid or unbounded water effects", () => {
   for (const bad of [{ toMm: jet.fromMm }, { diameterMm: -1 }, { flightSeconds: 0 }, { fromMm: [0, 1, Infinity] }]) {
     expect(walkWaterSchema.safeParse({ ...jet, ...bad }).success).toBe(false);

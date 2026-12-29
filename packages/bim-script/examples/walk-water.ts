@@ -4,7 +4,7 @@ import { building, defineScript, equipment, parts, units, use } from "@permitzip
 // npm run example -- walk-water
 // Walk up to the fixture in 3D. Press E to run water, then wait for the automatic stop.
 export default defineScript({
-  kind: "layout", reads: { levels: true }, parameters: {},
+  kind: "layout", reads: { all: true }, parameters: {},
   run(ctx) {
     const mm = units.mm;
     const b = parts.part("Tap demonstrator", { type: "Timed", category: "generic" });
@@ -31,6 +31,7 @@ export default defineScript({
     const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
     building.floor(ctx, { level, points: [at(-1800, -1800), at(1800, -1800), at(1800, 1800), at(-1800, 1800)], thickness: mm(100) });
     const tap = equipment.place(ctx, { level, type: "example.timed-tap", mark: "Tap", at: at(0, 0) });
+    ctx.label("Place a timed tap to use while walking in 3D");
     ctx.report("Tap actions", use.list(ctx, tap).map(action => action.name));
   },
 });
