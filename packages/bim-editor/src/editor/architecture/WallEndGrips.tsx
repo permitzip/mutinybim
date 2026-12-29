@@ -51,7 +51,18 @@ interface Props {
   readonly hintClassName?: string
 }
 
+/** The pointer that pressed a grip, and where on the screen. */
+export interface GripPress {
+  readonly pointerId: number
+  readonly clientX: number
+  readonly clientY: number
+}
+
+/** The pointer is where it pressed: a click off the centre of a grip must not move or snap the end. */
+export const atPress = (press: GripPress, e: Pick<GripPress, 'clientX' | 'clientY'>): boolean => press.clientX === e.clientX && press.clientY === e.clientY
+
 interface Drag {
+  readonly press: GripPress
   readonly end: End
   readonly at: Vec2 | null
   readonly snap: Snap | null
@@ -102,9 +113,10 @@ export function WallEndGrips({ model, levelId, wall, toScreen, pickPlanPointAt, 
   }, [drag])
 
   const fixedOf = (end: End): Vec2 => (end === 'start' ? wall.end : wall.start)
-  const aim = (end: End, clientX: number, clientY: number, disjoin: boolean): Drag => {
+  const aim = (press: GripPress, end: End, { clientX, clientY }: Pick<GripPress, 'clientX' | 'clientY'>, disjoin: boolean): Drag => {
+    if (atPress(press, { clientX, clientY })) return { press, end, at: wall[end], snap: null, disjoin }
     const raw = pickPlanPointAt(clientX, clientY)
-    if (!raw) return { end, at: null, snap: null, disjoin }
+    if (!raw) return { press, end, at: null, snap: null, disjoin }
     const beside = pickPlanPointAt(clientX + SNAP_PX, clientY)
     const toleranceMm = beside ? Math.hypot(beside.x - raw.x, beside.y - raw.y) : 300
     // The walls at a corner with this end move with it: snapping to their old end would snap back.
@@ -117,26 +129,28 @@ export function WallEndGrips({ model, levelId, wall, toScreen, pickPlanPointAt, 
           return l !== null && ((l.start.x === p.x && l.start.y === p.y) || (l.end.x === p.x && l.end.y === p.y))
         })
     const snap = snapPoint({ model, levelId, raw, toleranceMm, corners: [fixedOf(end)], gridMm: DRAFTING_GRID_MM, ignoreIds: [wall.id, ...partners] })
-    return { end, at: snap.point, snap, disjoin }
+    return { press, end, at: snap.point, snap, disjoin }
   }
 
   const down = (end: End) => (e: ReactPointerEvent<SVGCircleElement>) => {
     if (e.button !== 0) return
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag(aim(end, e.clientX, e.clientY, e.altKey))
+    setDrag(aim({ pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }, end, e, e.altKey))
   }
   const move = (e: ReactPointerEvent<SVGCircleElement>) => {
     const d = dragRef.current
     if (!d) return
     e.stopPropagation()
-    setDrag(aim(d.end, e.clientX, e.clientY, e.altKey))
+    setDrag(aim(d.press, d.end, e, e.altKey))
   }
   const up = (e: ReactPointerEvent<SVGCircleElement>) => {
-    const d = dragRef.current
-    if (!d) return
+    const shown = dragRef.current
+    if (!shown) return
     e.stopPropagation()
     setDrag(null)
+    // The last move may not be drawn yet.
+    const d = shown.press.pointerId === e.pointerId ? aim(shown.press, shown.end, e, shown.disjoin) : shown
     if (!d.at) {
       notify("That is off the plan; the wall's end stayed where it was.", 'info')
       return
