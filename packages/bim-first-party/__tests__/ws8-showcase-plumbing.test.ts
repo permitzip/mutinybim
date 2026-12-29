@@ -16,6 +16,7 @@
  *    hyperlinks in SVG and PDF exports).
  */
 
+import { RUN_PARTS_FAMILIES, RUN_PARTS_STORM_SYSTEM, RUN_PARTS_WATER_SYSTEMS } from "../src/seed/showcase-run-parts";
 import { ifgcEdition } from "@permitzip/bim-calc";
 import {
   buildSheetSceneFor,
@@ -309,8 +310,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
           "sys-s627-water", "sys-s649-water", "sys-s649-water-b", "sys-s650-flange", "sys-s650-small",
           "sys-s650-large", "sys-s649-drain", "sys-s649-drain-b",
           "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary",
-          VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM,
-        ],
+          VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, ...RUN_PARTS_WATER_SYSTEMS, RUN_PARTS_STORM_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES],
       });
     }
 

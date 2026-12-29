@@ -413,6 +413,7 @@ export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-sc
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
+import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
 import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
@@ -4565,6 +4566,18 @@ export const documents = {
     });
     if (typeof commands === "string") throw new ScriptRunError(commands);
     for (const step of commands) ctx.edit(step);
+  },
+  /**
+   * Moves a label a plan prints on a run by itself, in that view only: the code in the line (`code`, along the pipe)
+   * or the size beside it (`size`). Distances are on paper. The run doesn't move, the label stays its run's when the
+   * drawing is made again, and a code stops at the end of its straight piece. Call it again to replace the move.
+   */
+  moveRunLabel(ctx: ScriptContext, spec: MoveRunLabelSpec): void {
+    moveRunLabelImpl(ctx, spec);
+  },
+  /** Puts moved run labels back where the plan prints them by itself: one run's, or every one in the view. Returns the runs. */
+  resetRunLabel(ctx: ScriptContext, spec: ResetRunLabelSpec): readonly string[] {
+    return resetRunLabelImpl(ctx, spec);
   },
   /** Sets a view's crop box, fits it to what the view draws (`fit: true`), or sets a custom polygonal crop region (and optionally crop on/off, far clip depth, level datum extensions, or section head/tail/split). */
   setCrop(ctx: ScriptContext, viewRef: string, spec: CropBoxSpec): void {

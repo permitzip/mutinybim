@@ -749,6 +749,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["grid bubbles", "grid head offsets", "offset grid heads", "move grid bubbles", "jog grid lines", "stagger grid heads", "gridHeadOffsets", "overlapping grids", "crowded grid labels", "grid labels"],
   },
   {
+    name: "water-service-and-return",
+    title: "A 4 in. water service with an RPZ, and a hot water return on its own system",
+    builds: "A 4 in. copper cold water service with a 4 in. reduced pressure backflow preventer, a hot water main, and a return that is drawn on the supply's system and then moved to its own, with a balancing valve. A booster made as mechanical equipment is made plumbing so it prints in full. The plan carries a note and prints CW, HW and HWR, with one CW code moved along its pipe.",
+    topics: ["rpz", "backflow preventer", "4 inch", "water service", "balancing valve", "circuit setter", "hot water return", "hwr", "recirculation", "branch system", "discipline", "booster pump", "halftone", "move pipe label", "pipe label overlap", "line code", "plan note"],
+  },
+  {
+    name: "roof-drain-and-scupper",
+    title: "A roof drain's storm outlet, an overflow scupper and a downspout nozzle",
+    builds: "A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.",
+    topics: ["roof drain", "storm outlet", "add connector", "missing connector", "water heater connections", "scupper", "overflow drain", "downspout nozzle", "conductor head", "parapet", "roof drainage"],
+  },
+  {
+    name: "hangers-and-pull-box",
+    title: "Hangers with rods up to the slab, and a pull box in a conduit run",
+    builds: "A 4 in. pipe hung from the slab above by three clevis hangers and a trapeze whose rods reach the slab, and a 2 in. EMT feeder with a pull box part way, so a fifth 90° bend is allowed past it. Hanger capacity, spacing and anchors, and box fill and angle pulls, aren't checked.",
+    topics: ["pipe hanger", "hanger rod", "threaded rod", "clevis", "trapeze", "strut", "rod length", "support", "pull box", "junction box", "conduit bends", "360 degrees", "conduit tee"],
+  },
+  {
     name: "grid-dimension-chains",
     title: "Grid dimension strings on a framing plan",
     builds: "A 330 ft precast parking deck grid (twelve numbered lines 30 ft apart, four lettered lines 60 ft apart) on a 1/16 in = 1 ft framing plan. Bay strings run along the top and down the left just inside the grid bubbles, each with its overall dimension further out, and a twelve-point drafting.dimension string runs along the bottom. Every dimension follows its grid lines.",

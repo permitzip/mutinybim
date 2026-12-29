@@ -202,6 +202,7 @@ viewsHiddenElements = views:hidden_elements
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsRangeAndBrowser = views:range_and_browser
+viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
 viewsTemplates = views:templates
@@ -405,6 +406,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:run_label_moves
 views:site_imagery
 views:surface_colors
 views:templates
@@ -607,6 +609,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:run_label_moves
 views:site_imagery
 views:surface_colors
 views:templates

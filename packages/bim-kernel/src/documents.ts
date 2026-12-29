@@ -322,6 +322,9 @@ export const VIEW_CUT_FILL_FEATURE = "views:cut_fill";
 /** Peers that store and draw what runs on past a section's cut inside the bodies it cuts (`ViewProps.embeddedBeyond`). */
 export const VIEW_EMBEDDED_BEYOND_FEATURE = "views:embedded_beyond";
 
+/** Peers that store and draw a run's own labels where a person moved them in one view (`ViewProps.runLabelMoves`). */
+export const VIEW_RUN_LABEL_MOVES_FEATURE = "views:run_label_moves";
+
 /** Peers whose plans store and draw furniture and casework footprints (`ViewProps.componentFootprints`, an add-on's record). */
 export const VIEW_COMPONENT_FOOTPRINTS_FEATURE = "views:component_footprints";
 
@@ -407,6 +410,18 @@ export interface ViewTemplateElement extends ModelElementBase {
   readonly deleted?: boolean;
 }
 
+/** One run's labels moved in one view, paper mm. Each follows its run when the run, scale or crop changes. */
+export interface RunLabelMove {
+  /**
+   * The system code printed in the line ("CW"), along the line toward the run's end. By its place counted from the
+   * run's start ("0" is the first), or "all". It stays in the line, so it goes no further than the end of the
+   * straight piece it is in.
+   */
+  readonly code?: Readonly<Record<string, number>>;
+  /** The size label, right and up on the page from the middle of the run's side where it prints first. */
+  readonly size?: Vec2;
+}
+
 /** Resolved effective view properties after overlaying any bound `view_template`. */
 export interface ResolvedViewProps {
   readonly props: ViewProps;
@@ -453,6 +468,7 @@ export const KNOWN_VIEW_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "stackedRunCallout",
   "showReferenceDisciplines",
   "gridHeadOffsetsMm",
+  "runLabelMoves",
   "symbolScale",
   "visualStyle",
   "showHiddenLines",
@@ -757,6 +773,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly showReferenceDisciplines?: readonly string[];
   /** Per-plan paper offsets keyed by grid ID. Positive is right looking from start to end. */
   readonly gridHeadOffsetsMm?: Readonly<Record<string, number>>;
+  /** Plans: where a run's own labels print in this view when not where the drawing puts them, by run ID. The run stays put. */
+  readonly runLabelMoves?: Readonly<Record<string, RunLabelMove>>;
   /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors in this view (0.5–3.0). Absent: 1. */
   readonly symbolScale?: number;
   /** Absent: hidden line. */

@@ -167,10 +167,18 @@ const AVATARS = new Set<string>(Object.values(AVATAR_PART_TYPE_ID));
 /** Generic structural pieces: sawn wood is bought by size and grade, and none of these stands for a maker's product. */
 const STRUCTURAL = new Set<string>(STRUCTURAL_VISUAL_PIECES.map((piece) => structuralPartTypeId(piece.slug)));
 
+/**
+ * Hangers, conduit boxes and parapet scuppers are bought by size from any maker, or made to the drawing. Each type is a
+ * named size and carries no maker, model or rating, so nothing in it stands for one.
+ */
+const BY_SIZE = new Set(entries.map((row) => row.id).filter((id) => /^builtin:(hanger-|conduit-(junction|pull)-box-|roof-scupper-overflow@|overflow-downspout-nozzle@)/.test(id)));
+
 test("every starter has a documented product choice and explicit connector flow", () => {
   const covered = new Set(products.map(row => row.definition.typeValues.reference_type));
   const starters = entries.filter(row => !row.definition.typeValues.reference_type);
-  expect(starters.filter(row => !covered.has(row.id) && !AWAITING_PRODUCT.has(row.id) && !LANDSCAPE.has(row.id) && !AVATARS.has(row.id) && !STRUCTURAL.has(row.id)).map(row => row.id)).toEqual([]);
+  expect(starters.filter(row => !covered.has(row.id) && !AWAITING_PRODUCT.has(row.id) && !LANDSCAPE.has(row.id) && !AVATARS.has(row.id) && !STRUCTURAL.has(row.id) && !BY_SIZE.has(row.id)).map(row => row.id)).toEqual([]);
+  expect(BY_SIZE.size).toBe(20);
+  expect(starters.filter(row => BY_SIZE.has(row.id)).flatMap(row => Object.keys(row.definition.typeValues).filter(key => /manufacturer|model|rating|capacity|load/.test(key)))).toEqual([]);
   expect(starters.filter(row => STRUCTURAL.has(row.id) && !covered.has(row.id) && row.definition.connectors.length === 0)).toHaveLength(STRUCTURAL.size);
   expect(starters.filter(row => AVATARS.has(row.id)).map(row => row.definition.connectors.length)).toEqual([0, 0, 0]);
   // A landscape type has no product option and no connector; each plant names its species.

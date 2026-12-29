@@ -58,6 +58,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.find(r => r.label === "Pipe spans")?.value).toHaveLength(10);
   });
 
+  it("runs hangers-and-pull-box: rods to the slab, and a feeder joined on both sides of its box", async () => {
+    const { model } = await run("hangers-and-pull-box");
+    const parts = ofKind(model, "part");
+    const linked = (e: BimElement) => Object.keys(field<Record<string, unknown>>(e, "links") ?? {}).sort();
+    expect(parts.filter((e) => (field<{ rod_length?: number }>(e, "values")?.rod_length ?? 0) > 0)).toHaveLength(4);
+    expect(parts.filter((e) => field<string>(e, "typeId")?.startsWith("builtin:conduit-")).map(linked)).toEqual([["a", "b"]]);
+  }, 120_000);
+
+  it("runs roof-drain-and-scupper: every drain, scupper and nozzle is joined at its storm port", async () => {
+    const { model } = await run("roof-drain-and-scupper");
+    const parts = ofKind(model, "part");
+    expect(parts).toHaveLength(3);
+    for (const part of parts) expect(Object.keys(field<Record<string, unknown>>(part, "links") ?? {})).toHaveLength(1);
+    expect(ofKind(model, "opening")).toHaveLength(2);
+  }, 120_000);
+
+  it("runs water-service-and-return: a 4 in. RPZ, a return that prints HWR, a moved label and the plan's note", async () => {
+    const { model } = await run("water-service-and-return");
+    const [sheet] = ofKind(model, "sheet");
+    const [plan] = ofKind(model, "view");
+    if (!sheet || !plan) throw new Error("The example draws a plan on a sheet");
+    const printed = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Study" }));
+    for (const code of ["CW", "HW", "HWR"]) expect(printed).toContain(`>${code}<`);
+    expect(printed).toContain("data-note-id=");
+    expect(Object.keys(field<{ runLabelMoves?: object }>(plan, "props")?.runLabelMoves ?? {})).toHaveLength(1);
+    const rpz = ofKind(model, "part").find((e) => field<string>(e, "typeId")?.includes("rpz"));
+    expect(Object.keys(field<Record<string, unknown>>(rpz, "links") ?? {}).sort()).toEqual(["in", "out"]);
+    expect(ofKind(model, "run_fitting").map((e) => field<string>(e, "family"))).toContain("pipe.valve.balancing");
+  }, 120_000);
+
   it("runs The Garage as a read-only report on Showcase A-109 through the core tools", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["the-garage"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
     expect(result.report?.[0]?.value).toMatchObject({

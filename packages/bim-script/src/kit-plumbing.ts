@@ -10,7 +10,6 @@ import {
   elbowTakeoffMm,
   elementsOfKind,
   executeCommand,
-  fittingFamilies,
   insertPartOnRun,
   len3,
   lengthText,
@@ -61,6 +60,8 @@ import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf } from "./working";
 import { previewPipeGrade, type PipeGradePreview } from "./pipe-grade-preview";
 export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePreview } from "./pipe-grade-preview";
+import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
+export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
 import { readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
@@ -1115,6 +1116,7 @@ const ACCESSORY_FAMILY_MAP: Readonly<Record<string, string>> = {
   sediment_trap: "pipe.gas.drip_leg",
   gas_union: "pipe.gas.union",
   ball_valve: "pipe.valve.ball",
+  balancing_valve: "pipe.valve.balancing",
   shutoff_valve: "pipe.valve.ball",
   gate_valve: "pipe.valve.gate",
   check_valve: "pipe.valve.check",
@@ -1129,6 +1131,7 @@ const ACCESSORY_FAMILY_MAP: Readonly<Record<string, string>> = {
   coupling: "pipe.water.coupling",
 };
 
+const RPZ_4IN = "builtin:plumbing-rpz-zurn-wilkins-375-4-in-nrs-flanged@1";
 const INLINE_BACKFLOW_PART_MAP: Readonly<Record<string, string>> = {
   backflow: "builtin:plumbing-rpz@1",
   rpz: "builtin:plumbing-rpz@1",
@@ -1137,6 +1140,13 @@ const INLINE_BACKFLOW_PART_MAP: Readonly<Record<string, string>> = {
   water_meter: "builtin:plumbing-water-meter@1",
   backwater_valve: "builtin:plumbing-backwater-valve@1",
 };
+
+/** Library assemblies at a size the generic part above doesn't come in, by nominal inches. */
+const INLINE_PART_BY_SIZE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  backflow: { "4": RPZ_4IN },
+  rpz: { "4": RPZ_4IN },
+};
+const pipeInches = (size: RunSize): string => (size.shape === "pipe" ? String(Math.round((size.nominalMm / 25.4) * 100) / 100) : "");
 
 const VENT_KINDS: ReadonlySet<string> = new Set(["stack_vent", "vent_stack", "vent_header", "individual_vent", "branch_vent", "relief_vent"]);
 
@@ -2217,6 +2227,17 @@ export const plumbing = {
   },
 
   /**
+   * Puts roof overflow through a wall: a scupper that empties into a conductor head outside, or the nozzle an
+   * indoor overflow leader ends at. It is set on the outside face with its depth read from the wall, the wall is
+   * cut for it, and `leader` is the storm port a leader starts from. Moving the wall carries both. Refused off the
+   * wall, on anything but a wall, or where the hole can't be cut. It doesn't size the opening, set the overflow
+   * height above the primary drains, or detail the flashing.
+   */
+  placeRoofScupper(ctx: ScriptContext, spec: PlaceRoofScupperSpec): PlacedRoofScupper {
+    return placeRoofScupperImpl(ctx, spec);
+  },
+
+  /**
    * Places an inline plumbing/gas accessory on a straight pipe segment using typed
    * length units (`at`, `fromEnd`, or `fraction`): gas pressure regulators (with typed
    * outlet/drop/vent params), gas shutoffs, drip legs, ball/gate/check/balancing valves,
@@ -2231,7 +2252,7 @@ export const plumbing = {
       const atMm = resolveStationMm(seg, spec, "plumbing.placeAccessory", unitSystemOf(m));
 
       // Inline part mode: explicit partTypeId OR inline device kind (RPZ/DCVA/PVB/water_meter)
-      const inlinePartId = spec.partTypeId ?? (spec.kind ? INLINE_BACKFLOW_PART_MAP[spec.kind] : undefined);
+      const inlinePartId = spec.partTypeId ?? (spec.kind ? INLINE_PART_BY_SIZE[spec.kind]?.[pipeInches(seg.size)] ?? INLINE_BACKFLOW_PART_MAP[spec.kind] : undefined);
       if (inlinePartId && !spec.family) {
         const existingType = m.elements[inlinePartId];
         const hasModelPartType = existingType?.kind === "part_type";
@@ -2279,10 +2300,7 @@ export const plumbing = {
 
       // Fitting-family accessory mode (`place_run_accessory`)
       let familyId = spec.family;
-      if (!familyId && spec.kind === "balancing_valve") {
-        const families = fittingFamilies();
-        familyId = families.some((f) => f.id === "pipe.valve.balancing") ? "pipe.valve.balancing" : "pipe.valve.ball";
-      } else if (!familyId && spec.kind) {
+      if (!familyId && spec.kind) {
         familyId = ACCESSORY_FAMILY_MAP[spec.kind];
       }
       if (!familyId) {

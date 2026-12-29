@@ -147,6 +147,16 @@ export const PIPE_FITTING_FAMILIES: readonly FittingFamily[] = [
   family({ id: "pipe.valve.gate", name: "Gate valve", trade: "Gate valve", types: ["accessory"], loss: "pipe_k", info: water("inline", { accessory: "valve", layingOverOd: 2.6, lOverD: { body: 8 } }), description: "Full-open isolation valve." }),
   family({ id: "pipe.valve.check", name: "Swing check valve", trade: "Check valve (swing)", types: ["accessory"], loss: "pipe_k", info: water("inline", { accessory: "valve", layingOverOd: 3.4, lOverD: { body: 100 } }), description: "Stops reverse flow." }),
   family({
+    id: "pipe.valve.balancing",
+    name: "Balancing valve",
+    trade: "Balancing valve (circuit setter)",
+    types: ["accessory"],
+    // Its loss is its setting, so there is no number to assume for it.
+    loss: "coefficient_required",
+    info: water("inline", { accessory: "valve", layingOverOd: 3.4, sizesIn: { min: 0.5, max: 4 } }),
+    description: "Sets the flow in a branch or return. Its loss depends on the model and setting, so supply the coefficient from the valve's data for pressure checks. The body length is a drawing allowance, not a maker's.",
+  }),
+  family({
     id: "pipe.valve.prv",
     name: "Pressure-reducing valve (placeholder)",
     trade: "Pressure-reducing valve",
