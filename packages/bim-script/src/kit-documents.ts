@@ -2253,7 +2253,7 @@ const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
   stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true, hideElements: true,
-  showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
+  showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
   id: true,
 } as const;
 const PLAN_VIEW_OPTIONS = knownOptionKeys<PlanViewSpec>(PLAN_VIEW_KEYS);
@@ -2286,7 +2286,7 @@ const VIEW_TEMPLATE_OPTIONS = knownOptionKeys<ViewTemplateSpec>({
   viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, detailLevel: true, visualStyle: true,
   surfaceColors: true, showHiddenLines: true, hiddenLineCategories: true, cutPattern: true, cutFill: true, embeddedBeyond: true, lineWeights: true,
   showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true,
-  symbolScale: true, hide: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, packProps: true,
+  symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, packProps: true,
   sourceLibraryId: true,
 });
 const SHEET_OPTIONS = knownOptionKeys<SheetSpec>({
