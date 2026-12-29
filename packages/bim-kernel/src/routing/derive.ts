@@ -575,14 +575,16 @@ export function isSourceNode(elements: Readonly<Elements>, node: Node): boolean 
   return part?.kind === "part" && isSourceConnector(elements, part, node.slice(hash + 1));
 }
 
-/** An inline source stays connected across both ports. Start upstream of it
- * so the service feeding its inlet carries the same loads as its outlet. */
-function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Node | undefined {
-  const service = serviceById(kind);
-  if (service?.regime !== "pressure" || !service.sourceRoles?.length) return;
-  const adapter = adapterForService(kind);
-  if (!adapter) return;
+/**
+ * The inlet ports of the inline sources on a component (a utility meter): parts whose connection role feeds this
+ * service and that pass it straight through. Null when a source's own ports leave the way through in doubt.
+ */
+function inlineSupplyInlets(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Map<Node, PartInstance> | null {
   const inlets = new Map<Node, PartInstance>();
+  const service = serviceById(kind);
+  if (service?.regime !== "pressure" || !service.sourceRoles?.length) return inlets;
+  const adapter = adapterForService(kind);
+  if (!adapter) return inlets;
   for (const node of nodes) {
     const hash = node.indexOf("#");
     if (hash < 0) continue;
@@ -604,11 +606,34 @@ function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], 
     for (const id of through) {
       const out = type.definition.connectors.find((c) => c.id === id);
       const back = inlineThrough(elements, part, id);
-      if (out?.flowDirection !== "out" || out.domain !== port.domain || back.length !== 1 || back[0] !== port.id) return;
-      if (connectorRoleOf(elements, part, id) !== "passthrough") return;
+      if (out?.flowDirection !== "out" || out.domain !== port.domain || back.length !== 1 || back[0] !== port.id) return null;
+      if (connectorRoleOf(elements, part, id) !== "passthrough") return null;
     }
     inlets.set(node, part);
   }
+  return inlets;
+}
+
+/**
+ * Every place a supply enters a component: its source outlets, then the inline sources (utility meters) with no other
+ * source upstream. A meter in series behind another, or behind a source outlet, is not a second supply. Two or more
+ * share the demand, and nothing here says how. In the order the nodes are given.
+ */
+export function supplySourceNodes(elements: Readonly<Elements>, nodes: readonly RunGraphNode[], kind: string): RunGraphNode[] {
+  const outlets = nodes.filter((n) => isSourceNode(elements, n));
+  const inlets = inlineSupplyInlets(elements, nodes, kind);
+  if (!inlets?.size) return outlets;
+  const known = new Set<Node>([...outlets, ...inlets.keys()]);
+  const heads = [...inlets].filter(([node, part]) =>
+    !componentBeyond(elements, part.id, node, (n) => runNeighbours(elements, n)).some((n) => n !== node && known.has(n)));
+  return [...outlets, ...heads.map(([node]) => node)];
+}
+
+/** An inline source stays connected across both ports. Start upstream of it
+ * so the service feeding its inlet carries the same loads as its outlet. */
+function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Node | undefined {
+  const inlets = inlineSupplyInlets(elements, nodes, kind);
+  if (!inlets) return;
   const first = inlets.entries().next().value;
   if (!first || !isRunTree(elements, nodes)) return;
   const [node, part] = first;
