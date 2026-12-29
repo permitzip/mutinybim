@@ -1330,9 +1330,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.importVelocityFrames",
-    summary: "Import external XYZ velocities for read-only playback in Thermal Loads. Use reads: { all: true } and a dedicated floor plan. Give 2 to 60 increasing times in seconds, one [vx, vy, vz] in model axes in m/s or null per cell, X fastest then Y then Z. The first centre is x0Mm, y0Mm. Use positive dxMm, dyMm and 1 to 8 increasing absolute elevations in zMm. Limit nx and ny to 24 each, 512 cells per frame and 4096 samples in total. Mask outside cells. The plan prints only the zero-based printFrame and printLayer. Reserve 18 mm below the grid on paper. Refresh with replacesRunId, a new runId, later UTC ranAt and the same space and grid. Changed watched inputs hide stale results. The caller supplies all samples.",
+    summary: "Import external XYZ velocities for read-only playback in Thermal & loads. Open Airflow playback and choose Show in 3D to orbit direction arrows at the sampled elevations. Use reads: { all: true } and a dedicated floor plan. Give 2 to 60 increasing times in seconds, one [vx, vy, vz] in model axes in m/s or null per cell, X fastest then Y then Z. The first centre is x0Mm, y0Mm. Use positive dxMm, dyMm and 1 to 8 increasing absolute elevations in zMm. Limit nx and ny to 24 each, 512 cells per frame and 4096 samples in total. Mask outside cells. The plan prints only the zero-based printFrame and printLayer. Reserve 18 mm below the grid on paper. Refresh with replacesRunId, a new runId, later UTC ranAt and the same space and grid. Changed watched inputs hide stale results. The caller supplies all samples.",
     topics: ["thermal", "CFD playback", "velocity frames", "airflow animation"],
-    searchPhrases: ["CFD playback", "velocity frames", "airflow animation", "time varying CFD", "play airflow", "velocity vectors", "scrub CFD", "openfoam time series", "vector playback", "airflow samples"],
+    searchPhrases: ["CFD playback", "velocity frames", "airflow animation", "time varying CFD", "play airflow", "velocity vectors", "scrub CFD", "openfoam time series", "vector playback", "airflow samples", "3D airflow", "orbit CFD", "3D velocity arrows"],
     signature: 'importVelocityFrames(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", grid: { x0Mm: number, y0Mm: number, dxMm: number, dyMm: number, nx: number, ny: number, zMm: number[] }, frames: { seconds: number, vectors: ([number, number, number] | null)[] }[], printFrame: number, printLayer: number, watchedIds?: string[], replacesRunId?: string }): void',
     example: kitExampleSource("sampled-airflow"),
   },
@@ -5897,7 +5897,9 @@ export interface ReviewResponse {
   readonly decidedOn: string; readonly choice: ReviewChoice; readonly delegationRef?: string;
 }
 export interface ReviewAssignmentEvidence { readonly arrivals?: readonly ReviewArrival[]; readonly responses?: readonly ReviewResponse[] }
-export type ReviewHistoryReason = "earlier-revision" | "before-assignment" | "before-arrival" | "later-answer" | "same-day-answer" | "repeat-delivery" | "not-the-reviewer" | "delegate-not-checked";
+export type ReviewHistoryReason = "earlier-revision" | "before-assignment" | "before-arrival" | "later-answer" | "same-day-answer" | "repeat-delivery" | "not-the-reviewer" | "delegate-not-checked" | "delegate-not-confirmed";
+/** A delegate's answer the host confirmed with its own approval record. A script cannot supply one. */
+export interface ConfirmedReviewDelegation { readonly responseId: string; readonly delegationRef: string; readonly approvalRef: string }
 export type ReviewHistoryEntry =
   | { readonly kind: "arrival"; readonly arrival: ReviewArrival; readonly reason: ReviewHistoryReason }
   | { readonly kind: "response"; readonly response: ReviewResponse; readonly artifact: DeliverableArtifact; readonly reason: ReviewHistoryReason };
@@ -5905,11 +5907,14 @@ export type ReviewAssignmentState = "not-required" | "awaiting-file" | "awaiting
 export interface ReviewAssignmentRow {
   readonly assignment: ReviewAssignment; readonly artifact: DeliverableArtifact | null; readonly state: ReviewAssignmentState;
   readonly arrival: ReviewArrival | null; readonly response: ReviewResponse | null;
-  readonly conflicting: readonly ReviewResponse[]; readonly history: readonly ReviewHistoryEntry[];
+  readonly conflicting: readonly ReviewResponse[]; readonly delegated: readonly ConfirmedReviewDelegation[];
+  readonly history: readonly ReviewHistoryEntry[];
 }
 export interface ReviewAssignmentsReport {
   readonly modelId: string; readonly modelRevision: number; readonly rows: readonly ReviewAssignmentRow[];
   readonly counts: Readonly<Record<ReviewAssignmentState, number>>;
+  /** False in a script: only a host can look up its own approval records, so a delegate reads "delegate-not-checked". */
+  readonly delegationsChecked: boolean;
 }
 export interface DesignFactKey { readonly subjectKind: string; readonly subjectId: string | null; readonly key: string; }
 export interface DesignFactPin {
@@ -12563,7 +12568,7 @@ export interface GasRegulatorParams {
   readonly vent?: "vent_limiter" | "vent_to_outdoors" | "none"; readonly capacityMbh?: number;
 }
 export interface PlacePlumbingAccessorySpec {
-  readonly segment: string; readonly kind?: PlumbingAccessoryKind; readonly family?: string; readonly partTypeId?: string;
+  readonly segment: string | RouteHandle; readonly kind?: PlumbingAccessoryKind; readonly family?: string; readonly partTypeId?: string;
   readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly regulator?: GasRegulatorParams; readonly nippleLength?: Measure | number;
   readonly params?: Readonly<Record<string, number | string>>; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
@@ -12859,6 +12864,30 @@ export interface HotWaterLoopReview {
   readonly problems: readonly {
     readonly problem: "not_connected" | "no_return" | "return_open" | "no_pump" | "no_check_valve" | "too_far";
     readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
+export interface TrapArmSpec {
+  /** Placed fixtures' ids. Leave out to read every plumbing fixture. */
+  readonly fixtures?: readonly string[];
+}
+export interface TrapArmReview {
+  /** The code basis and table the limits come from. */
+  readonly limitSource: string;
+  /** Length, fall and vertical drop problems come first, followed by unknown results. */
+  readonly fixtures: readonly {
+    readonly id: string; readonly mark: string; readonly trapSize: Measure | null;
+    readonly ventedBy: "own" | "dry" | "wet" | "stack" | null;
+    /** Trap to vent, along the pipe drawn. Null when it can't be measured, and why says so. */
+    readonly length: Measure | null;
+    /** vent_pipe: only the level vent pipe after the fixture's own vent connector, so the status is never within. */
+    readonly measuredFrom: "drain_pipe" | "vent_pipe" | null;
+    readonly fall: Measure | null; readonly limit: Measure | null;
+    readonly status: "within" | "too_long" | "excessive_fall" | "drops_before_vent" | "no_limit" | "not_known";
+    readonly why: string | null;
+    readonly pipeIds: readonly string[];
+    readonly problems: readonly { readonly rule: string; readonly severity: "error" | "warning"; readonly message: string; readonly fix: string }[];
   }[];
   readonly notChecked: readonly string[];
 }
@@ -13174,7 +13203,7 @@ export interface PlaceDamperSpec {
   readonly typeId?: string; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
 }
 export interface PlaceMechanicalAccessorySpec {
-  readonly segment: string; readonly typeId?: string; readonly partType?: PartTypeDefinition; readonly family?: string;
+  readonly segment: string | RouteHandle; readonly typeId?: string; readonly partType?: PartTypeDefinition; readonly family?: string;
   readonly params?: Readonly<Record<string, number | string>>;
   readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly mark?: string; readonly flip?: boolean; readonly id?: string;
