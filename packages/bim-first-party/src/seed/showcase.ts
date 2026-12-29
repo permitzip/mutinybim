@@ -574,6 +574,7 @@ import { showcasePlantList } from "./showcase-plant-list";
 import { showcaseSlopeTieIn, showcaseSlopeTieInLine } from "./showcase-slope-tie-in";
 import { showcasePlantingLayout } from "./showcase-planting-layout";
 import { showcasePlantingMix } from "./showcase-planting-mix";
+import { showcasePlantingAlong } from "./showcase-planting-along";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
 import { showcasePrinted3dFloors, showcasePrinted3dFloorsSheet } from "./showcase-printed-3d-floors";
@@ -9564,6 +9565,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSlopeTieInLine(m));
   // C-128: one bed planted with three plants by weight.
   m = runCmds(m, showcasePlantingMix());
+  m = runCmds(m, showcasePlantingAlong());
   // A-1141: a floor's tile, laid out and counted as a live block.
   m = runCmds(m, showcaseTileLayout());
   // A-1143: countertops, with what holds them and what sits in them.

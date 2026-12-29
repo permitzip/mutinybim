@@ -7987,6 +7987,20 @@ export default defineScript({
     topics: ["civil", "landscape", "planting layout", "planting", "plant spacing", "on center", "fill bed", "planting bed", "shrub", "triangular spacing", "square spacing", "plant grid", "mass planting", "random seed", "scatter", "natural planting", "plant schedule", "planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant"],
   },
   {
+    name: "civil.plantingAlong",
+    summary: "Plants beside a path, on its left, right or both sides, at the spacing and offset you give: one plant, or a mix by weight. ground is \"level\", or { surface } to stand each plant on that surface. By default it only returns the places; create: true plants them, with plant schedule values. Each place says why it is empty: excluded, near_path or crowded (a bend), taken by another plant, or no_ground. Whatever length is left over is shared between the ends, so the path walked the other way with its sides swapped gives the same places. The same name always gives the same ids: a second run plants nothing twice. outOfPlace lists this row's plants that are no longer on a place of it, because someone moved them or the path, ground or spacing changed; create refuses while there are any, so nobody's edit is overwritten. Needs reads: { all: true }.",
+    signature: "plantingAlong(ctx: ScriptContext, spec: CivilPlantingAlongSpec): CivilPlantingAlong",
+    example: kitExampleSource("planting-along"),
+    topics: ["civil", "landscape", "path planting", "plants along a path", "row of plants", "street trees", "hedge row", "walkway planting", "plant on slope", "terrain", "planting mix", "moved plants", "C-138"],
+  },
+  {
+    name: "civil.mulch",
+    summary: "How much mulch beds take at the depth you give: each bed's plan area, less a slab's holes, times the depth, with a total and an optional extra. Beds are landscape bed zones or slabs such as civil.groundcover. Overlapping beds are counted twice; nothing is taken off for plants or added for a slope or settling. Changes nothing. Needs reads: { all: true }.",
+    signature: "mulch(ctx: ScriptContext, spec: CivilMulchSpec): CivilMulch",
+    example: kitExampleSource("planting-along"),
+    topics: ["mulch", "mulch volume", "cubic yards", "bark", "landscape quantity", "bed depth", "topsoil", "C-138"],
+  },
+  {
     name: "civil.groundcover",
     summary: "A groundcover planting as an area fill: a civil.site_surface of civil.groundcover, depth thick (default 6 in.) on the level. Plans hatch it; 3D draws low foliage. Returns its id.",
     signature: "groundcover(ctx: ScriptContext, spec: CivilGroundcoverSpec): string",

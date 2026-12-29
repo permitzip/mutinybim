@@ -19370,7 +19370,70 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface CivilPlantingAlongSpec extends Pick<CivilPlantingLayoutSpec, "plant" | "mix" | "groupSize" | "schedule" | "exclusions" | "maxPlants" | "create"> {
+  /** Names this row. Its plants' ids come from it, so the same name finds them again. */
+  readonly name: string;
+  readonly level: string;
+  /** The middle of the path, in order: two or more corners. Left and right are as you walk it. */
+  readonly path: readonly PlanPoint[];
+  readonly side: "left" | "right" | "both";
+  /** From the path's line to the plants' centres. */
+  readonly offset: Measure;
+  /** Along the path, centre to centre. Whatever length is left over is shared between the two ends. */
+  readonly spacing: Measure;
+  /** Kept clear at the path's first and last points. Default 0. */
+  readonly endSetback?: Measure;
+  /** What the plants stand on: the level, or the surface with this id. A place with no surface under it isn't planted. */
+  readonly ground: "level" | { readonly surface: string };
+}
+export interface CivilPlantingAlong {
+  readonly name: string;
+  readonly pathLengthMm: number;
+  readonly open: number;
+  readonly places: readonly CivilPathPlace[];
+  /** Plants this row made before that are no longer on a place of it: someone moved them, or the path, ground or spacing changed. While any remain, \`create\` is refused. */
+  readonly outOfPlace: readonly string[];
+  readonly mix?: readonly { readonly plant: string; readonly count: number; readonly open: number }[];
+  readonly created: readonly string[];
+}
+export interface CivilMulchSpec {
+  /** Beds: landscape bed zones, or slabs such as \`civil.groundcover\`. A slab's holes are left out. */
+  readonly beds: readonly string[];
+  /** How deep it is laid. */
+  readonly depth: Measure;
+  /** Extra to order, as a part of the volume: 0.1 is a tenth more. Default 0. */
+  readonly extra?: number;
+}
+export interface CivilMulch {
+  readonly beds: readonly { readonly id: string; readonly areaM2: number; readonly volumeM3: number }[];
+  readonly depthMm: number;
+  readonly areaM2: number;
+  readonly volumeM3: number;
+  readonly withExtraM3: number;
+  readonly note: string;
+}
+export interface CivilPathPlace {
+  /** The same name, side and number always give the same id. */
+  readonly id: string;
+  readonly side: "left" | "right";
+  /** Counted from the path's first point. */
+  readonly number: number;
+  /** Along the path, mm. */
+  readonly stationMm: number;
+  readonly xMm: number;
+  readonly yMm: number;
+  /** Of the plant's base, above the level. Null with no ground. */
+  readonly heightMm: number | null;
+  /**
+   * \`open\`: free to plant. \`taken\`: a plant already stands here or closer than the spacing. \`excluded\`: inside an
+   * exclusion. \`near_path\`: a bend brings the path closer than the offset. \`crowded\`: a bend puts it closer than the
+   * spacing to the place before. \`no_ground\`: the surface doesn't reach it.
+   */
+  readonly status: "open" | "taken" | "excluded" | "near_path" | "crowded" | "no_ground";
+  readonly takenBy?: string;
+  /** In a mix, the mark or species that goes here or stands here from an earlier run. */
+  readonly plant?: string;
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
