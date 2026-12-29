@@ -593,6 +593,12 @@ test("an incomplete linked listing cannot replace the previous model aliases", a
   host.listPage = () => ({ subject: host.subject, models: [row], next_offset: 1 });
   expect(await page("/models?fresh=1", cookie)).not.toContain("Partial project");
   expect(await app!.db.linkedModelsOf(user!.id, "example")).toEqual(previous);
+  // A bad later page must neither retire existing aliases nor remap an ID to another project.
+  for (const later of [{ id: "incomplete" }, { ...row, project_id: VIEW_PROJECT, can_edit: true }]) {
+    host.listPage = (offset) => ({ subject: host.subject, models: [offset ? later : row], next_offset: offset ? null : 1 });
+    expect(await page("/models?fresh=1", cookie)).not.toContain("Partial project");
+    expect(await app!.db.linkedModelsOf(user!.id, "example")).toEqual(previous);
+  }
   host.listPage = (offset) => ({ subject: offset ? "another-person" : host.subject, models: [row], next_offset: offset ? null : 1 });
   expect(await page("/models?fresh=1", cookie)).not.toContain("Partial project");
   expect(await app!.db.linkedModelsOf(user!.id, "example")).toEqual([]);

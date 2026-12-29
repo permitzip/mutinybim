@@ -76,7 +76,8 @@ Token responses are ordinary OAuth JSON: `access_token`, `refresh_token`,
 - Send at most 500 rows per page. To continue, return a positive integer
   `next_offset` that increases on each page. The app sends it as `offset` to
   the same endpoint with the same pass. Omit it or use `null` on the last
-  page. The app replaces the list only after all pages succeed.
+  page. Each model ID must be unique across all pages. An incomplete row
+  or repeated ID rejects the refresh and keeps the previous aliases intact.
 - `401`: the pass ended; the app asks the person to reconnect. Any other
   failure: the app says the host can't be reached and leaves the person's own
   models alone.

@@ -312,6 +312,8 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
     if (!linkedAs) return "wrong_account";
     const signal = AbortSignal.timeout(HOST_TIMEOUT_MS);
     const rows: ListedRows[number][] = [];
+    // Both storage backends key aliases by remote model ID across the entire list.
+    const seen = new Set<string>();
     const address = new URL(provider.models.list);
     let offset = 0;
     for (;;) {
@@ -332,7 +334,11 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
       const models = body.models;
       if (!Array.isArray(models) || models.length > 500) throw new HostAnswer("down", `${hostName(provider)} sent an invalid model list.`);
       for (const m of models) {
-        if (!isRecord(m) || typeof m.id !== "string" || typeof m.project_id !== "string" || typeof m.label !== "string") continue;
+        if (!isRecord(m) || typeof m.id !== "string" || !m.id.trim() || typeof m.project_id !== "string" || !m.project_id.trim()
+          || typeof m.label !== "string" || seen.has(m.id)) {
+          throw new HostAnswer("down", `${hostName(provider)} sent an incomplete or duplicate model. Refresh the list before selecting a model.`);
+        }
+        seen.add(m.id);
         rows.push({ remoteModelId: m.id, remoteProjectId: m.project_id, label: m.label.slice(0, 160), canEdit: m.can_edit === true, openUrl: openUrlFor(provider, m.open_url) });
       }
       const next = body.next_offset;
