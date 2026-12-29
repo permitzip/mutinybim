@@ -65,6 +65,9 @@ describe("site summary blocks", () => {
       const rowsWith = (incompleteFloorArea: boolean) => block(siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...controlBasis, ...(incompleteFloorArea ? { incompleteFloorArea } : {}) } } }).blocks, "zoning").rows;
       expect(rowsWith(true).find((r) => r.key === "setbacks")).toMatchObject({ result: "does_not_meet", value: "1 footprint cross" });
       expect(rowsWith(true).find((r) => r.key === "easements")).toMatchObject({ result: "does_not_meet", value: "a footprint overlaps" });
+      // Without stated setbacks there is no limit to fail, but the crossing is still printed.
+      const unstated = siteSummary({ basis: BASIS, zoning: { ...read, setbacks: { ...read.setbacks, frontFt: null, sideFt: null }, controlBasis: { ...controlBasis, incompleteFloorArea: true } } });
+      expect(block(unstated.blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ result: null, value: "1 footprint cross", state: "not_set" });
       // Floors off the parcel, with nothing damaged, are still not compared.
       expect(rowsWith(false).find((r) => r.key === "setbacks")?.result).toBeNull();
     }

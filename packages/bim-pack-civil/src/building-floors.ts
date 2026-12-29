@@ -76,11 +76,15 @@ interface Floor extends Shape {
   readonly topMm: number;
   /** Its top above its own level, mm. */
   readonly raisedMm: number;
-  /** A corner has no coordinates, so the shape is only what its other corners give. */
-  readonly damaged: boolean;
+  /** The lowest and highest its top can be: apart only when its height can't be read, or how far it slopes. */
+  readonly lowMm: number;
+  readonly highMm: number;
+  /** The whole record reads. If not, the shape is only what its sound corners give. */
+  readonly sound: boolean;
 }
 interface RoomFloor extends Shape {
   readonly floorMm: number;
+  readonly sound: boolean;
 }
 interface StoreyWall {
   readonly id: ElementId;
@@ -88,6 +92,7 @@ interface StoreyWall {
   readonly a: Vec2;
   readonly b: Vec2;
   readonly baseMm: number;
+  readonly sound: boolean;
 }
 
 /** The slab with only its sound corners: the slab itself when every corner is there. */
@@ -102,7 +107,7 @@ export function withSoundCorners(slab: Slab): Slab {
 
 /** The shape of an outline's sound corners. Fewer than three give a shape with no area, which nothing overlaps. */
 function shapeOf(stored: readonly Vec2[]): Shape {
-  const outline = stored.filter(hasCoordinates);
+  const outline = Array.isArray(stored) ? stored.filter(hasCoordinates) : [];
   return { outline, areaMm2: outlineAreaMm2(outline), pieces: outline.length >= 3 ? areaConvexPieces(outline) : [] };
 }
 
@@ -159,12 +164,12 @@ export interface BuildingSlabs {
   readonly floors: readonly Slab[];
   /** Pads outside the building (a door landing, a stoop, an equipment pad): hard surface, but no floor area. */
   readonly pads: readonly Slab[];
-  /** Floors and pads above that may be roof decks: a slab whose shape or height isn't known may lie under them, or a record that shows how they are used can't be read. */
-  readonly mayBeRoofs: ReadonlySet<Slab>;
-  /** Slabs whose whole shape or height isn't known, counted or not. */
-  readonly damaged: readonly Slab[];
-  /** Rooms, spaces and walls that can't be read, where they could change which slabs count. */
-  readonly unreadable: readonly (Room | Space | Wall)[];
+  /** Building slabs a damaged record leaves in doubt: damaged themselves, or perhaps a floor where a pad or a roof deck was found, or the reverse. */
+  readonly inDoubt: ReadonlySet<Slab>;
+  /** The floors among those that may be a roof deck or a pad, so what they cross proves nothing. */
+  readonly mayNotBeFloors: ReadonlySet<Slab>;
+  /** Building slabs, rooms, spaces and storey walls that can't be read whole. */
+  readonly damaged: readonly (Slab | Room | Space | Wall)[];
 }
 
 /** What `read` gives, or `otherwise` when a damaged record stops it. */
@@ -176,32 +181,46 @@ function readOr<T>(read: () => T, otherwise: T): T {
   }
 }
 
-/** The heights rooms, spaces and storey walls stand at, whatever their outlines. A height that can't be read is NaN. */
-function heightsInUse(elements: Elements): number[] {
-  const heights: number[] = [];
-  const add = (read: () => number | null): void => {
-    const height = readOr(read, NaN);
-    if (height !== null) heights.push(height);
-  };
-  for (const room of elementsOfKind(elements, "room")) add(() => (elementLevel(elements, room)?.elevationMm ?? NaN) + roomBody(room).floorOffsetMm);
-  for (const space of elementsOfKind(elements, "space")) add(() => elementLevel(elements, space)?.elevationMm ?? NaN);
-  for (const wall of elementsOfKind(elements, "wall")) add(() => {
-    const span = wallSpan(wall);
-    return span.top - span.base <= PARAPET_MAX_MM ? null : (elementLevel(elements, wall)?.elevationMm ?? NaN) + span.base;
-  });
-  return heights;
+const isText = (value: unknown): boolean => value === undefined || value === null || typeof value === "string";
+
+/** The height of an element's level, mm: zero when it names none, NaN when what it stores can't be read. */
+function levelMm(elements: Elements, el: Slab | Room | Space | Wall): number {
+  const placed: unknown = "placement" in el && el.placement && "levelId" in el.placement ? el.placement.levelId : undefined;
+  if (![placed, "levelId" in el ? el.levelId : undefined, el.partition?.level].every(isText)) return NaN;
+  const level = elementLevel(elements, el);
+  if (!level) return 0;
+  return typeof level.elevationMm === "number" ? level.elevationMm : NaN;
 }
 
-/** The lowest and highest a slab's top can be. Not known when its level, height or thickness can't be read, or how far a slope rises without its outline. */
-function topReach(elements: Elements, slab: Slab): { readonly lowMm: number; readonly highMm: number } {
-  const anywhere = { lowMm: -Infinity, highMm: Infinity };
+/** An area placement's height above its level: zero when none is stored, NaN when it can't be read. */
+function offsetMm(el: Slab | Room): number {
+  const { placement } = el;
+  if (placement === null) return NaN;
+  const offset: unknown = placement && "offsetMm" in placement ? placement.offsetMm : undefined;
+  return offset === undefined ? 0 : typeof offset === "number" ? offset : NaN;
+}
+
+/** True when a stored slab, room, space or wall has everything its floor area and height are read from. */
+export function isWholeRecord(elements: Elements, el: Slab | Room | Space | Wall): boolean {
   return readOr(() => {
-    const level = elementLevel(elements, slab);
-    const { placement, thickness } = slab;
-    if (!level || placement?.kind !== "area" || ![level.elevationMm, placement.offsetMm, thickness].every(Number.isFinite)) return anywhere;
-    const lowMm = level.elevationMm + slabTopRange({ ...slab, outline: [] }).lowMm;
-    return { lowMm, highMm: placement.slope ? Infinity : lowMm };
-  }, anywhere);
+    if (!Number.isFinite(levelMm(elements, el))) return false;
+    if (el.kind === "slab") {
+      const top = slabTopRange({ ...el, outline: el.outline.filter(hasCoordinates) });
+      return isWholeOutline(el.outline) && Number.isFinite(offsetMm(el)) && Number.isFinite(top.lowMm + top.highMm);
+    }
+    if (el.kind === "room") return (el.outline === undefined || el.outline.length === 0 || isWholeOutline(el.outline)) && Number.isFinite(offsetMm(el));
+    // A space may be listed before it is drawn.
+    if (el.kind === "space") return el.bounds.kind === "none" || (el.bounds.kind === "rooms" ? Array.isArray(el.bounds.roomIds) : el.bounds.outline.length === 0 || isWholeOutline(el.bounds.outline));
+    const span = wallSpan(el);
+    return hasCoordinates(el.start) && hasCoordinates(el.end) && typeof el.height === "number" && Number.isFinite(span.top - span.base);
+  }, false);
+}
+
+/** The lowest and highest a damaged slab's top can be. How far a slope rises isn't known without the outline. */
+function topReach(elements: Elements, slab: Slab): { readonly lowMm: number; readonly highMm: number } {
+  const lowMm = readOr(() => (Number.isFinite(offsetMm(slab)) ? levelMm(elements, slab) : NaN) + slabTopRange({ ...slab, outline: [] }).lowMm, NaN);
+  if (!Number.isFinite(lowMm)) return { lowMm: -Infinity, highMm: Infinity };
+  return slab.placement?.kind === "area" && slab.placement.slope ? { lowMm: -Infinity, highMm: Infinity } : { lowMm, highMm: lowMm };
 }
 
 /**
@@ -213,11 +232,9 @@ function topReach(elements: Elements, slab: Slab): { readonly lowMm: number; rea
  *  - a pad, when it is small and beside a slab at its height that is in use.
  * Any other stays a floor: a wing or a whole building drawn only as slabs so
  * far keeps its area.
- * A slab with a damaged corner is sorted by its sound corners, but never left
- * out as a roof deck: its real shape isn't known, so the caller names it. A
- * sound slab that would be a roof deck if a damaged one lay under it stays
- * where it is and is listed in `mayBeRoofs`. So is every slab that nothing
- * shows is a floor, when a room, space or wall can't be read.
+ * Damaged records are sorted by what can be read of them, and a damaged slab is
+ * never left out as a roof deck. Every slab that the missing part could move
+ * from one group to another is in `inDoubt`, so the caller counts none of it.
  */
 export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlabs {
   const { elements } = model;
@@ -225,87 +242,119 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const sorted = activePackSet().memo("civil.buildingSlabs", () => new WeakMap<Elements, BuildingSlabs>());
   const held = sorted.get(elements);
   if (held) return held;
+  const damaged: (Slab | Room | Space | Wall)[] = [];
   const slabs: Floor[] = [];
-  const damaged: Slab[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
     if (!isLiveElement(slab) || !isBuildingSlab(elements, slab)) continue;
-    if (!isWholeOutline(slab.outline)) damaged.push(slab);
-    if (!Array.isArray(slab.outline) || slab.outline.length < 3) continue;
+    const sound = isWholeRecord(elements, slab);
+    if (!sound) damaged.push(slab);
     const shape = shapeOf(slab.outline);
-    const top = slabTopRange({ ...slab, outline: shape.outline });
-    const raisedMm = (top.lowMm + top.highMm) / 2;
-    const topMm = readOr(() => (slab.placement?.kind === "area" && slab.placement.offsetMm === null ? NaN : (elementLevel(elements, slab)?.elevationMm ?? 0) + raisedMm), NaN);
-    if (!Number.isFinite(topMm) && !damaged.includes(slab)) damaged.push(slab);
-    slabs.push({ ...shape, slab, raisedMm, damaged: shape.outline.length < slab.outline.length, topMm });
+    const top = readOr(() => slabTopRange({ ...slab, outline: shape.outline }), { lowMm: NaN, highMm: NaN });
+    const raisedMm = Number.isFinite(offsetMm(slab)) ? (top.lowMm + top.highMm) / 2 : NaN;
+    const topMm = readOr(() => levelMm(elements, slab), NaN) + raisedMm;
+    slabs.push({ ...shape, slab, raisedMm, sound, topMm, ...(sound ? { lowMm: topMm, highMm: topMm } : topReach(elements, slab)) });
   }
-  if (slabs.length === 0 || (slabs.length === 1 && damaged.every((slab) => slab === slabs[0]?.slab))) return { floors: slabs.map((s) => s.slab), pads: [], mayBeRoofs: new Set(), damaged, unreadable: [] };
-  const unreadable: (Room | Space | Wall)[] = [];
-  const reading = (el: Room | Space | Wall, read: () => void): void => {
-    if (!readOr(() => (read(), true), false)) unreadable.push(el);
-  };
 
+  /** Where people may use a floor, as damaged records show it. NaN is any height. */
+  const doubtfulMm: number[] = [];
+  const soundMm: number[] = [];
+  /** Reads a record, and keeps the height it stands at. A damaged one gives what can be read of it. */
+  const reading = (el: Room | Space | Wall, read: (sound: boolean) => number | null): void => {
+    const sound = isWholeRecord(elements, el);
+    if (!sound) damaged.push(el);
+    const height = sound ? read(true) : readOr(() => read(false), NaN);
+    if (height !== null) (sound ? soundMm : doubtfulMm).push(height);
+  };
   const rooms: RoomFloor[] = [];
-  for (const room of elementsOfKind(elements, "room")) reading(room, () => {
-    if (room.outline?.length > 0 && !isWholeOutline(room.outline)) unreadable.push(room);
-    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm: (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm });
-  });
-  for (const space of elementsOfKind(elements, "space")) reading(space, () => {
-    // A space that follows rooms is already here as its rooms.
-    if (space.bounds.kind === "rooms" || !("outline" in space.bounds) || space.bounds.outline.length === 0) return;
-    if (space.levelId && typeof space.levelId !== "string") throw new Error("A space without a level");
-    if (!isWholeOutline(space.bounds.outline)) unreadable.push(space);
-    rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
-  });
   const walls: StoreyWall[] = [];
-  for (const wall of elementsOfKind(elements, "wall")) reading(wall, () => {
-    const span = wallSpan(wall);
-    if (span.top - span.base <= PARAPET_MAX_MM) return;
-    const level = elementLevel(elements, wall);
-    if (![wall.start.x, wall.start.y, wall.end.x, wall.end.y].every(Number.isFinite)) throw new Error("A wall without ends");
-    walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base });
+  // One slab is a floor whatever stands on it, but a damaged record is still named.
+  for (const room of elementsOfKind(elements, "room")) reading(room, (sound) => {
+    const floorMm = levelMm(elements, room) + (sound ? roomBody(room).floorOffsetMm : offsetMm(room));
+    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm, sound });
+    return floorMm;
   });
-  // One slab is a floor whatever stands on it.
-  const unsure = slabs.length > 1 && unreadable.length > 0;
+  for (const space of elementsOfKind(elements, "space")) reading(space, (sound) => {
+    const floorMm = levelMm(elements, space);
+    // A space that follows rooms is already here as its rooms.
+    if (space.bounds.kind !== "rooms" && "outline" in space.bounds) rooms.push({ ...shapeOf(space.bounds.outline), floorMm, sound });
+    return floorMm;
+  });
+  for (const wall of elementsOfKind(elements, "wall")) reading(wall, (sound) => {
+    const span = wallSpan(wall);
+    if (span.top - span.base <= PARAPET_MAX_MM && typeof wall.height === "number") return null;
+    const level = elementLevel(elements, wall);
+    const baseMm = levelMm(elements, wall) + span.base;
+    if (hasCoordinates(wall.start) && hasCoordinates(wall.end)) walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm, sound });
+    return baseMm;
+  });
 
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
-  const used = new Set<Floor>();
-  for (const s of slabs) {
-    const standing = walls.filter((w) => near(w.baseMm, s.topMm));
-    // With fewer than three sound corners there is no middle to look from.
-    if (s.outline.length < 3) continue;
-    if (rooms.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || readOr(() => walledIn(elements, middleOf(s), standing), false)) used.add(s);
-  }
+  const inUse = (from: readonly RoomFloor[], by: readonly StoreyWall[], among: readonly Floor[]): Set<Floor> => {
+    const used = new Set<Floor>();
+    for (const s of among) {
+      const standing = by.filter((w) => near(w.baseMm, s.topMm));
+      // With fewer than three sound corners there is no middle to look from.
+      if (s.outline.length < 3) continue;
+      if (from.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || readOr(() => walledIn(elements, middleOf(s), standing), false)) used.add(s);
+    }
+    return used;
+  };
+  const used = slabs.length > 1 ? inUse(rooms, walls, slabs) : new Set<Floor>();
+  // What the sound records show by themselves.
+  const proven = damaged.length === 0 || slabs.length < 2 ? used : inUse(rooms.filter((r) => r.sound), walls.filter((w) => w.sound), slabs.filter((s) => s.sound));
 
-  const reaches = damaged.map((slab) => topReach(elements, slab));
-  const heights = reaches.length > 0 ? heightsInUse(elements) : [];
-  /** True with nothing over the slab. Null when a damaged record above stops the look. */
-  const openAbove = (s: Floor): boolean | null => readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement) === null, null);
-  /** The same two ways to be a roof deck as below, with a slab of unknown shape for the one under it. Heights that can't be read count as in reach. */
+  /** True with nothing over the slab. */
+  const open = (s: Floor): boolean => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement) === null;
+  const smallBeside = (s: Floor, o: Floor): boolean => s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline);
+  const reached = (heightMm: number, o: Floor): boolean => !(heightMm < o.lowMm - FLOOR_STEP_MM || heightMm > o.highMm + FLOOR_STEP_MM);
+  const lost = slabs.filter((s) => !s.sound);
+  /** True when people may use the slab: they do, or a record of a height where it lies can't show whether they do. */
+  const mayBeUsed = (o: Floor): boolean => proven.has(o) || doubtfulMm.some((h) => reached(h, o)) || (!o.sound && soundMm.some((h) => reached(h, o)));
+  /** What may lie under a slab. A damaged slab lies anywhere below its height. */
+  const mayBeUnder = (s: Floor): Floor[] => slabs.filter((o) => o !== s && o.lowMm < s.highMm - FLOOR_STEP_MM && (!s.sound || !o.sound || overlaps(s, o)));
+  // The kernel looks at the placement's outline first, so one that is whole there still shows what it covers.
+  const mayBeCovered = (s: Floor): boolean => lost.some((o) => o !== s && o.highMm > s.lowMm && !(o.lowMm === o.highMm && o.slab.placement?.kind === "area" && isWholeOutline(o.slab.placement.outline)));
   const mayBeRoof = (s: Floor): boolean => {
-    const under = reaches.filter((r) => !(r.lowMm >= s.topMm - FLOOR_STEP_MM));
-    if (!Number.isFinite(s.topMm)) return true;
-    if (s.damaged || under.length === 0) return false;
-    if (s.raisedMm > FLOOR_STEP_MM) return true;
-    if (!under.some((r) => heights.some((h) => !(h < r.lowMm - FLOOR_STEP_MM || h > r.highMm + FLOOR_STEP_MM)))) return false;
-    return openAbove(s) !== false;
+    if (damaged.length === 0 || proven.has(s)) return false;
+    const under = mayBeUnder(s);
+    return under.length > 0 && (!(s.raisedMm <= FLOOR_STEP_MM) || (under.some(mayBeUsed) && (!s.sound || mayBeCovered(s) || readOr(() => open(s), true))));
+  };
+  const mayBePad = (s: Floor): boolean => damaged.length > 0 && !proven.has(s)
+    && slabs.some((o) => o !== s && mayBeUsed(o) && o.lowMm <= s.highMm + FLOOR_STEP_MM && o.highMm >= s.lowMm - FLOOR_STEP_MM && (!o.sound || smallBeside(s, o)));
+  /** True when what is damaged could change where the slab belongs. */
+  const isInDoubt = (s: Floor, place: "floor" | "pad" | "roof"): boolean => {
+    if (!s.sound) return true;
+    if (damaged.length === 0 || proven.has(s)) return false;
+    if (place !== "floor" && doubtfulMm.some((h) => reached(h, s))) return true;
+    if (place === "roof") return !mayBeUnder(s).some((o) => o.sound && (s.raisedMm > FLOOR_STEP_MM || (proven.has(o) && !mayBeCovered(s))));
+    if (mayBeRoof(s)) return true;
+    if (place === "pad") return ![...proven].some((o) => near(o.topMm, s.topMm) && smallBeside(s, o));
+    return mayBePad(s);
   };
 
   const floors: Slab[] = [];
   const pads: Slab[] = [];
-  const mayBeRoofs = new Set<Slab>();
+  const inDoubt = new Set<Slab>();
+  const mayNotBeFloors = new Set<Slab>();
+  const placeOf = (s: Floor): "floor" | "pad" | "roof" => {
+    if (slabs.length < 2 || used.has(s) || s.outline.length < 3) return "floor";
+    const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
+    if (s.sound && under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && (damaged.length === 0 ? open(s) : readOr(() => open(s), false))))) return "roof";
+    return [...used].some((o) => near(o.topMm, s.topMm) && smallBeside(s, o)) ? "pad" : "floor";
+  };
   for (const s of slabs) {
-    if (used.has(s) || s.outline.length < 3) {
-      floors.push(s.slab);
+    const place = placeOf(s);
+    // A slab stored with fewer than three corners is only named: it has no shape to count or to run into.
+    if (!Array.isArray(s.slab.outline) || s.slab.outline.length < 3) {
+      inDoubt.add(s.slab);
       continue;
     }
-    const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
-    const isRoof = !unsure && !s.damaged && under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && openAbove(s)));
-    if (isRoof) continue;
-    if ([...used].some((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline))) pads.push(s.slab);
-    else floors.push(s.slab);
-    if (unsure || isRoof === null || mayBeRoof(s)) mayBeRoofs.add(s.slab);
+    if (place === "floor") floors.push(s.slab);
+    else if (place === "pad") pads.push(s.slab);
+    if (isInDoubt(s, place)) inDoubt.add(s.slab);
+    if (place === "floor" && (mayBeRoof(s) || mayBePad(s))) mayNotBeFloors.add(s.slab);
   }
-  const result: BuildingSlabs = { floors, pads, mayBeRoofs, damaged, unreadable: unsure ? unreadable : [] };
+  const result: BuildingSlabs = { floors, pads, inDoubt, mayNotBeFloors, damaged };
   sorted.set(elements, result);
   return result;
 }

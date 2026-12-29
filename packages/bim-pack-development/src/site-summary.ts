@@ -207,7 +207,7 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
     // ADA reads the parking inventory independently. Keep violations that
     // can already be established from the remaining measurements.
     for (const [index, row] of rows.entries()) {
-      if (row.key === "ada" || row.result === "does_not_meet") continue;
+      if (row.key === "ada" || row.result === "does_not_meet" || (row.key === "setbacks" && crosses) || (row.key === "easements" && overlaps)) continue;
       rows[index] = { ...row, result: null, value: "Incomplete building geometry", state: row.limit === null ? "not_set" : "unverified" };
     }
   }
