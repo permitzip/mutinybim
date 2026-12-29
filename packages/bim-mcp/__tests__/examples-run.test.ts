@@ -4673,6 +4673,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const zStart = (id: string) => field<{ z: number }>(r.model.elements[id], "start")!.z;
     const offset = (id: string) => field<number>(r.model.elements[id], "offsetMm")!;
     // Level 1: the tree at 10'-0" less 250 mm; the riser still starts on 1C-AH's supply, 20" up.
+    expect(offset("bearer-1c")).toBeCloseTo(10 * 304.8 - 250, 3);
     expect(offset("bt-1c")).toBeCloseTo(10 * 304.8 - 250, 3);
     for (const id of ["sr-1c-n", "sr-1c-s", "sr-1c-ne", "sr-1c-se"]) expect(offset(id)).toBeCloseTo(10 * 304.8 - 250, 3);
     expect(zStart("sa-1c-riser-s1")).toBeCloseTo(20 * 25.4, 3);
@@ -4683,7 +4684,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(field<{ start: { elementId: string } }>(r.model.elements["sa-2c-riser-s1"], "links")?.start.elementId).toBe("ah-2c");
     // The source riser was 250 mm longer before it was lowered; the copy's is 70 mm shorter than that.
     expect(z("sa-2c-riser-s1") - zStart("sa-2c-riser-s1")).toBeCloseTo(z("sa-1c-riser-s1") + 250 - zStart("sa-1c-riser-s1") - 70, 3);
-    expect(r.label).toBe("Lowered unit 1C 250 mm (15 pieces, 5 of them parts; sa-1c-riser-s1 stretched) and copied it to Level 2 70 mm lower (sa-2c-riser-s1 stretched)");
+    expect(r.label).toBe("Lowered unit 1C 250 mm (16 pieces, 6 of them parts; sa-1c-riser-s1 stretched) and copied it to Level 2 70 mm lower (sa-2c-riser-s1 stretched)");
   }, 120_000);
 
   it("air-schematic-fit: the supply air schematic fits the width asked, with its title and notes, one station per damper and caps with no airflow", async () => {

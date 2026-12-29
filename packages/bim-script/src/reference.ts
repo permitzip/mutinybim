@@ -7665,6 +7665,8 @@ export interface RiserCollection {
 export interface MoveRiserSpec { readonly riser: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
 export interface MovedRiser extends RiserCollection { readonly movedIds: readonly string[]; readonly delta: { readonly x: number; readonly y: number } }
 export interface ChangeHeightSpec {
+  /** Include supports declared by routes.setSupport on named runs that move. Defaults to false. A stretching riser's supports stay in place. */
+  readonly carrySupports?: boolean;
   /** The runs to raise or lower (run segment ids; fittings and parts may be named too). */
   readonly ids?: readonly string[];
   /** Also every run segment, run fitting and part read or made whose id starts with one of these. */

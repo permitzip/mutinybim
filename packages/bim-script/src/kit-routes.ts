@@ -571,6 +571,8 @@ export interface MovedRiser extends RiserCollection {
 const MOVE_RISER_OPTIONS = knownOptionKeys<MoveRiserSpec>({ riser: true, to: true, by: true });
 
 export interface ChangeHeightSpec {
+  /** Include supports declared by routes.setSupport on named runs that move. Defaults to false. A stretching riser's supports stay in place. */
+  readonly carrySupports?: boolean;
   /**
    * The runs to raise or lower (run segment ids; fittings and parts may be named too). Their fittings and taps go
    * with them, and so do the parts whose every connector joins something that moves.
@@ -587,7 +589,7 @@ export interface ChangedHeight extends HeightChangeSet {
   readonly by: number;
 }
 
-const CHANGE_HEIGHT_OPTIONS = knownOptionKeys<ChangeHeightSpec>({ ids: true, prefixes: true, by: true });
+const CHANGE_HEIGHT_OPTIONS = knownOptionKeys<ChangeHeightSpec>({ ids: true, prefixes: true, by: true, carrySupports: true });
 const HEIGHT_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
 /** `move_elements` takes at most this many ids in one edit. */
 const MAX_HEIGHT_CHANGE_IDS = 500;
@@ -1175,7 +1177,11 @@ export const routes = {
         ? `routes.changeHeight found nothing starting with ${prefixes.map((p) => `"${p}"`).join(", ")}. Read the kinds to move (reads.kinds: ["run_segment", "run_fitting", "part"]) or give ids.`
         : "routes.changeHeight needs ids or prefixes: the runs to raise or lower.");
     }
-    const set = onWorking(ctx, "routes.changeHeight", (m) => collectHeightChange(m.elements, ids));
+    const slice = sliceOf(ctx);
+    if (spec.carrySupports === true && !slice?.complete && !slice?.reads.kinds?.includes("part")) {
+      throw new ScriptReadError("routes.changeHeight with carrySupports needs part in reads.kinds to find the supports.");
+    }
+    const set = onWorking(ctx, "routes.changeHeight", (m) => collectHeightChange(m.elements, ids, spec));
     if (set.unmovableIds.length > 0) {
       throw new ScriptRunError(`routes.changeHeight moves run segments, run fittings and parts; ${set.unmovableIds.map((id) => `"${id}"`).join(", ")} ${set.unmovableIds.length === 1 ? "isn't one (or isn't in reads.kinds)" : "aren't (or aren't in reads.kinds)"}.`);
     }
