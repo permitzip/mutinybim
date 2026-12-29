@@ -12,6 +12,7 @@ import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { loadClasses } from "./catalog/load-classes";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
+import { transformerCandidates } from "./calc/transformer-candidates";
 import { electricalCheck, nodesBelow } from "./connections/check";
 import { ElectricalLoadEngine, hasIncompleteLoad, missingLoadText, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
 import { deviceLoad, distributionEquipment } from "./connections/panel";
@@ -494,6 +495,33 @@ function feederRead(model: ModelState, input: unknown) {
   };
 }
 
+const TRANSFORMER_INPUT = z.object({
+  panel: z.string().min(1).max(200).describe("The board to feed, or a transformer already placed, by id or name."),
+  source: z.string().min(1).max(200).optional().describe("The board it would be fed from, by id or name. Absent: the primary voltage and the fault current aren't checked."),
+  type_ids: z.array(z.string().min(1).max(200)).max(50).optional().describe("Part types to compare: ids in the model or library ids. Absent: every transformer type in the model."),
+  nec_edition: edition, occupancy, method, profile, facts,
+}).strict();
+
+/** `electrical.transformer_candidates`: the types compared with one board's need, or why they can't be. */
+export function transformerCandidatesRead(model: ModelState, input: unknown) {
+  const parsed = TRANSFORMER_INPUT.safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  const { data } = parsed, panelId = findPanelId(model.elements, data.panel);
+  if (!panelId) return noPanel(model.elements, data.panel);
+  const sourceId = data.source === undefined ? undefined : findPanelId(model.elements, data.source);
+  if (data.source !== undefined && !sourceId) return noPanel(model.elements, data.source);
+  const r = resolveModelElectricalRules(model, data.nec_edition, demandChoice(data));
+  if ("refused" in r) return r;
+  // The demand has to rest on a named edition: connected load alone would be a different question.
+  if (!r.edition) return { refused: "Say which NEC edition the project is under (2020 or 2023), or record code_of_record.electrical or jurisdiction on the model." };
+  const { report, refused } = electricalNodeSizingReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(data));
+  if (refused) return { refused, ...(report?.demand.sizingHold ? { sizingHold: report.demand.sizingHold } : {}) };
+  if (!report) return { refused: `${data.panel} has no load report.` };
+  const out = transformerCandidates(model, panelId, report, { ...(data.type_ids ? { typeIds: data.type_ids } : {}), ...(sourceId ? { sourceId } : {}) });
+  if ("refused" in out) return out;
+  return { ...out, rules: { id: report.rules.id, label: report.rules.label, placeholder: report.rules.placeholder }, ...(r.note ? { note: r.note } : {}) };
+}
+
 const RADIANCE_EXPORT_INPUT = z
   .object({
     skyModel: z.enum(["cie_overcast", "cie_clear", "cie_intermediate"]).optional(),
@@ -762,6 +790,7 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.rebalance_plan", label: "Phase moves that balance a panel", run: rebalanceRead },
   { id: "electrical.circuit_template_plan", label: "A room template's circuits for the units given", run: templateRead },
   { id: "electrical.feeder_proposal", label: "The feeder a panel's demand load needs", run: feederRead },
+  { id: "electrical.transformer_candidates", label: "Transformer types compared with a board's demand, voltage and phases: loading, full-load amps, %Z and secondary fault current; picks none", run: transformerCandidatesRead },
   { id: "electrical.supply_path", label: "Positive modeled path from a named distribution source to selected loads; single-path radial connectivity only", run: modeledSupplyPaths },
   { id: "electrical.outage", label: "What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why", run: outageRead },
   { id: "electrical.standby", label: "Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches", run: standbyRead },

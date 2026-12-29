@@ -1709,6 +1709,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["lighting-control-plan-symbol", "lighting control symbols", "switch symbols", "parts.starterTypes", "checks.clashReport"],
   },
   {
+    name: "transformer-candidates",
+    title: "Compare transformers for a board",
+    builds: "Compares the 45, 75 and 112.5 kVA library transformers with what LP-1 needs on the Showcase, fed from MDP: demand, voltage, phases, full-load amps and the secondary fault current from each product's %Z. Picks none and lists what is still open. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["transformer selection", "transformer candidates", "transformer size", "kVA", "step-down transformer", "impedance", "secondary fault current", "electrical.transformerCandidates", "G-942"],
+  },
+  {
     name: "electrical-outage",
     title: "Electrical outage",
     builds: "A panel MDP feeding HP-1, which feeds a rooftop unit and an office lighting circuit, then opens MDP-1,3,5 with ctx.read(\"electrical.outage\") and reports the panels, loads and rooms that lose power and what stays on (a battery-pack light) and why.",

@@ -19370,7 +19370,44 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface TransformerCandidatesSpec {
+  /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
+  readonly panel: string | PlacedPart;
+  /** The board it would be fed from. Absent: the primary voltage and the fault current aren't checked. */
+  readonly source?: string | PlacedPart;
+  /** Part types to compare, by library id (\`builtin:transformer-45kva@1\`) or by id in the model. Absent: every transformer type in the model. */
+  readonly types?: readonly string[];
+  readonly necEdition?: "2020" | "2023";
+  /** The rest are the demand choices \`ctx.read("electrical.loads", …)\` takes. */
+  readonly occupancy?: string;
+  readonly method?: string;
+  readonly profile?: string | Readonly<Record<string, unknown>>;
+  readonly facts?: Readonly<Record<string, number>>;
+}
+export type TransformerCandidatesResult = { readonly refused: string } | {
+  readonly refused?: undefined;
+  readonly for: string;
+  readonly source: string | null;
+  readonly basis: { readonly demandVa: number; readonly continuousVa: number; readonly system: string; readonly notes: readonly string[] };
+  readonly rules: { readonly id: string; readonly label: string; readonly placeholder: boolean };
+  /** Smallest rating first. The order isn't a recommendation. */
+  readonly candidates: readonly {
+    readonly typeId: string;
+    readonly name: string;
+    readonly kva: number | null;
+    readonly primary: string | null;
+    readonly secondary: string | null;
+    readonly result: TransformerCandidateCheck;
+    readonly checks: { readonly secondary: TransformerCandidateCheck; readonly primary: TransformerCandidateCheck; readonly load: TransformerCandidateCheck };
+    readonly reasons: readonly string[];
+    readonly loadingPercent: number | null;
+    readonly fullLoadA: { readonly primary: number; readonly secondary: number } | null;
+    readonly impedancePercent: number | null;
+    readonly secondaryFaultA: number | null;
+  }[];
+  readonly unresolved: readonly string[];
+};
+export type TransformerCandidateCheck = "matches" | "differs" | "not_known";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

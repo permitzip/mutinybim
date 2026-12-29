@@ -4843,6 +4843,13 @@ export default defineScript({
     topics: ["load basis", "electrical load list", "consumer list", "connected load", "real power", "apparent power", "VA", "watts", "coincidence", "inrush", "engineering handoff", "source pin", "missing inputs"],
   },
   {
+    name: "electrical.transformerCandidates",
+    summary: "Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model. Each type comes back with its loading as a percent of its kVA, full-load amps each side, its %Z when the type gives one, the fault current at its secondary terminals when the source's is known, a result (matches, differs or not_known) and the reasons. A result of matches covers only the checks made: with no source, checks.primary stays not_known. Read only. It picks none, adds no spare capacity and doesn't size the overcurrent protection; unresolved lists what is still open. A board with incomplete loads, or none, comes back as { refused }.",
+    signature: "transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult",
+    example: kitExampleSource("transformer-candidates"),
+    topics: ["transformer selection", "transformer candidates", "transformer size", "transformer kVA", "step-down transformer", "impedance", "percent Z", "secondary fault current", "full-load amps", "transformer loading"],
+  },
+  {
     name: "electrical.officeReceptacleMinimum2020",
     summary: "Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.",
     signature: "officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum",

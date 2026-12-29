@@ -261,6 +261,17 @@ function partNumber(elements: ModelElements, part: PartInstance, ...names: strin
   return null;
 }
 
+/**
+ * A transformer's %Z: the figure entered for it, else the one its catalogue type gives (`impedance_percent`). The
+ * nameplate governs, so an entered figure always wins.
+ */
+export function transformerImpedance(elements: ModelElements, part: PartInstance): { readonly percent: number; readonly from: "entered" | "product" } | null {
+  const entered = partNumber(elements, part, IMPEDANCE_PARAM, "z_pct", "impedance");
+  if (entered !== null) return { percent: entered, from: "entered" };
+  const product = partNumber(elements, part, "impedance_percent");
+  return product === null ? null : { percent: product, from: "product" };
+}
+
 /** One-line, panel and warning text all use the report's whole-amp precision. */
 export function faultCurrentKA(amps: number): number {
   return Math.round(amps) / 1000;
@@ -385,12 +396,12 @@ function nodeAt(elements: ModelElements, partId: string, memo: Map<string, Model
   let startA = parent.availableA;
   let system = parentInfo?.system ?? info.supply;
   if (parentInfo?.kind === "transformer") {
-    const z = partNumber(elements, parentPart, IMPEDANCE_PARAM, "z_pct", "impedance");
+    const impedance = transformerImpedance(elements, parentPart), z = impedance?.percent ?? null;
     const kva = parentInfo.kva;
     if (z === null || kva === null) return done(null, trail, `${parentInfo.name}'s ${z === null ? "impedance (%Z, from its nameplate)" : "kVA"} isn't entered, so the fault current on its secondary can't be calculated`);
     const phases: 1 | 3 = parentInfo.system.phases === 3 ? 3 : 1;
     const t = transformerFaultStep(startA, { kva, primaryV: parentInfo.supply.lineToLine, secondaryV: parentInfo.system.lineToLine, impedancePct: z, phases });
-    trail.push(`${parentInfo.name} secondary: ${kva} kVA, ${z}% Z, ${parentInfo.supply.lineToLine}/${parentInfo.system.lineToLine} V: f = ${round(t.f, 4)}, M = ${round(t.m, 4)} → ${amps(t.availableA)}`);
+    trail.push(`${parentInfo.name} secondary: ${kva} kVA, ${z}% Z${impedance?.from === "product" ? " (from the product data; the nameplate governs)" : ""}, ${parentInfo.supply.lineToLine}/${parentInfo.system.lineToLine} V: f = ${round(t.f, 4)}, M = ${round(t.m, 4)} → ${amps(t.availableA)}`);
     chain.push(`${parentInfo.name} ${kva} kVA ${z}%Z`);
     startA = t.availableA;
     system = parentInfo.system;
