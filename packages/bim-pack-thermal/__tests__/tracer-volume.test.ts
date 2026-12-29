@@ -29,3 +29,9 @@ it.each([
 ])("refuses damaged or mismatched volume %j", change => {
   expect(matchesTracerVolume({ ...data, playback: { ...data.playback, volume: { ...volume, ...change } } })).toBe(false);
 });
+
+it("refuses non-numeric or out-of-range bands before packing a run", () => {
+  for (const band of ["1", null, undefined, NaN, Infinity, 0.25, -1, 8]) {
+    expect(() => Reflect.apply(encodeTracerRuns, null, [[1, 1, band]])).toThrow("integer bands");
+  }
+});

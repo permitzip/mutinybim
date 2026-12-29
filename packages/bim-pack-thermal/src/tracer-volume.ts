@@ -28,8 +28,8 @@ export function encodeTracerRuns(values: readonly number[]): string {
   if (!Array.isArray(values) || !values.length || values.length > limit) throw Error("Give 1 to 131072 cell bands.");
   let result = "";
   for (let i = 0; i < values.length;) {
-    const band: number | undefined = values[i];
-    if (band === undefined || !Number.isInteger(band) || band < 0 || band > 7) throw Error("Use integer bands from 0 to 7.");
+    const band: unknown = values[i];
+    if (typeof band !== "number" || !Number.isInteger(band) || band < 0 || band > 7) throw Error("Use integer bands from 0 to 7.");
     let n = 1;
     while (n < 512 && values[i + n] === band) n++;
     const pair = band * 512 + n - 1;
