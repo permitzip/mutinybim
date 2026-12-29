@@ -121,6 +121,56 @@ describe("walk colliders", () => {
     expect(probe(120, 30)).toBeUndefined();
   });
 
+  it("refreshes precomputed floor bounds edited before the first Walk query", () => {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), material);
+    const { geometry } = floor;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const position = geometry.getAttribute("position");
+    for (let i = 0; i < position.count; i++) position.setX(i, position.getX(i) + 30);
+    position.needsUpdate = true;
+
+    const { root, index } = indexed(floor);
+    const ray = new THREE.Raycaster(new THREE.Vector3(30, 2, 0.125), new THREE.Vector3(0, -1, 0));
+    expect(ray.intersectObjects(index.forRays(30, 0, 0.5), false)[0]?.object).toBe(floor);
+    expect(index.forRays(0, 0, 0.5)).toEqual([]);
+
+    // Neither a second index nor an index-only revision needs another position scan.
+    const { boundingBox, boundingSphere } = geometry;
+    if (!boundingBox || !boundingSphere || !geometry.index) throw new Error("Expected bounded indexed floor");
+    const scan = jest.spyOn(boundingBox, "setFromArray");
+    const compute = jest.spyOn(geometry, "computeBoundingBox");
+    new ColliderSpatialIndex().rebuild([root]);
+    geometry.index.needsUpdate = true;
+    index.rebuild([root]);
+    expect(scan).not.toHaveBeenCalled();
+    expect(compute).not.toHaveBeenCalled();
+    expect(geometry.boundingSphere).toBe(boundingSphere);
+  });
+
+  it.each([1, 96])("finds a floor outside its previous bounds after its positions change (%i subdivisions)", (n) => {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10, n, n).rotateX(-Math.PI / 2), material);
+    const { root, index } = indexed(floor);
+    const hit = (x: number) => {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 2, 0.125), new THREE.Vector3(0, -1, 0));
+      return interactionHit(ray.intersectObjects(index.forRays(x, 0, 0.5), false)[0])?.object;
+    };
+    expect(hit(0)).toBe(floor);
+    const position = floor.geometry.getAttribute("position");
+    for (let i = 0; i < position.count; i++) position.setX(i, position.getX(i) + 30);
+    position.needsUpdate = true;
+    index.rebuild([root]);
+    expect(hit(30)).toBe(floor);
+    expect(hit(0)).toBeUndefined();
+
+    const replacement = position.clone();
+    for (let i = 0; i < replacement.count; i++) replacement.setX(i, replacement.getX(i) - 60);
+    floor.geometry.setAttribute("position", replacement);
+    index.rebuild([root]);
+    expect(hit(-30)).toBe(floor);
+    expect(hit(30)).toBeUndefined();
+  });
+
   it("reads as many triangles in a storey of 7,000 merged walls as in one of 60", () => {
     const near = (n: number) => trianglesOf(indexed(storey(n)).index.query(12, 12, 0.7));
     const small = near(5);

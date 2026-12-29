@@ -356,6 +356,40 @@ interface RunBounds {
   readonly maxZ: number;
 }
 
+// Three keeps a geometry's box and sphere across position edits. Refresh them
+// before the outer query can reject a moved floor, even when switching between
+// the camera's floor probe and Walk's own index. Index-only edits keep both.
+const boundedAt = new WeakMap<THREE.BufferGeometry, GeometryRevision>();
+
+function collisionBounds(geometry: THREE.BufferGeometry): THREE.Box3 | null {
+  if (!geometry.hasAttribute("position")) return null;
+  const revision = geometryRevision(geometry);
+  const previous = boundedAt.get(geometry);
+  if (previous !== revision) {
+    // Three doesn't tag precomputed bounds with the position version. Even
+    // before the first Walk, a buffer marked for upload may have moved.
+    const { position, positionVersion } = revision;
+    const moved = previous
+      ? previous.position !== position || previous.positionVersion !== positionVersion
+      : positionVersion > 0;
+    if (moved) {
+      geometry.boundingSphere = null;
+      // Scan packed xyz once without opening any triangle runs. Delegate
+      // transformed attribute formats and morph targets to Three.
+      if (geometry.boundingBox && position instanceof THREE.BufferAttribute &&
+          position.itemSize === 3 && !position.normalized && position.array instanceof Float32Array &&
+          !geometry.morphAttributes.position?.length) {
+        geometry.boundingBox.setFromArray(position.array);
+      } else {
+        geometry.computeBoundingBox();
+      }
+    }
+    boundedAt.set(geometry, revision);
+  }
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  return geometry.boundingBox;
+}
+
 /** Only the last placement and one plan rectangle per run. No vertices, materials or targets. */
 type RunCache = WeakMap<GeometryRevision, { world: THREE.Matrix4; bounds: RunBounds[] }>;
 
@@ -613,8 +647,7 @@ export class ColliderSpatialIndex {
           });
           return;
         }
-        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
-        const bounds = obj.geometry.boundingBox;
+        const bounds = collisionBounds(obj.geometry);
         if (!bounds) return;
         if (isInstancedMesh(obj)) {
           for (let i = 0; i < obj.count; i++) {
