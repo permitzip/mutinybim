@@ -5,6 +5,7 @@ import {
   openRebaseChild,
   branchWriteRefusal,
   forkState,
+  markCoordinationHistoryGap,
   pullRuleFor,
   type BimElement,
   type BranchRef,
@@ -143,6 +144,7 @@ export class InMemoryBranchHost {
   private recordsGeneration = 0;
   private readonly changeListeners = new Set<(what: InMemoryHostChange) => void>();
   private pendingPublishers = new Set<() => boolean>();
+  private publishers = new Map<string, ReturnType<typeof createDurableCoordinationPublisher>>();
 
   private constructor(
     readonly main: ServedModel,
@@ -260,7 +262,50 @@ export class InMemoryBranchHost {
       onPublished: (seq) => host.broadcastCoordinationChanged(seq),
       logPrefix: "[bim-sync]",
     });
+    host.publishers.set("main", mainPublisher);
     pendingPublishers.add(() => mainPublisher.hasPending());
+    // Codex R18 B1: On restart/restore, detect any committed revisions on Main or restored copies that were
+    // never published into the coordination board and record a durable gap so restored reads never falsely `holds`.
+    if (restored) {
+      const mainRev = Number(restored.main.head.revision);
+      const branchMap = new Map(restored.registry.branches.map((b) => [b.modelId, b] as const));
+      const missingGapLines: { readonly lineId: string; readonly rev: number }[] = [];
+      const curCoord = await registry.coordination(modelId);
+      if (
+        curCoord.publishedRevisions?.main !== undefined &&
+        mainRev > curCoord.publishedRevisions.main &&
+        (curCoord.historyGapLines?.main?.[1] ?? 0) < mainRev
+      ) {
+        missingGapLines.push({ lineId: "main", rev: mainRev });
+      }
+      const hasBoard =
+        curCoord.dependencies.length > 0 ||
+        curCoord.claims.length > 0 ||
+        curCoord.publishedRevisions !== undefined;
+      if (hasBoard) {
+        for (const [copyModelId, own] of Object.entries(restored.copies ?? {})) {
+          if (own.length === 0) continue;
+          const ref = branchMap.get(copyModelId);
+          if (!ref || ref.state !== "open") continue;
+          const maxOwnRev = Math.max(...own.map((c) => Number(c.revision)));
+          const pubRev = Math.max(ref.baseRevision, curCoord.publishedRevisions?.[ref.branchId] ?? 0);
+          if (maxOwnRev > pubRev && (curCoord.historyGapLines?.[ref.branchId]?.[1] ?? 0) < maxOwnRev) {
+            missingGapLines.push({ lineId: ref.branchId, rev: maxOwnRev });
+          }
+        }
+      }
+      if (missingGapLines.length > 0) {
+        await registry.changeCoordination(modelId, (st) => {
+          let next = st;
+          for (const g of missingGapLines) {
+            if ((next.historyGapLines?.[g.lineId]?.[1] ?? 0) < g.rev) {
+              next = markCoordinationHistoryGap(next, g.lineId, g.rev);
+            }
+          }
+          return next;
+        });
+      }
+    }
     sequencer.onCommit((changeset) => {
       host.changed("edit");
       mainPublisher.onCommit(changeset);
@@ -303,7 +348,28 @@ export class InMemoryBranchHost {
     const base = await this.baseModelId();
     for (;;) {
       const generation = this.recordsGeneration;
-      const registry = this.pendingRecords?.registry ?? this.registry.snapshot();
+      const rawRegistry = this.pendingRecords?.registry ?? this.registry.snapshot();
+      const pendingLines: { readonly lineId: string; readonly rev: number }[] = [];
+      for (const [lineId, pub] of this.publishers) {
+        if (pub.hasPending()) {
+          pendingLines.push({ lineId, rev: pub.pendingMaxRevision() });
+        }
+      }
+      let registry = rawRegistry;
+      if (pendingLines.length > 0) {
+        const curCoord = rawRegistry.coordination?.[base] ?? (await this.registry.coordination(base));
+        let patched = curCoord;
+        for (const p of pendingLines) {
+          patched = markCoordinationHistoryGap(patched, p.lineId, p.rev);
+        }
+        registry = {
+          ...rawRegistry,
+          coordination: {
+            ...(rawRegistry.coordination ?? {}),
+            [base]: patched,
+          },
+        };
+      }
       const replacement = this.pendingRecords?.replacement;
       const copies: Record<string, readonly Changeset[]> = {};
       for (const ref of registry.branches) {
@@ -795,6 +861,7 @@ export class InMemoryBranchHost {
       logPrefix: "[bim-sync]",
     });
     onBranchRebased = (next) => branchPublisher.resetHead(next);
+    this.publishers.set(ref.branchId, branchPublisher);
     this.pendingPublishers.add(() => branchPublisher.hasPending());
     sequencer.onCommit((changeset) => branchPublisher.onCommit(changeset));
     sequencer.onDurable((rev) => branchPublisher.onDurable(rev));

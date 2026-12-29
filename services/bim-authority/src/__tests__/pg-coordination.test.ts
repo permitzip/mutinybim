@@ -16,6 +16,19 @@ import { EMPTY_COORDINATION_STATE, upsertCoordinationClaim, type CoordinationAct
 import { PgCoordinationStore } from "../pg-coordination";
 import type { Sql } from "../pg-store";
 
+/** Simulates PostgreSQL `jsonb` key ordering (shorter keys first, then lexicographical) so tests catch key-order bugs. */
+function simulateJsonbReorder(value: unknown): unknown {
+  if (value === null || value === undefined || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(simulateJsonbReorder);
+  const rec = value as Record<string, unknown>;
+  const keys = Object.keys(rec).sort((a, b) => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0));
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    if (rec[k] !== undefined) out[k] = simulateJsonbReorder(rec[k]);
+  }
+  return out;
+}
+
 function makeFakeSql(tableExists: boolean) {
   const rows = new Map<string, unknown>();
   let locked = Promise.resolve();
@@ -30,18 +43,18 @@ function makeFakeSql(tableExists: boolean) {
       const id = String(values[0]);
       if (query.includes("for update")) lockCount += 1;
       const hit = rows.get(id);
-      return Promise.resolve(hit === undefined ? [] : [{ state: structuredClone(hit) }]);
+      return Promise.resolve(hit === undefined ? [] : [{ state: simulateJsonbReorder(structuredClone(hit)) }]);
     }
     if (query.startsWith("insert into bim.model_coordination")) {
       const id = String(values[0]);
       const payload = (values[1] as { value: unknown }).value;
-      if (!rows.has(id)) rows.set(id, structuredClone(payload));
+      if (!rows.has(id)) rows.set(id, simulateJsonbReorder(structuredClone(payload)));
       return Promise.resolve([]);
     }
     if (query.startsWith("update bim.model_coordination")) {
       const payload = (values[0] as { value: unknown }).value;
       const id = String(values[1]);
-      rows.set(id, structuredClone(payload));
+      rows.set(id, simulateJsonbReorder(structuredClone(payload)));
       return Promise.resolve([]);
     }
     return Promise.reject(new Error(`Unexpected SQL: ${query}`));

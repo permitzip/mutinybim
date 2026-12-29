@@ -597,7 +597,7 @@ export const modelSliceSchema = z.object({
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
   branchCoordination: sliceBranchCoordinationSchema.optional(),
-  coordinationPolicy: z.looseObject({ routine: z.enum(["autonomous", "ask_each_time"]) }).optional(),
+  coordinationPolicy: z.looseObject({ routine: z.string().min(1) as z.ZodType<import("@permitzip/bim-kernel").CoordinationPolicy["routine"]> }).optional(),
   orderedVariants: variantReviewSchema.optional(),
   compareToBase: compareToBaseSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),

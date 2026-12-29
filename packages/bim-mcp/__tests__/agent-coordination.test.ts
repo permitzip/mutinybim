@@ -1111,6 +1111,36 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
           d.baseline_drifts?.some((dr) => dr.elementId === "rtu-3" && dr.previous === 10800 && dr.next === 12400),
         ),
       ).toBe(true);
+
+      // Claude R18 B1: Nested private notes on governed records (determinations) MUST NEVER leak into the coordination board,
+      // `bim_model_summary`, or `branches.coordination(ctx)`!
+      await mech.save(
+        `ctx.edit({ type: "record_determination", determinationId: "det-r19", subject: { kind: "element", id: "rtu-3" }, key: "fire_rating", value: "2-hour", title: "Shaft fire rating", reasoning: "IBC 713.4", decidedBy: "Ann", confidence: "high", status: "recorded" });`,
+        undefined,
+        "{ all: true }",
+      );
+      const annB = (await mech.save(`branches.create(ctx, { name: "Ann Notes Branch" });`)).saved.branch as { id: string };
+      const benB = (await struct.save(`branches.create(ctx, { name: "Ben Watch Branch" });`)).saved.branch as { id: string };
+      await struct.save(
+        `branches.dependOn(ctx, { kind: "element", elementIds: ["det-r19"], assumption: "Watch determination det-r19" });`,
+        benB.id,
+      );
+      await mech.save(
+        `ctx.edit({ type: "set_record_notes", recordId: "det-r19", privateNote: { partyId: "ann-party", text: "SECRET-NOTE-R19-NEVER-LEAK" } });`,
+        annB.id,
+        "{ all: true }",
+      );
+      const benSum = await struct.call("bim_model_summary", { branch: benB.id });
+      expect(JSON.stringify(benSum)).not.toContain("SECRET-NOTE-R19-NEVER-LEAK");
+      const benBoard = reported(
+        await struct.run(
+          'ctx.report("board", branches.coordination(ctx));',
+          benB.id,
+          `{ coordination: { focusLine: ${JSON.stringify(annB.id)} } }`,
+        ),
+      );
+      expect(benBoard).toBeDefined();
+      expect(JSON.stringify(benBoard)).not.toContain("SECRET-NOTE-R19-NEVER-LEAK");
     } finally {
       await Promise.all(agents.map((a) => a.close()));
       await models.close();

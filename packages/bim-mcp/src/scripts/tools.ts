@@ -1317,8 +1317,12 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const coordinationAvailable = typeof session.coordinationAvailable === "function" && session.coordinationAvailable();
+    const coordFocusLine =
+      typeof script.reads.coordination === "object" && script.reads.coordination !== null
+        ? script.reads.coordination.focusLine
+        : undefined;
     const coord = script.reads.coordination !== undefined && coordinationAvailable
-      ? await readBranchCoordination(helpers, extra, args, session, SCRIPT_COORDINATION_LIMITS)
+      ? await readBranchCoordination(helpers, extra, args, session, SCRIPT_COORDINATION_LIMITS, coordFocusLine)
       : undefined;
     if (coord) pinApplyLines(coordinationLines(coord, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const liveCoordPolicy =

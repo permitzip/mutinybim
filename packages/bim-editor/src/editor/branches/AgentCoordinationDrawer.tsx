@@ -107,12 +107,38 @@ function formatDeltaVal(v: unknown, unit?: string): string {
     const num = Number.isInteger(v) ? v.toLocaleString('en-US') : Number(v.toFixed(2)).toLocaleString('en-US')
     return shownUnit ? `${num} ${shownUnit}` : num
   }
-  if (typeof v === 'string') return shownUnit ? `${v} ${shownUnit}` : v
+  if (typeof v === 'string') {
+    if (v.startsWith('obj:')) return 'updated definition'
+    return shownUnit ? `${v} ${shownUnit}` : v
+  }
   if (typeof v === 'boolean') return v ? 'yes' : 'no'
-  if (typeof v === 'object' && v !== null && 'x' in v && 'y' in v) {
-    const pt = v as { x: number; y: number; z?: unknown }
-    const coords = typeof pt.z === 'number' ? `(${Math.round(pt.x)}, ${Math.round(pt.y)}, ${Math.round(pt.z)})` : `(${Math.round(pt.x)}, ${Math.round(pt.y)})`
-    return `${coords}${shownUnit ? ` ${shownUnit}` : ''}`
+  if (typeof v === 'object' && v !== null) {
+    if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? '' : 's'}`
+    if ('x' in v && 'y' in v) {
+      const pt = v as { x: number; y: number; z?: unknown }
+      const coords = typeof pt.z === 'number' ? `(${Math.round(pt.x)}, ${Math.round(pt.y)}, ${Math.round(pt.z)})` : `(${Math.round(pt.x)}, ${Math.round(pt.y)})`
+      return `${coords}${shownUnit ? ` ${shownUnit}` : ''}`
+    }
+    const rec = v as Record<string, unknown>
+    if (typeof rec.kind === 'string' && typeof rec.elementId === 'string') {
+      const extras: string[] = []
+      if (typeof rec.side === 'string') extras.push(rec.side)
+      if (typeof rec.stationMm === 'number') extras.push(`${Math.round(rec.stationMm).toLocaleString('en-US')} mm`)
+      return `${rec.kind} ${rec.elementId}${extras.length > 0 ? ` (${extras.join(', ')})` : ''}`
+    }
+    const parts: string[] = []
+    for (const k of Object.keys(rec).sort().slice(0, 4)) {
+      const item = rec[k]
+      if (item === undefined || item === null) continue
+      const text =
+        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
+          ? String(item)
+          : Array.isArray(item)
+            ? `${item.length} items`
+            : '…'
+      parts.push(`${k}: ${text}`)
+    }
+    return parts.length > 0 ? parts.join(', ').slice(0, 64) : 'updated'
   }
   return JSON.stringify(v).slice(0, 64)
 }

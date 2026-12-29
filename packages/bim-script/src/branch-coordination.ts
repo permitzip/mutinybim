@@ -176,7 +176,7 @@ const decisionViewSchema: z.ZodType<DecisionViewItem> = z.looseObject({
 export const sliceBranchCoordinationSchema: z.ZodType<SliceBranchCoordination> = z.looseObject({
   note: z.string(),
   currentLine: z.looseObject({ id: z.string(), name: z.string() }),
-  policy: z.looseObject({ routine: z.enum(["autonomous", "ask_each_time"]) }),
+  policy: z.looseObject({ routine: z.string().min(1) as z.ZodType<SliceBranchCoordination["policy"]["routine"]> }),
   latestSeq: z.number().int().min(0),
   lastSeenSeq: z.number().int().min(0),
   claims: z.array(claimViewSchema),

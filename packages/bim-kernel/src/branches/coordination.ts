@@ -9,6 +9,7 @@ import {
   nearDisciplineIds,
 } from "../disciplines/registry";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
+import { filterPrivateNotesFor } from "../graph/record-bedrock";
 import { networkOf } from "../network";
 import { partitionOf } from "../partition";
 import { MAIN_LINE_ID } from "../questions/across-lines";
@@ -269,6 +270,8 @@ export interface CoordinationState {
   readonly touchedByLine?: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, readonly [number, number]>>>>>>;
   /** Lines whose `touchedByLine` index hit the safety cap and therefore cannot be assumed untouched after trimming. */
   readonly touchedOverflowLines?: readonly string[];
+  /** Highest committed model revision published into the coordination board per line (for crash/restart gap detection). */
+  readonly publishedRevisions?: Readonly<Record<string, number>>;
   readonly claims: readonly CoordinationClaim[];
   readonly dependencies: readonly CoordinationDependency[];
   readonly events: readonly CoordinationChangeEvent[];
@@ -442,6 +445,7 @@ export const coordinationStateSchema: z.ZodType<CoordinationState> = z.looseObje
   historyGapLines: z.record(z.string(), z.tuple([z.number().int().min(0), z.number().int().min(0)])).optional(),
   touchedByLine: z.record(z.string(), z.record(z.string(), z.record(z.string(), z.tuple([z.number().int().min(0), z.number().int().min(0)])))).optional(),
   touchedOverflowLines: z.array(z.string()).optional(),
+  publishedRevisions: z.record(z.string(), z.number().int().min(0)).optional(),
   claims: z.array(claimSchema),
   dependencies: z.array(dependencySchema),
   events: z.array(eventSchema),
@@ -527,6 +531,9 @@ export function readCoordinationState(raw: unknown): { readonly state: Coordinat
   const overflowParsed = z.array(z.string()).safeParse(obj.touchedOverflowLines);
   const touchedOverflowLines = overflowParsed.success && overflowParsed.data.length > 0 ? overflowParsed.data : undefined;
   if (obj.touchedOverflowLines !== undefined && !overflowParsed.success) dropped += 1;
+  const pubRevParsed = z.record(z.string(), z.number().int().min(0)).safeParse(obj.publishedRevisions);
+  const publishedRevisions = pubRevParsed.success && Object.keys(pubRevParsed.data).length > 0 ? pubRevParsed.data : undefined;
+  if (obj.publishedRevisions !== undefined && !pubRevParsed.success) dropped += 1;
   return {
     state: {
       version: 1,
@@ -536,6 +543,7 @@ export function readCoordinationState(raw: unknown): { readonly state: Coordinat
       ...(historyGapLines ? { historyGapLines } : {}),
       ...(touchedByLine ? { touchedByLine } : {}),
       ...(touchedOverflowLines ? { touchedOverflowLines } : {}),
+      ...(publishedRevisions ? { publishedRevisions } : {}),
       claims,
       dependencies,
       events,
@@ -1817,11 +1825,28 @@ export function appendCoordinationEvents(
   events: readonly Omit<CoordinationChangeEvent, "seq">[],
   opts?: {
     readonly sourceLine?: string;
+    readonly sourceRevision?: number;
     readonly authoritativeTouched?: readonly AuthoritativeTouchedEntry[];
   },
 ): { readonly state: CoordinationState; readonly added: readonly CoordinationChangeEvent[] } {
   const hasAuthTouched = Boolean(opts?.sourceLine && opts.authoritativeTouched && opts.authoritativeTouched.length > 0);
-  if (events.length === 0 && !hasAuthTouched) return { state, added: [] };
+  const nextPublishedRevisions =
+    opts?.sourceLine && opts.sourceRevision !== undefined && opts.sourceRevision > 0
+      ? {
+          ...(state.publishedRevisions ?? {}),
+          [opts.sourceLine]: Math.max(state.publishedRevisions?.[opts.sourceLine] ?? 0, opts.sourceRevision),
+        }
+      : state.publishedRevisions;
+  const publishedChanged =
+    opts?.sourceLine !== undefined &&
+    opts.sourceRevision !== undefined &&
+    opts.sourceRevision > (state.publishedRevisions?.[opts.sourceLine] ?? 0);
+  if (events.length === 0 && !hasAuthTouched) {
+    return {
+      state: publishedChanged && nextPublishedRevisions ? { ...state, publishedRevisions: nextPublishedRevisions } : state,
+      added: [],
+    };
+  }
   // Idempotent commit-event dedupe: never duplicate events for the same (sourceLine, sourceRevision, elementId, kind).
   const existingCommitKeys = new Set<string>();
   for (const ev of state.events) {
@@ -1836,7 +1861,12 @@ export function appendCoordinationEvents(
     existingCommitKeys.add(key);
     return true;
   });
-  if (fresh.length === 0 && !hasAuthTouched) return { state, added: [] };
+  if (fresh.length === 0 && !hasAuthTouched) {
+    return {
+      state: publishedChanged && nextPublishedRevisions ? { ...state, publishedRevisions: nextPublishedRevisions } : state,
+      added: [],
+    };
+  }
   let seq = state.nextSeq;
   const added: CoordinationChangeEvent[] = fresh.map((e) => ({ ...e, seq: seq++ }));
   const lastAdded = added[added.length - 1];
@@ -1863,6 +1893,7 @@ export function appendCoordinationEvents(
       ...(touchedNext.touchedByLine ? { touchedByLine: touchedNext.touchedByLine } : {}),
       ...(touchedNext.historyGapLines ? { historyGapLines: touchedNext.historyGapLines } : {}),
       ...(touchedNext.historyGapSeq !== undefined ? { historyGapSeq: touchedNext.historyGapSeq } : {}),
+      ...(nextPublishedRevisions ? { publishedRevisions: nextPublishedRevisions } : {}),
     },
     added,
   };
@@ -2320,12 +2351,79 @@ function paramMetaForValueField(model: ModelState, el: BimElement, field: string
   return undefined;
 }
 
+/** Key-order-independent canonical JSON serializer for baseline, checkpoint, and storage comparisons (safe across jsonb key reordering). */
+export function canonicalCoordinationJson(v: unknown): string {
+  if (v === undefined || v === null) return "null";
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) return "null";
+    return Object.is(v, -0) ? "0" : String(v);
+  }
+  if (typeof v === "boolean" || typeof v === "string") return JSON.stringify(v);
+  if (Array.isArray(v)) {
+    return `[${v.map((item) => canonicalCoordinationJson(item)).join(",")}]`;
+  }
+  if (typeof v === "object") {
+    const rec = v as Record<string, unknown>;
+    const keys = Object.keys(rec).sort();
+    const parts: string[] = [];
+    for (const k of keys) {
+      const val = rec[k];
+      if (val === undefined) continue;
+      parts.push(`${JSON.stringify(k)}:${canonicalCoordinationJson(val)}`);
+    }
+    return `{${parts.join(",")}}`;
+  }
+  return "null";
+}
+
+function stripPrivateNotesDeep(value: unknown): unknown {
+  if (value === null || value === undefined || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => stripPrivateNotesDeep(item));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (k === "privateNote" || k === "privateNotes") continue;
+    if (v !== undefined) out[k] = stripPrivateNotesDeep(v);
+  }
+  return out;
+}
+
+function sanitizeElementForCoordination(el: BimElement): BimElement {
+  return filterPrivateNotesFor(el, null);
+}
+
 function sameSimpleValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) < 1e-6;
   if (typeof a !== typeof b || a === null || b === null) return false;
-  if (typeof a === "object") return JSON.stringify(a) === JSON.stringify(b);
+  if (typeof a === "object") return canonicalCoordinationJson(a) === canonicalCoordinationJson(b);
   return false;
+}
+
+function formatObjectDeltaValue(v: Record<string, unknown>, units: UnitSystem = "metric"): string {
+  if (typeof v.x === "number" && typeof v.y === "number") {
+    return typeof v.z === "number"
+      ? `(${Math.round(v.x)}, ${Math.round(v.y)}, ${Math.round(v.z)})`
+      : `(${Math.round(v.x)}, ${Math.round(v.y)})`;
+  }
+  if (typeof v.kind === "string" && typeof v.elementId === "string") {
+    const extras: string[] = [];
+    if (typeof v.side === "string") extras.push(v.side);
+    if (typeof v.stationMm === "number") extras.push(lengthText(v.stationMm, units));
+    return `${v.kind} ${v.elementId}${extras.length > 0 ? ` (${extras.join(", ")})` : ""}`;
+  }
+  const parts: string[] = [];
+  for (const k of Object.keys(v).sort().slice(0, 4)) {
+    const item = v[k];
+    if (item === undefined || item === null) continue;
+    const text =
+      typeof item === "string" || typeof item === "number" || typeof item === "boolean"
+        ? String(item)
+        : Array.isArray(item)
+          ? `${item.length} items`
+          : "…";
+    parts.push(`${k}: ${text}`);
+  }
+  return parts.length > 0 ? parts.join(", ").slice(0, 80) : "updated";
 }
 
 function formatDeltaValue(v: unknown, unit?: string): string {
@@ -2335,9 +2433,16 @@ function formatDeltaValue(v: unknown, unit?: string): string {
     const formatted = Number.isInteger(v) ? v.toLocaleString("en-US") : Number(v.toFixed(2)).toLocaleString("en-US");
     return shownUnit ? `${formatted} ${shownUnit}` : formatted;
   }
-  if (typeof v === "string") return shownUnit ? `${v} ${shownUnit}` : v;
+  if (typeof v === "string") {
+    if (v.startsWith("obj:")) return "updated definition";
+    return shownUnit ? `${v} ${shownUnit}` : v;
+  }
   if (typeof v === "boolean") return v ? "true" : "false";
-  return JSON.stringify(v).slice(0, 80);
+  if (typeof v === "object" && !Array.isArray(v)) {
+    return formatObjectDeltaValue(v as Record<string, unknown>);
+  }
+  if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`;
+  return canonicalCoordinationJson(v).slice(0, 80);
 }
 
 function pointAtKey(el: BimElement, key: string): { readonly x: number; readonly y: number; readonly z: number } | null {
@@ -2412,13 +2517,29 @@ function outlineFingerprint(el: BimElement): string | null {
   return pts.length > 0 ? pts.join(";") : null;
 }
 
+const CANONICAL_IGNORE_KEYS = new Set<string>([
+  "version",
+  "authoredRev",
+  "revision",
+  "updatedAt",
+  "createdAt",
+  "privateNote",
+  "privateNotes",
+  "ownerId",
+  "provenance",
+  "valueBasis",
+  "schemaVersion",
+  "locked",
+]);
+
 function canonicalElementContent(el: BimElement): string {
+  const safe = sanitizeElementForCoordination(el);
   const clean: Record<string, unknown> = {};
-  for (const k of Object.keys(el).sort()) {
-    if (k === "version" || k === "authoredRev") continue;
-    clean[k] = Reflect.get(el, k);
+  for (const k of Object.keys(safe).sort()) {
+    if (CANONICAL_IGNORE_KEYS.has(k)) continue;
+    clean[k] = stripPrivateNotesDeep(Reflect.get(safe, k));
   }
-  return JSON.stringify(clean);
+  return canonicalCoordinationJson(clean);
 }
 
 function unitForScalarKey(key: string): string | undefined {
@@ -2460,9 +2581,10 @@ const COORDINATION_META_OR_HANDLED_KEYS = new Set<string>([
 
 function compactObjectFingerprint(raw: unknown): unknown {
   if (raw === null || typeof raw !== "object") return raw;
+  const safe = stripPrivateNotesDeep(raw);
   try {
-    const json = JSON.stringify(raw);
-    if (json.length <= 512) return raw;
+    const json = canonicalCoordinationJson(safe);
+    if (json.length <= 512) return safe;
     let hash = 2166136261;
     for (let i = 0; i < json.length; i += 1) {
       hash ^= json.charCodeAt(i);
@@ -2474,15 +2596,46 @@ function compactObjectFingerprint(raw: unknown): unknown {
   }
 }
 
+/** Extracts a deterministic fingerprint of a part type's structural geometry/definition (excluding parameter values already tracked separately). */
+function definitionGeometryFingerprint(el: BimElement): string | undefined {
+  if (el.kind !== "part_type") return undefined;
+  const rawDef: unknown = Reflect.get(el, "definition");
+  if (!rawDef || typeof rawDef !== "object" || Array.isArray(rawDef)) return undefined;
+  const filtered: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawDef as Record<string, unknown>)) {
+    if (
+      k === "typeValues" ||
+      k === "typeParams" ||
+      k === "instanceParams" ||
+      k === "params" ||
+      k === "privateNote" ||
+      k === "privateNotes"
+    ) {
+      continue;
+    }
+    if (v !== undefined) filtered[k] = stripPrivateNotesDeep(v);
+  }
+  if (Object.keys(filtered).length === 0) return undefined;
+  const json = canonicalCoordinationJson(filtered);
+  let hash = 2166136261;
+  for (let i = 0; i < json.length; i += 1) {
+    hash ^= json.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `obj:${json.length}:${(hash >>> 0).toString(16)}`;
+}
+
 function extractElementDeltas(
-  before: BimElement | undefined,
-  after: BimElement,
+  rawBefore: BimElement | undefined,
+  rawAfter: BimElement,
   modelBefore: ModelState,
   modelAfter: ModelState,
   watchedFields?: ReadonlySet<string>,
 ): PropertyDelta[] {
   const deltas: PropertyDelta[] = [];
-  if (!before) return deltas;
+  if (!rawBefore) return deltas;
+  const before = sanitizeElementForCoordination(rawBefore);
+  const after = sanitizeElementForCoordination(rawAfter);
 
   const scalarKeys = [
     "mark", "name", "typeId", "levelId", "systemId", "hostId", "sectionName", "wallType", "material",
@@ -2544,6 +2697,12 @@ function extractElementDeltas(
   const nextOutline = outlineFingerprint(after);
   if ((prevOutline !== null || nextOutline !== null) && prevOutline !== nextOutline) {
     deltas.push({ field: "outline", label: "outline", previous: prevOutline, next: nextOutline });
+  }
+
+  const prevDefGeo = definitionGeometryFingerprint(before);
+  const nextDefGeo = definitionGeometryFingerprint(after);
+  if ((prevDefGeo !== undefined || nextDefGeo !== undefined) && prevDefGeo !== nextDefGeo) {
+    deltas.push({ field: "geometry", label: "type geometry", previous: prevDefGeo ?? null, next: nextDefGeo ?? null });
   }
 
   // Capture any other direct own properties changed on the element (e.g. mount, cuts, custom attributes).
@@ -2684,8 +2843,9 @@ export function captureElementBaseline(
   const out: Record<string, Record<string, unknown>> = {};
   const units = unitSystemOf(model);
   for (const id of elementIds) {
-    const el = model.elements[id];
-    if (!el || (el as { deleted?: boolean }).deleted) continue;
+    const rawEl = model.elements[id];
+    if (!rawEl || (rawEl as { deleted?: boolean }).deleted) continue;
+    const el = sanitizeElementForCoordination(rawEl);
     const bag = readValuesRecord(el, model);
     const snap: Record<string, unknown> = {};
     if (fields && fields.length > 0) {
@@ -2722,6 +2882,8 @@ export function captureElementBaseline(
       }
       const outFp = outlineFingerprint(el);
       if (outFp) snap.outline = outFp;
+      const defGeoFp = definitionGeometryFingerprint(el);
+      if (defGeoFp) snap.geometry = defGeoFp;
       for (const [k, v] of Object.entries(bag).slice(0, 512)) snap[k] = v;
       // Align whole-element snapshot coverage with authoritative own-key diffing (e.g. mount, insulation, custom properties).
       for (const key of Object.keys(el).sort()) {
@@ -2849,20 +3011,22 @@ export function extractAuthoritativeTouchedFromChangeset(input: {
     if (a === undefined || b === undefined || a === null || b === null) return false;
     if (typeof a !== "object" || typeof b !== "object") return false;
     try {
-      return JSON.stringify(a) === JSON.stringify(b);
+      return canonicalCoordinationJson(stripPrivateNotesDeep(a)) === canonicalCoordinationJson(stripPrivateNotesDeep(b));
     } catch {
       return false;
     }
   };
 
   for (const id of input.changedIds) {
-    const after = input.after.elements[id];
-    if (!after || IGNORED_DIFF_KINDS.has(after.kind)) continue;
-    const before = input.before.elements[id];
-    if (!before || (before as { deleted?: boolean }).deleted) {
+    const rawAfter = input.after.elements[id];
+    if (!rawAfter || IGNORED_DIFF_KINDS.has(rawAfter.kind)) continue;
+    const rawBefore = input.before.elements[id];
+    if (!rawBefore || (rawBefore as { deleted?: boolean }).deleted) {
       out.push({ elementId: id, kind: "changed", created: true, fields: [], revision: input.sourceRevision });
       continue;
     }
+    const before = sanitizeElementForCoordination(rawBefore);
+    const after = sanitizeElementForCoordination(rawAfter);
     const fields = new Set<string>();
     const addField = (k: string) => {
       if (k === "*") {
@@ -2903,6 +3067,11 @@ export function extractAuthoritativeTouchedFromChangeset(input: {
     const nextOutline = outlineFingerprint(after);
     if ((prevOutline !== null || nextOutline !== null) && prevOutline !== nextOutline) {
       addField("outline");
+    }
+    const prevDefGeo = definitionGeometryFingerprint(before);
+    const nextDefGeo = definitionGeometryFingerprint(after);
+    if ((prevDefGeo !== undefined || nextDefGeo !== undefined) && prevDefGeo !== nextDefGeo) {
+      addField("geometry");
     }
     const prevVals = readValuesRecord(before, input.before);
     const nextVals = readValuesRecord(after, input.after);
@@ -3237,8 +3406,10 @@ export interface CoordinationViewer {
   readonly canManageRecords?: boolean;
   /** True when the viewer may read restricted/private document excerpts. */
   readonly canViewRestrictedSources?: boolean;
-  /** False when some open readable branches could not be loaded for live baseline verification (prevents false `holds`). */
+  /** False when some open readable branches could not be loaded for live baseline verification (legacy board-wide flag). */
   readonly allOpenReadableBranchesChecked?: boolean;
+  /** True while committed edits on this model still have in-flight or failed coordination publications. */
+  readonly hasPendingCoordination?: boolean;
   /** Optional live snapshot reader for comparing dependency baselines against readable other lines. */
   readonly readLiveBaseline?: (
     lineId: string,
@@ -4906,10 +5077,26 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     //   so a gap/overflow on the target only causes `unverified` if its live snapshot could not be loaded.
     // - Untargeted dependencies track per-line verification watermarks (`dep.verifiedGapLines[lineId]`) so reviewing one branch
     //   never clears another branch's unresolved gap, and verifying live heads clears overflow/gap watermarks cleanly.
+    const hasElementWatch = Boolean(dep.elementIds && dep.elementIds.length > 0);
+    const trackedElementIds: readonly string[] | undefined =
+      dep.elementIds && dep.elementIds.length > 0
+        ? dep.elementIds
+        : dep.kind === "question" && dep.questionId
+          ? [dep.questionId]
+          : undefined;
+    const trackedFields: readonly string[] | undefined =
+      dep.elementIds && dep.elementIds.length > 0
+        ? dep.fields
+        : dep.kind === "question" && dep.questionId
+          ? ["status", "answer"]
+          : dep.fields;
+    const hasTrackedModelWatch = Boolean(trackedElementIds && trackedElementIds.length > 0);
     const depHistoryGapLines: string[] = [];
     let depHasLegacyHistoryGap = false;
     const verifiedGapFor = (lineId: string): number => dep.verifiedGapLines?.[lineId] ?? 0;
-    if (!effectiveTargetLine) {
+    // Decision-only dependencies without element watches live directly in `state.decisions` and are unaffected by model-commit publish gaps.
+    const subjectToModelPublishGaps = hasTrackedModelWatch || dep.kind !== "decision";
+    if (!effectiveTargetLine && subjectToModelPublishGaps) {
       const legacyOverflowWatermark = Math.max(historyGapSeq, state.trimmedBeforeSeq ?? 0, latestSeq);
       if (state.historyGapLines && Object.keys(state.historyGapLines).length > 0) {
         for (const lineId of otherReadableLineIds) {
@@ -4927,7 +5114,6 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         }
       }
     }
-    const hasElementWatch = Boolean(dep.elementIds && dep.elementIds.length > 0);
     const reviewedAbsentSet = new Set<string>(dep.reviewedAbsentIds ?? []);
     const hasExplicitAbsent =
       dep.baselinePresence !== undefined && Object.values(dep.baselinePresence).some((present) => present === false);
@@ -4946,7 +5132,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     // large branch (e.g. >4,000 elements on Main) stay quietly `holds`, while any differing value stays `unverified`
     // and surfaces its exact differing deltas + frozen snapshot in `historyGapDetails`.
     const historyGapDetails: DependencyGapDetail[] = [];
-    if (depHistoryGapLines.length > 0 && viewer.readLiveBaseline && hasBaseline && hasElementWatch && dep.elementIds) {
+    if (depHistoryGapLines.length > 0 && viewer.readLiveBaseline && hasBaseline && hasTrackedModelWatch && trackedElementIds) {
       const readGapMeta = (lineId: string) =>
         viewer.readLiveFieldMeta
           ? (elId: string, field: string) => viewer.readLiveFieldMeta?.(lineId, elId, field)
@@ -4960,7 +5146,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         const gapLine = depHistoryGapLines[i];
         if (!gapLine) continue;
         const gapLineName = viewer.readableLines.get(gapLine) ?? (gapLine === MAIN_LINE_ID ? "Main" : gapLine);
-        const gapSnap = viewer.readLiveBaseline(gapLine, dep.elementIds, dep.fields);
+        const gapSnap = viewer.readLiveBaseline(gapLine, trackedElementIds, trackedFields);
         if (!gapSnap) {
           historyGapDetails.unshift({ line: gapLine, lineName: gapLineName, drifts: [] });
           continue;
@@ -4978,7 +5164,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         } else {
           const gapRev = viewer.readLiveRevision?.(gapLine);
           const gapPres: Record<string, boolean> = {};
-          for (const elId of dep.elementIds) gapPres[elId] = elId in gapSnap;
+          for (const elId of trackedElementIds) gapPres[elId] = elId in gapSnap;
           historyGapDetails.unshift({
             line: gapLine,
             lineName: gapLineName,
@@ -5008,8 +5194,11 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     );
     let baselineDrifts: PropertyDelta[] = [];
     let liveChecked = false;
+    // Per-dependency completeness: only pending publication, closed contributors, or THIS dependency's own
+    // incomplete/unloaded lines mark it `unverified` (never failing unrelated dependencies on large projects).
     let verificationIncomplete =
-      viewer.allOpenReadableBranchesChecked === false ||
+      viewer.hasPendingCoordination === true ||
+      (viewer.hasPendingCoordination === undefined && viewer.allOpenReadableBranchesChecked === false) ||
       targetClosedWithoutFollow ||
       closedUnmergedContributor ||
       depHistoryIncomplete;
@@ -5027,12 +5216,12 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     } => {
       const baseFields = modifiedFieldsByLineEl.get(lineId);
       const baseSeqs = latestFieldSeqByLineEl.get(lineId);
-      if (!baseFields || !dep.elementIds || dep.elementIds.length === 0) {
+      if (!baseFields || !trackedElementIds || trackedElementIds.length === 0) {
         return { fieldsByEl: baseFields, fieldSeqsByEl: baseSeqs };
       }
       const scopedFields = new Map<string, Set<string>>();
       const scopedSeqs = new Map<string, Map<string, number>>();
-      for (const elId of dep.elementIds) {
+      for (const elId of trackedElementIds) {
         const directFields = baseFields.get(elId);
         const directSeqs = baseSeqs?.get(elId);
         let mergedFields: Set<string> | undefined;
@@ -5067,7 +5256,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       return { fieldsByEl: scopedFields, fieldSeqsByEl: scopedSeqs };
     };
 
-    if (viewer.readLiveBaseline && hasBaseline && hasElementWatch && dep.elementIds) {
+    if (viewer.readLiveBaseline && hasBaseline && hasTrackedModelWatch && trackedElementIds) {
       const explicitTarget = dep.targetLine && dep.targetLine !== "any" ? dep.targetLine : undefined;
       let targetLines: string[];
       if (explicitTarget) {
@@ -5094,17 +5283,16 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
             activeLines.add(ev.sourceLine);
           }
         }
-        // Claude R12 B2 + Codex R13 B1/B2 (late-joiner & shared-type uncapped matching): Include open readable
-        // lines recorded in durable `touchedByLine` for any watched element/type/field.
-        const depWatchIds = new Set<string>([...(dep.elementIds ?? []), ...(dep.derivedElementIds ?? [])]);
-        for (const elId of dep.elementIds ?? []) {
+        // Include open readable lines recorded in durable `touchedByLine` for any watched element/type/field.
+        const depWatchIds = new Set<string>([...trackedElementIds, ...(dep.derivedElementIds ?? [])]);
+        for (const elId of trackedElementIds) {
           const viewerTid = viewer.readElementTypeId?.(viewer.line, elId);
           if (viewerTid) depWatchIds.add(viewerTid);
         }
         const depNormFields =
-          dep.fields && dep.fields.length > 0
+          trackedFields && trackedFields.length > 0
             ? new Set(
-                dep.fields.flatMap((f) => [
+                trackedFields.flatMap((f) => [
                   normalizeFieldKey(f),
                   normalizeFieldKey(f.includes(".") ? f.slice(f.indexOf(".") + 1) : f),
                 ]),
@@ -5113,13 +5301,14 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         for (const lineId of otherReadableLineIds) {
           const lineMod = modifiedFieldsByLineEl.get(lineId);
           const lineRem = removedByLineEl.get(lineId);
+          const lineApp = latestAppearSeqByLineEl.get(lineId);
           const lineWatchIds = new Set<string>(depWatchIds);
-          for (const elId of dep.elementIds ?? []) {
+          for (const elId of trackedElementIds) {
             const lineTid = viewer.readElementTypeId?.(lineId, elId);
             if (lineTid) lineWatchIds.add(lineTid);
           }
           for (const elId of lineWatchIds) {
-            if (lineRem?.has(elId)) {
+            if (lineRem?.has(elId) || (hasExplicitAbsent && lineApp?.has(elId))) {
               activeLines.add(lineId);
               break;
             }
@@ -5129,7 +5318,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
               activeLines.add(lineId);
               break;
             }
-            const metaLabels = (dep.fields ?? [])
+            const metaLabels = (trackedFields ?? [])
               .map((f) => viewer.readLiveFieldMeta?.(lineId, elId, f)?.label ?? viewer.readLiveFieldMeta?.(viewer.line, elId, f)?.label)
               .filter((s): s is string => Boolean(s))
               .map(normalizeFieldKey);
@@ -5140,8 +5329,8 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           }
         }
         if (hasExplicitAbsent) {
-          // If watching an absent element, check open readable branches so appearance on any branch is caught.
-          for (const lineId of otherReadableLineIds) activeLines.add(lineId);
+          // For an unreviewed missing element (not an accepted deletion), also check Main so pre-existing elements are found.
+          if (viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID)) activeLines.add(MAIN_LINE_ID);
         }
         targetLines = [...activeLines];
       }
@@ -5158,10 +5347,18 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
               }
             : undefined;
       for (const lineId of targetLines) {
-        const snap = viewer.readLiveBaseline(lineId, dep.elementIds, dep.fields);
+        const snap = viewer.readLiveBaseline(lineId, trackedElementIds, trackedFields);
         if (!snap) {
-          if (!hasExplicitAbsent || explicitTarget || contributingExternalLines.has(lineId)) {
-            verificationIncomplete = true;
+          verificationIncomplete = true;
+          // Expose unloaded candidate line in `historyGapLines` / `historyGapDetails` so UI (`Load live diff`)
+          // and scripts (`reads: { coordination: { focusLine } }`) can load it on demand instead of looping.
+          if (!depHistoryGapLines.includes(lineId)) depHistoryGapLines.push(lineId);
+          if (!historyGapDetails.some((g) => g.line === lineId)) {
+            historyGapDetails.push({
+              line: lineId,
+              lineName: viewer.readableLines.get(lineId) ?? (lineId === MAIN_LINE_ID ? "Main" : lineId),
+              drifts: [],
+            });
           }
           continue;
         }
@@ -5170,8 +5367,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         const lineRemoved = removedByLineEl.get(lineId);
         const lineRemoveSeqs = latestRemoveSeqByLineEl.get(lineId);
         const lineAppearSeqs = latestAppearSeqByLineEl.get(lineId);
-        // Claude R11 B1 / Codex R11 B2: Always restrict untargeted sibling comparison to the exact
-        // `(element, field)` pairs that line actually modified (with `part_type` fields resolved uncapped).
+        // Restrict untargeted sibling comparison to the exact `(element, field)` pairs that line actually modified.
         const compareScope = explicitTarget
           ? {
               checkRemovals: true as const,
@@ -5228,7 +5424,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           liveSourceRevision = viewer.readLiveRevision?.(lineId);
           liveBaseline = snap;
           const lp: Record<string, boolean> = {};
-          for (const elId of dep.elementIds) lp[elId] = elId in snap;
+          for (const elId of trackedElementIds) lp[elId] = elId in snap;
           livePresence = lp;
           break;
         } else {
@@ -5236,7 +5432,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         }
       }
     }
-    // Claude B1 + Codex B4: Suppress an `element_changed` event ONLY when EVERY watched element touched by the event
+    // Suppress an `element_changed` event ONLY when EVERY watched element touched by the event
     // AND EVERY matched delta field is explicitly present in `dep.baseline` and equals the branch's current live snapshot.
     if (liveCleanSnaps.size > 0 && matching.length > 0 && dep.baseline) {
       matching = matching.filter((ev) => {
@@ -5253,16 +5449,16 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     }
     // When status is `changed` via events without `baselineDrifts` yet, capture the live snapshot for the latest event's line
     // so the UI can freeze the exact reviewed values shown to the person.
-    if (matching.length > 0 && !liveSourceLine && viewer.readLiveBaseline && hasElementWatch && dep.elementIds) {
+    if (matching.length > 0 && !liveSourceLine && viewer.readLiveBaseline && hasTrackedModelWatch && trackedElementIds) {
       const latestEv = matching[matching.length - 1];
       if (latestEv && viewer.readableLines.has(latestEv.sourceLine)) {
-        const snap = viewer.readLiveBaseline(latestEv.sourceLine, dep.elementIds, dep.fields);
+        const snap = viewer.readLiveBaseline(latestEv.sourceLine, trackedElementIds, trackedFields);
         if (snap) {
           liveSourceLine = latestEv.sourceLine;
           liveSourceRevision = viewer.readLiveRevision?.(latestEv.sourceLine);
           liveBaseline = snap;
           const lp: Record<string, boolean> = {};
-          for (const elId of dep.elementIds) lp[elId] = elId in snap;
+          for (const elId of trackedElementIds) lp[elId] = elId in snap;
           livePresence = lp;
         }
       }

@@ -395,7 +395,7 @@ export default defineScript({
 
 ## branches.coordination
 
-Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy. Declare `reads: { coordination: true }`. Strictly read-only: creates no claims or notifications. Restricted branches and private sources are omitted or redacted. `null` when the server keeps no coordination board.
+Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy. Declare `reads: { coordination: true }` (or `{ coordination: { focusLine } }` to prioritize one branch's live diff). Strictly read-only: creates no claims or notifications. Restricted branches and private sources are omitted or redacted. `null` when the server keeps no coordination board.
 
 ```ts
 coordination(ctx: ScriptContext, filter?: BranchCoordinationFilter): SliceBranchCoordination | null

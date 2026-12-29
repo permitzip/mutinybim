@@ -49,7 +49,7 @@ import {
   type LineageStore,
 } from "@permitzip/bim-sync/lineages";
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
-import { ForkHistoryError, applyChangeset, branchAcceptsEdits, branchClosedMessage, branchModelId, parseBranchModelId, releaseClaimsOnClosedLine, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
+import { ForkHistoryError, applyChangeset, branchAcceptsEdits, branchClosedMessage, branchModelId, markCoordinationHistoryGap, parseBranchModelId, releaseClaimsOnClosedLine, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { authorityProtocol } from "./authority-protocol";
 import { bindServedModelState, ensureFirstPartyAddOns, setInstalledPacks, touchesModelSetup } from "./packs";
@@ -700,7 +700,36 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     onPublished: broadcastCoordinationChanged,
     logPrefix: "[bim-authority]",
   });
-  registerPendingCoordinationCheck(baseModelId, modelId, () => coordPublisher.hasPending());
+  let startupReconciling = false;
+  const sourceLineId = branchRef?.branchId ?? "main";
+  const initialHeadRev = Number(head.revision);
+  if (coordinationReady && branchRegistry.coordination && branchRegistry.changeCoordination) {
+    startupReconciling = true;
+    void branchRegistry
+      .coordination(baseModelId)
+      .then(async (coordState) => {
+        const pubRev = coordState.publishedRevisions?.[sourceLineId];
+        const needsGap =
+          branchRef !== null && branchRef !== undefined
+            ? initialHeadRev > Math.max(branchRef.baseRevision, pubRev ?? 0) &&
+              (coordState.dependencies.length > 0 || coordState.claims.length > 0 || coordState.publishedRevisions !== undefined)
+            : pubRev !== undefined && initialHeadRev > pubRev;
+        if (needsGap && (coordState.historyGapLines?.[sourceLineId]?.[1] ?? 0) < initialHeadRev) {
+          await branchRegistry.changeCoordination?.(baseModelId, (st) =>
+            (st.historyGapLines?.[sourceLineId]?.[1] ?? 0) < initialHeadRev
+              ? markCoordinationHistoryGap(st, sourceLineId, initialHeadRev)
+              : st,
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        console.error("[bim-authority] startup coordination revision check failed", { modelId, err });
+      })
+      .finally(() => {
+        startupReconciling = false;
+      });
+  }
+  registerPendingCoordinationCheck(baseModelId, modelId, () => startupReconciling || coordPublisher.hasPending());
   onRebased = (next) => {
     headNow = next;
     coordPublisher.resetHead(next);

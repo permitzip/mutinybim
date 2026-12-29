@@ -55,6 +55,7 @@ function stateOf(answer: BranchServerMessage | undefined) {
 export function coordinationLines(
   coord: Pick<CoordinationView, "claims" | "dependencies" | "relevantChanges" | "decisions" | "pendingConfirmations"> | null | undefined,
   here: string,
+  focusLine?: string,
 ): string[] {
   if (!coord) return [];
   const ordered: string[] = [];
@@ -64,6 +65,7 @@ export function coordinationLines(
     seen.add(id);
     ordered.push(id);
   };
+  add(focusLine);
   for (const dep of coord.dependencies) {
     for (const ev of dep.matchingEvents) add(ev.sourceLine);
     for (const drift of dep.baselineDrifts ?? []) add(drift.sourceLine);
@@ -233,12 +235,18 @@ export async function readBranchCoordination(
   target: { readonly project_id: string },
   session: AgentSession,
   limits: CoordinationReadLimits,
+  focusLine?: string,
 ): Promise<SliceBranchCoordination | null> {
   if (!servesCoordination(session)) return null;
   const endsAt = Date.now() + limits.waitMs;
-  const reply = stateOf(await inTime(session.request({ type: "coordination_read" }), endsAt));
+  const reply = stateOf(
+    await inTime(
+      session.request({ type: "coordination_read", ...(focusLine ? { focusLine } : {}) }),
+      endsAt,
+    ),
+  );
   const here = hereId(session);
-  const others = coordinationLines(reply.view, here);
+  const others = coordinationLines(reply.view, here, focusLine);
   const probe: HostLineProbe =
     others.length > 0
       ? await probeHostLines(host, extra, target, session.model().modelId, others, limits.opens, Math.max(0, endsAt - Date.now()))

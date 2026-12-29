@@ -74,6 +74,7 @@ export function useCoordinationBoard(
   refreshKey?: number | string | null,
 ) {
   const [nonce, setNonce] = useState(0)
+  const [focusedLine, setFocusedLine] = useState<string | null>(null)
   const [answer, setAnswer] = useState<{
     readonly channel: BranchChannel
     readonly nonce: number
@@ -94,7 +95,11 @@ export function useCoordinationBoard(
       return
     }
     let live = true
-    ask(channel, { type: 'coordination_read', includeDone: true }, 'coordination_state').then(
+    ask(
+      channel,
+      { type: 'coordination_read', includeDone: true, ...(focusedLine ? { focusLine: focusedLine } : {}) },
+      'coordination_state',
+    ).then(
       (got) => {
         if (!live) return
         setAnswer({ channel, nonce, state: { status: 'ready', view: got.view, policy: got.policy } })
@@ -113,7 +118,7 @@ export function useCoordinationBoard(
     return () => {
       live = false
     }
-  }, [channel, available, nonce, refreshKey])
+  }, [channel, available, nonce, refreshKey, focusedLine])
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
 
@@ -250,6 +255,7 @@ export function useCoordinationBoard(
   const loadLine = useCallback(
     async (lineId: string) => {
       if (!channel) throw new Error('Not connected to the model server yet.')
+      setFocusedLine(lineId)
       const got = await ask(channel, { type: 'coordination_read', includeDone: true, focusLine: lineId }, 'coordination_state')
       applyReply(got)
       return got

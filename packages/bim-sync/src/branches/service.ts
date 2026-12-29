@@ -18,6 +18,7 @@ import {
   branchClosedMessage,
   branchModelId,
   buildCoordinationView,
+  canonicalCoordinationJson,
   captureElementBaseline,
   claimInputProblem,
   confirmCoordinationDecision,
@@ -235,8 +236,13 @@ export async function recordCommittedCoordinationChanges(input: {
   };
   let watchedElementIds: Set<string> | undefined;
   let watchedFields: Set<string> | undefined;
+  let hasTrackedBoard = false;
   try {
     const current = await input.registry.coordination(input.baseModelId);
+    hasTrackedBoard =
+      current.dependencies.length > 0 ||
+      current.claims.length > 0 ||
+      current.publishedRevisions !== undefined;
     const otherActiveClaims = current.claims.filter((c) => c.line !== input.sourceLine && c.status !== "done");
     if (current.dependencies.length > 0 || otherActiveClaims.length > 0) {
       watchedElementIds = new Set<string>();
@@ -288,15 +294,17 @@ export async function recordCommittedCoordinationChanges(input: {
     ...(watchedElementIds && watchedElementIds.size > 0 ? { watchedElementIds } : {}),
     ...(watchedFields && watchedFields.size > 0 ? { watchedFields } : {}),
   });
-  if (events.length === 0 && authoritativeTouched.length === 0 && !input.markHistoryGap) return { addedCount: 0, latestSeq: 0 };
+  if (events.length === 0 && authoritativeTouched.length === 0 && !input.markHistoryGap && !hasTrackedBoard) {
+    return { addedCount: 0, latestSeq: 0 };
+  }
   let addedCount = 0;
   const next = await input.registry.changeCoordination(input.baseModelId, (state) => {
     const baseState = input.markHistoryGap
       ? markCoordinationHistoryGap(state, input.sourceLine, input.historyGapRevision ?? input.changeset.revision)
       : state;
-    if (events.length === 0 && authoritativeTouched.length === 0) return baseState;
     const res = appendCoordinationEvents(baseState, events, {
       sourceLine: input.sourceLine,
+      sourceRevision: input.changeset.revision,
       authoritativeTouched,
     });
     addedCount = res.added.length;
@@ -429,6 +437,13 @@ export function createDurableCoordinationPublisher(opts: {
   return {
     hasPending(): boolean {
       return pending.size > 0 || unrecoverableFailure || needsGapMarker;
+    },
+    pendingMaxRevision(): number {
+      let maxRev = failedGapRevision;
+      for (const rev of pending.keys()) {
+        if (rev > maxRev) maxRev = rev;
+      }
+      return maxRev;
     },
     resetHead(next: ModelState): void {
       prevHead = next;
@@ -1322,12 +1337,17 @@ export class BranchService {
     const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
     const lineName = this.branch?.name ?? "Main";
 
-    // Load live heads for readable open lines relevant to baseline-tracked dependencies (bounded to 12 lines),
+    // Load live heads for readable open lines relevant to baseline-tracked dependencies (bounded to 24 lines in batches),
     // plus the current line's head for model-derived baseline parameter labels and display units.
     const liveHeads = new Map<string, ModelState>();
-    let allOpenReadableBranchesChecked = !(this.opts.hasPendingCoordination?.() === true);
+    const hasPendingCoordination = this.opts.hasPendingCoordination?.() === true;
+    let allOpenReadableBranchesChecked = !hasPendingCoordination;
+    const trackedIdsForDep = (d: import("@permitzip/bim-kernel").CoordinationDependency): readonly string[] | undefined =>
+      d.elementIds && d.elementIds.length > 0 ? d.elementIds : d.kind === "question" && d.questionId ? [d.questionId] : undefined;
+    const trackedFieldsForDep = (d: import("@permitzip/bim-kernel").CoordinationDependency): readonly string[] | undefined =>
+      d.elementIds && d.elementIds.length > 0 ? d.fields : d.kind === "question" && d.questionId ? ["status", "answer"] : d.fields;
     const myBaselineDeps = state.dependencies.filter(
-      (d) => d.line === currentLine && (d.baseline || d.baselinePresence) && d.elementIds && d.elementIds.length > 0,
+      (d) => d.line === currentLine && (d.baseline || d.baselinePresence) && (trackedIdsForDep(d)?.length ?? 0) > 0,
     );
     if (myBaselineDeps.length > 0 && this.opts.head) {
       const ownHead = await this.opts.head().catch(() => null);
@@ -1343,9 +1363,31 @@ export class BranchService {
       ) {
         candidateLines.add(extra.focusLine);
       }
-      const watchedSet = new Set<string>();
-      let needsAbsentScan = false;
+      const normFieldTok = (f: string) =>
+        f.trim().toLowerCase().replace(/^values\./, "").replace(/^typevalues\./, "").replace(/[\s-]+/g, "_");
+      // Map watched element/type id -> Set of normalized watched fields, or `null` meaning whole-element watch (any field).
+      const watchedFieldScope = new Map<string, Set<string> | null>();
+      const addWatchedScope = (id: string, fields: readonly string[] | undefined, headForMeta?: ModelState) => {
+        if (!fields || fields.length === 0) {
+          watchedFieldScope.set(id, null);
+          return;
+        }
+        const cur = watchedFieldScope.get(id);
+        if (cur === null) return;
+        const set = cur ?? new Set<string>();
+        for (const f of fields) {
+          set.add(normFieldTok(f));
+          const dot = f.indexOf(".");
+          if (dot > 0) set.add(normFieldTok(f.slice(dot + 1)));
+          const metaLbl = headForMeta ? fieldMetaForElement(headForMeta, id, f)?.label : undefined;
+          if (metaLbl) set.add(normFieldTok(metaLbl));
+        }
+        watchedFieldScope.set(id, set);
+      };
+      const absentWatchedIds = new Set<string>();
       for (const dep of myBaselineDeps) {
+        const depIds = trackedIdsForDep(dep) ?? [];
+        const depFields = trackedFieldsForDep(dep);
         if (dep.baselineLine && dep.baselineLine !== currentLine && readableLines.has(dep.baselineLine) && !closedLines.has(dep.baselineLine)) {
           candidateLines.add(dep.baselineLine);
         }
@@ -1358,8 +1400,10 @@ export class BranchService {
             }
           }
         }
-        if (dep.baselinePresence && Object.values(dep.baselinePresence).some((p) => p === false)) {
-          needsAbsentScan = true;
+        if (dep.baselinePresence) {
+          for (const [elId, present] of Object.entries(dep.baselinePresence)) {
+            if (present === false) absentWatchedIds.add(elId);
+          }
         }
         if (dep.targetLine && dep.targetLine !== "any") {
           if (mergedLines.has(dep.targetLine)) {
@@ -1368,31 +1412,64 @@ export class BranchService {
             candidateLines.add(dep.targetLine);
           }
         } else {
-          for (const id of dep.elementIds ?? []) {
-            watchedSet.add(id);
-            const curEl = liveHeads.get(currentLine)?.elements[id];
+          const ownHead = liveHeads.get(currentLine);
+          for (const id of depIds) {
+            addWatchedScope(id, depFields, ownHead);
+            const curEl = ownHead?.elements[id];
             if (curEl && curEl.kind === "part") {
               const tid = (curEl as { typeId?: unknown }).typeId;
-              if (typeof tid === "string" && tid.length > 0) watchedSet.add(tid);
+              if (typeof tid === "string" && tid.length > 0) addWatchedScope(tid, depFields, ownHead);
             }
           }
-          for (const id of dep.derivedElementIds ?? []) watchedSet.add(id);
+          for (const id of dep.derivedElementIds ?? []) addWatchedScope(id, depFields, ownHead);
         }
       }
-      if (watchedSet.size > 0) {
+      if (watchedFieldScope.size > 0) {
         for (const ev of state.events) {
           if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
           if (ev.kind !== "element_changed" && ev.kind !== "element_removed") continue;
-          if ((ev.elementId && watchedSet.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => watchedSet.has(id))) {
+          const hitIds: string[] = [];
+          if (ev.elementId && watchedFieldScope.has(ev.elementId)) hitIds.push(ev.elementId);
+          for (const cid of ev.connectedIds ?? []) {
+            if (watchedFieldScope.has(cid)) hitIds.push(cid);
+          }
+          if (hitIds.length === 0) continue;
+          if (ev.kind === "element_removed" || ev.created === true || ev.deltas.length === 0) {
             candidateLines.add(ev.sourceLine);
+            continue;
+          }
+          for (const hid of hitIds) {
+            const allowed = watchedFieldScope.get(hid);
+            if (allowed === null) {
+              candidateLines.add(ev.sourceLine);
+              break;
+            }
+            if (
+              allowed &&
+              ev.deltas.some(
+                (d) =>
+                  d.field === "geometry" ||
+                  allowed.has(normFieldTok(d.field)) ||
+                  (d.label !== undefined && allowed.has(normFieldTok(d.label))),
+              )
+            ) {
+              candidateLines.add(ev.sourceLine);
+              break;
+            }
           }
         }
-        // Claude R12 B2: Also preload heads for open readable lines recorded in durable `touchedByLine`
-        // so late-joining dependencies after >500-event trimming still get authoritative live comparisons!
+        // Field-scoped durable `touchedByLine` preloading so unrelated field edits (e.g. 14 peers renaming a level
+        // when only `elevationMm` is watched) never consume preload slots or break unrelated dependencies!
         for (const [ln, byEl] of Object.entries(state.touchedByLine ?? {})) {
           if (ln === currentLine || !readableLines.has(ln) || closedLines.has(ln)) continue;
-          for (const id of watchedSet) {
-            if (id in byEl) {
+          for (const [id, allowed] of watchedFieldScope) {
+            const fMap = byEl[id];
+            if (!fMap) continue;
+            if (allowed === null || "__removed__" in fMap || "*" in fMap || (absentWatchedIds.has(id) && "__created__" in fMap)) {
+              candidateLines.add(ln);
+              break;
+            }
+            if (Object.keys(fMap).some((k) => k !== "__created__" && allowed.has(normFieldTok(k)))) {
               candidateLines.add(ln);
               break;
             }
@@ -1412,24 +1489,23 @@ export class BranchService {
           candidateLines.add(ovLine);
         }
       }
-      if (needsAbsentScan) {
-        for (const lineId of readableLines.keys()) {
-          if (lineId !== currentLine && !closedLines.has(lineId)) candidateLines.add(lineId);
-        }
-      }
       const orderedCandidates = [...candidateLines];
-      if (orderedCandidates.length > 12) allOpenReadableBranchesChecked = false;
-      await Promise.all(
-        orderedCandidates.slice(0, 12).map(async (lineId) => {
-          try {
-            const head = await this.opts.readLineHead?.(lineId);
-            if (head) liveHeads.set(lineId, head);
-            else allOpenReadableBranchesChecked = false;
-          } catch {
-            allOpenReadableBranchesChecked = false;
-          }
-        }),
-      );
+      const MAX_PRELOAD_LINES = 24;
+      if (orderedCandidates.length > MAX_PRELOAD_LINES) allOpenReadableBranchesChecked = false;
+      const toLoad = orderedCandidates.slice(0, MAX_PRELOAD_LINES);
+      for (let offset = 0; offset < toLoad.length; offset += 8) {
+        await Promise.all(
+          toLoad.slice(offset, offset + 8).map(async (lineId) => {
+            try {
+              const head = await this.opts.readLineHead?.(lineId);
+              if (head) liveHeads.set(lineId, head);
+              else allOpenReadableBranchesChecked = false;
+            } catch {
+              allOpenReadableBranchesChecked = false;
+            }
+          }),
+        );
+      }
     }
 
     // Codex B3: Re-check live caller session and branch readability AFTER async head reads so access
@@ -1450,6 +1526,7 @@ export class BranchService {
       canManageRecords: postWho.canManage === true || isLocalOwner,
       canViewRestrictedSources: postWho.canViewRestrictedSources === true,
       allOpenReadableBranchesChecked,
+      hasPendingCoordination,
       ...(liveHeads.size > 0
         ? {
             readLiveBaseline: (lineId, elementIds, fields) => {
@@ -1657,6 +1734,8 @@ export class BranchService {
     const currentState = items.length > 0 ? await read(this.baseModelId) : null;
     const isLocalOwner = who.actorId === "*" && who.canManage === undefined && actor.kind === "human";
     const advisories: string[] = [];
+    // Atomic TOCTOU guards re-evaluated inside `change(...)` against live `state.events` (Codex R18 B2 & B3).
+    const atomicEventGuards: ((events: readonly import("@permitzip/bim-kernel").CoordinationChangeEvent[]) => string | null)[] = [];
 
     // Validate & resolve targetLine / reviewFromLine against readable lines and capture baselines from the reviewed line.
     const enriched = await Promise.all(
@@ -1666,6 +1745,31 @@ export class BranchService {
           item.id && currentState
             ? currentState.dependencies.find((d) => d.id === item.id && d.line === currentLine)
             : undefined;
+        // Question-only dependencies watch their question element's `status` and `answer` for live drift & gap recovery (Codex R18 B3).
+        const trackedElementIds: readonly string[] | undefined =
+          item.elementIds && item.elementIds.length > 0
+            ? item.elementIds
+            : item.kind === "question" && item.questionId
+              ? [item.questionId]
+              : undefined;
+        const trackedFields: readonly string[] | undefined =
+          item.elementIds && item.elementIds.length > 0
+            ? item.fields
+            : item.kind === "question" && item.questionId
+              ? ["status", "answer"]
+              : item.fields;
+        const existingTrackedIds: readonly string[] =
+          existingDep?.elementIds && existingDep.elementIds.length > 0
+            ? existingDep.elementIds
+            : existingDep?.kind === "question" && existingDep.questionId
+              ? [existingDep.questionId]
+              : [];
+        const existingTrackedFields: readonly string[] | undefined =
+          existingDep?.elementIds && existingDep.elementIds.length > 0
+            ? existingDep.fields
+            : existingDep?.kind === "question" && existingDep.questionId
+              ? ["status", "answer"]
+              : existingDep?.fields;
         let resolvedTargetLine: string | undefined;
         if (item.targetLine !== undefined) {
           const resolved = this.resolveReadableLineRef(item.targetLine, readableLines);
@@ -1687,15 +1791,15 @@ export class BranchService {
           const legacyOv = currentState.touchedOverflowLines?.includes(ln) ? legacyOverflowWatermark : 0;
           return Math.max(tagged, legacyOv);
         };
-        const existingElSet = new Set<string>(existingDep?.elementIds ?? []);
+        const existingElSet = new Set<string>(existingTrackedIds);
         const normScopeField = (f: string) => f.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
         const shortScopeField = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
         let scopeExpanded = false;
-        if (existingDep && item.elementIds && item.elementIds.length > 0) {
-          if (item.elementIds.some((id) => !existingElSet.has(id))) {
+        if (existingDep && trackedElementIds && trackedElementIds.length > 0) {
+          if (trackedElementIds.some((id) => !existingElSet.has(id))) {
             scopeExpanded = true;
-          } else if (existingDep.fields && existingDep.fields.length > 0) {
-            if (!item.fields || item.fields.length === 0) {
+          } else if (existingTrackedFields && existingTrackedFields.length > 0) {
+            if (!trackedFields || trackedFields.length === 0) {
               scopeExpanded = true;
             } else {
               const existingTokens = new Set<string>();
@@ -1704,7 +1808,7 @@ export class BranchService {
                 existingTokens.add(normScopeField(raw));
                 existingTokens.add(normScopeField(shortScopeField(raw)));
               };
-              for (const ef of existingDep.fields) {
+              for (const ef of existingTrackedFields) {
                 addScopeTok(ef);
                 if (currentHead) {
                   for (const elId of existingElSet) {
@@ -1726,11 +1830,11 @@ export class BranchService {
                   }
                 }
               }
-              for (const nf of item.fields) {
+              for (const nf of trackedFields) {
                 const directHit = existingTokens.has(normScopeField(nf)) || existingTokens.has(normScopeField(shortScopeField(nf)));
                 let aliasHit = directHit;
                 if (!aliasHit && currentHead) {
-                  for (const elId of item.elementIds) {
+                  for (const elId of trackedElementIds) {
                     const meta = fieldMetaForElement(currentHead, elId, nf);
                     if (meta?.label && existingTokens.has(normScopeField(meta.label))) {
                       aliasHit = true;
@@ -1764,15 +1868,17 @@ export class BranchService {
         } else if (resolvedTargetLine && resolvedTargetLine !== "any" && resolvedTargetLine !== currentLine) {
           baselineSourceLine = resolvedTargetLine;
           explicitBaselineSource = true;
-        } else if (existingDep && !scopeExpanded && currentState && item.elementIds && item.elementIds.length > 0) {
+        } else if (existingDep && !scopeExpanded && currentState && trackedElementIds && trackedElementIds.length > 0) {
           // When refreshing an existing dependency without `reviewFromLine`, never auto-pick a line with an
           // unverified history gap (so a later normal edit on a gapped branch cannot skip gap verification).
           const probeDep = {
             kind: item.kind,
             ...(resolvedTargetLine ? { targetLine: resolvedTargetLine } : {}),
-            elementIds: item.elementIds,
+            ...(item.elementIds ? { elementIds: item.elementIds } : {}),
+            ...(item.questionId ? { questionId: item.questionId } : {}),
+            ...(item.decisionId ? { decisionId: item.decisionId } : {}),
             ...(existingDep.derivedElementIds ? { derivedElementIds: existingDep.derivedElementIds } : {}),
-            ...(item.fields ? { fields: item.fields } : {}),
+            ...(trackedFields ? { fields: trackedFields } : {}),
             ...(existingDep.baseline ? { baseline: existingDep.baseline } : {}),
             ...(existingDep.baselinePresence ? { baselinePresence: existingDep.baselinePresence } : {}),
           };
@@ -1817,7 +1923,7 @@ export class BranchService {
         const openOtherLines = [...readableLines.keys()].filter((ln) => ln !== currentLine && !closedLines.has(ln));
         const depGapLinesToVerify = new Set<string>();
         let depHasLegacyGap = false;
-        if (currentState && !effTargetForGap) {
+        if (currentState && !effTargetForGap && (trackedElementIds?.length || item.kind !== "decision")) {
           if (currentState.historyGapLines && Object.keys(currentState.historyGapLines).length > 0) {
             for (const ln of openOtherLines) {
               const wm = gapWatermarkOf(ln);
@@ -1839,8 +1945,8 @@ export class BranchService {
           }
         }
         const callerBaselineSnap =
-          currentHead && item.elementIds && item.elementIds.length > 0
-            ? captureElementBaseline(currentHead, item.elementIds, item.fields)
+          currentHead && trackedElementIds && trackedElementIds.length > 0
+            ? captureElementBaseline(currentHead, trackedElementIds, trackedFields)
             : undefined;
         const depHadHistoryGapOrTrim =
           existingDep !== undefined &&
@@ -1864,13 +1970,13 @@ export class BranchService {
         // Verify every unresolved gap/overflow line's live head BEFORE advancing `verifiedGapLines` on open re-verify.
         // If any gapped line differs on a watched field (and was not already reviewed at that value), refuse and
         // clearly offer BOTH adopting the branch (`reviewFromLine`) AND keeping the current baseline (`keepBaseline: true`).
-        if (isOpenReverify && existingDep && (depGapLinesToVerify.size > 0 || depHasLegacyGap) && item.elementIds && item.elementIds.length > 0) {
+        if (isOpenReverify && existingDep && (depGapLinesToVerify.size > 0 || depHasLegacyGap) && trackedElementIds && trackedElementIds.length > 0) {
           if (!this.opts.readLineHead) {
             throw new BranchRefusal(
               "Cannot verify open branches after a coordination publication gap without live branch heads. Review the changed branch explicitly with reviewFromLine.",
             );
           }
-          const normVal = (v: unknown) => JSON.stringify(v === undefined ? null : v);
+          const normVal = (v: unknown) => canonicalCoordinationJson(v);
           for (const gapLine of depGapLinesToVerify) {
             const gapHead = await this.opts.readLineHead(gapLine).catch(() => null);
             if (!gapHead) {
@@ -1879,18 +1985,18 @@ export class BranchService {
                 `Could not read "${gapLabel}" to verify watched assumptions after a coordination history gap. Try again or review "${gapLabel}" explicitly with reviewFromLine.`,
               );
             }
-            const gapSnap = captureElementBaseline(gapHead, item.elementIds, item.fields);
+            const gapSnap = captureElementBaseline(gapHead, trackedElementIds, trackedFields);
             const gapLabel = readableLines.get(gapLine) ?? (gapLine === MAIN_LINE_ID ? "Main" : gapLine);
             const gapFieldLabelOf = (elId: string, f: string): string | undefined =>
               fieldMetaForElement(gapHead, elId, f)?.label ??
               (currentHead ? fieldMetaForElement(currentHead, elId, f)?.label : undefined);
             const canonGapField = createCanonicalFieldResolver({
-              ...(item.fields ? { watchedFields: item.fields } : {}),
+              ...(trackedFields ? { watchedFields: trackedFields } : {}),
               callerSnap: callerBaselineSnap,
               sourceSnap: gapSnap,
               fieldLabelOf: gapFieldLabelOf,
             });
-            for (const elId of item.elementIds) {
+            for (const elId of trackedElementIds) {
               const wasTrackedEl = existingElSet.has(elId);
               const existingBag = wasTrackedEl ? existingDep.baseline?.[elId] : undefined;
               const callerBag = callerBaselineSnap?.[elId];
@@ -1941,7 +2047,7 @@ export class BranchService {
                   }
                 }
               }
-              if (!item.fields || item.fields.length === 0) {
+              if (!trackedFields || trackedFields.length === 0) {
                 for (const [k, actualVal] of Object.entries(gapBag)) {
                   if (actualVal === undefined || actualVal === null) continue;
                   const metaLabel = fieldMetaForElement(gapHead, elId, k)?.label;
@@ -1996,10 +2102,10 @@ export class BranchService {
           sourceHead = loaded ?? currentHead;
         }
         const currentBaselineSnap =
-          sourceHead && item.elementIds && item.elementIds.length > 0
+          sourceHead && trackedElementIds && trackedElementIds.length > 0
             ? sourceHead === currentHead
               ? callerBaselineSnap
-              : captureElementBaseline(sourceHead, item.elementIds, item.fields)
+              : captureElementBaseline(sourceHead, trackedElementIds, trackedFields)
             : undefined;
         // Claude R7 AX advisory: warn when a caller names an element id not found on the captured branch.
         if (sourceHead && item.elementIds && item.elementIds.length > 0) {
@@ -2037,12 +2143,20 @@ export class BranchService {
           const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
           const currentSnap = currentBaselineSnap ?? {};
           const canonExpected = createCanonicalFieldResolver({
-            ...(item.fields ? { watchedFields: item.fields } : {}),
+            ...(trackedFields ? { watchedFields: trackedFields } : {}),
             callerSnap: currentSnap,
             sourceSnap: currentSnap,
             fieldLabelOf,
           });
-          const normalizeJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
+          const normalizeJson = (v: unknown) => canonicalCoordinationJson(v);
+          // Closed-unmerged partial recovery scopes `recoveryBaseline` strictly to fields owned by closed-unmerged
+          // branches (plus any brand-new fields absent from `existingDep.baseline`); preserved local/open-branch fields
+          // are not recaptured and must not fail the reverse added-field guard (Codex R18 B4).
+          const isClosedPartialRecovery =
+            existingDep !== undefined &&
+            closedUnmergedContributors.size > 0 &&
+            (baselineSourceLine === undefined || baselineSourceLine === currentLine);
+          const defaultExistingLine = existingDep?.baselineLine ?? currentLine;
           for (const [elId, expectedFields] of Object.entries(item.expectedBaseline)) {
             const actualFields = currentSnap[elId];
             if (!actualFields) {
@@ -2062,12 +2176,21 @@ export class BranchService {
               }
             }
             // Symmetric reverse check for whole-element watches: reject if a brand-new non-null field
-            // appeared on `actualFields` after the frozen review snapshot was captured (Codex R17 B2).
-            if (!item.fields || item.fields.length === 0) {
+            // appeared on `actualFields` after the frozen review snapshot was captured (Codex R17 B2 & R18 B4).
+            if (!trackedFields || trackedFields.length === 0) {
+              const oldElBag = existingDep?.baseline?.[elId];
+              const oldElOwners = existingDep?.baselineFieldLines?.[elId];
               for (const [actualField, actualVal] of Object.entries(actualFields)) {
                 if (actualVal === undefined || actualVal === null) continue;
                 const resolvedKey = canonExpected(elId, actualField) ?? actualField;
                 const metaLabel = fieldLabelOf(elId, resolvedKey) ?? fieldLabelOf(elId, actualField);
+                if (isClosedPartialRecovery && oldElBag) {
+                  const oldGot = lookupBagValue(oldElBag, resolvedKey, metaLabel);
+                  if (oldGot.found) {
+                    const owner = oldElOwners?.[resolvedKey] ?? oldElOwners?.[actualField] ?? defaultExistingLine;
+                    if (!closedUnmergedContributors.has(owner)) continue;
+                  }
+                }
                 const expGot = lookupBagValue(expectedFields, resolvedKey, metaLabel);
                 const expVal = expGot.found ? expGot.value : null;
                 if (normalizeJson(expVal) !== normalizeJson(actualVal)) {
@@ -2100,79 +2223,87 @@ export class BranchService {
             : currentHead && item.elementIds && item.elementIds.length > 0
               ? expandDerivedWatchedElementIds(currentHead, item.elementIds)
               : undefined;
-        // Claude R7 B2 + Codex R7 B1 + Codex R11 B4 + Codex R12 B4: Use the shared kernel `eventMatchesDependency`,
-        // `createCanonicalFieldResolver`, and `lookupBagValue` rules for `expectedEventSeq`.
-        if (item.expectedEventSeq !== undefined && currentState && item.elementIds && item.elementIds.length > 0) {
+        // Codex R18 B2 & B3: Apply shared `eventMatchesDependency` guard to element, question, AND decision
+        // dependencies, and re-run it atomically inside `change(...)` so concurrent handoffs/answers never get swallowed.
+        const hasGuardTarget = Boolean(
+          (trackedElementIds && trackedElementIds.length > 0) || item.questionId || item.decisionId,
+        );
+        if (item.expectedEventSeq !== undefined && hasGuardTarget) {
           const expectedEventSeq = item.expectedEventSeq;
           const watchDep = {
             kind: item.kind,
             ...(resolvedTargetLine ? { targetLine: resolvedTargetLine } : {}),
-            elementIds: item.elementIds,
+            ...(item.elementIds ? { elementIds: item.elementIds } : {}),
             ...(derivedElementIds ? { derivedElementIds } : {}),
-            ...(item.fields ? { fields: item.fields } : {}),
+            ...(trackedFields ? { fields: trackedFields } : {}),
+            ...(item.questionId ? { questionId: item.questionId } : {}),
+            ...(item.decisionId ? { decisionId: item.decisionId } : {}),
             ...(item.expectedBaseline ? { baseline: item.expectedBaseline } : {}),
           };
           const restrictToLine = resolvedTargetLine && resolvedTargetLine !== "any" ? resolvedTargetLine : undefined;
-          const newerEv = currentState.events.find((ev) => {
-            if (ev.seq <= expectedEventSeq || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine)) return false;
-            if (restrictToLine && ev.sourceLine !== restrictToLine) return false;
-            if (!eventMatchesDependency(ev, watchDep, mergedLines)) return false;
-            // Codex R10 B3 + Codex R11 B4 + Codex R12 B4: Skip a newer event on `baselineSourceLine` ONLY when every
-            // watched element AND every matched delta field touched by `ev` was explicitly verified in `item.expectedBaseline`!
-            if (item.expectedBaseline && baselineSourceLine && ev.sourceLine === baselineSourceLine && ev.kind === "element_changed") {
-              const watchedIds = new Set<string>(item.elementIds ?? []);
-              const touchedWatched: string[] = [];
-              if (ev.elementId && watchedIds.has(ev.elementId)) touchedWatched.push(ev.elementId);
-              for (const cid of ev.connectedIds ?? []) {
-                if (watchedIds.has(cid) && !touchedWatched.includes(cid)) touchedWatched.push(cid);
-              }
-              if (touchedWatched.length === 0 && ev.elementId && (derivedElementIds ?? []).includes(ev.elementId)) {
-                for (const id of watchedIds) touchedWatched.push(id);
-              }
-              const normF = (f: string) => f.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-              const shortF = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
-              const expBaseline = item.expectedBaseline;
-              const currentSnap = currentBaselineSnap ?? {};
-              const normJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
-              const allVerified =
-                touchedWatched.length > 0 &&
-                touchedWatched.every((elId) => {
-                  const expBag = expBaseline[elId];
-                  const actBag = currentSnap[elId];
-                  if (!expBag || !actBag) return false;
-                  return ev.deltas.every((d) => {
-                    const deltaLabel = d.label ?? fieldLabelOf(elId, d.field);
-                    if (item.fields && item.fields.length > 0) {
-                      const wanted = new Set(
-                        item.fields.flatMap((f) => {
-                          const fl = fieldLabelOf(elId, f);
-                          return [normF(f), normF(shortF(f)), ...(fl ? [normF(fl)] : [])];
-                        }),
-                      );
-                      const matchesWatched =
-                        wanted.has(normF(d.field)) ||
-                        wanted.has(normF(shortF(d.field))) ||
-                        (deltaLabel !== undefined && wanted.has(normF(deltaLabel)));
-                      if (!matchesWatched) return true;
-                    }
-                    const expGot = lookupBagValue(expBag, d.field, deltaLabel);
-                    if (!expGot.found) return false;
-                    const actGot = lookupBagValue(actBag, d.field, deltaLabel);
-                    const expVal = expGot.value === undefined ? null : expGot.value;
-                    const actVal = actGot.found && actGot.value !== undefined ? actGot.value : null;
-                    return normJson(expVal) === normJson(actVal);
+          const checkNewerEvents = (events: readonly import("@permitzip/bim-kernel").CoordinationChangeEvent[]): string | null => {
+            const newerEv = events.find((ev) => {
+              if (ev.seq <= expectedEventSeq || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine)) return false;
+              if (restrictToLine && ev.sourceLine !== restrictToLine) return false;
+              if (!eventMatchesDependency(ev, watchDep, mergedLines)) return false;
+              // Skip a newer `element_changed` event on `baselineSourceLine` ONLY when every watched element AND
+              // every matched delta field touched by `ev` was explicitly verified in `item.expectedBaseline`!
+              if (item.expectedBaseline && baselineSourceLine && ev.sourceLine === baselineSourceLine && ev.kind === "element_changed") {
+                const watchedIds = new Set<string>(trackedElementIds ?? []);
+                const touchedWatched: string[] = [];
+                if (ev.elementId && watchedIds.has(ev.elementId)) touchedWatched.push(ev.elementId);
+                for (const cid of ev.connectedIds ?? []) {
+                  if (watchedIds.has(cid) && !touchedWatched.includes(cid)) touchedWatched.push(cid);
+                }
+                if (touchedWatched.length === 0 && ev.elementId && (derivedElementIds ?? []).includes(ev.elementId)) {
+                  for (const id of watchedIds) touchedWatched.push(id);
+                }
+                const normF = (f: string) => f.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+                const shortF = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
+                const expBaseline = item.expectedBaseline;
+                const currentSnap = currentBaselineSnap ?? {};
+                const allVerified =
+                  touchedWatched.length > 0 &&
+                  touchedWatched.every((elId) => {
+                    const expBag = expBaseline[elId];
+                    const actBag = currentSnap[elId];
+                    if (!expBag || !actBag) return false;
+                    return ev.deltas.every((d) => {
+                      const deltaLabel = d.label ?? fieldLabelOf(elId, d.field);
+                      if (trackedFields && trackedFields.length > 0) {
+                        const wanted = new Set(
+                          trackedFields.flatMap((f) => {
+                            const fl = fieldLabelOf(elId, f);
+                            return [normF(f), normF(shortF(f)), ...(fl ? [normF(fl)] : [])];
+                          }),
+                        );
+                        const matchesWatched =
+                          wanted.has(normF(d.field)) ||
+                          wanted.has(normF(shortF(d.field))) ||
+                          (deltaLabel !== undefined && wanted.has(normF(deltaLabel)));
+                        if (!matchesWatched) return true;
+                      }
+                      const expGot = lookupBagValue(expBag, d.field, deltaLabel);
+                      if (!expGot.found) return false;
+                      const actGot = lookupBagValue(actBag, d.field, deltaLabel);
+                      const expVal = expGot.value === undefined ? null : expGot.value;
+                      const actVal = actGot.found && actGot.value !== undefined ? actGot.value : null;
+                      return canonicalCoordinationJson(expVal) === canonicalCoordinationJson(actVal);
+                    });
                   });
-                });
-              if (allVerified) return false;
-            }
-            return true;
-          });
-          if (newerEv) {
+                if (allVerified) return false;
+              }
+              return true;
+            });
+            if (!newerEv) return null;
             const where = readableLines.get(newerEv.sourceLine) ?? newerEv.sourceBranchName ?? newerEv.sourceLine;
-            throw new BranchRefusal(
-              `A newer cross-branch change (#${newerEv.seq} on ${where}) landed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
-            );
+            return `A newer cross-branch change (#${newerEv.seq} on ${where}) landed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`;
+          };
+          if (currentState) {
+            const earlyRefusal = checkNewerEvents(currentState.events);
+            if (earlyRefusal) throw new BranchRefusal(earlyRefusal);
           }
+          atomicEventGuards.push(checkNewerEvents);
         }
         // Claude R8 B1/B2/B3 + Codex R8 B1/B3/B4 + Claude R11 B2 + Codex R11/R12: compute exact merged baseline,
         // explicit presence, per-field source provenance, and per-branch reviewed checkpoints.
@@ -2187,10 +2318,10 @@ export class BranchService {
 
         if (item.baseline !== undefined) {
           baseline = item.baseline;
-          if (item.elementIds && item.elementIds.length > 0) {
+          if (trackedElementIds && trackedElementIds.length > 0) {
             const pres: Record<string, boolean> = {};
             const fl: Record<string, Record<string, string>> = {};
-            for (const elId of item.elementIds) {
+            for (const elId of trackedElementIds) {
               const bag = item.baseline[elId];
               pres[elId] = bag !== undefined;
               fl[elId] = {};
@@ -2203,13 +2334,13 @@ export class BranchService {
             baselinePresence = pres;
             baselineFieldLines = fl;
           }
-        } else if (item.elementIds && item.elementIds.length > 0) {
+        } else if (trackedElementIds && trackedElementIds.length > 0) {
           if (preserveExistingValues) {
             // Codex R12 B3: Explicit `preserveExisting: true` preserves EVERY existing baseline value (including
             // locally owned values on `currentLine`), dropping ONLY closed-unmerged owners and seeding brand-new fields.
             const merged = mergeReviewedBaselineDetailed({
-              elementIds: item.elementIds,
-              ...(item.fields ? { watchedFields: item.fields } : {}),
+              elementIds: trackedElementIds,
+              ...(trackedFields ? { watchedFields: trackedFields } : {}),
               existingBaseline: existingDep.baseline,
               existingPresence: existingDep.baselinePresence,
               existingFieldLines: existingDep.baselineFieldLines,
@@ -2256,7 +2387,7 @@ export class BranchService {
                     currentState.events,
                     baselineSourceLine,
                     currentState.touchedByLine,
-                    item.elementIds,
+                    trackedElementIds,
                     resolveTypeIdForSource,
                   )
                 : new Map<string, ReadonlySet<string>>();
@@ -2266,7 +2397,7 @@ export class BranchService {
                     currentState.events,
                     baselineSourceLine,
                     currentState.touchedByLine,
-                    item.elementIds,
+                    trackedElementIds,
                     resolveTypeIdForSource,
                   )
                 : new Map<string, ReadonlyMap<string, number>>();
@@ -2284,7 +2415,7 @@ export class BranchService {
                 : new Map<string, number>();
             const callerCreatedIds = new Set<string>();
             if (currentState?.touchedByLine?.[currentLine]) {
-              for (const elId of item.elementIds) {
+              for (const elId of trackedElementIds) {
                 if ("__created__" in (currentState.touchedByLine[currentLine]?.[elId] ?? {})) {
                   callerCreatedIds.add(elId);
                 }
@@ -2298,12 +2429,12 @@ export class BranchService {
                 mainSnapForGap = callerBaselineSnap;
               } else if (readableLines.has(MAIN_LINE_ID) && this.opts.readLineHead) {
                 const loadedMain = await this.opts.readLineHead(MAIN_LINE_ID).catch(() => null);
-                if (loadedMain) mainSnapForGap = captureElementBaseline(loadedMain, item.elementIds, item.fields);
+                if (loadedMain) mainSnapForGap = captureElementBaseline(loadedMain, trackedElementIds, trackedFields);
               }
             }
             const merged = mergeReviewedBaselineDetailed({
-              elementIds: item.elementIds,
-              ...(item.fields ? { watchedFields: item.fields } : {}),
+              elementIds: trackedElementIds,
+              ...(trackedFields ? { watchedFields: trackedFields } : {}),
               existingBaseline: existingDep?.baseline,
               existingPresence: existingDep?.baselinePresence,
               existingFieldLines: existingDep?.baselineFieldLines,
@@ -2345,12 +2476,12 @@ export class BranchService {
         let reviewedLinePresence: Record<string, Record<string, boolean>> | undefined;
         let reviewedFieldSeq: Record<string, Record<string, Record<string, number>>> | undefined;
         let reviewedPresenceSeq: Record<string, Record<string, number>> | undefined;
-        if (item.elementIds && item.elementIds.length > 0) {
-          const watchedElSet = new Set<string>(item.elementIds);
+        if (trackedElementIds && trackedElementIds.length > 0) {
+          const watchedElSet = new Set<string>(trackedElementIds);
           const normKey = (f: string) => f.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
           const shortKey = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
           const canonFieldForEl = createCanonicalFieldResolver({
-            ...(item.fields ? { watchedFields: item.fields } : {}),
+            ...(trackedFields ? { watchedFields: trackedFields } : {}),
             callerSnap: callerBaselineSnap,
             sourceSnap: currentBaselineSnap,
             fieldLabelOf,
@@ -2427,10 +2558,10 @@ export class BranchService {
 
           if (!preserveExistingValues || keepExistingBaseline || scopeExpanded) {
             const reviewSeqNow = currentState ? Math.max(0, currentState.nextSeq - 1) : 0;
-            const normJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
+            const normJson = (v: unknown) => canonicalCoordinationJson(v);
             const oldBase = existingDep?.baseline ?? callerBaselineSnap ?? {};
             const oldPres: Record<string, boolean> = {};
-            for (const elId of item.elementIds) {
+            for (const elId of trackedElementIds) {
               oldPres[elId] = existingDep?.baselinePresence?.[elId] ?? Boolean(oldBase[elId]);
             }
             const peerLinesToCheck = new Set<string>();
@@ -2448,7 +2579,7 @@ export class BranchService {
                   }
                 }
                 if (currentState) {
-                  const watchedIds = new Set<string>([...item.elementIds, ...(derivedElementIds ?? [])]);
+                  const watchedIds = new Set<string>([...trackedElementIds, ...(derivedElementIds ?? [])]);
                   for (const ev of currentState.events) {
                     if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
                     if ((ev.elementId && watchedIds.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => watchedIds.has(id))) {
@@ -2480,7 +2611,7 @@ export class BranchService {
               peerHeads.set(baselineSourceLine, sourceHead);
             }
             if (this.opts.readLineHead) {
-              const toFetch = [...peerLinesToCheck].filter((ln) => !peerHeads.has(ln)).slice(0, 12);
+              const toFetch = [...peerLinesToCheck].filter((ln) => !peerHeads.has(ln)).slice(0, 24);
               await Promise.all(
                 toFetch.map(async (ln) => {
                   const loaded = await this.opts.readLineHead?.(ln).catch(() => null);
@@ -2517,7 +2648,7 @@ export class BranchService {
               const peerSnap =
                 peerLine === baselineSourceLine && currentBaselineSnap
                   ? currentBaselineSnap
-                  : captureElementBaseline(peerHead, item.elementIds, item.fields);
+                  : captureElementBaseline(peerHead, trackedElementIds, trackedFields);
               const isReviewedSource = peerLine === baselineSourceLine;
               const resolveTypeIdForPeer = (elId: string): string | undefined => {
                 const pEl = peerHead.elements[elId];
@@ -2537,14 +2668,14 @@ export class BranchService {
                     currentState.events,
                     peerLine,
                     currentState.touchedByLine,
-                    item.elementIds,
+                    trackedElementIds,
                     resolveTypeIdForPeer,
                   )
                 : undefined;
               const peerAppSeq = currentState ? appearedElementsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
               const peerRemSeq = currentState ? removedElementsOnLineWithSeq(currentState.events, peerLine, currentState.touchedByLine) : undefined;
 
-              for (const elId of item.elementIds) {
+              for (const elId of trackedElementIds) {
                 const peerBag = peerSnap[elId];
                 const peerPresent = peerBag !== undefined;
                 const mergedPresent = baselinePresence?.[elId] ?? Boolean(baseline?.[elId]);
@@ -2677,7 +2808,7 @@ export class BranchService {
                     // Claude R17 B3: For whole-element watches, if this branch cleared a field locally after
                     // branching from Main, checkpoint Main's unmodified pre-fork value so it stays `holds`
                     // while any post-fork edit on Main still alerts.
-                    if (!item.fields || item.fields.length === 0) {
+                    if (!trackedFields || trackedFields.length === 0) {
                       for (const [field, peerVal] of Object.entries(peerBag)) {
                         if (peerVal === undefined || peerVal === null) continue;
                         const cf = canonFieldForEl(elId, field);
@@ -2699,12 +2830,12 @@ export class BranchService {
                 const wm = gapWatermarkOf(peerLine);
                 let peerMatchesNewBaseline = wm > 0;
                 const mainPeerHead = peerLine !== MAIN_LINE_ID ? peerHeads.get(MAIN_LINE_ID) : undefined;
-                const mainPeerSnap = mainPeerHead ? captureElementBaseline(mainPeerHead, item.elementIds, item.fields) : undefined;
+                const mainPeerSnap = mainPeerHead ? captureElementBaseline(mainPeerHead, trackedElementIds, trackedFields) : undefined;
                 const mainGapPairHere = currentState?.historyGapLines?.[MAIN_LINE_ID];
                 const mainTouchedIntactHere =
                   !(mainGapPairHere !== undefined && (mainGapPairHere[1] === 0 || mainGapPairHere[1] > mainForkRev)) &&
                   !(currentState?.touchedOverflowLines?.includes(MAIN_LINE_ID) === true);
-                for (const elId of item.elementIds) {
+                for (const elId of trackedElementIds) {
                   if (!peerMatchesNewBaseline) break;
                   const newBag = baseline?.[elId];
                   const newPres = baselinePresence?.[elId] ?? Boolean(newBag);
@@ -2750,7 +2881,7 @@ export class BranchService {
                     peerMatchesNewBaseline = false;
                     break;
                   }
-                  if (peerMatchesNewBaseline && (!item.fields || item.fields.length === 0)) {
+                  if (peerMatchesNewBaseline && (!trackedFields || trackedFields.length === 0)) {
                     for (const [k, peerVal] of Object.entries(peerBag)) {
                       if (peerVal === undefined || peerVal === null) continue;
                       const metaLabel = fieldMetaForElement(peerHead, elId, k)?.label;
@@ -2879,6 +3010,13 @@ export class BranchService {
     // Revalidate write access immediately before persisting after async head reads (without double-consuming rate budget).
     await this.verifyCoordinationWriteAccess(who, { routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
     const next = await change(this.baseModelId, (state) => {
+      for (const guard of atomicEventGuards) {
+        const hit = guard(state.events);
+        if (hit) {
+          refusal = hit;
+          return state;
+        }
+      }
       let working = state;
       if (removeIds && removeIds.length > 0) {
         const rem = removeCoordinationDependencies(working, currentLine, actor, removeIds, who.canManage === true || isLocalOwner);

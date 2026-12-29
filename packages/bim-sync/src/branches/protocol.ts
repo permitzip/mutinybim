@@ -471,6 +471,12 @@ const coordinationActorEnvelopeSchema = z.looseObject({
   name: z.string(),
 });
 
+const coordinationEventEnvelopeSchema = z.looseObject({
+  seq: z.number().int().min(1),
+  deltas: z.array(z.looseObject({ field: z.string() })),
+  summary: z.string(),
+});
+
 /** Boundary envelope schema for incoming `coordination_state` replies from a model server. */
 export const coordinationStateMessageSchema = z.looseObject({
   type: z.literal("coordination_state"),
@@ -497,10 +503,10 @@ export const coordinationStateMessageSchema = z.looseObject({
         line: z.string().min(1),
         status: z.string(),
         actor: coordinationActorEnvelopeSchema,
-        matchingEvents: z.array(z.looseObject({ seq: z.number().int().min(1) })),
+        matchingEvents: z.array(coordinationEventEnvelopeSchema),
       }),
     ),
-    relevantChanges: z.array(z.looseObject({ event: z.looseObject({ seq: z.number().int().min(1) }) })),
+    relevantChanges: z.array(z.looseObject({ event: coordinationEventEnvelopeSchema })),
     decisions: z.array(
       z.looseObject({
         id: z.string().min(1),

@@ -114,8 +114,13 @@ export const scriptReadsSchema = z
      * newest open branches, or the branches to read by id or name ("main" for Main).
      */
     branchQuestions: z.union([z.literal(true), z.array(text(80)).min(1).max(20)]).optional(),
-    /** Shared cross-branch coordination board: claims, dependencies, relevant changes and sourced decisions (`branches.coordination`). Read-only; never creates claims or notifications. */
-    coordination: z.literal(true).optional(),
+    /** Shared cross-branch coordination board: claims, dependencies, relevant changes and sourced decisions (`branches.coordination`). Pass `true` or `{ focusLine }` to prioritize one branch's live diff. Read-only; never creates claims or notifications. */
+    coordination: z
+      .union([
+        z.literal(true),
+        z.object({ focusLine: z.string().trim().min(1).max(64).optional() }).strict(),
+      ])
+      .optional(),
     /** Only saved pins. The authenticated host supplies the model family. */
     orderedVariants: orderedVariants.optional(),
     /**
