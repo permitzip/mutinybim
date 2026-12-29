@@ -23,9 +23,13 @@ dimensions (`1 PDF point = 1/72 in = 25.4/72 mm ≈ 0.352778 mm`):
 
 | Placed view | Viewport type | Reported scale (`sheetScaleText`) | Model length | Expected paper length | Expected PDF vector length |
 | --- | --- | --- | --- | --- | --- |
-| Calibration bar at `1:1` | Scaled plan / section / detail (`scale: 1`) | **`1:1`** | `100.00 mm` | **`100.00 mm`** | **`283.46 pt`** (`100 × 72 / 25.4`) |
+| Calibration bar at `1:1` | Metric plan / section (`scale: 1`) | **`1:1`** | `100.00 mm` | **`100.00 mm`** | **`283.46 pt`** (`100 × 72 / 25.4`) |
 | Calibration bar at `1:2` | Scaled plan / section / detail (`scale: 2`) | **`1:2`** | `100.00 mm` | **`50.00 mm`** | **`141.73 pt`** (`50 × 72 / 25.4`) |
 | One-line schematic / riser | Unscaled diagram (`diagram.kind: "one_line"`) | **`NONE`** | Not to scale | Not a scaled measurement | Do not assign a fictitious scale |
+
+The example uses metric floor plans. A detail viewport with a scale denominator
+of 1 is omitted from the title block's scale calculation, so a sheet with only
+that detail reports `NONE`.
 
 When both scaled viewports (`1:1` and `1:2`) are placed on the same sheet, the
 title block reports **`AS NOTED`** while each viewport's own title prints its
