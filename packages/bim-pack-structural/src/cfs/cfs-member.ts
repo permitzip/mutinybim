@@ -4,7 +4,9 @@ import { availableStrength, factorText, type CfsCheck } from "./cfs-check";
 import { cfsEditionOf, cfsFramingEditionSchema, underEdition } from "./cfs-edition";
 import { coldWorkYield } from "./cfs-cold-work";
 import { cfsDirectStrengthSchema, directBending, directCompression, directInertia } from "./cfs-direct-strength";
-import { parseCfsDesignation, cfsGross, type CfsShape } from "./cfs-section";
+import { canRoll, cfsProductSchema, cfsRollFormerSchema, evidenceOf, type CfsRolling } from "./cfs-catalog";
+import { productSource, publishedConflict } from "./cfs-product-check";
+import { parseCfsDesignation, cfsGross, designationKey, type CfsShape } from "./cfs-section";
 import {
   axialCompression, axialTension, CFS_E, endBearing, screwShear, screwTension, serviceInertia, shortColumnCaution, strongAxisBending, STUD_PAIRS, studEndInTrack, studInSlipTrack, webCrippling, webShear,
   type CfsHole, type CfsMaterial, type CfsStrength,
@@ -379,7 +381,12 @@ export const cfsSelectSchema = z.strictObject({
     availability: z.enum(["verified", "unverified"]).default("unverified"),
     source: words.optional(),
     fyKsi: inches.max(80).optional(),
-  })).min(1).max(60),
+    /** A maker's product of that designation: its own sizes, strength, status and source are used, and none of the three above. */
+    product: cfsProductSchema.optional(),
+  }).refine((c) => !c.product || designationKey(c.product.designation) === designationKey(c.designation), "the product is another designation")
+    .refine((c) => !c.product || (c.availability === "unverified" && c.source === undefined && c.fyKsi === undefined), "a product brings its own status, source and yield strength")).min(1).max(60),
+  /** A machine the section has to come off: one it can't roll is rejected, and anything unknown is said. */
+  rollFormer: cfsRollFormerSchema.optional(),
   /** Leave unverified products out of the choice, and say so. */
   verifiedOnly: z.boolean().default(false),
 });
@@ -387,6 +394,11 @@ export type CfsSelectInput = z.input<typeof cfsSelectSchema>;
 
 export interface CfsCandidate {
   designation: string;
+  /** The maker's product, and how far its record can be relied on. */
+  product?: string;
+  evidence?: string;
+  /** What the stated roll former says of it. */
+  rolling?: CfsRolling;
   weightLbPerFt: number | null;
   worst: number | null;
   governs: string | null;
@@ -399,18 +411,27 @@ export interface CfsCandidate {
 /** Every candidate with its verdict, lightest that fits first. A list to choose from: it changes nothing. */
 export function selectCfsSection(input: z.output<typeof cfsSelectSchema>): CfsCandidate[] {
   const rows = input.candidates.map((c): CfsCandidate => {
-    const blank = { designation: c.designation, weightLbPerFt: null, worst: null, governs: null };
-    const r = checkCfsMember({ ...input.member, designation: c.designation, fyKsi: c.fyKsi ?? input.member.fyKsi });
+    const p = c.product;
+    const blank = { designation: c.designation, ...(p ? { product: `${p.maker}${p.productId ? ` ${p.productId}` : ""}`, evidence: evidenceOf(p) } : {}), weightLbPerFt: null, worst: null, governs: null };
+    const r = checkCfsMember({
+      ...input.member, designation: c.designation, fyKsi: p?.fyKsi ?? c.fyKsi ?? input.member.fyKsi,
+      ...(p ? { fuKsi: p.fuKsi ?? input.member.fuKsi, materialSource: productSource(p), ...(p.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}) } : {}),
+    });
     if ("refused" in r) return { ...blank, verdict: "rejected", reason: r.refused };
     const worst = [...r.checks].sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1))[0];
+    const rolling = input.rollFormer ? canRoll(c.designation, c.fyKsi ?? input.member.fyKsi, input.rollFormer, p ? [{ ...p, selected: true }] : []) : null;
     const caution = r.checks.find((k) => k.caution)?.caution;
-    const row = { ...blank, ...(caution ? { caution } : {}), weightLbPerFt: cfsGross(r.shape).weightLbPerFt, worst: r.worst, governs: worst?.label ?? null };
+    const row = { ...blank, ...(caution ? { caution } : {}), ...(rolling ? { rolling } : {}), weightLbPerFt: cfsGross(r.shape).weightLbPerFt, worst: r.worst, governs: worst?.label ?? null };
     const over = r.checks.filter((k) => k.status === "over");
     if (over.length) return { ...row, verdict: "rejected", reason: over.map((k) => `${k.label} at ${(k.ratio ?? 0).toFixed(2)}`).join(", ") };
     const open = r.checks.find((k) => k.status === "unsupported" || k.status === "not_checked");
     if (!r.complete && open) return { ...row, verdict: "rejected", reason: `${open.label} not checked: ${open.how}` };
-    if (input.verifiedOnly && c.availability !== "verified") return { ...row, verdict: "rejected", reason: "Its availability is not verified." };
-    return { ...row, verdict: "fits", reason: c.availability === "verified" ? `Available per ${c.source ?? "a source not stated"}` : "Works by calculation. Confirm a supplier rolls it." };
+    const off = p ? publishedConflict(p) : null;
+    if (off) return { ...row, verdict: "rejected", reason: off };
+    if (rolling?.answer === "cannot") return { ...row, verdict: "rejected", reason: `The roll former can't make it: ${rolling.reasons.join("; ")}` };
+    if (input.verifiedOnly && (p ? p.status : c.availability) !== "verified") return { ...row, verdict: "rejected", reason: p ? "The product is not verified against its maker's document." : "Its availability is not verified." };
+    const machine = rolling && rolling.answer !== "can" ? ` Whether the machine makes it is ${rolling.answer}: ${rolling.reasons.join("; ")}.` : "";
+    return { ...row, verdict: "fits", reason: (p ? `${blank.product}, ${evidenceOf(p)}, per ${p.source}.` : c.availability === "verified" ? `Available per ${c.source ?? "a source not stated"}` : "Works by calculation. Confirm a supplier rolls it.") + machine };
   });
   return rows.sort((a, b) =>
     (a.verdict === "fits" ? 0 : 1) - (b.verdict === "fits" ? 0 : 1) ||

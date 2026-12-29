@@ -73,6 +73,24 @@ The Effective Width Method costs what it did, within the spread between runs. Th
 direct method may add some 30 ms to the first read of 5,000 wall members. Its table is
 28 kB of source, read once with the pack. No solver runs.
 
+## With a product's printed properties
+
+`--published` selects a product for the studs or joists, with three printed properties to
+compare. Taken on 2026-12-29 at 5,000 members, the branch before that comparison (acf7f3388)
+and after it in turn, two runs of five samples each. Middle sample of each run, in ms:
+
+| | Walls: first read | Walls: one bay edited | Floors: first read | Floors: one bay edited |
+| --- | --- | --- | --- | --- |
+| Before | 135, 156 | 34, 36 | 2,159, 2,094 | 175, 179 |
+| After, no product | 136, 146 | 35, 38 | 2,320, 2,172 | 191, 194 |
+| After, a product with printed properties | 143, 147 | 40, 38 | 2,229, 2,073 | 195, 180 |
+
+The last row was measured after the comparison was made to keep its answers for the last
+200 products. Before that, an edit took 101 to 111 ms for walls and 288 to 301 ms for floors.
+
+One bent section's properties take about 0.25 ms. They are worked out for a calculation, a
+script or a printed Cw or shear center, never for each member.
+
 ## What it doesn't show
 
 - The bays are copies, with no shared walls, joins or neighbours. A real

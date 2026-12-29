@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { sectionFor, selectedProduct } from "./cfs-catalog";
+import { productSource } from "./cfs-product-check";
 import { checkCfsMember, type CfsCheck, type CfsEnd, type CfsMemberParsed, type CfsMemberResult } from "./cfs-member";
 import { framingEdition, underEdition, type CfsEditions } from "./cfs-edition";
 import { cfsGross } from "./cfs-section";
@@ -150,7 +151,7 @@ export function designCfsWall(
   }
 
   const s240 = framingEdition(size.editions);
-  const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? `${p.maker}${p.productId ? ` ${p.productId}` : ""}, ${p.source}`.slice(0, 200) : d.materialSource }; };
+  const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? productSource(p) : d.materialSource }; };
   const rows: CfsDesignRow[] = [];
   const row = (target: string, designation: string, keys: readonly string[], unbracedMm: number | null, input: Omit<CfsMemberParsed, "designation" | "fyKsi" | "fuKsi" | "materialSource" | "dimensions"> | string): void => {
     const base = { target, designation, members: keys, unbracedMm };
