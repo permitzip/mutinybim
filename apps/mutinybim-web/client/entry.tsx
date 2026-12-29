@@ -39,6 +39,8 @@ import { hostedGuestLink } from './guest-links'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 import { hostedReviewPreferences } from './review-preferences'
 
+import { z } from 'zod'
+import { readAnswer } from '@permitzip/bim-editor/contracts/read-answer'
 import { Decision, type BranchReview } from './Decision'
 
 interface PageData {
@@ -182,6 +184,7 @@ const branchReview = request?.model.branchId ? {
 // Only show a decision while its original model, login and review still agree.
 // A background tab or a reconnected editor must qualify again before display.
 const reviewUrl = window.location.href
+const reviewAnswer = z.looseObject({ current: z.boolean() })
 function useCurrentReview(enabled: boolean) {
   const [state, setState] = useState<'pending' | 'current' | 'lost'>('pending')
   useEffect(() => {
@@ -196,7 +199,10 @@ function useCurrentReview(enabled: boolean) {
       pending?.abort()
       window.clearTimeout(timer)
     }
-    async function check() {
+    function check() {
+      void refresh()
+    }
+    async function refresh() {
       pause()
       if (document.hidden || !navigator.onLine) {
         setState('pending')
@@ -210,13 +216,13 @@ function useCurrentReview(enabled: boolean) {
           headers: { 'x-approval-version': version }, redirect: 'error', credentials: 'same-origin',
           cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         })
-        ok = response.status === 200 && (await response.json()).current === true
+        ok = response.status === 200 && (await readAnswer(response, reviewAnswer, 'check this review')).current
       } catch { /* No decision controls without a fresh check. */ }
       if (controller.signal.aborted) return
       setState(ok ? 'current' : 'lost')
       if (ok) timer = window.setTimeout(check, 10000)
     }
-    void check()
+    check()
     document.addEventListener('visibilitychange', check)
     window.addEventListener('online', check)
     window.addEventListener('offline', check)

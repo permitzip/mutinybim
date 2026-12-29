@@ -201,6 +201,9 @@ function Comparison({
   )
   const [side, setSide] = useState<(typeof SIDES)[number]['side']>('both')
   const [sheetMode, setSheetMode] = useState<SheetDiffMode>(review ? 'side-by-side' : 'overlay')
+  // A selected row can temporarily need one revision. A different sheet
+  // should use the reviewer's chosen comparison, not the last row's side.
+  const [rowMode, setRowMode] = useState<SheetDiffMode | null>(null)
   const [isolate, setIsolate] = useState(!review)
   const [nonce, setNonce] = useState(0)
   const [liveLoad, setLoad] = useState<CompareLoadState>({ status: 'idle' })
@@ -482,8 +485,9 @@ function Comparison({
         afterModel={afterModel}
         baseLabel={baseLabel}
         targetLabel={targetLabel}
-        mode={sheetMode}
+        mode={review && focusRequest && rowMode ? rowMode : sheetMode}
         onModeChange={(m) => {
+          setRowMode(null)
           setSheetMode(m)
           if (m === 'overlay') setSide('both')
           else if (m === 'before') setSide('before')
@@ -840,7 +844,7 @@ function Comparison({
                               setFocusRequest(null)
                             } else if (sheet || (activeSheetId && (!review || activeSheet?.highlights.some(h => h.elementId === row.id)))) {
                               if (sheet) setActiveSheetId(sheet.sheetId)
-                              if (review) setSheetMode(row.status === 'removed' ? 'before' : row.status === 'added' ? 'after' : 'swipe')
+                              if (review) setRowMode(row.status === 'removed' ? 'before' : row.status === 'added' ? 'after' : 'swipe')
                               setFocusRequest((prev) => ({ elementId: row.id, nonce: (prev?.nonce ?? 0) + 1 }))
                             } else if (onCompare && pinned) {
                               onCompare({ ...pinned, focusIds: [row.id] })

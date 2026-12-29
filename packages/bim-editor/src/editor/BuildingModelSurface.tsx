@@ -4561,6 +4561,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       <CodeStudyModelLinkHost projectId={projectId} modelId={model?.modelId ?? null} session={live} />
       <StaleAnswerNoticesHost store={modelStore} me={questionMe} projectId={projectId} modelId={authorityModelId} />
+      {branchReview && connectedId === branchReview.branchId && socketLive && !activeReview && !redlineReview && !publishedReview && (
+        <div className="flex shrink-0 items-center gap-3 border-b px-3 py-1">
+          <Button size="sm" onClick={() => {
+            setPinnedComparison(null)
+            setReviewDrawer('approval')
+            setReviewRailExpandNonce(n => n + 1)
+          }}>Return to review</Button>
+          <span className="truncate text-sm">{branchReview.title}</span>
+        </div>
+      )}
       <WorkspaceBand>
         {studio ? (
           <ProjectBar status={hosted ? null : <><OpenTitle className="sr-only" data-testid="open-title">{openTitle}</OpenTitle>{headerStatus}</>} actions={workspaceActions}>
