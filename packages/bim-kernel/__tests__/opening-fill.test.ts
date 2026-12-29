@@ -200,6 +200,27 @@ describe("round wall openings", () => {
     expect(got.windowM2).toBe(0);
   });
 
+  it("counts the glass in a round opening once, without reporting a hole to outdoors", () => {
+    const got = read(model([bore, storefront(at(2000), at(4000), 500, 2000)]));
+    expect(got.windowM2).toBeCloseTo(Math.PI, 9);
+    expect(got.empty).toEqual([]);
+    expect(got.netM2).toBeCloseTo(60 - Math.PI, 9);
+  });
+
+  it("counts only the glass up to the transom and names the circular cap above it", () => {
+    const got = read(model([bore, storefront(at(2000), at(4000), 500, 1500)]));
+    const cap = Math.PI / 3 - Math.sqrt(3) / 4;
+    expect(got.windowM2).toBeCloseTo(Math.PI - cap, 9);
+    expect(got.empty).toEqual([["vent", expect.closeTo(cap, 5)]]);
+    expect(got.netM2).toBeCloseTo(60 - Math.PI, 9);
+  });
+
+  it("ignores a pane that only clips the corner of the bounding square", () => {
+    const got = read(model([bore, storefront(at(2000), at(2200), 500, 200)]));
+    expect(got.windowM2).toBe(0);
+    expect(got.empty).toEqual([["vent", expect.closeTo(Math.PI, 5)]]);
+  });
+
   it("measures unequal circular segments on either side of a partition", () => {
     const mid = wall("mid", at(2500), at(2500, 4000), { thickness: 100 });
     const got = read(model([bore, mid], [south, room("a", 0, 2500, ["south", "mid", "north", "west"]), room("b", 2500, 6000, ["south", "east", "north", "mid"])]));

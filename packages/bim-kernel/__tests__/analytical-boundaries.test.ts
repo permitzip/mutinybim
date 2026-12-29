@@ -96,7 +96,7 @@ function makeWall(
 function makeOpening(
   id: string,
   host: Wall,
-  openingType: "window" | "door",
+  openingType: "window" | "door" | "opening",
   offset: number,
   width: number,
   height: number,
@@ -401,6 +401,15 @@ describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
       expect(after.closureFluxM2).toBe(before.closureFluxM2);
       expect(south(after)[0]?.subSurfaces).toEqual(south(before)[0]?.subSurfaces);
       expect(hosted(after).map(([hostId, id]) => [hostId, id])).toEqual([[host.id, a.id], [add.id, `door-${add.id}`]]);
+    });
+
+    it("partitions a reversed-host round opening by circular area at a retained adjacency boundary", () => {
+      const left = wall("left", 8000, 0);
+      const right = wall("right", 8000, 12000);
+      const bore = makeOpening("vent", left, "opening", 1500, 2400, 2000, { sillMm: 500, values: { "opening.shape": "round" } });
+      const result = extract(room(), left, right, bore, neighbour(1, 0, 6000), neighbour(2, 6000, 12000));
+      const cap = Math.PI / 3 - Math.sqrt(3) / 4;
+      expect(hosted(result)).toEqual([[left.id, bore.id, true, expect.closeTo(cap, 8)], [left.id, bore.id, true, expect.closeTo(Math.PI - cap, 8)]]);
     });
 
     it("partitions a reversed-host opening at a retained interior adjacency boundary", () => {

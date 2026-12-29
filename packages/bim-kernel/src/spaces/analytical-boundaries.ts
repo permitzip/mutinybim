@@ -9,7 +9,7 @@ import { ceilingsOnLevel } from "../ceilings/ceiling-index";
 import { ceilingForm, ceilingSlope, isOpenToStructure } from "../ceilings/read";
 import type { Ceiling } from "../ceilings/types";
 import { distanceToOutline } from "../geometry";
-import { hostLineOf, OPENING_SILL_KEY, roundOpening } from "../hosting/rows";
+import { hostLineOf, OPENING_SILL_KEY, openingBore } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { GLAZING_CATEGORY, MATERIAL_ID_KEY } from "../materials/contract";
 import { layerSetIn, materialLayerSetCatalogue, materialIn } from "../materials/registry";
@@ -201,20 +201,38 @@ export type SurfaceAdjacency =
   | { readonly kind: "surface"; readonly adjacentSpaceId: ElementId }
   | { readonly kind: "air_boundary"; readonly adjacentSpaceId?: ElementId };
 
-/** Integrate the circle between two wall stations. A room or an adjacent
- * surface can split the same bore away from its centre. */
-function boreStripM2(bore: { centerMm: number; radiusMm: number }, lo: number, hi: number): number {
+interface BoreBand {
+  readonly centerMm: number;
+  readonly radiusMm: number;
+  /** Heights of a storefront part relative to the bore centre. */
+  readonly bottomMm: number;
+  readonly topMm: number;
+}
+
+/** Area of a bore between wall stations, clipped to the part's sill and head. */
+function boreStripM2(bore: BoreBand, lo: number, hi: number): number {
   const { centerMm, radiusMm: r } = bore;
   const primitive = (x: number) => {
     const t = Math.max(-1, Math.min(1, (x - centerMm) / r));
-    return Math.asin(t) + t * Math.sqrt(1 - t * t);
+    return (Math.asin(t) + t * Math.sqrt(1 - t * t)) * r * r / 2;
   };
-  return (primitive(hi) - primitive(lo)) * r * r / MM2_PER_M2;
+  const halfStrip = primitive(hi) - primitive(lo);
+  // Signed area from the diameter to y. Between the ends of the chord at
+  // height y, replace the curved part of the half strip by a rectangle.
+  const toHeight = (y: number) => {
+    const h = Math.abs(y);
+    if (h >= r) return Math.sign(y) * halfStrip;
+    const chord = Math.sqrt(r * r - h * h);
+    const a = Math.max(lo, centerMm - chord);
+    const b = Math.min(hi, centerMm + chord);
+    return Math.sign(y) * (a < b ? halfStrip - (primitive(b) - primitive(a)) + h * (b - a) : halfStrip);
+  };
+  return (toHeight(bore.topMm) - toHeight(bore.bottomMm)) / MM2_PER_M2;
 }
 
 export interface AnalyticalSubSurface {
   /** For a round wall cut, stations and vertices bound the cut. Area follows its circular profile. */
-  readonly bore?: { readonly centerMm: number; readonly radiusMm: number };
+  readonly bore?: BoreBand;
   readonly id: string;
   /** The door, window or opening, or the storefront when this is the glass of one set in a plain opening. */
   readonly elementId: ElementId;
@@ -1426,13 +1444,6 @@ function extractSubSurfacesForWallEdge(
     const w = Math.max(0, op.width);
     const h = Math.max(0, op.height);
     if (w <= 0 || h <= 0) continue;
-    const sill = openingSillMm(elements, op);
-    if (roundOpening(op, elements)) {
-      // Same inscribed diameter and vertical centre as the wall's host void.
-      const d = Math.min(w, h);
-      consider(op, op.openingType, "open", op.offset - d / 2, op.offset + d / 2, sill + (h - d) / 2, d, d);
-      continue;
-    }
     const parts = fills.partsOf.get(op.id);
     if (parts) {
       for (const p of parts) {
@@ -1441,6 +1452,13 @@ function extractSubSurfacesForWallEdge(
       seenIds.add(op.id);
       continue;
     }
+    const bore = openingBore(op, elements);
+    if (bore) {
+      const { center, radiusMm: r } = bore;
+      consider(op, op.openingType, "open", center.x - r, center.x + r, center.y - r, 2 * r, 2 * r);
+      continue;
+    }
+    const sill = openingSillMm(elements, op);
     const role: "fill" | "open" = op.openingType === "door" || op.openingType === "window" ? "fill" : "open";
     consider(op, op.openingType, role, op.offset - w / 2, op.offset + w / 2, sill, w, h);
   }
@@ -1499,11 +1517,16 @@ function extractSubSurfacesForWallEdge(
       [p1.x, p1.y, c.zHead],
       [p0.x, p0.y, c.zHead],
     ]);
-    const source = elements[c.elementId];
-    const bore = c.role === "open" && source?.kind === "opening" && roundOpening(source, elements)
-      ? { centerMm: (source.offset - sA) * (ux * ex + uy * ey), radiusMm: c.heightMm / 2 }
-      : undefined;
+    const source = elements[c.inOpeningId ?? c.elementId];
+    const cut = source?.kind === "opening" ? openingBore(source, elements) : undefined;
+    const bore = cut ? {
+      centerMm: tLo + (cut.center.x - c.vLo) * (ux * ex + uy * ey),
+      radiusMm: cut.radiusMm,
+      bottomMm: c.sillMm - cut.center.y,
+      topMm: c.sillMm + c.heightMm - cut.center.y,
+    } : undefined;
     const grossAreaM2 = bore ? boreStripM2(bore, alongStartMm, alongEndMm) : (c.widthMm * c.heightMm) / MM2_PER_M2;
+    if (bore && grossAreaM2 <= 0) continue;
 
     out.push({
       ...(bore ? { bore } : {}),
@@ -2765,10 +2788,12 @@ function subdivideWallRun(
       const { x: x1, y: y1 } = point(hi);
       const sill = geometryAt(sub.verticesMm, 0)[2];
       const head = geometryAt(sub.verticesMm, sub.verticesMm.length - 1)[2];
+      const grossAreaM2 = sub.bore && clip ? boreStripM2(sub.bore, lo, hi) : sub.grossAreaM2 * fraction;
+      if (sub.bore && grossAreaM2 <= 0) continue;
       p.openings.push({ ...sub, id: `${id}:sub:${subSurfaceKey(sub)}`, hostSurfaceId: id,
         verticesMm: cleanPoly3([[x0, y0, sill], [x1, y1, sill], [x1, y1, head], [x0, y0, head]]),
         widthMm: sub.widthMm * fraction,
-        grossAreaM2: sub.bore && clip ? boreStripM2(sub.bore, lo, hi) : sub.grossAreaM2 * fraction,
+        grossAreaM2,
         ...(sub.bore ? { bore: { ...sub.bore, centerMm: sub.bore.centerMm - p.lo } } : {}),
         ...(clip || sub.openingWidthMm !== undefined ? { openingWidthMm: sub.openingWidthMm ?? sub.widthMm } : {}),
         alongStartMm: roundCoord(lo - p.lo), alongEndMm: roundCoord(hi - p.lo),
