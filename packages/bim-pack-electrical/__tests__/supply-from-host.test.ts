@@ -8,7 +8,8 @@
  * Synthetic fixture: the reference building's panel L1.
  */
 import { resolveField, withUpgradePolicy, type Changeset, type Command } from "@permitzip/bim-kernel";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, loadScenarios, circuitThroughHost, electricalCheck, uncircuitedLoads, SUPPLY_FROM_HOST_KEY, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, loadScenarios, outageFrom, standbyReport, circuitThroughHost, electricalCheck, uncircuitedLoads, SUPPLY_FROM_HOST_KEY, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
+import { ELECTRICAL_FIELD_PROVIDER } from "../src/fields/providers/electrical";
 import { Building, TYPES, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const ALL = () => true;
@@ -64,6 +65,44 @@ describe("a part takes its circuit from the part it hangs on (idea #242)", () =>
     expect(scenarios).toMatchObject({ largest: "Gallery", rows: [{ connectedVa: 100, simultaneousVa: 100, unresolved: [] }] });
     // A fresh engine (no cache) agrees.
     expect(report(new ElectricalLoadEngine(CONNECTED_LOAD_ONLY), b).links.find((l) => l.linkId === "c-track")?.inventory.va).toBeCloseTo(100, 6);
+  });
+
+  it("loses the rail and the two loads on its breaker, including on a feeder outage, but not a separately wired fixture", () => {
+    const b = railWithHeads(true);
+    head(b, "hd-3", 0, true);
+    b.ok({ type: "create_service_link", linkId: "independent", sourceId: "l1", positions: [23], members: [{ elementId: "hd-3" }] });
+    const elements = b.head.elements;
+    for (const id of ["c-track", "f-t1"]) {
+      const r = outageFrom(elements, { linkId: b.el(id).id });
+      expect(r?.lost.filter(p => p.via === "L1-21").map(p => p.id)).toEqual(["rail", "hd-1", "hd-2"]);
+      expect(r?.lost.filter(p => p.id === "hd-3")).toHaveLength(id === "c-track" ? 0 : 1);
+    }
+    const summary = ELECTRICAL_FIELD_PROVIDER.fields?.find(f => f.path === "outage.summary");
+    expect(summary?.read?.(b.el("c-track"), { elements })).toContain("3 loads lost");
+    expect(summary?.deps?.elementKinds).toContain("level");
+  });
+
+  it("keeps a mounted battery light on and traces the other light to the declared standby source through the rail", () => {
+    const b = railWithHeads(true);
+    const [panel, one, two] = [b.el("l1"), b.el("hd-1"), b.el("hd-2")];
+    if (panel?.kind !== "part" || one?.kind !== "part" || two?.kind !== "part") throw new Error("Missing panel or head");
+    const elements = {
+      ...b.head.elements,
+      l1: { ...panel, values: { ...panel.values, "electrical.standby_role": "ups" } },
+      "hd-1": { ...one, values: { ...one.values, "electrical.egress_fixture": true } },
+      "hd-2": { ...two, values: { ...two.values, "electrical.emergency_mode": "battery_pack" } },
+    };
+    const outage = outageFrom(elements, { linkId: b.el("c-track").id });
+    expect(outage?.lost.map(p => p.id)).toEqual(["rail", "hd-1"]);
+    expect(outage?.held).toEqual([expect.objectContaining({ id: "hd-2", via: "L1-21", note: expect.stringContaining("battery") })]);
+    const backup = standbyReport(elements, panel.id);
+    expect(backup.backedUp?.loads.map(p => p.id)).toEqual(["rail", "hd-1"]);
+    expect(backup.backedUp?.alsoServed.map(p => p.id)).toEqual(["hd-2"]);
+    expect(backup.lifeSafety).toEqual({ traced: 1, onOwnBattery: 1, findings: [] });
+    const summary = ELECTRICAL_FIELD_PROVIDER.fields?.find(f => f.path === "standby.summary");
+    expect(summary?.read?.(b.el("c-track"), { elements })).toContain("1 traced, 1 on battery, 0 untraced");
+    const ordinary = standbyReport({ ...elements, l1: panel }, null);
+    expect(ordinary.lifeSafety.findings).toEqual([expect.objectContaining({ id: "hd-1", says: expect.stringContaining("L1-21") })]);
   });
 
   it("counts the same 50 VA only once when a provisional head load names another panel", () => {
@@ -142,6 +181,7 @@ describe("a part takes its circuit from the part it hangs on (idea #242)", () =>
     expect(uncircuitedLoads(b.head).map(o => o.id)).toContain("hd-1");
     const branches = report(new ElectricalLoadEngine(CONNECTED_LOAD_ONLY), b).links.filter(l => l.linkId.startsWith("rail-"));
     expect(branches.map(l => l.inventory.va)).toEqual([0, 0]);
+    expect(outageFrom(b.head.elements, { partId: b.el("l1").id })?.lost.map(p => p.id)).not.toContain("hd-1");
   });
 
   it("keeps an unseated fixture off the assigned rail until it is seated, including undo", () => {
@@ -152,6 +192,7 @@ describe("a part takes its circuit from the part it hangs on (idea #242)", () =>
       if (head.kind !== "part") throw new Error("Missing head");
       expect(circuitThroughHost(b.head.elements, head)?.id ?? null).toBe(seated ? "c-track" : null);
       expect(uncircuitedLoads(b.head).some((p) => p.id === head.id)).toBe(!seated);
+      expect(outageFrom(b.head.elements, { linkId: b.el("c-track").id })?.lost.some(p => p.id === head.id)).toBe(seated);
       for (const engine of [cached, new ElectricalLoadEngine(CONNECTED_LOAD_ONLY)]) {
         expect(report(engine, b).links.find((l) => l.linkId === "c-track")?.inventory.va).toBe(seated ? 100 : 50);
       }

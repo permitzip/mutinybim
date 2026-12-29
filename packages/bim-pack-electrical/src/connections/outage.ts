@@ -1,5 +1,6 @@
-import { linkAdapterId, linkServing, linksFedFrom, paramValue, roomOf, serviceLinkName, type BimElement, type ElementId, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
+import { linkAdapterId, linkServing, linksFedFrom, paramValue, roomOf, serviceLinkName, type BimElement, type ElementId, type PartInstance, type ServiceEnd, type ServiceLink } from "@permitzip/bim-kernel";
 import { declaredStandbyRole, type DeclaredStandbyRole } from "./standby-role";
+import { circuitThroughHost, suppliedThrough } from "./host-supply";
 import { readControlEmergencyMode } from "../controls/values";
 import { distributionOf, isGeneratorAccessory, electricalConnectorIds, electricalName } from "./systems";
 
@@ -129,6 +130,20 @@ interface Pass {
   readonly held: OutagePart[];
 }
 
+/** A mounted load can share this breaker without being an editable link member.
+ * Use the same seated, single-supply test as the panel load and circuit tags. */
+function* suppliedEnds(elements: Elements, link: ServiceLink): Iterable<ServiceEnd> {
+  yield* link.members;
+  if (link.role === "feeder") return;
+  for (const member of link.members) {
+    for (const head of suppliedThrough(elements, member.elementId)) {
+      if (circuitThroughHost(elements, head)?.id !== link.id) continue;
+      const [connector] = electricalConnectorIds(elements, head);
+      if (connector !== undefined) yield { elementId: head.id, connector };
+    }
+  }
+}
+
 function walk(elements: Elements, first: readonly ServiceLink[], known: ReadonlySet<string>, throughHeld: boolean): Pass {
   const down = new Set<string>();
   const linksDown: { id: ElementId; name: string }[] = [];
@@ -158,7 +173,7 @@ function walk(elements: Elements, first: readonly ServiceLink[], known: Readonly
   // Array iteration visits links appended during the walk in FIFO order.
   for (const link of queue) {
     linksDown.push({ id: link.id, name: serviceLinkName(elements, link) });
-    for (const m of link.members) {
+    for (const m of suppliedEnds(elements, link)) {
       if (seenParts.has(m.elementId)) continue;
       const part = elements[m.elementId];
       if (part?.kind !== "part") continue;

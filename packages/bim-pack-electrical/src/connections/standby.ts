@@ -1,6 +1,7 @@
-import { elementsOfKind, linkAdapterId, linkServing, roomOf, serviceLinkName, type BimElement, type ElementId, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
+import { elementsOfKind, linkAdapterId, roomOf, serviceLinkName, type BimElement, type ElementId, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
 import { declaredStandbyRole, standbyKindOf, type StandbyKind } from "./standby-role";
 export { standbyKindOf, type StandbyKind } from "./standby-role";
+import { deviceSupplyLink } from "./host-supply";
 import { emergencyModeOf, markedEmergency, outageFrom, type OutagePart } from "./outage";
 import { electricalConnectorIds, electricalName } from "./systems";
 
@@ -73,7 +74,7 @@ export function standbySources(elements: Elements): StandbySource[] {
 /** The links serving a part's electrical inputs. */
 function servingLinks(elements: Elements, part: PartInstance): ServiceLink[] {
   return electricalConnectorIds(elements, part)
-    .map((c) => linkServing(elements, part.id, c))
+    .map((c) => deviceSupplyLink(elements, part, c))
     .filter((l): l is ServiceLink => l != null && isElectrical(l));
 }
 
