@@ -171,6 +171,12 @@ interface ModelRuntime {
 }
 
 const models = new Map<string, ModelRuntime>();
+/** Tells everyone in a project's open models that its coordination board changed. */
+function announceCoordination(baseModelId: string, latestSeq: number): void {
+  for (const [id, runtime] of models) {
+    if ((parseBranchModelId(id)?.baseModelId ?? id) === baseModelId) runtime.hub.announceCoordinationChanged(latestSeq);
+  }
+}
 
 // ----------------------------------------------------------------- branches
 
@@ -406,6 +412,7 @@ function mergeHandler(input: {
           closedLines.add(mergedRef.branchId);
           await pgCoordination
             .change(mergedRef.baseModelId, (state) => releaseClaimsOnClosedLine(state, mergedRef.branchId, Date.now(), closedLines))
+            .then((state) => announceCoordination(mergedRef.baseModelId, Math.max(0, state.nextSeq - 1)))
             .catch((err: unknown) => console.error("[bim-authority] releasing claims on merged branch failed", { modelId: input.modelId, err }));
         }
       } catch (err) {
@@ -527,12 +534,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     ? receivedReader({ baseModelId, rows: () => pgLineages.rows(baseModelId), line: mergeInto.line, decided: mergeInto.decided }, branchRef.branchId, () => parentLineageId)
     : undefined;
   const coordinationReady = await pgCoordination.available().catch(() => false);
-  const broadcastCoordinationChanged = (latestSeq: number): void => {
-    for (const [id, runtime] of models) {
-      const baseOf = parseBranchModelId(id)?.baseModelId ?? id;
-      if (baseOf === baseModelId) runtime.hub.announceCoordinationChanged(latestSeq);
-    }
-  };
+  const broadcastCoordinationChanged = (latestSeq: number): void => announceCoordination(baseModelId, latestSeq);
   const lineReads = new PgLineReads(
     sql,
     baseModelId,

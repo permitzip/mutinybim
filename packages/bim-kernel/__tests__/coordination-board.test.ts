@@ -193,6 +193,28 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(updatedJo?.leadClaimId).toBe(second.claim.id);
   });
 
+  it("the same title in the same place is one assignment, whatever discipline each side calls it, unless one excludes the other", () => {
+    const rooftop = (discipline: string, area = "Roof") => ({ title: "Rooftop equipment and supports", scope: { disciplines: [discipline], areas: [area] } });
+    expect(claimsOverlap(rooftop("mechanical"), rooftop("hvac")).overlaps).toBe(true);
+    expect(claimsOverlap(rooftop("mechanical"), rooftop("hvac", "Level 1")).overlaps).toBe(false);
+    expect(claimsOverlap(rooftop("mechanical"), { title: "Rooftop equipment supports layout", scope: { disciplines: ["hvac"], areas: ["Rooftop"] } }).overlaps).toBe(true);
+    expect(claimsOverlap({ title: "Level 2 rough-in, plumbing", scope: { disciplines: ["plumbing"], areas: ["Level 2"] } }, { title: "Level 2 rough-in, electrical", scope: { disciplines: ["electrical"], areas: ["Level 2"] } }).overlaps).toBe(false);
+    const piping = (side: string, other: string) => ({ title: `${side} piping`, scope: { disciplines: ["plumbing"], excludes: [`${other} piping`] } });
+    expect(claimsOverlap(piping("Interior", "exterior"), piping("Exterior", "interior")).overlaps).toBe(false);
+  });
+
+  it("refuses one claim too many instead of dropping someone's", () => {
+    const id = seqId();
+    let state = EMPTY_COORDINATION_STATE;
+    const claim = (n: number) => upsertCoordinationClaim(state, { line: `b-${n}`, actor: agent("sam", "Sam", "claude", "Claude"), title: `Scope ${n}`, scope: { areas: [`Zone ${n}`] } }, NOW + n, id);
+    for (let n = 0; n < 200; n += 1) {
+      const saved = claim(n);
+      if (saved.ok) state = saved.state;
+    }
+    expect(claim(200)).toMatchObject({ ok: false, reason: expect.stringContaining("already has 200 open claims") });
+    expect(state.claims).toHaveLength(200);
+  });
+
   it("divides interior and exterior work without false overlap", () => {
     const interior = { title: "Interior domestic water", scope: { disciplines: ["water"], areas: ["interior"], excludes: ["exterior"] } };
     const exterior = { title: "Exterior site domestic water", scope: { disciplines: ["water"], areas: ["exterior"], excludes: ["interior"] } };

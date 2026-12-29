@@ -79,6 +79,8 @@ interface WatchFacts {
   /** Branches edited since they were last reviewed. An alert for a value set again is allowed, not required. */
   touched: Set<string>;
   handoffs: Set<string>;
+  /** Every note not yet read, by the branch that wrote it. */
+  readonly notes: Map<string, string[]>;
   /** Handoffs from Main while this watched one other branch. They count once that branch is part of Main. */
   mainNotes: boolean;
 }
@@ -334,10 +336,12 @@ export class CoordinationWorld {
         return this.review(this.id(action.line), action.how, action.seen);
       case "handoff": {
         const id = this.id(action.line);
-        const reply = await this.ask(id, "agent", { type: "coordination_handoff", summary: "Roof curb moved", elementIds: [ROOF] });
+        const summary = `Roof curb moved ${(this.names += 1)}`;
+        const reply = await this.ask(id, "agent", { type: "coordination_handoff", summary, elementIds: [ROOF] });
         if (reply.type !== "coordination_state") throw new RuleBroken("handoff-accepted", JSON.stringify(reply));
         for (const [owner, watch] of this.watches) {
           if (owner === id) continue;
+          watch.notes.set(id, [...(watch.notes.get(id) ?? []), summary]);
           if (watch.target === undefined || this.now(watch.target) === id) watch.handoffs.add(id);
           else if (id === MAIN_LINE_ID) watch.mainNotes = true;
         }
@@ -490,6 +494,7 @@ export class CoordinationWorld {
       mainAtStart: this.facts(id).forkValue,
       touched: new Set(),
       handoffs: new Set(),
+      notes: new Map(),
       mainNotes: false,
     });
   }
@@ -532,7 +537,10 @@ export class CoordinationWorld {
       watch.touched.delete(source);
     }
     // A handoff sent after an earlier look was not part of what the person saw.
-    if (seen === "now") for (const each of [...watch.handoffs]) if (each === source || (source !== id && this.now(each) === source)) watch.handoffs.delete(each);
+    if (seen === "now") for (const each of [...watch.handoffs]) if (each === source || (source !== id && this.now(each) === source)) {
+      watch.handoffs.delete(each);
+      watch.notes.delete(each);
+    }
     if (seen === "earlier" && dep.sources?.some((each) => each.line === source && each.notes)) for (const each of watch.handoffs) if (each === source || this.now(each) === source) this.unsureHandoff.add(`${id}:${each}`);
   }
 
@@ -622,6 +630,9 @@ export class CoordinationWorld {
     if (waiting.length > 0 && sourcesUsable && dep.status !== "changed") throw new RuleBroken("change-is-shown", say);
     const missing = dep.sources && sourcesUsable ? waiting.filter((source) => !dep.sources?.some((each) => each.line === source && each.drifts.length > 0)) : [];
     if (missing.length > 0) this.broken("every-change-is-listed", `${say}; not listed: ${missing.join(", ")}`);
+    const told = (dep.sources ?? []).flatMap((source) => source.notes ?? []).map((note) => note.summary);
+    const untold = handoffs.flatMap((source) => watch.notes.get(source) ?? []).filter((note) => !told.includes(note));
+    if (untold.length > 0 && sourcesUsable) this.broken("every-note-stays-until-read", `${say}; missing ${untold.join(", ")}`);
     if (handoffs.length > 0 && sourcesUsable && dep.status !== "changed") this.broken("handoff-stays-until-read", `${say}; handoffs ${handoffs.join(", ")}`);
     if (!sourcesUsable && dep.status === "holds") this.broken("lost-source-never-holds", say);
     const mayAlert = outstanding.length > waiting.length || watch.handoffs.size > 0 || [...watch.touched].some((s) => usable(s) && s in watch.reviewed);

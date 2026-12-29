@@ -2,7 +2,7 @@
 import type { UnitSystem } from "../display-units";
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "../types";
 import type { CoordinationChangeEvent, CoordinationDependency, DependencySource, DependencyViewItem, PropertyDelta } from "./coordination";
-import { captureElementBaseline, fieldMetaForElement, formatSizeOrProfile, lookupBagValue, normalizeFieldKey, sameField, sameSimpleValue } from "./coordination-values";
+import { bagFields, bagOf, captureElementBaseline, fieldMetaForElement, formatSizeOrProfile, lookupBagValue, normalizeFieldKey, sameField, sameSimpleValue, unitIn, UNITS_KEY } from "./coordination-values";
 
 /**
  * The one rule for whether a dependency still holds (#2793).
@@ -76,6 +76,12 @@ const PRESENCE = "__presence__";
 
 const valueIn = (bag: Readonly<Record<string, unknown>>, field: string): unknown => bag[field] ?? null;
 
+/** The same value in the same unit. */
+function sameIn(a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>, field: string): boolean {
+  const value = valueIn(a, field);
+  return sameSimpleValue(value, valueIn(b, field)) && (value === null || unitIn(a, field) === unitIn(b, field));
+}
+
 type Accepted = Pick<CoordinationDependency, "line" | "baselineLine" | "baselineFieldLines">;
 
 function ownerOf(dep: Accepted, id: string, field: string): string {
@@ -108,18 +114,21 @@ export interface WatchedChange {
   readonly field: string | null;
   readonly previous: unknown;
   readonly next: unknown;
+  readonly previousUnit?: string;
+  readonly nextUnit?: string;
 }
 
 const fieldsToCompare = (watch: Watch, ...bags: readonly Readonly<Record<string, unknown>>[]): readonly string[] =>
-  watch.fields ?? [...new Set(bags.flatMap((bag) => Object.keys(bag)))].sort();
+  watch.fields ?? [...new Set(bags.flatMap(bagFields))].sort();
 
-/** True when the branch's own people set this value, so it can put a dependency out of step. */
-function setHere(dep: Accepted, source: SourceValues, id: string, field: string | null, next: unknown): boolean {
+/** True when the branch's own people set this value (or, with no field, added or removed the element), so it can put a dependency out of step. */
+function setHere(dep: Accepted, source: SourceValues, id: string, field: string | null): boolean {
   if (source.direct || !source.start || source.answersFor.has(ownerOf(dep, id, field ?? PRESENCE))) return true;
   const start = source.start[id];
   if (start === undefined) return true;
-  if (field === null) return (start !== null) !== next;
-  return start === null || !sameSimpleValue(valueIn(start, field), next);
+  const live = source.live[id] ?? null;
+  if (field === null || live === null || start === null) return (start !== null) !== (live !== null);
+  return !sameIn(start, live, field);
 }
 
 /** What changed on one branch since this dependency's owner last accepted or reviewed it. */
@@ -134,18 +143,23 @@ export function changesOn(dep: CoordinationDependency, watch: Watch, source: Sou
     if (live === null || base === null) {
       const present = live !== null;
       if (present === (base !== null) || (seen !== undefined && (seen !== null) === present)) continue;
-      if (setHere(dep, source, id, null, present)) out.push({ elementId: id, field: null, previous: base !== null, next: present });
+      if (setHere(dep, source, id, null)) out.push({ elementId: id, field: null, previous: base !== null, next: present });
       continue;
     }
     for (const field of fieldsToCompare(watch, base, live)) {
-      const next = valueIn(live, field);
-      if (sameSimpleValue(valueIn(base, field), next)) continue;
-      if (seen && (field in seen || !watch.fields) && sameSimpleValue(valueIn(seen, field), next)) continue;
-      if (setHere(dep, source, id, field, next)) out.push({ elementId: id, field, previous: valueIn(base, field), next });
+      if (sameIn(base, live, field)) continue;
+      if (seen && (field in seen || !watch.fields) && sameIn(seen, live, field)) continue;
+      if (!setHere(dep, source, id, field)) continue;
+      const previousUnit = unitIn(base, field);
+      const nextUnit = unitIn(live, field);
+      out.push({ elementId: id, field, previous: valueIn(base, field), next: valueIn(live, field), ...(previousUnit ? { previousUnit } : {}), ...(nextUnit ? { nextUnit } : {}) });
     }
   }
   return out;
 }
+
+/** The same, counting what was already reviewed there. */
+export const differencesOn = (dep: CoordinationDependency, watch: Watch, source: SourceValues): readonly WatchedChange[] => changesOn({ ...dep, reviewedLines: {} }, watch, source);
 
 /** Whether this branch no longer shows an accepted value, so work merged into it may have changed one. */
 export function ownValuesMoved(dep: CoordinationDependency, watch: Watch, own: WatchedValues): boolean {
@@ -153,15 +167,15 @@ export function ownValuesMoved(dep: CoordinationDependency, watch: Watch, own: W
   return watch.ids.some((id) => {
     const base = accepted[id] ?? null;
     const now = own[id] ?? null;
-    return base === null || now === null ? base !== now : fieldsToCompare(watch, base, now).some((field) => !sameSimpleValue(valueIn(base, field), valueIn(now, field)));
+    return base === null || now === null ? base !== now : fieldsToCompare(watch, base, now).some((field) => !sameIn(base, now, field));
   });
 }
 
 /** What a branch changed before it merged here, as long as this branch still shows it. */
 export function mergedChanges(changes: readonly WatchedChange[], own: WatchedValues): readonly WatchedChange[] {
-  return changes.filter(({ elementId, field, next }) => {
+  return changes.filter(({ elementId, field, next, nextUnit }) => {
     const now = own[elementId] ?? null;
-    return field === null ? (now !== null) === next : now !== null && sameSimpleValue(valueIn(now, field), next);
+    return field === null ? (now !== null) === next : now !== null && sameSimpleValue(valueIn(now, field), next) && (next === null || unitIn(now, field) === nextUnit);
   });
 }
 
@@ -171,7 +185,10 @@ export function mergedValues(live: WatchedValues, start: WatchedValues, own: Wat
   for (const [id, bag] of Object.entries(live)) {
     const now = own[id] ?? null;
     const first = start[id] ?? null;
-    out[id] = bag === null || now === null ? (bag === now ? bag : first) : Object.fromEntries(Object.entries(bag).map(([field, value]) => [field, sameSimpleValue(value ?? null, valueIn(now, field)) ? value : valueIn(first ?? {}, field)]));
+    out[id] = bag === null || now === null ? (bag === now ? bag : first) : bagOf(bagFields(bag).map((field) => {
+      const from = sameIn(bag, now, field) ? bag : (first ?? {});
+      return [field, valueIn(from, field), unitIn(from, field)] as const;
+    }));
   }
   return out;
 }
@@ -190,11 +207,17 @@ export function shownValues(values: WatchedValues, units: UnitSystem): Readonly<
   return out;
 }
 
+/** The same values without their units, for a reader who gets those separately. */
+export function withoutUnits(values: Readonly<Record<string, Readonly<Record<string, unknown>>>>): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
+  return Object.fromEntries(Object.entries(values).map(([id, bag]) => [id, Object.fromEntries(bagFields(bag).map((field) => [field, bag[field]]))]));
+}
+
 export const presenceOf = (values: WatchedValues): Readonly<Record<string, boolean>> => Object.fromEntries(Object.entries(values).map(([id, bag]) => [id, bag !== null]));
 
 export function changeAsDelta(change: WatchedChange, model: WatchedModel, line: string, lineName: string, units: UnitSystem): PropertyDelta {
   const from = { elementId: change.elementId, sourceLine: line, sourceBranchName: lineName };
   const meta = fieldMetaForElement(model, change.elementId, change.field ?? "element");
+  const unit = change.nextUnit ?? (change.previousUnit === undefined ? meta?.unit : undefined);
   const label = meta?.elementLabel ? { elementLabel: meta.elementLabel } : {};
   if (change.field === null) {
     const words = (present: unknown) => (present === true ? "present" : change.next === false ? "removed" : "absent");
@@ -207,7 +230,8 @@ export function changeAsDelta(change: WatchedChange, model: WatchedModel, line: 
     ...label,
     previous: watchedValueText(change.field, change.previous, units),
     next: watchedValueText(change.field, change.next, units),
-    ...(meta?.unit ? { unit: meta.unit } : {}),
+    ...(unit ? { unit } : change.next === null && change.previousUnit ? { unit: change.previousUnit } : {}),
+    ...(change.next !== null && change.previous !== null && change.previousUnit !== undefined && change.previousUnit !== unit ? { previousUnit: change.previousUnit } : {}),
     ...from,
   };
 }
@@ -228,7 +252,7 @@ export type ReviewAction =
 interface Cell {
   present: boolean;
   owner: string;
-  readonly fields: Map<string, { readonly value: unknown; readonly owner: string }>;
+  readonly fields: Map<string, { readonly value: unknown; readonly unit: string | undefined; readonly owner: string }>;
 }
 
 /**
@@ -257,7 +281,7 @@ export function reviewDependency(input: {
     const away = own[id] ? undefined : input.found?.get(id);
     const bag = own[id] ?? away?.values ?? null;
     const owner = away?.line ?? input.line;
-    return { present: bag !== null, owner, fields: new Map(Object.entries(bag ?? {}).map(([field, value]) => [field, { value, owner }])) };
+    return { present: bag !== null, owner, fields: cellFields(bag ?? {}, owner) };
   };
   const labelOf = (id: string, field: string) => fieldMetaForElement(input.ownModel, id, field)?.label;
 
@@ -271,16 +295,19 @@ export function reviewDependency(input: {
     const cell: Cell = { present: bag !== null, owner: ownerOf(existing, id, PRESENCE), fields: new Map() };
     cells.set(id, cell);
     if (!bag) continue;
+    // Watching everything now, after naming some: each value goes under the name a whole element uses for it.
+    const now = own[id] ?? {};
+    const names = before?.fields && !watch.fields ? bagFields(now) : bagFields(bag);
     const taken = new Set<string>();
-    for (const field of watch.fields ?? [...new Set([...Object.keys(bag), ...(before?.fields ? Object.keys(own[id] ?? {}) : [])])]) {
-      if (!watch.fields && taken.has(field)) continue;
+    for (const field of watch.fields ?? names) {
       const old = lookupBagValue(bag, field, (name) => labelOf(id, name));
-      if (old.found) {
-        taken.add(old.key);
-        cell.fields.set(field, { value: old.value, owner: ownerOf(existing, id, old.key) });
-      } else {
-        cell.fields.set(field, { value: valueIn(own[id] ?? {}, field), owner: input.line });
-      }
+      if (old.found) taken.add(old.key);
+      cell.fields.set(field, old.found ? { value: old.value, unit: unitIn(bag, old.key), owner: ownerOf(existing, id, old.key) } : { value: valueIn(now, field), unit: unitIn(now, field), owner: input.line });
+    }
+    if (!watch.fields) {
+      const derived = captureWatch(input.ownModel, { ids: [id], fields: bagFields(bag) })[id];
+      // A value worked out from others (an element's `geometry`) is covered by those, so it goes once this branch agrees with it.
+      for (const field of bagFields(bag)) if (!taken.has(field) && valueIn(bag, field) !== null && !(before?.fields && derived && sameIn(bag, derived, field))) cell.fields.set(field, { value: bag[field], unit: unitIn(bag, field), owner: ownerOf(existing, id, field) });
     }
   }
 
@@ -296,12 +323,10 @@ export function reviewDependency(input: {
         out[id] = bag;
         continue;
       }
-      const kept: Record<string, unknown> = {};
-      for (const field of watch.fields) {
+      out[id] = bagOf(watch.fields.flatMap((field) => {
         const got = lookupBagValue(bag, field, (name) => labelOf(id, name));
-        if (got.found || !before.fields) kept[field] = got.found ? got.value : null;
-      }
-      out[id] = kept;
+        return got.found ? [[field, got.value, unitIn(bag, got.key)] as const] : before.fields ? [] : [[field, null, undefined] as const];
+      }));
     }
     return out;
   };
@@ -322,9 +347,10 @@ export function reviewDependency(input: {
         continue;
       }
       if (action.closed.has(cell.owner)) cell.owner = input.line;
-      for (const [field, item] of cell.fields) if (action.closed.has(item.owner)) cell.fields.set(field, { value: valueIn(now, field), owner: input.line });
+      for (const [field, item] of cell.fields) if (action.closed.has(item.owner)) cell.fields.set(field, { value: valueIn(now, field), unit: unitIn(now, field), owner: input.line });
     }
-  } else if (action?.how === "adopt" && action.source.line === input.line) {
+  } else if (action?.how === "adopt" && action.source.line === input.line && !(existing && differencesOn(existing, watch, action.source).length > 0)) {
+    delete reviewed[input.line];
     for (const id of watch.ids) {
       const cell = fromOwn(id);
       cells.set(id, cell);
@@ -335,11 +361,11 @@ export function reviewDependency(input: {
     const { source } = action;
     // Taking what a branch just changed leaves alone what was kept from it before. With nothing new, it takes everything.
     const earlier = existing && changesOn(existing, watch, source).length > 0 ? existing.reviewedLines?.[source.line]?.values : undefined;
-    const keptBefore = (id: string, field: string, next: unknown) => {
+    const keptBefore = (id: string, field: string, live: Readonly<Record<string, unknown>>) => {
       const bag = earlier?.[id];
-      return bag != null && (field in bag || !watch.fields) && sameSimpleValue(valueIn(bag, field), next);
+      return bag != null && (field in bag || !watch.fields) && sameIn(bag, live, field);
     };
-    const setBySource = (id: string, field: string | null, next: unknown) => setHere({ line: input.line, ...ownersFrom(cells) }, source, id, field, next);
+    const setBySource = (id: string, field: string | null) => setHere({ line: input.line, ...ownersFrom(cells) }, source, id, field);
     for (const id of watch.ids) {
       const cell = cells.get(id);
       const live = source.live[id] ?? null;
@@ -347,41 +373,50 @@ export function reviewDependency(input: {
       const was = earlier?.[id];
       if (was !== undefined && (was !== null) === (live !== null) && cell.present !== (live !== null)) continue;
       if (live === null) {
-        if ((cell.present && setBySource(id, null, false)) || source.direct) {
+        if ((cell.present && setBySource(id, null)) || source.direct) {
           cells.set(id, { present: false, owner: source.line, fields: new Map() });
           absent.add(id);
         }
         continue;
       }
       if (!cell.present) {
-        if (absent.has(id) && !setBySource(id, null, true)) continue;
-        cells.set(id, { present: true, owner: source.line, fields: new Map(Object.entries(live).map(([field, value]) => [field, { value, owner: source.line }])) });
+        if (absent.has(id) && !setBySource(id, null)) continue;
+        cells.set(id, { present: true, owner: source.line, fields: cellFields(live, source.line) });
         absent.delete(id);
         continue;
       }
       if (source.direct) cell.owner = source.line;
-      for (const field of watch.fields ?? [...new Set([...cell.fields.keys(), ...Object.keys(live)])]) {
-        const next = valueIn(live, field);
-        if (sameSimpleValue(cell.fields.get(field)?.value ?? null, next) ? !source.direct : keptBefore(id, field, next)) continue;
-        if (setBySource(id, field, next)) cell.fields.set(field, { value: next, owner: source.line });
+      for (const field of watch.fields ?? [...new Set([...cell.fields.keys(), ...bagFields(live)])]) {
+        const had = cell.fields.get(field);
+        if (sameIn(bagOf([[field, had?.value ?? null, had?.unit]]), live, field) ? !source.direct : keptBefore(id, field, live)) continue;
+        if (setBySource(id, field)) cell.fields.set(field, { value: valueIn(live, field), unit: unitIn(live, field), owner: source.line });
       }
     }
   } else if (action) {
     for (const id of watch.ids) if (cells.get(id)?.present === false) absent.add(id);
   }
-  if (action && action.how !== "recover" && action.source.line !== input.line) reviewed[action.source.line] = { ...action.at, values: action.source.live };
+  // This branch's own values need noting only when they were compared, after a branch they came from merged here.
+  if (action && action.how !== "recover" && (action.source.line !== input.line || (existing && differencesOn(existing, watch, action.source).length > 0))) reviewed[action.source.line] = { ...action.at, values: action.source.live };
 
   const baseline: Record<string, Record<string, unknown>> = {};
   const presence: Record<string, boolean> = {};
   for (const [id, cell] of cells) {
     presence[id] = cell.present;
-    if (cell.present) baseline[id] = Object.fromEntries([...cell.fields].map(([field, item]) => [field, item.value ?? null]));
+    if (cell.present) baseline[id] = bagOf([...cell.fields].map(([field, item]) => [field, item.value ?? null, item.unit] as const));
   }
   // What a branch above showed at the start is fixed when first recorded, so pulling its changes in later can't hide them.
   const startValues = Object.fromEntries(
     Object.entries(input.startValues).map(([line, now]) => {
-      const first = cut(existing?.startValues?.[line] ?? {});
-      const merged = watch.ids.map((id) => [id, first[id] === undefined ? (now[id] ?? null) : first[id] === null ? null : { ...now[id], ...first[id] }]);
+      const first = existing?.startValues?.[line] ?? {};
+      const merged = watch.ids.map((id) => {
+        const old = first[id];
+        const bag = now[id] ?? {};
+        if (old === undefined || old === null) return [id, old === null ? null : (now[id] ?? null)];
+        return [id, bagOf((watch.fields ?? [...new Set([...bagFields(bag), ...(before?.fields ? [] : bagFields(old))])]).map((field) => {
+          const got = lookupBagValue(old, field, (name) => labelOf(id, name));
+          return got.found ? [field, got.value, unitIn(old, got.key)] as const : [field, valueIn(before?.fields ? bag : {}, field), before?.fields ? unitIn(bag, field) : undefined] as const;
+        }))];
+      });
       return [line, Object.fromEntries(merged)];
     }),
   );
@@ -414,6 +449,8 @@ function ownersFrom(cells: ReadonlyMap<string, Cell>): { readonly baselineFieldL
   return { baselineFieldLines: out };
 }
 
+const cellFields = (bag: Readonly<Record<string, unknown>>, owner: string): Cell["fields"] => new Map(bagFields(bag).map((field) => [field, { value: bag[field], unit: unitIn(bag, field), owner }]));
+
 /** Every other branch an accepted value came from. */
 export function acceptedFromLines(dep: CoordinationDependency): ReadonlySet<string> {
   const out = new Set<string>();
@@ -430,9 +467,9 @@ export function recoveredValues(dep: CoordinationDependency, watch: Watch, own: 
   for (const id of watch.ids) {
     const bag = accepted[id] ?? null;
     const now = own[id] ?? null;
-    const fields = bag === null ? [] : Object.keys(bag).filter((field) => closed.has(ownerOf(dep, id, field)));
+    const fields = bag === null ? [] : bagFields(bag).filter((field) => closed.has(ownerOf(dep, id, field)));
     if (fields.length === 0 && !closed.has(ownerOf(dep, id, PRESENCE))) continue;
-    out[id] = now === null || bag === null ? now : Object.fromEntries(fields.map((field) => [field, valueIn(now, field)]));
+    out[id] = now === null || bag === null ? now : bagOf(fields.map((field) => [field, valueIn(now, field), unitIn(now, field)] as const));
   }
   return out;
 }
@@ -453,12 +490,14 @@ export function reviewedValuesMoved(input: {
     const present = input.expectedPresence?.[id] ?? (shown ? true : undefined);
     if (present !== undefined && present !== (live !== null)) return { elementId: id, field: null, present: live !== null };
     if (!shown || !live) continue;
-    for (const field of new Set([...Object.keys(shown), ...(input.watch.fields ? [] : Object.keys(live))])) {
+    for (const field of new Set([...bagFields(shown), ...(input.watch.fields ? [] : bagFields(live))])) {
       if (input.ignore?.(id, field)) continue;
       const labelOf = (name: string) => input.labelOf(id, name);
       const now = lookupBagValue(live, field, labelOf);
       const then = lookupBagValue(shown, field, labelOf);
       if (!sameAsShown(field, now.found ? now.value : null, then.found ? then.value : null)) return { elementId: id, field, present: true };
+      // Values someone wrote out by hand carry no units.
+      if (UNITS_KEY in shown && now.found && then.found && now.value != null && unitIn(live, now.key) !== unitIn(shown, then.key)) return { elementId: id, field, present: true };
     }
   }
   return null;
@@ -514,6 +553,8 @@ export interface DependencyReviewItem extends Pick<CoordinationDependency, "id" 
   readonly expectedPresence?: Readonly<Record<string, boolean>>;
   readonly expectedSourceRevision?: number;
   readonly expectedEventSeq?: number;
+  /** The wording its reader was shown. The save is refused if someone has reworded, retargeted or removed the dependency since. */
+  readonly expectedAssumption?: string;
 }
 
 export type DependencyReviewRequest = { readonly ok: true; readonly item: DependencyReviewItem; readonly source?: DependencySource } | { readonly ok: false; readonly reason: string };
@@ -537,6 +578,7 @@ export function dependencyReviewRequest(
     origin: dep.origin,
     kind: dep.kind,
     assumption: dep.assumption,
+    expectedAssumption: dep.assumption,
     ...(dep.claimId ? { claimId: dep.claimId } : {}),
     ...(dep.targetLine && !dep.targetClosedUnmerged ? { targetLine: dep.targetLine } : {}),
     ...(dep.elementIds ? { elementIds: dep.elementIds } : {}),

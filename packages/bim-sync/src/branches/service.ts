@@ -26,6 +26,7 @@ import {
   forkSteps,
   MAIN_LINE_ID,
   findCoordinationDependency,
+  handoffRefusal,
   markCoordinationShared,
   mergeIntoPlanHasWrites,
   parseAgentSubject,
@@ -1191,12 +1192,14 @@ export class BranchService {
       const where = this.branch ? `branch "${this.branch.name}"` : "Main";
       const words = (n: number) => `${n} dependenc${n === 1 ? "y" : "ies"} on ${where}.`;
       const parts = [...(count > 0 ? [`Recorded ${words(count)}`] : []), ...(removed > 0 ? [`Removed ${words(removed)}`] : []), ...planned.flatMap((each) => each.notes)];
+      const before = new Set(state.dependencies.map((dep) => dep.id));
       const plain = new Set(items.flatMap((item) => (item.id !== undefined && item.reviewFromLine === undefined ? [item.id] : [])));
+      const isNew = (dep: { readonly id: string; readonly line: string; readonly assumption: string }) => !before.has(dep.id) && dep.line === line && items.some((item) => item.assumption.trim() === dep.assumption);
       const answer = await this.coordinationAnswer(requestId, who, next, { message: parts.join(" ") || `Updated dependencies on ${where}.` });
-      // Saving a dependency again keeps what it accepted, so say what it still waits for and how to review it.
+      // Saving a dependency accepts only this branch's values, so say what already differs elsewhere and how to review it.
       const waiting = answer.view.dependencies.flatMap((dep) => {
-        const [source] = plain.has(dep.id) && dep.status === "changed" ? (dep.sources ?? []) : [];
-        return source ? [`"${dep.assumption}" still has a change on "${source.lineName}" to review: save it with reviewFromLine "${source.lineName}" to use its values, or add keepBaseline: true to keep yours.`] : [];
+        const [source] = (plain.has(dep.id) || isNew(dep)) && dep.status === "changed" ? (dep.sources ?? []) : [];
+        return source ? [`"${dep.assumption}" (${dep.id}) already differs on "${source.lineName}". Review it: branches.reviewDependency(ctx, { id: "${dep.id}", from: "${source.lineName}", accept: "theirs" | "ours" }).`] : [];
       });
       return waiting.length > 0 ? { ...answer, message: [answer.message, ...waiting].join(" ") } : answer;
     }
@@ -1212,8 +1215,11 @@ export class BranchService {
     const headRev = this.opts.head ? (await this.opts.head()).revision : 0;
     const nowIso = new Date().toISOString();
     const { change } = this.requireCoordinationStore();
-    const next = await change(this.baseModelId, (state) =>
-      appendCoordinationEvents(state, [
+    let refusal: string | null = null;
+    const next = await change(this.baseModelId, (state) => {
+      refusal = handoffRefusal(state);
+      if (refusal) return state;
+      return appendCoordinationEvents(state, [
         {
           id: `ev-${randomUUID().slice(0, 12)}`,
           sourceLine: currentLine,
@@ -1230,8 +1236,9 @@ export class BranchService {
           summary: msg.summary.trim(),
           ...(msg.note?.trim() ? { note: msg.note.trim() } : {}),
         },
-      ]).state,
-    );
+      ]).state;
+    });
+    if (refusal) throw new BranchRefusal(refusal);
     this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
     return this.coordinationAnswer(requestId, who, next, { message: `Shared coordination update: "${msg.summary.trim()}".` });
   }

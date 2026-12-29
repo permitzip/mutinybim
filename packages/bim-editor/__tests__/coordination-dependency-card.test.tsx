@@ -119,6 +119,15 @@ test('people who can’t change it see everything and no buttons that would fail
   expect(screen.queryByTestId('coordination-dep-remove')).toBeNull()
 })
 
+test('a rejected proposal says so, with who and why, and never reads as decided', () => {
+  const { sources: _sources, liveSourceLine: _line, elementIds: _ids, fields: _fields, baseline: _baseline, ...rest } = dependency
+  show({ ...rest, kind: 'decision', decisionId: 'dec-1', assumption: 'Curb is 20 in.', outcome: { status: 'rejected', line: 'b-mech', lineName: 'Mechanical', title: 'Curb height', decision: 'Use a 20 in. curb', by: 'Maria', note: 'Submittal was withdrawn' } })
+  const card = screen.getByTestId('coordination-dependency-card')
+  expect(card).toHaveTextContent('Proposal rejected')
+  expect(card).toHaveTextContent('Curb heightUse a 20 in. curb“Submittal was withdrawn”Rejected by Maria on Mechanical')
+  expect(card).not.toHaveTextContent(/decided|Decision made/)
+})
+
 test('a changed shape says so instead of showing its data', () => {
   show({ ...dependency, sources: [{ ...mechanical, drifts: [{ field: 'geometry', label: 'Geometry', previous: 'obj:12:aa', next: 'obj:12:bb' }] }] })
   expect(screen.getByTestId('coordination-dep-source')).toHaveTextContent('Geometry changed')

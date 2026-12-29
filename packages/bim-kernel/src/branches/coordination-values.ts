@@ -530,10 +530,13 @@ export function extractElementDeltas(
   for (const key of keys) {
     const prev = prevVals[key];
     const next = nextVals[key];
-    if (!sameSimpleValue(prev, next)) {
-      const meta = paramMetaForValueField(modelAfter, after, key) ?? paramMetaForValueField(modelBefore, before, key);
+    const was = paramMetaForValueField(modelBefore, before, key);
+    const now = paramMetaForValueField(modelAfter, after, key);
+    const converted = prev != null && next != null && was?.unit !== now?.unit;
+    if (!sameSimpleValue(prev, next) || converted) {
+      const meta = now ?? was;
       const label = meta?.label ?? (key.includes(".") ? key.slice(key.indexOf(".") + 1).replace(/_/g, " ") : key);
-      deltas.push({ field: key, label, previous: prev ?? null, next: next ?? null, ...(meta?.unit ? { unit: meta.unit } : {}) });
+      deltas.push({ field: key, label, previous: prev ?? null, next: next ?? null, ...(meta?.unit ? { unit: meta.unit } : {}), ...(converted && was?.unit ? { previousUnit: was.unit } : {}) });
     }
     if (deltas.length >= 16) break;
   }
@@ -620,6 +623,34 @@ export function fieldMetaForElement(
   return matchedScalarUnit ? { unit: matchedScalarUnit, elementLabel } : { elementLabel };
 }
 
+/**
+ * Where a snapshot keeps the units its values were in, by field. A type can
+ * change a value's unit without changing the number, and 10,800 kg isn't
+ * 10,800 lb. Only parameters are listed: a built-in field has one fixed unit.
+ */
+export const UNITS_KEY = "__units__";
+
+type Bag = Readonly<Record<string, unknown>>;
+
+/** A snapshot's field names. */
+export const bagFields = (bag: Bag): readonly string[] => Object.keys(bag).filter((key) => key !== UNITS_KEY);
+
+export function unitIn(bag: Bag | null | undefined, field: string): string | undefined {
+  const unit = recordAt(bag, UNITS_KEY)?.[field];
+  return typeof unit === "string" ? unit : undefined;
+}
+
+/** A snapshot with these values, each `[field, value, unit]`. */
+export function bagOf(entries: Iterable<readonly [string, unknown, string | undefined]>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const units: Record<string, string> = {};
+  for (const [field, value, unit] of entries) {
+    out[field] = value;
+    if (unit !== undefined) units[field] = unit;
+  }
+  return Object.keys(units).length > 0 ? { ...out, [UNITS_KEY]: units } : out;
+}
+
 /** Captures a compact snapshot of watched element values for a dependency baseline. */
 export function captureElementBaseline(
   model: WatchedModel,
@@ -633,18 +664,25 @@ export function captureElementBaseline(
     const el = sanitizeElementForCoordination(rawEl);
     const bag = readValuesRecord(el, model);
     const snap: Record<string, unknown> = {};
+    const units: Record<string, string> = {};
     if (fields && fields.length > 0) {
       const normalizedBag = new Map<string, unknown>();
       const labelBag = new Map<string, unknown>();
+      const labels = new Map<string, string>();
       for (const [k, v] of Object.entries(bag)) {
         normalizedBag.set(normalizeFieldKey(k), v);
         const meta = paramMetaForValueField(model, el, k);
-        if (meta?.label) labelBag.set(normalizeFieldKey(meta.label), v);
+        if (!meta?.label) continue;
+        labels.set(k, meta.label);
+        labelBag.set(normalizeFieldKey(meta.label), v);
       }
       for (const f of fields) {
         const val = readBaselineFieldFromElement(el, model, bag, normalizedBag, labelBag, f);
         // Record `null` for explicitly watched fields that are not yet set so later assignment (e.g. `mca: null -> 62`) triggers drift.
         snap[f] = val === undefined ? null : val;
+        const from = lookupBagValue(bag, f, (name) => labels.get(name));
+        const unit = from.found ? paramMetaForValueField(model, el, from.key)?.unit : undefined;
+        if (unit) units[f] = unit;
       }
     } else {
       for (const key of [
@@ -669,7 +707,11 @@ export function captureElementBaseline(
       if (outFp) snap.outline = outFp;
       const defGeoFp = shapeFingerprint(el, model);
       if (defGeoFp) snap.geometry = defGeoFp;
-      for (const [k, v] of Object.entries(bag).slice(0, 512)) snap[k] = v;
+      for (const [k, v] of Object.entries(bag).slice(0, 512)) {
+        snap[k] = v;
+        const unit = paramMetaForValueField(model, el, k)?.unit;
+        if (unit) units[k] = unit;
+      }
       // Align whole-element snapshot coverage with authoritative own-key diffing (e.g. mount, insulation, custom properties).
       for (const key of Object.keys(el).sort()) {
         if (key in snap || key === "size" || key === "profile" || COORDINATION_META_OR_HANDLED_KEYS.has(key)) continue;
@@ -680,7 +722,7 @@ export function captureElementBaseline(
         if (Object.keys(snap).length >= 512) break;
       }
     }
-    if (Object.keys(snap).length > 0) out[id] = snap;
+    if (Object.keys(snap).length > 0) out[id] = Object.keys(units).length > 0 ? { ...snap, [UNITS_KEY]: units } : snap;
   }
   return out;
 }
@@ -705,6 +747,6 @@ export function lookupBagValue(
   field: string,
   labelOf?: (field: string) => string | undefined,
 ): { readonly found: true; readonly key: string; readonly value: unknown } | { readonly found: false } {
-  const key = field in bag ? field : Object.keys(bag).find((each) => sameField(each, field, labelOf));
+  const key = field in bag ? field : bagFields(bag).find((each) => sameField(each, field, labelOf));
   return key === undefined ? { found: false } : { found: true, key, value: bag[key] };
 }

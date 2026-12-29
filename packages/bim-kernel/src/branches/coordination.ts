@@ -27,6 +27,7 @@ import {
   recoveredValues,
   shownValues,
   watchOf,
+  withoutUnits,
   type ReviewedParts,
   type ReviewedSource,
   type Watch,
@@ -34,6 +35,7 @@ import {
   type WatchedValues,
 } from "./coordination-review";
 import {
+  bagFields,
   coordinationElementLabel,
   extractElementDeltas,
   fieldMetaForElement,
@@ -41,6 +43,7 @@ import {
   IGNORED_DIFF_KINDS,
   normalizeFieldKey,
   readElementString,
+  unitIn,
 } from "./coordination-values";
 import { elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ModelState } from "../types";
@@ -188,6 +191,8 @@ export interface PropertyDelta {
   readonly previous: unknown;
   readonly next: unknown;
   readonly unit?: string;
+  /** The unit `previous` was in, when the unit changed too. */
+  readonly previousUnit?: string;
   /** Originating branch line id when computed from live cross-branch comparison. */
   readonly sourceLine?: string;
   /** Originating branch display name when computed from live cross-branch comparison. */
@@ -377,6 +382,7 @@ const propertyDeltaSchema: z.ZodType<PropertyDelta> = z.looseObject({
   previous: z.unknown(),
   next: z.unknown(),
   unit: z.string().optional(),
+  previousUnit: z.string().optional(),
   sourceLine: z.string().optional(),
   sourceBranchName: z.string().optional(),
 });
@@ -949,7 +955,7 @@ export function claimsOverlap(a: Pick<CoordinationClaim, "title" | "scope">, b: 
 
   const aEx = tokenSet(a.scope.excludes);
   const bEx = tokenSet(b.scope.excludes);
-  if (excludesMatch(aEx, b.scope) || excludesMatch(bEx, a.scope)) {
+  if (excludesMatch(aEx, b.scope) || excludesMatch(bEx, a.scope) || aEx.has(normalizeScopeToken(b.title)) || bEx.has(normalizeScopeToken(a.title))) {
     return { overlaps: false, strength: "none", reasons: [] };
   }
 
@@ -1001,21 +1007,25 @@ export function claimsOverlap(a: Pick<CoordinationClaim, "title" | "scope">, b: 
     return { overlaps: true, strength: "partial", reasons };
   }
 
-  // Title fallback: matches when claims share an assignment title (including one structured + one unstructured claim)
-  // provided their scopes do not explicitly place them in disjoint disciplines or areas.
+  // The same title in the same place is the same assignment, whatever discipline each side calls it, and so is one that
+  // shares most of its words.
+  const sameTitle = normalizeScopeToken(a.title) !== "" && normalizeScopeToken(a.title) === normalizeScopeToken(b.title);
+  if (!tagsDisjoint && sameTitle && areaCompatible) {
+    return { overlaps: true, strength: "partial", reasons: [`same assignment title ("${cleanLineText(a.title)}")`, ...reasons] };
+  }
+  const titleWords = intersect(significantWords(a.title), significantWords(b.title));
+  if (!tagsDisjoint && sharedAreas.length > 0 && titleWords.length >= 3) {
+    return { overlaps: true, strength: "partial", reasons: [`similar assignment (${titleWords.slice(0, 3).join(", ")})`, ...reasons] };
+  }
+
+  // A claim with no scope is compared by its title's words.
   const discsDisjoint = aDisc.size > 0 && bDisc.size > 0 && sharedDisc.length === 0;
   if (!discsDisjoint && !tagsDisjoint) {
-    const normA = normalizeScopeToken(a.title);
-    const normB = normalizeScopeToken(b.title);
-    if (normA && normA === normB) {
-      return { overlaps: true, strength: "partial", reasons: [`same assignment title ("${cleanLineText(a.title)}")`] };
-    }
     const aEmpty = aIds.size === 0 && aSystems.size === 0 && aDisc.size === 0 && aAreas.size === 0 && aTags.size === 0;
     const bEmpty = bIds.size === 0 && bSystems.size === 0 && bDisc.size === 0 && bAreas.size === 0 && bTags.size === 0;
     if (aEmpty || bEmpty) {
-      const sharedWords = intersect(significantWords(a.title), significantWords(b.title));
-      if (sharedWords.length >= 2) {
-        return { overlaps: true, strength: "partial", reasons: [`similar assignment (${sharedWords.slice(0, 3).join(", ")})`] };
+      if (titleWords.length >= 2) {
+        return { overlaps: true, strength: "partial", reasons: [`similar assignment (${titleWords.slice(0, 3).join(", ")})`] };
       }
     }
   }
@@ -1240,6 +1250,11 @@ export function upsertCoordinationClaim(state: CoordinationState, input: UpsertC
   };
 
   const kept = liveClaims.filter((c) => c.id !== claim.id);
+  // Work someone is doing is never dropped to make room.
+  const open = kept.filter((c) => c.status !== "done").length;
+  if (claim.status !== "done" && open >= COORDINATION_MAX_CLAIMS && (existing === undefined || existing.status === "done")) {
+    return { ok: false, reason: `This project already has ${COORDINATION_MAX_CLAIMS} open claims, the most it keeps. Mark finished work done, or widen a claim you have.` };
+  }
   const reconciledAll = reconcileClaimLeadership([...kept, claim], input.closedLines);
   // Project the returned claim strictly within the writer's readable lines so hidden private branches never leak via `role` or `leadClaimId`.
   const visibleForReturn = input.readableLines
@@ -1250,7 +1265,7 @@ export function upsertCoordinationClaim(state: CoordinationState, input: UpsertC
   // Keep active/paused claims ahead of finished claims so completed history can never evict an active lead.
   const nextClaims = reconciledAll
     .sort((a, b) => Number(b.status !== "done") - Number(a.status !== "done") || b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, COORDINATION_MAX_CLAIMS);
+    .slice(0, Math.max(COORDINATION_MAX_CLAIMS, open + 1));
 
   return {
     ok: true,
@@ -1295,6 +1310,10 @@ export function removeCoordinationClaim(
   return { ok: true, state: { ...state, claims: nextClaims }, removed: removedClaims.length };
 }
 
+/** A dependency belongs to the work on its branch, so whichever of a person's agents is working there can settle it. */
+const canManageDependency = (dep: CoordinationDependency, caller: CoordinationActor, canManage?: boolean): boolean =>
+  dep.actor.personId === caller.personId || canManageRecordOwner(dep.actor, caller, canManage);
+
 export interface UpsertDependencyInput {
   readonly id?: string;
   readonly claimId?: string;
@@ -1324,7 +1343,7 @@ export function findCoordinationDependency(
   item: Pick<UpsertDependencyInput, "id" | "origin" | "kind" | "targetLine" | "elementIds" | "fields" | "questionId" | "decisionId" | "assumption">,
   canManage?: boolean,
 ): CoordinationDependency | undefined {
-  if (item.id) return dependencies.find((d) => d.id === item.id && d.line === line && canManageRecordOwner(d.actor, actor, canManage));
+  if (item.id) return dependencies.find((d) => d.id === item.id && d.line === line && canManageDependency(d, actor, canManage));
   const elementIds = cleanIdList(item.elementIds) ?? [];
   const fields = cleanTokenList(item.fields, 120) ?? [];
   const plain = elementIds.length === 0 && !item.questionId && !item.decisionId;
@@ -1445,7 +1464,7 @@ export function removeCoordinationDependencies(
 ): { readonly ok: true; readonly state: CoordinationState; readonly removed: number } | { readonly ok: false; readonly reason: string } {
   const idSet = new Set(ids.map((s) => s.trim()).filter(Boolean));
   if (idSet.size === 0) return { ok: true, state, removed: 0 };
-  const canRemove = (d: CoordinationDependency): boolean => d.line === line && canManageRecordOwner(d.actor, actor, canManage);
+  const canRemove = (d: CoordinationDependency): boolean => d.line === line && canManageDependency(d, actor, canManage);
   for (const id of idSet) {
     const found = state.dependencies.find((d) => d.id === id);
     if (found && !canRemove(found)) {
@@ -1456,19 +1475,21 @@ export function removeCoordinationDependencies(
   return { ok: true, state: { ...state, dependencies: nextDeps }, removed: state.dependencies.length - nextDeps.length };
 }
 
-/** Which branch and element an unread handoff is waiting on, per dependency. The newest of each is never trimmed. */
+/** Handoff notes a dependency's reader hasn't marked read. */
 function waitingHandoffs(events: readonly CoordinationChangeEvent[], dependencies: readonly CoordinationDependency[]): ReadonlySet<number> {
-  const newest = new Map<string, number>();
-  const notes = events.filter((ev) => ev.kind === "handoff_note");
-  if (notes.length === 0) return new Set();
-  for (const dep of dependencies) for (const ev of notes) if (handoffWaits(ev, dep)) newest.set(`${dep.id}\n${ev.sourceLine}`, ev.seq);
-  return new Set(newest.values());
+  return new Set(events.filter((ev) => ev.kind === "handoff_note" && dependencies.some((dep) => handoffWaits(ev, dep))).map((ev) => ev.seq));
+}
+
+/** Why the feed can't take another handoff note, or null. Unread notes are never trimmed, so they can't fill it either. */
+export function handoffRefusal(state: CoordinationState): string | null {
+  if (waitingHandoffs(state.events, state.dependencies).size < COORDINATION_MAX_EVENTS / 2) return null;
+  return `${COORDINATION_MAX_EVENTS / 2} handoff notes on this project are still unread, the most it keeps. Ask the people they were for to mark them read, then send this one.`;
 }
 
 /**
  * Keeps the update feed bounded. Dependency status never reads trimmed events:
- * it compares values and decision records. The feed keeps unread handoffs, then
- * the latest change to each watched or claimed element and field, then the
+ * it compares values and decision records. The feed keeps every unread handoff,
+ * then the latest change to each watched or claimed element and field, then the
  * newest of the rest.
  */
 function trimCoordinationEvents(
@@ -1492,8 +1513,10 @@ function trimCoordinationEvents(
     for (const claim of activeClaims) if (claim.line !== ev.sourceLine && eventMatchesClaim(ev, claim)) reserve(`${claim.id}\n${ev.sourceLine}\n${ev.elementId ?? ev.id}`, ev);
   }
   const keep = new Set(waitingHandoffs(events, dependencies));
+  // Each note says something of its own, so those for a claim are kept one by one too.
+  for (const ev of events.filter((each) => each.kind === "handoff_note").slice(-COORDINATION_MAX_EVENTS / 5)) keep.add(ev.seq);
   const recent = [...new Set([...latest.values()].map((ev) => ev.seq))].sort((a, b) => b - a).slice(0, COORDINATION_MAX_EVENTS / 2);
-  for (const seq of recent) keep.add(seq);
+  for (const seq of recent) if (keep.size < COORDINATION_MAX_EVENTS) keep.add(seq);
   for (let i = events.length - 1; i >= 0 && keep.size < COORDINATION_MAX_EVENTS; i -= 1) {
     const ev = events[i];
     if (ev) keep.add(ev.seq);
@@ -2118,7 +2141,7 @@ export function diffElementsForCoordination(input: {
       .map((d) =>
         d.field === "geometry" && typeof d.previous === "string" && d.previous.startsWith("obj:") && typeof d.next === "string" && d.next.startsWith("obj:")
           ? `${d.label ?? d.field} changed`
-          : `${d.label ?? d.field}: ${formatDeltaValue(d.previous, d.unit, displayUnits)} -> ${formatDeltaValue(d.next, d.unit, displayUnits)}`,
+          : `${d.label ?? d.field}: ${formatDeltaValue(d.previous, d.previousUnit ?? d.unit, displayUnits)} -> ${formatDeltaValue(d.next, d.unit, displayUnits)}`,
       )
       .join("; ");
     const answerVal = isQuestionAnswered ? readElementString(after, "answer") : undefined;
@@ -2314,6 +2337,16 @@ export interface DependencyViewItem extends Omit<CoordinationDependency, "baseli
   /** True when target or baseline details were redacted because the source branch is not readable by this viewer. */
   readonly sourceRedacted?: boolean;
   readonly canManage?: boolean;
+  /** What became of the decision this waits on, from the decision's own record. */
+  readonly outcome?: DecisionOutcome;
+}
+
+/** A settled decision, for someone whose work was waiting on it. */
+export interface DecisionOutcome extends Pick<CoordinationDecision, "line" | "questionLine" | "title" | "decision"> {
+  readonly status: Exclude<DecisionStatus, "proposed">;
+  readonly lineName: string;
+  readonly by?: string;
+  readonly note?: string;
 }
 
 export interface DecisionViewItem extends CoordinationDecision {
@@ -2328,6 +2361,8 @@ export interface DecisionViewItem extends CoordinationDecision {
 export interface CoordinationView {
   readonly note: string;
   readonly currentLine: { readonly id: string; readonly name: string };
+  /** The branch the reader asked to have read first, by id even when they named it. */
+  readonly focusLine?: string;
   readonly latestSeq: number;
   readonly lastSeenSeq: number;
   readonly ackedSeqs?: readonly number[];
@@ -2428,7 +2463,7 @@ function viewDependency(
 ): DependencyViewItem {
   const { baselineFieldLines: _owners, reviewedLines: _reviewed, startValues: _start, reviewedEventSeqs: _seqs, createdSeq: _created, baselineLine, ...rest } = dep;
   const publicDep = { ...rest, ...(baselineLine !== undefined && viewer.readableLines.has(baselineLine) ? { baselineLine } : {}) };
-  const canManage = viewer.actor ? canManageRecordOwner(dep.actor, viewer.actor, viewer.canManageRecords) : false;
+  const canManage = viewer.actor ? canManageDependency(dep, viewer.actor, viewer.canManageRecords) : false;
   const target = dep.targetLine && dep.targetLine !== "any" && dep.targetLine !== viewer.line ? dep.targetLine : undefined;
   const acceptedFrom = new Set([...acceptedFromLines(dep), ...(target ? [target] : [])]);
   // A reader who can't open every branch an accepted value came from sees neither the value nor the branch.
@@ -2519,11 +2554,23 @@ function viewDependency(
 
   // Decisions keep their own record, so they are read from it and never from the feed.
   let decision: "none" | "changed" | "unverified" | "hidden" = "none";
+  let outcome: DecisionOutcome | undefined;
   if (dep.kind === "decision") {
     const record = visibleDecisions.find((d) => d.id === dep.decisionId);
     if (!record) decision = state.decisions.some((d) => d.id === dep.decisionId) ? "hidden" : "unverified";
     else if (record.status !== "proposed" && record.seq > (dep.reviewedEventSeqs?.[record.line] ?? dep.baselineSeq ?? 0)) {
       decision = "changed";
+      const by = record.confirmedBy?.personName ?? record.confirmedBy?.name;
+      outcome = {
+        status: record.status,
+        line: record.line,
+        ...(record.questionLine ? { questionLine: record.questionLine } : {}),
+        lineName: record.lineName,
+        title: record.title,
+        decision: record.decision,
+        ...(by ? { by } : {}),
+        ...(record.confirmationNote ? { note: record.confirmationNote } : {}),
+      };
       allMatching.push(...readableEvents.filter((ev) => ev.decisionId === record.id && ev.sourceLine !== viewer.line));
     }
   }
@@ -2545,17 +2592,18 @@ function viewDependency(
   const recovered = watch && ownNow && closedUnmerged.length > 0 ? recoveredValues(dep, watch, ownNow, new Set(closedUnmerged)) : undefined;
   const baselineFieldMeta: Record<string, Record<string, { readonly label?: string; readonly unit?: string }>> = {};
   for (const [id, bag] of Object.entries(dep.baseline ?? {})) {
-    for (const field of Object.keys(bag)) {
+    for (const field of bagFields(bag)) {
       const from = dep.baselineFieldLines?.[id]?.[field] ?? dep.baselineLine;
       const model = (from ? viewer.readings?.get(from)?.live : undefined) ?? viewer.own;
       const meta = (model ? fieldMetaForElement(model, id, field) : undefined) ?? (viewer.own ? fieldMetaForElement(viewer.own, id, field) : undefined);
-      if (meta?.label || meta?.unit) (baselineFieldMeta[id] ??= {})[field] = { ...(meta.label ? { label: meta.label } : {}), ...(meta.unit ? { unit: meta.unit } : {}) };
+      const unit = unitIn(bag, field) ?? meta?.unit;
+      if (meta?.label || unit) (baselineFieldMeta[id] ??= {})[field] = { ...(meta?.label ? { label: meta.label } : {}), ...(unit ? { unit } : {}) };
     }
   }
 
   return {
     ...publicDep,
-    ...(watch && dep.baseline ? { baseline: shownValues(accepted, units) } : {}),
+    ...(watch && dep.baseline ? { baseline: withoutUnits(shownValues(accepted, units)) } : {}),
     status,
     matchingEvents: matchingEvents.slice(-5),
     ...(first && first.drifts.length > 0 ? { baselineDrifts: first.drifts } : {}),
@@ -2570,6 +2618,7 @@ function viewDependency(
     ...(recovered && Object.values(recovered).some((bag) => bag !== null) ? { recoveryBaseline: shownValues(recovered, units) } : {}),
     ...(recovered ? { recoveryPresence: presenceOf(recovered) } : {}),
     ...(Object.keys(baselineFieldMeta).length > 0 ? { baselineFieldMeta } : {}),
+    ...(outcome ? { outcome } : {}),
     ...(decision === "hidden" ? { sourceRedacted: true } : {}),
     evaluatedAtSeq: Math.max(0, state.nextSeq - 1),
     canManage,
@@ -2751,6 +2800,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
   return {
     note: COORDINATION_DATA_NOTICE,
     currentLine: { id: viewer.line, name: viewer.lineName },
+    ...(viewer.focusLine !== undefined ? { focusLine: viewer.focusLine } : {}),
     latestSeq,
     lastSeenSeq,
     ...(ackedSeqs.length > 0 ? { ackedSeqs } : {}),

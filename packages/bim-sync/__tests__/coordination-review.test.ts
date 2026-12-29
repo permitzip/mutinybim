@@ -222,7 +222,7 @@ describe("reviewing", () => {
     await s.edit("Mechanical", roofAt(3300));
     const reply = await s.save("Structural", watchRoof("roof", { assumption: "Joists sized for this roof height" }));
     expect(reply.view.dependencies[0]).toMatchObject({ status: "changed", assumption: "Joists sized for this roof height", baseline: { [ROOF]: { elevationMm: 3000 } } });
-    expect(reply.message).toContain('reviewFromLine "Mechanical"');
+    expect(reply.message).toContain('from: "Mechanical"');
   });
 
   test("a field is the same field by its stored name or its label", async () => {
@@ -348,7 +348,7 @@ test("a number changed on shared equipment reaches another trade's claim there, 
   await s.branch("Later");
   await s.ask("Later", { type: "coordination_claim_set", claim: { title: "Roof steel", scope: { disciplines: ["structure"], areas: ["2nd floor"] } } });
   await s.edit("main", rtuWeighs(12400));
-  expect((await s.view("Later")).relevantChanges).toEqual([expect.objectContaining({ matchKind: "claim_scope", unseen: true })]);
+  expect((await s.view("Later")).relevantChanges[0]).toMatchObject({ matchKind: "claim_scope", unseen: true, event: { deltas: [{ previous: 10800, next: 12400 }] } });
 });
 
 describe("where a decision answers its question", () => {
@@ -398,6 +398,114 @@ describe("where a decision answers its question", () => {
     expect(reply).toMatchObject({ type: "request_refused", reason: expect.stringMatching(/"Mechanical" closed without merging.*Reject this proposal/) });
   });
 });
+
+const typeWeight = (weight: number, unit: "kg" | "lb") => {
+  const definition = rtuDefinition(weight);
+  return { type: "save_part_types" as const, types: [{ typeId: RTU_TYPE, definition: { ...definition, typeParams: (definition.typeParams ?? []).map((each) => (each.name === "weight" ? { ...each, unit } : each)) } }] };
+};
+
+test("the same number in another unit is a change, shown in both units, for one value or all of them", async () => {
+  const s = await Stage.open("Mechanical", "Structural");
+  await s.save("Structural", watchWeight("load"), watchWeight("all", { fields: undefined }));
+  const early = await s.edit("Mechanical", rtuWeighs(12400)).then(() => s.dep("Structural", "load"));
+  await s.edit("Mechanical", typeWeight(12400, "kg"));
+  expect(await s.refusal("Structural", s.reviewItem(early, "adopt"))).toContain("changed while you were reviewing");
+  await s.edit("Mechanical", typeWeight(10800, "kg"));
+  for (const id of ["load", "all"]) {
+    const dep = await s.dep("Structural", id);
+    expect(dep.sources?.[0]?.drifts).toEqual([expect.objectContaining({ previous: 10800, previousUnit: "lb", next: 10800, unit: "kg" })]);
+    await s.review("Structural", dep, "adopt");
+    expect((await s.dep("Structural", id)).status).toBe("holds");
+  }
+  expect((await s.dep("Structural", "load")).baselineFieldMeta?.[RTU]?.weight?.unit).toBe("kg");
+});
+
+describe("a review someone else overtook", () => {
+  test("never undoes a new branch to watch or new words, and never brings back a removed dependency", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await s.save("Structural", watchRoof("roof", { targetLine: s.id("Mechanical") }));
+    await s.edit("Mechanical", roofAt(3300));
+    const old = await s.dep("Structural", "roof");
+    await s.save("Structural", watchRoof("roof"));
+    expect(await s.refusal("Structural", s.reviewItem(old, "adopt"))).toContain("isn't what you reviewed");
+    expect((await s.dep("Structural", "roof")).targetLine).toBeUndefined();
+
+    const before = await s.dep("Structural", "roof");
+    await s.save("Structural", watchRoof("roof", { assumption: "Joists sized for this roof height" }));
+    expect(await s.refusal("Structural", s.reviewItem(before, "keep"))).toContain("Joists sized for this roof height");
+
+    const last = await s.dep("Structural", "roof");
+    await s.ask("Structural", { type: "coordination_dependency_set", items: [], removeIds: ["roof"] });
+    expect(await s.refusal("Structural", s.reviewItem(last, "adopt"))).toContain("was removed");
+    expect((await s.view("Structural")).dependencies).toEqual([]);
+  });
+
+  test("another agent of the same person can settle it", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.ask("Structural", { type: "coordination_dependency_set", items: [watchRoof("roof")], onBehalfOfAgent: { agentId: "first", name: "First" } });
+    await s.edit("Mechanical", roofAt(3300));
+    const reply = await s.ask("Structural", { type: "coordination_dependency_set", items: [s.reviewItem(await s.dep("Structural", "roof"), "keep")], onBehalfOfAgent: { agentId: "second", name: "Second" } });
+    expect(reply.type).toBe("coordination_state");
+  });
+});
+
+test.each(["adopt", "keep"] as const)("after a merge, a later edit here is settled alone (%s) and other accepted values stay", async (how) => {
+  const s = await Stage.open("Mechanical", "Electrical");
+  await s.save("main", watchRoof("both", { elementIds: [ROOF, DECK] }));
+  await s.edit("Mechanical", roofAt(3300));
+  await s.edit("Electrical", deckAt(1200));
+  for (const line of ["Mechanical", "Electrical"]) await s.review("main", await s.dep("main", "both"), "adopt", line);
+  await s.edit("main", roofAt(3300));
+  await s.host.registry.markMerged(s.modelId("Mechanical"));
+  expect((await s.dep("main", "both")).status).toBe("holds");
+  await s.edit("main", roofAt(3400));
+  const seen = await s.dep("main", "both");
+  await s.review("main", seen, "keep", "main");
+  if (how === "adopt") await s.review("main", seen, "adopt", "main");
+  expect(await s.dep("main", "both")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: how === "adopt" ? 3400 : 3300 }, [DECK]: { elevationMm: 1200 } } });
+  // Main's own later edits are quiet once the value is Main's, and news while it is still the merged branch's.
+  await s.edit("main", roofAt(3500));
+  expect((await s.dep("main", "both")).status).toBe(how === "adopt" ? "holds" : "changed");
+});
+
+describe("watching everything after naming one value", () => {
+  test("keeps a change that is still waiting, even one already pulled in", async () => {
+    const s = await Stage.open("Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("main", roofAt(3600));
+    await s.ask("Structural", { type: "branch_rebase" });
+    await s.save("Structural", watchRoof("roof", { fields: undefined }));
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "changed", baselineDrifts: [{ previous: 3000, next: 3600 }] });
+  });
+
+  test("keeps the accepted value under the name the whole element uses", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchWeight("load", { fields: ["Operating weight"] }), watchRoof("shape", { fields: ["geometry"] }));
+    await s.edit("Mechanical", rtuWeighs(12400));
+    await s.review("Structural", await s.dep("Structural", "load"), "adopt");
+    await s.save("Structural", watchWeight("load", { fields: undefined }), watchRoof("shape", { fields: undefined }));
+    for (const id of ["load", "shape"]) expect(await s.dep("Structural", id)).toMatchObject({ status: "holds" });
+  });
+});
+
+test.each([["rejected", 0], ["confirmed", 510]] as const)("a %s decision says what became of it, after %i later updates", async (outcome, later) => {
+  const s = await Stage.open("Mechanical", "Structural");
+  const proposed = await s.ask("Mechanical", { type: "coordination_decision_propose", title: "Curb height", decision: "Use a 20 in. curb", source: { kind: "submittal", title: "RTU-1 submittal" } });
+  if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("Proposal refused");
+  const { id, seq } = proposed.decision;
+  await s.save("Structural", { id: "curb", kind: "decision", decisionId: id, assumption: "Curb is 20 in." });
+  await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId: id, expectedSeq: seq, outcome, note: "Per the latest submittal" });
+  for (let i = 0; i < later; i += 1) await s.edit("Mechanical", deckAt(1001 + i));
+  expect(await s.dep("Structural", "curb")).toMatchObject({ status: "changed", outcome: { status: outcome, title: "Curb height", decision: "Use a 20 in. curb", note: "Per the latest submittal", lineName: "Mechanical" } });
+}, 60_000);
+
+test("every unread handoff note outlasts 500 later updates", async () => {
+  const s = await Stage.open("Mechanical", "Structural");
+  await s.save("Structural", watchRoof("roof"));
+  for (const text of ["Curb needs 14 in. clear", "Drain moved east"]) await s.handoff("Mechanical", text);
+  for (let i = 0; i < 510; i += 1) await s.edit("Mechanical", deckAt(1001 + i));
+  expect((await s.dep("Structural", "roof")).sources?.[0]?.notes?.map((note) => note.summary)).toEqual(["Curb needs 14 in. clear", "Drain moved east"]);
+}, 60_000);
 
 describe("branches that close or can't be read", () => {
   test("a value from a branch closed without merging is unverified until it is taken back from your own", async () => {

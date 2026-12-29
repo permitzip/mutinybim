@@ -130,6 +130,7 @@ function DecisionConfirmationCard({
   const noteId = useId()
   const shareId = useId()
   const formRef = useRef<HTMLDivElement>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
 
   // Opening the review brings Confirm and Reject into sight, however long the source is.
   useEffect(() => {
@@ -156,6 +157,12 @@ function DecisionConfirmationCard({
       className="flex flex-col gap-1.5 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-2.5"
       data-testid="coordination-pending-decision"
       data-decision-id={decision.id}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !expanded) return
+        e.stopPropagation()
+        setExpanded(false)
+        toggleRef.current?.focus()
+      }}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -203,6 +210,7 @@ function DecisionConfirmationCard({
             </Button>
           ) : null}
           <Button
+              ref={toggleRef}
               size="sm"
               variant={expanded ? 'ghost' : 'outline'}
               onClick={() => setExpanded((v) => !v)}
@@ -298,8 +306,9 @@ function RelevantChangeCard({
       </div>
 
       <p className="text-sm font-medium text-(--mutiny-text) [overflow-wrap:anywhere]">
-        {item.event.deltas.length > 0 && item.event.elementLabel ? `${item.event.elementLabel} updated` : item.event.summary}
+        {item.event.kind !== 'handoff_note' && item.event.deltas.length > 0 && item.event.elementLabel ? `${item.event.elementLabel} updated` : item.event.summary}
       </p>
+      {item.event.note ? <p className="whitespace-pre-line text-sm text-(--mutiny-text) [overflow-wrap:anywhere]" data-testid="coordination-change-note">{item.event.note}</p> : null}
 
       {item.event.deltas.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
@@ -756,9 +765,15 @@ export function AgentCoordinationDrawer({
       role="region"
       aria-label="Cross-branch coordination"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !claimFormOpen && !depFormOpen && !decisionFormOpen) {
+        if (e.key !== 'Escape') return
+        if (!claimFormOpen && !depFormOpen && !decisionFormOpen) {
           onClose()
+          return
         }
+        setClaimFormOpen(false)
+        setDepFormOpen(false)
+        setDecisionFormOpen(false)
+        tabRefs.current[tab]?.focus()
       }}
     >
       {/* Top context & policy bar */}
@@ -1391,6 +1406,7 @@ export function AgentCoordinationDrawer({
                         canEdit={canEdit}
                         onConfirm={async (id, outcome, expectedSeq, note, shareSource) => {
                           const got = await board.confirmDecision(id, outcome, expectedSeq, note, shareSource)
+                          tabRefs.current[tab]?.focus()
                           return got.message
                         }}
                         onSelectElements={onSelectElements}

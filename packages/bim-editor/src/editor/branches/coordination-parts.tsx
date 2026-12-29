@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowRight, Bot, User } from 'lucide-react'
-import type { ClaimViewItem, CoordinationView, DependencyViewItem, PropertyDelta } from '@permitzip/bim-kernel'
+import { bagFields, type ClaimViewItem, type CoordinationView, type DependencyViewItem, type PropertyDelta } from '@permitzip/bim-kernel'
 
 /** What this person has to act on. A change to something the branch depends on counts once, as that dependency. */
 export function needsYou(view: CoordinationView) {
@@ -112,7 +112,7 @@ export function DeltaPill({ delta, showElement = false }: { readonly delta: Prop
   return (
     <span className="inline-flex flex-wrap items-center gap-1 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) px-2 py-0.5 text-xs tabular-nums">
       <span className="font-medium text-(--mutiny-text)">{label}:</span>
-      <span className="text-(--mutiny-muted) line-through">{formatDeltaVal(delta.previous, delta.unit)}</span>
+      <span className="text-(--mutiny-muted) line-through">{formatDeltaVal(delta.previous, delta.previousUnit ?? delta.unit)}</span>
       <ArrowRight className="size-3 text-(--mutiny-muted)" aria-hidden />
       <span className="font-semibold text-(--mutiny-text)">{formatDeltaVal(delta.next, delta.unit)}</span>
     </span>
@@ -197,7 +197,8 @@ export function summarizeBaseline(
   const items: string[] = []
   const seen = new Set<string>()
   for (const [elId, bag] of entries) {
-    for (const [k, v] of Object.entries(bag)) {
+    for (const k of bagFields(bag)) {
+      const v = bag[k]
       const meta = fieldMeta?.[elId]?.[k]
       const shortKey = k.includes('.') ? k.slice(k.indexOf('.') + 1) : k
       const label = meta?.label ?? formatFieldLabel(shortKey)

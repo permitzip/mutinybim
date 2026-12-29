@@ -7,11 +7,13 @@ import { dependencyReviewRequest, type DependencyReviewItem, type DependencySour
 import { Badge, Button, Label, Spinner, Textarea } from '@permitzip/bim-ui'
 import { ActorLabel, DeltaPill, formatFieldLabel, formatRelativeTime, summarizeBaseline } from './coordination-parts'
 
+const OUTCOME_BADGE = { confirmed: 'Decision confirmed', rejected: 'Proposal rejected', superseded: 'Decision replaced' } as const
+
 /** What a dependency's state is called, on its card and in the attention list. */
 export function dependencyBadge(dep: DependencyViewItem): string {
   if (dep.status === 'holds') return 'Holds'
   if (dep.status === 'untracked') return 'Not tracked'
-  if (dep.status === 'changed') return dep.kind === 'decision' && !dep.sources ? 'Decision made' : (dep.sources ?? []).some((source) => source.drifts.length > 0) ? 'Changed' : 'New note'
+  if (dep.status === 'changed') return dep.kind === 'decision' && !dep.sources ? OUTCOME_BADGE[dep.outcome?.status ?? 'confirmed'] : (dep.sources ?? []).some((source) => source.drifts.length > 0) ? 'Changed' : 'New note'
   if (dep.sourceRedacted) return 'On a branch you can’t open'
   if (dep.closedBaselineLines && dep.closedBaselineLines.length > 0) return 'Source branch closed'
   return (dep.sources ?? []).some((source) => source.unread) ? 'Couldn’t check' : 'Can’t be checked'
@@ -21,7 +23,7 @@ export const dependencyCardId = (id: string): string => `coordination-dep-${id}`
 
 /** Changes only when what the person is deciding on changes, never for unrelated edits. */
 const decidedOn = (dep: DependencyViewItem): string =>
-  JSON.stringify([dep.status, dep.baseline, dep.recoveryBaseline, dep.recoveryPresence, (dep.sources ?? []).map((source) => [source.line, source.drifts, source.liveBaseline, source.livePresence, source.notes, source.unread])])
+  JSON.stringify([dep.status, dep.assumption, dep.targetLine, dep.outcome, dep.baseline, dep.recoveryBaseline, dep.recoveryPresence, (dep.sources ?? []).map((source) => [source.line, source.drifts, source.liveBaseline, source.livePresence, source.notes, source.unread])])
 
 interface OpenReview {
   /** The dependency as it was when the person opened the review. */
@@ -197,7 +199,19 @@ export function DependencyCard({
 
       {plain && !review ? (
         <div className="flex flex-col items-start gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs text-(--mutiny-text)">
-          <span>{dep.status === 'changed' ? (dep.matchingEvents.at(-1)?.summary ?? 'This was decided.') : 'What this depends on isn’t on this branch or any branch you can open.'}</span>
+          {dep.outcome ? (
+            <div className="flex flex-col gap-0.5 [overflow-wrap:anywhere]" data-testid="coordination-dep-outcome">
+              <span className="font-medium">{dep.outcome.title}</span>
+              <span className={dep.outcome.status === 'confirmed' ? undefined : 'line-through'}>{dep.outcome.decision}</span>
+              {dep.outcome.note ? <span>“{dep.outcome.note}”</span> : null}
+              <span className="text-(--mutiny-muted)">
+                {dep.outcome.status === 'confirmed' ? 'Confirmed' : dep.outcome.status === 'rejected' ? 'Rejected' : 'Replaced'}
+                {dep.outcome.by ? ` by ${dep.outcome.by}` : ''} on {dep.outcome.lineName}
+              </span>
+            </div>
+          ) : (
+            <span>{dep.status === 'changed' ? 'This was decided.' : 'What this depends on isn’t on this branch or any branch you can open.'}</span>
+          )}
           <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy !== null} data-testid="coordination-dep-again" onClick={() => void save('again', 'theirs', dep.status === 'changed' ? 'Marked read.' : 'Checked again.')}>
             {busy === 'again' ? <Spinner /> : null}
             {dep.status === 'changed' ? 'Mark read' : 'Check again'}

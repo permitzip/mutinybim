@@ -121,6 +121,8 @@ export interface BranchDependencyInput {
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements). */
   readonly expectedPresence?: Readonly<Record<string, boolean>>;
+  /** The wording your reader was shown. The save is refused if the dependency was reworded, retargeted or removed since. `reviewDependency` sends it. */
+  readonly expectedAssumption?: string;
   /** With `reviewFromLine`: mark that branch reviewed and keep the value you already have. */
   readonly keepBaseline?: boolean;
   readonly elementIds?: readonly string[];
@@ -545,6 +547,7 @@ export const branches = {
           ...(d.expectedEventSeq !== undefined ? { expectedEventSeq: Math.max(0, Math.floor(d.expectedEventSeq)) } : {}),
           ...(d.expectedBaseline !== undefined ? { expectedBaseline: d.expectedBaseline } : {}),
           ...(d.expectedPresence !== undefined ? { expectedPresence: d.expectedPresence } : {}),
+          ...(d.expectedAssumption !== undefined ? { expectedAssumption: validateBranchText(d.expectedAssumption, `dependencies[${i}].expectedAssumption`, 400) } : {}),
           ...(d.keepBaseline !== undefined ? { keepBaseline: d.keepBaseline } : {}),
           ...(d.elementIds ? { elementIds: d.elementIds } : {}),
           ...(d.fields ? { fields: d.fields } : {}),

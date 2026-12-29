@@ -60,6 +60,7 @@ const deltaSchema = z.looseObject({
   previous: z.unknown(),
   next: z.unknown(),
   unit: z.string().optional(),
+  previousUnit: z.string().optional(),
   sourceLine: z.string().optional(),
   sourceBranchName: z.string().optional(),
 });
@@ -130,6 +131,7 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
     )
     .optional(),
   evaluatedAtSeq: z.number().int().min(0).optional(),
+  outcome: z.looseObject({ status: z.enum(["confirmed", "rejected", "superseded"]), line: z.string(), questionLine: z.string().optional(), lineName: z.string(), title: z.string(), decision: z.string(), by: z.string().optional(), note: z.string().optional() }).optional(),
 });
 
 const relevantChangeSchema: z.ZodType<RelevantChangeItem> = z.looseObject({

@@ -659,6 +659,28 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(dep?.liveBaseline).toBeUndefined();
     expect(JSON.stringify(result)).not.toContain("secret-branch");
     expect(JSON.stringify(result)).not.toContain("9999");
+    expect(result?.notRead).toBeUndefined();
+  });
+
+  test("a claim holder reads a handoff in full, and a branch can be focused by its name", async () => {
+    const { coordinationSummaryForMcp, readBranchCoordination } = await import("../src/branch-coordination");
+    const event = { seq: 3, id: "ev-1", sourceLine: "b-mech", sourceRevision: 4, actor: { personId: "u-2", kind: "agent", name: "Codex" }, at: "2026-12-28T00:00:00.000Z", kind: "handoff_note", deltas: [], summary: "Curb update", note: "Allow 14 in. clear. Curb moved 2 ft north." };
+    const session = {
+      coordinationAvailable: () => true,
+      branch: () => ({ branchId: "b-struct", name: "Structural" }),
+      model: () => ({ modelId: "m-1~b-struct" }),
+      request: async () => ({
+        type: "coordination_state",
+        requestId: "r-1",
+        policy: { routine: "autonomous" },
+        view: { note: "Shared coordination records.", currentLine: { id: "b-struct", name: "Structural" }, focusLine: "b-mech", latestSeq: 3, lastSeenSeq: 0, claims: [], dependencies: [], decisions: [], pendingConfirmations: [], relevantChanges: [{ event, sourceLineName: "Mechanical", matchKind: "handoff", reason: "Shared update for structure", unseen: true }] },
+      }),
+    };
+    const opened: string[] = [];
+    const host = { withModel: async (_extra: unknown, args: { model_id: string }, work: (session: unknown) => unknown) => { opened.push(args.model_id); return work({ model: () => ({ modelId: args.model_id }) }); } };
+    const read = await readBranchCoordination(host as never, {}, { project_id: "p-1" }, session as never, { opens: 6, waitMs: 2000 }, "Mechanical");
+    expect(opened).toEqual(["m-1~b-mech"]);
+    expect(read && coordinationSummaryForMcp(read)).toMatchObject({ relevant_changes: [{ summary: "Curb update", note: "Allow 14 in. clear. Curb moved 2 ft north." }] });
   });
 
   test("MCP host filtering strips hidden leadClaimId, promotes role to lead, rebuilds claim message, and redacts multi-trade baselineSourceLines", async () => {

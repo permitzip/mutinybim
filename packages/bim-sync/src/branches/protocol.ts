@@ -131,6 +131,8 @@ const coordinationDependencyInputSchema = z
     expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements on closed-source recovery). */
     expectedPresence: z.record(z.string(), z.boolean()).optional(),
+    /** The wording the reviewer was shown; refuses if the dependency was reworded, retargeted or removed since. */
+    expectedAssumption: z.string().trim().min(1).max(COORDINATION_ASSUMPTION_MAX).optional(),
     /** With `reviewFromLine`: mark that branch's values reviewed and keep the ones already accepted. */
     keepBaseline: z.boolean().optional(),
     elementIds: scopeTokens,

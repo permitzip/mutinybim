@@ -17,19 +17,22 @@ const SOURCES = ["main", "Mechanical", "Electrical"];
 
 interface Known {
   ids: string[];
+  /** What it says it assumes. Every deliberate save says something new, so an older review is always out of date. */
+  words: string;
   accepted: Record<string, { value: number; from: string }>;
   /** `branch:level` -> the value there that was last reviewed. */
   readonly reviewed: Map<string, number>;
   /** Differences a review of another branch created. Showing them is allowed, not required. */
   readonly allowed: Set<string>;
-  seen?: { readonly dep: DependencyViewItem; readonly ids: string; readonly values: Record<string, Record<string, number>> };
+  seen?: { readonly dep: DependencyViewItem; readonly words: string; readonly values: Record<string, Record<string, number>> };
 }
 
-const fresh = (): Known => ({ ids: [], accepted: {}, reviewed: new Map(), allowed: new Set() });
+const fresh = (): Known => ({ ids: [], words: "", accepted: {}, reviewed: new Map(), allowed: new Set() });
 
 class Several {
   private readonly now: Record<string, Record<string, number>> = Object.fromEntries(SOURCES.map((line) => [line, { ...START }]));
   private readonly deps = new Map<string, Known>();
+  private saves = 0;
   private constructor(private readonly stage: Stage) {}
 
   static async open(): Promise<Several> {
@@ -44,13 +47,15 @@ class Several {
   }
 
   async watch(id: string, ids: string[]): Promise<void> {
-    await this.stage.save("Structural", { id, kind: "element", elementIds: ids, fields: ["elevationMm"], assumption: "Framing fits these levels" });
+    const words = `Framing fits these levels (${(this.saves += 1)})`;
+    await this.stage.save("Structural", { id, kind: "element", elementIds: ids, fields: ["elevationMm"], assumption: words });
     const known = this.deps.get(id) ?? fresh();
     for (const level of LEVELS) {
       if (ids.includes(level) && !known.ids.includes(level)) known.accepted[level] = { value: START[level] ?? 0, from: "Structural" };
       if (!ids.includes(level)) for (const line of SOURCES) for (const set of [known.reviewed, known.allowed]) set.delete(`${line}:${level}`);
     }
     known.ids = ids;
+    known.words = words;
     this.deps.set(id, known);
   }
 
@@ -74,7 +79,7 @@ class Several {
 
   async look(id: string): Promise<void> {
     const known = this.known(id);
-    known.seen = { dep: await this.stage.dep("Structural", id), ids: known.ids.join(), values: structuredClone(this.now) };
+    known.seen = { dep: await this.stage.dep("Structural", id), words: known.words, values: structuredClone(this.now) };
   }
 
   private known(id: string): Known {
@@ -87,10 +92,10 @@ class Several {
     const known = this.known(id);
     const source = known.seen?.dep.sources?.find((each) => each.line === this.stage.id(line));
     if (!known.seen || !source) return;
-    const { dep, ids, values } = known.seen;
+    const { dep, words, values } = known.seen;
     const item = this.stage.reviewItem(dep, how, line);
     const reply = await this.stage.ask("Structural", { type: "coordination_dependency_set", items: [item] });
-    const current = ids === known.ids.join() && known.ids.every((level) => values[line]?.[level] === this.now[line]?.[level]);
+    const current = words === known.words && known.ids.every((level) => values[line]?.[level] === this.now[line]?.[level]);
     expect({ id, line, how, saved: reply.type === "coordination_state" }).toEqual({ id, line, how, saved: current });
     if (!current) return;
     const before = new Map(SOURCES.map((each) => [each, this.waiting(known, each)]));
@@ -117,6 +122,7 @@ class Several {
       const must = expected.filter(({ key }) => !known.allowed.has(key)).map(({ text }) => text);
       expect({ id, shown: shown.filter((text) => must.includes(text) || !expected.some((each) => each.text === text)) }).toEqual({ id, shown: must.sort() });
       const accepted = Object.fromEntries(known.ids.map((level) => [level, { elevationMm: known.accepted[level]?.value }]));
+      expect({ id, words: dep?.assumption }).toEqual({ id, words: known.words });
       expect({ id, accepted: dep?.baseline }).toEqual({ id, accepted });
       expect({ id, status: dep?.status }).toEqual({ id, status: shown.length > 0 ? "changed" : "holds" });
     }

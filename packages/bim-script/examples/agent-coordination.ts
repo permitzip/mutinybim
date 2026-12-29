@@ -42,8 +42,9 @@ export default defineScript({
     excludes: { type: "text", label: "Explicit exclusion (optional)", default: "", maxLength: 80 },
     elementId: { type: "text", label: "Watched element ID", default: "dc-crah-1", maxLength: 120 },
     field: { type: "text", label: "Watched field (optional)", default: "", maxLength: 80 },
-    assumption: { type: "text", label: "Assumption or design basis", default: "Support framing sized for current unit weight", maxLength: 300 },
+    assumption: { type: "text", label: "Assumption or design basis (blank when settling: keep the words)", default: "", maxLength: 300 },
     dependencyId: { type: "text", label: "Dependency to settle", default: "", maxLength: 100 },
+    from: { type: "text", label: "Branch to settle it with (when several changed it)", default: "", maxLength: 100 },
     accept: { type: "choice", label: "Whose value to use", default: "theirs", choices: [{ value: "theirs", label: "The other branch's" }, { value: "ours", label: "Keep ours" }] },
     questionId: { type: "text", label: "Linked question ID (optional)", default: "", maxLength: 120 },
     decision: { type: "text", label: "Proposed answer / decision", default: "Maintain 36 in. clear on busway side.", maxLength: 400 },
@@ -73,14 +74,19 @@ export default defineScript({
             kind: "element",
             elementIds: [p.elementId],
             ...(p.field.trim() ? { fields: [p.field.trim()] } : {}),
-            assumption: p.assumption,
+            assumption: p.assumption.trim() || "Support framing sized for current unit weight",
           },
         ],
       });
       return;
     }
     if (p.step === "review") {
-      branches.reviewDependency(ctx, { id: p.dependencyId, accept: p.accept === "ours" ? "ours" : "theirs", ...(p.accept !== "ours" ? { assumption: p.assumption } : {}) });
+      branches.reviewDependency(ctx, {
+        id: p.dependencyId,
+        accept: p.accept === "ours" ? "ours" : "theirs",
+        ...(p.from.trim() ? { from: p.from.trim() } : {}),
+        ...(p.assumption.trim() ? { assumption: p.assumption.trim() } : {}),
+      });
       return;
     }
     if (p.step === "propose") {

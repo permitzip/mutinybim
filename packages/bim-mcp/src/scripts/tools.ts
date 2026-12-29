@@ -151,7 +151,7 @@ import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, claimedElsewhereForMcp, CLAIMS_COORDINATION_LIMITS, HOW_TO_CLAIM, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
+import { autoCaptureEditDependencies, claimsNotChecked, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, claimedElsewhereForMcp, CLAIMS_COORDINATION_LIMITS, HOW_TO_CLAIM, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
@@ -4516,14 +4516,16 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           let coordinationAlerts: Record<string, unknown> | undefined;
           if (run.coordinationAvailable && "after" in got.change && got.change.changedIds.length > 0 && effectiveModelId) {
             try {
-              const coord = await coordinationNow(extra, args.project_id, effectiveModelId, effectiveBranch);
+              const coord = await coordinationNow(extra, args.project_id, effectiveModelId, effectiveBranch, CLAIMS_COORDINATION_LIMITS);
               if (coord) {
+                const unread = claimsNotChecked(coord);
                 const unclaimed = parseBranchModelId(run.head.modelId) !== null && !coord.claims.some((c) => c.onCurrentLine && c.status !== "done");
                 const evalEdits = evaluateCoordinationForEdit({ view: coord, model: got.change.after, beforeModel: run.head, touchedIds: got.change.changedIds });
-                if (unclaimed || evalEdits.overlappingClaims.length > 0 || evalEdits.changedDependencies.length > 0 || evalEdits.suggestedImpacts.length > 0) {
+                if (unclaimed || Object.keys(unread).length > 0 || evalEdits.overlappingClaims.length > 0 || evalEdits.changedDependencies.length > 0 || evalEdits.suggestedImpacts.length > 0) {
                   coordinationAlerts = {
                     note: coord.note,
                     ...(unclaimed ? { unclaimed: HOW_TO_CLAIM } : {}),
+                    ...unread,
                     ...(evalEdits.overlappingClaims.length > 0
                       ? { overlapping_claims: evalEdits.overlappingClaims.slice(0, 6).map((o) => ({ branch: o.claim.lineName, owner: o.claim.actor.personName ?? o.claim.actor.name, role: o.claim.role, title: o.claim.title, reason: o.reason })) }
                       : {}),

@@ -252,13 +252,14 @@ export async function readBranchCoordination(
   );
   const here = hereId(session);
   const first = new Set((limits.first?.(reply.view) ?? []).filter((id) => id !== undefined && id !== here));
-  const others = [...new Set([...first, ...coordinationLines(reply.view, here, focusLine)])].filter((id): id is string => id !== undefined);
+  const others = [...new Set([...first, ...coordinationLines(reply.view, here, reply.view.focusLine ?? focusLine)])].filter((id): id is string => id !== undefined);
   const probe: HostLineProbe =
     others.length > 0
       ? await probeHostLines(host, extra, target, session.model().modelId, others, limits.opens, Math.max(0, endsAt - Date.now()))
       : { open: new Set<string>(), denied: new Set<string>(), unchecked: new Set<string>() };
   const keepLine = (lineId: string) => lineId === here || probe.open.has(lineId);
-  const notRead = others.length - probe.open.size;
+  // A branch the host refuses isn't mentioned, not even in a count.
+  const notRead = probe.unchecked.size;
   const { claims } = projectClaimsForHost(reply.view.claims, here, probe);
   const decisions = reply.view.decisions.filter((d) => keepLine(d.line) && (!d.questionLine || keepLine(d.questionLine)));
   const visibleDecisionIds = new Set(decisions.map((d) => d.id));
@@ -281,7 +282,7 @@ export async function readBranchCoordination(
         sourceRedacted: true,
       };
     }
-    const { sources: _sources, baselineDrifts: _drifts, liveSourceLine: _line, liveSourceRevision: _revision, liveBaseline: _values, livePresence: _presence, ...rest } = dep;
+    const { sources: _sources, baselineDrifts: _drifts, liveSourceLine: _line, liveSourceRevision: _revision, liveBaseline: _values, livePresence: _presence, outcome, ...rest } = dep;
     const sources = (dep.sources ?? []).filter((source) => keepLine(source.line));
     const first = sources.find((source) => source.unread !== true);
     const matchingEvents = dep.matchingEvents.filter((ev) => keepLine(ev.sourceLine) && (ev.kind !== "decision_confirmed" || (ev.decisionId !== undefined && visibleDecisionIds.has(ev.decisionId))));
@@ -292,6 +293,7 @@ export async function readBranchCoordination(
       ...rest,
       status,
       matchingEvents,
+      ...(outcome && decided ? { outcome } : {}),
       ...(sources.length > 0 ? { sources } : {}),
       ...(first ? { liveSourceLine: first.line } : {}),
       ...(first?.revision !== undefined ? { liveSourceRevision: first.revision } : {}),
@@ -333,6 +335,7 @@ const changeForMcp = (drift: PropertyDelta) => ({
   was: drift.previous,
   now: drift.next,
   ...(drift.unit ? { unit: drift.unit } : {}),
+  ...(drift.previousUnit ? { was_unit: drift.previousUnit } : {}),
 });
 
 export const HOW_TO_REVIEW = 'After checking your work, run branches.reviewDependency(ctx, { id, from: "<branch>", accept: "theirs" | "ours", assumption? }) in a script with reads: { coordination: true }.';
@@ -340,7 +343,7 @@ export const HOW_TO_REVIEW = 'After checking your work, run branches.reviewDepen
 /** A changed dependency as an agent reads it: which branch changed what, from what to what. */
 export function changedDependencyForMcp(dep: DependencyViewItem): Record<string, unknown> {
   const sources = dep.sources ?? [];
-  const decided = dep.matchingEvents.filter((ev) => ev.kind === "decision_confirmed").map((ev) => ev.summary);
+  const { outcome } = dep;
   return {
     id: dep.id,
     assumption: dep.assumption,
@@ -358,7 +361,9 @@ export function changedDependencyForMcp(dep: DependencyViewItem): Record<string,
         }
       : {}),
     ...(sources.length > 6 ? { changed_by_total: sources.length } : {}),
-    ...(decided.length > 0 ? { decided } : {}),
+    ...(outcome
+      ? { decided: { outcome: outcome.status, title: outcome.title, [outcome.status === "confirmed" ? "decision" : "proposal"]: outcome.decision, branch: outcome.lineName, ...(outcome.by ? { by: outcome.by } : {}), ...(outcome.note ? { note: outcome.note } : {}) } }
+      : {}),
   };
 }
 
@@ -378,12 +383,16 @@ export const HOW_TO_CLAIM = "Before drawing, say what this branch is taking on s
 
 const CLAIMS_SHOWN = 20;
 
+/** Says when some branches' claims weren't read, so silence isn't taken for "nobody has this". */
+export const claimsNotChecked = (coord: SliceBranchCoordination): Record<string, unknown> =>
+  coord.notRead ? { claims_not_checked: `${coord.notRead} more branch${coord.notRead === 1 ? "" : "es"} couldn't be checked in time. Read them with branches.coordination(ctx) before you draw.` } : {};
+
 /** Work other branches have claimed, for an agent about to start a branch. */
 export function claimedElsewhereForMcp(coord: SliceBranchCoordination | null | undefined): Record<string, unknown> {
   if (coord === null) return {};
   if (!coord) return { claims_not_checked: "The branches' claims couldn't be read, so someone may already be doing this. Check with branches.coordination(ctx) before you draw." };
   const claims = coord.claims.filter((c) => c.status !== "done");
-  const unread = coord.notRead ? { claims_not_checked: `${coord.notRead} more branch${coord.notRead === 1 ? "" : "es"} couldn't be checked in time. Read them with branches.coordination(ctx) before you draw.` } : {};
+  const unread = claimsNotChecked(coord);
   if (claims.length === 0) return unread;
   return {
     ...unread,
@@ -454,6 +463,7 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
             revision: r.event.sourceRevision,
             match: r.matchKind,
             summary: r.event.summary,
+            ...(r.event.note ? { note: r.event.note } : {}),
             ...(r.event.elementId ? { element_id: r.event.elementId } : {}),
             ...(r.event.deltas.length > 0 ? { deltas: r.event.deltas } : {}),
             reason: r.reason,

@@ -2,6 +2,7 @@
 import {
   acceptedFromLines,
   captureWatch,
+  differencesOn,
   eventTouches,
   fieldMetaForElement,
   findCoordinationDependency,
@@ -67,6 +68,7 @@ export function readableLine(ref: string, readable: ReadonlyMap<string, string>)
 /** Fields that hold a whole element. Watching one is watching everything, so each value is compared and shown by itself. */
 const WHOLE_ELEMENT = new Set(["definition", "values", "typeValues"]);
 
+const notWhatWasReviewed = "What this dependency watches isn't what you reviewed: a review can't change it, and someone else may have. Read it again, then review it. To watch something else or another branch, save that first without reviewFromLine.";
 const reload = "Refresh to inspect the latest values before marking reviewed.";
 
 /** Works out what one saved dependency should hold: its accepted values, where they came from and what has been reviewed. */
@@ -91,7 +93,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   let target = item.targetLine === undefined || item.targetLine.trim().toLowerCase() === "any" ? undefined : lineFor(item.targetLine, "Target");
   if (target === line) target = undefined;
 
-  const { reviewFromLine, keepBaseline, expectedBaseline, expectedPresence, expectedSourceRevision, expectedEventSeq, baseline: given, baselineRevision, targetLine: _target, ...asked } = item;
+  const { reviewFromLine, keepBaseline, expectedAssumption, expectedBaseline, expectedPresence, expectedSourceRevision, expectedEventSeq, baseline: given, baselineRevision, targetLine: _target, ...asked } = item;
   const whole = asked.fields?.find((field) => WHOLE_ELEMENT.has(field));
   // A part type prints its values under `definition`, so a name copied from there means the same value.
   const rest = { ...asked, ...(asked.fields ? { fields: whole === undefined ? asked.fields.map((field) => field.replace(/^definition\./, "")) : undefined } : {}) };
@@ -101,10 +103,20 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const watch = watchOf(input);
   const preserve = existing ? { preserveBaselineSeq: true } : {};
 
+  // Someone may have changed this since its reader looked. Their change stays, and the reader looks again.
+  const reviewing = expectedAssumption !== undefined || (existing !== undefined && (reviewFromLine !== undefined || expectedBaseline !== undefined || expectedPresence !== undefined));
+  if (reviewing && !existing) throw new BranchRefusal("This dependency was removed since you read it, so there is nothing to review. Read the board again.");
+  if (reviewing && existing) {
+    if (expectedAssumption !== undefined && expectedAssumption.trim() !== existing.assumption) throw new BranchRefusal(`Someone reworded this dependency since you read it: "${existing.assumption}". Read it again, then review it.`);
+    const targetGone = existing.targetLine !== undefined && existing.targetLine !== "any" && lineNow(lines, existing.targetLine) === undefined;
+    const watched = watchOf(existing);
+    if (existing.kind !== item.kind || existing.decisionId !== item.decisionId || (watched === null) !== (watch === null) || (!targetGone && existing.targetLine !== target)) throw new BranchRefusal(notWhatWasReviewed);
+  }
+
   if (!watch) {
     if (keepBaseline || reviewFromLine !== undefined) throw new BranchRefusal("Only a dependency on an element or a question is reviewed against another branch.");
     const decision = state.decisions.find((d) => d.id === item.decisionId);
-    if (item.kind === "decision" && (!decision || !readable.has(decision.line))) throw new BranchRefusal(`Decision "${item.decisionId}" was not found or is not readable from your access.`);
+    if (item.kind === "decision" && (!decision || !readable.has(decision.line) || (decision.questionLine !== undefined && !readable.has(decision.questionLine)))) throw new BranchRefusal(`Decision "${item.decisionId}" was not found or is not readable from your access.`);
     // Saving it again is how its reader says they have read the decision, up to what they were shown.
     return { input: { ...input, ...preserve, ...(existing && decision ? { reviewedEventSeqs: { [decision.line]: seenSeq } } : {}) }, ...based, notes };
   }
@@ -118,11 +130,11 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
 
   const from = reviewFromLine === undefined ? undefined : lineFor(reviewFromLine, "Review source");
   if (keepBaseline && !existing) throw new BranchRefusal("keepBaseline: true can only acknowledge an existing dependency by id; omit keepBaseline when recording a new dependency.");
-  if (keepBaseline && (from === undefined || from === line)) throw new BranchRefusal("keepBaseline: true requires reviewFromLine naming another readable branch whose change you are acknowledging.");
-  // Someone may have changed what it watches since this reader looked. Their change stays, and the reader looks again.
-  if (existing && (from !== undefined || expectedBaseline || expectedPresence) && !sameWatch(existing, watch, head)) {
-    throw new BranchRefusal("What this dependency watches isn't what you reviewed: a review can't change it, and someone else may have. Read it again, then review it. To watch something else, save that first without reviewFromLine.");
-  }
+  /** This branch, for values accepted from a branch that has since merged here: the branch has to agree with them now. */
+  const here: SourceValues | undefined = existing && from === line ? { line, answersFor: new Set([line, ...[...acceptedFromLines(existing)].filter((id) => lineNow(lines, id) === line)]), live: own, start: own, direct: false } : undefined;
+  const hereDiffers = existing !== undefined && here !== undefined && differencesOn(existing, watch, here).length > 0;
+  if (keepBaseline && (from === undefined || (from === line && !hereDiffers))) throw new BranchRefusal("keepBaseline: true requires reviewFromLine naming another readable branch whose change you are acknowledging.");
+  if (reviewing && existing && !sameWatch(existing, watch, head)) throw new BranchRefusal(notWhatWasReviewed);
 
   const closed = new Set([...(existing ? acceptedFromLines(existing) : []), ...(existing?.targetLine ? [existing.targetLine] : [])].filter((id) => id !== "any" && id !== line && lineNow(lines, id) === undefined));
   if (target && lineNow(lines, target) === undefined) {
@@ -166,11 +178,14 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     const start = reading.started ? captureWatch(reading.started, watch) : live;
     const shown = keepBaseline ? live : mergedValues(live, start, own);
     action = { how: keepBaseline ? "keep" : "adopt", source: { line: named, answersFor: new Set([named]), live: shown, start, direct: false }, at: { revision: reading.revision, start: reading.start } };
+  } else if (here && hereDiffers) {
+    moved(own, ctx.lineName);
+    action = { how: keepBaseline ? "keep" : "adopt", source: here, at: { revision: 0, start: 0 } };
   } else if (answering === line && closed.size > 0 && existing) {
     takeBack(existing);
   } else if (answering === line) {
     moved(own, ctx.lineName);
-    action = { how: "adopt", source: { line, answersFor: new Set([line]), live: own, direct: true }, at: { revision: 0, start: 0 } };
+    action = { how: "adopt", source: { line, answersFor: new Set([line]), live: own, start: own, direct: false }, at: { revision: 0, start: 0 } };
   } else if (answering !== undefined) {
     const reading = await reader.read(answering, watch.ids);
     if (!reading) throw new BranchRefusal(`Could not read ${nameOf(answering)} to capture the reviewed baseline. Try again in a moment.`);
