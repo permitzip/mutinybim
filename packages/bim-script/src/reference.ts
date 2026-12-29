@@ -19370,7 +19370,85 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+/** Pieces of one size to find places for. */
+export interface LayoutItemSpec {
+  /** Names the pieces: "desk" gives desk-1, desk-2. */
+  readonly key: string;
+  readonly label?: string;
+  readonly count: number;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  /** Its bottom above the floor. Default 0. */
+  readonly baseOffset?: Measure;
+  /** \`wall\`: its back on a wall, facing the room. \`open\`: anywhere on the floor, nearest the middle first. */
+  readonly place: "wall" | "open";
+  /** Floor to keep free of bodies in front of it, and on each side. Default 0. */
+  readonly clearFront?: Measure;
+  readonly clearSides?: Measure;
+  /** Default furniture. */
+  readonly category?: "furniture" | "casework";
+}
+export interface LayoutProposalSpec {
+  /** The room, by id or number. */
+  readonly space: string;
+  /** Names this layout. Ids start with it, so a second run finds the pieces placed before. */
+  readonly name: string;
+  readonly items: readonly LayoutItemSpec[];
+  /** Between the places tried. Default 150 mm. A smaller step finds tighter arrangements and takes longer. */
+  readonly step?: Measure;
+  /** Placed parts to treat as pieces too, by id. */
+  readonly also?: readonly string[];
+  /** Ids to read as not there. */
+  readonly setAside?: readonly string[];
+  /** How deep a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
+  readonly approach?: Measure;
+  /** How far a piece may overlap something and still only touch it. Default 1 mm, at most 50 mm. */
+  readonly touch?: Measure;
+}
+/** What to give building.furniture for one piece. */
+export interface LayoutPlacement {
+  readonly id: string;
+  readonly level: string;
+  readonly at: PlanPoint;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  readonly baseOffset: Measure;
+  readonly rotationDeg: number;
+  readonly category: "furniture" | "casework";
+  readonly label: string;
+}
+export interface LayoutProposalPiece {
+  readonly item: string;
+  /** kept: in the model already, and left where it stands. */
+  readonly state: "new" | "kept";
+  readonly place: LayoutPlacement;
+  /** The floor it needs, its own included. */
+  readonly clearZone: readonly PlanPoint[];
+}
+export interface LayoutProposalItem {
+  readonly item: string;
+  readonly wanted: number;
+  readonly kept: number;
+  /** Places tried, and how many hold one piece by itself. */
+  readonly tried: number;
+  readonly fits: number;
+  /** What stopped the other places, most often first. A place stopped by two things counts under each. */
+  readonly against: readonly { readonly what: RoomLayoutClash["kind"] | "unread"; readonly places: number }[];
+}
+export interface LayoutProposalResult {
+  readonly space: string;
+  readonly number: string;
+  readonly name: string;
+  /** none_found: no arrangement among the places tried. stopped: the search reached its limit first. kept_piece_problem: see problems. */
+  readonly status: "found" | "none_found" | "stopped" | "kept_piece_problem";
+  readonly step: Measure;
+  readonly pieces: readonly LayoutProposalPiece[];
+  readonly items: readonly LayoutProposalItem[];
+  /** Pieces placed before that no longer match their item or no longer fit. */
+  readonly problems: readonly { readonly id: string; readonly why: string }[];
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

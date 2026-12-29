@@ -3029,6 +3029,14 @@ export default defineScript({
     topics: ["furniture layout", "furniture preview", "furnishing", "room layout", "collision", "door swing", "clear path", "casework", "footprint", "A-1154"],
   },
   {
+    name: "building.proposeLayout",
+    summary: "Finds places for furniture and casework in one room. Give each item a key, count, width, depth, height and whether it stands on a wall or in the open, with the clear floor it needs in front and at its sides. It tries places at `step`, keeps the ones building.checkLayout calls clear, and returns one arrangement in which nothing stands in another piece's clear floor. Clear floors may overlap each other and a door's path. It is the first arrangement found, not the best. `status` is found, none_found (no arrangement among the places tried, which doesn't prove none exists), stopped (the search reached its limit) or kept_piece_problem. `items` says how many places were tried for each, how many fit alone and what stopped the rest. It edits nothing: look at the preview, then pass `place` of each piece whose state is `new` to building.furniture. Ids come from `name` and `key`, so a second run keeps pieces already placed where they stand, even after a person moved one, and proposes only the missing ones. If one no longer fits it is listed in `problems` and nothing new is proposed. Sizes and clear distances are yours, and it applies no code. Set reads: { all: true }.",
+    signature: "proposeLayout(ctx: ScriptContext, spec: LayoutProposalSpec): LayoutProposalResult",
+    example: kitExampleSource("propose-room-layout"),
+    searchPhrases: ["arrange furniture in a room", "find a place for the desks", "lay out this room", "will four desks fit"],
+    topics: ["furniture layout", "furniture preview", "arrange furniture", "furnishing", "room layout", "clear floor", "casework", "A-1177"],
+  },
+  {
     name: "building.countertop",
     summary: "Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.",
     signature: "countertop(ctx: ScriptContext, spec: CountertopSpec): string",

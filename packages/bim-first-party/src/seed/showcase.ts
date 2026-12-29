@@ -369,6 +369,7 @@ import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape"
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
 import { showcaseEgressRoutes } from "./showcase-egress-routes";
+import { showcaseProposeLayout } from "./showcase-propose-layout";
 import { showcaseRoomLayout } from "./showcase-room-layout";
 import { showcaseTileLayout } from "./showcase-tile-layout";
 import { showcaseCountertops } from "./showcase-countertop";
@@ -9557,6 +9558,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCatalogMatch());
   // A-1154: does the design studio's furniture fit?
   m = runCmds(m, showcaseRoomLayout());
+  m = runCmds(m, showcaseProposeLayout(m, runCmds));
   // C-124: a planted bed, counted and compared with its plant list.
   m = runCmds(m, showcasePlantList());
   // C-126: a pad sloped out to climbing ground.
