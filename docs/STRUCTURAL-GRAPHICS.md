@@ -56,7 +56,7 @@ How structural drawings should look in MutinyBIM: line widths, lettering, titles
 | Roboto Condensed where width is short | Alternative | Specimen | Not yet |
 | Line pitch 1.5h, at least h between notes | Default | Published, measured | Notes set at 1.67h |
 | Plan tags and marks at h where they fit | Preference | Open: larger tags collide today | Not yet |
-| All lettering embedded in the PDF | Mandatory | Published | Not checked here |
+| All lettering embedded in the PDF | Mandatory | Published | Note face yes; title block Helvetica not embedded |
 
 ## 3. Detail titles
 
@@ -153,7 +153,7 @@ In the product, on a profiled view:
 
 - **Leaders bend by themselves.** An automatic leader, or one with no elbow placed, draws with a landing and a bend. An elbow a person placed is kept.
 - **Placing notes by hand is the dependable way today.** Put them in a column beside the detail and give each leader an `elbow`; a profiled landing starts at the words.
-- **Composing can lay out a small detail.** `drafting.composeNotes` proposes the arrangement above and `drafting.applyComposition` applies it, inside the view's crop, so fit the crop with a generous margin first. Notes written with `drafting.note` and no `elbow` can be composed. A callout stack's elbows count as placed by hand, so composing keeps them. Styling never moves a note.
+- **Composing can lay out a small detail.** `drafting.composeNotes` proposes the arrangement above and `drafting.applyComposition` applies it, inside the view's crop, so fit the crop with a generous margin first. Notes written with `drafting.note` and no `elbow` can be composed. `drafting.check` reports crossings and covered words left by hand placement. A callout stack's elbows count as placed by hand, so composing keeps them. Styling never moves a note.
 - **What composing can't place, it reports.** A note with no clear place stays where it was written and the result says `unresolved`. This still happens on dense details: check the drawing.
 
 The numbers are provisional until printed: total leader 8 mm or more, angled leg 5 mm or more, turn 15 degrees or more, stacked notes 1.5 mm or more apart.
@@ -191,9 +191,47 @@ In the editor, open the detail’s **General & scale** settings. Choose a **Grap
 
 The decisions behind the implementation are in [Decisions: structural graphics profile](structural-decisions/graphics-profile.md).
 
+## Status of each rule
+
+As of 29 December 2026. A rule's requirement is unchanged by its status. "Verified" means a test or an inspected render, never paper.
+
+| Rule | Status |
+| --- | --- |
+| Line widths: reinforcement, cut outline, secondary, finished grade | Implemented and verified |
+| Width 0.50 for primary members in a plan | Intentionally deferred |
+| Width 0.13 for leaders, dimensions, datums, breaks and bubbles | Partially implemented (datum and break linework needs the annotation role). Pending physical print verification |
+| Width 0.09 for material patterns | Implemented and verified on screen and in PDF. Pending physical print verification |
+| Reinforcement and cut outlines heavier than annotation | Implemented and verified for default widths. An authored weight can override it |
+| Halftone keeps its width | Implemented and verified |
+| Cap height, capitals, one sans family | Partially implemented: size and face are defaults, capitals are as authored |
+| Liberation Sans | Implemented and verified |
+| Roboto Condensed where width is short | Unimplemented |
+| Line pitch 1.5h | Partially implemented: notes set at 1.67h |
+| Plan tags at h | Intentionally deferred |
+| All lettering embedded in the PDF | Partially implemented: note face embedded; title block Helvetica is not |
+| Detail titles (scale, weight, rule, bubble, bold alternative) | Implemented and verified |
+| Elevation marks (all rows) | Implemented and verified. Proportions not measured from professional originals |
+| Materials only as supplied; hatch optional | Implemented and verified |
+| Earth, concrete, sand and grout marks | Implemented and verified on screen and in PDF |
+| Grout bed trapezoid | Partially implemented: a script helper, no editor tool |
+| Reinforcement dot at true size | Unimplemented: as authored, not enforced |
+| Masonry, timber and steel patterns | Intentionally deferred |
+| Arrowhead, tick, extension lines, inches under a foot | Implemented and verified |
+| Break line: object lines stop | Implemented and verified for grouped lines and regions; components are not cut |
+| Break line: 1.25h overrun | Partially implemented: set by where the author puts the ends |
+| Level and aligned vertical dimension lettering; mixed fractions | Implemented and verified |
+| Note rules 1 and 2 (no crossings, nothing hidden) | Partially implemented: composing avoids and reports them; hand placement is not prevented |
+| Note rule 3 (bent leaders) | Implemented and verified; an elbow a person placed is kept |
+| Note rules 4 and 5 (length; running along lines and symbols) | Partially implemented |
+| Note rule 6 (no changed wording or targets) | Implemented and verified |
+| Side, order and level arrangement | Partially implemented: composing only, and not on every dense detail |
+| Scale never changed; details need not be equal size | Implemented and verified |
+| Title below the lowest ink | Unimplemented: not checked |
+| 1.5 inch sheet modules | Unimplemented |
+
 ## Open
 
-Print survival of 0.13 and 0.09; line pitch on real layouts; plan label size and placement; masonry, timber and steel patterns; centre-line dash lengths.
+Print survival of 0.13 and 0.09; title block font embedding; line pitch on real layouts; plan label size and placement; masonry, timber and steel patterns; centre-line dash lengths.
 
 ## Sources
 
