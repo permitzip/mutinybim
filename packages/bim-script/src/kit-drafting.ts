@@ -1582,6 +1582,9 @@ export const drafting = {
     const mask = spec.mask !== undefined ? spec.mask : cadReady;
     const defaultArrow: NoteLeaderArrow = cadReady ? "filled_arrow" : "arrow";
     const in3d = owner.view?.viewType === "three_d" ? owner.view : null;
+    // On a profiled view a leader the author didn't bend routes itself, so composing can move the note. Elsewhere it
+    // keeps the elbow drawn here, which composing treats as placed by hand.
+    const routes = !in3d && owner.view !== undefined && profileOfView(ctx, spec.view, "drafting.note") !== null;
     const leaders = spec.leaders?.map((l, i) => {
       assertKnownOptions(l, LEADER_OPTIONS, `drafting.note.leaders[${i}]`);
       // On a 3D view a leader can follow a place in the model; its picture point is only where it draws now.
@@ -1598,8 +1601,9 @@ export const drafting = {
       if (l.route !== undefined && l.route !== "auto") throw new ScriptRunError(`drafting.note: leaders[${i}].route takes "auto" or nothing.`);
       if (l.route && (in3d || !owner.view)) throw new ScriptRunError(`drafting.note: leaders[${i}].route "auto" works on a plan, section, elevation or detail, not ${in3d ? "a 3D view" : "a sheet"}. Place the leader by hand there.`);
       if (l.route && l.elbow !== undefined) throw new ScriptRunError(`drafting.note: leaders[${i}] has route "auto", which chooses the path; leave out elbow.`);
+      const route = l.route ?? (routes && l.elbow === undefined ? ("auto" as const) : undefined);
       const elbow =
-        l.route === "auto" || l.elbow === null
+        route === "auto" || l.elbow === null
           ? undefined
           : l.elbow === undefined || l.elbow === "auto"
             ? autoElbow(at, widthMm, firstMidPaperMm, owner.scale, to)
@@ -1610,7 +1614,7 @@ export const drafting = {
         arrow: l.arrow ?? defaultArrow,
         ...(followed ? { anchor: followed.anchor } : {}),
         ...(ref ? { ref } : {}),
-        ...(l.route ? { route: l.route } : {}),
+        ...(route ? { route } : {}),
       };
     });
     const itemId = spec.id ?? ctx.id("note");

@@ -21,6 +21,8 @@ Why the [structural graphics standard](../STRUCTURAL-GRAPHICS.md) is implemented
 | G14 | On a profiled view the `earth`, `concrete` and `sand` fills draw the profile's marks. A typed hatch spacing keeps the plain hatch | The author already named the material. No new pattern ids, so older readers and stored drawings are unaffected | `drawing/material-graphics.ts` | Built; not separately approved | Marks must be chosen per item |
 | G15 | Grout beds are trapezoids, offered as a script helper that writes an ordinary region | Owner direction. The kernel never reshapes a region somebody drew | `bim-script/src/kit-drafting.ts` (`groutBed`) | Directed by the owner | Editor users need the same one-step tool |
 | G16 | A break names what it stops through its detail group. `cuts` merges the listed items' groups and never splits one. The older masking `break_line` is unchanged | Uses what the model already stores, so no format change. The cost: grouped items also select and move together | `drawing/break-cuts.ts` | Built; not separately approved | Authors need one item in two breaks' separate groups |
+| G17 | A profiled view's notes are laid out together: each on its target's side, stacked in target order. Earth is background; structure and drawn lines are never hidden | Owner direction. Moving one note at a time to the nearest clear spot cannot produce side or order. Unprofiled views keep the older composer | `drawing/annotation-composition.ts` | Directed by the owner | A detail whose two-sided arrangement reads badly |
+| G18 | Every profiled leader is a landing and one angled leg. It applies to automatic leaders and to leaders with no elbow placed | Owner direction. A placed elbow is the author's and is kept | `annotation/leader-routing.ts`, `drawing/views.ts` | Directed by the owner | An elbow-placed straight leader is found in use |
 | G10 | Note arrangement stays an explicit, previewed step | Styling must not move a person's notes | `composeNotes` | Approved | |
 
 ## Why each width
@@ -43,7 +45,15 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - A detail holding a styled item still can't be saved to the detail library, built-in styles included.
 - Breaks do not cut components, notes or dimensions. A member drawn as a component keeps its lines past a break.
 - Components are sized in model units, so a weld symbol must be sized for the view's scale.
-- A note whose text is narrower than its box can leave its leader shoulder detached from the words. For the composition slice.
+- Composing keeps notes inside the view's crop. With no room beside the structure it leaves notes where they are and reports them.
+- The side is chosen from the middle of the cut work, or of all linework when nothing is filled. A very wide detail may want notes on both sides of one face; the layout does not do that.
+- Weld and other symbols are obstacles, not laid out: they stay where placed.
+- An elbow placed by hand in the editor or by `elbow` in a script is kept, straight or not.
+- A typed note that has not been composed stays where it is: it bends, but may cross another leader or hide structure.
+- Dense details, several leaders from one note and dimension-heavy sections have not been exercised.
+- The multiline text pitch is 1.67h, not the proposed 1.5h.
+- Profile-aware elevation helpers still leave some symbol choices to the author.
+- View-title drag handles are not verified. Grid and section markers belong to the plans slice.
 - A detail that draws its own title with `drafting.detailTitle` and is then placed on a sheet shows two titles.
 - The `earth` band follows only the region drawn: an author who wants no band on a face leaves the earth off it.
 - Steel, masonry and timber patterns were not redesigned. No pattern for other materials was added.

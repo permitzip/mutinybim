@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command } from "@permitzip/bim-kernel";
+import { composeViewAnnotations, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 /**
  * S-543: the structural graphics profile. One pad footing with a pedestal, on a detail view that takes
@@ -17,6 +17,11 @@ const IN = 25.4;
 const pt = (x: number, y: number) => ({ x: x * IN, y: y * IN });
 const rect = (x: number, y: number, w: number, h: number) => [pt(x, y), pt(x + w, y), pt(x + w, y + h), pt(x, y + h)];
 
+/** The profiled details' notes as the composer lays them out: beside what each points at, no leader crossed. */
+export function showcaseStructuralGraphicsMoves(model: ModelState): readonly Command[] {
+  return [STRUCTURAL_GRAPHICS_VIEW, STRUCTURAL_GRAPHICS_BASE_VIEW].flatMap((v) => composeViewAnnotations(model, v).moves.map((mv): Command => ({ type: "move_text_note", itemId: mv.itemId, at: mv.at })));
+}
+
 export function showcaseStructuralGraphics(): readonly Command[] {
   /** The same detail on a view of its own, so the sheet shows what the profile changes: widths, nothing else. */
   const detail = (v: string, suffix: string, name: string, graphicsProfile?: string | null): Command[] => {
@@ -24,7 +29,7 @@ export function showcaseStructuralGraphics(): readonly Command[] {
     const item = (itemId: string, shape: "region" | "line" | "polyline", points: ReadonlyArray<{ x: number; y: number }>, styleRef: string, extra: Record<string, unknown> = {}): Command =>
       ({ type: "add_drawing_item", itemId: itemId + suffix, ownerId: v, shape, points, styleRef, ...extra }) as Command;
     const note = (itemId: string, at: { x: number; y: number }, text: string, to: { x: number; y: number }): Command =>
-      ({ type: "create_text_note", itemId: itemId + suffix, ownerId: v, at, width: 40, textSize: 2.38, paragraphs: [{ runs: [{ text }] }], leaders: [{ to, arrow: "filled_arrow" }] }) as Command;
+      ({ type: "create_text_note", itemId: itemId + suffix, ownerId: v, at, width: 40, textSize: 2.38, paragraphs: [{ runs: [{ text }] }], leaders: [{ to, arrow: "filled_arrow", ...(graphicsProfile ? { route: "auto" } : {}) }] }) as Command;
     return [
       { type: "create_view", viewId: v, name, viewType: "detail", props: { scale: 24, discipline: "structure", ...(graphicsProfile !== undefined ? { graphicsProfile } : {}) }, crop: { min: pt(-64, -38), max: pt(132, 44) } } as Command,
       item("it-s543-earth", "region", rect(-48, -30, 96, 30), "struct.secondary", { fill: { pattern: "earth", tone: "halftone" } }),
@@ -49,11 +54,11 @@ export function showcaseStructuralGraphics(): readonly Command[] {
     const item = (itemId: string, shape: string, points: ReadonlyArray<{ x: number; y: number }>, extra: Record<string, unknown>): Command =>
       ({ type: "add_drawing_item", itemId, ownerId: v, shape, points, ...extra }) as Command;
     const note = (itemId: string, at: { x: number; y: number }, text: string, to: { x: number; y: number }): Command =>
-      ({ type: "create_text_note", itemId, ownerId: v, at, width: 40, textSize: 2.38, paragraphs: [{ runs: [{ text }] }], leaders: [{ to, arrow: "filled_arrow" }] }) as Command;
+      ({ type: "create_text_note", itemId, ownerId: v, at, width: 40, textSize: 2.38, paragraphs: [{ runs: [{ text }] }], leaders: [{ to, arrow: "filled_arrow", route: "auto" }] }) as Command;
     const brokenGroup = "s543-column-break";
     const column = (itemId: string, x: number, styleRef: string): Command => item(itemId, "line", [pt(x, 1.25), pt(x, 30)], { styleRef, detailGroup: brokenGroup });
     return [
-      { type: "create_view", viewId: v, name: "COLUMN BASE ON A GROUT BED", viewType: "detail", props: { scale: 16, discipline: "structure", graphicsProfile: "struct.usgs-1" }, crop: { min: pt(-16, -20), max: pt(64, 28) } } as Command,
+      { type: "create_view", viewId: v, name: "COLUMN BASE ON A GROUT BED", viewType: "detail", props: { scale: 16, discipline: "structure", graphicsProfile: "struct.usgs-1" }, crop: { min: pt(-56, -22), max: pt(64, 32) } } as Command,
       item("it-s543-base-pier", "region", rect(-14, -16, 28, 14), { styleRef: "struct.cut-outline", fill: { pattern: "concrete" } }),
       // The bed spreads past the plate, so its sides slope out to the concrete.
       item("it-s543-grout", "region", [pt(-9, 0), pt(9, 0), pt(11, -2), pt(-11, -2)], { fill: { pattern: "sand" } }),
@@ -64,6 +69,7 @@ export function showcaseStructuralGraphics(): readonly Command[] {
       note("it-s543-base-note-plate", pt(20, 7), "BASE PLATE", pt(8, 0.6)),
       note("it-s543-base-note-grout", pt(20, -1), "NON-SHRINK GROUT", pt(7, -1.2)),
       note("it-s543-base-note-pier", pt(20, -10), "CONCRETE PIER", pt(12, -10)),
+      note("it-s543-base-note-column", pt(20, 18), "STEEL COLUMN", pt(-4, 14)),
     ];
   };
   return [

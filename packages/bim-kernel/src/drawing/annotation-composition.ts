@@ -39,10 +39,11 @@ import { executeCommand } from "../commands";
 import { withUpgradePolicy } from "../schema-version/registry";
 import { leadersOf } from "../annotation/anchor-resolution";
 import { boxToPaper, textBlockCorners, textBlockMaskRect, type TextBlock } from "../annotation/text-note";
-import { collectLeaderRoutes, obstaclesFromScene, routeLeader, TEXT_CROSSING_SHRINK_MM, type LeaderRouteReport, type LeaderRouteStatus, type RouteObstacles } from "../annotation/leader-routing";
+import { collectLeaderRoutes, obstaclesFromScene, hasBend, routeLeader, TEXT_CROSSING_SHRINK_MM, type LeaderRouteReport, type LeaderRouteStatus, type RouteObstacles } from "../annotation/leader-routing";
 import { analyzeAnnotationConflicts } from "./annotation-conflicts";
 import { area, boundsOf, clipPolygon, clipSegmentToPolygon, len, noteLineBoxes, polyPolyNear, shrinkQuad, type Poly } from "./annotation-geometry";
-import { buildViewScene, paperToModel } from "./views";
+import { buildViewScene, modelToPaper, paperToModel, type ViewFrame } from "./views";
+import { graphicsProfileOf } from "./graphics-profile";
 
 export const COMPOSE_CLEARANCE_MM = 1.0;
 /** Ring distances around the note's own position, paper mm. */
@@ -58,6 +59,17 @@ const DIRECTIONS: readonly Vec2[] = [
 const MIN_OVERLAP_MM2 = 0.1;
 const MIN_INSIDE_MM = 0.05;
 const WINDOW_MARGIN_MM = 1.0;
+/** A profiled view's side layout, paper mm: the shortest leader that reads as one, the gap between stacked notes, the
+ *  tries further out from the structure and up or down by lines, and how many partial layouts are kept. */
+const MIN_LEADER_MM = 8;
+/** The shortest angled leg into the tip that reads as one, paper mm. */
+const MIN_LEG_MM = 5;
+const STACK_GAP_MM = 1.5;
+const STACK_OUT_MM = [4, 10, 18, 28] as const;
+const STACK_LINES = 12;
+const STACK_KEPT = 6;
+/** A leader may start this far inside its note's mask, paper mm. */
+const OWN_MASK_MM = 1.2;
 const MOVE_STEP_MM = 2;
 const LENGTH_STEP_MM = 5;
 /** The furthest a note is moved by default, paper mm. */
@@ -207,8 +219,31 @@ function addMasks(obstacles: RouteObstacles, blocks: readonly TextBlock[]): void
   }
 }
 
+/**
+ * The drawn structure of a profiled view, as shapes on paper, or null without a profile. On such a view two faults are
+ * as bad as words over words: a note that hides any of the structure (its lines, or the inside of a cut or filled
+ * region) and a leader that crosses another. Earth regions are left out: their strokes are linework, and the ground
+ * between them is clear paper.
+ */
+function solidsOf(model: ModelState, viewId: string, frame: ViewFrame): readonly Poly[] | null {
+  const view = model.elements[viewId as keyof typeof model.elements];
+  if (view?.kind !== "view" || !graphicsProfileOf(model, view)) return null;
+  return [...(documentIndex(model).itemsByOwner.get(viewId) ?? [])].flatMap((i) => (!i.deleted && i.shape === "region" && i.fill?.pattern !== "earth" && !i.fill?.masking ? [i.points.map((q) => modelToPaper(frame, q))] : []));
+}
+
+/** The view's earth regions: background, which notes and leaders may cross. */
+function earthOf(model: ModelState, viewId: string): ReadonlySet<string> {
+  return new Set([...(documentIndex(model).itemsByOwner.get(viewId) ?? [])].filter((i) => i.shape === "region" && i.fill?.pattern === "earth").map((i) => i.id as string));
+}
+
+/** Whether two segments cross, ends excluded: leaders may share a tip. */
+function crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const side = (p: Vec2, q: Vec2, r: Vec2) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
 /** What a note's words cost where they are, and whether they get in the way of anything in `keep`. */
-function wordsAt(block: TextBlock, itemId: string, obstacles: RouteObstacles, clearanceMm: number, keep: ReadonlySet<string>) {
+function wordsAt(block: TextBlock, itemId: string, obstacles: RouteObstacles, clearanceMm: number, keep: ReadonlySet<string>, solids: readonly Poly[] | null) {
   let prohibited = 0;
   let tooClose = 0;
   let linework = 0;
@@ -230,31 +265,46 @@ function wordsAt(block: TextBlock, itemId: string, obstacles: RouteObstacles, cl
       if (s.owner === itemId) continue;
       const inside = clipSegmentToPolygon(s.seg, inner);
       if (!inside || len(inside) < MIN_INSIDE_MM) continue;
-      if (s.kind === "leader" || s.kind === "dimension") prohibited++;
+      if (s.kind === "leader" || s.kind === "dimension" || solids) prohibited++;
       else linework++;
       if (s.kind !== "linework" && s.owner && keep.has(s.owner)) harms = true;
+    }
+    for (const solid of solids ?? []) {
+      const covered = clipPolygon(solid as Poly, quad);
+      if (covered.length >= 3 && Math.abs(area(covered)) >= MIN_OVERLAP_MM2) prohibited++;
     }
   }
   return { prohibited, tooClose, lineworkUnderText: linework, harms };
 }
 
+/** How many times these leader paths cross another note's. */
+function leaderCrossings(paths: readonly (readonly Vec2[])[], itemId: string, obstacles: RouteObstacles): number {
+  let n = 0;
+  for (const path of paths) for (let k = 1; k < path.length; k++) {
+    const [a, b] = [path[k - 1] as Vec2, path[k] as Vec2];
+    for (const s of obstacles.segmentsNear(boundsOf([a, b]))) if (s.kind === "leader" && s.owner !== itemId && crosses(a, b, s.seg.a, s.seg.b)) n++;
+  }
+  return n;
+}
+
 /** Score one position of one note against everything else (already in `obstacles`). */
-function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], obstacles: RouteObstacles, clearanceMm: number, keep: ReadonlySet<string>): Placement {
-  const words = wordsAt(block, itemId, obstacles, clearanceMm, keep);
+function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], obstacles: RouteObstacles, clearanceMm: number, keep: ReadonlySet<string>, solids: readonly Poly[] | null): Placement {
+  const words = wordsAt(block, itemId, obstacles, clearanceMm, keep, solids);
   let harms = words.harms;
   const paths: Vec2[][] = [];
   let unresolved = 0;
   let compromised = 0;
   let lengthMm = 0;
   for (const tip of tips) {
-    const route = routeLeader(block, tip, obstacles);
+    const route = routeLeader(block, tip, obstacles, undefined, solids !== null);
     paths.push([...route.path]);
     lengthMm += route.lengthMm;
     if (route.status === "unresolved") unresolved++;
     else if (route.status === "compromised") compromised++;
     if (route.issues.some((i) => i.kind.startsWith("crosses_") && i.with !== null && i.with !== itemId && keep.has(i.with))) harms = true;
   }
-  return { harms, block, paths, state: { prohibited: words.prohibited, unresolvedRoutes: unresolved, tooClose: words.tooClose, compromisedRoutes: compromised, lineworkUnderText: words.lineworkUnderText }, lengthMm };
+  const crossed = solids ? leaderCrossings(paths, itemId, obstacles) : 0;
+  return { harms, block, paths, state: { prohibited: words.prohibited + crossed, unresolvedRoutes: unresolved, tooClose: words.tooClose, compromisedRoutes: compromised, lineworkUnderText: words.lineworkUnderText }, lengthMm };
 }
 
 interface DrawnCheck extends CompositionCheck {
@@ -297,9 +347,10 @@ function checkOf(model: ModelState, viewId: string, eligible: ReadonlySet<string
   const conflicts = definite.filter((c) => c.itemIds.some((id) => eligible.has(id)));
   for (const c of conflicts) for (const id of c.itemIds) if (eligible.has(id)) of(id).definiteConflicts.push(`${c.type} with ${c.itemIds.filter((x) => x !== id).join(", ") || "itself"}`);
   const blocks = scene.textBlocks ?? [];
-  const obstacles = obstaclesFromScene(scene.primitives, blocks, ownerShape, () => false);
+  const earth = solidsOf(model, viewId, drawn.frame) ? earthOf(model, viewId) : null;
+  const obstacles = obstaclesFromScene(scene.primitives, blocks, ownerShape, (i) => earth?.has(scene.primitives[i]?.noteId ?? "") === true);
   addMasks(obstacles, blocks);
-  const wordsOf = (id: string, keep: ReadonlySet<string>) => blocks.filter((b) => b.itemId === id).map((b) => wordsAt(b, id, obstacles, COMPOSE_CLEARANCE_MM, keep));
+  const wordsOf = (id: string, keep: ReadonlySet<string>) => blocks.filter((b) => b.itemId === id).map((b) => wordsAt(b, id, obstacles, COMPOSE_CLEARANCE_MM, keep, solidsOf(model, viewId, drawn.frame)));
   const stateOf = (id: string): NotePlacementState => {
     const words = wordsOf(id, new Set());
     const sum = (f: (w: (typeof words)[number]) => number) => words.reduce((n, w) => n + f(w), 0);
@@ -367,6 +418,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
   const now = checkOf(model, viewId, eligibleIds, ownerShape);
   const { drawn, routeReports: routes } = now;
   const { scene, frame } = drawn;
+  const solids = solidsOf(model, viewId, frame);
   const blocks = new Map((scene.textBlocks ?? []).map((b) => [b.itemId, b] as const));
   const tipsOf = new Map<string, Map<number, LeaderRouteReport>>();
   for (const r of routes) {
@@ -404,8 +456,10 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
   const clearNotes = new Set(items.filter((i) => i.shape === "text" && blocks.has(i.id) && clean(now.stateOf(i.id)) && !now.conflictsWith.has(i.id)).map((i) => i.id));
   const annotations = new Set(items.filter((i) => i.shape === "text" || ANNOTATION_SHAPES.has(i.shape)).map((i) => i.id));
   // What a position must not get in the way of: clear notes, and whatever can't move and is in no definite conflict.
-  const keep: ReadonlySet<string> = new Set([...clearNotes, ...[...annotations].filter((id) => !eligibleIds.has(id) && !now.conflictsWith.has(id))]);
-  const skipPrim = scene.primitives.map((p) => p.noteId !== undefined && eligibleIds.has(p.noteId));
+  // A profiled view's notes are placed together, so a clear one moves with the rest rather than holding its spot.
+  const keep: ReadonlySet<string> = new Set([...(solids ? [] : clearNotes), ...[...annotations].filter((id) => !eligibleIds.has(id) && !now.conflictsWith.has(id))]);
+  const earth = solids ? earthOf(model, viewId) : null;
+  const skipPrim = scene.primitives.map((p) => p.noteId !== undefined && (eligibleIds.has(p.noteId) || earth?.has(p.noteId) === true));
   const fixedBlocks = (scene.textBlocks ?? []).filter((b) => !eligibleIds.has(b.itemId));
   /** Everything but `skip`: the fixed drawing, the other eligible notes where they are now, and any `extra` placements. */
   const obstaclesExcept = (skip: ReadonlySet<string>, extra: readonly { readonly id: string; readonly placement: Placement }[] = []): RouteObstacles => {
@@ -424,6 +478,69 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     // Short text can leave much of the box empty, and a mask can extend past its edges.
     const b = boundsOf([...textBlockCorners(block), ...wordQuads(block).flat()]);
     return b.x0 >= win.x0 && b.y0 >= win.y0 && b.x1 <= win.x1 && b.y1 <= win.y1;
+  };
+
+  /**
+   * A profiled view's notes are laid out together, as on a hand-arranged detail. Each goes to the side of the structure
+   * its tip is on, and a side's notes stack in the order of their tips, so leaders don't cross. A leader has to be long
+   * enough to read. No note hides the structure or a drawn line. Within that, each note stays level with its target.
+   */
+  const laidOut = new Set<string>();
+  const stackBySide = (moving: readonly Eligible[]): void => {
+    const drawnAt = items.filter((i) => i.shape !== "text" && !ANNOTATION_SHAPES.has(i.shape) && i.fill?.pattern !== "earth").flatMap((i) => i.points.map((q) => modelToPaper(frame, q)));
+    const structure = solids && solids.length > 0 ? solids.flat() : drawnAt;
+    if (structure.length === 0 || moving.length === 0) return;
+    const body = boundsOf(structure as Vec2[]);
+    const middle = (body.x0 + body.x1) / 2;
+    const tipOf = (e: Eligible) => e.tips[0] as Vec2;
+    const order = [...moving].sort((a, b) => Number(tipOf(a).x >= middle) - Number(tipOf(b).x >= middle) || tipOf(a).y - tipOf(b).y || (a.item.id < b.item.id ? -1 : 1));
+    const all = new Set(order.map((e) => e.item.id));
+    type Layout = { readonly placed: readonly { readonly id: string; readonly placement: Placement }[]; readonly score: readonly number[]; readonly bottom: number; readonly left: boolean };
+    let kept: Layout[] = [{ placed: [], score: [0, 0, 0, 0, 0, 0, 0], bottom: -Infinity, left: true }];
+    for (const e of order) {
+      const tip = tipOf(e);
+      const left = tip.x < middle;
+      const words = boundsOf(wordQuads(e.original).flat());
+      const lineH = (words.y1 - words.y0) / Math.max(1, wordQuads(e.original).length);
+      const next: Layout[] = [];
+      for (const layout of kept) {
+        const obstacles = obstaclesExcept(all, layout.placed);
+        const above = layout.left === left ? layout.bottom : -Infinity;
+        let fitted = 0;
+        for (const out of STACK_OUT_MM) for (let k = -STACK_LINES; k <= STACK_LINES; k++) {
+          const off = { x: r3(left ? body.x0 - out - words.x1 : body.x1 + out - words.x0), y: r3(tip.y - (words.y0 + lineH / 2) + k * lineH) };
+          const top = words.y0 + off.y;
+          if (top < above + STACK_GAP_MM || (options.maxMoveMm !== undefined && Math.hypot(off.x, off.y) > maxMove)) continue;
+          const block = translated(e.original, off);
+          if (!inWindow(block)) continue;
+          tried++;
+          const p = placementAt(block, e.item.id, e.tips, obstacles, clearance, keep, solids);
+          // Only clear positions: a note with none on its side is left for the nudge below.
+          if (p.harms || p.state.prohibited > 0 || p.state.unresolvedRoutes > 0) continue;
+          fitted++;
+          // Too short to read, or running back under the note's own words, where its mask paints it out.
+          const own = maskQuad(block);
+          const hidden = own !== null && p.paths.some((path) => path.slice(1).reduce((mm, b, i) => { const inside = clipSegmentToPolygon({ a: path[i] as Vec2, b }, own); return mm + (inside ? len(inside) : 0); }, 0) > OWN_MASK_MM);
+          const stubby = p.paths.some((path) => { const [a, b] = path.slice(-2) as [Vec2, Vec2]; return Math.hypot(b.x - a.x, b.y - a.y) < MIN_LEG_MM; });
+          const short = p.lengthMm < MIN_LEADER_MM * p.paths.length || stubby || hidden || !p.paths.every(hasBend) ? 1 : 0;
+          // One bend rather than a zigzag.
+          const zigzag = p.paths.some((path) => path.length > 3) ? 1 : 0;
+          const [prohibited = 0, ...rest] = quality(p.state);
+          const cost = [prohibited + short, ...rest, zigzag, Math.round((Math.abs(k * lineH) + p.lengthMm + out) / LENGTH_STEP_MM)];
+          next.push({ placed: [...layout.placed, { id: e.item.id, placement: p }], score: layout.score.map((n, i) => n + (cost[i] ?? 0)), bottom: words.y1 + off.y, left });
+        }
+        // Nowhere to put it: it stays as drawn, and the others are still laid out.
+        if (fitted === 0) next.push({ ...layout, score: layout.score.map((n, i) => (i === 0 ? n + 1 : n)) });
+      }
+      kept = next.sort((a, b) => (lexLess(a.score as number[], b.score as number[]) ? -1 : lexLess(b.score as number[], a.score as number[]) ? 1 : 0)).slice(0, STACK_KEPT);
+    }
+    for (const { id, placement } of kept[0]?.placed ?? []) {
+      const e = moving.find((m) => m.item.id === id);
+      if (e) {
+        e.placement = placement;
+        laidOut.add(id);
+      }
+    }
   };
 
   const asDrawn = new Map(eligible.map((e) => [e.item.id, e.placement] as const));
@@ -447,12 +564,15 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     // Current state of every eligible note that may move, against the others where they are (a note that stays put keeps
     // the leaders the drawing shows).
     for (const e of eligible) e.placement = asDrawn.get(e.item.id) as Placement;
-    for (const e of eligible) e.placement = stays(e) ? { ...e.placement, state: beforeState.get(e.item.id) ?? ZERO } : placementAt(e.placement.block, e.item.id, e.tips, obstaclesFor(e.item.id), clearance, keep);
+    for (const e of eligible) e.placement = stays(e) ? { ...e.placement, state: beforeState.get(e.item.id) ?? ZERO } : placementAt(e.placement.block, e.item.id, e.tips, obstaclesFor(e.item.id), clearance, keep, solids);
+
+    laidOut.clear();
+    if (solids) stackBySide(eligible.filter((e) => !stays(e)));
 
     for (let pass = 0; pass < PASSES; pass++) for (const e of eligible) {
-      if (stays(e)) continue;
+      if (stays(e) || laidOut.has(e.item.id)) continue;
       const obstacles = obstaclesFor(e.item.id);
-      const current = placementAt(e.placement.block, e.item.id, e.tips, obstacles, clearance, keep);
+      const current = placementAt(e.placement.block, e.item.id, e.tips, obstacles, clearance, keep, solids);
       e.placement = current;
       if (clean(current.state)) continue;
       const offsets: Vec2[] = [];
@@ -482,7 +602,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
         const block = translated(e.original, total);
         if (!inWindow(block)) return;
         tried++;
-        const p = placementAt(block, e.item.id, e.tips, obstacles, clearance, keep);
+        const p = placementAt(block, e.item.id, e.tips, obstacles, clearance, keep, solids);
         if (p.harms) return;
         const score = [...quality(p.state), Math.round(moveMm / MOVE_STEP_MM), Math.round(p.lengthMm / LENGTH_STEP_MM), index];
         if (!best || lexLess(score, best.score)) best = { placement: p, score };
@@ -501,7 +621,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
       for (const { f } of partners) {
         const pair = new Set([e.item.id, f.item.id]);
         const eNow = e.placement;
-        const fNow = placementAt(f.placement.block, f.item.id, f.tips, obstaclesFor(f.item.id), clearance, keep);
+        const fNow = placementAt(f.placement.block, f.item.id, f.tips, obstaclesFor(f.item.id), clearance, keep, solids);
         if (clean(fNow.state)) continue;
         const toE = { x: f.placement.block.origin.x - e.original.origin.x, y: f.placement.block.origin.y - e.original.origin.y };
         const toF = { x: e.placement.block.origin.x - f.original.origin.x, y: e.placement.block.origin.y - f.original.origin.y };
@@ -510,9 +630,9 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
         const fBlock = translated(f.original, { x: r3(toF.x), y: r3(toF.y) });
         if (!inWindow(eBlock) || !inWindow(fBlock)) continue;
         tried += 1;
-        const fFirst = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair), clearance, keep);
-        const eSwap = placementAt(eBlock, e.item.id, e.tips, obstaclesExcept(pair, [{ id: f.item.id, placement: fFirst }]), clearance, keep);
-        const fSwap = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair, [{ id: e.item.id, placement: eSwap }]), clearance, keep);
+        const fFirst = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair), clearance, keep, solids);
+        const eSwap = placementAt(eBlock, e.item.id, e.tips, obstaclesExcept(pair, [{ id: f.item.id, placement: fFirst }]), clearance, keep, solids);
+        const fSwap = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair, [{ id: e.item.id, placement: eSwap }]), clearance, keep, solids);
         const sum = (a: NotePlacementState, b: NotePlacementState) => quality(a).map((n, i) => n + (quality(b)[i] ?? 0));
         if (!eSwap.harms && !fSwap.harms && lexLess(sum(eSwap.state, fSwap.state), sum(eNow.state, fNow.state))) {
           e.placement = eSwap;
@@ -550,7 +670,9 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     }
     // The estimate is checked against the drawing: if the real result disturbs something clear, or is no better, propose
     // nothing.
-    rejected = blame.size > 0 ? "disturbs" : better(after, before) ? null : "no_better";
+    // Profiled: fewer hidden structure and crossed leaders is better, even where no route or conflict changes.
+    const faults = (check: DrawnCheck) => [...eligibleIds].reduce((n, id) => n + check.stateOf(id).prohibited, 0);
+    rejected = blame.size > 0 ? "disturbs" : (solids ? faults(after) <= faults(now) : better(after, before)) ? null : "no_better";
     break;
   }
   if (rejected) {

@@ -129,15 +129,27 @@ A break stops only what is in its detail group and crosses it: lines, polylines,
 **Mandatory.** A drawing with any of these needs correction:
 
 1. Leaders cross each other or pass through another note.
-2. Text overlaps text, a symbol, linework or cut material.
-3. A leader runs along a drawn line, or crosses a weld or section symbol it does not point to.
-4. Wording or a target was changed to make room.
+2. Text hides a structural element (its lines or cut material), a drawn line, a symbol or other text. Earth is not structure: a note or leader may cross the earth marks.
+3. A leader is straight. Every leader is a level landing off the words, then one angled leg into the target.
+4. A leader is too short to read.
+5. A leader runs along a drawn line, or crosses a weld or section symbol it does not point to.
+6. Wording or a target was changed to make room.
 
-If no placement satisfies all four, say so. Do not pick one silently.
+If no placement satisfies all six, say so. Do not pick one silently.
 
-**Preferences,** traded against each other: short leaders; inclined leg 25 to 60 degrees; little travel across cut material; notes near their targets; aligned note edges; clear of earth pattern. About 2.5h from geometry is a starting point, not a minimum. A leader crossing a dimension line is worth avoiding but is not a fault: treating it as one produced long leaders across sections. Fixed note columns are not required.
+**Arrangement.**
 
-In the product: a person or agent can ask for notes to be composed, preview it and apply it. Styling never moves a note.
+- A note goes on the side of the detail that its target is on.
+- Notes on one side stack in the order of their targets, so leaders cannot cross.
+- Each note stays as level with its target as those rules allow. Among equals, shorter is better.
+
+In the product, on a profiled view:
+
+- **Leaders bend by themselves.** An automatic leader, or one with no elbow placed, draws with a landing and a bend. An elbow a person placed is kept.
+- **Composing lays out the notes.** `drafting.composeNotes` proposes the arrangement above; `drafting.applyComposition` applies it. Notes written with `drafting.note` can be composed without any extra setting. Styling never moves a note.
+- **Composing needs room.** Notes stay inside the view's crop. Fit the crop with a generous margin, compose, then fit it again.
+
+The numbers are provisional until printed: total leader 8 mm or more, angled leg 5 mm or more, turn 15 degrees or more, stacked notes 1.5 mm or more apart.
 
 ## 8. Sheets
 

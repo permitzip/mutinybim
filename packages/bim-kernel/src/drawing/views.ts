@@ -4033,6 +4033,9 @@ interface PendingRoute {
 }
 let pendingRoutes: PendingRoute[] | null = null;
 
+/** Leaders the view routes: the automatic ones, and on a profiled view any with no elbow placed, which would draw straight. */
+const routesLeader = (l: { readonly route?: string; readonly elbow?: unknown }, profile: unknown): boolean => l.route === "auto" || (profile !== null && l.elbow === undefined);
+
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
   const outerRoutes = pendingRoutes;
   const routes: PendingRoute[] = [];
@@ -4064,7 +4067,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
   };
   // A note can have leaders of both kinds. The ones placed by hand stay where they are drawn, so they are in the way like any other.
   const placed = routes.flatMap((r) => {
-    const byHand = leadersOf(r.item.note).filter((l) => l.route !== "auto");
+    const byHand = leadersOf(r.item.note).filter((l) => !routesLeader(l, profile));
     if (!r.item.note || byHand.length === 0) return [];
     const { leader: _leader, ...note } = r.item.note;
     return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols)?.primitives ?? [];
@@ -4075,8 +4078,9 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
     const paths = new Map<number, readonly Vec2[]>();
     for (const [i, l] of leadersOf(r.item.note).entries()) {
       const tip = p.toPaper(l.to);
-      if (l.route !== "auto") continue;
-      const route = routeLeader(r.block, tip, obstacles);
+      if (!routesLeader(l, profile)) continue;
+      // A profiled view's leaders turn: a level landing off the words, then an angled leg.
+      const route = routeLeader(r.block, tip, obstacles, undefined, profile !== null);
       paths.set(i, route.path);
       for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
       reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
@@ -4305,7 +4309,7 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
       // Leaders routed when drawn are drawn straight for now and replaced once the whole view is drawn (`routeViewLeaders`).
-      if (pendingRoutes && leadersOf(followed.note).some((l) => l.route === "auto")) pendingRoutes.push({ item: followed, block: drawn.block, start: startIdx, count: drawn.primitives.length, halftone: false });
+      if (pendingRoutes && leadersOf(followed.note).some((l) => routesLeader(l, ctx.view ? graphicsProfileOf(model, ctx.view) : null))) pendingRoutes.push({ item: followed, block: drawn.block, start: startIdx, count: drawn.primitives.length, halftone: false });
       if (followed !== item) for (const problem of noteReferenceProblems(model, ctx.view ?? null, item)) p.prims.push(...unresolvedLeaderMark(p.toPaper(problem.fallback), item.id));
       markAnnotationUnclipped(p, startIdx);
       break;
