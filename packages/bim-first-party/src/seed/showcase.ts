@@ -8732,14 +8732,14 @@ function buildShowcase(modelId: string): ModelState {
 
   // The data hall seed records the electrical code used by the HP-1 screen.
   const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
-  const hp1Grouping = hp1Screen.status === "unverified" ? "unverified. Check the code record and circuit data."
-    : hp1Screen.status === "neutral_review" ? `${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Check neutral duty.`
-    : `${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
+  const hp1Grouping = hp1Screen.status === "unverified" ? "Run raceway-adjustment to review HP-1 fill and neutral duty."
+    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Check neutral duty.`
+    : `HP-1 grouping at seed • ${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
   m = runCmds(m, [
     { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
       { runs: [{ text: "RS-1    /    CONTACT STUDY", bold: true }] },
       { runs: [{ text: "Channel and keeper at the HP-1 span. Verify anchorage separately." }] },
-      { runs: [{ text: `HP-1 grouping at seed • ${hp1Grouping}` }] },
+      { runs: [{ text: hp1Grouping }] },
     ] },
   ]);
 
