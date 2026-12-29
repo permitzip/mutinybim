@@ -1512,7 +1512,7 @@ Run it: `npm run example -- furniture-in-plans`, or paste it to an assistant con
 // SPDX-License-Identifier: Apache-2.0
 // Furniture and casework in floor plans. A new plan for the architect draws the outline of every table and cabinet,
 // with an upper cabinet dashed because it is above the cut plane. A plan for another trade draws none until asked:
-// here the plumbing plan asks for casework only, and prints it halftone. The room is synthetic.
+// here the plumbing plan asks for casework only, and prints it halftone. Its furniture switch stays unset. The room is synthetic.
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -1539,6 +1539,149 @@ export default defineScript({
     documents.place(ctx, sheet, furniturePlan, { x: units.mm(230), y: units.mm(250) });
     documents.place(ctx, sheet, plumbingPlan, { x: units.mm(480), y: units.mm(250) });
     ctx.label("Show furniture and casework in floor plans");
+  },
+});
+```
+
+## Editable open-shelf cabinet and geometry-backed panel receipt
+
+Places two copies of the built-in parametric two-bay open-shelf cabinet (CAB-1 and rotated control CAB-2), resizes CAB-1 from 1200 mm to 1500 mm via instance parameters while leaving CAB-2 untouched, reads all ten named board solids and stock-area totals with parts.solids, and puts native plan, front elevation, locked isometric and panel receipts on sheet A-915.
+
+Run it: `npm run example -- open-shelf-cabinet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/open-shelf-cabinet.ts`](../../packages/bim-script/examples/open-shelf-cabinet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Editable open-shelf cabinet with a geometry-backed panel receipt.
+ *
+ * Places two copies of the built-in parametric two-bay open-shelf cabinet
+ * (`builtin:open-shelf-cabinet@1`, ten named rectangular board solids S1, S2,
+ * T1, B1, D1, F1–F4, K1): CAB-1 (editable) and CAB-2 (rotated 30° control).
+ * Resizes CAB-1's width from 1200 mm to 1500 mm through `set_parameters`
+ * (`scope: "instance"`), leaving CAB-2 untouched.
+ *
+ * `parts.solids` derives every board's length, width, thickness and stock-area
+ * total independently from the resolved solid geometry in each cabinet's local
+ * frame, verifies zero pairwise solid overlaps, and stays invariant when a
+ * cabinet is rotated in plan. Places native plan, front elevation and locked
+ * isometric views alongside the geometry-backed panel receipt on one sheet.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- open-shelf-cabinet`.
+ */
+import { building, defineScript, documents, drafting, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Keep the example clear of the Showcase campus.
+const originMm = { x: 1_210_000, y: 1_210_000 };
+const at = (x: number, y: number) => ({ x: mm(originMm.x + x), y: mm(originMm.y + y) });
+
+function formatPanelTable(label: string, receipt: ReturnType<typeof parts.solids>): string {
+  const rows = receipt.solids.map((s) => {
+    const l = s.length ? Math.round(units.in_(s.length, "mm") * 10) / 10 : 0;
+    const w = s.width ? Math.round(units.in_(s.width, "mm") * 10) / 10 : 0;
+    const t = s.thickness ? Math.round(units.in_(s.thickness, "mm") * 10) / 10 : 0;
+    return `${s.id}  ${l} x ${w} x ${t} mm  (${(s.faceAreaM2 ?? 0).toFixed(6)} m2)`;
+  });
+  const totals = receipt.byThickness
+    .map((g) => `${Math.round(units.in_(g.thickness, "mm"))} mm stock: ${g.count} boards, ${g.areaM2.toFixed(6)} m2`)
+    .join("; ");
+  return [
+    `${label} (${receipt.mark}, ${receipt.solids.length} boards, ${receipt.overlaps.length} overlaps)`,
+    ...rows,
+    `Totals (before kerf/nesting): ${totals}`,
+  ].join("\n");
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "view", "sheet", "viewport"] },
+  parameters: {
+    widthMm: { type: "number", label: "Resized CAB-1 width (mm)", min: 60, max: 3000, default: 1500 },
+  },
+  run(ctx, { widthMm }) {
+    const level = building.level(ctx, { name: "Cabinet shop level", elevation: mm(0) });
+    const typeId = "builtin:open-shelf-cabinet@1";
+
+    const cab1 = equipment.place(ctx, { level, type: typeId, at: at(0, 0), mark: "CAB-1" });
+    const cab2 = equipment.place(ctx, { level, type: typeId, at: at(0, 2600), rotationDeg: 30, mark: "CAB-2" });
+
+    const before = parts.solids(ctx, cab1.id);
+    ctx.edit({ type: "set_parameters", id: cab1.id, scope: "instance", values: { width: widthMm } });
+    const after = parts.solids(ctx, cab1.id);
+    const control = parts.solids(ctx, cab2.id);
+
+    // Native plan, front elevation (looking at +x front face from east toward west) and locked isometric.
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Example open-shelf cabinets — Plan",
+      discipline: "architecture",
+      scale: 20,
+      crop: { from: at(-800, -1200), to: at(800, 3800) },
+    });
+    const elevation = documents.elevationView(ctx, {
+      name: "Example CAB-1 — Front elevation",
+      from: at(900, -1200),
+      to: at(900, 1200),
+      direction: 1,
+      depth: mm(1600),
+      crop: { from: { x: mm(0), y: mm(-100) }, to: { x: mm(2400), y: mm(1200) } },
+      scale: 20,
+    });
+    const iso = documents.view3d(ctx, {
+      name: "Example CAB-1 — Locked isometric",
+      lookFrom: "south_east",
+      projection: "orthographic",
+      cropBox: { center: { ...at(0, 0), z: mm(450) }, halfSize: { x: mm(600), y: mm(1000), z: mm(600) } },
+    });
+    documents.setView(ctx, iso, { scale: 20, locked: true });
+
+    const sheet = documents.sheet(ctx, { number: "A-915", name: "Open-shelf cabinet & panel receipt" });
+    documents.place(ctx, sheet, plan, { x: mm(190), y: mm(220) }, 20);
+    documents.place(ctx, sheet, elevation, { x: mm(430), y: mm(210) }, 20);
+    documents.place(ctx, sheet, iso, { x: mm(660), y: mm(210) }, 20);
+
+    drafting.note(ctx, {
+      view: sheet,
+      at: { x: mm(80), y: mm(395) },
+      width: mm(300),
+      text: formatPanelTable("BEFORE RESIZE (1200 mm, snapshot)", before),
+    });
+    const panels = documents.formSchedule(ctx, { kind: "architecture.cabinet_panels", element: cab1.id, name: "CAB-1 — Current boards" });
+    documents.place(ctx, sheet, panels, { x: mm(555), y: mm(449) });
+    documents.renderSheet(ctx, sheet, { label: "Open-shelf cabinet plan, elevation, locked isometric and panel receipt", maxPx: 1600 });
+
+    ctx.report("CAB-1 panel receipt", {
+      partId: cab1.id,
+      before: {
+        boards: before.solids.map((s) => ({
+          id: s.id,
+          l: s.length ? units.in_(s.length, "mm") : null,
+          w: s.width ? units.in_(s.width, "mm") : null,
+          t: s.thickness ? units.in_(s.thickness, "mm") : null,
+        })),
+        byThickness: before.byThickness.map((g) => ({ thicknessMm: units.in_(g.thickness, "mm"), count: g.count, areaM2: g.areaM2 })),
+        overlaps: before.overlaps.length,
+      },
+      after: {
+        boards: after.solids.map((s) => ({
+          id: s.id,
+          l: s.length ? units.in_(s.length, "mm") : null,
+          w: s.width ? units.in_(s.width, "mm") : null,
+          t: s.thickness ? units.in_(s.thickness, "mm") : null,
+        })),
+        byThickness: after.byThickness.map((g) => ({ thicknessMm: units.in_(g.thickness, "mm"), count: g.count, areaM2: g.areaM2 })),
+        overlaps: after.overlaps.length,
+      },
+      controlUntouched: {
+        partId: cab2.id,
+        rotationDeg: control.rotationDeg,
+        byThickness: control.byThickness.map((g) => ({ thicknessMm: units.in_(g.thickness, "mm"), count: g.count, areaM2: g.areaM2 })),
+        overlaps: control.overlaps.length,
+      },
+    });
+    ctx.note({ publicNote: `Placed two open-shelf cabinets (CAB-1 resized to ${widthMm} mm, CAB-2 rotated 30° control) with geometry-backed panel receipts on sheet A-915.` });
+    ctx.label(`Open-shelf cabinet: resize CAB-1 to ${widthMm} mm and check panel receipt`);
   },
 });
 ```
@@ -3737,6 +3880,47 @@ export default defineScript({
 });
 ```
 
+## Play a supplied velocity sequence
+
+Load synthetic XYZ samples at two heights. Scrub in Thermal Loads and keep M-716 on one frame.
+
+Run it: `npm run example -- sampled-airflow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sampled-airflow.ts`](../../packages/bim-script/examples/sampled-airflow.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run npm run example -- sampled-airflow. Synthetic samples only. */
+import { building, defineScript, documents, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added a synthetic airflow sequence to test playback. No solver was run." });
+    const level = building.level(ctx, { name: "Playback test", elevation: units.mm(3000) });
+    const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const spaceId = building.space(ctx, { level, name: "Test room", number: "DEMO-716",
+      outline: [point(0, 0), point(10000, 0), point(10000, 6000), point(0, 6000)] });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Airflow playback test", viewType: "floor_plan",
+      props: { level: "Playback test", scale: 50, discipline: "architecture", showReferenceDisciplines: [], hiddenCategories: ["grids", "run_labels", "part_marks", "opening_tags", "space_labels"] },
+      crop: { min: { x: -500, y: -1800 }, max: { x: 10500, y: 6500 } } });
+    const frames = [0, 0.5, 1.5, 3].map(seconds => ({
+      seconds,
+      vectors: Array.from({ length: 120 }, (_, i): [number, number, number] | null =>
+        i % 60 === 22 ? null : [0.12, 0.1 * (seconds - 1), i < 60 ? 0.03 : -0.02]),
+    }));
+    thermal.importVelocityFrames(ctx, plan, { spaceId, solver: "Synthetic", runId: "test-A", ranAt: "2026-01-01T00:00:00Z",
+      unit: "m/s", grid: { x0Mm: 500, y0Mm: 500, dxMm: 1000, dyMm: 1000, nx: 10, ny: 6, zMm: [3900, 4800] },
+      frames, printFrame: 1, printLayer: 0 });
+    const sheet = documents.sheet(ctx, { number: "M-716", name: "Sample airflow only" });
+    documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
+    ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });
+    ctx.label("Show synthetic velocity playback");
+  },
+});
+```
+
 ## Fabric duct: outlets, airflow, static pressure and throw
 
 Draws a 20 in. x 40 ft fabric duct as an air terminal and runs a rooftop unit to it. Finds how many 2 in. orifices at 5 and 7 o'clock pass 1,600 CFM at 0.5 in. w.g. with mechanical.fabricDuctOutlets, then solves every outlet, the static pressure along the duct, throw and the air speed at head height with mechanical.fabricDuct, which puts the airflow on the duct run and the static pressure in the unit's external static. Lists the duct on a fabric duct schedule that names the assumed coefficients.
@@ -5090,9 +5274,21 @@ export default defineScript({
       marks: "renumber",
     });
 
+    // Attach a bearer to the north trunk. Its top touches the underside of the duct.
+    ctx.edit({
+      type: "save_part_types",
+      types: [{ typeId: "example.unit-c.bearer", definition: {
+        familyName: "Trunk support", typeName: "Bearer", category: "generic", connectors: [], typeParams: [], typeValues: {}, instanceParams: [],
+        geometry: [{ kind: "box", center: [0, 0, -4 * IN - 20], size: [420, 40, 40] }],
+        symbol: [{ kind: "rect", center: [0, 0], size: [420, 40] }], tagFields: ["mark"], source: { kind: "script" },
+      } }],
+    });
+    const bearer = equipment.place(ctx, { id: "bearer-1c", type: "example.unit-c.bearer", level: l1, at: at(12, 5), height: ft(10), mark: "1C-S" });
+    routes.setSupport(ctx, bearer.id, trunkN.segment(1));
+
     // 6. Lower unit 1C's tree by 250 mm under the bulkhead: name its runs; the tee and the registers, joined only to them,
     //    go along. The riser, joined to 1C-AH (which stays), shrinks at its top.
-    const lowered = routes.changeHeight(ctx, { prefixes: ["sa-1c-"], by: units.mm(-250) });
+    const lowered = routes.changeHeight(ctx, { prefixes: ["sa-1c-"], by: units.mm(-250), carrySupports: true });
 
     ctx.report("lowered", { by: lowered.by, moved: lowered.elementIds.length, parts: lowered.partIds, stretched: lowered.stretchIds });
     ctx.report("copied", { to: copy.copies.map((c) => c.levelName), dzMm: copy.copies.map((c) => c.dzMm), stretched: copy.copies.map((c) => c.stretched), openEnds: copy.openEnds });
@@ -6276,6 +6472,73 @@ export default defineScript({
       fallIn: Math.round(((high - low) / 25.4) * 100) / 100,
     });
     ctx.label("LAV-R's trap arm off the 2 in. riser at the waste's height, falling 1/4 in. per ft to the tee");
+  },
+});
+```
+
+## Short 45° drop on a condensate drain
+
+Runs a 1¼ in. PVC condensate drain between two pipes already in place, with a 3 in. drop at 45° that keeps both sides at 1/4 in. per ft. A square drop needs 7⅜ in. for its two quarter bends and is refused there.
+
+Run it: `npm run example -- condensate-short-drop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/condensate-short-drop.ts`](../../packages/bim-script/examples/condensate-short-drop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A 1¼ in. condensate drain with a 45° offset that adds 3 in. of fall beyond grade.
+ *
+ * A square drop (riseStyle "vertical", the default) needs room for two quarter
+ * bends: 7⅜ in. at this size. Two eighth bends fit in far less, so a wall
+ * head's drain can duck under something and keep falling. Give the lower
+ * height at the same point as the higher one, as below. The drop lands where
+ * both pipes keep the slope, so its length comes from the two heights.
+ *
+ * The bends and the shortest piece of pipe are still checked: a drop too short
+ * for them is refused, and so is one that would run uphill.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- condensate-short-drop`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of the building in the Showcase demo, beside the riser-trap-arm example.
+const at = (x: number) => ({ x: ft(600 + x), y: ft(640) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Route a condensate drain with a short 45° drop between two fixed ends." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const drain = {
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(1.25), "pvc"),
+      system: { id: "short-drop-cd", kind: "condensate", name: "Condensate (short drop)" },
+      slope: { rise: units.in(0.25), per: ft(1) },
+    } as const;
+
+    // The stub from the wall head, and the drain it goes on to: 3 in. lower than 7 ft of slope would arrive.
+    const top = ft(9);
+    const low = ft(9 - 4.75 / 12);
+    const stub = routes.along(ctx, { ...drain, height: top, points: [at(0), at(1)] });
+    const main = routes.along(ctx, { ...drain, height: low, points: [at(7), at(12)] });
+
+    // Request the offset 2 ft from the stub. Its bends shift to keep both ends at grade.
+    const link = routes.along(ctx, { ...drain, riseStyle: "45", from: routes.atRunEnd(stub.segment(1), "end"), to: routes.atRunEnd(main.segment(1), "start"), points: [at(3), { ...at(3), height: low }] });
+
+    ctx.report("condensate-short-drop", {
+      pieces: ([1, 2, 3] as const).map((n) => {
+        const id = link.segment(n);
+        const s = ctx.model.find(id);
+        if (s?.kind !== "run_segment") throw new Error("A piece of the drain was not made.");
+        const [a, b] = [s.start, s.end] as unknown as readonly { x: number; y: number; z: number }[];
+        if (!a || !b) throw new Error("A piece of the drain has no ends.");
+        return { id, fallMm: Math.round((a.z - b.z) * 10) / 10, planMm: Math.round(Math.hypot(b.x - a.x, b.y - a.y)) };
+      }),
+    });
   },
 });
 ```
@@ -29152,6 +29415,44 @@ export default defineScript({
 });
 ```
 
+## 3 in. drain at its least slope
+
+A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, with the project's code basis and minimum slopes.
+
+Run it: `npm run example -- drain-least-slope`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drain-least-slope.ts`](../../packages/bim-script/examples/drain-least-slope.ts).
+
+```ts
+/**
+ * A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows for 3 to 6 in. pipe.
+ *
+ * The run is refused where the project asks for more: its own `minSlopes`
+ * (`plumbing.configureCodeRules`), a code basis naming the UPC (708.1: 1/4 at 3 in.), or a grease
+ * waste system (IPC 704.1: 1/4 at any size). With no `slope`, a 3 in. drain is drawn at 1/4.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Two 3 in. drains side by side: one at the 1/8 in. per ft minimum, one at the usual 1/4." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const rules = plumbing.getCodeRules(ctx);
+    const drain = (y: number, slope?: { rise: ReturnType<typeof units.in>; per: ReturnType<typeof units.ft> }) =>
+      routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(units.in(3), "pvc"),
+        system: { id: "least-slope-demo", kind: "sanitary", name: "Least slope demo" },
+        points: [{ x: units.ft(700), y: units.ft(y) }, { x: units.ft(712), y: units.ft(y) }],
+        height: units.ft(-1), flow: "with_points", ...(slope ? { slope } : {}),
+      });
+    const flat = drain(720, { rise: units.in(0.125), per: units.ft(1) });
+    const usual = drain(724);
+    ctx.report("Drain slopes", { codeBasis: rules.codeBasis, minSlopes: rules.drainage.minSlopes, atMinimum: flat.segment(1), atUsualSlope: usual.segment(1) });
+  },
+});
+```
+
 ## Signed drain fall
 
 One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.
@@ -31342,7 +31643,9 @@ export default defineScript({
       beam_mm: p.beamDistanceMm,
       opening_mm: p.openingDistanceMm,
       flags: p.flags.length ? p.flags : ["clear"],
-    })) : "No support on Level 1 declares the run it carries. Use routes.setSupport first.");
+    })) : anchors.unhosted.length
+      ? "No drill points. See the supports listed under No structure above."
+      : "No support on Level 1 declares the run it carries. Use routes.setSupport first.");
     ctx.report("No structure above", anchors.unhosted.length ? anchors.unhosted.map((u) => `${u.mark || u.supportId}: ${u.reason}`) : "none");
     if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
     const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
@@ -52083,6 +52386,54 @@ export default defineScript({
 });
 ```
 
+## Read the classification codes walls brought from their IFC file
+
+Reads the two coded partitions on Showcase G-952 with building.classification: each stored the codes its IFC file gave it, then its type's for every list it doesn't code itself, under lists named from the file (ifc:masterformat_2018, ifc:uniformat_ii), exactly as written and with no title looked up. Makes no edits.
+
+Run it: `npm run example -- ifc-classification-import --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-classification-import.ts`](../../packages/bim-script/examples/ifc-classification-import.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-classification-import --showcase
+ *
+ * Reads the classification codes two partitions brought from their IFC file (#2145). Showcase sheet G-952 has them:
+ * the file codes their type 04 22 00 in MasterFormat 2018, gives the second wall its own 04 22 19 in the same list,
+ * and codes both C1010 in Uniformat II. On import each wall stored its own codes, then its type's for every list it
+ * doesn't code itself, under a list named from the file: `ifc:masterformat_2018`, `ifc:uniformat_ii`.
+ *
+ * `building.classification` reads them like any stored code: the list and the code exactly as the file wrote them,
+ * with no title (nothing is looked up). A code the import couldn't store is in its report, with the reason, and stays
+ * in the linked file. On a model without the walls the script reports that and stops. Makes no edits.
+ */
+import { building, defineScript } from "@permitzip/bim-script";
+
+const WALLS = [
+  { tag: "W-CODE-1", id: "imp.showcase-ifc-codes.0cOdEsWaLlOnE0dQX3x8v1" },
+  { tag: "W-CODE-2", id: "imp.showcase-ifc-codes.0cOdEsWaLlTwO0dQX3x8v2" },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["imp.showcase-ifc-codes.0cOdEsWaLlOnE0dQX3x8v1", "imp.showcase-ifc-codes.0cOdEsWaLlTwO0dQX3x8v2"] },
+  parameters: {},
+  run(ctx) {
+    const here = WALLS.filter((w) => ctx.model.find(w.id));
+    if (here.length === 0) {
+      ctx.report("No imported walls", "This model has no coded partitions W-CODE-1 and W-CODE-2 from an IFC file. Run with --showcase.");
+      return;
+    }
+    for (const wall of here) {
+      const read = building.classification(ctx, wall.id);
+      ctx.report(`${wall.tag} codes`, read.codes.map((c) => ({ list: c.system, code: c.code, title: c.title, status: c.status })));
+    }
+    // Every list the walls' codes came in under, from the file's own names.
+    const lists = new Set(here.flatMap((w) => building.classification(ctx, w.id).codes.map((c) => c.system)));
+    ctx.report("Code lists from the file", [...lists].sort());
+  },
+});
+```
+
 ## Read the height and floor offset of rooms brought in from an IFC file
 
 Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.
@@ -55790,9 +56141,13 @@ export default defineScript({
     const list = controls.pointsList(ctx, { group, name: "Rooftop unit control points", omit: ["WIRING", "GRAPHIC", "NOTES"] }); // so both fit one sheet
     const drawing = documents.printedSize(ctx, schematic.viewId);
     const table = documents.printedSize(ctx, list.viewIds[0]!);
-    const sheet = documents.sheet(ctx, { number: "M-702", name: "ROOFTOP UNIT CONTROLS AND POINTS LIST", discipline: "mechanical" });
+    const sheet = documents.sheet(ctx, { number: "M-702", name: "ROOFTOP UNIT CONTROLS AND POINTS LIST", discipline: "mechanical",
+      ...(drawing.widthMm + table.widthMm + 10 > 760 ? { titleBlock: "iso_a0_mutinybim" as const } : {}) });
     documents.place(ctx, sheet, schematic.viewId, { x: units.mm(25 + drawing.widthMm / 2), y: units.mm(25 + drawing.heightMm / 2) });
     documents.place(ctx, sheet, list.viewIds[0]!, { x: units.mm(35 + drawing.widthMm + table.widthMm / 2), y: units.mm(25 + table.heightMm / 2) });
+
+    // Use the same measured viewport bounds as Arrange, including the project's lettering.
+    documents.packSheet(ctx, sheet, { gap: units.mm(10) });
 
     const report = controls.points(ctx);
     const points = report.points.filter((p) => p.group === group);
@@ -56026,11 +56381,11 @@ export default defineScript({
     ctx.edit({ type: "create_view", viewId: plan, name: "Synthetic speed example", viewType: "floor_plan",
       props: { level: "Slice example", scale: 50 }, crop: { min: { x: -1200, y: -1800 }, max: { x: 11200, y: 8800 } } });
     const basis = { spaceId, solver: "Synthetic test", unit: "m/s" as const, x0Mm: 125, y0Mm: 125, zMm: 4100, dxMm: 250, dyMm: 250 };
-    thermal.setVelocitySlice(ctx, plan, { ...basis, runId: "sample-A", ranAt: "2026-01-01T00:00:00Z", rows: samples(0.09) });
+    thermal.setVelocitySlice(ctx, plan, { ...basis, scale: "room", runId: "sample-A", ranAt: "2026-01-01T00:00:00Z", rows: samples(0.42) });
     const sheet = documents.sheet(ctx, { number: "M-792", name: "Air speed sample only" });
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(230) });
-    // A later run needs only this update with its own provenance and cell values.
-    thermal.setVelocitySlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows: samples(0.12) });
+    // A later run keeps the room scale. Set scale to "low" to restore the original bands.
+    thermal.setVelocitySlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows: samples(0.62) });
     ctx.report("Synthetic velocity field", { spaceId, plan, sheet, runId: "sample-B" });
     ctx.label("Refresh synthetic speed overlay on M-792");
   },
