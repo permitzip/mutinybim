@@ -72,6 +72,7 @@ import {
 } from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { editElementValues, type EditStep, type ScriptExportRequest } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { energyCodeValues, type EnergyCodeData, type HvacRatings } from "./kit-parts";
@@ -245,6 +246,11 @@ export interface MechanicalSystemDesignSpec {
   readonly sizing?: DuctSizingCriteriaSpec | null;
   readonly fittingDefaults?: SetSystemDesignCmd["fittingDefaults"];
 }
+
+const SYSTEM_DESIGN_OPTIONS = knownOptionKeys<MechanicalSystemDesignSpec>({
+  name: true, altitude: true, temperatureF: true, temperatureC: true, material: true,
+  frictionMethod: true, insulation: true, existing: true, sizing: true, fittingDefaults: true,
+});
 
 /** How many ducts a `sizeDucts` report line names before it counts the rest. */
 const MAX_DUCTS_NAMED = 10;
@@ -1483,6 +1489,12 @@ export const mechanical = {
    * (`set_run_insulation`, scope system) unless `existing: "keep"`.
    */
   setSystemDesign(ctx: ScriptContext, systemRef: string, spec: MechanicalSystemDesignSpec): { readonly systemId: string } {
+    assertKnownOptions(spec, SYSTEM_DESIGN_OPTIONS, "mechanical.setSystemDesign");
+    const { existing: existingDucts = "apply" } = spec;
+    if (existingDucts !== "apply" && existingDucts !== "keep") {
+      throw new ScriptRunError('For mechanical.setSystemDesign, set existing to "apply" to change insulation on ducts already drawn or "keep" to leave them alone.');
+    }
+
     const systemId = onWorking(ctx, "mechanical.setSystemDesign", (m) => {
       const existing = m.elements[systemRef];
       if (existing?.kind === "mep_system" && existing.domain === "duct") return existing.id;
@@ -1529,7 +1541,7 @@ export const mechanical = {
         ? []
         : (["run_segment", "run_fitting"] as const).filter((k) => !slice.reads.kinds?.includes(k));
 
-    if (insulation !== undefined && spec.existing !== "keep" && existedBefore && missingRunKinds.length > 0) {
+    if (insulation !== undefined && existingDucts === "apply" && existedBefore && missingRunKinds.length > 0) {
       const sysName = onWorking(ctx, "mechanical.setSystemDesign", (m) => {
         const sys = m.elements[systemId];
         return sys?.kind === "mep_system" ? sys.name : systemId;
@@ -1561,7 +1573,7 @@ export const mechanical = {
       });
       const what = wanted ? insulationLabel(wanted).toLowerCase() : "no insulation";
       const pieces = `${drawn.count} duct piece${drawn.count === 1 ? "" : "s"}`;
-      if (spec.existing === "keep") {
+      if (existingDucts === "keep") {
         if (existedBefore && missingRunKinds.length > 0) {
           ctx.report("mechanical.setSystemDesign", `${drawn.name}: new runs get ${what}. Ducts already drawn were left as they are; to change them, add ${missingRunKinds.map((k) => `"${k}"`).join(" and ")} to reads.kinds and leave out existing: "keep".`);
         } else {

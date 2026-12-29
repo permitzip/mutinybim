@@ -97,6 +97,38 @@ describe("mechanical.setSystemDesign insulates the system's ducts (ED-13)", () =
     expect(said).toContain("not insulated");
   });
 
+  it.each([
+    ["exisitng", "keep", /exisitng.*did you mean "existing"/],
+    ["existing", "kepe", /existing.*"apply".*"keep"/],
+  ] as const)("refuses %s = %s instead of stripping insulation from existing ducts", async (key, value, message) => {
+    const wrapped = (await run(await ed13(), wrap("apply"))).model;
+    const script = defineScript({
+      kind: "route",
+      reads: { kinds: ["mep_system", "run_segment", "run_fitting"] },
+      parameters: {},
+      run(ctx) {
+        mechanical.setSystemDesign(ctx, "sa-1", { insulation: null, [key]: value });
+      },
+    });
+    await expect(run(wrapped, script)).rejects.toThrow(message);
+  });
+
+  it("can clear the default and keep the wrap on existing ducts and fittings", async () => {
+    const wrapped = (await run(await ed13(), wrap("apply"))).model;
+    const script = defineScript({
+      kind: "route",
+      reads: { kinds: ["mep_system", "run_segment", "run_fitting"] },
+      parameters: {},
+      run(ctx) {
+        mechanical.setSystemDesign(ctx, "sa-1", { insulation: null, existing: "keep" });
+      },
+    });
+    const { model } = await run(wrapped, script);
+    const system = model.elements["sa-1"];
+    expect(system?.kind === "mep_system" && system.design?.insulation).toBeUndefined();
+    expect(pieces(model, "sa-1")).toEqual(pieces(wrapped, "sa-1"));
+  });
+
   it("running it again changes nothing and is not refused", async () => {
     const once = (await run(await ed13(), wrap())).model;
     const twice = await run(once, wrap());
