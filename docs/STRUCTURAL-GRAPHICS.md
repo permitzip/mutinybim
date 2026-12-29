@@ -95,12 +95,18 @@ The quartered datum rests on the weakest sample (three sheets).
 | --- | --- | --- | --- |
 | A material is drawn only if the author supplied it | Mandatory | Scope | Yes |
 | Hatching is never required; an open cut is valid | Mandatory | Judgment | Yes |
-| Earth: groups of three strokes turning 90 degrees, at 45 degrees, grey, along grade and contact faces, 1.35h deep, spacing slightly irregular | Default | Specimen | Not yet |
-| Concrete: stipple with occasional triangles (sparser, open or light tone allowed) | Default | Specimen | Not yet |
+| Earth: groups of three strokes turning 90 degrees, at 45 degrees, grey, along grade and contact faces, 1.35h deep, spacing slightly irregular | Default | Specimen | Yes, for an `earth` fill with no typed spacing |
+| Concrete: stipple with occasional triangles (sparser, open or light tone allowed) | Default | Specimen | Yes, for a `concrete` fill with no typed spacing |
+| Sand and grout: finer, closer stipple with no triangles | Default | Owner's reference sheet | Yes, for a `sand` fill with no typed spacing |
+| A grout bed is a trapezoid: each side starts at the plate edge and slopes out to the concrete | Default | Owner direction and reference sheet | `drafting.groutBed`; a bed drawn by hand stays as drawn |
 | Reinforcement in section: solid dot at true size | Default | Published, measured | As authored |
 | Masonry, timber and steel patterns | Unchanged | Not redesigned | |
 
 A localised earth band reads as ground without filling the sheet with pattern; a heavy all-over hatch competes with the cut outline.
+
+The band follows the edges of the earth region where a drawn line or solid runs along them, and the sides of solids inside it. A region that touches nothing takes its upper edges. It draws no outline round the ground unless the region asks for one.
+
+Placed grout spreads past what bears on it, so a rectangle misdescribes it. The thickness and how far it projects come from the project. With no projection given, `drafting.groutBed` draws 45 degrees, which is a shape and not a requirement.
 
 ## 6. Symbols and dimensions
 
@@ -112,7 +118,9 @@ A localised earth band reads as ground without filling the sheet with pattern; a
 | 45-degree tick of length h | Default | Published | Yes |
 | Extension line gap and overrun 0.5h | Default | Published | Yes |
 | Inches only under one foot (keeping 0' allowed) | Default | Judgment | Yes, unless the dimension names its units |
-| One zig-zag break running 1.25h past the object; object lines stop at it | Default | Published, measured | Not yet |
+| One zig-zag break running 1.25h past the object; object lines stop at it | Default | Published, measured | Lines stop. The overrun is where the author puts the break's ends |
+
+A break stops only what is in its detail group and crosses it: lines, polylines, arcs, circles and filled regions. Notes, dimensions, symbols and ungrouped neighbours are never cut, and no geometry changes. In a script: `drafting.breakLine(ctx, { view, from, to, cuts: [wall, bars] })`. In the editor: place **Break line (stops the lines grouped with it)** and group it with what it breaks.
 
 ## 7. Note layout
 

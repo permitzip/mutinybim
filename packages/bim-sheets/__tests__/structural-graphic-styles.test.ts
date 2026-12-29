@@ -55,7 +55,10 @@ describe("built-in structural graphic styles", () => {
     expect(prims(outline).filter((p) => p.kind === "line")).toHaveLength(4);
     expect(widths(outline)).toEqual([0.35]);
     const hatched = item(view(ID), "r", "region", square, { styleRef: "struct.cut-outline", fill: { pattern: "earth" } });
-    expect(widths(hatched)).toEqual([0.09, 0.35]);
+    // An earth fill draws as the profile's band, with an outline only when the region asks for one.
+    expect(widths(hatched)).toEqual([0.09]);
+    const outlined = item(view(ID), "r", "region", square, { styleRef: "struct.cut-outline", fill: { pattern: "earth", boundary: true } });
+    expect(widths(outlined)).toEqual([0.09, 0.35]);
   });
 
   it("lets a weight set on the item win", () => {

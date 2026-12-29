@@ -110,8 +110,10 @@ import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
 import { annotationReads, leadersOf, noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
 import { obstaclesFromScene, reportLeaderRoute, routeLeader } from "../annotation/leader-routing";
 import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
+import { BREAKABLE_SHAPES, breakCuts, cutPrimitive, cutsOfItem } from "./break-cuts";
+import type { EarthContacts } from "./material-graphics";
 import { graphicsProfileOf, profiledPrimitive, sheetGraphicsProfileProblems, type GraphicsProfile } from "./graphics-profile";
-import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines } from "../annotation/detailing";
+import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines, itemPath } from "../annotation/detailing";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
@@ -4103,6 +4105,8 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
   const window = boxAround(boxCorners(p).map(p.toPaper));
   const tagPrints = placedTagFilter(model, view, p);
   const profile = graphicsProfileOf(model, view);
+  const contacts = profile?.materials?.earth && items.some((i) => i.fill?.pattern === "earth") ? earthContacts(items.filter((i) => draftingItemShown(view, i)), p.toPaper) : undefined;
+  const cuts = breakCuts(items.filter((i) => draftingItemShown(view, i)), p.toPaper);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
   // A tag on an element hidden by id still takes the tone the view gives its category.
   const shown = view.props?.hiddenElementIds?.length ? { ...view, props: { ...view.props, hiddenElementIds: [] } } : view;
@@ -4133,8 +4137,10 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     if (item.shape === "tag" && !tagPrints(item)) continue;
     const from = p.prims.length;
     drawing(p, { item: item.shape });
-    drawItemInModel(p, drawn, a, b, ctx, window, model, profile);
+    drawItemInModel(p, drawn, a, b, ctx, window, model, profile, contacts);
     drawing(p);
+    const stopped = cutsOfItem(cuts, item, p.prims.slice(from));
+    if (stopped.length > 0) replaceFrom(p, from, stopped.reduce((all, cut) => all.flatMap((prim) => cutPrimitive(cut, prim)), p.prims.slice(from)));
     // The stored item decides the width, not the plan a style drew it through.
     if (profile) {
       for (let i = from; i < p.prims.length; i++) {
@@ -4204,9 +4210,31 @@ function keepUnclipped(p: Painter, before: Primitive, after: Primitive): Primiti
   return after;
 }
 
-function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null): void {
+/** The drawn lines and solid shapes of a view's items, on paper: what its earth regions can touch. */
+function earthContacts(items: readonly DrawingItem[], toPaper: (p: Vec2) => Vec2): EarthContacts {
+  const lines: Array<[Vec2, Vec2]> = [];
+  const solids: Vec2[][] = [];
+  for (const item of items) {
+    if (!BREAKABLE_SHAPES.has(item.shape) || item.fill?.pattern === "earth" || item.fill?.masking) continue;
+    // Centre, hidden and other broken lines are not faces the ground bears on.
+    if (item.shape !== "region" && item.lineStyle?.pattern && item.lineStyle.pattern !== "solid") continue;
+    const path = (itemPath(item) ?? item.points).map(toPaper);
+    for (let i = 1; i < path.length; i++) lines.push([path[i - 1] as Vec2, path[i] as Vec2]);
+    if (item.shape === "region") solids.push(path.slice(0, -1));
+  }
+  return { lines, solids };
+}
+
+/** Puts `next` in place of everything drawn from `from`, keeping what was exempt from the model crop. */
+function replaceFrom(p: Painter, from: number, next: readonly Primitive[]): void {
+  const exempt = p.unclipped !== undefined && p.prims.slice(from).some((prim) => p.unclipped?.has(prim));
+  p.prims.splice(from, p.prims.length - from, ...next);
+  if (exempt) for (const prim of next) p.unclipped?.add(prim);
+}
+
+function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null, contacts?: EarthContacts): void {
   const drawnDetail: Primitive[] = [];
-  if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm } : {}) }, item)) {
+  if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm, materials: profile.materials, ...(contacts ? { contacts } : {}) } : {}) }, item)) {
     inkDrawingLines(drawnDetail, 0, item.lineStyle);
     for (const prim of drawnDetail) {
       if (prim.kind === "line") {

@@ -7013,10 +7013,17 @@ export default defineScript({
   },
   {
     name: "drafting.breakLine",
-    summary: "Places an architectural/mechanical zig-zag break line along `from -> to`, with an optional masking strip on the cut-off side.",
-    signature: "breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: \"left\" | \"right\" | \"none\"; maskDepth?: Measure; id?: string }): { readonly breakLineId: string; readonly maskId?: string }",
+    summary: "Places a zig-zag break line along `from -> to`. With `cuts` (ids of lines, regions and circles, or what `drafting.path` returned) the linework that crosses it is not drawn past it (left of `from` to `to`, or right with `maskSide: \"right\"`); nothing is masked and geometry is kept. Without `cuts`, an optional masking strip covers the cut-off side.",
+    signature: "breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: \"left\" | \"right\" | \"none\"; maskDepth?: Measure; cuts?: readonly (string | DraftPlaced)[]; id?: string }): { readonly breakLineId: string; readonly maskId?: string }",
     example: layout(`    const detail = drafting.view(ctx, { name: "Wall Cut", scale: 16 });\n    drafting.breakLine(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(24) }, maskSide: "left" });`),
     topics: ["break line", "cut line", "masking break", "wall break", "duct break"],
+  },
+  {
+    name: "drafting.groutBed",
+    summary: "Draws a grout bed under a base plate or bearing as a trapezoid with a sand fill: placed grout spreads past what bears on it, so it is not drawn as a rectangle. `from` to `to` is the underside of the plate; the bed lies below it going left to right. `projection` is how far each sloped side runs out at the bottom (default: the thickness, 45 degrees). Give the thickness and projection the project specifies; the default is a drawing shape, not a requirement. The result is an ordinary region.",
+    signature: "groutBed(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; thickness: Measure; projection?: Measure; id?: string }): string",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Base Plate Grout", scale: 16, discipline: "structure" });\n    drafting.groutBed(ctx, { view: detail, from: { x: units.in(-9), y: units.in(0) }, to: { x: units.in(9), y: units.in(0) }, thickness: units.in(2) });`),
+    topics: ["grout", "grout bed", "base plate", "bearing", "non-shrink grout"],
   },
   {
     name: "drafting.note",

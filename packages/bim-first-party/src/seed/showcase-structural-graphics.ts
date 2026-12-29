@@ -5,11 +5,13 @@ import type { Command } from "@permitzip/bim-kernel";
  * S-543: the structural graphics profile. One pad footing with a pedestal, on a detail view that takes
  * `struct.usgs-1`: its items name built-in structural styles, so bars print 0.50, cut concrete and grade 0.35, the
  * dimension and leaders 0.13 and the earth hatch 0.09 mm. The same detail beside it declines the profile, for comparison.
- * Geometry and wording are illustrations, not a design.
+ * Below them a column base: a grout bed as a trapezoid with a sand stipple, and a break line that stops only the
+ * column lines grouped with it. Geometry and wording are illustrations, not a design.
  */
 export const STRUCTURAL_GRAPHICS_SHEET = "sheet-s543";
 export const STRUCTURAL_GRAPHICS_VIEW = "view-s543-pad";
 export const STRUCTURAL_GRAPHICS_PLAIN_VIEW = "view-s543-pad-plain";
+export const STRUCTURAL_GRAPHICS_BASE_VIEW = "view-s543-base";
 
 const IN = 25.4;
 const pt = (x: number, y: number) => ({ x: x * IN, y: y * IN });
@@ -42,11 +44,35 @@ export function showcaseStructuralGraphics(): readonly Command[] {
       note("it-s543-note-grade", pt(78, 12), "FINISHED GRADE", pt(48, 0)),
     ];
   };
+  const columnBase = (): Command[] => {
+    const v = STRUCTURAL_GRAPHICS_BASE_VIEW;
+    const item = (itemId: string, shape: string, points: ReadonlyArray<{ x: number; y: number }>, extra: Record<string, unknown>): Command =>
+      ({ type: "add_drawing_item", itemId, ownerId: v, shape, points, ...extra }) as Command;
+    const note = (itemId: string, at: { x: number; y: number }, text: string, to: { x: number; y: number }): Command =>
+      ({ type: "create_text_note", itemId, ownerId: v, at, width: 40, textSize: 2.38, paragraphs: [{ runs: [{ text }] }], leaders: [{ to, arrow: "filled_arrow" }] }) as Command;
+    const brokenGroup = "s543-column-break";
+    const column = (itemId: string, x: number, styleRef: string): Command => item(itemId, "line", [pt(x, 1.25), pt(x, 30)], { styleRef, detailGroup: brokenGroup });
+    return [
+      { type: "create_view", viewId: v, name: "COLUMN BASE ON A GROUT BED", viewType: "detail", props: { scale: 16, discipline: "structure", graphicsProfile: "struct.usgs-1" }, crop: { min: pt(-16, -20), max: pt(64, 28) } } as Command,
+      item("it-s543-base-pier", "region", rect(-14, -16, 28, 14), { styleRef: "struct.cut-outline", fill: { pattern: "concrete" } }),
+      // The bed spreads past the plate, so its sides slope out to the concrete.
+      item("it-s543-grout", "region", [pt(-9, 0), pt(9, 0), pt(11, -2), pt(-11, -2)], { fill: { pattern: "sand" } }),
+      item("it-s543-plate", "region", rect(-9, 0, 18, 1.25), { styleRef: "struct.primary-member", fill: { pattern: "steel_section" } }),
+      column("it-s543-flange-w", -4, "struct.primary-member"),
+      column("it-s543-flange-e", 4, "struct.primary-member"),
+      item("it-s543-column-break", "component", [pt(-9, 22)], { component: { symbolId: "break_line_cut", widthMm: 18 * IN, heightMm: 3.5 * IN }, detailGroup: brokenGroup }),
+      note("it-s543-base-note-plate", pt(20, 7), "BASE PLATE", pt(8, 0.6)),
+      note("it-s543-base-note-grout", pt(20, -1), "NON-SHRINK GROUT", pt(7, -1.2)),
+      note("it-s543-base-note-pier", pt(20, -10), "CONCRETE PIER", pt(12, -10)),
+    ];
+  };
   return [
     ...detail(STRUCTURAL_GRAPHICS_VIEW, "", "PAD FOOTING ON THE STRUCTURAL GRAPHICS PROFILE", "struct.usgs-1"),
     ...detail(STRUCTURAL_GRAPHICS_PLAIN_VIEW, "-plain", "THE SAME FOOTING WITHOUT THE PROFILE", null),
+    ...columnBase(),
     { type: "create_sheet", sheetId: STRUCTURAL_GRAPHICS_SHEET, number: "S-543", name: "STRUCTURAL GRAPHICS PROFILE", discipline: "structure", group: "Structural", sortOrder: 543 },
     { type: "place_viewport", viewportId: "vp-s543-pad", sheetId: STRUCTURAL_GRAPHICS_SHEET, viewId: STRUCTURAL_GRAPHICS_VIEW, center: { x: 230, y: 250 } },
     { type: "place_viewport", viewportId: "vp-s543-plain", sheetId: STRUCTURAL_GRAPHICS_SHEET, viewId: STRUCTURAL_GRAPHICS_PLAIN_VIEW, center: { x: 590, y: 250 } },
+    { type: "place_viewport", viewportId: "vp-s543-base", sheetId: STRUCTURAL_GRAPHICS_SHEET, viewId: STRUCTURAL_GRAPHICS_BASE_VIEW, center: { x: 230, y: 450 } },
   ];
 }

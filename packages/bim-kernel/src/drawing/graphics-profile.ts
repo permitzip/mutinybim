@@ -55,6 +55,22 @@ export interface GraphicsViewTitle {
   readonly circleDiameterMm: number;
 }
 
+/** An earth band: groups of three strokes along the faces an earth region touches, paper mm. */
+export interface GraphicsEarthBand {
+  readonly groupPitchMm: number;
+  readonly strokeGapMm: number;
+  readonly depthMm: number;
+}
+
+/** A stipple (concrete, or sand and grout), paper mm. */
+export interface GraphicsConcreteStipple {
+  readonly spacingMm: number;
+  readonly dotRadiusMm: number;
+  /** Side of the occasional triangle, and about one mark in how many is one. Absent: dots only. */
+  readonly triangleMm?: number;
+  readonly triangleEvery?: number;
+}
+
 export interface GraphicsProfile {
   /** `<add-on>.<name>`, carrying its major version: a change that moves existing drawings is a new id. */
   readonly id: string;
@@ -73,6 +89,8 @@ export interface GraphicsProfile {
   readonly symbols?: GraphicsSymbols;
   /** Absent: view titles draw as they do without a profile, and the scale keeps its "SCALE:" wording. */
   readonly viewTitle?: GraphicsViewTitle;
+  /** How the `earth` and `concrete` region fills draw. Absent: as their all-over hatches. */
+  readonly materials?: { readonly earth?: GraphicsEarthBand; readonly concrete?: GraphicsConcreteStipple; readonly sand?: GraphicsConcreteStipple };
 }
 
 export const GRAPHICS_PROFILE_POINT = defineExtensionPoint<GraphicsProfile>({
@@ -92,7 +110,7 @@ export function graphicsProfileRowProblems(rows: readonly GraphicsProfile[]): st
     for (const [role, mm] of Object.entries(row.roleMm)) if (!width(mm)) out.push(`graphics profile ${row.id}: roleMm.${role} must be a width in mm`);
     for (const key of ["annotationMm", "tickMm", "patternMm"] as const) if (!width(row[key])) out.push(`graphics profile ${row.id}: ${key} must be a width in mm`);
     const size = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 30;
-    for (const [group, values] of [["symbols", row.symbols], ["viewTitle", row.viewTitle]] as const) {
+    for (const [group, values] of [["symbols", row.symbols], ["viewTitle", row.viewTitle], ["materials.earth", row.materials?.earth], ["materials.concrete", row.materials?.concrete], ["materials.sand", row.materials?.sand]] as const) {
       for (const [key, value] of Object.entries(values ?? {})) if (typeof value !== "boolean" && !size(value)) out.push(`graphics profile ${row.id}: ${group}.${key} must be a size in mm`);
     }
   }

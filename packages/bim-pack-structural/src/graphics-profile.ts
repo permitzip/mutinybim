@@ -39,6 +39,13 @@ export const STRUCTURAL_GRAPHICS_PROFILE: GraphicsProfile = {
   // Sizes follow the note cap height h (2.38 mm): tick h, arrowhead 1.33h by a third, extension gap and overrun 0.5h.
   symbols: { tickLengthMm: 2.4, arrowLengthMm: 3.2, arrowWidthMm: 1.05, extensionGapMm: 1.2, extensionOverrunMm: 1.2, inchesUnderOneFoot: true },
   viewTitle: { capMm: 3.2, scaleCapMm: 2, bold: false, ruleMm: 0.35, circleDiameterMm: 9.5 },
+  // Earth band 1.35h deep; stipple and triangles as on the approved specimen.
+  materials: {
+    earth: { groupPitchMm: 4.6, strokeGapMm: 1, depthMm: 3.2 },
+    concrete: { spacingMm: 3, dotRadiusMm: 0.13, triangleMm: 1.8, triangleEvery: 14 },
+    // Sand and grout: a finer, closer stipple with no aggregate.
+    sand: { spacingMm: 1.1, dotRadiusMm: 0.1 },
+  },
 };
 
 /**

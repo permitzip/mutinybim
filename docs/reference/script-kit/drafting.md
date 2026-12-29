@@ -31,7 +31,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.component`](#draftingcomponent): Places a 2D detail component from the kernel or active discipline packs (`mechanical.hooded_louver`, `mechanical.volume_damper`, `structural.bearing_pad`, `structural.weld_symbol`, `structural.embed_plate`, `structural.rebar_hook`, `structural.step_symbol` (a footing step symbol for drawings, with geometry modeled separately by `building.footingStep`), `break_line`, `flow_arrow`, …).
 - [`drafting.repeat`](#draftingrepeat): Repeats a 2D detail component evenly along `from -> to` (studs, decking, hangers, masonry courses).
 - [`drafting.batt`](#draftingbatt): Draws a standard CAD batt insulation zig-zag strip of `thickness` between `from` and `to`.
-- [`drafting.breakLine`](#draftingbreakline): Places an architectural/mechanical zig-zag break line along `from -> to`, with an optional masking strip on the cut-off side.
+- [`drafting.breakLine`](#draftingbreakline): Places a zig-zag break line along `from -> to`.
+- [`drafting.groutBed`](#draftinggroutbed): Draws a grout bed under a base plate or bearing as a trapezoid with a sand fill: placed grout spreads past what bears on it, so it is not drawn as a rectangle. `from` to `to` is the underside of the plate; the bed lies below it going left to right. `projection` is how far each sloped side runs out at the bottom (default: the thickness, 45 degrees).
 - [`drafting.note`](#draftingnote): Places a CAD rich-text note (`create_text_note`) on a view or sheet with word wrap, opaque paper-white background mask (on by default when supported), and auto-elbowed horizontal-shoulder leaders with filled NCS arrowheads. `at` is the note box's top-left: view coordinates in a view; on a sheet, paper mm from the sheet's top-left corner (y down).
 - [`drafting.editNote`](#draftingeditnote): Changes or patches a text note (`edit_text_note`) on a view or sheet: either full `text`/`paragraphs`, OR targeted `replace: [{ old, new, all? }]`, `append`, `insertAt`, `removeParagraphs` (preserving bold/italic/size/list formatting without resending the whole note).
 - [`drafting.calloutStack`](#draftingcalloutstack): Places a vertically aligned left or right margin column of callout notes auto-spaced by wrapped line height with horizontal-shoulder leaders to each target.
@@ -864,10 +865,10 @@ export default defineScript({
 
 ## drafting.breakLine
 
-Places an architectural/mechanical zig-zag break line along `from -> to`, with an optional masking strip on the cut-off side.
+Places a zig-zag break line along `from -> to`. With `cuts` (ids of lines, regions and circles, or what `drafting.path` returned) the linework that crosses it is not drawn past it (left of `from` to `to`, or right with `maskSide: "right"`); nothing is masked and geometry is kept. Without `cuts`, an optional masking strip covers the cut-off side.
 
 ```ts
-breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: "left" | "right" | "none"; maskDepth?: Measure; id?: string }): { readonly breakLineId: string; readonly maskId?: string }
+breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: "left" | "right" | "none"; maskDepth?: Measure; cuts?: readonly (string | DraftPlaced)[]; id?: string }): { readonly breakLineId: string; readonly maskId?: string }
 ```
 
 Topics: break line, cut line, masking break, wall break, duct break
@@ -883,6 +884,33 @@ export default defineScript({
   run(ctx) {
     const detail = drafting.view(ctx, { name: "Wall Cut", scale: 16 });
     drafting.breakLine(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(24) }, maskSide: "left" });
+  },
+});
+```
+
+</details>
+
+## drafting.groutBed
+
+Draws a grout bed under a base plate or bearing as a trapezoid with a sand fill: placed grout spreads past what bears on it, so it is not drawn as a rectangle. `from` to `to` is the underside of the plate; the bed lies below it going left to right. `projection` is how far each sloped side runs out at the bottom (default: the thickness, 45 degrees). Give the thickness and projection the project specifies; the default is a drawing shape, not a requirement. The result is an ordinary region.
+
+```ts
+groutBed(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; thickness: Measure; projection?: Measure; id?: string }): string
+```
+
+Topics: grout, grout bed, base plate, bearing, non-shrink grout
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Base Plate Grout", scale: 16, discipline: "structure" });
+    drafting.groutBed(ctx, { view: detail, from: { x: units.in(-9), y: units.in(0) }, to: { x: units.in(9), y: units.in(0) }, thickness: units.in(2) });
   },
 });
 ```
