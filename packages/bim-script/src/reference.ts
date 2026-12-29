@@ -19370,7 +19370,38 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface HostReviewSpec {
+  /** Only these placed parts. Left out: every placed part that names a host. */
+  readonly parts?: readonly string[];
+}
+export interface HostReview {
+  readonly counts: Readonly<Record<HostReviewStatus, number>>;
+  /** Everything that isn't sound, worst first. */
+  readonly items: readonly HostReviewItem[];
+  readonly soundIds: readonly string[];
+}
+/**
+ * \`detached\`: the host is gone, or there is none of it where the part is. \`out_of_place\`: the part is off its host or sunk
+ * into it. \`look\`: it sits on its host, partly over an opening. \`linked_not_read\`: the host is in a linked file.
+ */
+export type HostReviewStatus = "detached" | "out_of_place" | "look" | "linked_not_read" | "sound";
+export interface HostReviewItem {
+  readonly partId: string;
+  readonly mark: string;
+  readonly hostKind: "slab" | "linked" | "wall_face" | "element" | "part" | "point_component" | "linked_wall_face";
+  /** Null for a linked host. */
+  readonly hostId: string | null;
+  readonly host: string;
+  readonly status: HostReviewStatus;
+  readonly reason:
+    | "host_gone" | "host_cannot_support" | "over_opening" | "off_slab"
+    | "past_wall_end" | "above_wall_top" | "below_wall_base" | "in_wall_opening"
+    | "off_host" | "sunk_into_host" | "partly_over_opening" | "linked_host" | null;
+  /** How far off, mm, where the reason is a distance. */
+  readonly byMm: number | null;
+  /** The opening cut where the part is mounted, for \`in_wall_opening\`. */
+  readonly openingId: string | null;
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

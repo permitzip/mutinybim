@@ -1351,6 +1351,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
   },
   {
+    name: "host-review",
+    title: "Find mounts left behind by an edit",
+    builds: "Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.",
+    topics: ["building.hostReview", "stale host", "wall mounted", "opening behind device", "slab cut back", "A-1175"],
+  },
+  {
     name: "hosted-finish",
     title: "Review a room-hosted finish under a saved slab",
     builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",

@@ -259,6 +259,8 @@ import { partTypeRef } from "./part-type-ref";
 import { readRoomAssembly, type RoomAssemblyReport, type RoomAssemblySpec } from "./room-assembly";
 export type { RoomAssemblyFinish, RoomAssemblyLayer, RoomAssemblyLayers, RoomAssemblyOrigin, RoomAssemblyReport, RoomAssemblySpec, RoomAssemblySurface, RoomAssemblyUnavailable, RoomAssemblyValue } from "./room-assembly";
 import { prepareHostedFinish, type HostedFinishSpec, type HostedFinishResult } from "./hosted-finish";
+import { readHostReview, type HostReview, type HostReviewSpec } from "./kit-host-review";
+export type { HostReview, HostReviewItem, HostReviewSpec, HostReviewStatus } from "./kit-host-review";
 export type { HostedFinishReceipt, HostedFinishResult, HostedFinishSpec } from "./hosted-finish";
 import { placeValueRefusal } from "./place-values";
 
@@ -5174,6 +5176,14 @@ export const building = {
       ...(changes.note !== undefined ? { note: changes.note } : {}),
     };
     ctx.edit(command);
+  },
+  /**
+   * Is what is mounted on a wall, slab, roof or another part still on it? Lists parts whose host is gone, that are past
+   * the end or over the top of a shortened wall, in an opening cut later, off a slab that was cut back, or off their host.
+   * Reads only: nothing is moved. Needs the complete model.
+   */
+  hostReview(ctx: ScriptContext, spec: HostReviewSpec = {}): HostReview {
+    return readHostReview(ctx, spec);
   },
   /** Review or propose one nonstructural rectangular ceiling finish in an exact saved native space under a named slab. */
   reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult {

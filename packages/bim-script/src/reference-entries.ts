@@ -3695,6 +3695,13 @@ export default defineScript({
     topics: ["wall gap", "open room", "repair wall end", "room from walls"],
   },
   {
+    name: "building.hostReview",
+    summary: "Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, over_opening, off_slab (the slab was cut back from under it), past_wall_end, above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.",
+    signature: "hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview",
+    example: kitExampleSource("host-review"),
+    topics: ["stale host", "detached equipment", "mounted part check", "wall mounted", "roof accessory", "host moved", "wall shortened", "opening behind device", "floating equipment", "A-1175"],
+  },
+  {
     name: "building.reviewHostedFinish",
     summary: "Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story. Include reads.all and supply the clearance assumptions and revision. A reviewed receipt digest proposes one native ceiling with ordinary approval. No fixes, load path or structural capacity are designed. Save the worked example before running it with prepare=false. After approval, the section on G-915 cuts the finish at its level plus height.",
     signature: "reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult",

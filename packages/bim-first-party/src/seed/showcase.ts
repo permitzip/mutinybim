@@ -368,6 +368,7 @@ import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-wa
 import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape";
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
+import { showcaseHostReview, showcaseHostReviewSheet } from "./showcase-host-review";
 import { showcaseEgressRoutes } from "./showcase-egress-routes";
 import { showcaseRoomLayout } from "./showcase-room-layout";
 import { showcaseTileLayout } from "./showcase-tile-layout";
@@ -9553,6 +9554,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayerPackages());
   // A-1150: ways out of the main building, named stop by stop.
   m = runCmds(m, showcaseEgressRoutes());
+  // A-1175: mounts left behind by a door, a shorter wall and a smaller pad.
+  m = runCmds(m, showcaseHostReview());
+  m = runCmds(m, showcaseHostReviewSheet(m));
   // A-1152: which catalog record each of those materials is.
   m = runCmds(m, showcaseCatalogMatch());
   // A-1154: does the design studio's furniture fit?

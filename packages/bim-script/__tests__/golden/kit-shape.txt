@@ -157,6 +157,7 @@ building.hollowMetalFrameInputs :: hollowMetalFrameInputs(ctx: ScriptContext, id
 building.hollowMetalFrameWalls :: hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }
 building.hollowMetalWallChange :: hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
 building.hollowRectangle :: hollowRectangle(ctx: ScriptContext, spec: { readonly for: "beam" | "column"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure }): { readonly outline: readonly PlanPoint[]; readonly sectionHole: readonly PlanPoint[] }
+building.hostReview :: hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview
 building.inspectAssembly :: inspectAssembly(ctx: ScriptContext, elementOrTypeId: string): AssemblyThermalInspection
 building.isBuildingStory :: isBuildingStory(ctx: ScriptContext, level: string): boolean
 building.joinFootings :: joinFootings(ctx: ScriptContext, spec: { readonly footings: readonly string[]; readonly survivor?: string; readonly tolerance?: Measure; readonly onConflict?: "refuse" | "keepSurvivor"; readonly annotations?: "retarget" | "refuse" | "drop" | "detach" }): { id: string; absorbed: string[]; areaMm2: number; volumeMm3: number; corners: number; depthsMm: number[]; overridden: string[]; droppedAnnotations: string[]; retargetedAnnotations: { id: string; kind: "tag" | "dimension"; from: string; to: string; note?: string }[]; detachedAnnotations: string[] }
