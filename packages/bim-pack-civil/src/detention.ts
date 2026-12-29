@@ -7,6 +7,7 @@ import {
 import { to } from "@permitzip/bim-units";
 import { z } from "zod";
 import type { CivilCitation } from "./citations";
+import { alternatingBlockStorm, rainfallDepthsFromIdf, type RainfallDepth } from "./design-storm";
 import { GRAVITY_FPS2, type StormHydraulicsResult } from "./hec22";
 import { FT2_PER_ACRE } from "./hydrology";
 import { CIVIL_CLASS } from "./ids";
@@ -325,8 +326,17 @@ function circularSegmentArea(diameterFt: number, depthFt: number): number {
   if (depthFt <= 0) return 0;
   const r = diameterFt / 2;
   if (depthFt >= diameterFt) return Math.PI * r * r;
-  const h = r - depthFt;
-  return r * r * Math.acos(Math.max(-1, Math.min(1, h / r))) - h * Math.sqrt(Math.max(0, 2 * r * depthFt - depthFt * depthFt));
+  // Near the invert, acos(1 - h/r) and the chord term lose nearly all
+  // significant digits to cancellation. Evaluate the half-angle directly
+  // from the depth ratio and use the Taylor series of theta - sin(2 theta)/2.
+  const capDepth = Math.min(depthFt, diameterFt - depthFt);
+  const theta = 2 * Math.asin(Math.sqrt(capDepth / diameterFt));
+  const theta2 = theta * theta;
+  const angleArea = theta < 0.1
+    ? (2 / 3) * theta * theta2 * (1 + theta2 * (-1 / 5 + theta2 * (2 / 105 - theta2 / 945)))
+    : theta - Math.sin(2 * theta) / 2;
+  const capArea = r * r * angleArea;
+  return depthFt <= r ? capArea : Math.PI * r * r - capArea;
 }
 
 /** Builds a monotonic stage-storage table (`{ stageFt, storageFt3 }[]`) for a pond, chamber vault, or custom table. */
@@ -395,8 +405,11 @@ export function buildStageStorageTable(
     throw new RangeError(`[civil/detention] stoneVoidRatio must be in [0, 1], not ${voidRatio}`);
   }
 
-  const bottomFt = basin.invertFt - belowFt;
-  const topFt = basin.invertFt + basin.diameterFt + aboveFt;
+  // With no connected stone voids, only the barrel can store water. Use
+  // its exact invert and crown even when the bedding is off the stage grid.
+  // This avoids repeated dry states without relaxing the inversion checks.
+  const bottomFt = basin.invertFt - (voidRatio === 0 ? 0 : belowFt);
+  const topFt = basin.invertFt + basin.diameterFt + (voidRatio === 0 ? 0 : aboveFt);
   const totalHeight = topFt - bottomFt;
   const steps = Math.max(4, Math.ceil(totalHeight / stepFt));
   const bedAreaFt2 = bedWidthFt * bedLengthFt;
@@ -421,7 +434,7 @@ export function evaluateOutletDischargeCfs(outlet: OutletStructureSpec, stageFt:
     const d = outlet.diameterFt;
     const depth = stageFt - outlet.invertFt;
     if (depth < d) {
-      // Partially submerged orifice: wetted segment area with centroid head.
+      // Partially submerged orifice: wetted segment area with the existing midpoint-head approximation.
       const area = circularSegmentArea(d, depth);
       const head = Math.max(0, depth / 2);
       return cd * area * Math.sqrt(2 * GRAVITY_FPS2 * head);
@@ -506,29 +519,67 @@ export interface DetentionRoutingResult {
   readonly attenuationPct: number;
   readonly inflowVolumeFt3: number;
   readonly outflowVolumeFt3: number;
+  readonly initialStorageFt3: number;
   readonly endingStorageFt3: number;
+  /** Signed volume residual: initial storage + inflow - outflow - ending storage (ft³). */
+  readonly volumeBalanceResidualFt3: number;
+  /** Absolute residual as a percentage of initial storage plus inflow. */
   readonly volumeBalanceErrorPct: number;
+  /** Retained for successful-result compatibility; a route beyond the table now refuses. */
   readonly overflowWarning: boolean;
 }
+
+/** A route outside the modeled storage range has no complete result. */
+export class DetentionRoutingUnsupportedError extends RangeError {
+  constructor(
+    readonly code: "below-storage-table" | "above-storage-table" | "volume-closure",
+    readonly timeMin: number,
+    message: string,
+  ) {
+    super(`[civil/detention] At ${timeMin} min: ${message}`);
+    this.name = "DetentionRoutingUnsupportedError";
+  }
+}
+
+// Allow only binary64 arithmetic noise at the local boundary, not a material
+// missing volume. The large opposite table bound must not inflate this tolerance.
+const routingRoundoff = (...values: number[]) => 64 * Number.EPSILON * Math.max(1, ...values.map(Math.abs));
 
 /**
  * Routes an inflow hydrograph through a detention pond or underground chamber
  * vault using the Modified Puls storage-indication (`2S/Δt + O`) method with
- * kernel `lookupTable1D` curve inversion.
+ * kernel `lookupTable1D` curve inversion on a regular time grid.
+ * Refuses an under-resolved step or insufficient modeled storage instead of
+ * clamping the state and publishing a non-conservative hydrograph.
  */
 export function routeDetentionBasin(input: DetentionRoutingInput): DetentionRoutingResult {
-  if (input.inflow.length < 2) {
+  const [p0, p1] = input.inflow;
+  if (!p0 || !p1) {
     throw new RangeError("[civil/detention] inflow hydrograph must contain at least 2 points");
   }
   if (input.outlets.length === 0) {
     throw new RangeError("[civil/detention] detention basin requires at least one outlet structure");
   }
 
-  const p0 = input.inflow[0]!;
-  const p1 = input.inflow[1]!;
   const dtMin = input.dtMin ?? p1.timeMin - p0.timeMin;
   requirePositive(dtMin, "routing time step dtMin");
   const dtSec = dtMin * 60;
+  requirePositive(dtSec, "routing time step seconds");
+  for (let i = 0; i < input.inflow.length; i++) {
+    const p = input.inflow[i];
+    if (!p || !Number.isFinite(p.timeMin)) throw new RangeError("[civil/detention] inflow time must be finite");
+    requireNonNegative(p.flowCfs, "inflow discharge");
+    if (i > 0) {
+      const previous = input.inflow[i - 1];
+      if (!previous) throw new RangeError("[civil/detention] inflow time grid has a missing sample.");
+      const interval = p.timeMin - previous.timeMin;
+      // Times formed by floating-point multiplication need a small relative
+      // tolerance, but never a tolerance large enough to conceal a real gap.
+      if (!(interval > 0) || Math.abs(interval - dtMin) > dtMin * 1e-9) {
+        throw new RangeError("[civil/detention] inflow timestamps must be increasing on the declared uniform routing time grid.");
+      }
+    }
+  }
 
   const rawStorage = buildStageStorageTable(input.basin);
   const stageTable: StageStorageDischargeRow[] = rawStorage.map((row) => {
@@ -546,19 +597,44 @@ export function routeDetentionBasin(input: DetentionRoutingInput): DetentionRout
   const siToStage: LookupPoint[] = stageTable.map((r) => ({ x: r.storageIndicationCfs, y: r.stageFt }));
   const siToStorage: LookupPoint[] = stageTable.map((r) => ({ x: r.storageIndicationCfs, y: r.storageFt3 }));
   const stageToStorage: LookupPoint[] = stageTable.map((r) => ({ x: r.stageFt, y: r.storageFt3 }));
+  const stageToOutflow: LookupPoint[] = stageTable.map((r) => ({ x: r.stageFt, y: r.outflowCfs }));
 
-  const minStage = stageTable[0]!.stageFt;
-  const maxStage = stageTable[stageTable.length - 1]!.stageFt;
-  const maxSi = stageTable[stageTable.length - 1]!.storageIndicationCfs;
+  const lowest = stageTable[0];
+  const highest = stageTable.at(-1);
+  if (!lowest || !highest || stageTable.length < 2) throw new RangeError("[civil/detention] the basin needs at least two stage-storage rows to route through");
+  for (let i = 0; i < stageTable.length; i++) {
+    const r = stageTable[i];
+    if (!r) throw new RangeError("[civil/detention] the storage table has a missing row.");
+    const p = stageTable[i - 1];
+    if (![r.stageFt, r.storageFt3, r.outflowCfs, r.storageIndicationCfs].every(Number.isFinite) ||
+        r.storageFt3 < 0 || r.outflowCfs < 0 ||
+        (p && (r.stageFt <= p.stageFt || r.storageFt3 < p.storageFt3 || r.storageIndicationCfs <= p.storageIndicationCfs))) {
+      throw new RangeError("[civil/detention] the finite stage-storage-indication table must be increasing for unambiguous routing.");
+    }
+  }
+  if (lowest.storageFt3 === 0 && lowest.outflowCfs > 0) {
+    throw new DetentionRoutingUnsupportedError("below-storage-table", p0.timeMin, "Outlet discharges at zero modeled storage, below the supported storage-indication range. Check the outlet and storage table.");
+  }
+  const minStage = lowest.stageFt;
+  const minSi = lowest.storageIndicationCfs;
+  const maxSi = highest.storageIndicationCfs;
 
   const initStage = input.initialStageFt ?? minStage;
-  const initStorage = lookupTable1D(stageToStorage, initStage, { outOfRange: "clamp" })?.value ?? 0;
-  const initOutflow = totalOutletDischargeCfs(input.outlets, initStage);
+  const initStorage = lookupTable1D(stageToStorage, initStage, { outOfRange: "null" })?.value;
+  // Use the same piecewise table as subsequent steps; a new run at a
+  // published stage must reconstruct the published discharge/storage state.
+  const initOutflow = lookupTable1D(stageToOutflow, initStage, { outOfRange: "null" })?.value;
+  if (initStorage === undefined || initOutflow === undefined) {
+    throw new RangeError("[civil/detention] initial stage is outside the modeled storage table.");
+  }
   let prevSi = (2 * initStorage) / dtSec + initOutflow;
   let prevOutflow = initOutflow;
   let prevInflow = p0.flowCfs;
 
   const draindown = input.draindownSteps ?? Math.min(200, input.inflow.length);
+  if (!Number.isSafeInteger(draindown) || draindown < 0 || !Number.isSafeInteger(input.inflow.length + draindown)) {
+    throw new RangeError("[civil/detention] draindown steps must be a non-negative integer.");
+  }
   const totalSteps = input.inflow.length + draindown;
   const series: DetentionRoutingStep[] = [
     { timeMin: p0.timeMin, inflowCfs: p0.flowCfs, outflowCfs: initOutflow, stageFt: initStage, storageFt3: initStorage },
@@ -570,22 +646,46 @@ export function routeDetentionBasin(input: DetentionRoutingInput): DetentionRout
   let maxStorageFt3 = initStorage;
   let inflowVolumeFt3 = 0;
   let outflowVolumeFt3 = 0;
-  let overflowWarning = false;
+  let prevStorage = initStorage;
+  let prevTimeMin = p0.timeMin;
 
   for (let i = 1; i < totalSteps; i++) {
     const inPt = i < input.inflow.length ? input.inflow[i] : undefined;
-    const timeMin = inPt ? inPt.timeMin : p0.timeMin + i * dtMin;
+    const timeMin = inPt ? inPt.timeMin : prevTimeMin + dtMin;
+    if (!Number.isFinite(timeMin) || timeMin <= prevTimeMin) {
+      throw new RangeError("[civil/detention] routing time grid cannot represent the next draindown time.");
+    }
     const inflowCfs = inPt ? inPt.flowCfs : 0;
 
-    const rhsSi = Math.max(0, prevInflow + inflowCfs + prevSi - 2 * prevOutflow);
-    if (rhsSi > maxSi + 1e-6) overflowWarning = true;
-
-    const outflowCfs = lookupTable1D(siToOutflow, rhsSi, { outOfRange: "clamp" })?.value ?? 0;
-    const stageFt = lookupTable1D(siToStage, rhsSi, { outOfRange: "clamp" })?.value ?? maxStage;
-    const storageFt3 = lookupTable1D(siToStorage, rhsSi, { outOfRange: "clamp" })?.value ?? 0;
-
-    inflowVolumeFt3 += 0.5 * (prevInflow + inflowCfs) * dtSec;
-    outflowVolumeFt3 += 0.5 * (prevOutflow + outflowCfs) * dtSec;
+    const rawSi = prevInflow + inflowCfs + prevSi - 2 * prevOutflow;
+    const localTolerance = routingRoundoff(prevInflow, inflowCfs, prevSi, 2 * prevOutflow, minSi);
+    if (!Number.isFinite(rawSi)) {
+      throw new DetentionRoutingUnsupportedError("volume-closure", timeMin, "Non-finite storage indication. Routing not evaluated.");
+    }
+    if (rawSi < minSi - localTolerance) {
+      throw new DetentionRoutingUnsupportedError("below-storage-table", timeMin, "Under-resolved step falls below the modeled storage-indication range. Use a finer interval or check the outlet and storage table; no routed result is proven.");
+    }
+    if (rawSi > maxSi + routingRoundoff(rawSi, maxSi)) {
+      throw new DetentionRoutingUnsupportedError("above-storage-table", timeMin, "Peak routed stage exceeds the modeled storage capacity (above storage-indication range). Check storage or explicitly model overflow; no routed spill or continuation is proven.");
+    }
+    // Only arithmetic noise can reach the clamps above. The next step must
+    // derive its state from the published row, not an unbounded raw ordinate.
+    const rhsSi = Math.min(maxSi, Math.max(minSi, rawSi));
+    const outflow = lookupTable1D(siToOutflow, rhsSi, { outOfRange: "null" });
+    const stage = lookupTable1D(siToStage, rhsSi, { outOfRange: "null" });
+    const storage = lookupTable1D(siToStorage, rhsSi, { outOfRange: "null" });
+    if (!outflow || !stage || !storage) {
+      throw new DetentionRoutingUnsupportedError("volume-closure", timeMin, "Storage-indication inversion is unavailable. Routing not evaluated.");
+    }
+    const outflowCfs = outflow.value, stageFt = stage.value, storageFt3 = storage.value;
+    const stepIn = 0.5 * (prevInflow + inflowCfs) * dtSec;
+    const stepOut = 0.5 * (prevOutflow + outflowCfs) * dtSec;
+    const stepResidual = prevStorage + stepIn - stepOut - storageFt3;
+    if (!Number.isFinite(stepResidual) || Math.abs(stepResidual) > routingRoundoff(prevStorage, stepIn, stepOut, storageFt3)) {
+      throw new DetentionRoutingUnsupportedError("volume-closure", timeMin, "Routed step does not conserve modeled water volume. Routing not evaluated.");
+    }
+    inflowVolumeFt3 += stepIn;
+    outflowVolumeFt3 += stepOut;
 
     if (inflowCfs > peakInflowCfs) peakInflowCfs = inflowCfs;
     if (outflowCfs > peakOutflowCfs) peakOutflowCfs = outflowCfs;
@@ -596,7 +696,9 @@ export function routeDetentionBasin(input: DetentionRoutingInput): DetentionRout
 
     prevInflow = inflowCfs;
     prevOutflow = outflowCfs;
-    prevSi = rhsSi;
+    prevSi = (2 * storageFt3) / dtSec + outflowCfs;
+    prevStorage = storageFt3;
+    prevTimeMin = timeMin;
 
     // Stop draindown early once inflow has ended and remaining storage is negligible.
     if (i >= input.inflow.length && maxStorageFt3 > 0 && storageFt3 < 1e-3 * maxStorageFt3 && outflowCfs < 1e-3 * peakInflowCfs) {
@@ -605,10 +707,15 @@ export function routeDetentionBasin(input: DetentionRoutingInput): DetentionRout
   }
 
   const endingStorageFt3 = series[series.length - 1]?.storageFt3 ?? 0;
-  const netStorageChangeFt3 = endingStorageFt3 - initStorage;
-  const accountedFt3 = outflowVolumeFt3 + netStorageChangeFt3;
-  const volumeBalanceErrorPct =
-    inflowVolumeFt3 > 0 ? (Math.abs(inflowVolumeFt3 - accountedFt3) / inflowVolumeFt3) * 100 : 0;
+  const availableFt3 = initStorage + inflowVolumeFt3;
+  const volumeBalanceResidualFt3 = availableFt3 - outflowVolumeFt3 - endingStorageFt3;
+  if (!Number.isFinite(volumeBalanceResidualFt3) || (availableFt3 === 0 && volumeBalanceResidualFt3 !== 0)) {
+    throw new DetentionRoutingUnsupportedError("volume-closure", prevTimeMin, "Routing did not conserve modeled volume; balance percentage is not defined.");
+  }
+  const volumeBalanceErrorPct = availableFt3 > 0 ? (Math.abs(volumeBalanceResidualFt3) / availableFt3) * 100 : 0;
+  if (!Number.isFinite(volumeBalanceErrorPct)) {
+    throw new DetentionRoutingUnsupportedError("volume-closure", prevTimeMin, "Balance percentage is not finite; routing not evaluated.");
+  }
   const attenuationPct = peakInflowCfs > 0 ? ((peakInflowCfs - peakOutflowCfs) / peakInflowCfs) * 100 : 0;
 
   return {
@@ -622,9 +729,11 @@ export function routeDetentionBasin(input: DetentionRoutingInput): DetentionRout
     attenuationPct,
     inflowVolumeFt3,
     outflowVolumeFt3,
+    initialStorageFt3: initStorage,
     endingStorageFt3,
+    volumeBalanceResidualFt3,
     volumeBalanceErrorPct,
-    overflowWarning,
+    overflowWarning: false,
   };
 }
 
@@ -860,14 +969,8 @@ export function runDetentionRouting(input: DetentionRoutingCalcInput): CalcOutpu
 
   const routing = routeDetentionBasin({ inflow: hydrograph.points, dtMin: hydrograph.dtMin, basin, outlets });
 
+  // An unsupported routing step throws before any calculated results are presented.
   const issues: CalcOutput<DetentionRoutingCalcDetail>["issues"][number][] = [];
-  if (routing.overflowWarning) {
-    issues.push({
-      severity: "warning",
-      message: `Peak routed water surface (${routing.peakStageFt.toFixed(2)} ft) reached or exceeded the top of the storage table; add storage volume or emergency spillway capacity.`,
-      cite: [MODIFIED_PULS_CITATION],
-    });
-  }
 
   return {
     values: [
@@ -878,6 +981,7 @@ export function runDetentionRouting(input: DetentionRoutingCalcInput): CalcOutpu
       { key: "peak_stage_ft", label: "Peak water surface stage", value: routing.peakStageFt, unit: "ft", cite: [MODIFIED_PULS_CITATION] },
       { key: "max_storage_ft3", label: "Maximum active storage", value: routing.maxStorageFt3, unit: "ft3", cite: [MODIFIED_PULS_CITATION] },
       { key: "max_storage_ac_ft", label: "Maximum active storage", value: routing.maxStorageAcFt, unit: "ac_ft", cite: [MODIFIED_PULS_CITATION] },
+      { key: "volume_balance_residual_ft3", label: "Signed volume balance residual", value: routing.volumeBalanceResidualFt3, unit: "ft3", cite: [MODIFIED_PULS_CITATION] },
     ],
     steps: [
       {
@@ -892,7 +996,7 @@ export function runDetentionRouting(input: DetentionRoutingCalcInput): CalcOutpu
       },
       {
         label: "Modified Puls routing",
-        detail: `Peak outflow ${routing.peakOutflowCfs.toFixed(2)} cfs (${routing.attenuationPct.toFixed(1)}% attenuation), peak stage ${routing.peakStageFt.toFixed(2)} ft, max storage ${routing.maxStorageFt3.toFixed(0)} ft³, mass balance error ${routing.volumeBalanceErrorPct.toFixed(2)}%.`,
+        detail: `Peak outflow ${routing.peakOutflowCfs.toFixed(2)} cfs (${routing.attenuationPct.toFixed(1)}% attenuation), peak stage ${routing.peakStageFt.toFixed(2)} ft, max storage ${routing.maxStorageFt3.toFixed(0)} ft³, initial storage ${routing.initialStorageFt3.toFixed(2)} ft³, signed balance residual ${routing.volumeBalanceResidualFt3.toFixed(6)} ft³, mass balance error ${routing.volumeBalanceErrorPct.toFixed(2)}% of initial storage plus inflow.`,
         cite: [MODIFIED_PULS_CITATION],
       },
     ],
@@ -923,11 +1027,11 @@ export const DETENTION_ROUTING_EXAMPLE: z.input<typeof detentionRoutingInput> = 
 
 export const DETENTION_ROUTING_CALC = defineCalc({
   id: "civil.detention_routing",
-  version: "1.0.0",
+  version: "1.1.1",
   domain: "civil",
   title: "TR-55 runoff and Modified Puls detention routing",
   summary:
-    "Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults.",
+    "Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented.",
   codeFamily: null,
   needsModel: false,
   input: detentionRoutingInput,
@@ -941,12 +1045,35 @@ export const DETENTION_ROUTING_CALC = defineCalc({
 
 export interface SwmmInpOptions {
   readonly title?: string;
-  /** Design storm duration (hours) for the synthetic block rain time series. Default 2. */
+  /** Design storm duration (hours), a multiple of the rain step. Default 2. */
   readonly stormDurationHr?: number;
+  /** Rain step (whole minutes). Default 5. */
+  readonly rainStepMin?: number;
+  /**
+   * Published rainfall depths for the design return period, such as NOAA
+   * Atlas 14 at the site. Defaults to the table the hydraulics were solved
+   * with. Required when they were solved with one constant intensity.
+   */
+  readonly rainfallDepths?: readonly RainfallDepth[];
   /** Optional hydraulic routing model. Default `"DYNWAVE"`. */
   readonly flowRouting?: "STEADY" | "KINWAVE" | "DYNWAVE";
   /** Optional fixed outfall boundary stage (ft). When omitted, uses `"FREE"`. */
   readonly outfallStageFt?: number;
+}
+
+/** Simulated time after the rain stops, so the network can drain. */
+const SWMM_DRAIN_MIN = 120;
+
+function clock(totalMin: number): string {
+  return `${String(Math.floor(totalMin / 60)).padStart(2, "0")}:${String(totalMin % 60).padStart(2, "0")}`;
+}
+
+function swmmRainfallDepths(hydraulics: StormHydraulicsResult, options: SwmmInpOptions): readonly RainfallDepth[] {
+  if (options.rainfallDepths) return options.rainfallDepths;
+  if (hydraulics.idfCurves) return rainfallDepthsFromIdf(hydraulics.idfCurves, hydraulics.returnPeriodYr);
+  throw new RangeError(
+    "[civil/detention] this storm network was solved with one constant intensity, which doesn't say how much rain falls over a whole storm. Solve it with useIdf: true, or give rainfallDepths",
+  );
 }
 
 function swmmId(raw: string): string {
@@ -959,11 +1086,21 @@ function swmmId(raw: string): string {
  * `[SUBCATCHMENTS]`, `[SUBAREAS]`, `[INFILTRATION]`, `[JUNCTIONS]`,
  * `[OUTFALLS]`, `[CONDUITS]`, `[XSECTIONS]`, `[TIMESERIES]`, `[REPORT]`,
  * and `[COORDINATES]`.
+ *
+ * The rain is an alternating-block storm that totals the published depth for
+ * its duration. Its peak block is the published intensity for one rain step.
  */
 export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInpOptions = {}): string {
   const title = options.title ?? `MutinyBIM Civil Storm Network (${hydraulics.returnPeriodYr}-YR)`;
   const flowRouting = options.flowRouting ?? "DYNWAVE";
-  const stormDurationHr = options.stormDurationHr ?? 2;
+  const storm = alternatingBlockStorm({
+    depths: swmmRainfallDepths(hydraulics, options),
+    durationMin: Math.round((options.stormDurationHr ?? 2) * 60),
+    ...(options.rainStepMin !== undefined ? { stepMin: options.rainStepMin } : {}),
+  });
+  const endMin = storm.durationMin + SWMM_DRAIN_MIN;
+  const endDate = new Date(Date.UTC(2026, 0, 1 + Math.floor(endMin / 1440)));
+  const endDateText = `${String(endDate.getUTCMonth() + 1).padStart(2, "0")}/${String(endDate.getUTCDate()).padStart(2, "0")}/${endDate.getUTCFullYear()}`;
   const site = hydraulics.network.site;
   const structById = new Map(site.structures.map((s) => [s.id, s]));
   const pipeById = new Map(hydraulics.pipeCapacity.map((p) => [p.pipeId, p]));
@@ -972,6 +1109,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   lines.push("[TITLE]");
   lines.push(`;;Project Title/Notes`);
   lines.push(title);
+  lines.push(`Design storm: ${to(storm.totalDepth, "in").toFixed(3)} in of rain in ${storm.durationMin} min, alternating ${storm.stepMin}-min blocks`);
   lines.push("");
 
   lines.push("[OPTIONS]");
@@ -986,8 +1124,8 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   lines.push("START_TIME           00:00:00");
   lines.push("REPORT_START_DATE    01/01/2026");
   lines.push("REPORT_START_TIME    00:00:00");
-  lines.push("END_DATE             01/01/2026");
-  lines.push(`END_TIME             ${String(Math.min(23, Math.max(1, Math.round(stormDurationHr + 2)))).padStart(2, "0")}:00:00`);
+  lines.push(`END_DATE             ${endDateText}`);
+  lines.push(`END_TIME             ${clock(endMin % 1440)}:00`);
   lines.push("REPORT_STEP          00:05:00");
   lines.push("WET_STEP             00:05:00");
   lines.push("DRY_STEP             01:00:00");
@@ -996,7 +1134,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
 
   lines.push("[RAINGAGES]");
   lines.push(";;Name           Format    Interval SCF      Source");
-  lines.push("RG1              INTENSITY 0:05     1.0      TIMESERIES DESIGN_STORM");
+  lines.push(`RG1              INTENSITY ${clock(storm.stepMin).padEnd(8)} 1.0      TIMESERIES DESIGN_STORM`);
   lines.push("");
 
   lines.push("[SUBCATCHMENTS]");
@@ -1076,22 +1214,12 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   }
   lines.push("");
 
-  // Synthetic design storm rainfall block derived from the network's design intensity.
-  const peakIntensity =
-    hydraulics.structures.reduce((m, s) => Math.max(m, s.intensityInPerHr), 0) || 4.0;
   lines.push("[TIMESERIES]");
   lines.push(";;Name           Date       Time       Value");
-  const totalSteps = Math.max(6, Math.round((stormDurationHr * 60) / 5));
-  for (let i = 0; i <= totalSteps; i++) {
-    const totalMin = i * 5;
-    const hh = String(Math.floor(totalMin / 60)).padStart(2, "0");
-    const mm = String(totalMin % 60).padStart(2, "0");
-    const frac = i / totalSteps;
-    // Alternating-block-style triangular peak at midpoint.
-    const weight = frac <= 0.5 ? frac * 2 : (1 - frac) * 2;
-    const val = i === totalSteps ? 0 : Math.max(0.1, peakIntensity * (0.25 + 0.75 * weight));
-    lines.push(`DESIGN_STORM                ${hh}:${mm}      ${val.toFixed(3)}`);
+  for (const block of storm.blocks) {
+    lines.push(`DESIGN_STORM                ${clock(block.startMin)}      ${to(block.intensity, "in/h").toFixed(4)}`);
   }
+  lines.push(`DESIGN_STORM                ${clock(storm.durationMin)}      0.0000`);
   lines.push("");
 
   lines.push("[REPORT]");

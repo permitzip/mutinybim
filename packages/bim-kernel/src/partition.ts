@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Changeset } from "./changeset";
-import { disciplineCovers, disciplineLabel, disciplineWriteProblem } from "./disciplines/registry";
+import { disciplineCovers, disciplineLabel, disciplineWriteFeature, disciplineWriteProblem } from "./disciplines/registry";
+import { DISCIPLINES_REGISTRY_FEATURE } from "./disciplines/types";
+import type { UpgradePolicy } from "./schema-version/registry";
 import { isRegistryIdShape } from "./ids";
 import { connectionEndSlots, elementEntries, elementOrder, recordSlots } from "./store";
 import { DEFAULT_PARTITION, type BimElement, type Connection, type Discipline, type KnownDiscipline, type ModelState, type Partition } from "./types";
@@ -49,6 +51,12 @@ export function disciplineWords(value: string, known?: Readonly<Record<KnownDisc
 /** The protocol feature for partitions stored with a class discipline beyond the six. */
 export const PARTITION_DISCIPLINES_FEATURE = "partition:class_disciplines";
 
+/** A peer must read both generations of discipline ids before the registry can be used. */
+export function canStoreDiscipline(id: string, reads: UpgradePolicy): boolean {
+  const feature = disciplineWriteFeature(id);
+  return feature === null || (reads(PARTITION_DISCIPLINES_FEATURE) && (feature === PARTITION_DISCIPLINES_FEATURE || reads(DISCIPLINES_REGISTRY_FEATURE)));
+}
+
 /** Class disciplines a partition may store beside the six (registry/types.ts `CLASS_DISCIPLINES`). */
 const EXTRA_STORED: ReadonlySet<string> = new Set(["civil", "general_contracting", "documentation", "general"]);
 
@@ -94,10 +102,25 @@ export type Interest = z.infer<typeof interestSchema>;
  * part on any level can always find its level and its type.
  */
 export const GLOBAL_LEVEL = "*";
+/** Zone every view, sheet and sheet item lives in, so an area load can include or skip documents. */
+export const DOCUMENT_ZONE = "documents";
 export const GLOBAL_PARTITION: Partition = { level: GLOBAL_LEVEL, zone: "*", discipline: "architecture" };
 
+/**
+ * Kinds that always belong to the whole model. A record of one stored without
+ * a partition (IFC and LandXML imports wrote their levels and part types so) is
+ * read as global, not as `DEFAULT_PARTITION`, so models saved with one need no
+ * rewrite.
+ */
+const WHOLE_MODEL_KINDS: ReadonlySet<string> = new Set(["level", "part_type"]);
+
+/** Whether a record states no partition and is global because of its kind. */
+export function isGlobalByKind(el: BimElement): boolean {
+  return !el.partition && WHOLE_MODEL_KINDS.has(el.kind);
+}
+
 export function partitionOf(el: BimElement): Partition {
-  return el.partition ?? DEFAULT_PARTITION;
+  return el.partition ?? (WHOLE_MODEL_KINDS.has(el.kind) ? GLOBAL_PARTITION : DEFAULT_PARTITION);
 }
 
 /** Stable string form, `level|zone|discipline`. Backends use it as a channel / row key. */
@@ -332,9 +355,8 @@ function partitionIndexOf(model: Pick<ModelState, "elements" | "connections">): 
 
 /**
  * Carry `from`'s partition index to `to` when `to` differs only in the listed
- * elements, each of which either stayed in its partition or is new (appended
- * in element order, as every command adds). New elements copy only the groups
- * they join. Anything else is re-indexed on the next slice.
+ * elements. Additions in element order and removals copy only the groups
+ * they touch. A change of partition is re-indexed on the next slice.
  */
 export function sharePartitionIndex(
   from: Readonly<Record<string, BimElement>>,
@@ -344,21 +366,43 @@ export function sharePartitionIndex(
   const index = partitionIndexes.get(from);
   if (!index || from === to) return false;
   const added: Array<[string, BimElement]> = [];
+  const removed = new Map<string, Set<string>>();
   for (const id of changedIds) {
     const a = from[id];
     const b = to[id];
-    // Removed: the shared group lists keep the id; a slice skips ids the record does not hold.
-    if (a && !b) continue;
+    if (a && !b) {
+      // A redo can reinsert this id at a new slot. Keeping the old slot
+      // would make both slots resolve to the same live record.
+      const key = partitionKey(partitionOf(a));
+      let ids = removed.get(key);
+      if (!ids) removed.set(key, ids = new Set());
+      ids.add(id);
+      continue;
+    }
     if (!b) return false;
     if (!a) added.push([id, b]);
     else if (partitionKey(partitionOf(a)) !== partitionKey(partitionOf(b))) return false;
   }
-  if (added.length === 0) {
+  if (!added.length && !removed.size) {
     partitionIndexes.set(to, index);
     return true;
   }
-  const order = elementOrder(to);
   const groups = new Map(index.groups);
+  for (const [key, dropped] of removed) {
+    const group = groups.get(key);
+    if (!group) return false;
+    const ids: string[] = [];
+    const pos = group.pos.filter((_, i) => {
+      const id = group.ids[i];
+      if (id === undefined) throw new Error("The partition index has a position with no element id.");
+      if (dropped.has(id)) return false;
+      ids.push(id);
+      return true;
+    });
+    if (ids.length) groups.set(key, { ...group, pos, ids });
+    else groups.delete(key);
+  }
+  const order = elementOrder(to);
   for (const [id, el] of added) {
     const at = order.get(id);
     if (at === undefined) return false;

@@ -1,3 +1,4 @@
+import { isReadonlyArray } from "../is-readonly-array";
 import type { AuthoredWrite } from "../command-core";
 import type { TrackedReader } from "../model";
 import { networkOf } from "../network";
@@ -5,10 +6,14 @@ import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { elementKindTable } from "../registry/element-kind-point";
 import { registerRevisionCarry } from "../revision-carry";
+import { cellRange, firstCells } from "../spaces/cell-range";
 import { elementsOfKind, recordsOfKinds } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { LINE_JOIN_POINT, type LineJoinRow } from "./contract";
+import { keepOpeningsInPlace } from "./hosted-openings";
+import { keepRecessesInPlace } from "./keep-recesses";
 import { lineLevelId } from "./rows";
+import { rebaseWallMounts } from "./wall-mounts";
 import { lineMeetingsOf } from "./solve";
 
 /**
@@ -129,26 +134,34 @@ function carry(before: Elements, working: Record<string, BimElement>, moved: Rea
     const d = moved?.get(id);
     const now: Ends | undefined = d ? { start: add(was.start, d), end: add(was.end, d) } : reshaped?.get(id);
     if (!now) continue;
+    // First keep a moved end that stopped on a still line's face on that face: the
+    // end's real position is decided here, and only then can a corner be carried.
     for (const m of meetings.atEnds) {
-      if (ids.has(m.otherId)) continue;
+      if (ids.has(m.otherId) || m.otherEnd !== null || !d) continue;
       const p0 = m.end === "start" ? was.start : was.end;
-      const dEnd = d ?? sub(m.end === "start" ? now.start : now.end, p0);
-      // Reshaping: an end that stayed put carries nothing.
-      if (!d && dEnd.x === 0 && dEnd.y === 0) continue;
-      if (m.otherEnd !== null) {
-        // A corner: the other's end goes where this end went.
-        if (writable(m.otherId)) setEnd(m.otherId, m.otherEnd, add(p0, dEnd));
-        continue;
-      }
-      // A dragged end goes where it was dragged, even off a face it stopped on.
-      if (!d) continue;
-      // This end stopped on a still line's face: keep it there, along this line.
       const host = lineIn(before, m.otherId);
       if (!host || !writable(id)) continue;
       const face = shifted(host, sideOffset(host, p0));
       const mine = current(id) ?? now;
       const q = meet(mine.start, dirOf(mine), face.start, dirOf(face));
-      if (q && within(host, q, 0)) setEnd(id, m.end, q);
+      if (q && within(host, q, 0)) {
+        // The move and the endpoints each round to 0.001 mm. For an axial
+        // translation this can leave a spurious small sideways component.
+        // Preserve an intentional one-grid-step slide along the host.
+        const drift = Math.hypot(q.x - p0.x, q.y - p0.y);
+        setEnd(id, m.end, drift < 0.001 - 1e-9 ? p0 : q);
+      }
+    }
+    for (const m of meetings.atEnds) {
+      if (ids.has(m.otherId)) continue;
+      const p0 = m.end === "start" ? was.start : was.end;
+      // Where this end actually is once the face above has had its say: a moved end
+      // clamped back onto a still face went nowhere, so it carries nothing.
+      const endNow = m.end === "start" ? (current(id) ?? now).start : (current(id) ?? now).end;
+      const dEnd = d ? sub(endNow, p0) : sub(m.end === "start" ? now.start : now.end, p0);
+      if (dEnd.x === 0 && dEnd.y === 0) continue;
+      // A corner: the other's end goes where this end went.
+      if (m.otherEnd !== null && writable(m.otherId)) setEnd(m.otherId, m.otherEnd, add(p0, dEnd));
     }
     for (const f of meetings.onFace) {
       if (ids.has(f.otherId) || !writable(f.otherId)) continue;
@@ -185,8 +198,12 @@ const isPoint = (v: unknown): v is Vec2 => typeof v === "object" && v !== null &
  * (and what is hosted on or tagged to it, so `finish` re-derives them) and
  * author its new line.
  */
-export function carryJoinedEndsOfMove(model: ModelState, reader: TrackedReader, working: Record<string, BimElement>, touched: { add(id: ElementId): unknown }, authored: AuthoredWrite[], moved: ReadonlyMap<string, Vec2>): void {
-  recordCarried(model, reader, working, touched, authored, carryJoinedEnds(model.elements, working, moved));
+export function carryJoinedEndsOfMove(model: ModelState, reader: TrackedReader, working: Record<string, BimElement>, touched: { add(id: ElementId): unknown }, authored: AuthoredWrite[], moved: ReadonlyMap<string, Vec2>, requestedOffsets?: ReadonlyMap<ElementId, number>): void {
+  const carried = carryJoinedEnds(model.elements, working, moved);
+  recordCarried(model, reader, working, touched, authored, carried);
+  keepRecessesInPlace(model.elements, working, carried, moved);
+  keepOpeningsInPlace(reader, working, touched, authored, carried, moved, requestedOffsets);
+  rebaseWallMounts(reader, working, touched, authored, carried, moved);
   recordCarried(model, reader, working, touched, authored, carryBoundaryOutlines(model.elements, working, moved));
 }
 
@@ -198,6 +215,8 @@ export function carryJoinedEndsOfMove(model: ModelState, reader: TrackedReader, 
  */
 const AREA_CELL_MM = 4000;
 const AREA_MAX_CELLS = 256;
+/** A moved wall over more cells than this (about 1 km square) reads only the cells where an area boundary starts. */
+const WALL_MAX_CELLS = 65_536;
 const AREA_MAX_DEPTH = 64;
 const NO_IDS: readonly string[] = Object.freeze([]);
 
@@ -234,8 +253,8 @@ function areaKindsIn(set: PackSet): readonly string[] {
 
 function outlineOfArea(el: BimElement): readonly Vec2[] | undefined {
   const rec = el as BimElement & { readonly outline?: readonly Vec2[]; readonly placement?: { readonly kind: string; readonly outline?: readonly Vec2[] } };
-  if (Array.isArray(rec.outline) && rec.outline.length >= 3) return rec.outline;
-  if (rec.placement?.kind === "area" && Array.isArray(rec.placement.outline) && rec.placement.outline.length >= 3) return rec.placement.outline;
+  if (isReadonlyArray(rec.outline) && rec.outline.length >= 3) return rec.outline;
+  if (rec.placement?.kind === "area" && isReadonlyArray(rec.placement.outline) && rec.placement.outline.length >= 3) return rec.placement.outline;
   return undefined;
 }
 
@@ -262,12 +281,9 @@ function areaEntryOf(el: BimElement, kindSet: ReadonlySet<string>, levelsByName:
     if (p.y > maxY) maxY = p.y;
   }
   if (!Number.isFinite(minX + minY + maxX + maxY)) return null;
-  const x0 = Math.floor(minX / AREA_CELL_MM);
-  const x1 = Math.floor(maxX / AREA_CELL_MM);
-  const y0 = Math.floor(minY / AREA_CELL_MM);
-  const y1 = Math.floor(maxY / AREA_CELL_MM);
+  const { x0, x1, y0, y1, count } = cellRange({ minX, minY, maxX, maxY }, AREA_CELL_MM);
   let cells: string[] | null = null;
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) <= AREA_MAX_CELLS) {
+  if (count <= AREA_MAX_CELLS) {
     cells = [];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) cells.push(`${x}|${y}`);
   }
@@ -447,7 +463,8 @@ function carryBoundaryOutlines(before: Elements, working: Record<string, BimElem
     const nx = -uy;
     const ny = ux;
     const dn = d.x * nx + d.y * ny;
-    if (Math.abs(dn) < 0.5) continue;
+    // A wall without real coordinates or thickness has no edge to carry.
+    if (!Number.isFinite(dn) || !Number.isFinite(el.thickness) || Math.abs(dn) < 0.5) continue;
     const levelId = lineLevelId(el, before);
     const topLevelId = el.placement && "topLevelId" in el.placement && el.placement.topLevelId ? el.placement.topLevelId : "";
     const halfT = el.thickness / 2;
@@ -476,10 +493,15 @@ function carryBoundaryOutlines(before: Elements, working: Record<string, BimElem
   const layer = areaLayerFor(before, set);
   const candidateIds = new Set<string>(layer.wide);
   for (const w of wallMoves) {
-    const x0 = Math.floor(w.minX / AREA_CELL_MM);
-    const x1 = Math.floor(w.maxX / AREA_CELL_MM);
-    const y0 = Math.floor(w.minY / AREA_CELL_MM);
-    const y1 = Math.floor(w.maxY / AREA_CELL_MM);
+    const range = cellRange(w, AREA_CELL_MM);
+    const { x0, x1, y0, y1, count } = range;
+    if (count > WALL_MAX_CELLS) {
+      // An entry a later revision replaced only adds a cell to read, and the cells list what is there now.
+      const boxes: AreaEntry[] = [];
+      for (let l: AreaLayer | null = layer; l; l = l.parent) for (const e of l.entries.values()) if (e) boxes.push(e);
+      for (const [x, y] of firstCells(range, boxes, AREA_CELL_MM)) for (const id of lookupAreaCell(layer, `${x}|${y}`)) candidateIds.add(id);
+      continue;
+    }
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
         for (const id of lookupAreaCell(layer, `${x}|${y}`)) candidateIds.add(id);
@@ -511,8 +533,9 @@ function carryBoundaryOutlines(before: Elements, working: Record<string, BimElem
       const tol = w.tol;
       for (let i = 0; i < n; i++) {
         const cur = pts ?? rawOutline;
-        const a = cur[i]!;
-        const b = cur[(i + 1) % n]!;
+        const a = cur[i];
+        const b = cur[(i + 1) % n];
+        if (!a || !b) throw new RangeError(`The outline of ${id} is missing a corner.`);
         const edx = b.x - a.x;
         const edy = b.y - a.y;
         const elen = Math.hypot(edx, edy);
@@ -553,6 +576,8 @@ function carryBoundaryOutlines(before: Elements, working: Record<string, BimElem
 export function carryJoinedEndsOfReshapeCommand(model: ModelState, reader: TrackedReader, working: Record<string, BimElement>, touched: { add(id: ElementId): unknown }, authored: AuthoredWrite[], reshaped: ReadonlyMap<string, Ends>): readonly ElementId[] {
   const carried = carryJoinedEndsOfReshape(model.elements, working, reshaped);
   recordCarried(model, reader, working, touched, authored, carried);
+  keepRecessesInPlace(model.elements, working, carried, reshaped);
+  keepOpeningsInPlace(reader, working, touched, authored, carried, reshaped);
   return carried;
 }
 

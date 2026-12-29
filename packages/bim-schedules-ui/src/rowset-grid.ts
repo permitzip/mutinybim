@@ -28,6 +28,7 @@ function childRowKey(parentKey: string, expandColumn: string, childKey: string):
 
 export interface GridModelInput {
   readonly rowSet: RowSet;
+  readonly editBlocked?: string | null;
   readonly units: ScheduleUnits;
   readonly expanded: ReadonlySet<string>;
   readonly overlays: ReadonlyMap<string, CellOverlay>;
@@ -180,7 +181,7 @@ export function buildGridModel(input: GridModelInput): GridModel {
 
   const colIndexById = new Map(cols.map((c, i) => [c.id, i] as const));
   /** Parent column index → sub-table column: `under` first, then the remaining columns in order. */
-  const childAt: (RowSetColumn | undefined)[] = new Array(cols.length);
+  const childAt = new Array<RowSetColumn | undefined>(cols.length);
   if (expandColumn?.childColumns) {
     const rest: RowSetColumn[] = [];
     for (const cc of expandColumn.childColumns) {
@@ -203,6 +204,7 @@ export function buildGridModel(input: GridModelInput): GridModel {
       else cell = { ...cell, state: "held", heldBy: overlay.heldBy, display: overlay.text };
     }
     if (other) cell = { ...cell, presence: { name: other.actor.name, color: other.actor.color } };
+    if (input.editBlocked && cell.state !== "locked") return { ...cell, state: "locked", lockedReason: input.editBlocked };
     if (cell.state === "locked") {
       const explain = explanations.get(key);
       cell = {

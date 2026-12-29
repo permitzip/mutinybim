@@ -14,7 +14,13 @@ import { VERTICAL_RUN_SETTINGS_ID, type NamedVerticalRun, type VerticalRunElemen
 
 const id = z.string().trim().min(1).max(200);
 const number = z.string().trim().min(1).max(12);
-const code = z.string().trim().min(1).max(24);
+const code = z.string().trim().min(1).max(24, "the code is at most 24 characters; shorten it");
+/**
+ * The rooms code a stack's tag prints ("K/L"). A stack can serve many rooms ("K/L/B1/B2/MBR/PWD/LAUND"), so it
+ * takes as many characters as a name does; a longer one is refused with the limit, not a bare zod reason (#1297).
+ */
+const SERVES_MAX = 60;
+const servesCode = z.string().trim().min(1).max(SERVES_MAX, `the rooms code is at most ${SERVES_MAX} characters; shorten it`);
 
 const stackInput = z
   .object({
@@ -26,7 +32,7 @@ const stackInput = z
     number: number.optional(),
     name: z.string().trim().min(1).max(60).optional(),
     systemCode: code.optional(),
-    serves: code.optional(),
+    serves: servesCode.optional(),
   })
   .strict();
 
@@ -42,7 +48,7 @@ export const verticalRunCommandSchemas = [
       /** `null`: back to the letter from the pipe system. */
       systemCode: code.nullable().optional(),
       /** `null`: back to the rooms its branches reach. */
-      serves: code.nullable().optional(),
+      serves: servesCode.nullable().optional(),
       /** Point the name at the run through this pipe (the old pipe was redrawn). */
       pipeId: id.optional(),
     })
@@ -125,7 +131,13 @@ function refuseNumberTaken(model: ModelState, num: string, self: ElementId, made
   const inBatch = made.get(k);
   if (inBatch && inBatch !== self) refuse("already_exists", `Two stacks in this request are both number ${num}. Number them apart`, [self, inBatch]);
   const other = namedVerticalRuns(model.elements).find((r) => r.number.trim().toLowerCase() === k && r.id !== self);
-  if (other) refuse("already_exists", `Stack ${num} already exists. Give this one another number, or renumber stack ${num} first`, [self, other.id]);
+  if (!other) return;
+  // A stack whose pipe was deleted or redrawn drops out of the stack list but keeps its number: say so, and how to free it (#1121).
+  if (!chainAt(model.elements, other.pipeId, stackFilter)) {
+    const why = model.elements[other.pipeId] ? "is no longer vertical sanitary, vent, storm, or condensate pipe" : "was deleted or redrawn";
+    refuse("already_exists", `Stack ${other.number} already exists, but its pipe ${other.pipeId} ${why}. Point it at one of the stack's pipes (edit_stack ${other.id} with pipeId; in a script, plumbing.manageStack action "edit"), or remove its name (delete_stacks) first`, [self, other.id]);
+  }
+  refuse("already_exists", `Stack ${num} already exists. Give this one another number, or renumber stack ${num} first`, [self, other.id]);
 }
 
 function refuseRunNamed(model: ModelState, members: ReadonlySet<string>, self: ElementId, runsInBatch: ReadonlyMap<ElementId, ReadonlySet<string>>): void {

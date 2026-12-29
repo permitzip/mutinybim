@@ -64,6 +64,10 @@ export type DiagramLabelKind = (typeof DIAGRAM_LABEL_KINDS)[number];
 const idSchema = z.string().trim().min(1).max(80);
 const text = z.string().trim().min(1).max(120);
 
+/** The corners a piping isometric can be seen from. */
+export const ISOMETRIC_AZIMUTHS = ["sw", "se", "nw", "ne"] as const;
+export type IsometricAzimuth = (typeof ISOMETRIC_AZIMUTHS)[number];
+
 export const diagramHintsSchema = z
   .object({
     orientation: z.enum(ONE_LINE_ORIENTATIONS),
@@ -112,18 +116,30 @@ export const diagramHintsSchema = z
     phaseScope: z.enum(["all", "new", "existing", "demolition"]),
     /** Specific equipment element ids to always include as diagram loads (bypassing minLoadRatingA / showLoads). */
     includeEquipmentIds: z.array(idSchema).max(200),
-    /** Specific equipment element ids to exclude from diagram loads even when they match minLoadRatingA. */
+    /** Specific equipment element ids to exclude from diagram loads even when they match minLoadRatingA. A controls diagram leaves these devices and loads off. */
     excludeEquipmentIds: z.array(idSchema).max(200),
-    /** Target maximum diagram paper width (mm) for wide risers (e.g. 820 mm for ARCH D). Absent: unconstrained natural width. */
+    /** Target maximum diagram paper width (mm) for wide risers (e.g. 820 mm for ARCH D). A power riser tightens, then wraps onto rows to stay within it. Absent: unconstrained natural width. */
     maxWidthMm: z.number().finite().min(80).max(5000),
     /** Tighten horizontal column and stack spacing for dense multi-stack risers. Absent: standard spacing. */
     compact: z.boolean(),
+    /** 1-based sheet index when splitting a wide diagram across multiple sheets. Absent: single sheet. */
+    sheetIndex: z.number().int().min(1).max(20).optional(),
+    /** Total number of sheets across which a wide diagram is split. Absent: single sheet. */
+    sheetCount: z.number().int().min(1).max(20).optional(),
+    /** Optional display labels for each sheet in 1-based order, used on continuation callouts. */
+    sheetNumbers: z.array(z.string().trim().min(1).max(24)).max(20).optional(),
     /** Draw internal part sections inside composable schematic blocks. Absent: true for composable parts. */
     showInternalSections: z.boolean(),
     /** Draw logical control and signal links alongside physical flow paths on system schematics. Absent: true. */
     showControls: z.boolean(),
     /** Filter a system schematic to a named scope or subsystem group (add-on defined). */
     systemScope: z.string().trim().min(1).max(40),
+    /** The corner a piping isometric is seen from. Absent: `sw`. Written only when every peer advertises `DIAGRAM_PIPING_HINTS_FEATURE`, like the two below. */
+    azimuth: z.enum(ISOMETRIC_AZIMUTHS),
+    /** Mark each floor, with its name and height, where a standing pipe of a piping isometric passes it. Absent: off. */
+    showFloorDatums: z.boolean(),
+    /** Show ceilings and other levels that are not storeys on a piping riser, and with `showFloorDatums` on an isometric. Absent: only those with equipment on them. */
+    showCeilingLevels: z.boolean(),
   })
   .partial()
   .strict();
@@ -136,6 +152,8 @@ export const DIAGRAM_FILTERS_FEATURE = "diagrams:filters";
 export const DIAGRAM_LINK_LOADS_FEATURE = "diagrams:link_loads";
 /** Peers that store composable schematic hints (`showInternalSections`, `showControls`, `systemScope`). */
 export const DIAGRAM_SCHEMATIC_HINTS_FEATURE = "diagrams:schematic_hints";
+/** Peers that store a piping isometric's viewing corner, its floor marks and a riser's ceiling levels (`azimuth`, `showFloorDatums`, `showCeilingLevels`). */
+export const DIAGRAM_PIPING_HINTS_FEATURE = "diagrams:piping_hints";
 
 export const diagramDefinitionSchema = z
   .object({ kind: z.string().max(80).regex(DIAGRAM_KIND_ID, "A diagram kind is lower case words with underscores (an add-on's own: <pack>.<name>)."), hints: diagramHintsSchema.optional() })
@@ -145,12 +163,12 @@ export const diagramDefinitionSchema = z
 export const DEFAULT_DIAGRAM_LABELS: Readonly<Record<DiagramDetail, Readonly<Record<DiagramLabelKind, readonly string[]>>>> = {
   full: {
     bus: ["{name}", "{bus_rating}A BUS {mains_text}", "{voltage_system} {phases_wires}", "{enclosure} {kaic}"],
-    transformer: ["{name}", "{kva} KVA", "{primary_system} - {secondary_system}", "{enclosure}"],
+    transformer: ["{name}", "[{kva} KVA]", "{primary_system} - {secondary_system}", "{enclosure}"],
     equipment: ["{name}", "{voltage_system} {phases_wires}", "{enclosure}"],
   },
   schematic: {
     bus: ["{name}", "{bus_rating}A BUS", "{voltage_system}"],
-    transformer: ["{name}", "{kva} KVA"],
+    transformer: ["{name}", "[{kva} KVA]"],
     equipment: ["{name}"],
   },
 };

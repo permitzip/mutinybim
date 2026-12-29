@@ -1,9 +1,10 @@
-import { connectionTypeOf, linkAdapterId, linkDesign, paramValue, partConnectionTypeName, resolveConnectors, serviceLinkName, typicalMultiplier, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { linkAdapterId, linkDesign, serviceLinkName, typicalMultiplier, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
-import { linkLoad } from "./circuiting/link-load";
+import { hasAssignedLoad, linkLoad } from "./circuiting/link-load";
+import type { LinkLoad } from "./connections/engine";
 import { electricalLoadOf, isDemolished } from "./connections/loads";
 import { electricalConnections, isCircuitableLoad } from "./connections/panel";
-import { distributionOf, electricalName } from "./connections/systems";
+import { distributionOf, electricalName, feedsDistribution } from "./connections/systems";
 
 /**
  * What the electrical add-on says about a planned row in the Not placed yet
@@ -41,27 +42,22 @@ function sourceWords(model: ModelState, link: ServiceLink): { source: string; po
   return { source, ...(slots.length > 0 ? { positions: `${slots.length === 1 ? "slot" : "slots"} ${slots.join(", ")}` } : {}) };
 }
 
-/** Motor horsepower left unresolved under connected-load-only rules (no explicit VA/W/MCA/FLA and no NEC motor table). */
-function unresolvedMotorHpOf(elements: ModelState["elements"], link: ServiceLink, member: { readonly elementId: string; readonly connector: string }): number {
-  const part = elements[member.elementId];
-  if (part?.kind !== "part" || isDemolished(elements, part)) return 0;
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return 0;
-  if (electricalLoadOf(elements, link, member, "").from !== "none") return 0;
-  const connectors = resolveConnectors(type.definition, part.values).filter((c) => c.domain === "electrical");
-  const connector = connectors.find((c) => c.id === member.connector);
-  const ctValue = partConnectionTypeName(elements, part);
-  const ct = ctValue !== null && (connectors.length === 0 || connectors[0]?.id === member.connector) ? connectionTypeOf(elements, ctValue) : null;
-  const hpFromParam = (name: string): number | null => {
-    const v = paramValue(type.definition, part.values, name);
-    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
-  };
-  return (ct?.motorHp && ct.motorHp > 0 ? ct.motorHp : null) ?? (connector?.motorHp && connector.motorHp > 0 ? connector.motorHp : null) ?? hpFromParam("motor_hp") ?? hpFromParam("hp") ?? 0;
-}
-
 interface LinkLoadCompleteness {
   missingMembers: boolean;
+  unquantified: number;
   unresolvedMotorHp: number;
+  /** What lacks load data, in words: "RTU-1 (no VA, watts or MCA)", "panel LP-2 (no circuits and no assigned load)". */
+  missing: string[];
+}
+
+/** At most this many missing items are named; the rest are counted. */
+const MISSING_NAMED = 5;
+
+/** "unknown: RTU-1 has no VA, watts or MCA" — what is missing, so the reader knows what to record. */
+function unknownText(state: LinkLoadCompleteness): string {
+  const named = state.missing.slice(0, MISSING_NAMED);
+  const more = state.missing.length - named.length;
+  return named.length === 0 ? "unknown (missing load data)" : `unknown (missing load data: ${named.join("; ")}${more > 0 ? `; and ${more} more` : ""})`;
 }
 
 /**
@@ -71,9 +67,16 @@ interface LinkLoadCompleteness {
  * (which needs an NEC edition's full-load current table).
  */
 function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, visited = new Set<string>(), scale = 1): LinkLoadCompleteness {
-  const out: LinkLoadCompleteness = { missingMembers: false, unresolvedMotorHp: 0 };
+  const out: LinkLoadCompleteness = { missingMembers: false, unquantified: 0, unresolvedMotorHp: 0, missing: [] };
   if (visited.has(link.id)) return out;
   visited.add(link.id);
+  // A spare branch carries zero. A feeder without a destination lacks evidence.
+  if (link.role === "feeder" && link.members.length === 0) {
+    out.unquantified++;
+    out.missing.push(`${serviceLinkName(elements, link)} feeds nothing`);
+  }
+  // A bus link (a cross-bus to a switchboard section) carries the section's loads, like a feeder.
+  const feeds = feedsDistribution(elements, link);
   const source = elements[link.source.elementId];
   if (source?.kind !== "part") {
     out.missingMembers = true;
@@ -86,12 +89,14 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
       continue;
     }
     if (member.kind !== "part") continue;
-    if (elements[member.typeId]?.kind !== "part_type") {
+    const type = elements[member.typeId];
+    if (type?.kind !== "part_type") {
       out.missingMembers = true;
       continue;
     }
     const mult = scale * typicalMultiplier(elements, member, source).count;
-    if (link.role === "feeder") {
+    if (feeds) {
+      let hasDownstream = false;
       for (const subId of member.feeds ?? []) {
         const sub = elements[subId];
         if (!sub) {
@@ -99,16 +104,50 @@ function inspectLinkLoad(elements: ModelState["elements"], link: ServiceLink, vi
           continue;
         }
         if (sub.kind === "service_link" && linkAdapterId(sub) === "electrical") {
+          hasDownstream = true;
           const nested = inspectLinkLoad(elements, sub, visited, mult);
           if (nested.missingMembers) out.missingMembers = true;
+          out.unquantified += nested.unquantified;
           out.unresolvedMotorHp += nested.unresolvedMotorHp;
+          out.missing.push(...nested.missing);
         }
       }
+      if (!hasDownstream && !isDemolished(elements, member) && !hasAssignedLoad(elements, member.id)) {
+        out.unquantified++;
+        out.missing.push(`${electricalName(elements, member)} has no circuits and no assigned load`);
+      }
     } else {
-      out.unresolvedMotorHp += unresolvedMotorHpOf(elements, link, m) * mult;
+      const load = electricalLoadOf(elements, link, m, "");
+      if (load.demolished || load.from !== "none") continue;
+      if (load.unresolvedMotorHp) out.unresolvedMotorHp += load.unresolvedMotorHp * mult;
+      else {
+        out.unquantified++;
+        out.missing.push(`${electricalName(elements, member)} on ${serviceLinkName(elements, link)} has no VA, watts, MCA or connection type load`);
+      }
     }
   }
   return out;
+}
+
+/** Single-row queries and panel inventory share evidence without exposing sizing. */
+export function connectedLoadFacts(model: ModelState, link: ServiceLink, known?: LinkLoad) {
+  const state = inspectLinkLoad(model.elements, link);
+  const unknown = { connected_load_complete: false };
+  if (state.missingMembers) return { ...unknown, connected_load: "not shown (partial area slice; read without level/zone filter for full load)" };
+  if (state.unquantified) return { ...unknown, connected_load: unknownText(state), unquantified_loads: state.unquantified };
+  const load = known ?? linkLoad(model, link.id);
+  if (!load) return unknown;
+  const va = Math.round(load.inventory.va);
+  if (state.unresolvedMotorHp > 0) {
+    const hp = Math.round(state.unresolvedMotorHp * 100) / 100;
+    return { ...unknown, connected_load: `${va > 0 ? va + " VA + " : ""}${hp} hp motor load (pass nec_edition to electrical.loads for motor table VA)` };
+  }
+  if (load.incomplete) {
+    const fed = load.feeds ? model.elements[load.feeds] : undefined;
+    const where = fed?.kind === "part" ? `the circuits and feeders below ${electricalName(model.elements, fed)}` : `the devices on ${load.name}`;
+    return { ...unknown, connected_load: `unknown (missing load data: check ${where} with electrical.load_inventory)` };
+  }
+  return { connected_load_complete: true, connected_load_va: va };
 }
 
 /**
@@ -127,28 +166,13 @@ export const ELECTRICAL_ELEMENT_ROW_FACTS: PackReadDef = {
     const el = elementId ? model.elements[elementId] : undefined;
     if (el?.kind === "service_link") {
       if (linkAdapterId(el) !== "electrical") return null;
-      const state = inspectLinkLoad(model.elements, el);
-      const load = state.missingMembers ? null : linkLoad(model, el.id);
       const design = linkDesign(el, "electrical") as ElectricalLinkDesign | undefined;
-      const hp = Math.round(state.unresolvedMotorHp * 100) / 100;
-      const loadFacts: Record<string, string | number> = state.missingMembers
-        ? { connected_load: "not shown (partial area slice; read without level/zone filter for full load)" }
-        : !load
-          ? {}
-          : hp > 0
-            ? {
-                connected_load:
-                  Math.round(load.inventory.va) > 0
-                    ? `${Math.round(load.inventory.va)} VA + ${hp} hp motor load (pass nec_edition to electrical.loads for motor table VA)`
-                    : `${hp} hp motor load (pass nec_edition to electrical.loads for motor table VA)`,
-              }
-            : { connected_load_va: Math.round(load.inventory.va) };
       return {
         facts: {
           role: el.role === "branch" ? "branch circuit" : el.role,
           ...sourceWords(model, el),
           ...(typeof design?.ratingA === "number" ? { breaker_a: design.ratingA } : {}),
-          ...loadFacts,
+          ...connectedLoadFacts(model, el),
         },
       };
     }

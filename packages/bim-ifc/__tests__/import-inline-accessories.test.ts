@@ -4,17 +4,18 @@
  * An inline item on a pipe (a valve, a cleanout, a regulator, a drip leg) comes back from our own export as an inline
  * item on its pipe (#258, item 9). The export writes it as a fitting of no listed shape, with a port at each face of
  * its laying length joined to a port of the pipe at the same point (item 5); the import left every one of them on the
- * linked model with "it is a kind of fitting that isn't read from the file yet": 12 across the showcase and the two
+ * linked model with "it is a kind of fitting that isn't read from the file yet" across the showcase and the two
  * plumbing examples.
  *
  * Now each comes back on the pipe it sat on, as far along it, as the same make (the library family its file name
  * says), with no openings of its own, and the pipe lists it again. What still can't come in stays linked with a reason.
  */
 import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, landImport, planIfcImport, validateModel, type BimElement, type IfcImportPlan, type ImportSource, type ModelState, type RunFitting } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { runScript, sliceModel, type ScriptDefinition } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { exportIfc, importIfc, readIfcSource } from "../src";
+import { SHOWCASE_INLINE_ITEMS } from "./showcase-ports-support";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import waterRecirc from "../../bim-script/examples/domestic-water-recirc-pressure-loss";
 import fuelGas from "../../bim-script/examples/fuel-gas-hybrid-pressure";
@@ -51,8 +52,11 @@ function roundTrip(model: ModelState, editSource?: (source: ImportSource) => Imp
 const fittingLine = (plan: IfcImportPlan) => plan.report.classes.find((c) => c.classId === "mep.run_fitting");
 const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
+const SHOWCASE_INLINE_COUNT = SHOWCASE_INLINE_ITEMS.length;
+const freshShowcase = withShowcaseFixture();
+
 const MODELS: ReadonlyArray<readonly [string, () => Promise<ModelState> | ModelState, number]> = [
-  ["the showcase", () => createShowcaseDemoModel("inline-accessories"), 6],
+  ["the showcase", () => freshShowcase("inline-accessories"), SHOWCASE_INLINE_COUNT],
   ["domestic-water-recirc-pressure-loss", () => build(waterRecirc), 3],
   ["fuel-gas-hybrid-pressure", () => build(fuelGas), 3],
 ];
@@ -96,32 +100,37 @@ describe("importIfc: inline items on a pipe come back on their pipe (#258, item 
       expect(on).toHaveLength(count);
       expect(validateModel(landed.model).filter((i) => i.elementIds.some((id) => ids.has(id)))).toEqual([]);
     }
-    landedTotal.push(count);
+    landedTotal.push(items.length);
   });
 
-  it("brings back all 12 across the three models, every setting as it was", () => {
-    expect(landedTotal.reduce((a, b) => a + b, 0)).toBe(12);
+  it("brings back all inline items across the three models, every setting as it was", () => {
+    expect(landedTotal).toEqual(MODELS.map(([, , count]) => count));
     // fuel-gas-hybrid-pressure sets a longer nipple on one drip leg; the file carries it, so it comes back at 101.6 mm.
     expect(changed).toEqual([]);
   });
 
   describe("what can't come in stays linked, in plain words", () => {
+    // Share only the exported text and IDs. Each malformed input gets its own parse and import plan.
+    let fixture: { readonly text: string; readonly ids: readonly string[] } | undefined;
     async function planWith(change: (source: ImportSource, inline: ReadonlySet<string>) => ImportSource) {
-      const model = createShowcaseDemoModel("inline-accessories-less");
-      const out = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
-      const read = readIfcSource(out.text, READ);
-      const inline = new Set(inlineItems(model).map((i) => out.report.globalIds[i.id] ?? ""));
-      return planIfcImport(change(read, inline), { model: empty(), ...PLAN });
+      if (!fixture) {
+        const model = freshShowcase("inline-accessories-less");
+        const out = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
+        const ids = inlineItems(model).map((i) => out.report.globalIds[i.id] ?? "");
+        fixture = { text: out.text, ids: Object.freeze(ids) };
+      }
+      const read = readIfcSource(fixture.text, READ);
+      return planIfcImport(change(read, new Set(fixture.ids)), { model: empty(), ...PLAN });
     }
 
     it("when the file names no make, and no make in force is called what the file calls it", async () => {
       const plan = await planWith((s, inline) => ({ ...s, products: s.products.map((p) => (inline.has(p.sourceId) ? { ...p, name: "Mystery item", objectType: "Mystery item", fittingMake: undefined } : p)) }));
-      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "it sits inline on a run, but no inline item the add-ons in force make is called Mystery item", count: 6 });
+      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "it sits inline on a run, but no inline item the add-ons in force make is called Mystery item", count: SHOWCASE_INLINE_COUNT });
     });
 
     it("when only one of its faces is joined to the run", async () => {
       const plan = await planWith((s, inline) => ({ ...s, products: s.products.map((p) => (inline.has(p.sourceId) ? { ...p, ports: p.ports.slice(0, 1) } : p)) }));
-      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "it sits inline on a run, and the file joins only one of its faces to that run", count: 6 });
+      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "it sits inline on a run, and the file joins only one of its faces to that run", count: SHOWCASE_INLINE_COUNT });
     });
 
     it("when an extra unconnected third opening is present on the fitting", async () => {
@@ -133,7 +142,7 @@ describe("importIfc: inline items on a pipe come back on their pipe (#258, item 
             : p,
         ),
       }));
-      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "the file gives it more than two openings, and an inline item has two", count: 6 });
+      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "the file gives it more than two openings, and an inline item has two", count: SHOWCASE_INLINE_COUNT });
     });
 
     it("when two joins sit on one opening and the other opening is unjoined", async () => {
@@ -152,7 +161,7 @@ describe("importIfc: inline items on a pipe come back on their pipe (#258, item 
           };
         }),
       }));
-      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "one of its openings joins more than one thing", count: 6 });
+      expect(fittingLine(plan)?.linked).toContainEqual({ reason: "one of its openings joins more than one thing", count: SHOWCASE_INLINE_COUNT });
     });
 
     it("when resolved default length overflows the host pipe, leaving only the item linked so the pipe still lands", () => {

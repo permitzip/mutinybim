@@ -1,7 +1,7 @@
 # MutinyBIM model authority. Build context = repo root (deploy.sh stages only
 # what is copied below, because Fly packs the context with the root .dockerignore).
 #   services/bim-authority/deploy.sh <fly config>
-FROM node:22.23.5-bookworm-slim
+FROM public.ecr.aws/docker/library/node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
 WORKDIR /app
 ENV NODE_ENV=production
@@ -12,6 +12,8 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY packages/bim-kernel /app/packages/bim-kernel
 COPY packages/bim-sync /app/packages/bim-sync
+# The kernel's signatures, provenance and content digests.
+COPY packages/bim-authorship /app/packages/bim-authorship
 # The kernel's schedule engine evaluates formulas with typed units at runtime.
 COPY packages/bim-units /app/packages/bim-units
 COPY packages/bim-formula /app/packages/bim-formula
@@ -28,6 +30,7 @@ COPY packages/bim-pack-mechanical /app/packages/bim-pack-mechanical
 COPY packages/bim-pack-thermal /app/packages/bim-pack-thermal
 COPY packages/bim-pack-structural /app/packages/bim-pack-structural
 COPY packages/bim-pack-civil /app/packages/bim-pack-civil
+COPY packages/bim-pack-development /app/packages/bim-pack-development
 COPY packages/bim-pack-architecture /app/packages/bim-pack-architecture
 # Linked-model imports (Propose changes to this model) read IFC on this server.
 COPY packages/bim-ifc /app/packages/bim-ifc

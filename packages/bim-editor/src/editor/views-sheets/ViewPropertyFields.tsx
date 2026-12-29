@@ -2,17 +2,23 @@
 
 import { useState, type ReactNode } from 'react'
 import {
+  CUT_FILLS,
   DEFAULT_CUT_HEIGHT_MM,
   DRAFTING_CATEGORIES,
+  LAYER_JOINT_MAX_SCALE,
+  SURFACE_COLORS,
   VISUAL_STYLES,
   disciplineLabel,
+  fillsFaces,
   isBuildingStoryLevel,
   isRoofDatumLevel,
   listDisciplines,
+  type CutFill,
   type CutPattern,
   type DetailLevel,
   type DraftingCategory,
   type Level,
+  type SurfaceColors,
   type ViewElement,
   type ViewProps,
   type ViewPropsPatch,
@@ -32,9 +38,14 @@ export const DETAIL_LEVELS: readonly DetailLevel[] = ['coarse', 'medium', 'fine'
 export const VISUAL_STYLE_LABEL: Record<VisualStyle, { label: string; hint: string }> = {
   wireframe: { label: 'Wireframe', hint: 'Every edge, nothing hides anything.' },
   hidden_line: { label: 'Hidden line', hint: 'Edges behind nearer elements are hidden.' },
-  shaded: { label: 'Shaded', hint: 'Surfaces filled grey, no edges.' },
-  shaded_edges: { label: 'Shaded with edges', hint: 'Surfaces filled grey with their edges.' },
+  shaded: { label: 'Shaded', hint: 'Surfaces filled in their own colors, no edges.' },
+  shaded_edges: { label: 'Shaded with edges', hint: 'Surfaces filled in their own colors with their edges.' },
   realistic: { label: 'Realistic', hint: 'Physically based materials, procedural/external PBR textures, physical sky, ambient occlusion, and bloom.' },
+}
+
+export const SURFACE_COLORS_LABEL: Record<SurfaceColors, { label: string; hint: string }> = {
+  material: { label: 'Material', hint: 'The same colors as the 3D view. A black and white print turns them gray.' },
+  gray: { label: 'Gray', hint: 'Prints in grays as light or dark as each material. The live model keeps its colors.' },
 }
 
 export const DETAIL_HINT: Record<DetailLevel, string> = {
@@ -44,6 +55,7 @@ export const DETAIL_HINT: Record<DetailLevel, string> = {
 }
 
 export const CUT_PATTERN_LABEL: Record<CutPattern, string> = { cross: 'Cross', solid: 'Solid', hatch: 'Hatch' }
+export const CUT_FILL_LABEL: Record<CutFill, string> = { solid: 'Solid', material: 'By material' }
 
 export const DRAFTING_LABEL: Record<DraftingCategory, string> = {
   detail_lines: 'Detail lines',
@@ -64,8 +76,10 @@ export type QuickProps = Partial<
     ViewPropsPatch,
     | 'hiddenCategories'
     | 'hiddenElementIds'
+    | 'showClearanceOutlines'
     | 'showClearanceLabels'
     | 'hideDeviceMarks'
+    | 'embeddedBeyond'
     | 'hiddenDraftingCategories'
     | 'showHiddenLines'
     | 'hiddenLineCategories'
@@ -130,6 +144,7 @@ export function LinesFields({
 }) {
   const props = view.props ?? {}
   const style = props.visualStyle ?? 'hidden_line'
+  const surfaceColors = props.surfaceColors ?? 'material'
   const detail = props.detailLevel ?? 'medium'
   const hiddenLinesUnavailable = !canEditVisual || style === 'wireframe' || style === 'shaded'
   const globalHidden = props.showHiddenLines === true
@@ -137,6 +152,7 @@ export function LinesFields({
   const isDefaultPrefix = idPrefix === 'vp'
   const planDetails = showPlanDetailOptions ?? (view.viewType === 'floor_plan' || view.viewType === 'ceiling_plan')
   const cutPatternVisible = showCutPattern ?? view.viewType === 'section'
+  const cutFillVisible = showCutPattern ?? (view.viewType === 'section' || view.viewType === 'elevation')
 
   const openVisibilityGraphics = () => {
     const section = document.querySelector('[data-testid="panel-section-vp-visibility-graphics"]')
@@ -184,6 +200,30 @@ export function LinesFields({
               </SelectContent>
             </Select>
             <FieldDescription className="text-xs">{VISUAL_STYLE_LABEL[style].hint}</FieldDescription>
+          </Field>
+        )}
+        {showVisual && fillsFaces(style) && (
+          <Field>
+            <FieldLabel>Surface colors</FieldLabel>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              value={surfaceColors}
+              onValueChange={(v) => {
+                const picked = SURFACE_COLORS.find((c) => c === v)
+                if (picked) set({ surfaceColors: picked }, 'change the surface colors')
+              }}
+              disabled={!canEditVisual}
+              data-testid={isDefaultPrefix ? 'view-surface-colors' : `${idPrefix}-surface-colors`}
+            >
+              {SURFACE_COLORS.map((c) => (
+                <ToggleGroupItem key={c} value={c}>
+                  {SURFACE_COLORS_LABEL[c].label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <FieldDescription className="text-xs">{SURFACE_COLORS_LABEL[surfaceColors].hint}</FieldDescription>
           </Field>
         )}
         {showDetail && (
@@ -248,11 +288,11 @@ export function LinesFields({
             </Field>
             {onOpenTextStyles && (
               <Field>
-                <FieldLabel>Text types</FieldLabel>
+                <FieldLabel>Text styles</FieldLabel>
                 <Button variant="outline" size="sm" className="w-full" onClick={onOpenTextStyles} data-testid="view-open-text-styles">
-                  Edit text types &amp; opaque masks…
+                  Edit text styles…
                 </Button>
-                <FieldDescription className="text-xs">Unified fonts, paper sizes and white backgrounds for device marks, circuit labels and tags.</FieldDescription>
+                <FieldDescription className="text-xs">Fonts, heights and backgrounds for marks, circuit labels, tags, room names and view titles.</FieldDescription>
               </Field>
             )}
             <Field orientation="horizontal">
@@ -414,6 +454,52 @@ export function LinesFields({
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+          </Field>
+        )}
+        {showDetail && view.viewType === 'section' && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id={`${idPrefix}-embedded-beyond`}
+              checked={props.embeddedBeyond === true}
+              disabled={!canEditDetail}
+              data-testid={`${idPrefix}-embedded-beyond`}
+              onCheckedChange={(v) => setQuick({ embeddedBeyond: v === true }, v === true ? 'show embedded parts past the cut' : 'hide embedded parts past the cut')}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor={`${idPrefix}-embedded-beyond`} className="font-normal">
+                Show embedded parts past the cut
+              </FieldLabel>
+              <FieldDescription className="text-xs">
+                Outlines bars, rods and plates inside the concrete this section cuts. Draws at medium or fine detail and 3/8&quot; = 1&apos;-0&quot; (1:32) or larger.
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        )}
+        {showDetail && cutFillVisible && (
+          <Field>
+            <FieldLabel>Cut walls, slabs and roofs</FieldLabel>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              value={props.cutFill ?? 'solid'}
+              disabled={!canEditDetail}
+              aria-label="How cut walls, slabs and roofs are filled"
+              data-testid={`${idPrefix}-cut-fill`}
+              onValueChange={(v) => {
+                const picked = CUT_FILLS.find((c) => c === v)
+                if (picked) set({ cutFill: picked }, 'change the cut fill')
+              }}
+            >
+              {CUT_FILLS.map((c) => (
+                <ToggleGroupItem key={c} value={c}>
+                  {CUT_FILL_LABEL[c]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {props.cutFill === 'material' && (detail !== 'fine' || (props.scale ?? 0) > LAYER_JOINT_MAX_SCALE) && (
+              <FieldDescription className="text-xs">Materials draw at fine detail and 1:50 (1/4&quot; = 1&apos;-0&quot;) or larger. This view prints one grey.</FieldDescription>
+            )}
           </Field>
         )}
         {children}
@@ -603,23 +689,41 @@ export function HeightRangeFields({
 
 /** Shared annotation toggles (clearance labels and repetitive device marks) used by ViewPropertiesPanel and ViewTemplateSection. */
 export function AnnotationsFields({
+  showDeviceMarks = true,
   props,
   canEdit,
   setQuick,
   idPrefix = 'vp',
 }: {
+  showDeviceMarks?: boolean
   props: ViewProps
   canEdit: boolean
   setQuick: (patch: QuickProps, label: string) => void
   idPrefix?: string
 }) {
+  const outlines = props.showClearanceOutlines !== false
   return (
     <FieldGroup className="gap-1.5">
       <Field orientation="horizontal">
         <Checkbox
-          id={`${idPrefix}-clearance-labels`}
-          checked={props.showClearanceLabels !== false}
+          id={`${idPrefix}-clearance-outlines`}
+          checked={outlines}
           disabled={!canEdit}
+          data-testid={`${idPrefix}-clearance-outlines`}
+          onCheckedChange={(v) => setQuick({ showClearanceOutlines: v === true }, v === true ? 'show clearance outlines' : 'hide clearance outlines')}
+        />
+        <FieldContent>
+          <FieldLabel htmlFor={`${idPrefix}-clearance-outlines`} className="font-normal">
+            Show clearance outlines
+          </FieldLabel>
+          <FieldDescription className="text-xs">Draw working and service zones in this view and on its sheets. Equipment and clearance checks stay active.</FieldDescription>
+        </FieldContent>
+      </Field>
+      <Field orientation="horizontal">
+        <Checkbox
+          id={`${idPrefix}-clearance-labels`}
+          checked={outlines && props.showClearanceLabels !== false}
+          disabled={!canEdit || !outlines}
           data-testid={`${idPrefix}-clearance-labels`}
           onCheckedChange={(v) => setQuick({ showClearanceLabels: v === true }, v === true ? 'show clearance labels' : 'hide clearance labels')}
         />
@@ -627,24 +731,26 @@ export function AnnotationsFields({
           <FieldLabel htmlFor={`${idPrefix}-clearance-labels`} className="font-normal">
             Show clearance labels
           </FieldLabel>
-          <FieldDescription className="text-xs">Applies to all trades (working clearances, service access zones, etc.). Uncheck to keep dashed outlines without text.</FieldDescription>
+          <FieldDescription className="text-xs">Show text inside visible clearance outlines.</FieldDescription>
         </FieldContent>
       </Field>
-      <Field orientation="horizontal">
-        <Checkbox
-          id={`${idPrefix}-hide-device-marks`}
-          checked={props.hideDeviceMarks === true}
-          disabled={!canEdit}
-          data-testid={`${idPrefix}-hide-device-marks`}
-          onCheckedChange={(v) => setQuick({ hideDeviceMarks: v === true }, v === true ? 'hide repetitive device marks' : 'show device marks')}
-        />
-        <FieldContent>
-          <FieldLabel htmlFor={`${idPrefix}-hide-device-marks`} className="font-normal">
-            Hide repetitive device marks
-          </FieldLabel>
-          <FieldDescription className="text-xs">Suppresses auto marks on repetitive wall/ceiling devices while keeping major equipment tags.</FieldDescription>
-        </FieldContent>
-      </Field>
+      {showDeviceMarks && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-hide-device-marks`}
+            checked={props.hideDeviceMarks === true}
+            disabled={!canEdit}
+            data-testid={`${idPrefix}-hide-device-marks`}
+            onCheckedChange={(v) => setQuick({ hideDeviceMarks: v === true }, v === true ? 'hide repetitive device marks' : 'show device marks')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-hide-device-marks`} className="font-normal">
+              Hide repetitive device marks
+            </FieldLabel>
+            <FieldDescription className="text-xs">Suppresses auto marks on repetitive wall/ceiling devices while keeping major equipment tags.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
     </FieldGroup>
   )
 }

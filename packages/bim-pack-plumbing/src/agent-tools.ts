@@ -6,6 +6,13 @@
  * edit spine behind an approval. Names, titles, descriptions and argument
  * schemas are frozen.
  */
+import { reviewIndirectWaste } from "./drainage/discharge-review";
+import { reviewExpansionTank } from "./plumbing/expansion-tank-review";
+import { reviewApplianceVent } from "./vents/appliance-vent-review";
+import { reviewCombustionAir } from "./plumbing/combustion-air-review";
+import { reviewHotWaterLoop } from "./plumbing/hot-water-loop-review";
+import { reviewRoofDrainage } from "./drainage/roof-review";
+import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
 import { IFGC_EDITIONS, IPC_EDITIONS } from "@permitzip/bim-calc";
 import type { AgentToolDescriptor, JsonSchemaObject } from "@permitzip/bim-pack/runtime";
@@ -30,7 +37,7 @@ import { projectPipeTypes, projectPlumbingSettings } from "./routing/pipe/plumbi
 export interface PlumbingPackRead {
   readonly id: string;
   readonly label: string;
-  run(model: ModelState, input: unknown): unknown;
+  run(model: ModelState, input: unknown, scope?: PackReadScope): unknown;
 }
 
 function objectInput(shape: z.ZodRawShape): JsonSchemaObject {
@@ -142,21 +149,33 @@ function stackRows(stacks: ReturnType<typeof stacksOf>["stacks"]) {
   }));
 }
 
+function lostRows(lost: ReturnType<typeof stacksOf>["lost"]) {
+  return lost.map((l) => ({ stack_id: l.record.id, number: l.record.number, ...(l.record.name ? { name: l.record.name } : {}), pipe_id: l.record.pipeId, lost: l.reason }));
+}
+
 /** What `stacksRead` adds to the plumbing read; empty when the model has no stacks. */
 export interface StacksRead {
+  readonly stacks_incomplete?: string;
   readonly stacks?: ReturnType<typeof stackRows>;
   readonly stacks_truncated?: number;
+  /** Named stacks whose pipe is gone or no longer a stack: each keeps its number until it is pointed at a pipe again (edit_stack pipeId) or its name is removed (#1121). */
+  readonly stacks_lost_rows?: ReturnType<typeof lostRows>;
+  /** Reason strings retained for existing catalogue readers. */
   readonly stacks_lost?: ReadonlyArray<ReturnType<typeof stacksOf>["lost"][number]["reason"]>;
 }
 
 /** Stacks as the Plumbing tab lists them (r4-plumbing P5): each named stack by number, then drawn runs tall enough to be one. */
-export function stacksRead(model: Pick<ModelState, "elements">): StacksRead {
+export function stacksRead(model: Pick<ModelState, "elements">, scope?: PackReadScope): StacksRead {
+  // The rest of the catalog can still answer a partial read. Only classify missing pipes with the whole chain in scope.
+  if (scope && !["level", "run_segment", "run_fitting", "mep_system", "vertical_run"].every((kind) => scope.holdsAll(kind))) {
+    return { stacks_incomplete: "To list stacks, read levels and include run_segment, run_fitting, mep_system and vertical_run in reads.kinds across the model." };
+  }
   const { stacks, lost } = stacksOf(model.elements);
   if (stacks.length === 0 && lost.length === 0) return {};
   return {
     stacks: stackRows(stacks),
     ...(stacks.length > STACK_ROWS ? { stacks_truncated: stacks.length - STACK_ROWS } : {}),
-    ...(lost.length > 0 ? { stacks_lost: lost.map((l) => l.reason) } : {}),
+    ...(lost.length > 0 ? { stacks_lost: lost.map(l => l.reason), stacks_lost_rows: lostRows(lost) } : {}),
   };
 }
 
@@ -190,7 +209,15 @@ export function plumbingCatalog(model: ModelState) {
   };
 }
 
-export const PLUMBING_PACK_READS: readonly PlumbingPackRead[] = [{ id: "bim_plumbing_catalog", label: "Pipe types, pipe systems' looks and sizing", run: (model) => ({ ...plumbingCatalog(model), ...stacksRead(model) }) }];
+export const PLUMBING_PACK_READS: readonly PlumbingPackRead[] = [
+  { id: "plumbing.review_indirect_waste", label: "Review indirect waste discharge", run: reviewIndirectWaste },
+  { id: "plumbing.review_expansion_tank", label: "Review a thermal expansion tank", run: reviewExpansionTank },
+  { id: "plumbing.review_appliance_vent", label: "Review an appliance's exhaust and combustion air pipes", run: reviewApplianceVent },
+  { id: "plumbing.review_combustion_air", label: "Review the air a room gives its gas appliances", run: reviewCombustionAir },
+  { id: "plumbing.review_hot_water_loop", label: "Review a water heater's return and the pipe to each outlet", run: reviewHotWaterLoop },
+  { id: "plumbing.review_roof_drainage", label: "Review a roof's drains and overflow", run: reviewRoofDrainage },
+  { id: "bim_plumbing_catalog", label: "Pipe types, pipe systems' looks and sizing", run: (model, _input, scope) => ({ ...plumbingCatalog(model), ...stacksRead(model, scope) }) },
+];
 
 /**
  * The pipe systems' command families a host tool advertises in short form

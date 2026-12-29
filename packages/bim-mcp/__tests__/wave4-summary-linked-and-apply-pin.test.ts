@@ -49,6 +49,11 @@ const SAMPLE_LINKED_SOURCES: readonly LinkedSurfaceSource[] = [
       { globalId: "g-wall-1", name: "North Wall", ifcClass: "IfcWallStandardCase", kind: "wall", box: [0, 0, 0, 10000, 200, 3600] },
       { globalId: "g-wall-2", name: "South Wall", ifcClass: "IfcWall", kind: "wall", box: [0, 7800, 0, 10000, 8000, 3600] },
       { globalId: "g-door-1", name: "Entry Door", ifcClass: "IfcDoor", kind: "door", box: [4500, 0, 0, 5400, 200, 2100] },
+      // Older indexes can report only the IFC class, without a normalized kind.
+      { globalId: "g-wall-3", name: "Partition", ifcClass: "IfcWallElementedCase", kind: "other", box: [0, 200, 0, 200, 7800, 3600] },
+      { globalId: "g-door-2", name: "Service Door", ifcClass: "IfcDoorStandardCase", kind: "other", box: [0, 400, 0, 200, 1300, 2100] },
+      { globalId: "g-window", name: "Window", ifcClass: "IfcWindowStandardCase", kind: "other", box: [0, 2000, 900, 200, 3000, 2200] },
+      { globalId: "g-void", name: "Vent", ifcClass: "IfcOpeningStandardCase", kind: "other", box: [0, 3300, 2100, 200, 3600, 2400] },
       { globalId: "g-space-1", name: "Lobby 101", ifcClass: "IfcSpace", kind: "space", box: [200, 200, 0, 9800, 7800, 3000] },
     ],
   },
@@ -57,6 +62,9 @@ const SAMPLE_LINKED_SOURCES: readonly LinkedSurfaceSource[] = [
 describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedModels(), and #827 unpinned apply safety", () => {
   let models: LocalModelServer;
   let client: Client;
+  let analysisRuns = 0;
+  let failAnalysis = false;
+  let revoked: "read" | "script" | null = null;
   let disposeHost: (() => void) | undefined;
 
   async function call(name: string, args: Body): Promise<Body> {
@@ -71,10 +79,26 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
       server: models,
       repoRoot: REPO_ROOT,
       approve: "auto",
-      linkedSurfaces: async () => ({ sources: SAMPLE_LINKED_SOURCES, note: null }),
+      runAnalyses: async ({ dryRun }) => !dryRun && failAnalysis ? [
+        { engine: "mock-energy", status: "failed", error: "Analysis unavailable" },
+      ] : [{
+        engine: "mock-energy",
+        status: "completed",
+        writebackCommands: [{ type: "update_level", levelId: "level-1", name: `Analyzed-${dryRun ? 1 : ++analysisRuns}` }],
+      }],
+      linkedSurfaces: async (_extra, _project, modelId) => ({
+        sources: modelId === "demo" ? SAMPLE_LINKED_SOURCES : [], note: "Viewer bounds only.",
+      }),
     });
     disposeHost = () => host.dispose();
-    const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
+    const server = createBimToolServer({ host: {
+      ...host,
+      withModel: async (extra, args, work) => {
+        if (revoked === "read") throw new Error("No access");
+        return host.withModel(extra, args, work);
+      },
+      authorize: async (extra, ask) => revoked === "script" ? { ok: false as const, reason: "Scripts disabled" } : host.authorize(extra, ask),
+    }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
     client = new Client({ name: "wave4-test-client", version: "0.1.0" });
@@ -92,6 +116,7 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
     expect(listed.tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
 
     const summary = await call("bim_model_summary", { model_id: "demo" });
+    expect(summary.linked_note).toBe("Viewer bounds only.");
     expect(summary.linked_models).toEqual([
       {
         id: "ifc-arch-01",
@@ -99,10 +124,10 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
         format: "ifc",
         source: "host",
         revision: "rev-2026-12-01",
-        element_count: 6,
+        element_count: 10,
         level_count: 2,
-        wall_count: 2,
-        opening_count: 1,
+        wall_count: 3,
+        opening_count: 4,
         space_count: 1,
       },
     ]);
@@ -137,13 +162,89 @@ describe("Wave 4 (B) & (C): bim_model_summary linked_models, ctx.model.linkedMod
       format: "ifc",
       source: "host",
       revision: "rev-2026-12-01",
-      elementCount: 6,
+      elementCount: 10,
       levelCount: 2,
-      wallCount: 2,
-      openingCount: 1,
+      wallCount: 3,
+      openingCount: 4,
       spaceCount: 1,
     });
   }, 120_000);
+
+  async function previewWriteback(model_id: string) {
+    analysisRuns = 0;
+    await models.seed(starterModel(model_id));
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.analyze({ engine: "mock-energy", writeback: true });
+      } });`;
+    const preview = await call("bim_run_script", { model_id, script: { source } });
+    return (preview.apply_with as { args: Body }).args;
+  }
+
+  it("releases the pending analysis when no writeback was saved (#1186)", async () => {
+    const model_id = "failed-writeback";
+    const args = await previewWriteback(model_id);
+    failAnalysis = true;
+    try {
+      expect(await call("bim_apply_output", args)).toMatchObject({ status: "has_issues", nothing_changed: true });
+      expect((await models.head(model_id))?.revision).toBe(0);
+    } finally {
+      failAnalysis = false;
+    }
+    expect(await call("bim_apply_output", args)).toMatchObject({ status: "saved", revision: 1 });
+  }, 60_000);
+
+  it("shares a zero-step writeback across concurrent and sequential retries (#1186)", async () => {
+    const model_id = "writeback";
+    const args = await previewWriteback(model_id);
+    const [saved, concurrent] = await Promise.all([call("bim_apply_output", args), call("bim_apply_output", args)]);
+    expect(analysisRuns).toBe(1);
+    expect(concurrent).toEqual(saved);
+    expect(saved).toMatchObject({ status: "saved", revision: 1, written_back_count: 1 });
+    expect(await call("bim_apply_output", args)).toEqual(saved);
+    try {
+      for (const permission of ["read", "script"] as const) {
+        revoked = permission;
+        const denied = await call("bim_apply_output", args);
+        expect(denied).toMatchObject({ status: "refused", nothing_changed: true });
+        expect(denied).not.toHaveProperty("analyses");
+        expect(denied).not.toHaveProperty("revision");
+      }
+    } finally {
+      revoked = null;
+    }
+    expect(await call("bim_apply_output", args)).toEqual(saved);
+    expect(analysisRuns).toBe(1);
+    expect(await models.head(model_id)).toMatchObject({ revision: 1, elements: { "level-1": { name: "Analyzed-1" } } });
+  }, 60_000);
+
+  it.each([
+    { change: "selected", command: { type: "update_level", levelId: "level-1", name: "Lobby" } },
+    { change: "unrelated", command: { type: "create_level", levelId: "other", name: "Other", elevationMm: 4000 } },
+  ])("checks unpinned selection reads after editing a level ($change) with unchanged output (#1186)", async ({ change, command }) => {
+    const model_id = `selection-${change}`;
+    await models.seed(starterModel(model_id));
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { ids: "selection" }, parameters: {}, run(ctx) {
+        if (!ctx.model.selection()[0]) throw new Error("Missing selection");
+        ctx.edit({ type: "create_level", levelId: "new-level", name: "Upper", elevationMm: 9000 });
+      } });`;
+    const preview = await call("bim_run_script", { model_id, selection: ["level-1"], script: { source } });
+    const edit = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.edit(${JSON.stringify(command)});
+      } });`;
+    const other = await call("bim_run_script", { model_id, script: { source: edit } });
+    expect(await call("bim_apply_output", (other.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    const result = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+    if (change === "selected") {
+      expect(result).toMatchObject({ status: "stale_preview", conflicting_element_ids: ["level-1"], nothing_changed: true });
+      expect((await models.head(model_id))?.revision).toBe(1);
+    } else {
+      expect(result).toMatchObject({ status: "saved", revision: 2, rebased_from_revision: 0 });
+      expect((await models.head(model_id))?.elements["new-level"]).toBeDefined();
+    }
+  }, 60_000);
 
   it("makes retrying an unpinned bim_apply_output idempotent (never double-applies a relative move) and blocks stale target overwrites (#827)", async () => {
     // 1. Seed a wall on the starter model's first level.

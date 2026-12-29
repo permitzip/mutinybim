@@ -11,22 +11,29 @@
     "registry": "https://npm.pkg.github.com"
   },
   "type": "module",
-  "description": "MutinyBIM firm library: the mutinybim-library v1 bundle format (display profiles, object classes, shared fields, named calculations, relationships, schedule and tag templates), layering, pinning, validation, the LibraryProvider extension point with its conformance suite, and the file-backed provider standalone MutinyBIM runs on. Must not import any host app's code.",
+  "description": "MutinyBIM firm library: the mutinybim-library v1 bundle format (display profiles, object classes, demand profiles, shared fields, named calculations, relationships, schedule and tag templates), layering, pinning, validation, the LibraryProvider extension point with its conformance suite, and the file-backed provider standalone MutinyBIM runs on. Must not import any host app's code.",
   "exports": {
     ".": "./src/index.ts",
+    "./ifc-authoring-tools": "./src/builtin/ifc-authoring-tools.ts",
+    "./editor": "./src/editor.ts",
     "./node": "./src/node-fs.ts",
-    "./bim-formula": "./src/bim-formula.ts"
+    "./bim-formula": "./src/bim-formula.ts",
+    "./bim-calc": "./src/bim-calc.ts"
   },
   "scripts": {
     "type-check": "tsc -p ../tsconfig.bim.json"
   },
   "peerDependencies": {
+    "@permitzip/bim-calc": "*",
     "@permitzip/bim-formula": "*",
     "@permitzip/bim-kernel": "*",
     "@permitzip/bim-units": "*",
     "zod": "^4.0.0"
   },
   "peerDependenciesMeta": {
+    "@permitzip/bim-calc": {
+      "optional": true
+    },
     "@permitzip/bim-formula": {
       "optional": true
     },
@@ -35,6 +42,7 @@
     }
   },
   "devDependencies": {
+    "@permitzip/bim-calc": "*",
     "@permitzip/bim-formula": "*",
     "@permitzip/bim-units": "*"
   }

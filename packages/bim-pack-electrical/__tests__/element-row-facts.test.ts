@@ -73,7 +73,7 @@ describe("ELECTRICAL_ELEMENT_ROW_FACTS load completeness (#310)", () => {
       levelId: "lvl-1",
       position: { x: 2000, y: 2000 },
       mark: "EF-1",
-      values: { voltage: 480, motor_hp: 5 },
+      values: { voltage: 480, motor_hp: 5, load_va: 0 }, // Zero VA does not override unresolved HP.
     });
     b.ok({ type: "create_service_link", linkId: "c-fan", sourceId: "h1", members: [{ elementId: "fan" }] });
 
@@ -95,5 +95,76 @@ describe("ELECTRICAL_ELEMENT_ROW_FACTS load completeness (#310)", () => {
     const feederFacts = factsOf(b.head, "f-h1");
     expect(feederFacts?.connected_load_va).toBeUndefined();
     expect(feederFacts?.connected_load).toBe("2400 VA + 15 hp motor load (pass nec_edition to electrical.loads for motor table VA)");
+  });
+});
+
+describe("connected load evidence (#1145)", () => {
+  it("propagates unrated devices to a feeder but counts an unused breaker as zero", () => {
+    const b = referenceDistribution();
+    b.place("r", "receptacle", { voltage: 120, load_va: 180 });
+    b.ok({ type: "create_service_link", linkId: "known", sourceId: "l1", positions: [1], members: [{ elementId: "r" }] });
+    b.ok({ type: "create_service_link", linkId: "unknown", sourceId: "l1", positions: [3], members: [] });
+    expect(factsOf(b.head, "known")).toMatchObject({ connected_load_complete: true, connected_load_va: 180 });
+    expect(factsOf(b.head, "unknown")).toMatchObject({ connected_load_complete: true, connected_load_va: 0 });
+    expect(factsOf(b.head, "f-l1")).toMatchObject({ connected_load_complete: true, connected_load_va: 180 });
+    b.place("unrated", "receptacle", { voltage: 120 });
+    b.ok({ type: "add_link_members", linkId: "unknown", members: [{ elementId: "unrated" }] });
+    for (const id of ["unknown", "f-l1"]) {
+      const facts = factsOf(b.head, id);
+      expect(facts).toMatchObject({ connected_load_complete: false, unquantified_loads: 1 });
+      expect(facts?.connected_load_va).toBeUndefined();
+    }
+  });
+
+  it("counts a directly assigned load with no circuits or a spare and still refuses an unrated device", () => {
+    const b = referenceDistribution();
+    const feeders = ["f-l1", "f-t1"];
+    const expectUnknown = () => {
+      for (const id of feeders) {
+        const facts = factsOf(b.head, id);
+        expect(facts).toMatchObject({ connected_load_complete: false, unquantified_loads: 1 });
+        expect(facts?.connected_load_va).toBeUndefined();
+      }
+    };
+    expectUnknown();
+    b.ok({ type: "create_load", loads: [{ id: "direct", service: "power", servedBy: "l1", values: { va: 1200 } }] });
+    for (const id of feeders) {
+      expect(factsOf(b.head, id)).toMatchObject({ connected_load_complete: true, connected_load_va: 1200 });
+    }
+    b.ok({ type: "create_service_link", linkId: "unknown", sourceId: "l1", positions: [1], members: [], electrical: { ratingA: 20 } });
+    for (const id of feeders) {
+      expect(factsOf(b.head, id)).toMatchObject({ connected_load_complete: true, connected_load_va: 1200 });
+    }
+    b.place("unrated", "receptacle", { voltage: 120 });
+    b.ok({ type: "add_link_members", linkId: "unknown", members: [{ elementId: "unrated" }] });
+    expectUnknown();
+  });
+
+  it.each([true, false])("distinguishes an explicit type zero from a fallback default (entered=%s)", (entered) => {
+    const b = referenceDistribution();
+    const def = loadType("Equipment", "mechanical_equipment", 1);
+    b.ok({
+      type: "place_part", partId: "device", typeId: "custom",
+      partType: {
+        ...def,
+        typeParams: def.instanceParams.filter((p) => p.name === "load_va"),
+        instanceParams: def.instanceParams.filter((p) => p.name !== "load_va"),
+        typeValues: entered ? { load_va: 0 } : {},
+      },
+      levelId: "lvl-1", position: { x: 2000, y: 2000 }, values: { voltage: 120 },
+    });
+    b.ok({ type: "create_service_link", linkId: "c", sourceId: "l1", positions: [1], members: [{ elementId: "device" }] });
+    for (const id of ["c", "f-l1"]) {
+      const facts = factsOf(b.head, id);
+      expect(facts?.connected_load_complete).toBe(entered);
+      expect(facts?.connected_load_va).toBe(entered ? 0 : undefined);
+    }
+  });
+
+  it("retains an explicitly entered zero", () => {
+    const b = referenceDistribution();
+    b.place("r", "receptacle", { voltage: 120, load_va: 0 });
+    b.ok({ type: "create_service_link", linkId: "c", sourceId: "l1", positions: [1], members: [{ elementId: "r" }] });
+    expect(factsOf(b.head, "c")).toMatchObject({ connected_load_complete: true, connected_load_va: 0 });
   });
 });

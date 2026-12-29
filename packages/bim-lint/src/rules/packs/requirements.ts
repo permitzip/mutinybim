@@ -1,4 +1,5 @@
 import {
+  reviewLayouts,
   EQUIPMENT_BASELINE_PARAM,
   activeDrawnSource,
   anchorWords,
@@ -15,7 +16,7 @@ import {
   type PartInstance,
 } from "@permitzip/bim-kernel";
 import { clip, feet } from "../format";
-import { resolveRuleParams, type ExtensibleRuleConfig, type RuleContext, type RuleDef } from "../registry";
+import type { RuleContext, RuleDef } from "../registry";
 
 /**
  * Loads before and after they are drawn (KERNEL-REQUIREMENTS-MODEL §3.4): a load
@@ -55,12 +56,36 @@ function words(ctx: RuleContext, lp: LoadRecord): string {
 
 const equipmentAuditCache = new WeakMap<ModelState, Map<string, Map<string, EquipmentAuditFinding[]>>>();
 
-function equipmentAuditOptionsFrom(config: ExtensibleRuleConfig): { readonly key: string; readonly options: AuditEquipmentOptions } {
-  const params = resolveRuleParams(config, "equipment-requirements-drift");
+/** What a firm or a project can set on the drift check. Defaults are the audit's own. */
+const EQUIPMENT_DRIFT_PARAMS = {
+  numericRelativeTolerance: {
+    type: "number",
+    default: 1e-4,
+    unit: "ratio",
+    min: 0,
+    max: 1,
+    description: "How far a modeled number may differ from its baseline, as a share of the baseline, before it counts as drift (0.05 allows 5%).",
+  },
+  numericAbsoluteTolerance: {
+    type: "number",
+    default: 1e-6,
+    unit: "value's own unit",
+    min: 0,
+    max: 1_000_000,
+    description: "How far a modeled number may differ from its baseline in the value's own unit before it counts as drift. Either tolerance met clears it.",
+  },
+  loadParameterKeys: {
+    type: "string_list",
+    default: [],
+    description: "More part parameter names to compare with the baseline, beyond the built-in load values.",
+  },
+} as const satisfies NonNullable<RuleDef["params"]>;
+
+function equipmentAuditOptionsFrom(params: RuleContext["params"]): { readonly key: string; readonly options: AuditEquipmentOptions } {
   const rel = typeof params.numericRelativeTolerance === "number" ? params.numericRelativeTolerance : undefined;
   const abs = typeof params.numericAbsoluteTolerance === "number" ? params.numericAbsoluteTolerance : undefined;
   const loadParameterKeys =
-    Array.isArray(params.loadParameterKeys) && params.loadParameterKeys.every((k) => typeof k === "string")
+    Array.isArray(params.loadParameterKeys) && params.loadParameterKeys.every((k) => typeof k === "string") && params.loadParameterKeys.length > 0
       ? (params.loadParameterKeys as readonly string[])
       : undefined;
   const key = JSON.stringify({ rel, abs, loadParameterKeys });
@@ -72,8 +97,8 @@ function equipmentAuditOptionsFrom(config: ExtensibleRuleConfig): { readonly key
   return { key, options };
 }
 
-function equipmentFindingsByPart(model: ModelState, config: ExtensibleRuleConfig): Map<string, EquipmentAuditFinding[]> {
-  const { key, options } = equipmentAuditOptionsFrom(config);
+function equipmentFindingsByPart(model: ModelState, params: RuleContext["params"]): Map<string, EquipmentAuditFinding[]> {
+  const { key, options } = equipmentAuditOptionsFrom(params);
   let byKey = equipmentAuditCache.get(model);
   if (!byKey) {
     byKey = new Map();
@@ -108,6 +133,33 @@ function partRuleAt(ctx: RuleContext, part: PartInstance) {
 }
 
 export const requirementRules: readonly RuleDef[] = [
+  {
+    id: "client-layout-drift",
+    version: 1,
+    pack: "placement",
+    severity: "warning",
+    title: "Room layout differs from the client review or cannot be verified",
+    scope: "element",
+    kinds: ["determination"],
+    reads: ["part", "part_type", "space", "wall", "room"],
+    partialModelReadIssue(_model, scope) {
+      const missing = ["determination", "part", "part_type", "space", "wall", "room"].filter(kind => !scope.holdsAll(kind));
+      return missing.length ? "Check client layouts with reads.all set to true." : null;
+    },
+    run(ctx, el) {
+      const row = reviewLayouts(ctx.model).get(el.id);
+      if (!row || row.state === "matches") return;
+      const room = ctx.model.elements[row.spaceId];
+      const part = row.examplePartId ? ctx.model.elements[row.examplePartId] : undefined;
+      const pos = part?.kind === "part" ? part.position : room?.kind === "space" && room.bounds.kind === "outline" ? room.bounds.outline[0] : null;
+      ctx.emit({
+        rule: "client-layout-drift", severity: "warning",
+        elementIds: [el.id, ...(room ? [room.id] : []), ...(part ? [part.id] : [])],
+        at: { level: room ? ctx.levelNameOf(room) : "", x_ft: feet(pos?.x ?? 0), y_ft: feet(pos?.y ?? 0), z_ft: 0 },
+        message: clip(row.message),
+      });
+    },
+  },
   {
     id: "load-unserved",
     version: 1,
@@ -160,12 +212,13 @@ export const requirementRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     reads: ["load_point", "service_link", "run_segment", "run_fitting", "part_type"],
+    params: EQUIPMENT_DRIFT_PARAMS,
     run: (ctx, el) => {
       if (el.kind !== "part") return;
       if (el.planned === undefined && el.values[EQUIPMENT_BASELINE_PARAM] === undefined) return;
-      const findings = equipmentFindingsByPart(ctx.model, ctx.config as ExtensibleRuleConfig).get(el.id);
-      if (!findings || findings.length === 0) return;
-      const primary = findings.find((f) => f.severity === "error") ?? findings[0]!;
+      const findings = equipmentFindingsByPart(ctx.model, ctx.params).get(el.id);
+      const primary = findings?.find((f) => f.severity === "error") ?? findings?.[0];
+      if (!findings || !primary) return;
       const severity = findings.some((f) => f.severity === "error") ? "error" : primary.severity;
       const suffix = findings.length > 1 ? ` (+${findings.length - 1} more requirement drift issue${findings.length === 2 ? "" : "s"})` : "";
       ctx.emit({

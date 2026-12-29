@@ -10,7 +10,7 @@
  *
  * Fails on main: the import is refused and its branch closed.
  */
-import { PARTS_UNIT_CODES_FEATURE, type Actor, type ImportSource, type ModelState, type UpgradePolicy } from "@permitzip/bim-kernel";
+import { PARTITION_DISCIPLINES_FEATURE, PARTS_UNIT_CODES_FEATURE, type Actor, type ImportSource, type ModelState, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { readIfcSource } from "@permitzip/bim-ifc";
 import { IfcText, hostModel } from "../../../../packages/bim-ifc/__tests__/i9-fixtures";
@@ -18,7 +18,7 @@ import { landImportOnBranch, type ImportLandDeps } from "../import";
 
 const rao: Actor = { id: "user-rao", name: "J. Rao", kind: "human" };
 
-/** Walls, one level duct and six round ducts that each rise at an angle routing doesn't take (as a flex duct read back as one straight piece does). */
+/** Walls, one level duct and six round ducts that each rise at an angle routing doesn't take. These are explicit straight sweeps to exercise the lander, not marked flex that the planner now checks for an Axis. */
 function ductsAndWalls(): string {
   const t = IfcText.start("mm");
   t.storey("Level 1", 0);
@@ -28,7 +28,7 @@ function ductsAndWalls(): string {
   const sloped = Array.from({ length: 6 }, (_, i) => {
     const rise = 0.15 + i * 0.01;
     const n = Math.hypot(1, rise);
-    return t.product("Level 1", "IFCDUCTSEGMENT", `Flex ${i + 1}`, [i * 4000, 14_000, 2800], t.body([t.extrude(t.circle(100), 3000, t.axis3([0, 0, 0], [1 / n, 0, rise / n], [0, 1, 0]))]), ".FLEXIBLESEGMENT.");
+    return t.product("Level 1", "IFCDUCTSEGMENT", `Misaligned ${i + 1}`, [i * 4000, 14_000, 2800], t.body([t.extrude(t.circle(100), 3000, t.axis3([0, 0, 0], [1 / n, 0, rise / n], [0, 1, 0]))]), ".RIGIDSEGMENT.");
   });
   t.assign(supply, [level, ...sloped]);
   return t.text();
@@ -68,7 +68,7 @@ function shortWallAndGatedPart(): ImportSource {
 function depsFor(host: InMemoryBranchHost, upgradePolicy?: UpgradePolicy): ImportLandDeps {
   return {
     createBranch: (input) => host.registry.create({ baseModelId: "site-1", ...input }),
-    closeBranch: async (id) => void (await host.registry.close(id, "test")),
+    closeBranch: async (id) => void (await host.registry.close(id)),
     openBranch: async (id) => {
       const served = await host.open(id);
       if (!served) throw new Error(`branch ${id} not served`);
@@ -79,6 +79,42 @@ function depsFor(host: InMemoryBranchHost, upgradePolicy?: UpgradePolicy): Impor
 }
 
 describe("import-lands-what-it-can on the model server", () => {
+  it.each([
+    { supported: true, wall: true },
+    { supported: false, wall: true },
+    { supported: false, wall: false },
+  ])("checks storage before creating the shared type for two plates (supported=$supported, wall=$wall)", async ({ supported, wall }) => {
+    const host = await InMemoryBranchHost.start({ ...hostModel(), modelId: "site-1" });
+    const t = IfcText.start("mm");
+    t.storey("Level 1", 0);
+    for (const x of [0, 2000]) {
+      t.product("Level 1", "IFCPLATE", "Plate", [x, 0, 0], t.body([t.extrude(t.rect(500, 400), 100)]), ".SHEET.");
+    }
+    if (wall) t.wall("Level 1", "Wall", [0, 1000], 6000, 200, 3000);
+    const source = readIfcSource(t.text(), { sourceId: "plates", label: "Plates", disciplines: ["architecture"], collectObjectEvidence: true });
+    const main = await host.main.store.head();
+    const result = await landImportOnBranch(depsFor(host, (feature) => supported || feature !== PARTITION_DISCIPLINES_FEATURE), {
+      main, source, referenceId: "ref", sourceKey: "v1", branchName: "Proposal", actor: rao, chunkSize: 1,
+    });
+    expect(result.status).toBe(wall ? "done" : "nothing");
+    expect((await host.registry.list(main.modelId)).map((b) => b.state)).toEqual([wall ? "open" : "closed"]);
+    expect(result.report.classes.find((c) => c.classId === "gen.generic_model")?.converted).toBe(supported ? 2 : 0);
+    expect(result.report.converted).toBe(Number(wall) + (supported ? 2 : 0));
+    expect(result.report.stayLinked).toBe(supported ? 0 : 2);
+    if (!supported) {
+      expect(result.report.summary).not.toContain("Everything else came in too");
+      expect(result.report.notes.join(" ")).not.toContain("came in as generic models");
+      expect(result.report.objectEvidence?.rows.filter((r) => r.entity === "IfcPlate" && r.outcome === "linked" && r.reason.includes("General"))).toHaveLength(2);
+    }
+    expect((await host.main.store.head()).elements).toEqual(main.elements);
+    if (result.status !== "done") return;
+    const head = await (await host.open(result.branch.modelId))?.store.head();
+    const imported = Object.values(head?.elements ?? {}).filter((e) => e.id.startsWith("imp."));
+    expect(imported.filter((e) => e.kind === "wall")).toHaveLength(1);
+    expect(imported.filter((e) => e.kind === "part_type")).toHaveLength(supported ? 1 : 0);
+    expect(imported.filter((e) => e.kind === "part")).toHaveLength(supported ? 2 : 0);
+  });
+
   it("sets aside every record the branch refuses, in one more round, and lands the rest", async () => {
     const main: ModelState = { ...hostModel(), modelId: "site-1" };
     const host = await InMemoryBranchHost.start(main);
@@ -94,7 +130,7 @@ describe("import-lands-what-it-can on the model server", () => {
     // The six ducts stay on the linked model, with the branch's own reason.
     expect(result.report.notes).toContainEqual(expect.stringMatching(/^6 converted items didn't fit the model and stay on the linked model \(.*isn't level, straight up and down, or at a .* slope/));
     expect(result.report.summary).toMatch(/6 more stay linked because the model refused them\.$/);
-    const linked = result.report.objectEvidence?.rows.filter((row) => row.name?.startsWith("Flex")) ?? [];
+    const linked = result.report.objectEvidence?.rows.filter((row) => row.name?.startsWith("Misaligned")) ?? [];
     expect(linked).toHaveLength(6);
     for (const row of linked) {
       expect(row).toMatchObject({ outcome: "linked", reason: expect.stringMatching(/isn't level, straight up and down, or at a .* slope/) });

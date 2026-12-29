@@ -17,7 +17,7 @@ import type { SubmitCommand } from '../../views-sheets/types'
 
 type Align = (typeof FORM_ALIGNS)[number]
 const ALIGN_LABEL: Record<Align, string> = { left: 'Left', center: 'Centre', right: 'Right' }
-const STARTS_FROM: Record<FieldPathInfo['on'], string> = { panel: 'The panel', device: 'A device on a circuit', circuit: 'A circuit', feeder: 'A feeder', pipe: 'A pipe', load_point: 'A load point', any: 'Any part' }
+const STARTS_FROM: Record<FieldPathInfo['on'], string> = { panel: 'The panel', device: 'A device on a circuit', circuit: 'A circuit', feeder: 'A feeder', pipe: 'A pipe', load_point: 'A load point', any: 'Any part', class: 'Specific classes', record: 'Model records' }
 
 /** A first schema issue in plain words: "Column 3 value: A { has no closing }". */
 export function templateIssue(template: FormTemplate): string | null {
@@ -222,7 +222,7 @@ export function ScheduleTemplateEditor({
                 Add header field
               </Button>
             </Section>
-            <Section title={draft.body.layout === 'slots' ? 'Columns (each half of the slot grid)' : 'Columns'} count={columns.length}>
+            <Section title={draft.body.layout === 'slots' ? 'Columns (each half of the slot grid)' : 'Columns'} count={columns.length} defaultOpen={def.kind === 'feeder'}>
               {columns.map((c, i) => (
                 <div key={i} className="grid grid-cols-[7rem_1fr_6rem_auto] items-start gap-2" data-testid={`ste-column-${i}`}>
                   <Field>
@@ -263,6 +263,12 @@ export function ScheduleTemplateEditor({
                 <Plus data-icon="inline-start" />
                 Add column
               </Button>
+              {def.kind === 'feeder' && !columns.some((c) => c.value.trim() === '{description}') && (
+                <Button type="button" variant="outline" size="sm" className="self-start" disabled={columns.length >= 16} onClick={() => setColumns([...columns, { heading: 'REMARKS', value: '{description}', align: 'left' }])}>
+                  <Plus data-icon="inline-start" />
+                  Add remarks column
+                </Button>
+              )}
             </Section>
             <Section title="Notes legend" count={draft.notes.length}>
               <FieldDescription className="text-xs">A mark prints in brackets ([G]) beside each circuit it applies to. “Applies when” is a part setting that is on (gfci) or field=value (load_class=Motor); leave it empty for a general note.</FieldDescription>

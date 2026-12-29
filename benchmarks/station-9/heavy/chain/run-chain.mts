@@ -5,32 +5,56 @@
  * step sees the model the last one left), then run every step a second time on the result. A step that edits
  * its own output on the second pass is not idempotent. Compares the result with expected.json.
  *
- *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/heavy/chain/run-chain.mts <out-dir> [step.ts ...]
+ *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/heavy/chain/run-chain.mts <out-dir> [--trace-reads] [step.ts ...]
  *
- * With no steps given it runs STEPS.txt. Writes <out-dir>/chain-model.json and chain-steps.json.
+ * With no steps given it runs STEPS.txt. Writes <out-dir>/chain-model.json, chain-steps.json and chain-summary.json
+ * (the counts bisect.mts compares).
+ * --trace-reads also records what each step read: its source file (path and digest), the reads it declared, the
+ * model it was given (element count and digest) and the model it ran on; and writes chain-reads.json with the files
+ * the runner itself read. Each digest is algorithm-tagged ("sha512:<hex>"). The model is the same with or without it;
+ * without it, a chain-reads.json left in <out-dir> by an earlier traced run is removed.
  * Exit codes: 0 matches expected.json; 1 differs; 3 setup error or a step was refused on its first pass.
  * Node prints one ExperimentalWarning for stripTypeScriptTypes; --no-warnings hides it.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
+import { contentDigestOf, DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { checkScriptOutput, resolveValues, runScript, sliceModel } from "@permitzip/bim-script";
 import { serverProtocol } from "../../../../packages/bim-sync/src/protocol-version.ts";
+import { rewriteLine, TypeOwners } from "./type-owners.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const [outDir, ...given] = process.argv.slice(2);
-if (!outDir) {
-  console.error("usage: run-chain.mts <out-dir> [step.ts ...]");
+const [outDir, ...args] = process.argv.slice(2);
+const traceReads = args.includes("--trace-reads");
+const given = args.filter((a) => a !== "--trace-reads");
+if (!outDir || outDir.startsWith("--")) {
+  console.error("usage: run-chain.mts <out-dir> [--trace-reads] [step.ts ...]");
   process.exit(3);
 }
+const REPO = resolve(HERE, "..", "..", "..", "..");
+// The trace's digests: algorithm-tagged ("sha512:<hex>"), as CONTENT_DIGEST_RE reads them.
+const digest = (data: string | Buffer) => contentDigestOf(data);
+// A path as the trace writes it: from the repository root with forward slashes, or absolute if it is outside.
+const tracePath = (file: string) => {
+  const rel = relative(REPO, file);
+  return rel.startsWith("..") || isAbsolute(rel) ? file.replace(/\\/g, "/") : rel.split(sep).join("/");
+};
+// The files the runner reads itself, recorded with --trace-reads.
+// Each is read once, and what was hashed is what was parsed.
+const runnerReads: { path: string; digest: string }[] = [];
+const readTraced = async (file: string): Promise<Buffer> => {
+  const bytes = readFileSync(file);
+  if (traceReads) runnerReads.push({ path: tracePath(file), digest: await digest(bytes) });
+  return bytes;
+};
 const steps = given.length
   ? given.map((s) => resolve(s))
-  : readFileSync(join(HERE, "STEPS.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => join(HERE, l));
-const expected = JSON.parse(readFileSync(join(HERE, "expected.json"), "utf8"));
+  : (await readTraced(join(HERE, "STEPS.txt"))).toString("utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => join(HERE, l));
+const expected = JSON.parse((await readTraced(join(HERE, "expected.json"))).toString("utf8"));
 
 installFirstPartyAddOns();
 // Load each step as ESM with its kit import pointed at the very module this runner imported. Importing the .ts
@@ -44,6 +68,8 @@ async function load(source: string): Promise<any> {
 const FEATURES = serverProtocol().features;
 let model: any = { modelId: "station9", revision: 0, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 const log: any[] = [];
+// Which step made each part type; a different step that saves or deletes it is named in the report (idea 238).
+const owners = new TypeOwners();
 const t0 = performance.now();
 
 for (const [pass, file] of [...steps.map((f) => [1, f] as const), ...steps.map((f) => [2, f] as const)]) {
@@ -54,6 +80,15 @@ for (const [pass, file] of [...steps.map((f) => [1, f] as const), ...steps.map((
     process.exit(3);
   }
   const slice = sliceModel(model, def.manifest.reads, [], FEATURES);
+  // What this step read: the bill of evidence for its output (--trace-reads).
+  const reads = traceReads
+    ? {
+        source: { path: tracePath(file), digest: await digest(source) },
+        declared: def.manifest.reads,
+        slice: { elements: Object.keys(slice.elements ?? {}).length, digest: await digest(JSON.stringify(slice)) },
+        modelIn: { revision: model.revision, digest: await digest(JSON.stringify(model)) },
+      }
+    : undefined;
   const values = resolveValues(def.manifest, {});
   const output: any = await runScript(def, { slice, values, scriptHash: createHash("sha256").update(source).digest("hex") });
   let after = model;
@@ -64,17 +99,20 @@ for (const [pass, file] of [...steps.map((f) => [1, f] as const), ...steps.map((
       console.error(`SETUP ERROR: ${basename(file)} refused on its first pass: ${why}`);
       process.exit(3);
     }
-    log.push({ pass, step: basename(file), refused: why });
+    log.push({ pass, step: basename(file), refused: why, ...(reads ? { reads } : {}) });
     console.log(`[pass 2] ${basename(file)}: REFUSED on its own output`);
     continue;
   }
+  const rewrites = owners.observe(basename(file), pass, model.elements, after.elements);
   model = after;
   const edits = output.steps ?? 0;
-  log.push({ pass, step: basename(file), edits });
+  log.push({ pass, step: basename(file), edits, ...(reads ? { reads } : {}), ...(rewrites.length ? { rewroteTypes: rewrites.map((r) => ({ typeId: r.typeId, owner: r.owner, change: r.change })) } : {}) });
   console.log(`${pass === 2 ? "[pass 2] " : ""}${basename(file)}: ${edits} edits, ${Object.keys(model.elements).length} elements`);
 }
 
 mkdirSync(outDir, { recursive: true });
+// A chain-reads.json from an earlier traced run into this folder doesn't describe this run; a traced run writes its own.
+rmSync(join(outDir, "chain-reads.json"), { force: true });
 const text = JSON.stringify(model) + "\n";
 writeFileSync(join(outDir, "chain-model.json"), text);
 writeFileSync(join(outDir, "chain-steps.json"), JSON.stringify(log, null, 2) + "\n");
@@ -102,7 +140,7 @@ for (const c of expected.engineChanges?.byPullRequest ?? [])
 const seen = new Set<string>();
 try {
   const { gunzipSync } = await import("node:zlib");
-  const pub = JSON.parse(gunzipSync(readFileSync(join(HERE, "..", "..", "model", "station9-c44-public.json.gz"))).toString("utf8"));
+  const pub = JSON.parse(gunzipSync(await readTraced(join(HERE, "..", "..", "model", "station9-c44-public.json.gz"))).toString("utf8"));
   const allowed: Record<string, Record<string, string>> = expected.leftOutWrites?.byKind ?? {};
   // refForm: a step that builds a reference at run time keeps the part it appends ("[internal ref]#A101-r02c01"),
   // where the export replaced file and fragment together. Both compare as "[internal ref]".
@@ -158,6 +196,12 @@ try {
   console.error(`SETUP ERROR: cannot read the public export: ${(e as Error).message}`);
   process.exit(3);
 }
+if (traceReads) {
+  const stepFiles = [...new Map(log.map((s) => [JSON.stringify([s.reads.source.path, s.reads.source.digest]), s.reads.source])).values()];
+  writeFileSync(join(outDir, "chain-reads.json"), JSON.stringify({ runner: runnerReads, steps: stepFiles }, null, 2) + "\n");
+}
+// The counts bisect.mts compares, for a script to read.
+writeFileSync(join(outDir, "chain-summary.json"), JSON.stringify({ elements: got.elements, unexplained: tally.unexplained + tally.notBuilt, tally, sha256: got.sha256 }, null, 2) + "\n");
 const exportDetail = `${tally.identical} identical, ${tally.refFormOnly} reference form only, ${tally.leftOutOnly} left-out steps' fields only, ${tally.engineChange} listed engine changes, ${tally.notBuilt} not built, ${tally.unexplained} unexplained`;
 
 const want = given.length ? null : expected;
@@ -173,6 +217,11 @@ const rows: [string, boolean, string][] = want
   : [["matches export", tally.unexplained === 0 && tally.notBuilt === 0, exportDetail]];
 console.log(`\nStation 9 heavy tier, chain rebuild (${steps.length} steps, ${Math.round(performance.now() - t0)} ms)\n`);
 for (const [name, ok, detail] of rows) console.log(`  ${ok ? "PASS" : "FAIL"}  ${name.padEnd(18)} ${detail}`);
+console.log("");
+// Not a pass/fail check: a step may mean to change another step's type. The report makes the change visible.
+console.log(`  part types saved or deleted by a step other than the one that made them: ${owners.rewrites.length}`);
+for (const r of owners.rewrites.slice(0, 20)) console.log(`    ${rewriteLine(r)}`);
+if (owners.rewrites.length > 20) console.log(`    ... and ${owners.rewrites.length - 20} more (chain-steps.json lists them all)`);
 console.log("");
 for (const u of unexplained.slice(0, 20)) console.log(`  unexplained: ${u}`);
 if (unexplained.length > 20) console.log(`  ... and ${unexplained.length - 20} more`);

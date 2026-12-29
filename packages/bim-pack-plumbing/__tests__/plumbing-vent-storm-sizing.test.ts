@@ -96,12 +96,14 @@ describe("vent sizing (VPC 906)", () => {
     expect(vent.totalLoad).toBe(12);
   });
 
-  it("sizes the vent stack by Table 906.1 on the 3\" stack it serves, 12 DFU and its developed length", () => {
+  it("sizes the vent stack by Table 906.1 on the 4\" stack it serves (drawn 4\", required 3\": the larger), 12 DFU and its developed length", () => {
     const stack = proposal(vent, "v-s2");
     expect(stack?.role).toBe("vent_stack");
-    expect(stack?.carries).toMatch(/^12 DFU vented, 35 ft developed length, serving the 3" stack$/);
-    expect(stack?.governs).toBe('Table 906.1 (3" stack, 21 DFU row)');
-    // 1-1/2" reaches 32 ft on that row; 35 ft needs 2".
+    expect(stack?.ventKind).toBe("vent_stack");
+    // 906.1 note a: from the vent stack's own base, not the closet's individual vent beyond it.
+    expect(stack?.carries).toBe('12 DFU vented, 34 ft developed length, serving the 4" stack (vent stack, the stack at san-s2)');
+    expect(stack?.governs).toBe('Table 906.1 (4" stack, 43 DFU row)');
+    // 1-1/2" isn't listed on that row; 2" reaches 35 ft.
     expect(stack?.proposed).toBe("2");
     expect(stack?.change).toBe("up");
     expect(vent.findings.some((f) => f.code === "undersized_pipe" && f.elementId === "v-s2")).toBe(true);
@@ -111,6 +113,7 @@ describe("vent sizing (VPC 906)", () => {
     for (const id of ["v-wc2-s1", "v-wc3-s1"]) {
       const p = proposal(vent, id);
       expect(p?.role).toBe("branch_vent");
+      expect(p?.ventKind).toBe("individual_vent");
       expect(p?.carries).toMatch(/^4 DFU vented, 4 ft developed length/);
       expect(p?.proposedIn).toBeGreaterThanOrEqual(1.25);
       expect(p?.proposedIn).toBeLessThanOrEqual(1.5);
@@ -160,6 +163,17 @@ describe("storm sizing (VPC 1106)", () => {
     expect(main?.proposed).toBe("8");
     expect(storm.totalLoad).toBe(9000);
     expect(storm.rainfallInPerHr).toBe(4);
+  });
+
+  it.each([0.125, 0.25])("credits only a confirmed storm column when the endpoints miss %f in/ft by one micron", (grade) => {
+    const model = roof(4);
+    const main = model.elements["st-s1"];
+    if (main?.kind !== "run_segment") throw new Error("missing storm main");
+    const end = { ...main.end, z: Math.round((main.start.z + grade * 40 * IN) * 1000 - 1) / 1000 };
+    const s = size({ ...model, elements: { ...model.elements, [main.id]: { ...main, end } } }, "sys-st");
+    expect(s.findings).toContainEqual(expect.objectContaining({ code: "slope_precision", elementId: main.id }));
+    if (grade === 0.125) expect(proposal(s, main.id)).toBeUndefined();
+    else expect(proposal(s, main.id)?.governs).toBe("Table 1106.3 at 0.125 in/ft");
   });
 
   it("refuses a horizontal drain past Table 1106.3's 6 in/h, in words", () => {

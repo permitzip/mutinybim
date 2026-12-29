@@ -4,9 +4,9 @@ import { decidingUndo, peerReads } from "../elements/feature";
 import { joinLinesInBox } from "../joins/solve";
 import { spaceOutlines } from "../spaces/space-geometry";
 import { elementsOfKind } from "../store";
-import { surfaceFaceKinds, surfaceFaceRow } from "../surfaces/faces";
+import { bindingFaceKinds, bindingFaceRow } from "../surfaces/faces";
 import { forgetSurfaceIndexes } from "../surfaces/surfaces-at";
-import type { BimElement, ElementId, ModelState, Vec2 } from "../types";
+import type { BimElement, ElementId, ModelState, Vec2, Wall } from "../types";
 import { resolveBoundBody, surfaceBindingKey, surfaceBoundPlacement, withBoundBody } from "./surface-bind";
 
 /**
@@ -28,6 +28,9 @@ import { resolveBoundBody, surfaceBindingKey, surfaceBoundPlacement, withBoundBo
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
+
+/** Wall profile stations are stored in whole millimetres. */
+const stationLength = (wall: Wall): number => Math.round(Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y));
 
 interface Box {
   readonly minX: number;
@@ -55,7 +58,7 @@ function boxOf(points: readonly Vec2[]): Box | null {
 function faceBoxes(el: BimElement | undefined, elements: Elements, faceKinds: ReadonlySet<string>): Box[] {
   if (!el) return [];
   if (faceKinds.has(el.kind)) {
-    const box = boxOf(surfaceFaceRow(el.kind)?.footprint(el, elements) ?? []);
+    const box = boxOf(bindingFaceRow(el.kind)?.footprint(el, elements) ?? []);
     return box ? [box] : [];
   }
   // A space's stated ceiling height is a ceiling where none is drawn.
@@ -75,7 +78,7 @@ function spaceCeilingChanged(before: BimElement | undefined, after: BimElement |
 function reachedBy(base: ModelState, working: Elements, touchedIds: readonly ElementId[]): { readonly strict: ElementId[]; readonly reached: Set<ElementId> } {
   const strict: ElementId[] = [];
   const reached = new Set<ElementId>();
-  const faceKinds: ReadonlySet<string> = new Set(surfaceFaceKinds());
+  const faceKinds: ReadonlySet<string> = new Set(bindingFaceKinds());
   const boxes: Box[] = [];
   let levelMoved = false;
   for (const id of touchedIds) {
@@ -84,6 +87,13 @@ function reachedBy(base: ModelState, working: Elements, touchedIds: readonly Ele
     if (surfaceBoundPlacement(after)) {
       if (surfaceBindingKey(after) !== surfaceBindingKey(before)) strict.push(id);
       else reached.add(id);
+    } else if (
+      before?.kind === "wall" && after?.kind === "wall" && before.bodyProfile && after.bodyProfile &&
+      before.bodyProfile.at(-1)?.atMm === after.bodyProfile.at(-1)?.atMm && stationLength(before) !== stationLength(after)
+    ) {
+      // A drag or a joined end can resize an imported wall without giving
+      // it new stations. Only an explicit placement may discard its shape.
+      refuse("invalid_value", `Changing the length of wall ${id} would lose its profile. Set its placement and height explicitly or bind it to a surface first.`, [id]);
     }
     if (before?.kind === "level" || after?.kind === "level") {
       if (before?.kind !== "level" || after?.kind !== "level" || before.elevationMm !== after.elevationMm) levelMoved = true;

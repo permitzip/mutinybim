@@ -162,14 +162,15 @@ export function TitleBlocksSection({
                 return (
                   <TableRow key={c.id}>
                     <TableCell className="w-32">
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => setInspector({ name: c.name, definition: def })}
-                        className="block rounded-(--mutiny-radius) outline-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring)"
+                        className="block h-auto rounded-(--mutiny-radius) p-0 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring)"
                         aria-label={`Inspect ${c.name} title block preview`}
                       >
                         <TitleBlockSvgPreview definition={def} compact showDrawingArea={false} />
-                      </button>
+                      </Button>
                     </TableCell>
                     <TableCell className="font-medium text-(--mutiny-text)">
                       <div className="flex flex-col gap-1">

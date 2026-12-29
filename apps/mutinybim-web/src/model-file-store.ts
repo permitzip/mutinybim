@@ -18,6 +18,7 @@
  * Everything is kept in one ObjectStore (@permitzip/bim-object-store): a disk
  * folder by default (`<data>/assistant-files`).
  */
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import type { ObjectStore, StoredObject } from "@permitzip/bim-object-store";
@@ -28,7 +29,7 @@ import { ok, valueOrThrow, type Result } from "@permitzip/bim-object-store/resul
 import { scopedObjectStore } from "@permitzip/bim-object-store/scoped";
 import { storeDrawingSetFiles } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { DrawingSetFiles, DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
-import { modelFileId, type ModelFile, type ModelFileDetail, type ModelFileKind, type ModelFiles, type ModelFileSheet, type RecordedFile } from "./model-files";
+import { modelExportKind, modelFileId, type ModelFile, type ModelFileDetail, type ModelFileKind, type ModelFiles, type ModelFileSheet, type RecordedFile } from "./model-files";
 import { copyExportDirectory, createCopyExportStore, type SavedCopyFile } from "./copy-export-store";
 
 const BASE = String.raw`projects/[^/]+/building-model`;
@@ -72,11 +73,8 @@ export interface ModelFileStoreOptions {
   readonly files: ModelFiles;
   /** The app's address, for download links. */
   readonly origin: string;
-  /**
-   * The link for a stored set file that isn't a set PDF (an issue's manifest),
-   * which has no model_files row to download through: a disk store's file:// URL.
-   */
-  readonly localFileUrl: (storageKey: string) => string;
+  /** Disk-only links for set files without model_files rows. */
+  readonly localFileUrl?: (storageKey: string) => string;
   /** Files are listed on Main. Do not write an artifact from a narrower branch audience. */
   readonly canPublishFrom?: (modelId: string, legacy: boolean) => Promise<boolean>;
   readonly canExportCopy?: (input: Pick<SaveModelExportInput, "personId" | "modelId" | "approvedWrite" | "revision">) => Promise<boolean>;
@@ -104,6 +102,8 @@ export interface SaveModelExportInput {
   readonly createdAt?: string;
   /** A saved edit or part write still requires write access to this destination. */
   readonly approvedWrite?: boolean;
+  /** Recheck any source guard after writing bytes, before a copy receipt becomes visible. */
+  readonly verifySource?: () => Promise<boolean>;
 }
 
 export interface SavedModelExport {
@@ -115,6 +115,8 @@ export interface SavedModelExport {
 
 /** Where the hosted app keeps a model's stored files, and their `model_files` rows. */
 export interface ModelFileStore {
+  /** Remote files use authenticated manifest routes and may support signed downloads. */
+  readonly remoteDownloads?: Pick<ObjectStore, "head" | "signReadUrl">;
   /** The drawing-set store the tool families write through, for one person. */
   setFilesFor(personId: string): DrawingSetFilesFor;
   /** Stores one 3D/BIM export under `<person>/exports/<model>/`, records it in `model_files`, and returns its authenticated download link. */
@@ -127,7 +129,7 @@ export interface ModelFileStore {
   /** A file's bytes, to stream to someone already allowed to read them; null when they are no longer stored. Cancel `body` when it isn't sent. */
   open(file: Pick<ModelFile, "storage_key">): Promise<Result<StoredObject | null, ObjectStoreError>>;
   /** What each set's own record says of it (its sheets, the assistant that made it), by file id. A file whose record can't be read is left out. Never throws. */
-  describe(files: readonly Pick<ModelFile, "id" | "kind" | "model_id" | "storage_key">[]): Promise<Map<string, ModelFileDetail>>;
+  describe(files: readonly ModelFile[]): Promise<Map<string, ModelFileDetail>>;
   /** Removes a deleted model's stored sets. Never throws: what couldn't be removed is logged. */
   removeStored(modelId: string, files: readonly Pick<ModelFile, "storage_key">[]): Promise<void>;
   downloadUrl(fileId: string): string;
@@ -197,6 +199,30 @@ function detailOf(parsed: unknown): ModelFileDetail | null {
   return { sheets, madeWith: words(parsed.printedByName, 120) ?? words(parsed.issuedByName, 120) };
 }
 
+/** Only the exact stored main-model manifest may support a reissue claim. */
+const issueManifestSchema = z.object({
+  kind: z.literal("drawing_set"), issueId: z.string().min(1), modelId: z.string().min(1),
+  modelRevision: z.number().int().nonnegative(), pdfFile: z.string().min(1), pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  capturedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
+  sheets: z.array(z.object({ number: z.string().trim().min(1).max(60) })).min(1).max(SHEETS_SHOWN)
+    .refine(rows => new Set(rows.map(row => row.number)).size === rows.length),
+});
+
+function issueNumbersOf(bytes: Uint8Array, key: string, file: ModelFile, issueId: string): string[] | undefined {
+  let raw: unknown;
+  try { raw = JSON.parse(new TextDecoder().decode(bytes)); } catch { raw = null; }
+  const parsed = issueManifestSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.warn("[mutinybim-web] Skipping invalid issue manifest", { key, fields: parsed.error.issues.map(issue => issue.path) });
+    return undefined;
+  }
+  const manifest = parsed.data;
+  if (manifest.issueId !== issueId || manifest.modelId !== file.model_id || manifest.modelRevision !== file.revision
+      || manifest.pdfFile !== file.storage_key.slice(file.storage_key.lastIndexOf("/") + 1) || manifest.pdfSha256 !== file.sha256
+      || Date.parse(manifest.capturedAt) !== Date.parse(file.created_at)) return undefined;
+  return manifest.sheets.map(sheet => sheet.number);
+}
+
 /**
  * The hosted app's model file store over one object store.
  *
@@ -246,6 +272,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
 
   return {
     downloadUrl,
+    remoteDownloads: options.localFileUrl ? undefined : store,
     copyExports: copies.list,
     copyExport: copies.get,
 
@@ -270,7 +297,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
       if (!isObjectKey(storageKey)) throw new Error("The export's file name can't be stored.");
       valueOrThrow(await store.put(storageKey, input.bytes, { contentType: input.mime }));
-      const kind: ModelFileKind = input.target === "ifc" || input.target.endsWith(".ifc") ? "export_ifc" : "export_3d";
+      const kind: ModelFileKind = modelExportKind(input.target);
       const fileId = modelFileId(storageKey);
       const recorded = await options.files.record({
         modelId: baseModelId,
@@ -297,12 +324,14 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
 
     setFilesFor(personId) {
       // A set PDF's link is its /files/<id> address, checked against the reader's access on each download.
-      // Only set PDFs get a model_files row; any other file is linked where it is stored, as before.
+      // Only PDFs get rows. Both disk and bucket manifests use the issued PDF's access checks.
       // Person ids are this app's own (UUIDs); one that can't be a folder name is a defect.
       const sets = valueOrThrow(parseObjectKey(`${personId}/sets`));
       const files = storeDrawingSetFiles(scopedObjectStore(store, sets), (relative) => {
         const key = keyOf(personId, relative);
-        return { downloadUrl: isSetPdf(relative) ? downloadUrl(modelFileId(key)) : options.localFileUrl(key), expiresInSeconds: LINK_SECONDS };
+        const url = isSetPdf(relative) ? downloadUrl(modelFileId(key)) : options.localFileUrl?.(key);
+        // Internal snapshot and index writes have no public download.
+        return { downloadUrl: url ?? "", expiresInSeconds: url ? LINK_SECONDS : 0 };
       });
       const hosted: DrawingSetFiles = {
         ...files,
@@ -310,7 +339,14 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
           const folder = SET_MODEL_FOLDER.exec(relative)?.[1];
           if (folder && !await publishable(sourceOfFolder(folder))) throw new Error(NOT_PUBLISHABLE);
           const stored = await files.put(relative, bytes, contentType);
-          await index(personId, relative, bytes);
+          if (ISSUE_PDF.test(relative)) return { ...stored, manifestUrl: `${stored.downloadUrl}/manifest` };
+          // A retry can repair a failed index, but only from the write-once
+          // record that actually landed, never the losing caller's bytes.
+          if (PRINT_RECORD.test(relative) || ISSUE_SUMMARY.test(relative)) {
+            const record = stored.existed ? await files.read(relative) : bytes;
+            if (!record) throw new Error("Cannot read the saved set record to list it.");
+            await index(personId, relative, record);
+          }
           return stored;
         },
         async fileInProject() {
@@ -387,7 +423,16 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
               if (detail) break;
             }
           }
-          if (detail) details.set(file.id, detail);
+          if (!detail) return;
+          details.set(file.id, detail);
+          if (file.kind === "issued_set" && stored[3]) {
+            // The issued set's own manifest sits next to its PDF in the same object store.
+            const key = `${file.storage_key.slice(0, file.storage_key.lastIndexOf("/"))}/manifest.json`;
+            const bytes = storedOrNull(await store.getBytes(key));
+            if (!bytes) return;
+            const issueSheetNumbers = issueNumbersOf(bytes, key, file, stored[3]);
+            if (issueSheetNumbers) details.set(file.id, { ...detail, issueSheetNumbers });
+          }
         } catch (err) {
           console.warn("[mutinybim-web] a stored set's record couldn't be read; it is listed without its sheets", { file: file.id, err });
         }

@@ -6,7 +6,7 @@
  * box or cylinder 12% bigger than the duct, centred on the corner, and
  * segments ran into it.
  */
-import { DEFAULT_SETTINGS, builtinPartType, planCommit, straightPiece, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, builtinPartType, planCommit, straightPiece, type Command, type ModelState, type RunFitting } from "@permitzip/bim-kernel";
 import { elementSolids } from "../src/native-geometry";
 
 const FT = 304.8;
@@ -45,6 +45,27 @@ describe("routed fittings in 3D", () => {
     expect(Math.max(...(solid?.size ?? [9]))).toBeLessThan(0.7);
   });
 
+  it("shows a measured bare cap and takeoff at their actual extent, with no default cone or oversized box", () => {
+    const m = routed();
+    const trunk = m.elements["r-s1"];
+    const elbow = m.elements["r-f1"];
+    if (trunk?.kind !== "run_segment" || elbow?.kind !== "run_fitting") throw new Error("missing route");
+    const { family: _family, params: _params, ...bare } = elbow;
+    const p = { x: 0, y: 0, z: 3150 };
+    const cap: RunFitting = { ...bare, fittingType: "cap", position: p,
+      ports: [{ id: "end", position: { ...p, x: 25 }, direction: { x: 1, y: 0, z: 0 }, size: { shape: "rect", width: 600, height: 300 } }] };
+    const tap: RunFitting = { ...bare, fittingType: "tap", position: p, host: { segmentId: trunk.id, s: 2000, side: 1 }, tapDepthMm: 50,
+      ports: [{ id: "side", position: { ...p, y: 300 }, direction: { x: 0, y: 1, z: 0 }, size: { shape: "round", diameter: 150 } }] };
+    const [plate] = elementSolids(cap, undefined, m);
+    const [collar] = elementSolids(tap, undefined, m);
+    expect(plate?.shape).toBe("mesh");
+    expect(plate?.size.map((x) => Math.round(x * 1000))).toEqual([25, 300, 600]);
+    expect(collar?.shape).toBe("mesh");
+    const z = [...(collar?.mesh?.positions ?? [])].filter((_, i) => i % 3 === 2);
+    expect(Math.min(...z)).toBeCloseTo(-0.350, 5);
+    expect(Math.max(...z)).toBeCloseTo(-0.300, 5);
+  });
+
   it("the duct between two fittings draws only its straight piece", () => {
     const m = routed();
     const seg = m.elements["r-s2"];
@@ -53,6 +74,27 @@ describe("routed fittings in 3D", () => {
     const piece = straightPiece(m.elements, seg);
     expect(solid?.size[0]).toBeCloseTo((piece.lengthMm / 1000), 4);
     expect(piece.lengthMm).toBeLessThan(Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y));
+  });
+
+  it("draws a PVC way through the physical elbow and stops the straight at the tangent", () => {
+    let m: ModelState = { modelId: "way", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    m = commit(m, {
+      type: "route_run", idPrefix: "way", levelId: "lvl-1", domain: "conduit",
+      size: { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" }, elevationMm: 9 * FT,
+      system: { id: "sys-pw", kind: "power" }, points: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }],
+    });
+    const bend = m.elements["way-f1"];
+    const seg = m.elements["way-s1"];
+    if (bend?.kind !== "run_fitting" || seg?.kind !== "run_segment") throw new Error("Expected a routed way");
+    const [body] = elementSolids(bend, undefined, m);
+    const [straight] = elementSolids(seg, undefined, m);
+    expect(body).toMatchObject({ shape: "mesh", group: "electrical", materialId: "electrical.pvc_conduit" });
+    expect(straight).toMatchObject({ shape: "cylinder", group: "electrical", materialId: "electrical.pvc_conduit" });
+    expect(body?.mesh?.indices.length).toBeGreaterThan(0);
+    expect(straight?.size[0]).toBeCloseTo((10 * FT - 24 * IN) / 1000, 5);
+    expect(straight?.size[1]).toBeCloseTo(0.1143, 5);
+    expect(straight?.size[2]).toBeCloseTo(0.1143, 5);
   });
 
   it("a pipe library fitting draws its own body too, and the pipe beside it stops at its take-out", () => {

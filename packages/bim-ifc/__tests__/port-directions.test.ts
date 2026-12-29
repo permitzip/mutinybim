@@ -7,7 +7,7 @@
  *   points out of the host along the connection: the kernel's own connector direction, for a part connector (as
  *   the part is turned and mounted), a run segment end and a fitting port.
  * - Its size, and what it is designed to carry, are in the IFC 4.3 standard port property sets, never in a
- *   MutinyBIM_* set.
+ *   custom set. A separate connector label preserves the service when IFC shares its classification.
  * - A branch fitting (a tap, a tee) on a trunk that stays one piece: the trunk has a nested port where the branch
  *   leaves it, facing the branch, joined to a port of the fitting.
  */
@@ -111,6 +111,9 @@ function frameOf(file: StepFile, placementId: number): Frame {
   return { origin, x: out(lx), y: out(ly), z: out(lz), hasAxis };
 }
 
+type PortProperty = { entity: string; measure: string; value: number | string | readonly string[] };
+const serviceLabel = (value: string) => ({ Kind: { entity: "IFCPROPERTYSINGLEVALUE", measure: "IFCLABEL", value } });
+
 interface Exported {
   readonly text: string;
   readonly file: StepFile;
@@ -121,7 +124,7 @@ interface Exported {
   readonly connections: ReadEntity[];
   readonly partnerOf: (port: ReadEntity) => ReadEntity[];
   /** A port's property sets: set name, then property name, then the written entity type, measure type and value. */
-  readonly setsOf: (port: ReadEntity) => Record<string, Record<string, { entity: string; measure: string; value: number }>>;
+  readonly setsOf: (port: ReadEntity) => Record<string, Record<string, PortProperty>>;
 }
 
 function exported(model: ModelState): Exported {
@@ -144,14 +147,20 @@ function exported(model: ModelState): Exported {
   const partnerOf = (port: ReadEntity) => connections.flatMap((c) => (ref(c, 4) === port.id ? [get(file, ref(c, 5))] : ref(c, 5) === port.id ? [get(file, ref(c, 4))] : []));
   const defines = ofType(file, "IFCRELDEFINESBYPROPERTIES");
   const setsOf = (port: ReadEntity) => {
-    const sets: Record<string, Record<string, { entity: string; measure: string; value: number }>> = {};
+    const sets: Record<string, Record<string, PortProperty>> = {};
     for (const set of defines.filter((r) => refs(r, 4).includes(port.id)).map((r) => get(file, ref(r, 5)))) {
-      const props: Record<string, { entity: string; measure: string; value: number }> = {};
+      const props: Record<string, PortProperty> = {};
       for (const p of refs(set, 4).map((id) => get(file, id))) {
+        // IfcPropertyEnumeratedValue: its EnumerationValues (the third attribute), as labels.
+        if (p.type === "IFCPROPERTYENUMERATEDVALUE") {
+          const items = p.args[2]?.kind === "list" ? p.args[2].items : [];
+          props[text(p, 0) ?? "?"] = { entity: p.type, measure: "IFCLABEL", value: items.map((i) => (i.kind === "typed" && i.value.kind === "string" ? i.value.value : "?")) };
+          continue;
+        }
         // IfcPropertySingleValue: NominalValue is the third attribute. IfcPropertyBoundedValue: SetPointValue is the sixth, with no bounds.
         const v = p.type === "IFCPROPERTYSINGLEVALUE" ? p.args[2] : p.args[5];
         if (p.type === "IFCPROPERTYBOUNDEDVALUE") expect([p.args[2]?.kind, p.args[3]?.kind]).toEqual(["null", "null"]);
-        props[text(p, 0) ?? "?"] = { entity: p.type, measure: v?.kind === "typed" ? v.type : "?", value: v?.kind === "typed" && v.value.kind === "number" ? v.value.value : NaN };
+        props[text(p, 0) ?? "?"] = { entity: p.type, measure: v?.kind === "typed" ? v.type : "?", value: v?.kind === "typed" && (v.value.kind === "number" || v.value.kind === "string") ? v.value.value : NaN };
       }
       const name = text(set, 2) ?? "?";
       expect(sets[name]).toBeUndefined();
@@ -373,11 +382,91 @@ describe("standard port property sets", () => {
     const { x } = withRuns(conduit);
     const [start] = x.portsOf("conduit-run");
     if (!start) throw new Error("no port");
+    // The body is 0.922 in OD, while the name still describes 3/4 in trade size.
+    const product = x.entityOf(conduit.id);
+    expect(text(product, 2)).toMatch(/^19.1 mm/);
+    const body = get(x.file, refs(get(x.file, refs(get(x.file, ref(product, 6)), 2)[0] ?? -1), 3)[0] ?? -1);
+    const profile = get(x.file, ref(body, 0));
+    expect(profile.type).toBe("IFCCIRCLEPROFILEDEF");
+    expect(profile.args[3]).toMatchObject({ kind: "number", value: expect.closeTo(23.419 / 2, 4) });
     expect(text(start, 8)).toBe("CABLECARRIER");
     expect(x.setsOf(start)).toEqual({});
   });
 
-  it("a part's connectors: a duct opening's size, an electrical one's voltage, and its design flow where the type states one", async () => {
+  function expectConduitConnection(x: Exported, segmentId: string, end: "Start" | "End", bendId: string, position: V3) {
+    const port = x.portsOf(segmentId).find((p) => text(p, 2) === end);
+    if (!port) throw new Error(`Missing ${segmentId} ${end} port`);
+    const partners = x.partnerOf(port);
+    expect(partners).toHaveLength(1);
+    const mate = partners[0]!;
+    expect(x.portsOf(bendId).map((p) => p.id)).toContain(mate.id);
+    const a = frameOf(x.file, ref(port, 5));
+    const b = frameOf(x.file, ref(mate, 5));
+    for (const i of [0, 1, 2] as const) {
+      expect(a.origin[i]).toBeCloseTo(position[i], 3);
+      expect(b.origin[i]).toBeCloseTo(position[i], 3);
+    }
+    expect(dot(a.z, b.z)).toBeCloseTo(-1, 6);
+  }
+
+  it("ends the conduit solid at the physical bend and discloses approximate envelopes", () => {
+    const m = new Log({ modelId: "body", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+    m.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    for (const [i, conduitType] of (["pvc", "fmc", "imc"] as const).entries()) {
+      const y = i * 20 * FT;
+      m.ok({
+        type: "route_run", idPrefix: conduitType, levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 4 * IN, conduitType },
+        elevationMm: 9 * FT, system: { id: "sys-pw", kind: "power", name: "Power" },
+        points: [{ x: 0, y }, { x: 20 * FT, y }, { x: 20 * FT, y: y + 10 * FT }],
+      });
+    }
+    const x = exported(m.head);
+    const product = x.entityOf("pvc-s1");
+    const body = get(x.file, refs(get(x.file, refs(get(x.file, ref(product, 6)), 2)[0] ?? -1), 3)[0] ?? -1);
+    expect(body.type).toBe("IFCEXTRUDEDAREASOLID");
+    expect(body.args[3]).toMatchObject({ kind: "number", value: expect.closeTo(20 * FT - 24 * IN, 3) });
+    expect(get(x.file, ref(body, 0)).args[3]).toMatchObject({ kind: "number", value: expect.closeTo(114.3 / 2, 4) });
+    expectConduitConnection(x, "pvc-s1", "End", "pvc-f1", [20 * FT - 24 * IN, 0, 9 * FT]);
+    expectConduitConnection(x, "pvc-s2", "Start", "pvc-f1", [20 * FT, 24 * IN, 9 * FT]);
+    expect(x.warnings).toContainEqual(expect.stringMatching(/fmc-s1.*outside diameter is unknown/));
+    expect(x.warnings).toContainEqual(expect.stringMatching(/imc-s1.*upper bound/));
+    expect(x.warnings).not.toContainEqual(expect.stringMatching(/pvc-s1.*outside diameter/));
+  });
+
+  it("keeps both conduit segments beside a damaged bend and still trims the next sound end", () => {
+    const m = new Log({ modelId: "damaged-bend", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+    m.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 3000 });
+    m.ok({
+      type: "route_run", idPrefix: "way", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" },
+      elevationMm: 9 * FT, system: { id: "sys-pw", kind: "power", name: "Power" },
+      points: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }, { x: 20 * FT, y: 10 * FT }, { x: 30 * FT, y: 10 * FT }],
+    });
+    const bend = m.head.elements["way-f1"];
+    if (bend?.kind !== "run_fitting") throw new Error("No first bend");
+    // Simulate an older stored record with no size on its first port. Preserve both links.
+    const ports = bend.ports.map((p, i) => i === 0 ? { ...p, size: undefined } : p) as unknown as RunFitting["ports"];
+    const damaged = { ...m.head, elements: { ...m.head.elements, [bend.id]: { ...bend, ports } } };
+    const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const x = exported(damaged);
+      const z = 3000 + 9 * FT;
+      expectConduitConnection(x, "way-s1", "End", "way-f1", [20 * FT, 0, z]);
+      expectConduitConnection(x, "way-s2", "Start", "way-f1", [20 * FT, 0, z]);
+      expectConduitConnection(x, "way-s2", "End", "way-f2", [20 * FT, 10 * FT - 24 * IN, z]);
+      expectConduitConnection(x, "way-s3", "Start", "way-f2", [20 * FT + 24 * IN, 10 * FT, z]);
+      for (const [id, length] of [["way-s1", 20 * FT], ["way-s2", 10 * FT - 24 * IN]] as const) {
+        const product = x.entityOf(id);
+        const body = get(x.file, refs(get(x.file, refs(get(x.file, ref(product, 6)), 2)[0] ?? -1), 3)[0] ?? -1);
+        expect(body.args[3]).toMatchObject({ kind: "number", value: expect.closeTo(length, 3) });
+      }
+      expect(x.warnings).toContainEqual(expect.stringMatching(/way-f1: .*no size/));
+      expect(x.warnings.filter((w) => w.includes("stored endpoint"))).toHaveLength(2);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("a part's connectors: a duct opening's size, an electrical one's voltage and poles, and its design flow where the type states one", async () => {
     const air = await build(rooftopUnit);
     const unit = ofKind(air, "part").find((p) => p.mark === "RTU-1");
     const type = unit ? air.elements[unit.typeId] : undefined;
@@ -391,6 +480,7 @@ describe("standard port property sets", () => {
     const port = x.portsOf(unit.id).find((p) => text(p, 2) === first.label);
     if (!port || !resolved) throw new Error("no port");
     expect(x.setsOf(port)).toEqual({
+      MutinyBIM_Connector: serviceLabel(first.systemKind),
       Pset_DistributionPortTypeDuct: {
         NominalWidth: { entity: "IFCPROPERTYSINGLEVALUE", measure: "IFCNONNEGATIVELENGTHMEASURE", value: expect.closeTo(resolved.width ?? NaN, 6) },
         NominalHeight: { entity: "IFCPROPERTYSINGLEVALUE", measure: MM, value: expect.closeTo(resolved.height ?? NaN, 6) },
@@ -409,21 +499,48 @@ describe("standard port property sets", () => {
         const p = y.portsOf(part.id).find((q) => text(q, 2) === c.label);
         if (!p) throw new Error(`no port ${c.label}`);
         expect(text(p, 8)).toBe("CABLE");
-        expect(y.setsOf(p)).toEqual({ Pset_DistributionPortTypeCable: { Voltage: { entity: "IFCPROPERTYBOUNDEDVALUE", measure: "IFCELECTRICVOLTAGEMEASURE", value: c.voltage } } });
+        // Its poles as the line conductors it takes, where the connector says.
+        const conductors = c.poles ? { ConductorFunction: { entity: "IFCPROPERTYENUMERATEDVALUE", measure: "IFCLABEL", value: ["PHASE_L1", "PHASE_L2", "PHASE_L3"].slice(0, c.poles) } } : {};
+        expect(y.setsOf(p)).toEqual({
+          MutinyBIM_Connector: serviceLabel(c.systemKind),
+          Pset_DistributionPortTypeCable: { Voltage: { entity: "IFCPROPERTYBOUNDEDVALUE", measure: "IFCELECTRICVOLTAGEMEASURE", value: c.voltage }, ...conductors },
+        });
         withVoltage++;
       }
     }
     expect(withVoltage).toBeGreaterThan(0);
   });
 
-  it("ports with the same values share one set, and no port has a MutinyBIM set", async () => {
-    const x = exported(await build(plumbingRiser));
+  it("shares standard sizes across services and limits extra plumbing metadata to the originating connector kind", async () => {
+    const model = await build(plumbingRiser);
+    const x = exported(model);
+    const kinds = new Map<number, string>();
+    for (const part of ofKind(model, "part")) {
+      const type = model.elements[part.typeId];
+      if (type?.kind !== "part_type") throw new Error("Missing plumbing part type");
+      for (const c of resolveConnectors(type.definition, part.values)) {
+        const port = x.portsOf(part.id).find(p => text(p, 2) === c.label);
+        if (port) kinds.set(port.id, c.systemKind);
+      }
+    }
     const ports = ofType(x.file, "IFCDISTRIBUTIONPORT");
     const portSets = ofType(x.file, "IFCPROPERTYSET").filter((s) => (text(s, 2) ?? "").startsWith("Pset_DistributionPort"));
-    const sizes = new Set(ports.map((p) => JSON.stringify(x.setsOf(p))));
+    const sizes = new Set<string>();
+    let labeled = 0;
+    for (const port of ports) {
+      const { MutinyBIM_Connector: service, ...standard } = x.setsOf(port);
+      if (service) {
+        const kind = kinds.get(port.id);
+        if (!kind) throw new Error("Unexpected service label on a port with no part connector");
+        expect(service).toEqual(serviceLabel(kind));
+        labeled++;
+      }
+      expect(Object.keys(standard).filter(name => !name.startsWith("Pset_"))).toEqual([]);
+      sizes.add(JSON.stringify(standard));
+    }
+    expect(labeled).toBeGreaterThan(0);
     expect(portSets.length).toBe(sizes.size);
     expect(portSets.length).toBeLessThan(ports.length / 4);
-    for (const p of ports) expect(Object.keys(x.setsOf(p)).filter((n) => !n.startsWith("Pset_"))).toEqual([]);
   });
 });
 

@@ -64,7 +64,13 @@ export function submitWireHomeRun(
       ? { ...existing, memberId: homeRun.memberId, tipOffset: { x: at.x - anchor.x, y: at.y - anchor.y } }
       : part === 'label'
         ? { ...existing, memberId: homeRun.memberId, labelOffset: { x: at.x - homeRun.tipModel.x, y: at.y - homeRun.tipModel.y } }
-        : { ...existing, memberId: homeRun.memberId, bendOffset: { x: at.x - anchor.x, y: at.y - anchor.y } }
+        : {
+            ...existing,
+            memberId: homeRun.memberId,
+            // A bend replaces the automatic sweep. Keep its tip where the drag preview drew it.
+            ...(homeRun.sweep ? { tipOffset: { x: homeRun.tipModel.x - anchor.x, y: homeRun.tipModel.y - anchor.y } } : {}),
+            bendOffset: { x: at.x - anchor.x, y: at.y - anchor.y },
+          }
   return bridge.submit(
     { type: 'set_view_properties', viewId: view.view.id, props: { circuitGraphics: withCircuitHomeRun(view.view, homeRun.linkId, nextHr) } },
     part === 'tip' ? 'move home run arrow' : part === 'label' ? 'move home run label' : 'curve home run arrow',
@@ -95,6 +101,7 @@ export function WireContextMenu({
   bridge,
   homeRuns,
   insertWaypoint,
+  onSelectWire,
   onClose,
 }: {
   menu: WireMenuState
@@ -103,6 +110,7 @@ export function WireContextMenu({
   bridge: ModelEditBridge
   homeRuns: readonly CircuitHomeRunOnPaper[]
   insertWaypoint: (aPos: Vec2, bPos: Vec2, existing: readonly Vec2[], point: Vec2) => Vec2[]
+  onSelectWire?: (join: CircuitJoinOnPaper, at: Vec2) => void
   onClose: () => void
 }) {
   if (typeof document === 'undefined') return null
@@ -118,6 +126,20 @@ export function WireContextMenu({
           <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
             {menu.join.kind === 'switch_leg' ? menu.join.name : `Circuit ${menu.join.name}`}
           </div>
+          {menu.join.style === 'chamfered' && onSelectWire && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto w-full justify-start px-2 py-1.5 text-xs font-normal"
+              onClick={() => {
+                onClose()
+                onSelectWire(menu.join, menu.paper)
+              }}
+            >
+              Wire properties
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -209,7 +231,7 @@ export function WireContextMenu({
                 if (refused) toast.error(refused)
               }}
             >
-              Reset wire to automatic
+              {menu.join.style === 'chamfered' ? 'Reset wire path' : 'Reset wire to automatic'}
             </Button>
           )}
         </>
@@ -285,13 +307,12 @@ export function WireContextMenu({
               )
             }
             if (!panelId) return null
-            const peers = homeRuns.filter((other) => {
+            const peer = homeRuns.find((other) => {
               if (other.linkId === hr.linkId) return false
               const el = model.elements[other.linkId]
               return el?.kind === 'service_link' && el.source.elementId === panelId
             })
-            if (peers.length === 0) return null
-            const peer = peers[0]!
+            if (!peer) return null
             return (
               <Button
                 type="button"

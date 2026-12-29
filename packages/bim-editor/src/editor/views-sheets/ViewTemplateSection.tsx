@@ -1,11 +1,13 @@
 'use client'
 
+import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { TooltipHint } from '../../ui/tooltip'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Lock, Plus, RefreshCw, Settings2, Trash2, Unlink } from 'lucide-react'
 import {
+  isReadonlyArray,
   KNOWN_VIEW_TEMPLATE_KERNEL_KEYS,
-  STANDARD_SCALES,
+  type UnitSystem,
   VIEW_TEMPLATE_LOCK_GROUP_KEYS,
   VIEW_TEMPLATE_LOCK_KEYS,
   disciplineLabel,
@@ -58,9 +60,9 @@ export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> 
   view_range: 'Top plane, cut height, bottom, view depth, and RCP underlay.',
   category_overrides: 'Category visibility, halftones, pens, and drafting categories.',
   detail_level: 'Detail level, scale, symbol size, line codes, stacked-run offsets, and cut pattern.',
-  visual_style: 'Visual style and hidden-line display.',
+  visual_style: 'Visual style, surface colors and hidden-line display.',
   discipline: 'Discipline, browser group, and reference disciplines.',
-  annotations: 'Clearance labels and repetitive device marks.',
+  annotations: 'Clearance outlines, labels and repetitive device marks.',
   pack_props: 'Add-on graphics, overlays, and custom view properties.',
 }
 
@@ -84,23 +86,24 @@ const ARRAY_TEMPLATE_KEYS = [
 ] as const
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !isReadonlyArray(value)
 }
 
-function cloneValue<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((item) => cloneValue(item)) as unknown as T
-  if (isPlainRecord(value)) {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value)) out[k] = cloneValue(v)
-    return out as unknown as T
-  }
-  return value
+function cloneRecord(value: object): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) out[k] = cloneValue(v)
+  return out
+}
+
+function cloneValue(value: unknown): unknown {
+  if (isReadonlyArray(value)) return value.map(cloneValue)
+  return isPlainRecord(value) ? cloneRecord(value) : value
 }
 
 function sameTemplateValue(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (a === undefined && b === undefined) return true
-  if (Array.isArray(a) && Array.isArray(b)) {
+  if (isReadonlyArray(a) && isReadonlyArray(b)) {
     return a.length === b.length && a.every((item, idx) => sameTemplateValue(item, b[idx]))
   }
   if (isPlainRecord(a) && isPlainRecord(b)) {
@@ -157,14 +160,17 @@ export function defaultLocksForView(view: ViewElement, resolvedProps: ViewProps)
   if (isPlan) {
     out.push('view_range', 'annotations')
   }
-  if (viewHasGroupSettings(resolvedProps, 'pack_props')) {
+  // A new building plan starts with both footprints on. Nobody chose that, so it alone doesn't lock every add-on setting.
+  const { componentFootprints, ...asked } = resolvedProps
+  const untouched = componentFootprints?.furniture === true && componentFootprints.casework === true
+  if (viewHasGroupSettings(untouched ? asked : resolvedProps, 'pack_props')) {
     out.push('pack_props')
   }
   return out
 }
 
 function applyDraftPropsPatch(current: ViewProps, patch: ViewPropsPatch): ViewProps {
-  const next: Record<string, unknown> = { ...(cloneValue(current) as Record<string, unknown>) }
+  const next: Record<string, unknown> = cloneRecord(current)
   for (const [key, value] of Object.entries(patch as Readonly<Record<string, unknown>>)) {
     if (value === undefined) continue
     if (value === null) {
@@ -229,17 +235,21 @@ function buildTemplatePropsPatch(before: ViewProps, after: ViewProps): ViewProps
   return patch as ViewPropsPatch
 }
 
-function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey): string {
+function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey, units: UnitSystem): string {
   switch (group) {
     case 'detail_level': {
       const parts: string[] = []
       if (props.detailLevel) parts.push(props.detailLevel.charAt(0).toUpperCase() + props.detailLevel.slice(1))
-      if (props.scale !== undefined) parts.push(scaleLabel(props.scale))
+      if (props.scale !== undefined) parts.push(scaleLabel(props.scale, units))
+      if (props.embeddedBeyond) parts.push('Embedded parts past the cut')
       return parts.length > 0 ? parts.join(' · ') : 'Default'
     }
     case 'visual_style': {
       const style = props.visualStyle ? VISUAL_STYLE_LABEL[props.visualStyle].label : 'Default'
-      return props.showHiddenLines ? `${style} · Hidden lines` : style
+      const parts = [style]
+      if (props.surfaceColors === 'gray') parts.push('Gray surfaces')
+      if (props.showHiddenLines) parts.push('Hidden lines')
+      return parts.join(' · ')
     }
     case 'discipline': {
       const parts: string[] = []
@@ -264,7 +274,8 @@ function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey): stri
     case 'annotations': {
       const parts: string[] = []
       if (props.hideDeviceMarks) parts.push('Hide device marks')
-      if (props.showClearanceLabels === false) parts.push('No clearance labels')
+      if (props.showClearanceOutlines === false) parts.push('No clearance outlines')
+      else if (props.showClearanceLabels === false) parts.push('No clearance labels')
       return parts.length > 0 ? parts.join(' · ') : 'Default'
     }
     case 'pack_props': {
@@ -276,7 +287,6 @@ function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey): stri
 }
 
 function viewTypeLabel(viewType: ViewType): string {
-  if (viewType === 'profile') return 'Profile'
   return VIEW_TYPE_LABEL[viewType]
 }
 
@@ -365,6 +375,7 @@ export interface ManageTemplateRequest {
 }
 
 interface ViewTemplateSectionProps {
+  readonly units: UnitSystem
   readonly view: ViewElement
   readonly resolvedProps: ViewProps
   readonly boundTemplate: ViewTemplateElement | null
@@ -385,6 +396,7 @@ interface ViewTemplateSectionProps {
  * - Manage existing templates (rename, edit locked groups and properties directly, sync settings from view, delete)
  */
 export function ViewTemplateSection({
+  units,
   view,
   resolvedProps,
   boundTemplate,
@@ -580,6 +592,7 @@ export function ViewTemplateSection({
 
       {manageOpen && (
         <ManageViewTemplatesDialog
+          units={units}
           view={view}
           resolvedProps={resolvedProps}
           boundTemplate={boundTemplate}
@@ -801,6 +814,7 @@ function CreateViewTemplateDialog({ view, resolvedProps, existingTemplates, subm
 }
 
 interface ManageDialogProps {
+  readonly units: UnitSystem
   readonly view: ViewElement
   readonly resolvedProps: ViewProps
   readonly boundTemplate: ViewTemplateElement | null
@@ -817,6 +831,7 @@ interface ManageDialogProps {
 }
 
 function ManageViewTemplatesDialog({
+  units,
   view,
   resolvedProps,
   boundTemplate,
@@ -847,7 +862,7 @@ function ManageViewTemplatesDialog({
   const [draftName, setDraftName] = useState(selected?.name ?? '')
   const [draftDescription, setDraftDescription] = useState(selected?.description ?? '')
   const [draftLocks, setDraftLocks] = useState<readonly ViewTemplateLockKey[]>(selected?.locks ?? [])
-  const [draftProps, setDraftProps] = useState<ViewProps>(() => cloneValue((selected?.props ?? {}) as ViewProps))
+  const [draftProps, setDraftProps] = useState<ViewProps>(() => cloneRecord(selected?.props ?? {}))
   const [openGroups, setOpenGroups] = useState<ReadonlySet<ViewTemplateLockKey>>(() => {
     if (initialFocusGroup) return new Set<ViewTemplateLockKey>([initialFocusGroup])
     const first = selected?.locks[0] ?? 'detail_level'
@@ -862,7 +877,7 @@ function ManageViewTemplatesDialog({
     setDraftName(selected?.name ?? '')
     setDraftDescription(selected?.description ?? '')
     setDraftLocks(selected?.locks ?? [])
-    setDraftProps(cloneValue((selected?.props ?? {}) as ViewProps))
+    setDraftProps(cloneRecord(selected?.props ?? {}))
   }, [selected?.id, selected?.name, selected?.description, selected?.locks, selected?.props])
 
   useEffect(() => {
@@ -1015,30 +1030,13 @@ function ManageViewTemplatesDialog({
           <div className="flex flex-col gap-3">
             <Field>
               <FieldLabel htmlFor="vt-prop-scale">Scale</FieldLabel>
-              <Select
-                value={draftProps.scale !== undefined ? String(draftProps.scale) : '__default__'}
+              <DrawingScaleSelect
+                id="vt-prop-scale"
+                units={units}
+                value={draftProps.scale}
                 disabled={!canEdit}
-                onValueChange={(v) => {
-                  const n = Number(v)
-                  if (Number.isFinite(n) && n > 0) patchDraft({ scale: n })
-                }}
-              >
-                <SelectTrigger id="vt-prop-scale" size="sm" data-testid="vt-prop-scale">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {draftProps.scale === undefined && (
-                      <SelectItem value="__default__">Keep view default</SelectItem>
-                    )}
-                    {STANDARD_SCALES.map((s) => (
-                      <SelectItem key={s.scale} value={String(s.scale)}>
-                        {s.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                onChange={(scale) => patchDraft({ scale })}
+              />
             </Field>
             <LinesFields
               view={templateView}
@@ -1104,7 +1102,7 @@ function ManageViewTemplatesDialog({
                 value={draftProps.browserGroup ?? ''}
                 disabled={!canEdit}
                 maxLength={80}
-                placeholder="Optional folder label (e.g. Mechanical)"
+                placeholder="e.g. Mechanical / Supply"
                 onChange={(e) => {
                   const val = e.target.value
                   patchDraft({ browserGroup: val.trim() ? val : null })
@@ -1334,24 +1332,26 @@ function ManageViewTemplatesDialog({
                             isFocused ? 'border-foreground/40 bg-muted/20' : 'border-border/70 bg-background'
                           }`}
                         >
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             data-testid={`vt-prop-group-toggle-${key}`}
                             aria-expanded={isOpen}
                             onClick={() => toggleGroupOpen(key)}
-                            className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs hover:bg-muted/40"
+                            className="flex h-auto w-full items-center justify-between gap-2 rounded-none px-2.5 py-2 text-left text-xs hover:bg-muted/40"
                           >
                             <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
                               {isOpen ? (
-                                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                                <ChevronDown data-icon="inline-start" className="shrink-0 text-muted-foreground" aria-hidden />
                               ) : (
-                                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                                <ChevronRight data-icon="inline-start" className="shrink-0 text-muted-foreground" aria-hidden />
                               )}
                               <span className="truncate">{TEMPLATE_LOCK_LABELS[key]}</span>
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5">
                               <span className="max-w-[11rem] truncate text-[11px] font-normal text-muted-foreground">
-                                {summarizeGroupProps(draftProps, key)}
+                                {summarizeGroupProps(draftProps, key, units)}
                               </span>
                               <Badge
                                 variant={isLocked ? 'secondary' : 'outline'}
@@ -1360,7 +1360,7 @@ function ManageViewTemplatesDialog({
                                 {isLocked ? 'Locked' : 'Unlocked'}
                               </Badge>
                             </span>
-                          </button>
+                          </Button>
                           {isOpen && (
                             <div
                               className="flex flex-col gap-2.5 border-t border-border/60 px-3 py-2.5"
