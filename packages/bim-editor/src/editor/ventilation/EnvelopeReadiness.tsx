@@ -3,7 +3,7 @@
 
 import { useId, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, LocateFixed } from 'lucide-react'
-import type { ElementId, ModelState } from '@permitzip/bim-kernel'
+import { areaText, fineAreaText, fineLengthText, unitSystemOf, type ElementId, type ModelState } from '@permitzip/bim-kernel'
 import { elementName } from '@permitzip/bim-lint'
 import { roomName } from '@permitzip/bim-pack-thermal'
 import { Badge, Button, Card, CardTitle } from '@permitzip/bim-ui'
@@ -12,15 +12,7 @@ import type { EnvelopeAuditSummary } from './ThermalLoadsPanel'
 
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
-const inches = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const fieldNames = { uValue: 'U-factor', rValue: 'R-value', shgc: 'SHGC' }
-
-function openingArea(m2: number) {
-  const ft2 = convert(m2, 'm2', 'ft2')
-  if (ft2 >= 1 || ft2 === 0) return `${decimal.format(ft2)} ft²`
-  const in2 = convert(m2, 'm2', 'in2')
-  return in2 < 0.01 ? '<0.01 in²' : `${inches.format(in2)} in²`
-}
 
 function Findings({ title, hint, count, children }: {
   readonly title: string
@@ -57,6 +49,8 @@ interface Props {
 }
 
 export function EnvelopeReadiness({ model, audit, levelId, levelName, onSelect }: Props) {
+  const units = unitSystemOf(model)
+  const length = (mm: number) => units === 'metric' ? fineLengthText(mm, units) : `${decimal.format(convert(mm, 'mm', 'ft'))} ft`
   const level = levelId && model.elements[levelId]
   const scope = levelId ? levelName?.trim() || (level && level.kind === 'level' && level.name) || 'Current level' : 'All levels'
   const geometry = audit.unclosedSpaces.length + audit.openingGeometryIssues.length
@@ -72,7 +66,7 @@ export function EnvelopeReadiness({ model, audit, levelId, levelName, onSelect }
     if (!name || name === id) return fallback
     const title = name.charAt(0).toUpperCase() + name.slice(1)
     if (el.kind !== 'opening' || el.mark.trim()) return title
-    return `${title} · ${decimal.format(convert(el.offset, 'mm', 'ft'))} ft from wall start`
+    return `${title} · ${length(el.offset)} from wall start`
   }
   const row = (key: string, id: ElementId, title: string, detail: string, testId = key) => {
     const text = (
@@ -105,7 +99,7 @@ export function EnvelopeReadiness({ model, audit, levelId, levelName, onSelect }
       <p className="text-(--mutiny-muted) [overflow-wrap:anywhere]">{scope}</p>
       <dl className="grid grid-cols-3 gap-1 rounded-(--mutiny-radius) bg-(--mutiny-subtle) p-2 tabular-nums" data-testid="thermal-envelope-metrics">
         <div><dt>Watertight</dt><dd className="font-medium">{audit.spaceCount ? `${audit.watertightCount}/${audit.spaceCount}` : '—'}</dd></div>
-        <div><dt>Ext. wall</dt><dd className="font-medium">{whole.format(audit.exteriorWallGrossAreaFt2)} ft²</dd></div>
+        <div><dt>Ext. wall</dt><dd className="font-medium">{units === 'metric' ? areaText(convert(audit.exteriorWallGrossAreaFt2, 'ft2', 'mm2'), units) : `${whole.format(audit.exteriorWallGrossAreaFt2)} ft²`}</dd></div>
         <div><dt>WWR</dt><dd className="font-medium">{decimal.format(audit.wwrPct)}%</dd></div>
       </dl>
       <p className="text-(--mutiny-muted)">
@@ -128,7 +122,7 @@ export function EnvelopeReadiness({ model, audit, levelId, levelName, onSelect }
           <Findings title="Unfilled openings" count={audit.unfilledOpenings.length} hint="Check the modeled fill. This area counts as opaque in the load estimate.">
             {audit.unfilledOpenings.map(item => row(`unfilled-${item.hostSurfaceId}-${item.elementId}`, item.elementId,
               `${room(item.spaceId)} · ${label(item.elementId, item.in === 'roof' ? 'Roof' : 'Wall opening')}`,
-              `${openingArea(item.areaM2)} unfilled · counted as ${item.in}.`, `unfilled-${item.elementId}`))}
+              `${fineAreaText(convert(item.areaM2, 'm2', 'mm2'), units)} unfilled · counted as ${item.in}.`, `unfilled-${item.elementId}`))}
           </Findings>
           <Findings title="Space shapes" count={audit.nonConvexSpaces.length} hint="Check that the inside corners match the plan.">
             {audit.nonConvexSpaces.map(item => row(`nonconvex-${item.spaceId}`, item.spaceId, room(item.spaceId),
@@ -136,7 +130,7 @@ export function EnvelopeReadiness({ model, audit, levelId, levelName, onSelect }
           </Findings>
           <Findings title="Default heights" count={audit.ambiguousHeightSpaces.length} hint="Confirm the ceiling height used for the volume.">
             {audit.ambiguousHeightSpaces.map(item => row(`height-${item.spaceId}`, item.spaceId, room(item.spaceId),
-              `Default height · ${decimal.format(item.fallbackHeightFt)} ft`))}
+              `Default height · ${length(convert(item.fallbackHeightFt, 'ft', 'mm'))}`))}
           </Findings>
           <Findings title="Thermal values saved as text" count={audit.legacyThermalValues.length} hint="Confirm the units and enter a numeric value.">
             {audit.legacyThermalValues.map(item => row(`legacy-${item.elementId}-${item.field}`, item.elementId,

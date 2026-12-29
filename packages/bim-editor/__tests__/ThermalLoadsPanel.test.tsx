@@ -429,7 +429,7 @@ describe('ThermalLoadsPanel UI', () => {
     }))
     const model = modelWith(LEVEL_1, room, ...makePerimeterWalls('walls', 0, 0, 6096, 6096), ...holes)
     const select = jest.fn()
-    render(<ThermalLoadsPanel model={model} canEdit={false} onSelectElement={select} onClose={jest.fn()} />)
+    const view = render(<ThermalLoadsPanel model={model} canEdit={false} onSelectElement={select} onClose={jest.fn()} />)
     const panel = within(screen.getByTestId('thermal-envelope-section'))
     const toggle = panel.getByRole('button', { name: /Unfilled openings/ })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -440,6 +440,12 @@ describe('ThermalLoadsPanel UI', () => {
     expect(last).toHaveTextContent('13.1 ft from wall start')
     fireEvent.click(last)
     expect(select).toHaveBeenCalledWith('slot-4')
+    const metric = { ...model, settings: { ...model.settings, unitSystem: 'metric' as const } }
+    view.rerender(<ThermalLoadsPanel model={metric} canEdit={false} onSelectElement={select} onClose={jest.fn()} />)
+    const changed = panel.getByTestId('thermal-finding-unfilled-slot-4')
+    expect(changed).toHaveTextContent('3,600 mm²')
+    expect(changed).toHaveTextContent(/4[ ,]?000 mm from wall start/)
+    expect(screen.getByTestId('thermal-envelope-section')).not.toHaveTextContent(/ft²|in²| ft /)
   })
 
   it('keeps missing outlines distinct from checks on extracted spaces', () => {
