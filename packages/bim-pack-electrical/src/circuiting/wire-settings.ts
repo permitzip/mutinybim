@@ -45,7 +45,7 @@ export function readBranchWireSettings(elements: Elements): BranchWireSettings {
   if (cached) return cached;
   const raw = current(elements)?.determination.value;
   let settings = DEFAULT_BRANCH_WIRE_SETTINGS;
-  if (raw) {
+  if (typeof raw === "string") {
     try {
       settings = branchWireSettingsSchema.parse(JSON.parse(raw));
     } catch {

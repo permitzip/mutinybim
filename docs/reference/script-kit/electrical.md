@@ -881,13 +881,14 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const defaults = electrical.branchWireSettings(ctx);
-    electrical.setBranchWireSettings(ctx, { ...defaults, copper: { ...defaults.copper, 15: "12" } }, {
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
       decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
-      reasoning: "Stock #12 copper for both 15 A and 20 A branches.",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
     });
     const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
     const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2), mark: "LP" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
     const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
     // Omit conductors to follow the project defaults. An unwired spare stays blank.
     ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
@@ -927,13 +928,14 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const defaults = electrical.branchWireSettings(ctx);
-    electrical.setBranchWireSettings(ctx, { ...defaults, copper: { ...defaults.copper, 15: "12" } }, {
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
       decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
-      reasoning: "Stock #12 copper for both 15 A and 20 A branches.",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
     });
     const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
     const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2), mark: "LP" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
     const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
     // Omit conductors to follow the project defaults. An unwired spare stays blank.
     ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
@@ -973,13 +975,14 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const defaults = electrical.branchWireSettings(ctx);
-    electrical.setBranchWireSettings(ctx, { ...defaults, copper: { ...defaults.copper, 15: "12" } }, {
+    // A new project starts at #14, #12 and #10 copper for 15, 20 and 30 A respectively.
+    electrical.setBranchWireSettings(ctx, { ...defaults, dropPct: 2.5 }, {
       decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z",
-      reasoning: "Stock #12 copper for both 15 A and 20 A branches.",
+      reasoning: "Limit branch voltage drop to 2.5% to leave room for feeder drop.",
     });
     const level = building.level(ctx, { name: "Annex", elevation: units.ft(0) });
     const at = (x: number) => ({ x: units.ft(x), y: units.ft(0) });
-    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2), mark: "LP" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: at(2), mark: "LP" });
     const outlet = equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(50) });
     // Omit conductors to follow the project defaults. An unwired spare stays blank.
     ctx.edit({ type: "create_service_link", linkId: ctx.id("branch"), sourceId: panel.id, positions: [1],
