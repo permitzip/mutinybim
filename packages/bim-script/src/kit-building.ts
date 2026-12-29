@@ -4932,7 +4932,8 @@ export const building = {
    * from the wall's start to its end; `from` and `to` are along the wall, `bottom` and `top` above its foot, `depth` in from the
    * face. Leave out `from` or `to` and it runs to that end of the wall, wherever that end goes. Say the same `id` again to
    * replace it; without an `id` every run adds another. Refused, with what to do: past the edge of the wall, almost no wall left behind it,
-   * over a door, a window or another recess on that face, or where another wall meets it. The wall's line, thickness and doors don't change. Returns its id.
+   * across a door's or window's jamb or head, over another recess on that face, or where another wall meets it. One that takes a
+   * door in whole lands: the door stays in the wall behind it. The wall's line, thickness and doors don't change. Returns its id.
    */
   wallRecess(ctx: ScriptContext, spec: WallRecessSpec): string {
     return wallRecessImpl(ctx, spec);

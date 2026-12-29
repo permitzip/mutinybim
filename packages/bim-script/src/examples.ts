@@ -3006,6 +3006,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["recess", "wall recess", "niche", "alcove", "notch in wall", "cut part way into a wall", "pocket in wall", "cabinet in wall", "recessed panel", "recessed cabinet", "hose cabinet", "fire extinguisher cabinet", "thinner wall", "building.wallRecess", "building.wallRecesses", "wall volume", "architecture"],
   },
   {
+    name: "door-in-recess",
+    title: "Run a pocket the full width of a wall with a door in it",
+    builds: "An 8 in. wall with a door. building.wallRecess cuts a recess 2 in. deep and 8 ft high from end to end, and the door stays hosted in the 6 in. of wall behind, its frame set in that wall. building.wallOpening then cuts a hole right through the full width over the recess. Reports the door before and after, the wall's volume, and the refusals for a recess that stops at mid-door and a hole right through where the door is.",
+    topics: ["recess", "pocket", "pocket opening", "full-width pocket", "full-width recess", "wall with a door", "door in a recess", "opening over a door", "would overlap", "cut away the wall", "building.wallRecess", "building.wallOpening", "frameDepth", "opening.fill_offset_mm", "architecture"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
