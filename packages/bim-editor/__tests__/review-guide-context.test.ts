@@ -76,3 +76,38 @@ test('the guide summary can open a specific drawing and resumes at the selected 
   click('Open in model')
   expect(onLocate).toHaveBeenCalledWith({ kind: 'sheet', id: 'A-301' })
 })
+
+test('a long set opens one sheet at a time and only offers live model targets', () => {
+  HTMLElement.prototype.scrollTo ??= jest.fn()
+  HTMLElement.prototype.scrollIntoView ??= jest.fn()
+  const entry = guide.stops[0]!
+  const drawings = Array.from({ length: 43 }, (_, i) => {
+    const name = 'Sheet ' + (i + 1)
+    return { ...entry.drawings[0]!, name, alt: name, image: name + '.svg', target: { kind: 'sheet' as const, id: name } }
+  })
+  const onLocate = jest.fn()
+  render(createElement(ReviewGuideTab, {
+    guide: { ...guide, stops: [{ ...entry, drawings }] }, initiallyOpen: true, onLocate,
+    canLocate: target => target.id !== 'Sheet 43',
+  }))
+  const picker = screen.getByRole('combobox', { name: 'Drawing' })
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.change(picker, { target: { value: '1' } })
+  fireEvent.click(button('Previous drawing'))
+  expect(document.activeElement).toBe(picker)
+  fireEvent.change(picker, { target: { value: '41' } })
+  button('Next drawing').focus()
+  fireEvent.click(button('Next drawing'))
+  expect(document.activeElement).toBe(picker)
+  expect(screen.getByRole('img').getAttribute('alt')).toBe('Sheet 43')
+  expect(screen.queryByRole('button', { name: 'Open in model' })).toBeNull()
+  expect(button('Next drawing').hasAttribute('disabled')).toBe(true)
+  fireEvent.click(button('Previous drawing'))
+  expect(screen.getByRole('img').getAttribute('alt')).toBe('Sheet 42')
+  fireEvent.click(button('Close review'))
+  const reopen = button('Site · Scope')
+  expect(document.activeElement).toBe(reopen)
+  fireEvent.click(reopen)
+  fireEvent.click(button('Open in model'))
+  expect(onLocate).toHaveBeenCalledWith({ kind: 'sheet', id: 'Sheet 42' })
+})

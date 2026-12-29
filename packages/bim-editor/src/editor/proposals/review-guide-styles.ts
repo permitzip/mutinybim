@@ -27,7 +27,11 @@ export const guideStyles = `
 .rg-root .rg-stops button:last-child{border-top:1px solid var(--rg-rule);border-radius:0;margin-top:12px;padding-block:17px}
 .rg-center,.rg-view,.rg-aside{display:flex;flex-direction:column;min-width:0;min-height:0}
 .rg-view{flex:1}
-.rg-tabs{background:var(--rg-quiet);padding:6px 10px 0;gap:3px}
+.rg-picker{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;padding:6px 10px;background:var(--rg-quiet);border-bottom:1px solid var(--rg-rule)}
+.rg-picker select{width:100%;min-width:0;text-overflow:ellipsis}
+.rg-root .rg-picker button:disabled{opacity:.4;cursor:default}
+.rg-tabs{background:var(--rg-quiet);padding:6px 10px 0;gap:3px;flex-wrap:nowrap;overflow-x:auto;flex:none}
+.rg-root .rg-tabs button{white-space:nowrap;flex:none}
 .rg-root .rg-tabs button{border-radius:5px 5px 0 0;font-size:12px;padding:6px 11px;color:var(--rg-dim)}
 .rg-root .rg-tabs button[aria-pressed=true]{background:var(--rg-bg);color:var(--rg-fg);box-shadow:0 1px var(--rg-bg)}
 .rg-switch{display:flex;background:var(--rg-quiet);border-radius:7px;padding:2px}

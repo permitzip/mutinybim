@@ -4558,10 +4558,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         <ModelFromStore store={modelStore}>
           {(shown) => matchesGuide(reviewGuide, userId, pageBranch ?? parseBranchModelId(projectId)?.branchId ?? null, shown,
             connection === 'live' && !loadError && !problem && save.pending === 0 && shown === sessionRef.current?.confirmedModel()) ?
-            <ReviewGuideTab key={reviewGuide.id} guide={reviewGuide} onLocate={item => {
+            <ReviewGuideTab key={reviewGuide.id} guide={reviewGuide} canLocate={item => {
               const record = shown?.elements[item.id]
-              if (record?.kind === item.kind && !('deleted' in record && record.deleted)) openItem(item)
-            }} /> : null}
+              return record?.kind === item.kind && !('deleted' in record && record.deleted)
+            }} onLocate={item => openItem(item)} /> : null}
         </ModelFromStore>
       )}
       <Workspace className="relative flex min-h-0 flex-1" data-guide-return="">

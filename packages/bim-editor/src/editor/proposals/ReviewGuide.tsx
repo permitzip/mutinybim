@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, Focus, Maximize2, Minus, Plus, X, Layers } from 'lucide-react'
 import { useDrawingZoom } from '../views-sheets/drawing-zoom'
-import { Button } from '../../ui/button'
+import { Button, NativeSelect } from '@permitzip/bim-ui'
 import { guideStyles } from './review-guide-styles'
 
 type Point = readonly [number, number]
@@ -54,7 +54,7 @@ export function ReviewDrawing({ drawing, base, proposed, locate, locateLabel = '
   const viewport = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
   const { paper, focus, traces = [] } = drawing
-  const camera = useDrawingZoom(viewport, sheet, paper)
+  const camera = useDrawingZoom(viewport, sheet, paper, undefined, 'element')
   const { zoomToPaperBox } = camera
   const [mode, setMode] = useState<'Before' | 'Swipe' | 'After'>('After')
   const [split, setSplit] = useState(50)
@@ -143,12 +143,21 @@ export function ReviewDrawing({ drawing, base, proposed, locate, locateLabel = '
   </section>
 }
 
-export function ReviewGuideTab({ guide, onLocate, initiallyOpen = false, locateLabel }: {
+export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = false, locateLabel }: {
   guide: ReviewGuide; onLocate?: (target: NonNullable<GuideDrawing['target']>) => void
+  canLocate?: (target: NonNullable<GuideDrawing['target']>) => boolean
   initiallyOpen?: boolean; locateLabel?: string
 }) {
   const [open, setOpen] = useState(initiallyOpen)
   const root = useRef<HTMLElement>(null)
+  const entry = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!open && restoreFocus.current) {
+      entry.current?.focus()
+      restoreFocus.current = false
+    }
+  }, [open])
   const [index, setIndex] = useState(0)
   const [view, setView] = useState(0)
   const [visited, setVisited] = useState<number[]>([])
@@ -188,17 +197,24 @@ export function ReviewGuideTab({ guide, onLocate, initiallyOpen = false, locateL
     setView(Number.isInteger(requestedView) ? Math.max(0, Math.min(requestedView, next.drawings.length - 1)) : 0)
     setSummary(false)
   }
-  function close() { setOpen(false) }
+  const stepDrawing = (next: number) => {
+    // A newly disabled end button would otherwise move focus out of the review.
+    if (next === 0 || next === stop.drawings.length - 1) {
+      root.current?.querySelector<HTMLSelectElement>('.rg-picker select')?.focus()
+    }
+    setView(next)
+  }
+  function close() { restoreFocus.current = true; setOpen(false) }
   if (!stop || !drawing) return null
-  const target = drawing.target
+  const target = drawing.target && (!canLocate || canLocate(drawing.target)) ? drawing.target : undefined
   if (!open) return <div className="rg-entry"><style>{guideStyles}</style>
-    <Button size="sm" type="button" onClick={() => setOpen(true)}><Layers />{guide.name} · {guide.badge}</Button></div>
+    <Button ref={entry} size="sm" type="button" onClick={() => setOpen(true)}><Layers />{guide.name} · {guide.badge}</Button></div>
   return <section ref={root} tabIndex={-1} className="rg-root" aria-label={guide.name} onKeyDown={e => {
     e.stopPropagation()
     if (e.key === 'Escape') close()
     if (e.key !== 'Tab' || getComputedStyle(e.currentTarget).position !== 'fixed') return
     const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
-      'button, input, a[href], summary, [tabindex="0"]',
+      'button, input, select, a[href], summary, [tabindex="0"]',
     )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length)
     const first = controls[0], last = controls[controls.length - 1]
     if (first && last && (e.shiftKey ? e.target === first || e.target === e.currentTarget : e.target === last)) {
@@ -222,10 +238,20 @@ export function ReviewGuideTab({ guide, onLocate, initiallyOpen = false, locateL
         <button type="button" aria-current={summary ? 'page' : undefined} onClick={() => setSummary(true)}><Layers />{guide.summaryLabel}</button>
       </nav>
       <div className="rg-center">
-        <div className="rg-tabs">{stop.drawings.map((item, i) =>
-          <button key={item.name} type="button" aria-pressed={i === view} onClick={() => setView(i)}>{item.name}</button>)}</div>
+        {stop.drawings.length > 6 ? (
+          <div className="rg-picker">
+            <Button variant="outline" size="sm" type="button" aria-label="Previous drawing" disabled={view === 0} onClick={() => stepDrawing(view - 1)}><ArrowLeft /></Button>
+            <NativeSelect aria-label="Drawing" value={view} onChange={event => setView(Number(event.target.value))}>
+              {stop.drawings.map((item, i) => <option key={i} value={i}>{i + 1} of {stop.drawings.length} · {item.name}</option>)}
+            </NativeSelect>
+            <Button variant="outline" size="sm" type="button" aria-label="Next drawing" disabled={view === stop.drawings.length - 1} onClick={() => stepDrawing(view + 1)}><ArrowRight /></Button>
+          </div>
+        ) : (
+          <div className="rg-tabs">{stop.drawings.map((item, i) =>
+            <Button key={item.name} variant="ghost" type="button" aria-pressed={i === view} onClick={() => setView(i)}>{item.name}</Button>)}</div>
+        )}
         <ReviewDrawing key={index + '-' + view} drawing={drawing} base={guide.base} proposed={guide.proposed}
-          locateLabel={locateLabel} locate={target && onLocate ? () => { close(); onLocate(target) } : undefined} />
+          locateLabel={locateLabel} locate={target && onLocate ? () => { setOpen(false); onLocate(target) } : undefined} />
       </div>
       <aside className="rg-aside">
         <div className="rg-scroll" ref={panel} aria-live="polite">
