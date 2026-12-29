@@ -24,6 +24,14 @@ other scripts say at the top how to run them and which versions were used.
 [PERFORMANCE.md](PERFORMANCE.md) records how long framing takes at 1,000, 5,000
 and 10,000 members.
 
+Beside it:
+
+- [matrix.csv](matrix.csv): every comparison, one row each, with the reference,
+  both numbers, the tolerance and what it leaves out. `matrix.mts` writes it.
+- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change.
+- [EXTERNAL-PROGRAMS.md](EXTERNAL-PROGRAMS.md): the outside projects looked at,
+  their licenses and what each was used for.
+
 ## Editions and sources
 
 The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15,
@@ -153,7 +161,10 @@ within 0.001 in.
    The program's 1.5 matches the standard's text. These three are left out.
 
 Findings 1 to 3 are not departures from the standard. The first two are kept as
-decisions CFS-V1 and CFS-V2 in the pull request's ledger.
+decisions CFS-V1 and CFS-V2. **CFS-V1 is open again:** at 4 to 6 ft between
+braces the difference passes the 10% it was to be looked at again for. The
+equations have not changed.
+[The ledger](../../structural-decisions/steel-verification.md) has both.
 
 ## Read against the standards' own text
 
