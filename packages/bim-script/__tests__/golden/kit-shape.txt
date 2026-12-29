@@ -788,6 +788,7 @@ electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spe
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }
+electrical.officeReceptacleMinimum2020 :: officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum
 electrical.placeLoadScenarios :: placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
 electrical.powerScenario :: powerScenario(ctx: ScriptContext, input: PowerScenarioSpec): PowerScenarioReport
 electrical.removeDisconnect :: removeDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string): { removedDisconnectId: string; restoredLinkId: string | null }

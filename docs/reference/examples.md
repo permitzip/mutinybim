@@ -28725,6 +28725,30 @@ export default defineScript({
 });
 ```
 
+## Office building receptacle minimum
+
+Compares 1,000 ft² with four and eight ordinary duplex yokes. The NEC 2020 screening values are 1,000 and 1,440 VA before demand.
+
+Run it: `npm run example -- office-receptacles`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/office-receptacles.ts`](../../packages/bim-script/examples/office-receptacles.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Separate office building screen before demand, NEC 2020 220.14(I) and (K).
+// Count each ordinary duplex yoke once. Verify applicability and adopted rates.
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const area = units.of("area", 1000, "ft2");
+    ctx.report("Four duplex yokes", electrical.officeReceptacleMinimum2020(area, 4));
+    ctx.report("Eight duplex yokes", electrical.officeReceptacleMinimum2020(area, 8));
+  },
+});
+```
+
 ## School lighting minimum
 
 Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.

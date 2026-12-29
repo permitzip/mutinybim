@@ -8061,6 +8061,18 @@ export interface DemandProfileItem {
   readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
   readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
+export interface OfficeReceptacleMinimum {
+  readonly areaFt2: number;
+  readonly vaPerFt2: number;
+  readonly areaVa: number;
+  readonly areaCitation: string;
+  readonly yokes: number;
+  readonly vaPerYoke: number;
+  readonly yokeVa: number;
+  readonly yokeCitation: string;
+  readonly minimumVa: number;
+  readonly verified: boolean;
+}
 export interface SchoolLightingMinimum {
   readonly areaFt2: number;
   readonly vaPerFt2: number;

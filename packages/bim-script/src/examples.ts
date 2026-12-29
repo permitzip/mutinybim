@@ -1621,6 +1621,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site photometrics", "exterior lighting", "property line spill", "missing samples"],
   },
   {
+    name: "office-receptacles",
+    title: "Office building receptacle minimum",
+    builds: "Compares 1,000 ft² with four and eight ordinary duplex yokes. The NEC 2020 screening values are 1,000 and 1,440 VA before demand.",
+    topics: ["office receptacles", "duplex yokes", "receptacle load", "NEC 220.14(K)"],
+  },
+  {
     name: "school-lighting",
     title: "School lighting minimum",
     builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",

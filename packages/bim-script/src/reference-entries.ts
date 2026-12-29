@@ -4684,6 +4684,13 @@ export default defineScript({
     topics: ["PV", "battery", "generator", "inverter", "DC", "backup", "energy", "scenario"],
   },
   {
+    name: "electrical.officeReceptacleMinimum2020",
+    summary: "Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.",
+    signature: "officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum",
+    example: layout(`    ctx.report("Office receptacles", electrical.officeReceptacleMinimum2020(units.of("area", 1000, "ft2"), 4));`, "{}"),
+    topics: ["office receptacles", "receptacle load", "office building", "receptacle minimum", "duplex yokes", "yoke count", "180 VA", "NEC 220.14(K)", "220.14(I)", "office outlets"],
+  },
+  {
     name: "electrical.schoolLightingMinimum2020",
     summary: "Check the NEC 2020 Table 220.12 general lighting minimum for a school or university. Give positive area served by the supply under this row. Uses the US customary rate of 3 VA/ft² including continuous loading, converting the input to ft². Verify the adopted table before permit use. Compare against lighting used for sizing without summing the two or adding 25% again. Leaves panel schedules, demand and connected loads unchanged.",
     signature: "schoolLightingMinimum2020(area: Measure): SchoolLightingMinimum",
