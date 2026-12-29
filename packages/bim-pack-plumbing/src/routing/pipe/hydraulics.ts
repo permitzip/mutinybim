@@ -283,6 +283,9 @@ export interface FixtureEnd {
   readonly elevationFt: number;
 }
 
+/** Numeric tolerance for a residual pressure comparison, shared with the worked sheet. */
+export const PRESSURE_TOLERANCE_PSI = 1e-9;
+
 export interface WaterReport extends ReportBase {
   readonly kind: "water";
   readonly unit: "psi";
@@ -1723,7 +1726,7 @@ function pressureWalk(
     "Static head from each fixture's height above the source",
   ];
   const dhwrPass = dhwrSummary ? segs.every((s) => !s.overVelocity) && (dhwrSummary.pump?.meetsDuty ?? true) : null;
-  const pressurePass = isDhwr ? dhwrPass : minPsi === null || !supplyKnown || !critical ? null : critical.pressure >= minPsi - 1e-9;
+  const pressurePass = isDhwr ? dhwrPass : minPsi === null || !supplyKnown || !critical ? null : critical.pressure - minPsi >= -PRESSURE_TOLERANCE_PSI;
   return {
     kind: "water",
     unit: "psi",

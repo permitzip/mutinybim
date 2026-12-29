@@ -214,6 +214,14 @@ describe("the pressure check uses the solve before formatting", () => {
     expect(sheet(branch(54.71795)).passes).toBe(0);
   });
 
+  test("the worked verdict follows the solver at the numeric tolerance boundary", () => {
+    const residual = report(branch(25)).critical!.pressure;
+    for (const delta of [-2e-9, 0, 5e-10, 2e-9]) {
+      const model = branch(residual + delta);
+      expect(sheet(model).passes).toBe(report(model).pass ? 1 : 0);
+    }
+  });
+
   test("shows the actual friction basis, including a system override", () => {
     expect(sheet(branch(25)).text).toContain("H-W C by material");
     expect(sheet(branch(25, { hazenC: 125 })).text).toContain("H-W C=125");

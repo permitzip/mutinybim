@@ -2,7 +2,7 @@ import { catalogElementId, pipeSegmentOf, pipeFamilyOf, type BimElement, type Me
 import type { CalcSheetBuildRequest, CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { fastestWaterPipe, pressureResultOf, waterPressureParts } from "../fields/water";
 import { DEMAND_CURVE_LABELS } from "../routing/pipe/demand-curves";
-import { directWaterFlow, pipeSystemReportOf } from "../routing/pipe/hydraulics";
+import { directWaterFlow, pipeSystemReportOf, PRESSURE_TOLERANCE_PSI } from "../routing/pipe/hydraulics";
 import { PLUMBING_SETTINGS_NAME } from "../routing/pipe/plumbing-settings";
 
 /**
@@ -210,7 +210,7 @@ export function waterPressureLossSpec(model: Pick<ModelState, "elements">, reque
     steps: [
       { key: "available", label: "Residual at critical fixture", formula: "{supply} - {fixed} - {elevation} - {friction}", unit: "psi" },
       { key: "spare", label: "Margin above minimum", formula: "{available} - {needed}", unit: "psi" },
-      { key: "passes", label: "Pressure adequate (1=yes, 0=no)", formula: "{available} >= {needed}", unit: "1", ...(unverified.length > 0 ? { withheld: unverified.join(" ") } : {}) },
+      { key: "passes", label: "Pressure adequate (1=yes, 0=no)", formula: `{spare} >= -${PRESSURE_TOLERANCE_PSI.toFixed(9)}`, unit: "1", ...(unverified.length > 0 ? { withheld: unverified.join(" ") } : {}) },
     ],
     checks: [
       {
