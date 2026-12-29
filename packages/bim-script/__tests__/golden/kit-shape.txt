@@ -1276,6 +1276,7 @@ thermal.compareScenarios :: compareScenarios(ctx: ScriptContext, scenarios: read
 thermal.compileEpJson :: compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult
 thermal.envelopeCodeLimits :: envelopeCodeLimits(spec: { readonly codeBasis: EnvelopeCodeBasis; readonly climateZone: string; readonly occupancy?: EnvelopeOccupancy }): EnvelopeCodeLimitSet
 thermal.exportEpJson :: exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec): ScriptExportRequest
+thermal.importDesignDay :: importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec
 thermal.listPerformanceData :: listPerformanceData(ctx: ScriptContext): PerformanceDataSummary
 thermal.listWeatherStations :: listWeatherStations(): readonly WeatherStationDescriptor[]
 thermal.placeStagedRunChart :: placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string

@@ -44,6 +44,7 @@ it("refreshes only the saved result, retains conversions, provenance and watches
   expect(before.reads.ids).toEqual(expect.arrayContaining(["fan", "panel", "step", "motor", "relay"]));
   const next = save(first.model, { ...spec, runId: "refresh", csv: csv.replace("95E+1", "7.5") });
   expect(next.data).toEqual(first.data);
+  expect(() => save(next.model, { ...spec, ranAt: "2026-07-31T12:00:00Z" })).toThrow(/newer run/);
   expect(Object.keys(next.model.elements)).toEqual(Object.keys(first.model.elements));
   const after = first.read(next.model);
   expect(after.columns[1]?.values.values[95]).toBe(7.5);

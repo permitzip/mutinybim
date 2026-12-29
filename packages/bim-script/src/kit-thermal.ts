@@ -26,6 +26,7 @@ import {
   BUILT_IN_WEATHER_STATIONS,
   EPJSON_VERSION,
   designDayImport,
+  designDayImportKeys,
   type DesignDayImport,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
@@ -451,6 +452,7 @@ export interface VentilationChartSpec {
 }
 
 /** What `placeStagedRunChart` draws. */
+const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 export interface StagedRunChartSpec {
@@ -988,6 +990,7 @@ export const thermal = {
    */
   importDesignDay(ctx: ScriptContext, spec: DesignDayImport): ChartDataSpec {
     const what = "thermal.importDesignDay";
+    assertKnownOptions(spec, DESIGN_DAY_IMPORT_OPTIONS, what);
     const plan = onCompleteWorking(ctx, what, model => {
       const step = sequence.review(ctx, spec.controllerId ?? spec.equipmentId).steps.find(s => s.id === spec.sequenceId);
       if (!step) throw new ScriptRunError(`${what}: choose a sequence step on the specified controller or equipment.`);

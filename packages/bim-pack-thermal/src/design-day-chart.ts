@@ -13,6 +13,8 @@ const params = z.strictObject({ equipmentId: id, controllerId: id, sequenceId: i
 const request = params.extend({
   controllerId: id.optional(), runId: word, engineVersion: word, ranAt: z.iso.datetime(), csv: z.string().max(32768),
 });
+/** Option names for readers that check input before accessing model data. */
+export const designDayImportKeys = Object.freeze(Object.keys(request.shape));
 export type DesignDayImport = z.input<typeof request>;
 type Binding = z.infer<typeof params>;
 const analysis = (b: Binding) => SOURCE + "." + payloadDigest(utf8Bytes(canonicalJson(b))).split(":").pop();
@@ -49,6 +51,9 @@ export function designDayImport(model: ModelState, input: DesignDayImport, refs:
   const prior = analysisResultOf(model.elements, equipmentId, tag);
   if (prior && (prior.parts[0]?.objectName !== part.objectName || prior.parts[0]?.objectType !== part.objectType || prior.values[0]?.unit !== values[0]?.unit)) {
     throw Error("This series already reads a different object, variable or unit. Use another seriesId.");
+  }
+  if (prior && Date.parse(ranAt) < Date.parse(prior.ranAt)) {
+    throw Error("A newer run is already on the sheet. Use another seriesId for an older comparison.");
   }
   const watchedIds = [sequenceId, ...refs];
   for (const key of new Set([equipmentId, controllerId])) {
