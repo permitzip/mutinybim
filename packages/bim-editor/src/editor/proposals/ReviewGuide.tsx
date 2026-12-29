@@ -180,7 +180,7 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
     const small = window.matchMedia?.('(max-width: 740px), (max-height: 540px)')
     small?.addEventListener('change', focus)
     return () => small?.removeEventListener('change', focus)
-  }, [open, index, summary])
+  }, [open, index, summary, stop?.drawings.length, drawing?.before])
   const navigation = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     navigation.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -197,7 +197,15 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
     setView(Number.isInteger(requestedView) ? Math.max(0, Math.min(requestedView, next.drawings.length - 1)) : 0)
     setSummary(false)
   }
-  if (!stop || !drawing) return null
+  // The host can withdraw a stop or drawing while keeping the same guide ID.
+  // Reset invalid selection before committing so a later refresh cannot restore it.
+  if (!stop || !drawing) {
+    if (stop?.drawings[0] || stops[0]?.drawings[0]) {
+      if (!stop?.drawings[0]) setIndex(0)
+      setView(0)
+    }
+    return null
+  }
   const stepDrawing = (next: number) => {
     // A newly disabled end button would otherwise move focus out of the review.
     if (next === 0 || next === stop.drawings.length - 1) {
@@ -250,7 +258,7 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
           <div className="rg-tabs">{stop.drawings.map((item, i) =>
             <Button key={item.name} variant="ghost" type="button" aria-pressed={i === view} onClick={() => setView(i)}>{item.name}</Button>)}</div>
         )}
-        <ReviewDrawing key={index + '-' + view} drawing={drawing} base={guide.base} proposed={guide.proposed}
+        <ReviewDrawing key={JSON.stringify([guide.revision, index, view, drawing.name, !!drawing.before])} drawing={drawing} base={guide.base} proposed={guide.proposed}
           locateLabel={locateLabel} locate={target && onLocate ? () => { setOpen(false); onLocate(target) } : undefined} />
       </div>
       <aside className="rg-aside">

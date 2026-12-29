@@ -111,3 +111,57 @@ test('a long set opens one sheet at a time and only offers live model targets', 
   fireEvent.click(button('Open in model'))
   expect(onLocate).toHaveBeenCalledWith({ kind: 'sheet', id: 'Sheet 42' })
 })
+
+test.each(['stop', 'drawing'])('a guide refresh can withdraw the selected %s and retain the remaining drawings', (removed) => {
+  HTMLElement.prototype.scrollTo ??= jest.fn()
+  HTMLElement.prototype.scrollIntoView ??= jest.fn()
+  const entry = guide.stops[0]!
+  const first = { ...entry.drawings[0]!, image: 'plan.svg' }
+  const next = { ...first, name: 'Section', alt: 'Section', image: 'section.svg' }
+  const show = (stops: ReviewGuide['stops']) =>
+    createElement(ReviewGuideTab, { guide: { ...guide, stops }, initiallyOpen: true })
+  const landing = { ...entry, name: 'Landing', drawings: [first, next] }
+  const start = { ...entry, drawings: [first] }
+  const { rerender } = render(show([start, landing]))
+  fireEvent.click(screen.getByRole('button', { name: /^2 Landing$/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Section' }))
+  expect(screen.getByRole('img').getAttribute('alt')).toBe('Section')
+  rerender(show(removed === 'stop' ? [start] : [start, { ...landing, drawings: [first] }]))
+  expect(screen.getByRole('button', { name: 'Site plan' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText(removed === 'stop' ? 'Change 1 of 1' : 'Change 2 of 2')).toBeTruthy()
+  expect(screen.getByRole('img').getAttribute('alt')).toBe('Entry')
+})
+
+test('replacing a comparison with an after-only drawing shows the new image', () => {
+  HTMLElement.prototype.scrollTo ??= jest.fn()
+  HTMLElement.prototype.scrollIntoView ??= jest.fn()
+  const entry = guide.stops[0]!
+  const drawing = { ...entry.drawings[0]!, image: 'now.svg' }
+  const show = (withBefore: boolean) => createElement(ReviewGuideTab, {
+    guide: { ...guide, stops: [{ ...entry, drawings: [withBefore ? { ...drawing, before: 'old.svg' } : drawing] }] },
+    initiallyOpen: true,
+  })
+  const { rerender } = render(show(true))
+  fireEvent.click(screen.getByRole('button', { name: 'Before' }))
+  expect(screen.getByRole('img').getAttribute('src')).toBe('old.svg')
+  rerender(show(false))
+  expect(screen.getByRole('img').getAttribute('src')).toBe('now.svg')
+  expect(screen.queryByRole('button', { name: 'Before' })).toBeNull()
+})
+
+test('replacing a focused drawing picker with short tabs keeps shortcuts in the guide', () => {
+  HTMLElement.prototype.scrollTo ??= jest.fn()
+  HTMLElement.prototype.scrollIntoView ??= jest.fn()
+  const entry = guide.stops[0]!
+  const show = (count: number) => createElement(ReviewGuideTab, {
+    guide: { ...guide, stops: [{ ...entry, drawings: Array.from({ length: count }, (_, i) => ({
+      ...entry.drawings[0]!, name: 'Plan ' + i, image: 'plan-' + i + '.svg',
+    })) }] },
+    initiallyOpen: true,
+  })
+  const { rerender } = render(show(7))
+  screen.getByRole('combobox', { name: 'Drawing' }).focus()
+  rerender(show(6))
+  expect(screen.getByRole('region', { name: guide.name }).contains(document.activeElement)).toBe(true)
+  expect(screen.getByRole('button', { name: 'Plan 0' }).getAttribute('aria-pressed')).toBe('true')
+})
