@@ -19,7 +19,7 @@ import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
 import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, newViewGraphicsProfile } from "../drawing/graphics-profile";
-import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -120,7 +120,7 @@ import { viewRotationDeg } from "../drawing/north";
 import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema, type NoteLeader } from "../annotation/rich-text";
 import { detachNoteReferences, leadersOf, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
-import { NOTE_FIELDS, checkLeaderRouting, executeTextNoteCommand, isTextNoteCommand, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
+import { NOTE_ABOUT_UNREAD, NOTE_FIELDS, aboutElementIdsSchema, checkLeaderRouting, executeTextNoteCommand, isTextNoteCommand, normalizeAboutElementIds, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, isDocument, propValue } from "../document-fields";
 import { ANCHORS, angularDimensionProblem, canFollowAnchor, BOX_EDGE_ANCHORS, dimensionPoints, dimensionPointRange, dimSpecNeedsTextPeers, dimSpecSchema, dimTextMovesProblem, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type AnchorRef, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
@@ -622,6 +622,12 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
       return "Line colours can't be saved yet. The model server or another open page is an older version. Leave the colour off or update it first.";
     }
   }
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.aboutElementIds?.length && !peersReadStoredFeature(NOTE_ABOUT_ELEMENTS_FEATURE)) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.aboutElementIds : undefined;
+    if (canonicalJson(restored.aboutElementIds) !== canonicalJson(previous ?? [])) {
+      return NOTE_ABOUT_UNREAD;
+    }
+  }
   if (restored.kind === "sheet" && !restored.deleted && restored.props) {
     return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }
@@ -786,6 +792,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     lengthLabel: lengthLabelSchema.optional(),
     textSize: z.number().positive().max(50).optional(),
     note: richTextNoteSchema.optional(),
+    aboutElementIds: aboutElementIdsSchema.optional(),
     dim: dimSpecSchema.optional(),
     tag: tagSpecSchema.optional(),
     callout: calloutSpecSchema.optional(),
@@ -967,6 +974,8 @@ export const viewCommandSchemas = [
     pinned: z.boolean().optional(),
     /** Figures (shape "figure", sheets only): a live chart or a picture in the frame the two points span. */
     figure: sheetFigureSchema.optional(),
+    /** Elements a text note speaks for (shape "text" only, up to 50). Draws nothing; lint warns if any is deleted. */
+    aboutElementIds: aboutElementIdsSchema.optional(),
   }),
   z.object({
     type: z.literal("update_drawing_item"),
@@ -996,6 +1005,8 @@ export const viewCommandSchemas = [
     pinned: z.boolean().optional(),
     /** Replace a figure's chart or picture. */
     figure: sheetFigureSchema.optional(),
+    /** Replace the elements a text note speaks for (shape "text" only, up to 50), or null / [] to clear the list. */
+    aboutElementIds: aboutElementIdsSchema.nullable().optional(),
   }),
   z.object({
     type: z.literal("copy_drawing_items"),
@@ -2309,10 +2320,15 @@ function checkFollowedNoteWrites(working: Readonly<Record<string, BimElement>>, 
   if (decidingUndo()) return;
   const refsRead = peerReads(NOTE_LEADER_REFS_FEATURE);
   const routesRead = peerReads(LEADER_ROUTING_FEATURE);
-  if (refsRead && routesRead) return;
+  const aboutRead = peerReads(NOTE_ABOUT_ELEMENTS_FEATURE);
+  if (refsRead && routesRead && aboutRead) return;
   for (const id of touched) {
     const el = working[id];
-    if (el?.kind !== "drawing_item" || el.deleted || !el.note) continue;
+    if (el?.kind !== "drawing_item" || el.deleted) continue;
+    if (!aboutRead && el.aboutElementIds && el.aboutElementIds.length > 0) {
+      fail(NOTE_ABOUT_UNREAD, [id]);
+    }
+    if (!el.note) continue;
     if (!refsRead && noteHasRefs(el.note)) {
       fail("This note's leader follows a drawing item or element, and an open copy or the model server is an older version that would drop what the leader follows when it saves the note. Detach the leader on purpose (detach_drawing_item_references) or edit the note once every copy is updated.", [id]);
     }
@@ -3115,6 +3131,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.lengthLabel && (command.shape !== "text" || command.text !== lengthLabelText(command.lengthLabel))) fail("A measured note needs its matching caption.", [command.itemId]);
         if (command.dim && command.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [command.itemId]);
         if (command.tag && command.shape !== "tag") fail("Only a tag takes a tag spec.", [command.itemId]);
+        if (command.aboutElementIds !== undefined && command.shape !== "text") fail("Only a text note can name the elements it is about.", [command.itemId]);
         if (command.shape === "figure" && (!onSheet || !command.figure)) fail(onSheet ? "A figure needs its chart or picture." : "Charts and pictures go on a sheet.", [command.ownerId], onSheet ? "invalid_value" : "wrong_kind");
         if (command.figure && command.shape !== "figure") fail("Only a figure takes a chart or picture.", [command.itemId]);
         if (figureNeedsInlineImages(command.figure) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [command.itemId]);
@@ -3131,6 +3148,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkTagStored(command.itemId, command.tag);
         checkDimStored(command.itemId, command.dim);
         refuseUngatedCallouts(command.itemId, command.category);
+        const aboutElementIds = normalizeAboutElementIds(reader, command.aboutElementIds, command.itemId);
         write({
           ...NEW_META,
           id: asElementId(command.itemId),
@@ -3141,6 +3159,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(command.text ? { text: command.text } : {}),
           ...(command.lengthLabel ? { lengthLabel: command.lengthLabel } : {}),
           ...(command.textSize ? { textSize: command.textSize } : {}),
+          ...(aboutElementIds.length > 0 ? { aboutElementIds } : {}),
           ...(command.dim ? { dim: command.dim } : {}),
           ...(command.tag ? { tag: command.tag } : {}),
           ...(command.callout ? { callout: command.callout } : {}),
@@ -3159,6 +3178,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (item.note && wantsTextChange) fail("This note has formatting. Change its text with edit_text_note.", [item.id]);
         if (command.dim && item.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [item.id]);
         if (command.tag && item.shape !== "tag") fail("Only a tag takes a tag spec.", [item.id]);
+        if (command.aboutElementIds !== undefined && item.shape !== "text") fail("Only a text note can name the elements it is about.", [item.id]);
         if (command.figure && item.shape !== "figure") fail("Only a figure takes a chart or picture.", [item.id]);
         if (figureNeedsInlineImages(command.figure) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [item.id]);
         if (wantsTextChange && item.shape === "field_block") fail("A live block's words come from its template. Change them with edit_field_block.", [item.id]);
@@ -3194,13 +3214,16 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkTagStored(item.id, command.tag);
         checkDimStored(item.id, command.dim);
         refuseUngatedCallouts(item.id, command.category);
+        const nextAbout = command.aboutElementIds !== undefined ? normalizeAboutElementIds(reader, command.aboutElementIds, item.id) : item.aboutElementIds;
         const { detailGroup: _group, ...kept } = item;
         const { pinned: _pin, ...base } = command.detailGroup === null ? kept : item;
         checkGraphicStyleRef(reader.model, item.shape, command.styleRef, item.styleRef, item.id);
+        const { aboutElementIds: _oldAbout, ...baseForMerge } = command.pinned === false ? base : command.detailGroup === null ? kept : item;
         const mergedWithRef: DrawingItem = {
-          ...(command.pinned === false ? base : command.detailGroup === null ? kept : item),
+          ...baseForMerge,
           points,
           ...(text ? { text } : {}),
+          ...(nextAbout && nextAbout.length > 0 ? { aboutElementIds: nextAbout } : {}),
           ...(dim ? { dim } : {}),
           ...(tag ? { tag } : {}),
           ...(callout ? { callout } : {}),
@@ -3223,6 +3246,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.tag) authored.push({ elementId: item.id, field: F.tag, value: canonicalJson(command.tag) });
         if (command.callout) authored.push({ elementId: item.id, field: F.callout, value: canonicalJson(command.callout) });
         if (command.figure) authored.push({ elementId: item.id, field: F.figure, value: canonicalJson(command.figure) });
+        if (command.aboutElementIds !== undefined) authored.push({ elementId: item.id, field: F.aboutElementIds, value: canonicalJson(merged.aboutElementIds ?? []) });
         break;
       }
       case "copy_drawing_items": {
