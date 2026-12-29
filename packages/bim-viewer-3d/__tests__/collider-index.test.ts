@@ -66,6 +66,61 @@ describe("walk colliders", () => {
     }
   });
 
+  it("returns to the floor five times without reading the distant triangles again", () => {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100, 240, 240).rotateX(-Math.PI / 2), material);
+    floor.geometry.computeBoundingBox();
+    const positions = floor.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const read = jest.spyOn(positions, "getX");
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.65, 0);
+    const walk = new GameWalkController();
+    const cycle = () => {
+      read.mockClear();
+      walk.start(camera, null, () => [floor]);
+      expect(walk.standingAt()?.y).toBeCloseTo(0);
+      walk.stop();
+      return read.mock.calls.length;
+    };
+    const cold = cycle();
+    for (let i = 0; i < 5; i++) expect(cycle()).toBeLessThan(cold / 2);
+  });
+
+  it("updates cached floor regions when the link moves, the buffers change or a group is redrawn", () => {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 90, 96, 96).rotateX(-Math.PI / 2), [material]);
+    const { geometry } = floor;
+    const index = geometry.getIndex();
+    if (!index) throw new Error("Expected indexed floor");
+    geometry.addGroup(0, index.count, 0);
+    const { root, index: spatial } = indexed(floor);
+    const probe = (x: number, z: number) => {
+      spatial.rebuild([root]);
+      const ray = new THREE.Raycaster(new THREE.Vector3(x + 0.025, 2, z + 0.02), new THREE.Vector3(0, -1, 0));
+      return ray.intersectObjects(spatial.forRays(x, z, 0.1), false)[0];
+    };
+    expect(probe(0, 0)).toBeDefined();
+    floor.position.x = 120;
+    expect(probe(120, 0)).toBeDefined();
+    const group = geometry.groups[0];
+    if (!group) throw new Error("Expected a drawing group");
+    group.count = index.count / 2;
+    expect(probe(120, 30)).toBeUndefined();
+    group.start = index.count / 2;
+    expect(probe(120, 30)).toBeDefined();
+    geometry.setDrawRange(0, index.count / 2);
+    expect(probe(120, 30)).toBeUndefined();
+    geometry.setDrawRange(0, Infinity);
+    const positions = geometry.getAttribute("position");
+    for (let i = 0; i < positions.count; i++) positions.setZ(i, -positions.getZ(i));
+    positions.needsUpdate = true;
+    expect(probe(120, -30)).toBeDefined();
+    index.array.copyWithin(index.count / 2, 0, index.count / 2);
+    index.needsUpdate = true;
+    expect(probe(120, -30)).toBeUndefined();
+    expect(probe(120, 30)).toBeDefined();
+    floor.material[0] = new THREE.MeshBasicMaterial({ side: THREE.FrontSide });
+    expect(probe(120, 30)).toBeUndefined();
+  });
+
   it("reads as many triangles in a storey of 7,000 merged walls as in one of 60", () => {
     const near = (n: number) => trianglesOf(indexed(storey(n)).index.query(12, 12, 0.7));
     const small = near(5);
