@@ -12367,7 +12367,7 @@ export interface GasRegulatorParams {
   readonly vent?: "vent_limiter" | "vent_to_outdoors" | "none"; readonly capacityMbh?: number;
 }
 export interface PlacePlumbingAccessorySpec {
-  readonly segment: string; readonly kind?: PlumbingAccessoryKind; readonly family?: string; readonly partTypeId?: string;
+  readonly segment: string | RouteHandle; readonly kind?: PlumbingAccessoryKind; readonly family?: string; readonly partTypeId?: string;
   readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly regulator?: GasRegulatorParams; readonly nippleLength?: Measure | number;
   readonly params?: Readonly<Record<string, number | string>>; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
@@ -12914,7 +12914,7 @@ export interface PlaceDamperSpec {
   readonly typeId?: string; readonly mark?: string; readonly flip?: boolean; readonly id?: string;
 }
 export interface PlaceMechanicalAccessorySpec {
-  readonly segment: string; readonly typeId?: string; readonly partType?: PartTypeDefinition; readonly family?: string;
+  readonly segment: string | RouteHandle; readonly typeId?: string; readonly partType?: PartTypeDefinition; readonly family?: string;
   readonly params?: Readonly<Record<string, number | string>>;
   readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number;
   readonly mark?: string; readonly flip?: boolean; readonly id?: string;

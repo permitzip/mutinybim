@@ -1,3 +1,4 @@
+import { runPiece, type RunPieceRef } from "./run-piece";
 import { requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
@@ -550,8 +551,8 @@ export interface GasRegulatorParams {
 }
 
 export interface PlacePlumbingAccessorySpec {
-  /** Straight pipe segment id. */
-  readonly segment: string;
+  /** The straight pipe piece: its segment id (`route.segment(n)`), or the route's handle or id when the run has one straight piece. Runs drawn earlier in the script count. */
+  readonly segment: RunPieceRef;
   /** Friendly accessory kind (maps to fitting family or inline part type). */
   readonly kind?: PlumbingAccessoryKind;
   /** Explicit pipe fitting family id (overrides `kind`, e.g. `"pipe.gas.regulator"`). */
@@ -2145,10 +2146,7 @@ export const plumbing = {
    */
   placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult {
     const resolved = onWorking(ctx, "plumbing.placeAccessory", (m) => {
-      const seg = m.elements[spec.segment];
-      if (seg?.kind !== "run_segment" || seg.domain !== "pipe") {
-        throw new ScriptRunError(`"${spec.segment}" is not a straight pipe segment in the working model.`);
-      }
+      const seg = runPiece(m, spec.segment, "plumbing.placeAccessory", "pipe");
       const atMm = resolveStationMm(seg, spec, "plumbing.placeAccessory", unitSystemOf(m));
 
       // Inline part mode: explicit partTypeId OR inline device kind (RPZ/DCVA/PVB/water_meter)

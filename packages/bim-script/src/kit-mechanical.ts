@@ -1,3 +1,4 @@
+import { runPiece, type RunPieceRef } from "./run-piece";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
 import {
@@ -450,8 +451,8 @@ export interface PlaceDamperSpec {
 }
 
 export interface PlaceMechanicalAccessorySpec {
-  /** Straight duct or pipe segment id. */
-  readonly segment: string;
+  /** The straight duct or pipe piece: its segment id (`route.segment(n)`), or the route's handle or id when the run has one straight piece. Runs drawn earlier in the script count. */
+  readonly segment: RunPieceRef;
   /** Inline part type id (inserted via `insertPartOnRun`), or omit when passing a pipe fitting `family`. */
   readonly typeId?: string;
   /** Optional part type definition if `typeId` is not yet in the model or built-in library. */
@@ -2073,10 +2074,7 @@ export const mechanical = {
    */
   placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult {
     const resolved = onWorking(ctx, "mechanical.placeAccessory", (m) => {
-      const seg = m.elements[spec.segment];
-      if (seg?.kind !== "run_segment") {
-        throw new ScriptRunError(`"${spec.segment}" is not a straight run segment in the working model.`);
-      }
+      const seg = runPiece(m, spec.segment, "mechanical.placeAccessory");
       const atMm = resolveStationMm(seg, spec, "mechanical.placeAccessory", unitSystemOf(m));
 
       if (spec.family && !spec.typeId) {
