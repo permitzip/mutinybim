@@ -1,6 +1,7 @@
 import { bodyJoint, coexist } from "./body-pairs";
 import { documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { scheduleRowsOf, scheduleV1ToV2 } from "@permitzip/bim-kernel/schedules";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
@@ -772,6 +773,28 @@ export class LintEngine {
       if (el.kind === "sheet") {
         index ??= documentIndex(model);
         for (const vp of index.viewportsBySheet.get(el.id) ?? []) targets.add(vp.viewId);
+      }
+    }
+    // A model edit can resize an untouched schedule. Use the row engine's
+    // dependencies and cached paper rows, including the kinds a deletion read.
+    if (scope.changedKinds?.size) {
+      index ??= documentIndex(model);
+      for (const [viewId, placements] of index.placementsByView) {
+        const view = model.elements[viewId];
+        if (view?.kind !== "view" || view.deleted || view.viewType !== "schedule") continue;
+        const props = view.props;
+        if (!targets.has(viewId)) {
+          try {
+            const def = props?.scheduleV2 ?? (props?.schedule && scheduleV1ToV2(props.schedule));
+            if (!def || def.presentation.kind !== "list" || def.source.kind === "static") continue;
+            const reads = scheduleRowsOf(model, def, props).reads;
+            if (reads && !reads.whole && !reads.connections && !reads.kinds.some(k => scope.changedKinds?.has(k))) continue;
+          } catch (err) {
+            // not skipped: all placements below stay in scope and the sheet rule reports any measurement failure.
+            console.error("[bim-lint] a schedule could not be evaluated for scope", { viewId, err });
+          }
+        }
+        for (const vp of placements) targets.add(vp.sheetId);
       }
     }
     // Diagrams that read a changed element redraw with it.
