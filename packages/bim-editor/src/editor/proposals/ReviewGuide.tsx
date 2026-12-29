@@ -197,6 +197,7 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
     setView(Number.isInteger(requestedView) ? Math.max(0, Math.min(requestedView, next.drawings.length - 1)) : 0)
     setSummary(false)
   }
+  if (!stop || !drawing) return null
   const stepDrawing = (next: number) => {
     // A newly disabled end button would otherwise move focus out of the review.
     if (next === 0 || next === stop.drawings.length - 1) {
@@ -205,7 +206,6 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
     setView(next)
   }
   function close() { restoreFocus.current = true; setOpen(false) }
-  if (!stop || !drawing) return null
   const target = drawing.target && (!canLocate || canLocate(drawing.target)) ? drawing.target : undefined
   if (!open) return <div className="rg-entry"><style>{guideStyles}</style>
     <Button ref={entry} size="sm" type="button" onClick={() => setOpen(true)}><Layers />{guide.name} · {guide.badge}</Button></div>
