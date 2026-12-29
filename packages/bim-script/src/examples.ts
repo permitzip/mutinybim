@@ -587,8 +587,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "keynotes", "coordination", "contradictions", "drawing review", "keynote conflict", "cross-sheet"],
   },
   { name: "technical-room-fit", title: "Technical room fit",
-    builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
-    topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
+    builds: "One fixed equipment instance, a pump skid, a back wall with one door and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit, and checks each option's declared way out: the wide one goes round the skid, the tight one is blocked by it.",
+    topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination", "equipment removal", "door swing"] },
   {
     name: "sprinklered-evidence",
     title: "Station 0 sprinkler evidence on code notes",
@@ -762,6 +762,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Audit door tags against the door schedule",
     builds: "Four doors, a schedule that filters one out, and a plan on a sheet that tags three of them. documents.tagAudit finds a scheduled door on no placed plan, a printed tag on a door no row lists, and one mark on two doors. Showcase sheet G-035 shows the same audit.",
     topics: ["documents.tagAudit", "tag audit", "untagged doors", "duplicate marks", "door schedule", "print proof", "sheet set", "G-035"],
+  },
+  {
+    name: "set-proof",
+    title: "Proof the whole set, and its drawing index",
+    builds: "A plan on a sheet with three callouts: one to a placed enlarged plan, one to a plan on no sheet, and one to a view that was removed. documents.proofSet reports the two that print an unresolved head (callout_unresolved). documents.indexCheck reads an issued index against the sheets and finds a title that changed, an old revision, a number typed in another format and a sheet the index leaves out. Showcase sheet G-036 shows the same checks.",
+    topics: ["documents.proofSet", "documents.indexCheck", "print proof", "set proof", "callouts", "drawing index", "sheet list", "issued set", "G-036"],
   },
   {
     name: "pocket-and-casing",
@@ -940,6 +946,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "duct offset", "fittings", "storm pipe", "site datum", "terrain"],
   },
   {
+    name: "ifc-interchange-equipment",
+    title: "Equipment on a supply duct in an IFC4 file",
+    builds: "A synthetic air handler and a ceiling diffuser joined by one straight supply duct, each with its own type and duct connector. Queues the bounded IFC4 export after approval.",
+    topics: ["IFC4", "interchange", "equipment", "air terminal", "air handler", "ports", "supply air", "IFC handoff", "save an air handler to IFC", "export a diffuser to IFC", "ifc-interchange-equipment"],
+  },
+  {
     name: "ifc-interchange-architecture",
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
@@ -1097,6 +1109,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
+  { name: "catalog-match", title: "Match wall materials to a product catalog", builds: "A sample wall of board and insulation, matched to a small made-up product list before and after a person picks, then against a newer revision of that list, and a live block of the result on a new sheet.", topics: ["product catalog", "map materials to products", "product number", "catalog revision", "missing product", "live block", "A-1152"] },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
@@ -1145,6 +1158,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["estimate", "bill of quantities", "arithmetic", "subtotal", "deduction", "cost"],
   },
   {
+    name: "reconcile-check-report",
+    title: "Reconcile an estimate and check its arithmetic",
+    builds: "Reconciles the synthetic G-906 estimate with an approved budget using cost.reconcile with checkReport: each line's standing beside the estimate's arithmetic findings on its rows (a transposed quantity × rate, an unmarked negative line, a copied-in subtotal), and the budget's own check. Reports only.",
+    topics: ["estimate", "budget", "reconcile", "checkReport", "arithmetic", "subtotal", "deduction", "cost", "G-906"],
+  },
+  {
     name: "power-variant-paths",
     title: "Power variant paths",
     builds: "Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.",
@@ -1157,6 +1176,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
     fixture: "showcase",
     topics: ["fire evidence handoff for rated assemblies", "fire resistance", "assembly evidence", "missing evidence", "source pin"],
+  },
+  {
+    name: "electrical-load-basis",
+    title: "Electrical load basis for a handoff",
+    builds: "Lists three consumers for an electrical engineer on the Showcase: receptacle R-04 read from its part and connector (180 VA at 120 V), a pump declared on a schedule page that is not linked (its pin is missing, so nothing of it is counted) and a future line left out with its reason. Real power, apparent power, frequency, coincidence and inrush stay separate, and the connected subtotals say how many rows fed them. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["electrical load basis handoff", "load list", "consumer list", "connected load", "apparent power", "real power", "coincidence", "inrush", "missing inputs", "source pin"],
   },
   {
     name: "power-scenario",
@@ -1309,6 +1335,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check a door type swap against every rating",
     builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
     topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
+  },
+  {
+    name: "opening-rating-check",
+    title: "Check doors and windows against their wall's ratings",
+    builds: "Draws an STC 50 smoke partition with an STC 30 door, a door that matches the wall and an STC 35 window, then runs the architecture.opening_rating_below_wall check on them. It flags the STC 30 door for sound and smoke and the window for sound (a window takes no smoke barrier value), and passes the matching door. Fire is left to the rating table.",
+    topics: ["door rating", "window rating", "rated below wall", "sound", "acoustic", "stc", "smoke barrier", "model check", "lint", "architecture", "wall opening ratings", "opening-rating-check"],
   },
   {
     name: "action-receipt-review",
@@ -1957,6 +1989,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-133"],
   },
   {
+    name: "survey-control",
+    title: "Check a received survey control list against the saved benchmarks (C-134)",
+    builds: "Compares a made-up owner's control list (EPSG:2283, NAD83, NAVD88, US survey feet) with the site's saved benchmarks: BM-2 matches, BM-3 is 30 mm off, CP-10 is new and BM-4 came in international feet, so it is not compared. Stages CP-10 as a site benchmark, saved only when the run is applied. On a new model it first saves the same made-up site frame.",
+    topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "survey control", "control points", "benchmark", "crs", "datum", "us survey feet", "tolerance", "survey", "C-134"],
+  },
+  {
     name: "cadastral-parcel",
     title: "Bring a parcel boundary from a survey file",
     builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
@@ -1968,6 +2006,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
+  },
+  {
+    name: "zoning-envelope",
+    title: "Buildable footprint of Parcel B-1 from its setbacks (C-117)",
+    fixture: "showcase",
+    builds: "Derives Parcel B-1's buildable footprint from a setback per edge (front, side, rear) with their sources, one taken unverified from the parcel, checks the drawn setback zone against it, then shows a deeper front setback making that drawn zone stale. Reads only.",
+    topics: ["civil.zoningEnvelope", "zoning envelope", "buildable footprint", "setbacks", "edge roles", "stale setback line", "C-117"],
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
@@ -2337,6 +2382,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Minimum demand at a wet sprinkler outlet",
     builds: "Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.",
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
+  },
+  {
+    name: "fp-tee-study",
+    title: "Outgoing wet tee losses",
+    builds: "Authors a synthetic wet tee and prints both outgoing losses on FP-603. Compare with the unmarked FP-602 in Showcase.",
+    topics: ["plumbing.markWetTee", "tee loss", "FP-603", "wet sprinkler"],
   },
   {
     name: "fp-wet-tree",
@@ -3086,6 +3137,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the two planters and the faceted boulder on Showcase G-921, imported from an IFC file whose shapes were triangles: each part's mesh file digest, triangle and corner counts, box, volume and surface measured from the mesh, and that the two planters share one file. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "mesh", "mesh file", "triangulated face set", "faceted brep", "IfcTriangulatedFaceSet", "IfcPolygonalFaceSet", "IfcFacetedBrep", "tessellation", "free-form shape", "furniture", "equipment"],
+  },
+  {
+    name: "ifc-imports",
+    title: "List the IFC files a model was imported from",
+    builds: "Reads the import behind the partition on Showcase G-912: the file's name, digest and schema, where the link sat, the level its storey went on, and how many of its objects are still in the model. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "linked model", "source file", "digest", "schema", "placement", "storey", "round trip"],
   },
   {
     name: "ifc-holes",
