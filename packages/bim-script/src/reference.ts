@@ -8069,6 +8069,35 @@ export interface SchoolLightingMinimum {
   readonly citation: string;
   readonly verified: boolean;
 }
+/** One drawing record. All section and hub dimensions use mm, except the nominal inch trade size. */
+export type RacewayProductSpec = {
+  readonly maker: string;
+  readonly catalog: string;
+  readonly source: string;
+  readonly conduitType: Exclude<ConduitType, "ser" | "seu">;
+  readonly tradeInches: number;
+  readonly outsideDiameterMm: number;
+  readonly internalAreaMm2: number;
+} & ({
+  readonly kind: "LB" | "LL" | "LR" | "T" | "C";
+  readonly widthMm: number;
+  readonly lengthMm: number;
+  readonly depthMm: number;
+  readonly hubs: readonly {
+    readonly face: "top" | "bottom" | "left" | "right" | "back";
+    readonly offsetMm: readonly [number, number];
+    readonly projectionMm: number;
+    readonly diameterMm: number;
+  }[];
+  readonly pullPointSource?: string;
+} | {
+  readonly kind: "sweep";
+  readonly angleDeg: number;
+  readonly radiusMm: number;
+  readonly inletStraightMm: number;
+  readonly outletStraightMm: number;
+});
+
 export interface LuminaireSourceEvidenceSpec {
   /** Exact placed native lighting fixture IDs, at most eight. */
   readonly fixtureIds: readonly string[];

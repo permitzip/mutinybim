@@ -4691,6 +4691,13 @@ export default defineScript({
     topics: ["school lighting", "university lighting", "school load", "minimum lighting", "general lighting", "NEC 220.12", "Table 220.12", "VA/ft2", "classroom lighting"],
   },
   {
+    name: "electrical.racewayProduct",
+    summary: "Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing. Returns a part definition for save_part_types. Supply maker, catalog, source, conduitType, tradeInches, outsideDiameterMm and internalAreaMm2. Face the cover with the top hub up. Give offsets in X,Z on top and bottom, Y,Z on sides, X,Y on the back. Sweeps start along +X and turn toward +Y. Verify product listing, access and pull points separately.",
+    signature: "racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition",
+    example: kitExampleSource("raceway-product"),
+    topics: ["conduit body", "conduit fitting", "conduit sweep", "manufactured sweep", "EMT fitting", "raceway fitting", "LB conduit body", "conduit hubs", "raceway product", "electrical.raceway_product"],
+  },
+  {
     name: "electrical.luminaireSourceEvidence",
     summary: "Review saved native fixture IDs, effective LM-63 distribution hashes, representative fallback, ratings, and aiming without emitting IES text.",
     signature: "luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }",
