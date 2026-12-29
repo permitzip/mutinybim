@@ -173,12 +173,21 @@ function withSlopedLeg(nodes: readonly RunPoint[], out: readonly RunPoint[], o: 
     if (((c.x - b.x) * u.x + (c.y - b.y) * u.y) / on < 1 - 1e-6) return null;
     const miss = want - (out[otherIdx]?.z ?? 0);
     const perRise = plan / rise;
-    const more = miss / (1 - k * perRise);
+    // Meet the next graded leg at its fixed height. Solving from the
+    // already rounded fall of that leg can compound the storage rounding.
+    const targetZ = i - toward === otherIdx ? want : c.z + miss;
+    const more = (targetZ - b.z - k * on) / (1 - k * perRise);
     const grown = rise + more;
     const shift = more * perRise;
     if (Math.sign(grown) !== Math.sign(rise) || Math.hypot(grown, plan + shift) < shortest || on - shift < shortest) return null;
     const next = [...out];
-    next[i] = round3(p3(b.x + u.x * shift, b.y + u.y * shift, b.z + more));
+    const corner = round3(p3(b.x + u.x * shift, b.y + u.y * shift, b.z + more));
+    const remaining = Math.hypot(c.x - corner.x, c.y - corner.y);
+    // Compute the fall over the stored plan length, then round it once
+    // from the fixed end just as pitchNodes does from the anchor.
+    const adjusted = round3(p3(corner.x, corner.y, targetZ - k * remaining));
+    if (Math.sign(adjusted.z - a.z) !== Math.sign(rise) || len3(sub3(adjusted, a)) < shortest || remaining < shortest) return null;
+    next[i] = adjusted;
     for (let j = i - toward; j !== otherIdx - toward; j -= toward) {
       const q = out[j];
       if (q) next[j] = round3(p3(q.x, q.y, j === otherIdx ? want : q.z + miss));
