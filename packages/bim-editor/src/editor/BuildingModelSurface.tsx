@@ -5565,11 +5565,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           {/* Paint docked sheet comparisons above OrientationControls, Walk overlays and
               X-Ray Focus (orientation options use a separate z-70 portal outside this host),
               while keeping the docked ResizableSideRail (z-30, later in DOM order) above the
-              comparison. */}
+              comparison. Only a full-width approval on a narrow screen covers the rail. */}
           <div
             ref={setSheetDiffHost}
             data-testid="sheet-diff-host"
-            className={activeReview ? 'pointer-events-none absolute inset-0 z-40' : 'pointer-events-none absolute inset-0 z-30'}
+            className={`pointer-events-none absolute inset-0 z-30 ${activeReview ? 'max-md:z-40' : ''}`}
           />
           {propertiesOpen && (
             // Opaque over a drawing, schedule pane, or docked review drawer: what sits underneath must not show through.
