@@ -459,6 +459,15 @@ function mm(m: Measure, what: string): number {
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
 
+/** A vertical snap plane defined by two points on one level. */
+export interface ReferencePlaneSpec {
+  readonly level: string;
+  readonly from: PlanPoint;
+  readonly to: PlanPoint;
+  readonly name?: string;
+  readonly id?: string;
+}
+
 /** The circular arc a ring grid line is drawn on: degrees counter-clockwise from east (+x). */
 export interface GridArcSpec {
   readonly center: PlanPoint;
@@ -1811,6 +1820,7 @@ const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, cl
 const SPACE_EDIT_OPTIONS = knownOptionKeys<SpaceEditSpec>({ retrace: true, number: true, name: true, level: true, outline: true, use: true, occupants: true, occupantsBasis: true, ceilingHeight: true, slabToSlab: true, note: true });
 const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const STRUCTURAL_WALL_OPTIONS = knownOptionKeys<StructuralWallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true, kind: true, mark: true, fc: true, reinforcementNotes: true });
+const REFERENCE_PLANE_OPTIONS = knownOptionKeys<ReferencePlaneSpec>({ level: true, from: true, to: true, name: true, id: true });
 const GRID_OPTIONS = knownOptionKeys<Parameters<typeof building.grid>[1]>({ level: true, from: true, to: true, label: true, id: true, arc: true });
 const GRID_ARC_OPTIONS = knownOptionKeys<GridArcSpec>({ center: true, radius: true, startDeg: true, sweepDeg: true });
 const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
@@ -3333,6 +3343,17 @@ export const building = {
     // Keep the placement instructions with the sweep so the check can compare them with the wall later.
     ctx.edit({ type: "set_element_values", elementIds: [id], values: { [SWEEP_WALL_BINDING_KEY]: encoded } });
     return id;
+  },
+  /** A level-local snap line for a face or offset. The returned id can also host a linked drawing. */
+  referencePlane(ctx: ScriptContext, spec: ReferencePlaneSpec): string {
+    assertKnownOptions(spec, REFERENCE_PLANE_OPTIONS, "building.referencePlane");
+    const elementId = spec.id ?? ctx.id("plane");
+    ctx.edit({
+      type: "create_element", kind: "reference_plane", elementId, levelId: levelOf(ctx, spec.level),
+      placement: { kind: "line", start: planMm(spec.from, "Reference plane start"), end: planMm(spec.to, "Reference plane end") },
+      ...(spec.name !== undefined ? { label: spec.name } : {}),
+    });
+    return elementId;
   },
   /**
    * A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id.

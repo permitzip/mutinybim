@@ -8500,6 +8500,36 @@ export default defineScript({
 });
 ```
 
+## Set out a finish face on two floors
+
+Creates a named vertical reference plane on each of two levels at the same plan coordinates. Reports the two independent snap lines and their level ids.
+
+Run it: `npm run example -- reference-planes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-planes.ts`](../../packages/bim-script/examples/reference-planes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["reference_plane"] },
+  parameters: {},
+  notes: { publicNote: "Set out the same finish face independently on two floors." },
+  run(ctx) {
+    const from = { x: units.mm(150), y: units.mm(0) };
+    const to = { x: units.mm(150), y: units.m(4) };
+    const faces = [0, 3].map((height, i) => {
+      const name = "Study floor " + (i + 1);
+      const level = building.level(ctx, { name, elevation: units.m(height) });
+      const id = building.referencePlane(ctx, { level, name: name + " finish face", from, to });
+      return { level, id };
+    });
+    ctx.report("Finish faces", faces);
+    ctx.label("Set out two floor references");
+  },
+});
+```
+
 ## Ring and radial grid lines of a round building
 
 Draws three concentric ring grid lines (a full circle, a nearly closed ring and a half ring, each a true arc) crossed by eight radial lines, stands a column where each radial crosses the middle ring (building.gridIntersection), anchors a footing to one crossing so it follows the ring, picks one of the two crossings of a diameter with `near`, and shows them on a structural plan. Reports each column's distance from the centre.

@@ -4979,6 +4979,11 @@ function buildShowcase(modelId: string): ModelState {
         source: { kind: "builtin", libraryVersion: "showcase" },
       },
     },
+    // The finish face of the 150 mm wall is 75 mm from its centre line.
+    {
+      type: "create_element", elementId: "g058-face", kind: "reference_plane", levelId: "L1", label: "PS-1 finish face",
+      placement: { kind: "line", start: pt(528000, -519925), end: pt(530000, -519925) },
+    },
     { type: "assign_elements_to_group", groupId: WALL_DEVICE_TRIAL_GROUP, ids: ["g058-wall", "g058-station"] },
     {
       type: "create_view", viewId: "view-g058-trial", name: "G-058 Retained wall device", viewType: "floor_plan",
@@ -5001,6 +5006,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "WALL DEVICE TRIAL", bold: true }] },
         { runs: [{ text: "The wall-device-trial example uses ctx.history.undo to discard the 350 mm trial. The plan below shows PS-1 retained at 1,200 mm from the left end of the wall." }] },
         { runs: [{ text: "The pull station type is defined inline in equipment.place. The back of its box touches the wall finish face." }] },
+        { runs: [{ text: "Snap to PS-1 finish face on Level 1. The reference-planes example uses building.referencePlane to repeat a face on two floors." }] },
         { runs: [{ text: "The trial never leaves the script run. To take back a saved revision of your own, use branches.undo." }] },
       ],
     },

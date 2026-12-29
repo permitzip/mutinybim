@@ -2531,6 +2531,16 @@ export default defineScript({
     topics: ["trim profile", "profile", "section", "cornice profile", "moulding profile", "band", "sill", "half round", "ridge cap"],
   },
   {
+    name: "building.referencePlane",
+    summary: "Create a vertical reference plane from two distinct plan points. Tools snap to it only on its level. Repeat on each floor that needs the same face. Returns the plane id for use with documents.linkCad. Read it with reads.kinds including `reference_plane`. A plane adds no wall or scheduled quantity.",
+    signature: "referencePlane(ctx: ScriptContext, spec: ReferencePlaneSpec): string",
+    example: layout(`    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Ground", elevation: units.mm(0) });
+    const face = building.referencePlane(ctx, { level, name: "Finish face", from: { x: units.mm(150), y: units.mm(0) }, to: { x: units.mm(150), y: units.m(4) } });
+    ctx.report("Finish face", face);`, "{ levels: true }"),
+    searchPhrases: ["reference plane", "reference planes", "create a reference plane", "reference line", "snap datum"],
+    topics: ["reference_plane", "reference plane", "snap line", "layout datum", "wall face", "exterior face"],
+  },
+  {
     name: "building.grid",
     summary: "A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id. Straight `from` one point `to` another, or on a circular `arc` (a ring grid line of a round building): `center`, `radius`, `startDeg` (counter-clockwise from east, default 0) and `sweepDeg` (1 to 360 either way, negative clockwise; default 360, a full circle). A ring is drawn, picked, crossed, sectioned and exported (IFC, DXF, DWG) as the true arc. Automatic dimension strings, trim and align work to straight lines and refuse an arc in words.",
     signature: "grid(ctx: ScriptContext, spec: GridSpec): string",
