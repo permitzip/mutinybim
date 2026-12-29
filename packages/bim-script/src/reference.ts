@@ -545,7 +545,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelStrapWall",
-    summary: "Check one story of a steel stud wall braced by flat diagonal tension straps: strap yielding, the strap's ends, chord studs, hold-down, track anchorage and drift. basis seismic follows AISI S400-15 E3, with everything but the strap holding the strap's expected strength; other follows S240-15 B5.3. Past 1.9 (or 2) times as tall as long it needs frame, and checks the chords bending as a rigid frame as well. external names what the wall still needs. The result says its edition: 2015. edition 2020 is refused until it is worked out, and asks for finish, the strength of the wall's finish or that there is none, which S400-20 counts. The same check as calc struct.cfs_strap_wall.",
+    summary: "Check one story of a steel stud wall braced by flat diagonal tension straps: strap yielding, the strap's ends, chord studs, hold-down, track anchorage and drift. basis seismic follows AISI S400-15 E3, with everything but the strap holding the strap's expected strength; other follows S240-15 B5.3. Past 1.9 (or 2) times as tall as long it needs frame, and checks the chords bending as a rigid frame as well. external names what the wall still needs. The result says its edition, 2015 where left out. edition 2020 works out basis seismic to S400-20 E3 and refuses basis other: it asks for finish, the strength of the wall's finish or that there is none, and a chord end of kind connector. The strap's ends then hold designTensionLb, the strap's own pull, and the chords, hold-downs and track hold expected.wallShearLb, with the finish. A wall with straps on one face or with frame stays incomplete in both editions: how the building's lean grows the chord moments (B2) is not worked out. The same check as calc struct.cfs_strap_wall.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelStrapWall(input: SteelStrapWallInput): SteelStrapWallResult",
     example: kitExampleSource("steel-stud-framing"),
@@ -4670,9 +4670,9 @@ export interface SteelScrewResult extends SteelCheck { readonly joint: readonly 
 export interface SteelWallOptionInput { readonly name: string; readonly stud?: string; readonly track?: string; readonly spacingMm?: number; readonly header?: string; readonly jacks?: number; readonly kings?: number; readonly products?: readonly SteelProduct[] }
 export interface SteelWallOption { readonly name: string; /** fits: framed, and every member row passes. open: nothing over, something not checked. */ readonly verdict: "fits" | "open" | "rejected"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly governs: { readonly target: string; readonly check: string; readonly ratio: number } | null }
 export interface SteelStrapWallInput {
-  /** The edition of S240 and S400. 2015 where left out. 2020 can be named, and is refused until it is worked out. */ readonly edition?: "2015" | "2020"; readonly finish?: SteelFinish;
+  /** The edition of S240 and S400. 2015 where left out. 2020 is worked out for basis seismic only. */ readonly edition?: "2015" | "2020"; /** 2020 only, and has to be said there. */ readonly finish?: SteelFinish;
   readonly basis: "seismic" | "other"; /** seismic is LRFD only. */ readonly method: "ASD" | "LRFD"; readonly heightFt: number; /** Between chord centers. */ readonly lengthFt: number; readonly shearLb: number; readonly combination: string; readonly loadSource: string;
-  /** ry and rt are the expected over specified yield and tensile strengths, read from S400-15 Table A3.2-1 for the grade. */
+  /** ry and rt are the expected over specified yield and tensile strengths, read from S400 Table A3.2-1 for the grade. */
   readonly strap: { readonly widthIn: number; readonly thicknessIn: number; readonly fyKsi: number; readonly fuKsi: number; readonly faces: 1 | 2; readonly ry?: number; readonly rt?: number; readonly source: string };
   readonly strapEnd?: { readonly kind: "welded"; readonly availableLb: number; readonly source: string } | { readonly kind: "screwed"; readonly netAreaIn2: number; readonly availableLb: number; readonly source: string } | { readonly kind: "tested"; readonly source: string };
   readonly chord: { readonly designation: string; readonly count: 1 | 2; readonly fyKsi: number; readonly fuKsi: number; readonly materialSource: string; readonly gravityLb: number; readonly leastGravityLb: number; readonly lyIn: number; readonly ltIn: number; readonly bracingSource: string; readonly hole?: { readonly depthIn: number; readonly lengthIn: number; readonly spacingIn: number; readonly endClearIn: number }; readonly end?: SteelEnd };
@@ -4683,7 +4683,16 @@ export interface SteelStrapWallInput {
   /** Past 1.9 (or 2) times as tall as long: the top member's inertia in the wall's plane and area, and the hold-down's height. */
   readonly frame?: { readonly topInertiaIn4: number; readonly topAreaIn2: number; readonly holdDownHeightIn?: number; readonly source: string };
 }
-export interface SteelStrapWallResult { readonly edition: "2015" | "2020"; readonly checks: readonly SteelCheck[]; readonly passes: boolean; readonly complete: boolean; readonly designTensionLb: number; readonly overturningLb: number; readonly chordCompressionLb: number; readonly upliftLb: number; readonly deflectionIn: number; readonly frame: { readonly shearLb: number; readonly baseMomentLbFt: number; readonly chordMomentLbFt: number } | null; readonly external: readonly string[] }
+export interface SteelStrapWallResult { readonly edition: "2015" | "2020"; readonly checks: readonly SteelCheck[]; readonly passes: boolean; readonly complete: boolean; readonly designTensionLb: number; readonly overturningLb: number; readonly chordCompressionLb: number; readonly upliftLb: number; readonly deflectionIn: number; readonly frame: { readonly shearLb: number; readonly baseMomentLbFt: number; readonly chordMomentLbFt: number } | null;
+  /**
+   * Under S400-20 only. wallShearLb is the force across the wall that the chords, hold-downs, track and collectors hold: factor
+   * times nominal, or the load with overstrength if less. strapEndAsWallLb is what the strap's ends would carry if all of it
+   * came along the strap. finishPlf is the finish it counts and governs what set that. offCenterLbFt is the chord moment from
+   * straps on one face.
+   */
+  readonly expected: { readonly factor: number; readonly finishPlf: number; readonly governs: "stated" | "least" | "ceiling"; readonly wallShearLb: number; readonly byOverstrength: boolean; readonly strapEndAsWallLb: number; readonly offCenterIn: number; readonly offCenterLbFt: number } | null;
+  readonly external: readonly string[];
+}
 /** What every steel calculation is told of its section and its loads. */
 export interface SteelStated { readonly designation: string; readonly dimensions?: CfsMemberInput["dimensions"]; readonly fyKsi: number; readonly fuKsi: number; readonly materialSource: string; readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string }
 export interface SteelChecked { readonly checks: readonly SteelCheck[]; readonly passes: boolean; readonly complete: boolean; readonly worst: number | null }

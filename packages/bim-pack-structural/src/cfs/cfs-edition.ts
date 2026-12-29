@@ -7,7 +7,8 @@ import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-recor
  * Which editions a steel design was worked out under, and what stops one from
  * standing in for another. AISI S240 and S400 come out together, and each
  * edition of one is written against the same edition of the other, so a year
- * names both. Only 2015 is worked out. 2020 is read, named and refused.
+ * names both. In a model only 2015 is worked out, and 2020 is read, named and
+ * refused. A strap wall checked by itself is worked out under S400-20 too.
  *
  * A design under 2015 adds nothing to a fingerprint, so what was accepted
  * before editions were tracked is still accepted. Any other edition is added.
@@ -114,6 +115,29 @@ interface WallUnderEdition {
   readonly above?: { readonly edition?: CfsFramingEdition | undefined } | undefined;
 }
 
+/** S400-20 E3.3.3: the factor's ceiling, and the least a finish counts for, as a share of the bare wall's strength. */
+const MOST = 1.8;
+const LEAST_FINISH = 0.2;
+/** Over this the ceiling is under the strap plus its least finish. The standard's table stops at 1.5. */
+export const STRAP_RY_MOST = MOST - LEAST_FINISH;
+
+export interface StrapWallExpected {
+  /** Expected strength over nominal, S400-20 Eq. E3.3.3-1. */
+  readonly factor: number;
+  /** The finish it counts, lb per ft of wall. Less than was stated where the ceiling governs. */
+  readonly finishPlf: number;
+  /** What set the finish's part: what was stated, the least allowed, or the ceiling. */
+  readonly governs: "stated" | "least" | "ceiling";
+}
+/** S400-20 E3.3.3 for a strap wall of nominal strength `nominalPlf`: its straps' expected yield with the finish, at most 1.8. */
+export function strapWallExpected(ry: number, nominalPlf: number, finish: z.output<typeof cfsFinishSchema>): StrapWallExpected {
+  const stated = finish.kind === "stated" ? finish.meanPlf : 0;
+  const least = LEAST_FINISH * nominalPlf;
+  const raw = ry + Math.max(stated, least) / nominalPlf;
+  const factor = Math.min(MOST, raw);
+  return { factor, finishPlf: (factor - ry) * nominalPlf, governs: raw > MOST ? "ceiling" : stated > least ? "stated" : "least" };
+}
+
 /** Left out, a wall is worked out under 2015, as it was before an edition could be stated. */
 export const cfsEditionOf = (i: { readonly edition?: CfsFramingEdition | undefined }): CfsFramingEdition => i.edition ?? BUILT;
 
@@ -136,7 +160,7 @@ export function sheathedNotSettled(i: { readonly type: "I" | "II"; readonly bloc
 }
 
 /** Why a stand-alone wall can't be worked out under the edition stated, or null. */
-export function editionRefusal(i: WallUnderEdition, wall: { readonly clause: string; /** Its expected strength counts the finish. */ readonly finish: boolean; readonly notSettled?: string | null }): string | null {
+export function editionRefusal(i: WallUnderEdition, wall: { readonly clause: string; /** Its expected strength counts the finish. */ readonly finish: boolean; readonly notSettled?: string | null; /** Seismic, it is worked out under 2020. */ readonly built?: boolean }): string | null {
   const edition = cfsEditionOf(i);
   const over = i.above ? cfsEditionOf(i.above) : edition;
   if (i.above && !i.above.edition && edition !== BUILT) return `State the edition the story above was worked out under (above.edition). Left out it means ${BUILT}, and this wall is ${edition}.`;
@@ -147,5 +171,6 @@ export function editionRefusal(i: WallUnderEdition, wall: { readonly clause: str
   if (i.basis === "seismic" && wall.finish && !i.finish) return `State the finish's mean shear strength and its source, or that there is none (finish). ${standard} ${wall.clause} counts it in what the rest of the wall has to hold, and it isn't guessed here.`;
   if (i.basis === "other" && i.finish) return `${standard} doesn't count the finish in a wall that isn't seismic. Leave finish out.`;
   if (i.basis === "seismic" && wall.notSettled) return `Not covered: ${wall.notSettled}.`;
+  if (i.basis === "seismic" && wall.built) return null;
   return `${standard} ${wall.clause} is not worked out here yet, and the ${BUILT} edition's result doesn't stand in for it.`;
 }

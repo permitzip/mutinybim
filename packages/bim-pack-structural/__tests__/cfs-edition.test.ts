@@ -216,9 +216,10 @@ describe("what a result cites", () => {
 });
 
 describe("a wall checked by itself", () => {
+  const chord = { designation: "600S162-68", count: 2, fyKsi: 50, fuKsi: 65, materialSource: S, gravityLb: 1500, leastGravityLb: 800, lyIn: 54, ltIn: 54, bracingSource: S };
   const strap = (o: object = {}) => checkCfsStrapWall(cfsStrapWallSchema.parse({
     basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 3000, combination: S, loadSource: S, strap: { widthIn: 4, thicknessIn: 0.0451, fyKsi: 33, fuKsi: 45, faces: 1, ry: 1.5, rt: 1.2, source: S },
-    chord: { designation: "600S162-68", count: 2, fyKsi: 50, fuKsi: 65, materialSource: S, gravityLb: 1500, leastGravityLb: 800, lyIn: 54, ltIn: 54, bracingSource: S }, ...o,
+    chord, ...o,
   }));
   const board = panel("seismic").sheathing;
   const sheet = (o: object = {}, sheathing: object = {}) => checkCfsShearWall(cfsShearWallSchema.parse({
@@ -239,9 +240,9 @@ describe("a wall checked by itself", () => {
   it("won't assume a finish: S400-20 has to be told its strength, or that there is none", () => {
     for (const check of [strap, sheet]) {
       expect(why(check({ edition: "2020" }))).toMatch(/State the finish's mean shear strength/);
-      expect(why(check({ edition: "2020", finish: none }))).toMatch(/S400-20 E[13]\.3\.3 is not worked out here yet/);
-      expect(why(check({ edition: "2020", finish }))).toMatch(/2015 edition's result doesn't stand in/);
     }
+    expect(why(sheet({ edition: "2020", finish: none }))).toMatch(/S400-20 E1\.3\.3 is not worked out here yet/);
+    expect(why(sheet({ edition: "2020", finish }))).toMatch(/2015 edition's result doesn't stand in/);
     expect(() => strap({ finish: { kind: "stated", meanPlf: 220 } })).toThrow();
     expect(() => strap({ finish: { kind: "stated", meanPlf: 0, source: S } })).toThrow();
   });
@@ -256,7 +257,7 @@ describe("a wall checked by itself", () => {
     expect(strap({ above: { ...above, edition: "2015" } })).toEqual(strap({ above }));
     expect(why(strap({ above: { ...above, edition: "2020" } }))).toMatch(/2020 edition and this one under 2015/);
     expect(why(strap({ edition: "2020", finish, above }))).toMatch(/above\.edition/);
-    expect(why(strap({ edition: "2020", finish, above: { ...above, edition: "2020" } }))).toMatch(/not worked out here yet/);
+    expect(why(strap({ edition: "2020", finish, above: { ...above, edition: "2020" }, chord: { ...chord, end: { kind: "connector", source: S } } }))).toBe("not refused");
   });
 
   it("names each sheathed wall S400-20's factor doesn't settle, and leaves 2015 alone", () => {

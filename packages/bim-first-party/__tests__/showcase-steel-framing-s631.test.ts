@@ -36,12 +36,14 @@ describe("Showcase S-631", () => {
   it("frames every steel wall completely and checks every member", () => {
     for (const id of ids.steel) expect(steel(model, id)).toMatchObject({ complete: true, code: { ok: true } });
     const r = steel(model);
-    expect([...new Set(r.design.map((d) => `${d.target}: ${d.status}, ${d.why}`))].filter((x) => !x.includes(": ok,"))).toEqual([]);
+    expect([...new Set(r.design.map((d) => `${d.target}: ${d.status}, ${d.why}`))].filter((x) => !x.includes(": ok,"))).toEqual([expect.stringMatching(/^Strapped panel A: not_checked, Chord moments grown for the wall's lean/)]);
+    // Straps on one face and a frame bend its chords, and how the story's lean grows that isn't worked out. Every other check of it passes.
+    expect(r.design.find((d) => d.target === "Strapped panel A")!.checks.filter((c) => c.status !== "ok").map((c) => c.key).filter((k) => !k.startsWith("chord_end"))).toEqual(["chord_sway"]);
     expect(new Set(r.coverage.map((c) => c.key)).size).toBe(r.members.length);
     // The south wall works out its uplift and its bracing. Passing members leave the others open while neither is settled.
-    expect([r.engineering, r.unresolved]).toEqual(["complete", []]);
+    expect([r.engineering, r.unresolved.map((x) => x.split(":")[0])]).toEqual(["open", ["Strapped panel A", expect.stringMatching(/lateral/i)]]);
     expect([steel(model, east).engineering, steel(model, east).unresolved.length]).toEqual(["open", 2]);
-    expect(r.items.filter((i) => i.status === "worked_out")).toHaveLength(6);
+    expect(r.items.filter((i) => i.status === "worked_out")).toHaveLength(5);
     for (const t of ["Common studs", "End studs", "Bridging as bracing", "Header at S631-D1, as assembled", "Jacks at S631-D1", "Kings at S631-D1", "Header at S631-N1, as assembled", "Jacks at S631-N1", "Kings at S631-N1"]) expect(r.design.map((d) => d.target)).toContain(t);
     expect(lint(model).filter((f) => f.severity === "error").map((f) => f.message)).toEqual([]);
   });
