@@ -4,7 +4,7 @@ import { GLOBAL_PARTITION, asElementId, codeOfRecordDecision, withUpgradePolicy,
 import { activePackSet, PACK_READ_POINT, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { conduitFill, conduitFillReader, conduitRules, feederTypeSchema, installedConduitFill, type FeederTypeEntry, type FillConductor } from "../src";
-import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { loadType, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const nec = necEdition("2023");
 const wire = (size: FillConductor["size"], count: number): FillConductor => ({ size, count, insulation: "THHN", role: "phase" });
