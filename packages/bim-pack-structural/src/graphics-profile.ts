@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The structural graphics profile (USGS, provisional): the one place its paper line widths are written. A new
+ * The structural graphics profile (USGS): the one place its paper line widths are written. A new
  * structural detail view takes it unless it says `graphicsProfile: null`; how each value is applied is the kernel's
  * `drawing/graphics-profile.ts`. The profile styles what an author drew. It says nothing about the structure.
  *
@@ -22,7 +22,7 @@ const HEAVIEST_MM = 0.5;
 export const STRUCTURAL_GRAPHICS_PROFILE: GraphicsProfile = {
   id: STRUCTURAL_GRAPHICS_PROFILE_ID,
   defaultForDisciplines: ["structure"],
-  label: "Structural graphics (USGS, provisional)",
+  label: "Structural graphics (USGS)",
   penMm: { thin: SECONDARY_MM, medium: OUTLINE_MM, wide: HEAVIEST_MM, heavy: HEAVIEST_MM },
   roleMm: {
     reinforcement: HEAVIEST_MM,

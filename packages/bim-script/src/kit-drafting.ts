@@ -970,7 +970,7 @@ export const drafting = {
 
   /**
    * Sets or clears (`profile: null`) the graphics profile of a detail view: the paper line widths its drafting and
-   * annotation print at. Changes no geometry, wording or item. `struct.usgs-1` is the structural profile (provisional).
+   * annotation print at. Changes no geometry, wording or item. `struct.usgs-1` is the structural profile.
    */
   graphicsProfile(ctx: ScriptContext, spec: { readonly view: string; readonly profile: string | null }): void {
     assertKnownOptions(spec, PROFILE_OPTIONS, "drafting.graphicsProfile");

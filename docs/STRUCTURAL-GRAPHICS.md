@@ -1,10 +1,10 @@
-# Unified Structural Graphics Standard (provisional)
+# Unified Structural Graphics Standard
 
 How structural drawings should look in MutinyBIM: line widths, lettering, titles, marks, materials, symbols, note layout and sheets. This is draft 0.2, called USGS in the code (`struct.usgs-1`; no relation to the U.S. Geological Survey).
 
 **It governs presentation only.** It does not design, check or infer anything about a structure. A drawing that follows it can still be wrong. No line, note, dimension, level or material is ever added, changed or guessed to satisfy it.
 
-**Provisional.** Nothing here has been printed on paper. The 0.13 and 0.09 mm widths are the ones most likely to change.
+**Not print-tested.** Nothing here has been printed on paper. The 0.13 and 0.09 mm widths are the ones most likely to change.
 
 ## How to read it
 

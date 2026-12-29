@@ -17,7 +17,7 @@ Why the [structural graphics standard](../STRUCTURAL-GRAPHICS.md) is implemented
 | G9 | A peer that cannot read the field refuses an explicit choice; the default is left off instead. Printing is refused if no loaded add-on provides the named profile | No silent loss, and no silently wrong print | `commands/views.ts`, `bim-sync/src/protocol-version.ts`, `bim-sheets/src/pdf-core.ts` | Built; not separately approved | |
 | G10 | Note arrangement stays an explicit, previewed step | Styling must not move a person's notes | `composeNotes` | Approved | |
 
-## Why each provisional width
+## Why each width
 
 | mm | For | Reason |
 | --- | --- | --- |
@@ -51,5 +51,5 @@ Recorded on the pull request that introduced the profile, with the commit each r
 
 - The owner accepted pen resolution (G5, G6) and the implementation direction of the pull request, subject to the remaining merge gates.
 - Default activation for new structural detail views (G7) was directed by the owner and awaits review of its effect on the Showcase.
-- The line widths are provisional until printed.
+- The line widths have not been checked on paper and may still change.
 - The pull request is not merged.

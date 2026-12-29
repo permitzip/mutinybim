@@ -26,7 +26,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Residential wood structures](RESIDENTIAL-WOOD.md): a wood house from framing to
   lumber list, and what is refused. Its [coverage](RESIDENTIAL-WOOD-COVERAGE.md)
   has a row for each capability
-- [Structural graphics standard](STRUCTURAL-GRAPHICS.md), provisional: line widths, marks and layout for structural drawings, and what is built
+- [Structural graphics standard](STRUCTURAL-GRAPHICS.md): line widths, marks and layout for structural drawings, and what is built
 - [Decisions: structural graphics profile](structural-decisions/graphics-profile.md)
 - [Structural visual library](STRUCTURAL-VISUAL-ASSETS.md): detailed 3D framing,
   hardware, steel and foundation pieces, and what they don't tell a check
