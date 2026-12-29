@@ -247,6 +247,26 @@ describe("high windows on a wall spanning two stories", () => {
     expect(result.totals.windowAreaM2).toBeCloseTo(2.64);
   });
 
+  it("keeps a round cut on the lower room when assigning the high window upstairs", () => {
+    const bore = makeOpening("bore", wall, "opening", 3500, 1200, 1200, { sillMm: 500, values: { "opening.shape": "round" } });
+    const { model, bounded } = explicitlyBounded([bore, high]);
+    const result = extractModelAnalyticalBoundaries(model);
+    const lowerFace = result.bySpaceId.get(below.id)?.surfaces.find(s => s.sourceElementId === wall.id);
+    const upperFace = result.bySpaceId.get(bounded.id)?.surfaces.find(s => s.sourceElementId === wall.id);
+    const circle = Math.PI * 0.6 ** 2;
+    expect(lowerFace?.subSurfaces).toMatchObject([{ elementId: bore.id, grossAreaM2: expect.closeTo(circle, 8) }]);
+    expect(upperFace?.subSurfaces).toMatchObject([{ elementId: high.id, grossAreaM2: expect.closeTo(1.2, 8) }]);
+    expect(result.totals.windowAreaM2).toBeCloseTo(1.2);
+    expect(result.totals.exteriorWallGrossAreaM2 - result.totals.exteriorWallNetAreaM2).toBeCloseTo(circle + 1.2, 8);
+
+    // Removing the last window must not move or duplicate the lower cut.
+    const remaining = explicitlyBounded([bore]);
+    const cold = extractSpaceAnalyticalBoundaries(remaining.model, remaining.bounded.id);
+    expect(cold?.surfaces.flatMap(s => s.subSurfaces)).toEqual([]);
+    const { totals } = extractModelAnalyticalBoundaries(remaining.model);
+    expect(totals.exteriorWallGrossAreaM2 - totals.exteriorWallNetAreaM2).toBeCloseTo(circle, 8);
+  });
+
   it("does not duplicate a low window upstairs after the last high window is removed", () => {
     const { model, bounded } = explicitlyBounded([low]);
     expect(extractSpaceAnalyticalBoundaries(model, bounded.id)?.windowAreaM2).toBeCloseTo(0);

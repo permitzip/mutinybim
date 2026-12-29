@@ -3012,9 +3012,10 @@ function flatRun(s: AnalyticalSurface): string | undefined {
 }
 
 /** A face explicitly bounded by a wall from a lower level repeats that
- * wall's windows, even when all the originals fit the lower room. */
-function needsWindowStack(elements: Elements, face: AnalyticalSurface): boolean {
-  if (!face.subSurfaces.some((o) => o.openingType === "window")) return false;
+ * wall's openings, even when all the originals fit the lower room. A lower
+ * cut can repeat upstairs even after the last window has been removed. */
+function needsOpeningStack(elements: Elements, face: AnalyticalSurface): boolean {
+  if (!face.subSurfaces.length) return false;
   const host = face.sourceElementId && elements[face.sourceElementId];
   const base = geometryAt(face.verticesMm, 0)[2];
   return (!!host && wallLevelElevationMm(elements, host, base) < base) ||
@@ -3027,10 +3028,10 @@ function needsWindowStack(elements: Elements, face: AnalyticalSurface): boolean 
  * actually covers its full face. Leave every uncertain fit in the audit. */
 function assignHighWindows(elements: Elements, rooms: SpaceAnalyticalBoundaries[], opts?: AnalyticalBoundaryOptions): void {
   const stacks = new Map<string, AnalyticalSurface[]>();
-  // Index only runs with a possible transfer. Most models have none.
+  // Index only runs with a possible transfer or repeated opening.
   for (const room of rooms) {
     for (const face of room.surfaces) {
-      if (!needsWindowStack(elements, face)) continue;
+      if (!needsOpeningStack(elements, face)) continue;
       const key = flatRun(face);
       if (key) stacks.set(key, []);
     }
@@ -3062,7 +3063,7 @@ function assignHighWindows(elements: Elements, rooms: SpaceAnalyticalBoundaries[
       if (!span?.collinear || span.lo > LEN_EPS_MM || span.hi < Math.hypot(b[0] - a[0], b[1] - a[1]) - LEN_EPS_MM) continue;
       const ceiling = geometryAt(face.verticesMm, 2)[2];
       // Remove synthetic upper copies independently of a successful transfer.
-      // Otherwise deleting the last high window adds the low windows upstairs.
+      // Otherwise deleting the last high window adds the low openings upstairs.
       const repeated = stack.filter((f) => f !== face && f.sourceElementId === host.id);
       const copy = repeated[0];
       if (copy && repeated.length === 1 && geometryAt(copy.verticesMm, 0)[2] >= ceiling &&
@@ -3375,7 +3376,7 @@ export function extractSpaceAnalyticalBoundaries(
   // An outline room may have no wall at all. Resolve both against the stack.
   if (room && allLevels.length > 1 && childrenOf(model.elements, spaceId).length === 0) {
     const base = room.verticalBounds.baseElevationMm;
-    const needsStack = room.surfaces.some((f) => needsWindowStack(model.elements, f) && flatRun(f));
+    const needsStack = room.surfaces.some((f) => needsOpeningStack(model.elements, f) && flatRun(f));
     // A host can sit on a reference datum below the first building story.
     const unhosted = allLevels.some((l) => l.elevationMm < base) && room.surfaces.some((f) => !f.sourceElementId && flatRun(f));
     if (needsStack || (unhosted && elementsOfKind(model.elements, "opening").some((o) => {
