@@ -139,10 +139,16 @@ const withCodeSlopes = (m: ModelState) => commit(m, { type: "set_system_design",
 describe("sanitary sizing (plumbing.size_system)", () => {
   const san = size(withCodeSlopes(sampleMarketModel()), "sys-san");
 
-  it("with the model's built-in slopes (3\" at 1/4\") the 1/8\" main stays 4\", and says the system's rule is stricter than the code", () => {
+  it("with no slopes set, sizes by Table 704.1 as adopted: 3\" may fall 1/8\" (#279)", () => {
     const built = size(sampleMarketModel(), "sys-san");
-    expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(built, id))).toEqual(["4", "4", "4", "4"]);
-    expect(built.findings.find((f) => f.code === "system_slope_rule")?.message).toMatch(/Table 704\.1/);
+    expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(built, id))).toEqual(["3", "3", "4", "4"]);
+    expect(built.findings.find((f) => f.code === "system_slope_rule")).toBeUndefined();
+  });
+
+  it("where the system asks 1/4\" of 3\" the 1/8\" main stays 4\", and says the rule is stricter than the code", () => {
+    const strict = size(commit(sampleMarketModel(), { type: "set_system_design", systemId: "sys-san", design: { pipe: { slopes: [{ maxNominalIn: 3, inPerFt: 0.25 }, { maxNominalIn: 1000, inPerFt: 0.125 }] } } }), "sys-san");
+    expect(["san-s1", "san-s2", "san-s3", "san-s4"].map((id) => proposed(strict, id))).toEqual(["4", "4", "4", "4"]);
+    expect(strict.findings.find((f) => f.code === "system_slope_rule")?.message).toMatch(/Table 704\.1/);
   });
 
   it("sizes the building drain at its 1/8\" fall by Table 710.1(1): 20 and 26 DFU 3\", 59 and 88 DFU 4\"", () => {

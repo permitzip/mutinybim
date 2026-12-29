@@ -2489,6 +2489,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const systemRecords = useModelSelector(modelStore, systemsSelector, shallowArrayEqual)
   const [catalogSelector] = useState(createCatalogSelector)
   const catalogRecordsNow = useModelSelector(modelStore, catalogSelector, shallowArrayEqual)
+  const routeCatalog = useMemo(() => Object.fromEntries(catalogRecordsNow.map((el) => [el.id, el])), [catalogRecordsNow])
   const pipeTypes = useRoutePipeTypes(tool === 'route', catalogRecordsNow, currentModel)
   const systems = useMemo<ExistingSystem[]>(
     () => (tool === 'route' ? systemRecords.flatMap((el) => (el.kind === 'mep_system' ? [{ id: el.id, name: el.name, kind: el.systemKind, domain: el.domain, ...(el.design ? { design: el.design } : {}) }] : [])) : []),
@@ -4386,6 +4387,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             choices: { ...routeChoices, system: routeSystem },
             onChange: chooseRoute,
             systems,
+            catalog: routeCatalog,
             levels,
             levelId: activeLevel,
             onLevel: setPlaceLevel,

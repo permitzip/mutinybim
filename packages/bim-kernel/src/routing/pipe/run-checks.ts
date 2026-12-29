@@ -8,7 +8,7 @@ import { segmentAxis } from "../geometry";
 import { runLabel } from "../run-label";
 import type { MepSystem, RunFitting, RunSegment } from "../types";
 import type { RunIssue } from "../validate";
-import { isGravity } from "./design";
+import { isGravity, minSlopeFor } from "./design";
 import { jointIssue } from "./families";
 import { hostedHalfLength } from "./geometry";
 import { doubleFamiliesOf, matchesBranchHeading } from "../hosted-double";
@@ -29,9 +29,38 @@ export interface PipeRunCheckDef {
   readonly checkPumped?: boolean;
   segment?(elements: Elements, seg: RunSegment): readonly RunIssue[];
   fitting?(elements: Elements, fitting: RunFitting): readonly RunIssue[];
+  /** The least fall (in/ft) the adopted rule asks of this size in this gravity system; null: no rule. It can only steepen the built-in minimum, and a system with its own `slopes` keeps those. */
+  minSlope?(elements: Elements, system: SlopedSystem, nominalIn: number): number | null;
+}
+
+/** What a slope rule reads of a system, drawn or about to be. */
+export interface SlopedSystem {
+  readonly systemKind: MepSystem["systemKind"];
+  readonly design?: MepSystem["design"];
 }
 
 export const PIPE_RUN_CHECK_POINT = defineExtensionPoint<PipeRunCheckDef>({ id: "kernel.pipe_run_check", version: 1, label: "Pipe run checks", idOf: (c) => c.id });
+
+/**
+ * The least fall (in/ft) of level gravity pipe: the system's own slope bands when it has them, else the
+ * steeper of the built-in band and what the packs' adopted rules ask. Drawing, checks, sizing and the
+ * editor all read this one answer.
+ */
+export function leastSlopeFor(elements: Elements, system: SlopedSystem, nominalIn: number): number {
+  const base = minSlopeFor(nominalIn, system.design?.pipe);
+  if (system.design?.pipe?.slopes) return base;
+  return activePackSet().items(PIPE_RUN_CHECK_POINT).reduce((least, c) => Math.max(least, c.minSlope?.(elements, system, nominalIn) ?? 0), base);
+}
+
+/**
+ * The fall (in/ft) a gravity run is drawn at when none is given: 1/4 in. per ft up to 3 in. and 1/8 above, or the
+ * least allowed when that is steeper. A 3 in. drain may lie at 1/8, but it is drawn at 1/4 unless asked, so it
+ * still meets the smaller arms opposite it on a double fitting. A system with its own `slopes` is drawn at those.
+ */
+export function usualSlopeFor(elements: Elements, system: SlopedSystem, nominalIn: number): number {
+  const least = leastSlopeFor(elements, system, nominalIn);
+  return system.design?.pipe?.slopes ? least : Math.max(least, nominalIn <= 3 + 1e-6 ? 0.25 : 0.125);
+}
 
 function systemOf(elements: Elements, el: RunSegment | RunFitting): MepSystem | null {
   const s = elements[el.systemId];

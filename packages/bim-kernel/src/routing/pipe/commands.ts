@@ -10,7 +10,8 @@ import { hostedPortsAt } from "../hosted-double";
 import { RunPropagator } from "../propagate";
 import { runLabel } from "../validate";
 import type { MepSystem, RunFitting, RunPoint, RunSegment } from "../types";
-import { MAX_PITCH_IN_PER_FT, gradeRule, inPerFtLabel, isGravity, minSlopeFor, serviceOf } from "./design";
+import { MAX_PITCH_IN_PER_FT, gradeRule, inPerFtLabel, isGravity, serviceOf } from "./design";
+import { leastSlopeFor, usualSlopeFor } from "./run-checks";
 import { isPitchedOrLevel, isPumpedSegment, nominalInOf, slopeInPerFt, slopeMeets } from "./gravity";
 import { jointIssue, pipeParams } from "./families";
 import { ELEMENT_ID_MAX_LENGTH } from "../../ids";
@@ -31,7 +32,7 @@ export const pipeCommandSchemas = [
   z.object({
     type: z.literal("set_slope"),
     segmentId: idSchema,
-    /** Inches of fall per foot of run. Absent: the system's minimum for this size. */
+    /** Inches of fall per foot of run. Absent: the usual slope for this size (`usualSlopeFor`). */
     inPerFt: z.number().finite().min(0).max(MAX_PITCH_IN_PER_FT).optional(),
     /** Which way it drains. Absent: the way it already slopes, else into the run it branches into, else towards its end. */
     flow: z.enum(["toward_start", "toward_end"]).optional(),
@@ -219,8 +220,8 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   }
   const inches = nominalInOf(seg.size);
   const gravity = isGravity(system.systemKind) && !isPumpedSegment(seg);
-  const need = gravity ? minSlopeFor(inches, system.design?.pipe) : 0;
-  const target = cmd.inPerFt ?? (gravity ? need : current);
+  const need = gravity ? leastSlopeFor(working, system, inches) : 0;
+  const target = cmd.inPerFt ?? (gravity ? usualSlopeFor(working, system, inches) : current);
   if (gravity && !slopeMeets(target, need)) {
     refuse("invalid_value", `${inPerFtLabel(target, unitSystemOf(model))} is flatter than the ${inPerFtLabel(need, unitSystemOf(model), true)} ${system.name} needs for ${inches}" pipe; change the system's slope rule to go flatter`, [seg.id]);
   }

@@ -5,7 +5,7 @@ import {
   fittingFamilies,
   familyMismatch,
   inPerFtLabel,
-  minSlopeFor,
+  leastSlopeFor,
   nominalInOf,
   resolveFitting,
   serviceOf,
@@ -251,7 +251,7 @@ function SlopeForm({ segment, model, canEdit, onCommand, onError }: { segment: R
   const has = slopeInPerFt(segment)
   const [value, setValue] = useState(has > 0 ? String(Math.round(has * 1000) / 1000) : '')
   if (system?.kind !== 'mep_system' || service !== 'drainage' || plan < 1 || has > 1.001) return null
-  const need = minSlopeFor(nominalInOf(segment.size), system.design?.pipe)
+  const need = leastSlopeFor(model.elements, system, nominalInOf(segment.size))
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const v = value.trim() === '' ? undefined : Number(value)
