@@ -13,8 +13,8 @@
  * first job the machine takes ends it, with nothing to reset by hand.
  */
 export interface BuildWait {
-  /** The machine refused a job as from another build, in `words`. True: send it again in a moment. */
-  refused(words: string): boolean;
+  /** Milliseconds left for retrying this job, bounded by both the job and the shared mismatch window. */
+  refused(words: string, startedAt: number): number;
   /** The machine took a job, so the builds match. */
   matched(): void;
   /** The machine's words, how long this has gone on and what to do. */
@@ -28,21 +28,23 @@ export function buildWait(options: { readonly machine: string; readonly waitMs: 
   const now = options.now ?? Date.now;
   let since: number | null = null;
   let gaveUp = false;
-  let last = "";
   const seconds = () => Math.round((now() - (since ?? now())) / 1000);
   return {
-    refused(words) {
-      // Other words name other builds: a new release, with its own wait.
-      if (since === null || words !== last) {
-        since = now();
+    refused(words, startedAt) {
+      // Requests may alternate between several versions behind one address.
+      // Only an accepted job confirms a compatible deployment.
+      const at = now();
+      if (since === null) {
+        since = at;
         gaveUp = false;
-        last = words;
         log(`builds differ, sending again for up to ${Math.round(options.waitMs / 1000)} s: ${words}`);
       }
-      if (now() - since < options.waitMs) return true;
+      const shared = options.waitMs - (at - since);
+      // A different job can succeed while this one keeps reaching old replicas.
+      if (shared > 0) return Math.max(0, Math.min(shared, options.waitMs - (at - startedAt)));
       if (!gaveUp) log(`builds still differ after ${seconds()} s; refusing until they match: ${words}`);
       gaveUp = true;
-      return false;
+      return 0;
     },
     matched() {
       if (since !== null) log(`builds match again after ${seconds()} s`);

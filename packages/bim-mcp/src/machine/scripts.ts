@@ -698,9 +698,10 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
         const { code, message } = jsonOf(heard.body);
         if (code === BUILD_REFUSAL && typeof message === "string") {
           // Refused before it was read, so sending the same id again is safe.
-          if (builds.refused(message)) {
+          const remaining = builds.refused(message, startedAt);
+          if (remaining > 0) {
             attempt += 1;
-            await stage("wait for the script machine's build to match", () => sleep(Math.min(2_000, 200 * attempt)));
+            await stage("wait for the script machine's build to match", () => sleep(Math.min(remaining, 2_000, 200 * attempt)));
             continue;
           }
           return refused(builds.words(message, "script"), startedAt);

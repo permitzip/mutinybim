@@ -778,9 +778,10 @@ export function renderServiceRenderer(options: RenderServiceClientOptions): Pres
         const { code, message } = answerOf(heard.body);
         if (code === BUILD_REFUSAL && message) {
           // Refused before it was read, so sending the same id again is safe.
-          if (builds.refused(message)) {
+          const remaining = builds.refused(message, startedAt);
+          if (remaining > 0) {
             attempt += 1;
-            await sleep(Math.min(2_000, 200 * attempt, Math.max(0, left())), signal);
+            await sleep(Math.min(remaining, 2_000, 200 * attempt, Math.max(0, left())), signal);
             continue;
           }
           throw new RenderJobError(builds.words(message, "render"));
