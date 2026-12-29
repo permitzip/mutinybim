@@ -213,9 +213,11 @@ export function scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): Scan
     const level = levelOfElement(model.elements, el);
     const z = level?.elevationMm ?? 0;
     const profile = wallBodyProfile(wall);
-    const base = profile ? Math.min(...profile.map((p) => p.baseMm)) : 0;
-    const top = profile ? Math.max(...profile.map((p) => p.topMm)) : wall.height;
+    const path = wall.placement?.kind === "path" ? wall.placement : undefined;
+    const base = profile ? Math.min(...profile.map((p) => p.baseMm)) : path?.offsetMm ?? 0;
+    const top = profile ? Math.max(...profile.map((p) => p.topMm)) : base + wall.height;
     return { id, start: wall.start, end: wall.end, thicknessMm: wall.thickness, baseMm: z + base, topMm: z + top,
+      ...(path ? { path } : {}),
       ...(profile ? { profile: profile.map((p) => ({ ...p, baseMm: z + p.baseMm, topMm: z + p.topMm })) } : {}) };
   }));
   const rows = scanWallDeviation(cloud.points, walls, toleranceMm, { searchMm, gapMm });

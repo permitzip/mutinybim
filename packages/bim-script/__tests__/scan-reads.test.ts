@@ -91,3 +91,16 @@ it("says which part of a wall the scan didn't measure, and refuses a gap finer t
     building.scanDeviation(ctx, { ...spec, walls: [wall], gap: units.mm(1) });
   })).rejects.toThrow(/Gap is at least \S.* for this scan: its sample has a point about every/);
 });
+
+it("does not treat points on the chord as coverage of an arched wall", async () => {
+  const { output } = await run({ levels: true, pointClouds: true }, (ctx) => {
+    const wall = building.wall(ctx, { id: "arc", level: "Level 1", from: { x: units.m(-60), y: units.m(92) }, to: { x: units.m(-54), y: units.m(92) }, thickness: units.mm(200), height: units.m(2.7) });
+    ctx.edit({ type: "set_element_placement", elementId: wall, placement: { kind: "path", levelId: "L1", start: { x: -60000, y: 92000 }, segments: [{ kind: "arc", to: { x: -54000, y: 92000 }, bulge: 1 }], offsetMm: 0, lateral: "center" } });
+    ctx.report("arc", building.scanDeviation(ctx, { link: "showcase-scan", tolerance: units.mm(10), walls: [wall] }));
+  });
+  const report = output.report?.[0]?.value as { walls: { measuredMm: number; unmeasured: { fromMm: number; toMm: number }[] }[] };
+  // The sample is along a straight wall. The semicircle between the same endpoints
+  // extends three metres outside the scanned room, so its middle is unseen.
+  expect(report.walls[0]?.measuredMm).toBeLessThan(1000);
+  expect(report.walls[0]?.unmeasured.some((u) => u.toMm - u.fromMm > 8000)).toBe(true);
+});

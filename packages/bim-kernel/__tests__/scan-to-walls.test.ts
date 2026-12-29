@@ -4,7 +4,7 @@
  * Scan to walls, first slice (#2272): a linked LAS file read into a bounded sample under the unit and placement the
  * person stated, a plan cut, straight wall candidates fitted to it, and a deviation check. Synthetic clouds only.
  */
-import { fitWallCandidates, readScanCloud, scanCut, scanLinkProblem, scanWallDeviation, ScanReadError, writeLas12, type ScanLink } from "../src";
+import { asElementId, fitWallCandidates, readScanCloud, scanCut, scanLinkProblem, scanWallDeviation, ScanReadError, writeLas12, type ScanLink } from "../src";
 
 const LINK: ScanLink = { id: "scan", label: "Test scan", digest: `sha384:${"0".repeat(96)}`, format: "las", units: "m", basis: { kind: "file_origin" } };
 
@@ -248,6 +248,21 @@ describe("deviation from the scan", () => {
       const points = [...at(0, 1000), ...at(1250, 4000)];
       expect(check(points)).toMatchObject({ unmeasured: [] });
       expect(check(points, placed, 249)).toMatchObject({ unmeasured: [{ fromMm: 1000, toMm: 1250 }] });
+    });
+
+    it("uses both faces and stations of the arc, with no credit for a point past the end", () => {
+      const path = { kind: "path", levelId: asElementId("L1"), start: placed.start, startStationMm: 7000,
+        segments: [{ kind: "arc", to: placed.end, bulge: 1 }], offsetMm: 0, lateral: "center" } as const;
+      // Radius 2 m semicircle, thickness 200 mm. Stations run from 0 to 2π m.
+      const points = [0, 100, 1200, 2000, -1900, 1200, 2000, -2100, 1100];
+      const [row] = scanWallDeviation(points, [{ ...placed, path }], 10);
+      expect(row).toMatchObject({ status: "within", pointCount: 2, facesSeen: 2, measuredMm: 0,
+        unmeasured: [{ fromMm: 0, toMm: 3142 }, { fromMm: 3142, toMm: 6283 }] });
+    });
+
+    it("totals observed spans before rounding the displayed gap endpoints", () => {
+      const points = [500, 1500, 2500, 3500].flatMap((x) => [x + 0.49, 100, 1200, x + 50.51, 100, 1200]);
+      expect(check(points)?.measuredMm).toBe(200);
     });
 
     it("leaves the distances and the status as they were", () => {

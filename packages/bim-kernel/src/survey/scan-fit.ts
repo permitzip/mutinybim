@@ -8,6 +8,8 @@
  * with no thickness: the scan saw one side only, and the thickness and which side the wall lies on are the person's.
  */
 
+import type { PathPlacement } from "../placement/geometric";
+import { pathLength, pointAtStation, stationOfPoint } from "../placement/geometric-math";
 import { wallProfileAt } from "../placement/wall-span";
 import type { WallBodyPoint } from "../types";
 
@@ -288,6 +290,8 @@ export interface DeviationWall {
   readonly thicknessMm: number;
   readonly baseMm: number;
   readonly topMm: number;
+  /** Follow a placed path along its actual length. Omitting it means a straight line from start to end. */
+  readonly path?: PathPlacement;
   /** World elevations at stations measured from the start. */
   readonly profile?: readonly WallBodyPoint[];
 }
@@ -318,7 +322,7 @@ function unmeasuredLengths(stations: readonly number[], lengthMm: number, gapMm:
   const out: { fromMm: number; toMm: number }[] = [];
   let from = 0;
   for (const at of [...[...stations].sort((a, b) => a - b), lengthMm]) {
-    if (at - from > gapMm) out.push({ fromMm: round(from), toMm: round(at) });
+    if (at - from > gapMm) out.push({ fromMm: from, toMm: at });
     from = at;
   }
   return out;
@@ -338,8 +342,8 @@ export function scanWallDeviation(points: readonly number[], walls: readonly Dev
   const gap = options.gapMm ?? 250;
   const frames = walls.map((w) => {
     const dx = w.end.x - w.start.x; const dy = w.end.y - w.start.y;
-    const len = Math.hypot(dx, dy) || 1;
-    return { w, ux: dx / len, uy: dy / len, len };
+    const len = w.path ? pathLength(w.path) : Math.hypot(dx, dy);
+    return { w, ux: dx / (len || 1), uy: dy / (len || 1), len };
   });
   const hits: number[][] = walls.map(() => []);
   const stations: number[][] = walls.map(() => []);
@@ -353,13 +357,24 @@ export function scanWallDeviation(points: readonly number[], walls: readonly Dev
     frames.forEach((f, k) => {
       if (z < f.w.baseMm + edge || z > f.w.topMm - edge) return;
       const px = x - f.w.start.x; const py = y - f.w.start.y;
-      const t = px * f.ux + py * f.uy;
+      const path = f.w.path;
+      const projection = path ? stationOfPoint(path, { x, y }) : null;
+      const t = projection ? projection.stationMm - (path?.startStationMm ?? 0) : px * f.ux + py * f.uy;
       if (t < 0 || t > f.len) return;
+      // The nearest station clamps beyond either end. A point past a wall's end
+      // is not on its face, even when it lies within the search radius.
+      if (path && projection && (t === 0 || t === f.len)) {
+        const end = pointAtStation(path, projection.stationMm);
+        if (!end) return;
+        const a = end.directionDeg * Math.PI / 180;
+        const along = (x - end.point.x) * Math.cos(a) + (y - end.point.y) * Math.sin(a);
+        if (Math.abs(along) > 1e-6) return;
+      }
       if (f.w.profile?.length) {
         const span = wallProfileAt(f.w.profile, t);
         if (z < span.baseMm + edge || z > span.topMm - edge) return;
       }
-      const across = px * -f.uy + py * f.ux;
+      const across = projection?.offsetMm ?? (px * -f.uy + py * f.ux);
       const d = Math.abs(Math.abs(across) - f.w.thicknessMm / 2);
       if (d > search) return;
       if (d < bestD) { bestD = d; bestWall = k; bestT = t; bestLeft = across >= 0; }
@@ -370,14 +385,13 @@ export function scanWallDeviation(points: readonly number[], walls: readonly Dev
       sides[bestWall]?.add(bestLeft);
     }
   }
-  return walls.map((w, k) => {
+  return frames.map(({ w, len }, k) => {
     const d = (hits[k] ?? []).sort((a, b) => a - b);
-    const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
     const unmeasured = unmeasuredLengths(stations[k] ?? [], len, gap);
     const seen = sides[k]?.size ?? 0;
     const covered = {
       measuredMm: d.length ? round(len - unmeasured.reduce((s, u) => s + u.toMm - u.fromMm, 0)) : 0,
-      unmeasured: d.length ? unmeasured : [{ fromMm: 0, toMm: round(len) }],
+      unmeasured: d.length ? unmeasured.map((u) => ({ fromMm: round(u.fromMm), toMm: round(u.toMm) })) : [{ fromMm: 0, toMm: round(len) }],
       facesSeen: seen === 2 ? 2 as const : seen === 1 ? 1 as const : 0 as const,
     };
     if (!d.length) return { wallId: w.id, pointCount: 0, meanMm: null, maxMm: null, p95Mm: null, beyondTolerance: 0, status: "no_points" as const, ...covered };

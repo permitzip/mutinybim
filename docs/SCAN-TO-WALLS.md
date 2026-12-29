@@ -49,7 +49,9 @@ reads: { levels: true, pointClouds: ["showcase-scan"] }, // or pointClouds: true
   wall's faces sit from the scan, with mean, 95th percentile, largest distance
   and a within/beyond status for nearby sample points. A wall without
   nearby points returns `no_points`. Each wall also lists its `unmeasured`
-  lengths, which the status doesn't cover, and `facesSeen`.
+  lengths, which the status doesn't cover, and `facesSeen`. For a wall on a
+  curved path, distances along the wall follow the arc from its start. A scan
+  of a straight line between the endpoints leaves the bend unmeasured.
 
 A length is unmeasured when it is longer than `gap` (default 250 mm) and has
 no counted point at any height on either face. The points can't say why. It
