@@ -75,7 +75,7 @@ export function cfsWallTrial(elements: Elements, el: BimElement, settings: CfsWa
 const designs = new WeakMap<BimElement, { readonly digest: string; readonly codeReason: string | null; readonly seismicReason: string | null; readonly designed: ReturnType<typeof designCfsWall> }>();
 function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined, trial?: ReturnType<typeof readCfsWallSettings>): CfsWallRead {
   const { settings, problems } = trial ?? readCfsWallSettings(el);
-  const { code, seismicReason, editions } = cfsCodes(elements, !!settings.systems?.panels.some((p) => p.basis === "seismic"));
+  const { code, seismicReason, editions, unavailable } = cfsCodes(elements, !!settings.systems?.panels.some((p) => p.basis === "seismic"));
   const findings: FramingFinding[] = problems.map((p, i) => ({ code: "bad-setting", severity: "error", subject: String(i), message: `A stored steel framing setting can't be read: ${p}.` }));
   const base = {
     id: el.id, wallId: settings.wallId, settings, code, editions, members: [], design: [], items: [], panels: [], coverage: [], unresolved: ["the wall is not framed"], engineering: "none" as const, choice: "none" as const, despite: null, digest: "", rolling: [], passages: [], bracedMm: 0, studMm: 0, baseMm: 0,
@@ -120,7 +120,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   const members = result.members.map((m) => ({ ...m, id: framingMemberId(el.id, m.key) }));
 
   // Everything the members, their loads and what they stand between are worked out from, and the editions.
-  const digest = inputDigest([settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReason ? ["no S400"] : []), ...editionMarks(editions)]);
+  const digest = inputDigest([settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReason ? ["no S400"] : []), ...editionMarks(editions), ...unavailable]);
   // The design is most of the work. With the set and all of that unchanged it is the same design, whatever else in the model was edited.
   const codeReason = code.ok ? null : code.reason;
   const had = trial ? undefined : designs.get(el);

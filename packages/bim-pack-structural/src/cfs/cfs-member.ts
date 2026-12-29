@@ -216,7 +216,7 @@ export function checkCfsMember(input: CfsMemberParsed): CfsMemberResult | { refu
   if (axial > 0) {
     const pa = add("compression", "Axial compression", "lbf", axial, noted(axialCompression(shape, forAxial.m, { lxIn: L, lyIn, ltIn }, { hole, kPhi }), forAxial.note));
     // Sheathing holds a stud all along, which is not what the comparison behind this looked at.
-    const caution = sheet ? null : shortColumnCaution(shape, { lyIn, ltIn });
+    const caution = sheet || pa === null ? null : shortColumnCaution(shape, { lyIn, ltIn });
     const last = checks.at(-1);
     if (caution && last) last.caution = caution;
     if (sheet) checks.push({ key: "sheathing_fasteners", label: "Axial load the sheathing's fasteners can brace", status: input.axialLb / count <= sheet.maxAxialLb ? "ok" : "over", demand: input.axialLb / count, capacity: sheet.maxAxialLb, unit: "lbf", ratio: input.axialLb / count / sheet.maxAxialLb, clause: "S240-15 B3.2.1.1(b)", how: `as stated by ${sheet.source}` });

@@ -137,7 +137,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
 function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: undefined, scope: "geometry"): DeckGeometry;
 function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: UnitSystem | undefined, scope?: "geometry"): CfsDeckRead | DeckGeometry {
   const { settings, problems } = readCfsDeckSettings(el);
-  const { code, editions } = cfsCodes(elements, false);
+  const { code, editions, unavailable } = cfsCodes(elements, false);
   const findings: FramingFinding[] = problems.map((p, i) => error("bad-setting", `A stored steel framing setting can't be read: ${p}.`, { subject: String(i) }));
   const records = cfsRecordIds(elements, "aisi_s100", "aisi_s240");
   const { hostId } = settings;
@@ -205,7 +205,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   const designed = designOf(el, laid, settings, code.ok ? null : code.reason, editions);
   for (const key of designed.orphans) findings.push({ code: "orphan-member", severity: "warning", subject: key, message: `The steel design names member ${key}, which this ${kind} no longer has.` });
   const d = settings.design;
-  const digest = inputDigest([laid.signature, { ...d, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, code.ok ? code.record.edition : code.state, ...editionMarks(editions)]);
+  const digest = inputDigest([laid.signature, { ...d, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, code.ok ? code.record.edition : code.state, ...editionMarks(editions), ...unavailable]);
   const choice = !d?.acceptedFor ? "none" : d.acceptedFor === digest ? "current" : "stale";
   if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of ${kind} ${hostId} were accepted for other loads, geometry or editions. Check them again.` });
   const complete = isComplete(findings) && members.length > 0;

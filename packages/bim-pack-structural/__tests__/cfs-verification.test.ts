@@ -196,6 +196,12 @@ describe("the caution on a closely braced column (CFS-P1-05)", () => {
     const compression = close.checks.find((c) => c.key === "compression");
     expect(compression?.caution).toMatch(/^Braced every 48 in, 8\.0 web depths\./);
     expect(close.checks.filter((c) => c.caution)).toHaveLength(1);
+    // No strength was calculated for a web this slender. There is no number to compare.
+    const blocked = checkCfsMember(cfsMemberSchema.parse({ ...stud, designation: "1200S137-33", lyIn: 36, ltIn: 36, bracingSource: "test" }));
+    if ("refused" in blocked) throw new Error(blocked.refused);
+    const unsupported = blocked.checks.find((c) => c.key === "compression");
+    expect(unsupported).toMatchObject({ status: "unsupported", capacity: null });
+    expect(unsupported?.caution).toBeUndefined();
     expect(far.checks.some((c) => c.caution)).toBe(false);
     const p = axialCompression(of("600S162-54").s, { fyKsi: 50, fuKsi: 65 }, { lxIn: 108, lyIn: 48, ltIn: 48 });
     expect(compression?.capacity).toBeCloseTo(p.ok ? (p.nominal / 1.8) * 1000 : NaN, 6);

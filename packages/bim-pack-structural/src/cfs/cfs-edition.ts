@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import type { BimElement } from "@permitzip/bim-kernel";
+import { codeOfRecordOf, isDeterminationRecord, type BimElement } from "@permitzip/bim-kernel";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 
 /**
@@ -41,6 +41,8 @@ export interface CfsCodes {
   /** Why seismic panels can't be checked. Null where there is nothing in the way, or there are none. */
   readonly seismicReason: string | null;
   readonly editions: CfsEditions;
+  /** An acceptance can explicitly leave checks open. Its digest must distinguish why. */
+  readonly unavailable: readonly (readonly string[])[];
 }
 
 /** The records a steel wall, floor or roof is designed under. S400's is read only for one with seismic panels. */
@@ -48,12 +50,25 @@ export function cfsCodes(elements: Elements, seismic: boolean): CfsCodes {
   const s100 = codeRecordFor(elements, "aisi_s100", CFS_S100_RULE, CFS_IMPLEMENTED);
   const s240 = codeRecordFor(elements, "aisi_s240", CFS_S100_RULE, CFS_IMPLEMENTED);
   const s400 = seismic ? codeRecordFor(elements, "aisi_s400", CFS_S100_RULE, CFS_IMPLEMENTED) : null;
-  const pair = seismic ? (["aisi_s240", "aisi_s400"] as const).map((f) => codeRecordFor(elements, f, CFS_S100_RULE, READABLE)) : [];
-  const [a, b] = pair.map((r) => (r.ok ? r.record.edition : null));
+  const edition = (r: CodeRecordRead | null) => (r?.ok ? r.record.edition : null);
+  const readable = (family: "aisi_s240" | "aisi_s400", read: CodeRecordRead) =>
+    edition(!read.ok && read.state === "unsupported" ? codeRecordFor(elements, family, CFS_S100_RULE, READABLE) : read);
+  const a = s400 && readable("aisi_s240", s240);
+  const b = s400 && readable("aisi_s400", s400);
   const mixed = a && b && a !== b ? `The project records ${cfsStandard("S240", a)} with ${cfsStandard("S400", b)}. Each is written against the other's same edition, so they can't be used together.` : null;
   const first = s100.ok && !s240.ok ? s240 : s100;
-  const edition = (r: CodeRecordRead | null) => (r?.ok ? r.record.edition : null);
+  const unavailable = ([["aisi_s100", s100], ["aisi_s240", s240], ["aisi_s400", s400]] as const).flatMap(([family, read]) => {
+    if (!read || read.ok) return [];
+    const editions = read.state === "missing" ? [] : codeRecordIds(elements, family).flatMap((id) => {
+      const el = elements[id];
+      if (!el || !isDeterminationRecord(el) || el.determination.status !== (read.state === "unconfirmed" ? "draft" : "recorded")) return [];
+      const record = codeOfRecordOf(el);
+      return record ? [record.edition] : [];
+    }).sort();
+    return [[family, read.state, ...editions]];
+  });
   return {
+    unavailable,
     code: mixed && !first.ok && first === s240 ? { ...first, reason: `${first.reason} ${mixed}` } : first,
     seismicReason: mixed && s400 ? [...(s400.ok ? [] : [s400.reason]), mixed].join(" ") : s400 && !s400.ok ? s400.reason : null,
     editions: { s100: edition(s100), s240: edition(s240), s400: edition(s400) },
@@ -62,16 +77,22 @@ export function cfsCodes(elements: Elements, seismic: boolean): CfsCodes {
 
 export const cfsRecordIds = (elements: Elements, ...families: readonly ("aisi_s100" | "aisi_s240" | "aisi_s400")[]): string[] => families.flatMap((f) => codeRecordIds(elements, f));
 
-/** What S240 and S400 add to a fingerprint: nothing under 2015, or where the record isn't usable, which the fingerprint already says. */
+/** What S240 and S400 add to a fingerprint: nothing under 2015, or where the record is tracked separately as unavailable. */
 export const editionMarks = (e: CfsEditions): readonly string[] =>
   ([["S240", e.s240], ["S400", e.s400]] as const).flatMap(([standard, edition]) => (edition === null || edition === BUILT ? [] : [cfsStandard(standard, edition)]));
 
 /** The clauses a sheet names. A clause number is listed only for an edition that is worked out. */
-const SHEET_CLAUSES: Readonly<Record<CfsFramingEdition, { readonly wall: string; readonly deck: string }>> = {
-  "2015": { wall: "S240-15 B1.2.3, B3.2.5, B3.3, B3.4, C3.4.3, B5; S400-15 E1 to E3, E6", deck: "S240-15 B1.3.2" },
-  "2020": { wall: "S240-20; S400-20", deck: "S240-20" },
+const SHEET_CLAUSES: Readonly<Record<CfsFramingEdition, { readonly wall: string; readonly deck: string; readonly seismic: string }>> = {
+  "2015": { wall: "S240-15 B1.2.3, B3.2.5, B3.3, B3.4, C3.4.3, B5", deck: "S240-15 B1.3.2", seismic: "S400-15 E1 to E3, E6" },
+  "2020": { wall: "S240-20", deck: "S240-20", seismic: "S400-20" },
 };
-export const sheetClauses = (e: CfsEditions, of: "wall" | "deck"): string => `AISI S100-16 (2020) with S2-20; ${SHEET_CLAUSES[cfsFramingEditionSchema.catch(BUILT).parse(e.s240)][of]}`;
+export function sheetClauses(e: CfsEditions, of: "wall" | "deck"): string {
+  const edition = cfsFramingEditionSchema.safeParse(e.s240);
+  if (e.s100 !== "2016" || !edition.success) return "Steel strength checks unavailable";
+  const clauses = SHEET_CLAUSES[edition.data];
+  const seismic = of === "wall" && e.s400 === edition.data ? `; ${clauses.seismic}` : "";
+  return `AISI S100-16 (2020) with S2-20; ${clauses[of]}${seismic}`;
+}
 
 const words = z.string().trim().min(3).max(300);
 /** Mean shear strength of all the finish on a wall, both faces, as S400-20 asks for it. "none" is an answer too: silence is not. */
