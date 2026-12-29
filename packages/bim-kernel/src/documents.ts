@@ -357,10 +357,10 @@ export const VIEW_TEMPLATES_FEATURE = "views:templates";
  * Property groups a `view_template` can control and lock across all bound views.
  * - `view_range`: `cutHeightMm`, `viewTopMm`, `viewTopRef`, `viewBottomMm`, `viewDepthMm`, `showFloorUnderlay`
  * - `category_overrides`: `categoryOverrides`, `hiddenCategories`, `hiddenDraftingCategories`, `lineWeights`
- * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`, `cutFill`, `embeddedBeyond`, `graphicStyleSetId`
+ * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`, `cutFill`, `embeddedBeyond`, `graphicStyleSetId`, `graphicsProfile`
  * - `visual_style`: `visualStyle`, `surfaceColors`, `showHiddenLines`, `hiddenLineCategories`, `atmosphere`, `siteImagery`
  * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`
- * - `annotations`: `hideDeviceMarks`, `showClearanceLabels`
+ * - `annotations`: `hideDeviceMarks`, `showClearanceOutlines`, `showClearanceLabels`
  * - `pack_props`: any add-on `ViewGraphicsHints` records stored on the template
  */
 export const VIEW_TEMPLATE_LOCK_KEYS = [
@@ -378,10 +378,10 @@ export type ViewTemplateLockKey = (typeof VIEW_TEMPLATE_LOCK_KEYS)[number];
 export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey, readonly (keyof ViewProps)[]>> = {
   view_range: ["cutHeightMm", "viewTopMm", "viewTopRef", "viewBottomMm", "viewDepthMm", "showFloorUnderlay"],
   category_overrides: ["categoryOverrides", "hiddenCategories", "hiddenDraftingCategories", "lineWeights"],
-  detail_level: ["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern", "cutFill", "embeddedBeyond", "graphicStyleSetId"],
+  detail_level: ["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern", "cutFill", "embeddedBeyond", "graphicStyleSetId", "graphicsProfile"],
   visual_style: ["visualStyle", "surfaceColors", "showHiddenLines", "hiddenLineCategories", "atmosphere", "siteImagery"],
   discipline: ["discipline", "browserGroup", "showReferenceDisciplines"],
-  annotations: ["hideDeviceMarks", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
+  annotations: ["hideDeviceMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
   pack_props: [],
 };
 
@@ -436,6 +436,7 @@ export const KNOWN_VIEW_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "hiddenElementIds",
   "halftoneElementIds",
   "detailSource",
+  "showClearanceOutlines",
   "showClearanceLabels",
   "hideDeviceMarks",
   "gridHeads",
@@ -462,6 +463,7 @@ export const KNOWN_VIEW_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "cutFill",
   "embeddedBeyond",
   "graphicStyleSetId",
+  "graphicsProfile",
   "section",
   "profile",
   "chart",
@@ -712,7 +714,9 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly halftoneElementIds?: readonly string[];
   /** Detail views: the library item and revision this drawing was placed from (`annotation/detail-source`). */
   readonly detailSource?: DetailSource;
-  /** Plans: draw text labels inside clearance zones (dashed outlines always draw). Absent: on. */
+  /** Plans and sections: show part clearance outlines. Off also hides their labels. Clearance checks are independent. Absent: on. */
+  readonly showClearanceOutlines?: boolean;
+  /** Show text inside visible part clearance zones. Absent: on. */
   readonly showClearanceLabels?: boolean;
   /** Plans: hide automatic per-instance marks on repetitive devices (outlets, switches, luminaires) while keeping equipment & manual tags visible. Absent: off. */
   readonly hideDeviceMarks?: boolean;
@@ -789,6 +793,8 @@ export interface ViewProps extends ViewGraphicsHints {
    * Carried by view templates in the `detail_level` group, like `cutPattern`.
    */
   readonly graphicStyleSetId?: string;
+  /** A graphics profile (`<add-on>.<name>`) whose paper line widths a detail view draws with (`drawing/graphics-profile.ts`). Absent: as always. */
+  readonly graphicsProfile?: string;
   readonly section?: SectionCut;
   /** Profile views only: station-elevation plot definition and differential H:V scales. */
   readonly profile?: ProfileViewSpec;

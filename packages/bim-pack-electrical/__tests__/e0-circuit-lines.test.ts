@@ -9,7 +9,8 @@
  * corner per line against what is already drawn, step a parallel run beside
  * another instead of on top of it, and keep the home-run tag clear of text.
  */
-import { builtinPartType, drawPartSymbol, type PartLabelBox, withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { lightingControlsDiagramGraph } from "../src/diagrams/controls-diagram";
+import { builtinFormTemplate, diagramHintsSchema, evaluateFormSchedule, builtinPartType, drawPartSymbol, type PartLabelBox, withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { circuitGraphicsSchema, circuitJoinNear, circuitJoinsOnPaper, circuitSwitchLegLabelsOnPaper, layoutCircuitGraphics, deriveCircuitGraphics, drawCircuitGraphics, type CircuitGraphic, type CircuitGraphicsProps } from "../src/annotation/circuit-graphics";
 import { Building, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -310,6 +311,58 @@ describe("power and switched lighting on the same plan", () => {
     expect(render(false).filter(g => g.kind === "switch_leg")).toEqual([]);
   });
 
+  function keypadPlan(familyName = "Scene keypad", role = "", protocol = "low_voltage") {
+    const base = row(true);
+    const elements = { ...base.elements };
+    const t = elements["builtin:switch-dimmer@1"];
+    if (t?.kind !== "part_type") throw new Error("missing control type");
+    elements[t.id] = { ...t, definition: { ...t.definition, familyName, hosting: "wall_face",
+      typeValues: { ...t.definition.typeValues, device_role: role } } };
+    for (const id of ["sw", "sw2", "f1", "f2", "f3"]) {
+      const p = elements[id];
+      if (p?.kind !== "part") throw new Error(id);
+      const leg = id === "sw2" || id === "f3" ? "21b" : "21a";
+      // The kit writes both leg and protocol to controllers AND loads. Both
+      // per-type instance parameters and pack values must work on one branch.
+      elements[id] = { ...p, mark: id, values: id === "sw2" || id === "f3"
+        ? { "electrical.switch_leg": leg, "electrical.control_type": protocol }
+        : { switch_leg: leg, control_type: protocol } };
+    }
+    return { ...base, elements };
+  }
+
+  it("draws solid power to wall keypads and separate low-voltage legs to each zone", () => {
+    const m = keypadPlan();
+    const shown = shownParts(m);
+    const draw = (settings: CircuitGraphicsProps = {}) => deriveCircuitGraphics(m,
+      { ...view(m), props: { ...view(m).props, circuitGraphics: { style: "chamfered", ...settings } } }, shown, SCALE);
+    const [feed, ...legs] = draw();
+    expect(feed?.joins).toEqual([["sw", "sw2"]]);
+    expect(feed?.homeRun?.memberId).toBe("sw");
+    expect(legs.map(g => g.joins)).toEqual([[["sw", "f1"], ["f1", "f2"]], [["sw2", "f3"]]]);
+    for (const leg of legs) expect(leg).toMatchObject({ kind: "switch_leg", lowVoltage: true, dashed: true });
+    expect(draw({ showSwitchedFixturePower: true })[0]?.joins).toHaveLength(4);
+    shown.delete("sw");
+    expect(new Set(draw()[0]?.joins.flat())).toEqual(new Set(["sw2", "f1", "f2"]));
+  });
+
+  it("counts custom controls as controllers in both lighting forms and diagrams", () => {
+    const m = keypadPlan("Programmable station", "lighting_control");
+    const form = evaluateFormSchedule(m, { kind: "lighting_controls", template: builtinFormTemplate("lighting_controls") });
+    expect(form.grid.rows.map(row => row.slice(2, 5))).toEqual([["sw", "f1, f2", "Low Voltage"], ["sw2", "f3", "Low Voltage"]]);
+    const diagram = lightingControlsDiagramGraph(m.elements, diagramHintsSchema.parse({}));
+    expect(diagram.roots.flatMap(r => r.children.map(z => z.elementId))).toEqual(["sw", "sw2"]);
+    expect(deriveCircuitGraphics(m, view(m), shownParts(m), SCALE)[0]?.joins).toEqual([["sw", "sw2"]]);
+  });
+
+  it("does not promote a controlled receptacle, keypad without a protocol or access device", () => {
+    for (const m of [keypadPlan("Controlled receptacle"), keypadPlan("Keypad", "", ""), keypadPlan("Keypad", "access_control")]) {
+      const feed = deriveCircuitGraphics(m, view(m), shownParts(m), SCALE);
+      expect(feed).toHaveLength(1);
+      expect(feed[0]?.joins).toHaveLength(4);
+    }
+  });
+
   it("preserves other loads, power-only views, number tags and a manually pinned home run", () => {
     const m = row(true);
     const shown = shownParts(m);
@@ -506,6 +559,55 @@ describe("lighting controls on a shared leg", () => {
         expect(label.atPaper.x).toBeGreaterThanOrEqual(words.max.x / scale);
         expect(prims).toContainEqual(expect.objectContaining({ kind: "text", text: "g2", at: label.atPaper }));
       }
+    }
+  });
+});
+
+describe("explicit feeder paths", () => {
+  function distribution() {
+    const b = new Building();
+    b.place("mdp", "switchboard", { panel_name: "MDP" }, "MDP", { x: 0, y: 0 });
+    b.place("h1", "panel480", { panel_name: "H1" }, "H1", { x: 4000, y: 3000 });
+    b.ok({ type: "create_service_link", linkId: "f", sourceId: "mdp", positions: [1, 3, 5], members: [{ elementId: "h1" }], electrical: { ratingA: 225 } });
+    plan(b, { style: "orthogonal", homeRuns: true });
+    return b.head;
+  }
+
+  const pins = [{ x: 4000, y: 1500 }, { x: 0, y: 1500 }];
+  const hints = { f: { waypoints: { "h1|mdp": pins } } };
+  const paper = ({ x, y }: Vec2) => ({ x: x / SCALE, y: y / SCALE });
+
+  it("prints and picks the same pinned source-to-load path without a home run", () => {
+    const m = distribution();
+    const shown = shownParts(m);
+    const v = { ...view(m), props: { ...view(m).props, circuitGraphics: { style: "orthogonal" as const, hints } } };
+    const gs = deriveCircuitGraphics(m, v, shown, SCALE);
+    expect(gs).toHaveLength(1);
+    expect(gs[0]).toMatchObject({ key: "f", joins: [["mdp", "h1"]], homeRun: null, numbers: [] });
+    const [join] = circuitJoinsOnPaper(m, v, shown, SCALE, paper);
+    expect(join?.waypointsModel).toEqual([...pins].reverse());
+    expect(join?.points).toEqual(layoutCircuitGraphics(gs, paper)[0]!.lines[0]);
+    expect(join?.points).toEqual(expect.arrayContaining(pins.map(paper)));
+    for (const id of ["mdp", "h1"]) {
+      const visible = new Map(shown);
+      visible.delete(id);
+      expect(deriveCircuitGraphics(m, v, visible, SCALE)).toEqual([]);
+    }
+  });
+
+  it("leaves unrequested, reset, unrelated and disabled feeders off the plan", () => {
+    const m = distribution();
+    const settings: CircuitGraphicsProps[] = [
+      { style: "arcs" },
+      { style: "orthogonal", hints: { f: { waypoints: { "h1|mdp": [] } } } },
+      { style: "chamfered", hints: { f: { waypoints: { "h1|other": pins } } } },
+      { style: "orthogonal", showCircuits: false, homeRuns: true, hints },
+      { style: "numbers", hints },
+      { style: "off", hints },
+    ];
+    for (const circuitGraphics of settings) {
+      const v = { ...view(m), props: { ...view(m).props, circuitGraphics } };
+      expect(deriveCircuitGraphics(m, v, shownParts(m), SCALE)).toEqual([]);
     }
   });
 });

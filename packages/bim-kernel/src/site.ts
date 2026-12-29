@@ -42,6 +42,10 @@ export const SITE_CRS_FEATURE = "site:crs";
 export const SITE_LINEAR_UNITS = ["m", "ft", "ftUS"] as const;
 export type SiteLinearUnit = (typeof SITE_LINEAR_UNITS)[number];
 
+/** Shared by site edits and reviews of coordinates to be saved on the site. */
+export const MAX_SITE_COORD_MM = 1e11;
+export const SITE_BENCHMARK_LIMIT = 200;
+
 /** A surveyed elevation or horizontal reference benchmark tied to the site datum. */
 export interface SiteBenchmark {
   readonly id: string;
@@ -270,6 +274,28 @@ export interface SurfaceDecal {
   readonly roughness?: number;
   /** Semantic display classification (`signage`, `artwork`, `marking`, `pavement`, `custom`). */
   readonly kind?: SurfaceDecalKind;
+}
+
+/** Image sources shared by model validation and the 3D texture loader.
+ * The viewer can also read GIF and AVIF data in previously stored models. */
+export function isSurfaceDecalImageUri(uri: string, usage: "author" | "display"): boolean {
+  if (typeof uri !== "string" || !uri || /[\s\\]/.test(uri)) return false;
+  if (uri.startsWith("/")) return uri.length > 1 && !uri.startsWith("//");
+  if (uri.startsWith("https://") && uri[8] !== "/") {
+    try {
+      const url = new URL(uri);
+      return !!url.hostname && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }
+  return /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(uri)
+    || (usage === "display" && /^data:image\/(?:avif|gif);base64,[A-Za-z0-9+/=]+$/.test(uri));
+}
+
+/** Decals can use either a local procedural preset or an image. */
+export function isSurfaceDecalUri(uri: string): boolean {
+  return /^preset:[a-z0-9][a-z0-9._-]{0,63}$/.test(uri) || isSurfaceDecalImageUri(uri, "author");
 }
 
 /** Optional georeferenced 3D visual context anchored to `SiteElement` (`basePoint` + `trueNorthDeg`). */

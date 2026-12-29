@@ -70,6 +70,11 @@ describe("civil overlay view visibility", () => {
     expect(hidden).toEqual(draw(modelOf(setback), "site_plan"));
   });
 
+  it("labels a setback line without distances", () => {
+    const words = texts(draw(modelOf(zone("yard", SITE_LAYOUT_CLASS.setback, 0)), "site_plan", {}, { showLegend: false }));
+    expect(words).toEqual(["BUILDING SETBACK LINE"]);
+  });
+
   it("prints a shown parcel's bearings, not a hidden parcel's", () => {
     const first = zone("first", SITE_LAYOUT_CLASS.parcel, 0, 10_000);
     const second = zone("second", SITE_LAYOUT_CLASS.parcel, 30_000, 40_000);
@@ -105,4 +110,11 @@ it.each([false, true])("attaches a displaced plant label to the angled edge, not
   expect(prims).toContainEqual(expect.objectContaining({
     kind: "line", a: { x: 35, y: blockTop ? 35 : 25 }, b: { x: 35, y: blockTop ? 41 : 17.7 },
   }));
+});
+
+describe("civil overlay lettering", () => {
+  it("capitalizes a zone's name as the rest of the drawing does, keeping its symbols", () => {
+    const strip = { ...zone("z", SITE_LAYOUT_CLASS.easement, 0), name: "5 µm filter strip" } as BimElement;
+    expect(texts(draw(modelOf(strip), "site_plan"))).toContain("5 µm FILTER STRIP");
+  });
 });
