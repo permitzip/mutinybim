@@ -119,7 +119,9 @@ function screen(model: Model, nec: NecEdition, spec: Study, option: Alternative)
       const dropPct = c && z9 && lengthM !== null
         ? voltageDrop(z9.ze, q(c.loadA, "A"), q(measureIn(measure("length", lengthM, "m"), "ft"), "ft"), q(c.volts, "V"), 1).pct
         : null;
-      if (dropPct === null || !Number.isFinite(dropPct) || dropPct > spec.maxDropPct) issues.push(`${id}: check voltage drop.`);
+      // An inclusive target can be a few floating-point steps below its
+      // computed percentage (3.6 V / 120 V × 100). Scale with the target.
+      if (dropPct === null || !Number.isFinite(dropPct) || dropPct > spec.maxDropPct * (1 + 4 * Number.EPSILON)) issues.push(`${id}: check voltage drop.`);
       return { id, size, allowableA: amp.allowable, dropPct, adjustment: amp.adjustmentFactor };
     });
     return { metric: g.metric, currentCarrying, lengthM, fill: fill.status, fillPct: fill.status === "unverified" ? null : fill.usedPct, circuits };

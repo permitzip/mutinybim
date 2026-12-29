@@ -115,3 +115,21 @@ it("preserves half-cent ties when pricing three wires and ranks the actual cheap
 it("refuses a voltage that overflows the percentage drop without throwing", () => {
   expect(compareRacewayCosts(fixture(), { ...study, circuits: study.circuits.map(c => ({ ...c, volts: Number.MIN_VALUE })) })).toHaveProperty("refused");
 });
+
+it("keeps the cheaper split at exactly 3% voltage drop but excludes it a millimetre later", () => {
+  // NEC Ch. 9 Table 9, #12 copper in steel at unity PF: 2 ohms per 1000 ft.
+  // At 75 ft one-way, 2 x 12 A x 2 x 75/1000 = 3.6 V out of 120 V.
+  const edge = run({}, fixture(22860));
+  const pair = edge.alternatives.find(a => a.id === "split");
+  expect(pair?.groups[0]?.circuits[0]?.dropPct).toBeCloseTo(3, 12);
+  expect(edge.winner).toBe("split");
+  expect(pair?.issues).toEqual([]);
+  expect(pair?.total?.minor).toBe(60022);
+
+  const beyond = run({}, fixture(22861));
+  const over = beyond.alternatives.find(a => a.id === "split");
+  expect(over?.groups[0]?.circuits[0]?.dropPct).toBeGreaterThan(3);
+  expect(over?.issues.join()).toMatch(/voltage drop/);
+  expect(over?.total).toBeNull();
+  expect(beyond.winner).toBe("upsized");
+});
