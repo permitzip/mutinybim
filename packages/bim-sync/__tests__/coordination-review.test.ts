@@ -115,6 +115,31 @@ describe("what counts as a change", () => {
   });
 });
 
+describe("what a new dependency watches", () => {
+  test("a whole definition is compared value by value", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const saved = await s.save("Structural", { id: "type", kind: "element", elementIds: [RTU_TYPE], fields: ["definition"], assumption: "Curb carries 2,700 lb a corner" });
+    expect(saved.message).toContain("watches every value");
+    await s.edit("Mechanical", rtuWeighs(12400));
+    expect((await s.dep("Structural", "type")).baselineDrifts).toEqual([expect.objectContaining({ field: "typeValues.weight", previous: 10800, next: 12400, unit: "lb" })]);
+  });
+
+  test("a value can be named by its path in the definition", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const saved = await s.save("Structural", { id: "type", kind: "element", elementIds: [RTU_TYPE], fields: ["definition.typeValues.weight"], assumption: "Curb carries 2,700 lb a corner" });
+    expect(saved.message ?? "").not.toContain("no value yet");
+    await s.edit("Mechanical", rtuWeighs(12400));
+    expect((await s.dep("Structural", "type")).baselineDrifts).toEqual([expect.objectContaining({ previous: 10800, next: 12400, unit: "lb" })]);
+  });
+
+  test("naming Main says it leaves out open branches", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    expect((await s.save("Structural", watchWeight("load", { targetLine: "main" }))).message).toContain("Leave targetLine out");
+    await s.edit("Mechanical", rtuWeighs(12400));
+    expect((await s.dep("Structural", "load")).status).toBe("holds");
+  });
+});
+
 describe("reviewing", () => {
   test("a reviewed change isn't news again to a claim on the same element", async () => {
     for (const how of ["adopt", "keep"] as const) {

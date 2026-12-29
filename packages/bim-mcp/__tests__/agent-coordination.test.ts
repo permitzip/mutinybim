@@ -196,6 +196,16 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       // Routine claim runs autonomously under default coordination policy (0 approval prompts!).
       expect(mech.asked()).toBe(mechAskedBefore);
 
+      // An agent given the same assignment is told who has it before it starts a branch, again once it has, and on an edit nobody claimed.
+      const again = await elec.save(`branches.create(ctx, { name: "Rooftop units again" });`, "main");
+      const taken = [expect.objectContaining({ branch: "Mechanical RTU", owner: "Maya", agent: "Claude Mechanical", title: "Rooftop mechanical equipment" })];
+      expect(again.preview.work_already_claimed).toEqual(taken);
+      expect(again.saved).toMatchObject({ work_already_claimed: taken, before_drawing: expect.stringContaining("branches.claimWork") });
+      const nudge = `ctx.edit({ type: "update_level", levelId: "lvl-l1", elevationMm: 25 });`;
+      const unclaimed = async (who: AgentHandle, branch: string) => ((await who.run(nudge, branch)).coordination_alerts as Body | undefined)?.unclaimed;
+      expect(await unclaimed(elec, (again.saved.branch as { id: string }).id)).toContain("branches.claimWork");
+      expect(await unclaimed(mech, bMech)).toBeUndefined();
+
       // Second agent claims the same scope as an alternative -> sees Maya's lead claim and stays quiet on prompts.
       const structAskedBefore = struct.asked();
       const alt = await struct.save(

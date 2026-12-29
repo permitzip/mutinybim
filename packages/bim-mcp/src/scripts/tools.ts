@@ -151,7 +151,7 @@ import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
+import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, claimedElsewhereForMcp, HOW_TO_CLAIM, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
@@ -1097,6 +1097,8 @@ const MAX_SLICE_LINKED_ELEMENTS = 20_000;
 const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedModels(?!\s*:)|linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt|thermalShellFromLink)\b|\bchecks\s*\.\s*(?:clashes|clashReport|doorClearance|buildingCode)\b/;
 const NO_POINT_CLOUDS = "This host links no point clouds to scripts: building.scanLinks saw none.";
 const NO_LINKED_GEOMETRY = "This host does not provide linked geometry to scripts. Linked objects were not checked. Verify references in the editor.";
+/** The coordination policy is kept on Main, so only a script that reads or changes it opens Main for it. */
+const COORDINATION_POLICY_USAGE_RE = /oordinationPolicy\b/;
 /** A script that reads `branches.list` / `branches.current` (or a `proposal`) sees each branch's open merge proposal and its checks. */
 const PROPOSALS_SCRIPT_USAGE_RE = /\b(?:branches|proposal)\b/;
 const PRIORITY_LINKED_KINDS: ReadonlySet<string> = new Set([
@@ -1344,7 +1346,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (coord) pinApplyLines(coordinationLines(coord, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const liveCoordPolicy =
       coord?.policy ??
-      (coordinationAvailable
+      (coordinationAvailable && COORDINATION_POLICY_USAGE_RE.test(script.source)
         ? await liveCoordinationPolicy(helpers, extra, args.project_id, head.modelId)
         : undefined);
     const issuedAgain = script.reads.issuedAgain && helpers.issuedAgain
@@ -2779,7 +2781,7 @@ function indexAnswer(index: ReturnType<typeof optInHint> & {
 const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnType<typeof allKitRecipes>, reads = scriptAddOnReads()) => ({
   start_here: '{example:"<name>"}',
   examples: exampleIndex(KIT_EXAMPLES),
-  workflow: "bim_check_output->bim_run_script->bim_apply_output. Model branch work finished: stop, run branches.proposeMerge so the person can review it; don't keep adding to the branch",
+  workflow: "bim_check_output->bim_run_script->bim_apply_output. New branch: branches.claimWork before drawing. Model branch work finished: stop, run branches.proposeMerge so the person can review it; don't keep adding to the branch",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command",
   module: `@permitzip/bim-script: ${scriptExport}`,
@@ -3455,6 +3457,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   // Keep default proposal storage local to this host, never at module scope.
   const helpers = { ...routed, branches: routed.branches ?? sessionBranchActions() };
   const landedPreviews = createLandedPreviewLedger();
+  /** The coordination board as a branch sees it now. It only ever advises, so a failed read is no board. */
+  const coordinationNow = (extra: unknown, projectId: string, modelId: string, branch?: string) =>
+    helpers.withModel(
+      extra,
+      { project_id: projectId, model_id: modelId, ...(branch ? { branch } : {}), level: NO_AREA },
+      (session) => readBranchCoordination(helpers, extra, { project_id: projectId }, session, SUMMARY_COORDINATION_LIMITS),
+    ).catch(() => null);
   const applies = helpers.applyResume?.ledger ?? createApplyLedger({
     ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
     ...(helpers.applyEnded ? { ended: helpers.applyEnded } : {}),
@@ -4400,6 +4409,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             : false;
           const askCoordEachTime = ok && isRoutineCoordinationAction(previewAct) && !routineCoordAuto;
           const confirmsDecision = confirmsSourcedDecisionAction(previewAct);
+          const claimed = ok && previewAct.action === "create" && run.coordinationAvailable
+            ? claimedElsewhereForMcp(await coordinationNow(extra, args.project_id, run.head.modelId))
+            : {};
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
             ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
             : undefined;
@@ -4411,6 +4423,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             kind: "branch_action" as const,
             label: got.output.label,
             branch_action: got.output.branchAction,
+            ...claimed,
             ...(got.createSource?.ok && got.createSource.branch ? { create_source: { id: got.createSource.branch.branchId, name: got.createSource.branch.name, model_id: got.createSource.branch.modelId } } : {}),
             ...(got.closeTarget?.ok ? { close_target: { id: got.closeTarget.branch.branchId, name: got.closeTarget.branch.name, model_id: got.closeTarget.branch.modelId } } : {}),
             ...(ownerWarning ? { markup_warning: ownerWarning } : {}),
@@ -4498,16 +4511,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           let coordinationAlerts: Record<string, unknown> | undefined;
           if (run.coordinationAvailable && "after" in got.change && got.change.changedIds.length > 0 && effectiveModelId) {
             try {
-              const coord = await helpers.withModel(
-                extra,
-                { project_id: args.project_id, model_id: effectiveModelId, ...(effectiveBranch ? { branch: effectiveBranch } : {}), level: NO_AREA },
-                (session) => readBranchCoordination(helpers, extra, { project_id: args.project_id }, session, SUMMARY_COORDINATION_LIMITS),
-              );
+              const coord = await coordinationNow(extra, args.project_id, effectiveModelId, effectiveBranch);
               if (coord) {
+                const unclaimed = parseBranchModelId(run.head.modelId) !== null && !coord.claims.some((c) => c.onCurrentLine && c.status !== "done");
                 const evalEdits = evaluateCoordinationForEdit({ view: coord, model: got.change.after, beforeModel: run.head, touchedIds: got.change.changedIds });
-                if (evalEdits.overlappingClaims.length > 0 || evalEdits.changedDependencies.length > 0 || evalEdits.suggestedImpacts.length > 0) {
+                if (unclaimed || evalEdits.overlappingClaims.length > 0 || evalEdits.changedDependencies.length > 0 || evalEdits.suggestedImpacts.length > 0) {
                   coordinationAlerts = {
                     note: coord.note,
+                    ...(unclaimed ? { unclaimed: HOW_TO_CLAIM } : {}),
                     ...(evalEdits.overlappingClaims.length > 0
                       ? { overlapping_claims: evalEdits.overlappingClaims.slice(0, 6).map((o) => ({ branch: o.claim.lineName, owner: o.claim.actor.personName ?? o.claim.actor.name, role: o.claim.role, title: o.claim.title, reason: o.reason })) }
                       : {}),
@@ -5191,6 +5202,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               : null,
             ...("thread" in branchResult ? { thread: branchResult.thread } : {}),
             message: branchResult.message,
+            ...(branchResult.status === "started" && run.coordinationAvailable
+              ? { before_drawing: HOW_TO_CLAIM, ...claimedElsewhereForMcp(await coordinationNow(extra, normArgs.project_id, run.head.modelId)) }
+              : {}),
             ...(branchResult.branch && "thread" in branchResult && branchResult.thread === "switched" ? { routing_note: switchedThreadNote(normArgs.model_id, branchResult.branch.branchId, branchResult.branch.name) } : {}),
             ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
           });

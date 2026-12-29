@@ -368,6 +368,26 @@ function unverifiedReason(dep: DependencyViewItem): string {
 }
 
 /** Compact, relevance-prioritized, quiet-when-empty `coordination` block for `bim_model_summary`. */
+/** Said when a branch starts, and again on an edit to a branch nobody has claimed. */
+export const HOW_TO_CLAIM = "Before drawing, say what this branch is taking on so other agents don't do it too: branches.claimWork(ctx, { title, scope: { elementIds, disciplines, areas } }), in its own script on this branch.";
+
+/** Work other branches have claimed, for an agent about to start a branch. */
+export function claimedElsewhereForMcp(coord: SliceBranchCoordination | null): Record<string, unknown> {
+  const claims = (coord?.claims ?? []).filter((c) => c.status !== "done");
+  if (claims.length === 0) return {};
+  return {
+    work_already_claimed: claims.slice(0, 8).map((c) => ({
+      branch: c.lineName,
+      owner: c.actor.personName ?? c.actor.name,
+      ...(c.actor.kind === "agent" ? { agent: c.actor.name } : {}),
+      title: c.title,
+      ...(Object.keys(c.scope).length > 0 ? { scope: c.scope } : {}),
+    })),
+    ...(claims.length > 8 ? { work_already_claimed_total: claims.length } : {}),
+    if_yours_is_there: "If the same assignment is on this list, don't do it again. Tell your person who has it, and offer to help or to work on an alternative.",
+  };
+}
+
 export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Record<string, unknown> | undefined {
   const activeClaims = coord.claims
     .filter((c) => c.status !== "done")

@@ -261,6 +261,7 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       "branches.coordination",
       "branches.claimWork",
       "branches.dependOn",
+      "branches.reviewDependency",
       "branches.decide",
       "branches.coordinationPolicy",
       "branches.setCoordinationPolicy",

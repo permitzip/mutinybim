@@ -109,6 +109,7 @@ export interface BranchDependencyInput {
   readonly id?: string;
   readonly claimId?: string;
   readonly kind?: DependencyKind;
+  /** Leave out to hear when any branch changes it. Naming one, even `"main"`, watches only that branch. */
   readonly targetLine?: string;
   /** Readable source branch id or name to snapshot the refreshed baseline from. */
   readonly reviewFromLine?: string;

@@ -64,6 +64,9 @@ export function readableLine(ref: string, readable: ReadonlyMap<string, string>)
   return null;
 }
 
+/** Fields that hold a whole element. Watching one is watching everything, so each value is compared and shown by itself. */
+const WHOLE_ELEMENT = new Set(["definition", "values", "typeValues"]);
+
 const reload = "Refresh to inspect the latest values before marking reviewed.";
 
 /** Works out what one saved dependency should hold: its accepted values, where they came from and what has been reviewed. */
@@ -84,7 +87,10 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   let target = item.targetLine === undefined || item.targetLine.trim().toLowerCase() === "any" ? undefined : lineFor(item.targetLine, "Target");
   if (target === line) target = undefined;
 
-  const { reviewFromLine, keepBaseline, expectedBaseline, expectedPresence, expectedSourceRevision, expectedEventSeq, baseline: given, baselineRevision, targetLine: _target, ...rest } = item;
+  const { reviewFromLine, keepBaseline, expectedBaseline, expectedPresence, expectedSourceRevision, expectedEventSeq, baseline: given, baselineRevision, targetLine: _target, ...asked } = item;
+  const whole = asked.fields?.find((field) => WHOLE_ELEMENT.has(field));
+  // A part type prints its values under `definition`, so a name copied from there means the same value.
+  const rest = { ...asked, ...(asked.fields ? { fields: whole === undefined ? asked.fields.map((field) => field.replace(/^definition\./, "")) : undefined } : {}) };
   const input = { ...rest, origin: item.origin ?? "declared", ...(target ? { targetLine: target } : {}) } satisfies UpsertDependencyInput;
   const existing = findCoordinationDependency(state.dependencies, line, ctx.actor, input, ctx.canManage);
   const based = existing ? { basedOn: existing } : {};
@@ -102,6 +108,8 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const head: WatchedModel = ctx.head ?? { elements: {}, settings: {} as ModelState["settings"] };
   let own = captureWatch(head, watch);
   const labelOf = (id: string, field: string) => fieldMetaForElement(head, id, field)?.label;
+  if (whole !== undefined && !existing) notes.push(`Note: this watches every value, because "${whole}" holds them all. To hear only about what your work uses, name those values in fields.`);
+  if (target === MAIN_LINE_ID && !existing) notes.push("Note: this watches Main only, so it stays quiet about open branches until they merge. Leave targetLine out to hear when any branch changes it.");
   if (given) own = withGiven(own, given, watch);
 
   const from = reviewFromLine === undefined ? undefined : lineFor(reviewFromLine, "Review source");
