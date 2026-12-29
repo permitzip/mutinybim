@@ -308,6 +308,7 @@ export { previewWallGapRepair, type WallGapEnd, type WallGapRepairPreview } from
 export * from "./surfaces";
 export * from "./placement/slab-edge-thickening";
 export * from "./hosting/wall-cuts";
+export { recessNotes, recessProblems, type RecessProblem } from "./hosting/recess-problems";
 export { flatSlabTopOffsetMm, footprintOverOpening, inSlabOpening, readableSlab, slabIsSloped, slabSlopeGradient, slabTop, slabTopAt, slabTopRange, type FootprintOverOpening, type SlabTop } from "./placement/slab-top";
 export * from "./blocks";
 export * from "./questions";
@@ -338,6 +339,7 @@ export * from "./drawing/deliverable-matrix";
 export * from "./drawing/deliverable-approval";
 export * from "./drawing/record-set";
 export * from "./drawing/phase-readiness";
+export * from "./drawing/review-assignment";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
 export { csvCells, csvLine, csvList, csvListItems, csvPlain, csvTable } from "./csv-cells";

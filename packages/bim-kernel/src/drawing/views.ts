@@ -128,7 +128,7 @@ import { collectRiserSpine } from "../routing/run-direction";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { draftingItemShown, insulationHiddenInView } from "../view-categories";
 export { draftingItemShown } from "../view-categories";
-import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, hiddenById } from "../categories/element";
+import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, halftoneById, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
@@ -1374,6 +1374,7 @@ function drawPlan(
           skipClearances: true,
         },
       );
+      if (view.props?.showClearanceOutlines === false) continue;
       const clearanceTone = dp.tone === "screened" ? "screened" : "halftone";
       const clearanceLine: BatchedClearanceZone["line"] = (a, b, pen, dash) => lineIn(p, a, b, pen, clearanceTone, dash);
       const showClearanceLabels = view.props?.showClearanceLabels !== false;
@@ -1422,7 +1423,7 @@ function drawPlan(
     const t = model.elements[el.typeId];
     const displayMark = el.mark || (t?.kind === "part_type" ? (t.definition.typeMark ?? "") : "");
     if (marksShown && Boolean(displayMark) && !taggedHere.has(el.id)) return true;
-    return t?.kind === "part_type" && (t.definition.clearances?.length ?? 0) > 0;
+    return view.props?.showClearanceOutlines !== false && t?.kind === "part_type" && (t.definition.clearances?.length ?? 0) > 0;
   });
   if (hasPartLabels) {
     seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, takenPartBoxes, symScale, undefined, gridHeads);
@@ -2635,7 +2636,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
         const look = elementLook(model, view, part);
         const outline = partPlanOutline(model, part, { detail: look.detailLevel ?? display.detail, scale: paperScale, symbolScale, planSymbol: look.planSymbol }).bounds;
         for (const b of outline ? [outline] : fillsOf(part)) boxes.push(grown(b, beside.x, beside.y));
-        if (view.props?.showClearanceLabels === false) continue;
+        if (view.props?.showClearanceOutlines === false || view.props?.showClearanceLabels === false) continue;
         for (const z of partClearances(model, part)) {
           const half = halfInModel(page, clearanceLabel(z).length * 0.45 * paperScale, 1.5 * paperScale);
           boxes.push(around(centroidOf(z.corners), half.x, half.y));
@@ -2929,7 +2930,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       display.note(el);
     }
     // Before the reach test: a zone can stand in the strip when its part doesn't.
-    if (el.kind === "part" && marksSupportsCached(el.typeId)) {
+    if (el.kind === "part" && view.props?.showClearanceOutlines !== false && marksSupportsCached(el.typeId)) {
       for (const zone of partClearances(model, el)) {
         const seen = clearanceInSection(zone, projector, cutLen);
         if (seen) clearances.push({ ...seen, tone: toneFor(model, view, el) === "screened" ? "screened" : "halftone" });
@@ -4128,7 +4129,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     drawing(p, { item: item.shape });
     drawItemInModel(p, drawn, a, b, ctx, window, model);
     drawing(p);
-    let makeHalftone = look.halftone === true;
+    let makeHalftone = look.halftone === true || halftoneById(view.props, item.id);
     // Preserve host-category / discipline halftone when a room/space or underlay element is tagged (so moving a halftoned room label stays halftoned).
     if (!makeHalftone && item.shape === "tag" && item.tag) {
       const host = model.elements[item.tag.elementId];
