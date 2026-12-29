@@ -173,7 +173,7 @@ test("nobody can start from, or make a template of, a model that isn't theirs", 
   expect(start.status).toBe(400);
   expect(await start.text()).toContain("That template is no longer yours to use.");
   expect((await send("/models/templates", { creation_key: randomUUID(), name: "Copy", from: project, keeps: "setup" }, ben)).status).toBe(403);
-  expect(await app.db.markTemplate(project, "ben")).toBe(false);
+  expect(await app.db.markTemplate?.(project, "ben")).toBe(false);
   // An ordinary model of one's own is not offered as a template either.
   expect((await send("/models", { creation_key: randomUUID(), name: "Copy", start: `template:${project}` })).status).toBe(400);
   expect(await app.db.modelsOf("ben")).toEqual([]);
@@ -187,7 +187,7 @@ test("a model handed over while it loads can't be copied by the person who gave 
     const model = await read(id);
     await app.db.deleteModel(id, "ana");
     await app.db.createModel({ id, ownerId: "ben", name: "Handed over" });
-    await app.db.markTemplate(id, "ben");
+    expect(await app.db.markTemplate?.(id, "ben")).toBe(true);
     return model;
   });
   const start = await send("/models", { creation_key: randomUUID(), name: "Copy", start: `template:${template}` });
