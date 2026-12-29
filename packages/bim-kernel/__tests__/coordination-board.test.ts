@@ -1344,4 +1344,119 @@ describe("cross-branch coordination model (#2793)", () => {
     }
     expect(stDec.decisions.some((d) => d.id === "dec-long" && d.status === "confirmed")).toBe(true);
   });
+
+  it("covers R8 kernel invariants: exact elementIds (Codex B5), completed-claim reopen seniority (Codex Note 2), and trimmed-history two-trade stability (Claude Note 3)", () => {
+    const alex = agent("alex", "Alex", "a-1", "Alex Agent");
+    const ben = agent("ben", "Ben", "b-1", "Ben Agent");
+
+    // Codex B5: Distinct element IDs `test-a` and `test_a` must never collapse during normalization.
+    const depIds = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: ben,
+        items: [{
+          origin: "declared",
+          kind: "element",
+          elementIds: ["test-a", "test_a"],
+          baseline: { "test-a": { elevationMm: 3000 }, test_a: { elevationMm: 3200 } },
+          baselinePresence: { "test-a": true, test_a: true },
+          assumption: "Distinct IDs with hyphen vs underscore",
+        }],
+      },
+      NOW,
+      () => "dep-distinct-ids",
+    );
+    expect(depIds.ok).toBe(true);
+    if (!depIds.ok) return;
+    expect(depIds.saved[0]?.elementIds).toEqual(["test-a", "test_a"]);
+    const idView = buildCoordinationView(depIds.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: () => ({ "test-a": { elevationMm: 3000 }, test_a: { elevationMm: 3200 } }),
+    });
+    expect(idView.dependencies[0]?.status).toBe("holds");
+    expect(idView.dependencies[0]?.baselineDrifts).toBeUndefined();
+
+    // Codex Note 2: Reopening a completed claim resets seniority so it does not hijack an intervening active lead.
+    const c1 = upsertCoordinationClaim(
+      EMPTY_COORDINATION_STATE,
+      { id: "c-alex", line: "b-mech", actor: alex, title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } },
+      NOW,
+      () => "c-alex",
+    );
+    expect(c1.ok).toBe(true);
+    if (!c1.ok) return;
+    const c1Done = upsertCoordinationClaim(
+      c1.state,
+      { id: "c-alex", line: "b-mech", actor: alex, title: "Roof RTU", status: "done", scope: { disciplines: ["mechanical"], areas: ["Roof"] } },
+      NOW + 1000,
+      () => "c-alex",
+    );
+    expect(c1Done.ok).toBe(true);
+    if (!c1Done.ok) return;
+    const c2 = upsertCoordinationClaim(
+      c1Done.state,
+      { id: "c-ben", line: "b-alt", actor: ben, title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } },
+      NOW + 2000,
+      () => "c-ben",
+    );
+    expect(c2.ok).toBe(true);
+    if (!c2.ok) return;
+    expect(c2.claim.role).toBe("lead");
+    const c1Reopen = upsertCoordinationClaim(
+      c2.state,
+      { id: "c-alex", line: "b-mech", actor: alex, title: "Roof RTU", status: "active", scope: { disciplines: ["mechanical"], areas: ["Roof"] } },
+      NOW + 3000,
+      () => "c-alex",
+    );
+    expect(c1Reopen.ok).toBe(true);
+    if (!c1Reopen.ok) return;
+    expect(c1Reopen.claim.role).toBe("supporting");
+    expect(c1Reopen.claim.leadClaimId).toBe("c-ben");
+
+    // Claude Note 3: Trimmed history with a merged two-trade baseline never raises a false reversal against Elec's untouched weight!
+    const twoTradeState = upsertCoordinationDependencies(
+      { ...EMPTY_COORDINATION_STATE, nextSeq: 600, trimmedBeforeSeq: 550 },
+      {
+        line: "b-struct",
+        actor: ben,
+        items: [{
+          id: "dep-trimmed-two-trade",
+          origin: "declared",
+          kind: "element",
+          elementIds: ["rtu-1"],
+          fields: ["weight", "mca"],
+          baseline: { "rtu-1": { weight: 12400, mca: 28 } },
+          baselinePresence: { "rtu-1": true },
+          baselineLine: "b-elec",
+          baselineFieldLines: { "rtu-1": { weight: "b-mech", mca: "b-elec" } },
+          reviewedLineValues: {
+            "b-mech": { "rtu-1": { weight: 12400, mca: 20 } },
+            "b-elec": { "rtu-1": { weight: 10800, mca: 28 } },
+          },
+          reviewedLineSeq: { "b-mech": 599, "b-elec": 599 },
+          assumption: "Two-trade reviewed after trim",
+        }],
+      },
+      NOW,
+      () => "dep-trimmed-two-trade",
+    );
+    expect(twoTradeState.ok).toBe(true);
+    if (!twoTradeState.ok) return;
+    const trimmedView = buildCoordinationView(twoTradeState.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], ["b-elec", "Elec"]]),
+      readLiveBaseline: (lineId) =>
+        lineId === "b-mech"
+          ? { "rtu-1": { weight: 12400, mca: 20 } }
+          : { "rtu-1": { weight: 10800, mca: 28 } },
+    });
+    expect(trimmedView.dependencies[0]?.status).toBe("holds");
+    expect(trimmedView.dependencies[0]?.baselineDrifts).toBeUndefined();
+  });
 });

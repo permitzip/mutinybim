@@ -460,7 +460,7 @@ dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
 
 Topics: coordination, dependencies, assumptions, handoff, deltas
 
-Search phrases: record dependency, track assumption, watch an element, watch equipment weight, watch element across branches, mark reviewed, share loads with structural, share an update with structural, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
+Search phrases: record dependency, track assumption, watch an element, watch equipment weight, watch element across branches, mark reviewed, share loads with structural, share an update with structural, handoff to structural, handoff to another trade, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
 
 <details><summary>Example script</summary>
 
@@ -488,7 +488,7 @@ decide(ctx: ScriptContext, spec: BranchDecideSpec): void
 
 Topics: coordination, decision, question, source, confirmation
 
-Search phrases: propose sourced decision, resolve question from document, confirm an answer, confirm decision, confirm project decision, meeting minutes decision, sourced answer
+Search phrases: propose sourced decision, resolve question from document, resolve a question with a document, resolve question with document, confirm an answer, confirm decision, confirm project decision, meeting minutes decision, sourced answer
 
 <details><summary>Example script</summary>
 

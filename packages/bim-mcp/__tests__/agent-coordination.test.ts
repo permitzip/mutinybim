@@ -662,4 +662,126 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(JSON.stringify(result)).not.toContain("secret-branch");
     expect(JSON.stringify(result)).not.toContain("9999");
   });
+
+  test("MCP host filtering strips hidden leadClaimId, promotes role to lead, rebuilds claim message, and redacts multi-trade baselineSourceLines (Codex R8 B1 & B2 / Claude Note 1)", async () => {
+    const { executeCoordinationAction, readBranchCoordination } = await import("../src/branch-coordination");
+    const hiddenClaim = {
+      id: "claim-hidden-mech",
+      line: "secret-mech",
+      lineName: "Secret Mechanical",
+      actor: { personId: "u-mech", kind: "human" as const, name: "Maya" },
+      title: "Roof RTU",
+      status: "active" as const,
+      role: "lead" as const,
+      claimSeq: 1,
+      scope: { disciplines: ["mechanical"], areas: ["Roof"] },
+      claimedAt: "2026-12-28T00:00:00.000Z",
+      updatedAt: "2026-12-28T00:00:00.000Z",
+      yours: false,
+      onCurrentLine: false,
+      stale: false,
+      overlapsCurrentLine: true,
+    };
+    const structClaim = {
+      id: "claim-struct",
+      line: "b-struct",
+      lineName: "Structural",
+      actor: { personId: "u-struct", kind: "human" as const, name: "Devon" },
+      title: "Roof RTU",
+      status: "active" as const,
+      role: "supporting" as const,
+      leadClaimId: "claim-hidden-mech",
+      claimSeq: 2,
+      scope: { disciplines: ["mechanical"], areas: ["Roof"] },
+      claimedAt: "2026-12-28T00:01:00.000Z",
+      updatedAt: "2026-12-28T00:01:00.000Z",
+      yours: true,
+      onCurrentLine: true,
+      stale: false,
+      overlapsCurrentLine: false,
+    };
+    const fakeSession = {
+      coordinationAvailable: () => true,
+      branch: () => ({ branchId: "b-struct", name: "Structural" }),
+      model: () => ({ modelId: "m-1~b-struct" }),
+      request: async () => ({
+        type: "coordination_state",
+        requestId: "r-host",
+        policy: { routine: "autonomous" },
+        claim: structClaim,
+        overlaps: [{ claim: hiddenClaim, lineName: "Secret Mechanical", reasons: ["same area"], strength: "exact" }],
+        message: 'Recorded "Roof RTU" on branch "Structural" as supporting; an earlier claimant already leads overlapping work.',
+        view: {
+          note: "Shared coordination records.",
+          currentLine: { id: "b-struct", name: "Structural" },
+          latestSeq: 5,
+          lastSeenSeq: 0,
+          claims: [hiddenClaim, structClaim],
+          dependencies: [
+            {
+              id: "dep-multi-trade",
+              line: "b-struct",
+              actor: { personId: "u-struct", kind: "human" as const, name: "Devon" },
+              origin: "declared" as const,
+              kind: "element" as const,
+              baselineLine: "open-mech",
+              baselineSourceLines: ["open-mech", "secret-elec"],
+              elementIds: ["deck-a", "deck-b"],
+              assumption: "Both decks",
+              baseline: { "deck-a": { elevationMm: 3200 }, "deck-b": { elevationMm: 3500 } },
+              recordedAt: "2026-12-28T00:00:00.000Z",
+              updatedAt: "2026-12-28T00:00:00.000Z",
+              status: "holds" as const,
+              matchingEvents: [],
+            },
+          ],
+          relevantChanges: [],
+          decisions: [],
+          pendingConfirmations: [],
+        },
+      }),
+    };
+    const partialHost = {
+      withModel: async (_extra: unknown, _target: unknown, modelId: string, fn: () => Promise<unknown>) => {
+        if (modelId.endsWith("~open-mech")) return fn();
+        throw new Error(`Access denied to ${modelId}`);
+      },
+    };
+
+    // 1. Board read: strips hidden leadClaimId, promotes structClaim to lead, and redacts multi-trade baseline containing secret-elec!
+    const readView = await readBranchCoordination(
+      partialHost as never,
+      {},
+      { project_id: "p-1" },
+      fakeSession as never,
+      { opens: 6, waitMs: 2000 },
+    );
+    expect(readView?.claims).toHaveLength(1);
+    expect(readView?.claims[0]?.role).toBe("lead");
+    expect(readView?.claims[0]?.leadClaimId).toBeUndefined();
+    const dep = readView?.dependencies[0] as Record<string, unknown> | undefined;
+    expect(dep?.sourceRedacted).toBe(true);
+    expect(dep?.status).toBe("unverified");
+    expect(dep?.baseline).toBeUndefined();
+    expect(JSON.stringify(readView)).not.toContain("claim-hidden-mech");
+    expect(JSON.stringify(readView)).not.toContain("secret-elec");
+    expect(JSON.stringify(readView)).not.toContain("3200");
+
+    // 2. Write response (`coordination_claim`): strips hidden leadClaimId, promotes role to lead, and rebuilds message cleanly!
+    const writeRes = await executeCoordinationAction(
+      fakeSession as never,
+      { action: "coordination_claim", claim: { title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } } },
+      { hostAccess: { host: partialHost as never, extra: {}, target: { project_id: "p-1" } } },
+    );
+    expect(writeRes.status).toBe("coordination_saved");
+    if (writeRes.status === "coordination_saved") {
+      const savedClaim = writeRes.claim as { readonly role?: string; readonly leadClaimId?: string } | undefined;
+      expect(savedClaim?.role).toBe("lead");
+      expect(savedClaim?.leadClaimId).toBeUndefined();
+      expect(writeRes.overlaps).toBeUndefined();
+      expect(writeRes.message).not.toContain("supporting");
+      expect(writeRes.message).not.toContain("earlier claimant");
+      expect(JSON.stringify(writeRes)).not.toContain("claim-hidden-mech");
+    }
+  });
 });

@@ -554,16 +554,78 @@ function ClaimCard({
   )
 }
 
+const FIELD_LABEL_OVERRIDES: Readonly<Record<string, string>> = {
+  operating_weight: 'Operating weight',
+  mca: 'MCA',
+  mop: 'MOP',
+  mocp: 'MOCP',
+  supply_cfm: 'Supply airflow',
+  return_cfm: 'Return airflow',
+  exhaust_cfm: 'Exhaust airflow',
+  outdoor_cfm: 'Outdoor airflow',
+  airflow_cfm: 'Airflow',
+  chw_loop: 'CHW loop',
+  elevationmm: 'Elevation',
+  widthmm: 'Width',
+  heightmm: 'Height',
+  depthmm: 'Depth',
+  diametermm: 'Diameter',
+  thicknessmm: 'Thickness',
+  offsetmm: 'Offset',
+  rotationdeg: 'Rotation',
+  angledeg: 'Angle',
+  areasqm: 'Area',
+}
+
+const FIELD_UNIT_OVERRIDES: Readonly<Record<string, string>> = {
+  operating_weight: 'lb',
+  weight: 'lb',
+  mca: 'A',
+  mop: 'A',
+  mocp: 'A',
+  voltage: 'V',
+  supply_cfm: 'CFM',
+  return_cfm: 'CFM',
+  exhaust_cfm: 'CFM',
+  outdoor_cfm: 'CFM',
+  airflow_cfm: 'CFM',
+  elevationmm: 'mm',
+  widthmm: 'mm',
+  heightmm: 'mm',
+  depthmm: 'mm',
+  diametermm: 'mm',
+  thicknessmm: 'mm',
+  offsetmm: 'mm',
+  rotationdeg: '°',
+  angledeg: '°',
+  areasqm: 'm²',
+}
+
+function formatFieldLabel(raw: string): string {
+  const shortKey = raw.includes('.') ? raw.slice(raw.indexOf('.') + 1) : raw
+  const lower = shortKey.toLowerCase()
+  const override = FIELD_LABEL_OVERRIDES[lower]
+  if (override) return override
+  const spaced = shortKey
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : shortKey
+}
+
 function summarizeBaseline(baseline: DependencyViewItem['baseline']): string[] {
   if (!baseline) return []
   const items: string[] = []
   const seen = new Set<string>()
   for (const bag of Object.values(baseline)) {
     for (const [k, v] of Object.entries(bag)) {
-      const shortKey = (k.includes('.') ? k.slice(k.indexOf('.') + 1) : k).replace(/_/g, ' ')
-      if (seen.has(shortKey)) continue
-      seen.add(shortKey)
-      items.push(`${shortKey}: ${formatDeltaVal(v)}`)
+      const shortKey = k.includes('.') ? k.slice(k.indexOf('.') + 1) : k
+      const label = formatFieldLabel(shortKey)
+      if (seen.has(label)) continue
+      seen.add(label)
+      const unit = typeof v === 'number' ? FIELD_UNIT_OVERRIDES[shortKey.toLowerCase()] : undefined
+      const formattedVal = formatDeltaVal(v)
+      items.push(unit ? `${label}: ${formattedVal} ${unit}` : `${label}: ${formattedVal}`)
       if (items.length >= 6) return items
     }
   }
@@ -664,7 +726,7 @@ function DependencyCard({
       </div>
       <p className="text-sm text-(--mutiny-text) [overflow-wrap:anywhere]">{dep.assumption}</p>
       {dep.fields && dep.fields.length > 0 ? (
-        <p className="text-xs text-(--mutiny-muted)">Watching: {dep.fields.join(', ')}</p>
+        <p className="text-xs text-(--mutiny-muted)">Watching: {dep.fields.map(formatFieldLabel).join(', ')}</p>
       ) : null}
       {dep.status === 'holds' && baselineItems.length > 0 ? (
         <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]" data-testid="coordination-dep-baseline">
@@ -887,6 +949,13 @@ export function AgentCoordinationDrawer({
   const unseenChanges = useMemo(() => (ready ? ready.view.relevantChanges.filter((r) => r.unseen) : []), [ready])
   const pendingDecisions = useMemo(() => (ready ? ready.view.pendingConfirmations : []), [ready])
   const actionablePendingDecisions = useMemo(() => pendingDecisions.filter((d) => d.canConfirm), [pendingDecisions])
+  const flaggedDepsWithoutEvent = useMemo(() => {
+    if (!ready) return []
+    const unseenDepIds = new Set(unseenChanges.map((r) => r.dependencyId).filter(Boolean))
+    return ready.view.dependencies.filter(
+      (d) => (d.status === 'changed' || d.status === 'unverified') && !unseenDepIds.has(d.id),
+    )
+  }, [ready, unseenChanges])
   const filteredDependencies = useMemo(() => {
     if (!ready) return []
     if (!query) return ready.view.dependencies
@@ -1116,7 +1185,7 @@ export function AgentCoordinationDrawer({
 
       {ready ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-          {/* Segmented tabs always stay accessible above the fold with full keyboard navigation */}
+          {/* Segmented tabs built with shared Button controls + full WAI-ARIA tablist keyboard navigation */}
           <div
             role="tablist"
             aria-label="Coordination views"
@@ -1131,13 +1200,15 @@ export function AgentCoordinationDrawer({
             ).map((t) => {
               const active = tab === t.id
               return (
-                <button
+                <Button
                   key={t.id}
                   id={`coord-tab-${t.id}`}
                   ref={(el) => {
                     tabRefs.current[t.id] = el
                   }}
                   type="button"
+                  size="sm"
+                  variant={active ? 'default' : 'ghost'}
                   role="tab"
                   aria-selected={active}
                   aria-controls={`coord-panel-${t.id}`}
@@ -1145,26 +1216,24 @@ export function AgentCoordinationDrawer({
                   data-testid={`coordination-tab-${t.id}`}
                   onClick={() => setTab(t.id)}
                   onKeyDown={(e) => onTabKeyDown(e, t.id)}
-                  className={`flex items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-(--mutiny-focus-ring) ${
-                    active ? 'bg-(--mutiny-accent) text-(--mutiny-accent-foreground) font-semibold' : 'text-(--mutiny-muted) hover:text-(--mutiny-text)'
-                  }`}
+                  className="h-7 gap-1 px-1.5 text-[11px]"
                 >
                   <span className="truncate">{t.label}</span>
                   <span className="tabular-nums opacity-80">{t.count}</span>
-                </button>
+                </Button>
               )
             })}
           </div>
 
-          {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, quiet when empty */}
-          {actionablePendingDecisions.length > 0 || unseenChanges.length > 0 ? (
+          {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, matching header count 1:1 */}
+          {actionablePendingDecisions.length > 0 || unseenChanges.length > 0 || flaggedDepsWithoutEvent.length > 0 ? (
             <section className="flex flex-col gap-2" aria-label="Needs your attention" data-testid="coordination-attention">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-(--mutiny-text)">
                   <Sparkles className="size-3.5 text-(--mutiny-text)" aria-hidden />
                   Needs you
                   <Badge variant="default" className="tabular-nums">
-                    {actionablePendingDecisions.length + unseenChanges.length}
+                    {actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length}
                   </Badge>
                 </h3>
                 {unseenChanges.length > 0 ? (
@@ -1194,6 +1263,33 @@ export function AgentCoordinationDrawer({
                     await board.acknowledgeEvent(seq)
                   }}
                 />
+              ))}
+
+              {flaggedDepsWithoutEvent.map((dep) => (
+                <div
+                  key={`attn-dep-${dep.id}`}
+                  className="flex flex-col gap-1.5 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-2.5"
+                  data-testid="coordination-attention-dep"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant={dep.status === 'changed' ? 'destructive' : 'outline'}>
+                      {dep.status === 'changed'
+                        ? 'Changed on another branch'
+                        : dep.sourceRedacted
+                          ? 'Restricted branch — unverified'
+                          : 'Needs verification'}
+                    </Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => setTab('changes')}
+                    >
+                      {dep.status === 'changed' ? 'Review' : 'Inspect'}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-(--mutiny-text) [overflow-wrap:anywhere]">{dep.assumption}</p>
+                </div>
               ))}
 
               {actionablePendingDecisions.map((dec) => (
@@ -1645,9 +1741,9 @@ export function AgentCoordinationDrawer({
                         </p>
                       ) : null}
                       <p className="text-sm text-(--mutiny-text) [overflow-wrap:anywhere]">{dec.decision}</p>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-(--mutiny-muted)">
-                        {dec.sourceRedacted || dec.source.restricted ? <Lock className="size-3.5 shrink-0" aria-hidden /> : <FileText className="size-3.5 shrink-0" aria-hidden />}
-                        <span>
+                      <div className="flex items-start gap-1.5 text-xs text-(--mutiny-muted)">
+                        {dec.sourceRedacted || dec.source.restricted ? <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
                           {SOURCE_KIND_LABEL[dec.source.kind]}: {dec.source.title}
                           {dec.source.ref ? ` (${dec.source.ref})` : ''}
                         </span>

@@ -4,6 +4,8 @@ import {
   coordinationElementLabel,
   MAIN_LINE_ID,
   partitionOf,
+  reconcileClaimLeadership,
+  type ClaimViewItem,
   type CoordinationView,
   type ModelState,
 } from "@permitzip/bim-kernel";
@@ -70,6 +72,7 @@ export function coordinationLines(
       add(dep.targetLine);
       add(dep.baselineLine);
       add(dep.liveSourceLine);
+      for (const srcLine of dep.baselineSourceLines ?? []) add(srcLine);
     }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);
@@ -85,6 +88,28 @@ export function coordinationLines(
   }
   for (const c of coord.claims) add(c.line);
   return ordered;
+}
+
+/**
+ * Filters claim view items to host-readable lines and recomputes leadership strictly within
+ * those host-readable claims so hidden branches can never leak via `role` or `leadClaimId` (Codex R8 B2).
+ */
+function projectClaimsForHost(claims: readonly ClaimViewItem[], keepLine: (lineId: string) => boolean): ClaimViewItem[] {
+  const kept = claims.filter((c) => keepLine(c.line));
+  const reconciled = reconcileClaimLeadership(kept);
+  const byId = new Map(reconciled.map((c) => [c.id, c] as const));
+  const activeIds = new Set(reconciled.filter((c) => c.status !== "done").map((c) => c.id));
+  return kept.map((orig) => {
+    const rec = byId.get(orig.id);
+    if (!rec) return orig;
+    const safeLeadId = rec.leadClaimId && activeIds.has(rec.leadClaimId) ? rec.leadClaimId : undefined;
+    const { leadClaimId: _dropLead, ...rest } = orig;
+    return {
+      ...rest,
+      role: rec.role,
+      ...(safeLeadId ? { leadClaimId: safeLeadId } : {}),
+    };
+  });
 }
 
 /**
@@ -110,20 +135,24 @@ export async function readBranchCoordination(
     : new Set<string>();
   const keepLine = (lineId: string) => lineId === here || open.has(lineId);
   const notRead = others.length - open.size;
-  const claims = reply.view.claims.filter((c) => keepLine(c.line));
+  const claims = projectClaimsForHost(reply.view.claims, keepLine);
   const decisions = reply.view.decisions.filter((d) => keepLine(d.line) && (!d.questionLine || keepLine(d.questionLine)));
   const visibleDecisionIds = new Set(decisions.map((d) => d.id));
   const pendingConfirmations = reply.view.pendingConfirmations.filter((d) => visibleDecisionIds.has(d.id));
   const dependencies = reply.view.dependencies.map((dep) => {
     const targetUnreadable = dep.targetLine !== undefined && dep.targetLine !== "any" && !keepLine(dep.targetLine);
     const baselineUnreadable = dep.baselineLine !== undefined && !keepLine(dep.baselineLine);
+    const contributingUnreadable = (dep.baselineSourceLines ?? []).some((lineId) => !keepLine(lineId));
     const liveSourceUnreadable = dep.liveSourceLine !== undefined && !keepLine(dep.liveSourceLine);
-    if (targetUnreadable || baselineUnreadable || dep.sourceRedacted) {
+    if (targetUnreadable || baselineUnreadable || contributingUnreadable || dep.sourceRedacted) {
       const {
         targetLine: _dropTarget,
         baselineLine: _dropBaselineLine,
         baselineRevision: _dropBaselineRev,
         baseline: _dropBaseline,
+        baselinePresence: _dropPresence,
+        reviewedAbsentIds: _dropRevAbsent,
+        baselineSourceLines: _dropSources,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,
         liveSourceLine: _dropLiveLine,
@@ -364,17 +393,38 @@ export async function executeCoordinationAction(
     }
     const allowed = await verifyOtherLines([
       reply.claim?.line,
+      ...reply.view.claims.map((c) => c.line),
       ...(reply.overlaps ?? []).map((o) => o.claim.line),
     ]);
-    const safeOverlaps = allowed
-      ? reply.overlaps?.filter((o) => allowed.has(o.claim.line))
-      : reply.overlaps;
-    const safeClaim = reply.claim && (!allowed || allowed.has(reply.claim.line)) ? reply.claim : undefined;
+    let safeClaim = reply.claim;
+    let safeOverlaps = reply.overlaps;
+    let finalMessage = reply.message ?? "Updated coordination claim.";
+    if (allowed) {
+      const projectedClaims = projectClaimsForHost(reply.view.claims, (id) => allowed.has(id));
+      const projectedById = new Map(projectedClaims.map((c) => [c.id, c] as const));
+      safeOverlaps = reply.overlaps?.flatMap((o) => {
+        if (!allowed.has(o.claim.line)) return [];
+        const proj = projectedById.get(o.claim.id);
+        return proj ? [{ ...o, claim: proj }] : [];
+      });
+      if (reply.claim) {
+        if (allowed.has(reply.claim.line)) {
+          safeClaim = projectedById.get(reply.claim.id) ?? reply.claim;
+          const where = branch ? `branch "${branch.name}"` : "Main";
+          finalMessage =
+            safeOverlaps && safeOverlaps.length > 0 && safeClaim.leadClaimId
+              ? `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}; an earlier claimant already leads overlapping work.`
+              : `Recorded "${safeClaim.title}" on ${where} as ${safeClaim.role}.`;
+        } else {
+          safeClaim = undefined;
+        }
+      }
+    }
     return {
       status: "coordination_saved",
       branch,
       action: action.action,
-      message: reply.message ?? "Updated coordination claim.",
+      message: finalMessage,
       ...(safeClaim ? { claim: safeClaim } : {}),
       ...(safeOverlaps && safeOverlaps.length > 0 ? { overlaps: safeOverlaps } : {}),
       latest_seq: reply.view.latestSeq,

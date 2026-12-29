@@ -30,7 +30,7 @@ import {
   MAIN_LINE_ID,
   markCoordinationHistoryGap,
   mergeIntoPlanHasWrites,
-  mergeReviewedBaseline,
+  mergeReviewedBaselineDetailed,
   modifiedFieldsOnLine,
   parseAgentSubject,
   parseBranchModelId,
@@ -39,6 +39,7 @@ import {
   releaseCoordinationDecisionReservation,
   removeCoordinationClaim,
   removeCoordinationDependencies,
+  removedElementsOnLine,
   reserveCoordinationDecisionConfirmation,
   sha256HexOf,
   summarizeChangeset,
@@ -1215,13 +1216,28 @@ export class BranchService {
     // Load live heads for readable open lines relevant to baseline-tracked dependencies (bounded to 12 lines).
     const liveHeads = new Map<string, ModelState>();
     let allOpenReadableBranchesChecked = !(this.opts.hasPendingCoordination?.() === true);
-    const myBaselineDeps = state.dependencies.filter((d) => d.line === currentLine && d.baseline && d.elementIds && d.elementIds.length > 0);
+    const myBaselineDeps = state.dependencies.filter(
+      (d) => d.line === currentLine && (d.baseline || d.baselinePresence) && d.elementIds && d.elementIds.length > 0,
+    );
     if (myBaselineDeps.length > 0 && this.opts.readLineHead) {
       const candidateLines = new Set<string>();
       const watchedSet = new Set<string>();
+      let needsAbsentScan = false;
       for (const dep of myBaselineDeps) {
         if (dep.baselineLine && dep.baselineLine !== currentLine && readableLines.has(dep.baselineLine) && !closedLines.has(dep.baselineLine)) {
           candidateLines.add(dep.baselineLine);
+        }
+        if (dep.baselineFieldLines) {
+          for (const fieldMap of Object.values(dep.baselineFieldLines)) {
+            for (const srcLine of Object.values(fieldMap)) {
+              if (srcLine && srcLine !== currentLine && readableLines.has(srcLine) && !closedLines.has(srcLine)) {
+                candidateLines.add(srcLine);
+              }
+            }
+          }
+        }
+        if (dep.baselinePresence && Object.values(dep.baselinePresence).some((p) => p === false)) {
+          needsAbsentScan = true;
         }
         if (dep.targetLine && dep.targetLine !== "any") {
           if (mergedLines.has(dep.targetLine)) {
@@ -1244,6 +1260,11 @@ export class BranchService {
         }
         if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) {
           candidateLines.add(MAIN_LINE_ID);
+        }
+      }
+      if (needsAbsentScan) {
+        for (const lineId of readableLines.keys()) {
+          if (lineId !== currentLine && !closedLines.has(lineId)) candidateLines.add(lineId);
         }
       }
       const orderedCandidates = [...candidateLines];
@@ -1506,17 +1527,31 @@ export class BranchService {
             ...(existingDep.derivedElementIds ? { derivedElementIds: existingDep.derivedElementIds } : {}),
             ...(item.fields ? { fields: item.fields } : {}),
             ...(existingDep.baseline ? { baseline: existingDep.baseline } : {}),
+            ...(existingDep.baselinePresence ? { baselinePresence: existingDep.baselinePresence } : {}),
           };
           for (let i = currentState.events.length - 1; i >= 0; i -= 1) {
             const ev = currentState.events[i];
-            if (!ev || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
-            if (ev.kind !== "element_changed") continue;
+            if (!ev) continue;
+            if (existingDep.baselineSeq !== undefined && ev.seq <= existingDep.baselineSeq) break;
+            if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
+            if (ev.kind !== "element_changed" && ev.kind !== "element_removed") continue;
             if (eventMatchesDependency(ev, probeDep, mergedLines)) {
               baselineSourceLine = ev.sourceLine;
               break;
             }
           }
         }
+        // Claude R8 B3: When re-saving an existing dependency by `id` (e.g. rewording assumption text)
+        // with no explicit `reviewFromLine` and no newer unmatched peer change, preserve its reviewed baseline
+        // instead of reverting to the calling branch's older local values!
+        const preserveExistingOnNoChange =
+          existingDep !== undefined &&
+          !explicitBaselineSource &&
+          baselineSourceLine === undefined &&
+          item.baseline === undefined &&
+          item.expectedBaseline === undefined &&
+          item.expectedSourceRevision === undefined &&
+          item.expectedEventSeq === undefined;
         let sourceHead: ModelState | null = currentHead;
         if (baselineSourceLine && this.opts.readLineHead) {
           const loaded = await this.opts.readLineHead(baselineSourceLine).catch(() => null);
@@ -1526,9 +1561,15 @@ export class BranchService {
           }
           sourceHead = loaded ?? currentHead;
         }
+        const callerBaselineSnap =
+          currentHead && item.elementIds && item.elementIds.length > 0
+            ? captureElementBaseline(currentHead, item.elementIds, item.fields)
+            : undefined;
         const currentBaselineSnap =
           sourceHead && item.elementIds && item.elementIds.length > 0
-            ? captureElementBaseline(sourceHead, item.elementIds, item.fields)
+            ? sourceHead === currentHead
+              ? callerBaselineSnap
+              : captureElementBaseline(sourceHead, item.elementIds, item.fields)
             : undefined;
         // Claude R7 AX advisory: warn when a caller names an element id not found on the captured branch.
         if (sourceHead && item.elementIds && item.elementIds.length > 0) {
@@ -1540,8 +1581,8 @@ export class BranchService {
             advisories.push(`Note: element${missingIds.length === 1 ? "" : "s"} ${missingIds.slice(0, 3).map((id) => `"${id}"`).join(", ")} not found on the captured branch.`);
           }
         }
-        // Claude B2 / Codex B5: bind review baseline capture to the watched values shown (allowing unrelated commits on the source branch)
-        // or to an explicit revision pin when `expectedSourceRevision` is sent without `expectedBaseline`.
+        // Claude B2 / Codex B5 + Codex R8 B4: bind review baseline capture to the complete watched snapshot shown
+        // (both present values AND absent elements, so an element appearing mid-review is never silently accepted).
         if (item.expectedBaseline !== undefined) {
           const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
           const currentSnap = currentBaselineSnap ?? {};
@@ -1560,6 +1601,13 @@ export class BranchService {
                   `Watched value "${field}" on ${lineLabel} changed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
                 );
               }
+            }
+          }
+          for (const elId of Object.keys(currentSnap)) {
+            if (!(elId in item.expectedBaseline)) {
+              throw new BranchRefusal(
+                `Watched element "${elId}" appeared on ${lineLabel} while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
+              );
             }
           }
         } else if (item.expectedSourceRevision !== undefined && sourceHead && Number(sourceHead.revision) !== item.expectedSourceRevision) {
@@ -1605,24 +1653,216 @@ export class BranchService {
             );
           }
         }
-        // Claude R7 B1 (two elements, two trades + local-only elements): When refreshing an untargeted existing
-        // dependency from a peer branch, merge ONLY elements/fields modified on that peer branch into the existing
-        // baseline so Trade B's review never reverts Trade A's element or drops local-only elements!
-        const mergedBaseline =
-          item.baseline ??
-          (currentBaselineSnap && existingDep?.baseline && baselineSourceLine && (!resolvedTargetLine || resolvedTargetLine === "any") && currentState
-            ? mergeReviewedBaseline(
-                existingDep.baseline,
-                currentBaselineSnap,
-                modifiedFieldsOnLine(currentState.events, baselineSourceLine),
-                false,
-              )
-            : currentBaselineSnap);
-        const baseline = mergedBaseline;
-        const baselineRevision = item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
-        const baselineLine = baselineSourceLine ?? currentLine;
+        // Claude R8 B1/B2/B3 + Codex R8 B1/B3/B4: compute exact merged baseline, explicit presence,
+        // per-field source provenance, and per-branch reviewed checkpoints so multi-trade reviews,
+        // newly added elements, deleted elements, and historical Main edits all stay exact and leak-free.
+        const reviewLineForMerge = preserveExistingOnNoChange
+          ? (existingDep.baselineLine ?? currentLine)
+          : (baselineSourceLine ?? currentLine);
+        let baseline: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+        let baselinePresence: Readonly<Record<string, boolean>> | undefined;
+        let baselineFieldLines: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
+        let reviewedAbsentIds: readonly string[] | undefined;
+
+        if (item.baseline !== undefined) {
+          baseline = item.baseline;
+          if (item.elementIds && item.elementIds.length > 0) {
+            const pres: Record<string, boolean> = {};
+            const fl: Record<string, Record<string, string>> = {};
+            for (const elId of item.elementIds) {
+              const bag = item.baseline[elId];
+              pres[elId] = bag !== undefined;
+              fl[elId] = {};
+              if (bag) {
+                for (const f of Object.keys(bag)) fl[elId][f] = reviewLineForMerge;
+              } else {
+                fl[elId].__presence__ = reviewLineForMerge;
+              }
+            }
+            baselinePresence = pres;
+            baselineFieldLines = fl;
+          }
+        } else if (item.elementIds && item.elementIds.length > 0) {
+          if (preserveExistingOnNoChange) {
+            // Keep existing reviewed values and provenance; seed only newly added elements/fields from caller's head.
+            const merged = mergeReviewedBaselineDetailed({
+              elementIds: item.elementIds,
+              existingBaseline: existingDep.baseline,
+              existingPresence: existingDep.baselinePresence,
+              existingFieldLines: existingDep.baselineFieldLines,
+              existingReviewedAbsent: existingDep.reviewedAbsentIds,
+              existingBaselineLine: existingDep.baselineLine,
+              callerSnap: callerBaselineSnap,
+              sourceSnap: undefined,
+              callerLine: currentLine,
+              reviewFromLine: existingDep.baselineLine ?? currentLine,
+              modifiedByEl: new Map(),
+              removedOnSource: new Set(),
+              replaceAll: false,
+            });
+            baseline = merged.baseline;
+            baselinePresence = merged.baselinePresence;
+            baselineFieldLines = merged.baselineFieldLines;
+            reviewedAbsentIds = merged.reviewedAbsentIds.length > 0 ? merged.reviewedAbsentIds : undefined;
+          } else {
+            const isExplicitTarget = Boolean(resolvedTargetLine && resolvedTargetLine !== "any");
+            const modByEl =
+              baselineSourceLine && currentState
+                ? modifiedFieldsOnLine(currentState.events, baselineSourceLine)
+                : new Map<string, ReadonlySet<string>>();
+            const remOnSource =
+              baselineSourceLine && currentState
+                ? removedElementsOnLine(currentState.events, baselineSourceLine)
+                : new Set<string>();
+            const merged = mergeReviewedBaselineDetailed({
+              elementIds: item.elementIds,
+              existingBaseline: existingDep?.baseline,
+              existingPresence: existingDep?.baselinePresence,
+              existingFieldLines: existingDep?.baselineFieldLines,
+              existingReviewedAbsent: existingDep?.reviewedAbsentIds,
+              existingBaselineLine: existingDep?.baselineLine,
+              callerSnap: callerBaselineSnap,
+              sourceSnap: currentBaselineSnap,
+              callerLine: currentLine,
+              reviewFromLine: reviewLineForMerge,
+              modifiedByEl: modByEl,
+              removedOnSource: remOnSource,
+              replaceAll: isExplicitTarget,
+              expectedBaseline: item.expectedBaseline,
+            });
+            baseline = merged.baseline;
+            baselinePresence = merged.baselinePresence;
+            baselineFieldLines = merged.baselineFieldLines;
+            reviewedAbsentIds = merged.reviewedAbsentIds.length > 0 ? merged.reviewedAbsentIds : undefined;
+          }
+        }
+
+        // Snapshot per-branch reviewed checkpoints for readable peer lines that already agree with the prior
+        // baseline (or the reviewed line itself) so historical Main edits, rebases, merges, and resolved
+        // conflicts never oscillate while genuine competing edits always alert (Claude R8 B1, Codex R8 B3).
+        let reviewedLineValues: Record<string, Record<string, Record<string, unknown>>> | undefined;
+        let reviewedLinePresence: Record<string, Record<string, boolean>> | undefined;
+        let reviewedLineSeq: Record<string, number> | undefined;
+        if (item.elementIds && item.elementIds.length > 0) {
+          reviewedLineValues = {};
+          for (const [ln, byEl] of Object.entries(existingDep?.reviewedLineValues ?? {})) {
+            reviewedLineValues[ln] = {};
+            for (const [el, bag] of Object.entries(byEl)) reviewedLineValues[ln][el] = { ...bag };
+          }
+          reviewedLinePresence = {};
+          for (const [ln, byEl] of Object.entries(existingDep?.reviewedLinePresence ?? {})) {
+            reviewedLinePresence[ln] = { ...byEl };
+          }
+          reviewedLineSeq = { ...(existingDep?.reviewedLineSeq ?? {}) };
+
+          if (!preserveExistingOnNoChange) {
+            const reviewSeqNow = currentState ? Math.max(0, currentState.nextSeq - 1) : 0;
+            const normJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
+            const oldBase = existingDep?.baseline ?? callerBaselineSnap ?? {};
+            const oldPres: Record<string, boolean> = {};
+            for (const elId of item.elementIds) {
+              oldPres[elId] = existingDep?.baselinePresence?.[elId] ?? Boolean(oldBase[elId]);
+            }
+            const peerLinesToCheck = new Set<string>();
+            if (baselineSourceLine && baselineSourceLine !== currentLine && readableLines.has(baselineSourceLine)) {
+              peerLinesToCheck.add(baselineSourceLine);
+            }
+            if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) {
+              peerLinesToCheck.add(MAIN_LINE_ID);
+            }
+            for (const fieldMap of Object.values(existingDep?.baselineFieldLines ?? {})) {
+              for (const ln of Object.values(fieldMap)) {
+                if (ln && ln !== currentLine && readableLines.has(ln) && !closedLines.has(ln)) peerLinesToCheck.add(ln);
+              }
+            }
+            if (currentState) {
+              const watchedIds = new Set<string>([...item.elementIds, ...(derivedElementIds ?? [])]);
+              for (const ev of currentState.events) {
+                if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
+                if ((ev.elementId && watchedIds.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => watchedIds.has(id))) {
+                  peerLinesToCheck.add(ev.sourceLine);
+                }
+              }
+            }
+            if (baselinePresence && Object.values(baselinePresence).some((p) => p === false)) {
+              for (const ln of readableLines.keys()) {
+                if (ln !== currentLine && !closedLines.has(ln)) peerLinesToCheck.add(ln);
+              }
+            }
+            const peerHeads = new Map<string, ModelState>();
+            if (baselineSourceLine && sourceHead && peerLinesToCheck.has(baselineSourceLine)) {
+              peerHeads.set(baselineSourceLine, sourceHead);
+            }
+            if (this.opts.readLineHead) {
+              const toFetch = [...peerLinesToCheck].filter((ln) => !peerHeads.has(ln)).slice(0, 12);
+              await Promise.all(
+                toFetch.map(async (ln) => {
+                  const loaded = await this.opts.readLineHead?.(ln).catch(() => null);
+                  if (loaded) peerHeads.set(ln, loaded);
+                }),
+              );
+            }
+            for (const [peerLine, peerHead] of peerHeads) {
+              const peerSnap =
+                peerLine === baselineSourceLine && currentBaselineSnap
+                  ? currentBaselineSnap
+                  : captureElementBaseline(peerHead, item.elementIds, item.fields);
+              const isReviewedSource = peerLine === baselineSourceLine;
+              let recordedAny = false;
+              for (const elId of item.elementIds) {
+                const peerBag = peerSnap[elId];
+                const peerPresent = peerBag !== undefined;
+                if (isReviewedSource || peerPresent === oldPres[elId]) {
+                  const presMap = reviewedLinePresence[peerLine] ?? (reviewedLinePresence[peerLine] = {});
+                  presMap[elId] = peerPresent;
+                  recordedAny = true;
+                }
+                if (peerBag) {
+                  if (isReviewedSource) {
+                    const mergedBag = baseline?.[elId];
+                    const mergedLinesForEl = baselineFieldLines?.[elId];
+                    const peerValByEl = reviewedLineValues[peerLine] ?? (reviewedLineValues[peerLine] = {});
+                    const targetBag = peerValByEl[elId] ?? (peerValByEl[elId] = {});
+                    for (const [field, val] of Object.entries(peerBag)) {
+                      const matchesMerged = mergedBag && field in mergedBag && normJson(mergedBag[field]) === normJson(val);
+                      const matchesOld = oldBase[elId] && field in oldBase[elId] && normJson(oldBase[elId][field]) === normJson(val);
+                      if (matchesMerged || matchesOld || mergedLinesForEl?.[field] === peerLine) {
+                        targetBag[field] = val;
+                        recordedAny = true;
+                      }
+                    }
+                  } else if (oldBase[elId]) {
+                    for (const [field, oldVal] of Object.entries(oldBase[elId])) {
+                      const peerVal = field in peerBag ? peerBag[field] : null;
+                      if (normJson(peerVal) === normJson(oldVal)) {
+                        const peerValByEl = reviewedLineValues[peerLine] ?? (reviewedLineValues[peerLine] = {});
+                        const targetBag = peerValByEl[elId] ?? (peerValByEl[elId] = {});
+                        targetBag[field] = peerVal;
+                        recordedAny = true;
+                      }
+                    }
+                  }
+                }
+              }
+              if (recordedAny) {
+                reviewedLineSeq[peerLine] = reviewSeqNow;
+              }
+            }
+          }
+          if (Object.keys(reviewedLineValues).length === 0) reviewedLineValues = undefined;
+          if (Object.keys(reviewedLinePresence).length === 0) reviewedLinePresence = undefined;
+          if (Object.keys(reviewedLineSeq).length === 0) reviewedLineSeq = undefined;
+        }
+
+        const baselineRevision = preserveExistingOnNoChange
+          ? existingDep.baselineRevision
+          : item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
+        const baselineLine = preserveExistingOnNoChange
+          ? (existingDep.baselineLine ?? currentLine)
+          : (baselineSourceLine ?? currentLine);
         const usedSourceMetadata =
           Boolean(baseline && Object.keys(baseline).length > 0) ||
+          Boolean(baselinePresence && Object.keys(baselinePresence).length > 0) ||
           Boolean(derivedElementIds && derivedElementIds.length > 0) ||
           (baselineSourceLine !== undefined && baselineRevision !== undefined);
         const {
@@ -1638,8 +1878,15 @@ export class BranchService {
           ...(derivedElementIds && derivedElementIds.length > 0 ? { derivedElementIds } : {}),
           origin: item.origin ?? ("declared" as const),
           ...(baseline && Object.keys(baseline).length > 0 ? { baseline } : {}),
+          ...(baselinePresence && Object.keys(baselinePresence).length > 0 ? { baselinePresence } : {}),
+          ...(reviewedAbsentIds && reviewedAbsentIds.length > 0 ? { reviewedAbsentIds } : {}),
+          ...(baselineFieldLines && Object.keys(baselineFieldLines).length > 0 ? { baselineFieldLines } : {}),
+          ...(reviewedLineValues ? { reviewedLineValues } : {}),
+          ...(reviewedLinePresence ? { reviewedLinePresence } : {}),
+          ...(reviewedLineSeq ? { reviewedLineSeq } : {}),
           ...(usedSourceMetadata ? { baselineLine } : {}),
           ...(baselineRevision !== undefined ? { baselineRevision } : {}),
+          ...(preserveExistingOnNoChange ? { preserveBaselineSeq: true } : {}),
         };
       }),
     );

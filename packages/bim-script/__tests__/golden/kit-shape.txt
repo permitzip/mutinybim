@@ -76,10 +76,15 @@ barriers.piece :: piece(ctx: ScriptContext, spec: BarrierPieceSpec): string
 barriers.review :: review(ctx: ScriptContext, spec?: BarrierReviewSpec): BarrierReview
 branches.approvals :: approvals(ctx: ScriptContext): BranchApprovals
 branches.checkout :: checkout(ctx: ScriptContext, spec: BranchCheckoutSpec): void
+branches.claimWork :: claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void
 branches.close :: close(ctx: ScriptContext, spec: BranchCloseSpec): void
 branches.compareToBase :: compareToBase(ctx: ScriptContext, spec?: CompareToBaseSpec): CompareToBaseReviewResult
+branches.coordination :: coordination(ctx: ScriptContext, filter?: BranchCoordinationFilter): SliceBranchCoordination | null
+branches.coordinationPolicy :: coordinationPolicy(ctx: ScriptContext): CoordinationPolicy
 branches.create :: create(ctx: ScriptContext, spec: BranchCreateSpec): void
 branches.current :: current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null
+branches.decide :: decide(ctx: ScriptContext, spec: BranchDecideSpec): void
+branches.dependOn :: dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
 branches.discardChanges :: discardChanges(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly reason?: string }): void
 branches.list :: list(ctx: ScriptContext): readonly SliceBranchInfo[]
 branches.mergeInto :: mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void
@@ -90,6 +95,7 @@ branches.questions :: questions(ctx: ScriptContext, filter?: { readonly waiting?
 branches.rebase :: rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
 branches.rebaseFromMain :: rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void
 branches.setApprovals :: setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void
+branches.setCoordinationPolicy :: setCoordinationPolicy(ctx: ScriptContext, spec: BranchCoordinationPolicySpec): void
 branches.undo :: undo(ctx: ScriptContext, spec?: { readonly revision?: number }): number
 building.addSurveyBenchmark :: addSurveyBenchmark(ctx: ScriptContext, point: SurveyControlPoint): string
 building.alignWall :: alignWall(ctx: ScriptContext, spec: AlignWallSpec): SupportStatus
@@ -1527,6 +1533,7 @@ set_beam_depth (kernel)
 set_branch_approvals (kernel)
 set_classification (kernel)
 set_construction_stage (kernel)
+set_coordination_policy (kernel)
 set_element_anchor (kernel)
 set_element_class (kernel)
 set_element_linked_copy (kernel)

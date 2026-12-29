@@ -239,7 +239,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     const view: CoordinationView = {
       ...SAMPLE_VIEW,
       dependencies: [
-        ...SAMPLE_VIEW.dependencies,
+        ...SAMPLE_VIEW.dependencies.map((d) => ({ ...d, status: 'holds' as const })),
         {
           id: 'dep-untracked',
           line: 'branch-struct',
@@ -514,10 +514,56 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
         onClose={jest.fn()}
       />,
     )
+    // Flagged dependencies without feed events appear in Needs you so header & drawer attention counts match 1:1 (Codex R8 Note 1).
+    expect(screen.getByTestId('coordination-attention')).toBeVisible()
+    expect(screen.getByTestId('coordination-attention-dep')).toBeVisible()
     fireEvent.click(screen.getByTestId('coordination-tab-changes'))
     expect(screen.queryByText('All clear')).toBeNull()
     expect(screen.getByText('Dependencies need review')).toBeVisible()
     // Unverified (non-redacted) dependencies expose a direct "Re-verify baseline" action:
     expect(screen.getByTestId('coordination-dep-mark-reviewed')).toHaveTextContent('Re-verify baseline')
+  })
+
+  it('formats Watching fields and Current baseline values with human-readable labels and display units', () => {
+    const view: CoordinationView = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          id: 'dep-units',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          elementIds: ['rtu-1'],
+          fields: ['operating_weight', 'mca', 'supply_cfm'],
+          assumption: 'Sized for RTU-1 at 1,850 lb',
+          baseline: { 'rtu-1': { operating_weight: 1850, mca: 28, supply_cfm: 2800 } },
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'holds',
+          matchingEvents: [],
+        },
+      ],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    render(
+      <AgentCoordinationDrawer
+        board={makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    expect(screen.getByText('Watching: Operating weight, MCA, Supply airflow')).toBeVisible()
+    expect(screen.getByTestId('coordination-dep-baseline')).toHaveTextContent(
+      'Current baseline: Operating weight: 1,850 lb · MCA: 28 A · Supply airflow: 2,800 CFM',
+    )
   })
 })
