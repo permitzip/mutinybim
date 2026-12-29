@@ -2269,6 +2269,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadUtilityRevision", "documents.linkCad", "utility survey", "cad revision", "survey revision", "dxf", "3d lines", "invert", "sewer", "cover"],
   },
   {
+    name: "cad-survey-regrade",
+    title: "Re-grade a sewer to a revised utility survey",
+    builds: "Lays an 8\" sanitary pipe and links two DXF survey revisions; the second re-shoots it 40 mm lower downstream, drawn the other way. civil.regradeToCadSurvey holds the upstream end, which still matches, and grades the pipe with routes.slope so its downstream invert lands on the survey; plan position is kept. Reviews the pipe against the survey before and after.",
+    topics: ["civil.regradeToCadSurvey", "civil.reviewCadUtilityRevision", "routes.slope", "re-grade", "regrade", "utility survey", "survey revision", "dxf", "invert", "sewer"],
+  },
+  {
     name: "terrain-wall-contact",
     title: "Check terrain against an exterior wall",
     builds: "Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.",

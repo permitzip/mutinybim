@@ -3231,6 +3231,8 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c303-pipe-ground")).toBe(true);
         // And a note quoting a survey revision review of the same sewer (showcase-cad-utility-revision.test.ts).
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c303-cad-revision")).toBe(true);
+        // And one quoting the re-grade of that sewer to revision B, previewed on a copy.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c303-cad-regrade")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-119") {
         // One elevation of four vents, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).

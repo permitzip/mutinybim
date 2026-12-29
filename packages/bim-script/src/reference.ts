@@ -15245,6 +15245,24 @@ export interface CivilCadUtilityRevision {
   /** A read: nothing is changed or connected. */
   readonly note: string;
 }
+/** What civil.regradeToCadSurvey re-grades: one pipe bound to one layer of one linked survey. Tolerances default to 3 mm (invert) and 100 mm (plan). */
+export interface CivilCadSurveyRegradeSpec extends CivilCadUtilityBinding {
+  readonly drawing: string; readonly unit: CivilCadUtilityRevisionSpec["unit"];
+  readonly tolerance?: Measure; readonly planTolerance?: Measure;
+}
+/** What civil.regradeToCadSurvey did. Pairs are [pipe start, pipe end] in mm; graded lists the pieces routes.slope re-graded. */
+export type CivilCadSurveyRegrade = {
+  readonly segment: string; readonly layer: string; readonly z: CivilCadUtilityBinding["z"];
+  readonly drawing: { readonly underlayId: string; readonly name: string; readonly version: number };
+  readonly unit: CivilCadUtilityRevisionSpec["unit"]; readonly toleranceMm: number; readonly planToleranceMm: number;
+  readonly savedInvertsMm: readonly [number, number]; readonly surveyInvertsMm: readonly [number, number];
+  readonly invertShiftMm: readonly [number, number]; readonly planShiftMm: readonly [number, number]; readonly reversed: boolean;
+  readonly savedSlope: number; readonly surveySlope: number; readonly message: string; readonly graded: readonly string[];
+} & (
+  | { readonly state: "matches" }
+  | { readonly state: "regrade"; readonly hold: "start" | "end"; readonly downstream: "start" | "end"; readonly keep: "downstream" | "upstream";
+      readonly fallMm: number; readonly planLengthMm: number; readonly targetInvertsMm: readonly [number, number] }
+);
 
 type SiteRuleBasis = { readonly id: string; readonly basis: string };
 export type CivilSiteConstraint = SiteRuleBasis & (

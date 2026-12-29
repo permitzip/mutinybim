@@ -1233,6 +1233,67 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "drawing_underlay")).toHaveLength(2);
   }, 120_000);
 
+  it("cad-survey-regrade saves a four millimetre change along a 100 m pipe", async () => {
+    // The change is just 0.00048 in/ft, below the general slope helper's threshold,
+    // but the end is 4 mm off and the specified invert tolerance is 3 mm.
+    const result = await runExample(`
+      import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
+      export default defineScript({
+        kind: "layout", reads: { levels: true, kinds: ["run_segment", "drawing_underlay"] }, parameters: {},
+        run(ctx) {
+          const m = units.m;
+          const level = building.level(ctx, { name: "Survey datum", elevation: m(0) });
+          const run = routes.along(ctx, {
+            level, domain: "pipe", size: routes.pipe(units.in(8), "pvc"),
+            system: { id: "long-sanitary", kind: "sanitary", name: "Sanitary" },
+            height: m(3.5), slope: { rise: m(0.02), per: m(1) }, flow: "with_points",
+            points: [{ x: m(1), y: m(1) }, { x: m(101), y: m(1) }],
+          });
+          const drawing = documents.linkCad(ctx, {
+            id: "long-survey", name: "long-survey.dxf", format: "dxf", cadUnit: "m", host: { kind: "level", level },
+            vectors: {
+              cadUnit: "m", layers: [{ name: "SAN-1" }], segments: [],
+              segments3d: [[101, 1, 1.496, 1, 1, 3.5, 0]],
+              bounds: { minX: 1, minY: 0, maxX: 101, maxY: 2, minZ: 1, maxZ: 4 },
+            },
+          });
+          const segment = run.segment(1);
+          const binding = { drawing, segment, layer: "SAN-1", unit: "m", z: "centerline" } as const;
+          const first = civil.regradeToCadSurvey(ctx, binding);
+          const repeat = civil.regradeToCadSurvey(ctx, binding);
+          ctx.report("Long sewer", { segment, graded: first.graded, state: repeat.state, repeated: repeat.graded });
+        },
+      });
+    `, { repoRoot: REPO_ROOT, modelId: "long-survey-grade" });
+    const report = result.report?.find((r) => r.label === "Long sewer")?.value as { segment: string } | undefined;
+    if (!report) throw new Error("Missing long sewer report");
+    expect(result.model.elements[report.segment]).toMatchObject({
+      kind: "run_segment", start: { x: 1000, y: 1000, z: 3500 }, end: { x: 101000, y: 1000, z: 1496 },
+    });
+    expect(report).toMatchObject({ graded: [report.segment], state: "matches", repeated: [] });
+  });
+
+  it("cad-survey-regrade holds the upstream end and grades the sewer onto survey revision B", async () => {
+    const result = await run("cad-survey-regrade");
+    const report = result.report?.find((r) => r.label === "Sewer re-graded to survey revision B")?.value as {
+      pipe: string; hold: string | null; graded: string[]; surveyInvertsMm: number[];
+      shiftFromSurveyBeforeMm: [number, number]; shiftFromSurveyAfterMm: [number, number]; savedSlope: number; gradedSlope: number;
+    } | undefined;
+    if (!report) throw new Error("Expected the re-grade report");
+    expect(report.hold).toBe("start");
+    expect(report.graded).toEqual([report.pipe]);
+    // Before: the survey sits 40 mm below the pipe downstream. After the apply: on it at both ends.
+    // The survey reports whole millimetres; the laid pipe's inverts fall on half ones.
+    expect(Math.abs(report.shiftFromSurveyBeforeMm[0])).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(report.shiftFromSurveyBeforeMm[1] + 40)).toBeLessThanOrEqual(0.5);
+    for (const v of report.shiftFromSurveyAfterMm) expect(Math.abs(v)).toBeLessThanOrEqual(0.5);
+    expect(report.gradedSlope).toBeLessThan(report.savedSlope);
+    // Plan position is kept: the pipe's ends are where they were laid.
+    const pipe = result.model.elements[report.pipe];
+    if (pipe?.kind !== "run_segment") throw new Error("pipe missing");
+    expect([pipe.start.x, pipe.start.y, pipe.end.x, pipe.end.y]).toEqual([1000, 1000, 11_000, 1000]);
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
