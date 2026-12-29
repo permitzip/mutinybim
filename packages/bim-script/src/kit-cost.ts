@@ -96,7 +96,6 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, workingSlice } from "./working";
 import type { ScriptVersionDelta, ScriptVersionElementCounts } from "./slice";
-import { refuseExtraUnit } from "./length-option";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
@@ -458,7 +457,6 @@ function trimOptions(helper: string, spec: RoomTrimSpec): { readonly options: Ro
   if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
   if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, `${helper}.crown`);
   const lengthMm = (m: Measure, what: string): number => {
-    refuseExtraUnit(m, `${helper}: ${what}`);
     try {
       return measureIn(m, "mm");
     } catch {
@@ -533,7 +531,6 @@ export const cost = {
     if (!spec?.tile || !spec.start || !spec.waste || typeof spec.target !== "string") throw new ScriptRunError(`${helper} needs target, tile, start and waste.`);
     assertKnownOptions(spec.tile, TILE_OPTIONS, `${helper}.tile`);
     const inUnit = (m: Measure, unit: "mm" | "1", what: string): number => {
-      refuseExtraUnit(m, `${helper}: the length in "${what}"`);
       try {
         return measureIn(m, unit);
       } catch {
@@ -720,7 +717,6 @@ export const cost = {
     if (!Array.isArray(spec?.products as unknown)) throw new ScriptRunError(`${helper} needs products, a list like [{ materialId, covers, waste }].`);
     checkElementIds(spec.elementIds, helper);
     const inUnit = (m: Measure, unit: "mm" | "m2" | "1", what: string): number => {
-      refuseExtraUnit(m, `${helper}: the length in "${what}"`);
       try {
         return measureIn(m, unit);
       } catch {
@@ -754,7 +750,6 @@ export const cost = {
     const { elementIds } = spec;
     checkElementIds(elementIds, "cost.caseworkRuns");
     let gapsUpToMm: number | undefined;
-    refuseExtraUnit(spec.gapsUpTo, "cost.caseworkRuns: gapsUpTo");
     try {
       if (spec.gapsUpTo !== undefined) gapsUpToMm = measureIn(spec.gapsUpTo, "mm");
     } catch {

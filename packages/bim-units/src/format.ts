@@ -1,7 +1,7 @@
 import { KIND_UNITS } from "./codes";
 import { UnitError } from "./errors";
 import { KINDS } from "./kinds";
-import { asQuantity, unitAllowed } from "./quantity";
+import { unitAllowed } from "./quantity";
 import type { DisplayProfile, Kind, KindDisplay, LabelPlacement, Measure, Quantity, UnitCode } from "./types";
 import { UNITS } from "./units";
 
@@ -235,8 +235,7 @@ export function formatQuantity<K extends Kind>(quantity: Quantity<K>, kind: K, p
 }
 
 export function formatMeasure(m: Measure, profile: DisplayProfile, override?: DisplayOverride): string {
-  const { kind } = m;
-  return formatter(kind, profile, override)(asQuantity(m, kind));
+  return formatter(m.kind, profile, override)(m.value);
 }
 
 /** The label for a column heading ("CFM", "MBH"), or "" when the format carries its own marks (feet-inches). */

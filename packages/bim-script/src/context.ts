@@ -96,7 +96,6 @@ import { markScriptRefusal } from "./refusal";
 import { presentationRenderSchema, renderExportIssue } from "./render-job";
 import { checkBcfRead, checkBcfReferences } from "./bcf-reads";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
-import { UndoableSet } from "./undoable-set";
 import { ScriptBuildError, bindWorking, onCompleteWorking, reportKeys } from "./working";
 
 export { ScriptBuildError };
@@ -559,14 +558,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let calcKeys = new Map<string, CalcModelKey>();
   const steps: EditStep[] = [];
   /** Every record a step changed, those it only followed included. */
-  const changedInRun = new UndoableSet();
-  const touched = new UndoableSet();
-  const modifiedOrDeleted = new UndoableSet();
-  const deletedModelIds = new UndoableSet();
+  const changedInRun = new Set<string>();
+  const touched = new Set<string>();
+  const modifiedOrDeleted = new Set<string>();
+  const deletedModelIds = new Set<string>();
   const supersededInRun = new Map<string, string>();
-  /** Each change to it with what it held before, so going back costs only what changed since. */
-  const supersessions: { readonly from: string; readonly was: string | undefined }[] = [];
-  const recordedInRun = new UndoableSet();
+  const recordedInRun = new Set<string>();
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let branchAction: ScriptBranchAction | null = null;
@@ -602,23 +599,20 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     const queues = [steps, renders, refreshCrops, exportsList, analysesList].map(items => ({ items, length: items.length }));
     // Overflow can replace earlier entries with a notice, so length alone cannot restore reports.
     const savedReports = reports.slice();
-    // Every kit call takes a snapshot, so it must not copy sets that grow with the script's edits.
-    const sets = [changedInRun, touched, modifiedOrDeleted, deletedModelIds, recordedInRun].map(set => ({ set, changes: set.changes }));
-    const reported = [...reportKeys(ctx)];
-    const superseded = supersessions.length;
+    const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun, reportKeys(ctx)].map(set => ({ set, saved: [...set] }));
+    const superseded = [...supersededInRun];
     const metadata = { label, publicNote, privateNote, reportBytes, reportsCut, reviewActions };
     return { restore() {
       working = model;
       calcKeys.clear();
       for (const { items, length } of queues) items.length = length;
       reports.splice(0, reports.length, ...savedReports);
-      for (const { set, changes } of sets) set.undoTo(changes);
-      reportKeys(ctx).clear();
-      for (const key of reported) reportKeys(ctx).add(key);
-      for (const { from, was } of supersessions.splice(superseded).reverse()) {
-        if (was === undefined) supersededInRun.delete(from);
-        else supersededInRun.set(from, was);
+      for (const { set, saved } of sets) {
+        set.clear();
+        for (const id of saved) set.add(id);
       }
+      supersededInRun.clear();
+      for (const [from, to] of superseded) supersededInRun.set(from, to);
       ({ label, publicNote, privateNote, reportBytes, reportsCut, reviewActions } = metadata);
     } };
   };
@@ -1209,7 +1203,6 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       for (const key of calcKeys.values()) key.advance(working, result);
       working = result.model;
       if (step.type === "supersede_determination") {
-        supersessions.push({ from: step.determinationId, was: supersededInRun.get(step.determinationId) });
         supersededInRun.set(step.determinationId, step.newDeterminationId);
       } else if (step.type === "record_determination") {
         recordedInRun.add(step.determinationId);

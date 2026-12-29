@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isReadonlyArray } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
-import { refuseExtraUnit } from "./length-option";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlanPoint } from "./kit-building";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -106,7 +105,6 @@ const KEYS = knownOptionKeys<DaylightStudySpec>({ rooms: true, level: true, sky:
 
 function inUnit(m: unknown, unit: "mm" | "lx", name: string): number {
   if (!m || typeof m !== "object" || typeof (m as Measure).value !== "number") throw new ScriptRunError(`building.daylight: ${name} must be a measure (${unit === "mm" ? "units.in(30)" : 'units.of("illuminance", 500, "lx")'}).`);
-  refuseExtraUnit(m, `building.daylight: ${name}`);
   try {
     return measureIn(m as Measure, unit);
   } catch {

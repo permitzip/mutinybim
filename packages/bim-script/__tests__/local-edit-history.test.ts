@@ -5,8 +5,7 @@ import { InMemoryCommitStore, SERVER_FEATURES, Sequencer } from "@permitzip/bim-
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { checks, defineScript, equipment, parts, runScript, sliceModel, units, type ScriptContext } from "../src";
 import { MAX_SCRIPT_REPORTS } from "../src/output";
-import { UndoableSet } from "../src/undoable-set";
-import { queueWorkingRender, withWorkingEdits } from "../src/working";
+import { queueWorkingRender } from "../src/working";
 
 const initial: ModelState = { modelId: "trial", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 const run = (fn: (ctx: ScriptContext) => void) => runScript(defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run: fn }),
@@ -118,36 +117,4 @@ it("reports limited clash coverage once for retained checks even if the trial ch
   expect(slice.complete).toBeUndefined();
   const result = await runScript(script, { slice, values: {}, scriptHash: "sha256:checks" });
   expect(result.report?.filter(r => r.label === "Clash check scope")).toHaveLength(1);
-});
-
-it("puts back exactly what the script had after a refused call, also inside a trial", async () => {
-  const outputs = [];
-  for (const refused of [false, true]) {
-    outputs.push(await run(ctx => {
-      level(ctx, "A");
-      level(ctx, "B");
-      if (refused) {
-        ctx.history.begin();
-        const stop = () => { ctx.edit({ type: "delete_elements", ids: ["B"], policy: "cascade" }); level(ctx, "C"); ctx.report("lost", 1); throw new Error("refused"); };
-        expect(() => withWorkingEdits(ctx, "test", stop)).toThrow("refused");
-        expect([ctx.model.find("B") !== undefined, ctx.model.find("C")]).toEqual([true, undefined]);
-        level(ctx, "D");
-        ctx.history.undo();
-      }
-    }));
-  }
-  expect(outputs[1]).toEqual(outputs[0]);
-});
-
-it("goes back in a set by undoing only the later changes", () => {
-  const ids = new UndoableSet();
-  ids.add("a").add("b");
-  const mark = ids.changes;
-  ids.add("a").add("c").delete("b");
-  ids.delete("missing");
-  ids.add("b").delete("c");
-  ids.delete("a");
-  ids.undoTo(mark);
-  expect([...ids].sort()).toEqual(["a", "b"]);
-  expect(ids.changes).toBe(mark);
 });

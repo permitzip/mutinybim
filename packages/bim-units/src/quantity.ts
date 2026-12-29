@@ -155,64 +155,27 @@ export function measure(kind: Kind, value: number, unit: UnitCode): Measure {
   return { kind, value: toSI(value, unit) };
 }
 
-/** True for a key one letter off "unit" or "units", such as "unti" or "Uints". */
-function isNearlyUnit(key: string): boolean {
-  if (key.length < 3 || key.length > 6) return false;
-  const given = key.toLowerCase();
-  return ["unit", "units"].some((name) => {
-    let i = 0;
-    while (i < given.length && given[i] === name[i]) i++;
-    const [a, b] = [given.slice(i), name.slice(i)];
-    return a === b || a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1) || (a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2));
-  });
-}
-
-/**
- * The `unit` or `units` field on a length when it says anything but meters,
- * which is what the value is in. One a letter off counts when it holds text:
- * any other added field, such as a source, says nothing about the value. A
- * getter is refused without running it.
- */
-export function strayLengthUnit(length: object): { readonly key: string; readonly says?: unknown } | null {
-  const spelled: string[] = ["unit", "units"];
-  for (const key in length) if (key !== "kind" && key !== "value" && !spelled.includes(key) && isNearlyUnit(key)) spelled.push(key);
-  for (const key of spelled) {
-    if (!(key in length)) continue;
-    let owner: object | null = length;
-    while (owner && !Object.hasOwn(owner, key)) owner = Reflect.getPrototypeOf(owner);
-    const field = owner && Object.getOwnPropertyDescriptor(owner, key);
-    if (!field || !("value" in field)) return { key };
-    const says: unknown = field.value;
-    if (says === "m" || says === undefined || says === null) continue;
-    if (typeof says === "string" || key === "unit" || key === "units") return { key, says };
-  }
-  return null;
-}
-
-/** The measure's kind, read once. Refuses a length labelled with another unit: its value would be read as meters. */
-function kindOf(m: Measure): Kind {
-  const { kind } = m;
-  const stray = kind === "length" ? strayLengthUnit(m) : null;
-  if (stray) throw new UnitError("unit_not_in_kind", `This length has an extra unit field, "${stray.key}". Its value is always in meters. Make it from its own unit, such as measure("length", 10, "ft").`);
-  return kind;
-}
-
 export function measureIn(m: Measure, unit: UnitCode): number {
-  assertKindUnit(kindOf(m), unit);
+  const kind = m.kind;
+  assertKindUnit(kind, unit);
+  // A tagged length holds metres already. A second unit would be discarded
+  // by fromSI, including on paths that convert directly without a kit reader.
+  if (kind === "length") {
+    if ("unit" in m) throw new UnitError("unit_not_in_kind", 'This length has an extra unit field. Convert it to a measure before reading it.');
+    if ("units" in m) throw new UnitError("unit_not_in_kind", 'Unknown length option "units". Convert the value to a measure first.');
+  }
   return fromSI(m.value, unit);
 }
 
 /** Narrows a measure to a typed quantity, refusing another kind. */
 export function asQuantity<K extends Kind>(m: Measure, kind: K): Quantity<K> {
-  const given = kindOf(m);
-  if (given !== kind) throw new UnitError("kind_mismatch", `Expected ${KINDS[kind].label.toLowerCase()}, got ${KINDS[given].label.toLowerCase()}.`);
+  if (m.kind !== kind) throw new UnitError("kind_mismatch", `Expected ${KINDS[kind].label.toLowerCase()}, got ${KINDS[m.kind].label.toLowerCase()}.`);
   return m.value as Quantity<K>;
 }
 
 function assertSameKind(a: Measure, b: Measure, verb: string): void {
-  const kinds = [kindOf(a), kindOf(b)] as const;
-  if (kinds[0] !== kinds[1]) {
-    throw new UnitError("kind_mismatch", `${KINDS[kinds[0]].label} can't be ${verb} ${KINDS[kinds[1]].label.toLowerCase()}.`);
+  if (a.kind !== b.kind) {
+    throw new UnitError("kind_mismatch", `${KINDS[a.kind].label} can't be ${verb} ${KINDS[b.kind].label.toLowerCase()}.`);
   }
 }
 
@@ -240,8 +203,7 @@ export function compareMeasures(a: Measure, b: Measure): -1 | 0 | 1 {
 export function aggregateMeasures(kind: Kind, values: readonly Measure[], rule: AggregationRule = KINDS[kind].aggregation.default): Measure | null {
   const raw: number[] = [];
   for (const m of values) {
-    const given = kindOf(m);
-    if (given !== kind) throw new UnitError("kind_mismatch", `A ${KINDS[kind].label.toLowerCase()} total can't include ${KINDS[given].label.toLowerCase()}.`);
+    if (m.kind !== kind) throw new UnitError("kind_mismatch", `A ${KINDS[kind].label.toLowerCase()} total can't include ${KINDS[m.kind].label.toLowerCase()}.`);
     raw.push(m.value);
   }
   const total = aggregate(kind, raw as Quantity<Kind>[], rule);

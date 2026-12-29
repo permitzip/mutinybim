@@ -3,8 +3,6 @@ import {
   addMeasures,
   aggregate,
   aggregateMeasures,
-  asQuantity,
-  compareMeasures,
   convert,
   findUnit,
   formatMeasure,
@@ -30,7 +28,6 @@ import {
   UnitError,
   unitLabel,
   UNITS,
-  type Measure,
   type Quantity,
 } from "@permitzip/bim-units";
 
@@ -121,11 +118,6 @@ describe("conversion", () => {
 });
 
 describe("kinds keep meanings apart", () => {
-  it("doesn't print a length labelled with another unit", () => {
-    expect(() => formatMeasure({ kind: "length", value: 10, unit: "ft" } as Measure, PROFILE_US_FEET_INCHES)).toThrow("extra unit field");
-    expect(formatMeasure(measure("length", 10, "ft"), PROFILE_US_FEET_INCHES)).toBe("10'-0\"");
-  });
-
   it("refuses WSFU + DFU at compile time and at runtime", () => {
     const supply = qty("fixture_units_supply", 2, "WSFU");
     const drainage = qty("fixture_units_drainage", 3, "DFU");
@@ -304,19 +296,4 @@ it("does not silently reinterpret a labelled length as a canonical SI measure", 
   expect(() => measureIn(labelled, "mm")).toThrow(/extra unit field/);
   expect(() => measureIn(Object.defineProperty({ ...labelled }, "unit", { get() { throw new Error("do not evaluate me"); } }), "mm")).toThrow(/extra unit field/);
   expect(measureIn(measure("length", 10, "ft"), "mm")).toBeCloseTo(3048);
-});
-
-it("refuses a labelled length in every shared function, and takes one labelled with the meters it holds", () => {
-  const plain = measure("length", 1, "m");
-  const uses: ((m: Measure) => unknown)[] = [
-    (m) => measureIn(m, "mm"), (m) => asQuantity(m, "length"), (m) => addMeasures(m, plain), (m) => addMeasures(plain, m), (m) => subtractMeasures(plain, m),
-    (m) => compareMeasures(m, plain), (m) => aggregateMeasures("length", [plain, m]),
-  ];
-  const labelled = (unit: unknown): Measure => ({ kind: "length", value: 10, ...{ unit } });
-  for (const use of uses) {
-    expect(() => use(labelled("ft"))).toThrow(/extra unit field/);
-    for (const unit of ["m", undefined, null]) expect(use(labelled(unit))).toEqual(use({ kind: "length", value: 10 }));
-  }
-  // An area's label is not a length's: this rule leaves it alone.
-  expect(measureIn({ kind: "area", value: 2, ...{ unit: "m2" } }, "m2")).toBe(2);
 });

@@ -1,4 +1,4 @@
-import { ScriptRunError, type ScriptContext } from "./context";
+import { ScriptRunError } from "./context";
 import { units } from "./define";
 import { acoustics } from "./kit-acoustics";
 import { anchorage } from "./kit-anchorage";
@@ -29,14 +29,8 @@ import { sightlines } from "./kit-sightlines";
 import { charts } from "./kit-charts";
 import { thermal } from "./kit-thermal";
 import { use } from "./kit-use";
-import { games } from "./kit-games";
-import { structural } from "./kit-structural";
-import { reinforcement } from "./kit-structural-drafting";
-import { starters } from "./kit-starters";
-import { workcells } from "./kit-workcells";
-import { nameExtraUnit } from "./length-option";
 import { KIT_ENTRIES } from "./reference";
-import { mayBeScriptContext, wholeOrNothing } from "./working";
+import { mayBeScriptContext } from "./working";
 
 /**
  * The script context as a kit call's first argument, in one place for every
@@ -82,11 +76,6 @@ export const KIT_NAMESPACES: Readonly<Record<string, object>> = {
   branches,
   pullRequests,
   use,
-  games,
-  structural,
-  reinforcement,
-  starters,
-  workcells,
 };
 
 /** One namespace function that takes the script context first, with its parameter names as the reference declares them. */
@@ -168,9 +157,7 @@ const GUARDED = new WeakSet<object>();
 /**
  * Wraps every ctx-first namespace function so a call without the script
  * context stops with words that say so (`missingCtxMessage`), before the
- * function reads its spec, and so a call that is refused part way leaves none
- * of its edits (a call that returns a promise keeps those it made before it
- * failed), and so a length with a second unit is named by its option. In place, once; the kit's index calls it, so
+ * function reads its spec. In place, once; the kit's index calls it, so
  * every script (and the sealed runner, which imports the index) gets it.
  */
 export function guardKitNamespaces(): void {
@@ -181,17 +168,8 @@ export function guardKitNamespaces(): void {
     if (typeof fn !== "function" || GUARDED.has(fn) || !descriptor?.writable) continue;
     const original = fn as (...args: unknown[]) => unknown;
     const guarded = function (this: unknown, ...args: unknown[]): unknown {
-      const [ctx] = args;
-      if (!mayBeScriptContext(ctx)) throw new ScriptRunError(missingCtxMessage(call, ctx, args.length));
-      const stop = (err: unknown): never => {
-        throw nameExtraUnit(err, `${call.namespace}.${call.member}`, call.params, args);
-      };
-      try {
-        const result = wholeOrNothing(ctx as ScriptContext, () => original.apply(this, args));
-        return result instanceof Promise ? result.catch(stop) : result;
-      } catch (err) {
-        return stop(err);
-      }
+      if (!mayBeScriptContext(args[0])) throw new ScriptRunError(missingCtxMessage(call, args[0], args.length));
+      return original.apply(this, args);
     };
     Object.defineProperty(guarded, "name", { value: original.name });
     Object.defineProperty(guarded, "length", { value: original.length });

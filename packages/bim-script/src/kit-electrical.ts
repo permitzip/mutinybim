@@ -1,4 +1,5 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { refuseExtraUnit } from "./length-option";
 import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type ParamValue, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -8,6 +9,8 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { reviewEquipmentSupply } from "./kit-equipment-supply";
+export type { EquipmentSupplyReview, EquipmentSupplySpec } from "./kit-equipment-supply";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
 import { documents } from "./kit-documents";
@@ -270,15 +273,18 @@ export interface InsertDisconnectResult {
 
 function asFt(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "ft");
 }
 
 function asIn(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "in");
 }
 
 function asMm(value: Measure | number): number {
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "mm");
 }
 
@@ -475,6 +481,7 @@ export const electrical = {
   },
   schoolLightingMinimum2020,
   powerScenario,
+  reviewEquipmentSupply,
   comparePowerVariants,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {

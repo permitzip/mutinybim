@@ -99,12 +99,6 @@ export function withWorkingEdits<T>(ctx: ScriptContext, helper: string, stage: (
   return w.withEdits(stage);
 }
 
-/** Runs one kit call. If it throws, none of its edits, renders or reports stay, so a script that catches a refusal has only what it asked for. */
-export function wholeOrNothing<T>(ctx: ScriptContext, call: () => T): T {
-  const stage = WORKING.get(ctx)?.withEdits;
-  return stage ? stage(call) : call();
-}
-
 /** The script's model as it is now (its own edits included), inside the model's add-ons and server feature policy. */
 export function onWorking<T>(ctx: ScriptContext, helper: string, read: (model: ModelState) => T): T {
   const w = WORKING.get(ctx);

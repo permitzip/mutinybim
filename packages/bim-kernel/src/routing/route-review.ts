@@ -33,7 +33,8 @@ const size = (input: RunSize) => {
       materialId: input.materialId ?? null };
   }
 };
-const mm = (value: number) => ({ kind: "length" as const, value: value / 1000, unit: "m" as const });
+/** A measure is in meters already. A unit label would make it one that scripts can't convert or pass on. */
+const mm = (value: number) => ({ kind: "length" as const, value: value / 1000 });
 
 /** One deliberately bounded selection, not an installed-stock, capacity, or export claim. */
 export function reviewRouteSelection(model: Pick<ModelState, "revision" | "elements" | "settings">, input: RouteReviewInput,

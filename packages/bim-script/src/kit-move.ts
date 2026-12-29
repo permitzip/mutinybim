@@ -51,7 +51,8 @@ function jointPathMove(spec: JointPathCheckSpec): JointPathMove {
 
 // Check the SI value before conversion. Otherwise arithmetic can turn a missing length into a zero-length drive.
 function mm(length: Measure): number {
-  const converted = Number.isFinite(length?.value) ? measureIn(length, "mm") : NaN;
+  const value = length?.value;
+  const converted = Number.isFinite(value) ? measureIn({ kind: length.kind, value }, "mm") : NaN;
   if (!Number.isFinite(converted)) throw new ScriptBuildError("Give checks.move a finite length such as units.mm(100).");
   return converted;
 }
