@@ -1735,6 +1735,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit", "fireAlarm.addDevices"],
   },
   {
+    name: "detection-review",
+    title: "Compare smoke and CO devices with stated requirements",
+    builds: "Two sample rooms with ceilings, a smoke detector in each and a CO detector in one. States what each room needs, with a made-up source, and reports which rooms agree, which don't and what can't be told.",
+    topics: ["fireAlarm.detection", "smoke detector", "carbon monoxide", "CO alarm", "distance from ceiling", "missing detector", "listing", "E-943"],
+  },
+  {
     name: "fire-alarm-notification",
     title: "Fire-alarm notification appliances by space",
     builds: "Spaces with horn/strobes that declare their own visual (candela) and audible (dBA) outputs, then ctx.read(\"fire_alarm.notification\") for an inventory by space: visual and audible counted apart, appliances with no declared rating named, and coverage always unverified. An inventory only: no requirement, reach or coverage model.",

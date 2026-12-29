@@ -18,7 +18,7 @@ export const FIRE_ALARM_ADAPTER = "fire_alarm";
 export const FIRE_ALARM_CIRCUIT_TYPES = ["SLC", "NAC", "IDC"] as const;
 export type FireAlarmCircuitType = (typeof FIRE_ALARM_CIRCUIT_TYPES)[number];
 
-export const FIRE_ALARM_DEVICE_ROLES = ["panel", "smoke_detector", "pull_station", "horn_strobe"] as const;
+export const FIRE_ALARM_DEVICE_ROLES = ["panel", "smoke_detector", "co_detector", "pull_station", "horn_strobe"] as const;
 export type FireAlarmDeviceRole = (typeof FIRE_ALARM_DEVICE_ROLES)[number];
 
 /** Part type values that carry the metadata (type parameters, so a type's author states them once). */
@@ -42,6 +42,11 @@ export const FIRE_ALARM_BATTERY_AH_PARAM = "fire_alarm_battery_ah";
  */
 export const FIRE_ALARM_VISUAL_CD_PARAM = "fire_alarm_visual_cd";
 export const FIRE_ALARM_AUDIBLE_DBA_PARAM = "fire_alarm_audible_dba";
+
+/** What a detection device senses ("smoke", "co" or "smoke, co"), when its role doesn't say: a combination device, or a standalone alarm that is on no panel. */
+export const FIRE_ALARM_SENSES_PARAM = "fire_alarm_senses";
+/** The listing the product states, as written. Never looked up, and never assumed. */
+export const FIRE_ALARM_LISTING_PARAM = "fire_alarm_listing";
 
 /** The connector id a fire-alarm device is served on: a logical link's default member connector. */
 export const FIRE_ALARM_MEMBER_CONNECTOR = "in";

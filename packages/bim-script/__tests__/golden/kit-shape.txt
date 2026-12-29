@@ -850,6 +850,7 @@ equipment.setHost :: setHost(ctx: ScriptContext, spec: { parts: string | PlacedP
 equipment.setPosition :: setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void
 fireAlarm.addCircuit :: addCircuit(ctx: ScriptContext, spec: FireAlarmCircuitSpec): string
 fireAlarm.addDevices :: addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void
+fireAlarm.detection :: detection(ctx: ScriptContext, spec?: DetectionSpec): DetectionResult
 games.data :: data(ctx: ScriptContext, view: string): WalkGame
 games.finds :: finds(ctx: ScriptContext, view: string, check?: GameCheckSpec): readonly GameFindStatus[]
 games.fromFindings :: fromFindings(ctx: ScriptContext, spec: FindingGameSpec): FindingGame

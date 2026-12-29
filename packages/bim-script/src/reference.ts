@@ -19370,7 +19370,57 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface DetectionSpec {
+  /** Left out: only the inventory. */
+  readonly requirements?: readonly DetectionRequirementSpec[];
+}
+export interface DetectionResult {
+  readonly note: string;
+  readonly spaces: readonly { readonly spaceId: string; readonly space: string; readonly devices: readonly DetectionDeviceRow[] }[];
+  readonly outsideAnySpace: readonly DetectionDeviceRow[];
+  readonly planned: readonly string[];
+  readonly demolished: readonly string[];
+  readonly requirements: readonly DetectionAnswerRow[];
+  readonly spacesWithNoRequirement: readonly string[];
+}
+export interface DetectionRequirementSpec {
+  /** The space: its id, number or name. */
+  readonly space: string;
+  readonly senses: readonly DetectionSense[];
+  /** How many devices for each sense. Default 1. */
+  readonly count?: number;
+  /** Where the requirement comes from, with its edition. */
+  readonly source: string;
+  /** How far below the ceiling the device may be, to its placement point. */
+  readonly belowCeiling?: { readonly min?: Measure; readonly max?: Measure };
+  /** Least distance from the edge of the space, for a device that isn't on a wall. */
+  readonly fromWall?: Measure;
+}
+export interface DetectionDeviceRow {
+  readonly id: string;
+  readonly mark: string;
+  readonly senses: readonly DetectionSense[];
+  readonly listing: string | null;
+  readonly onWall: boolean;
+  readonly belowCeilingMm: number | null;
+  readonly ceilingSloped: boolean;
+  readonly fromWallMm: number | null;
+}
+export interface DetectionAnswerRow {
+  readonly spaceId: string;
+  readonly space: string;
+  readonly sense: DetectionSense;
+  readonly source: string;
+  readonly needed: number;
+  readonly status: "as_stated" | "not_as_stated" | "unknown";
+  readonly meets: readonly string[];
+  readonly others: readonly {
+    readonly id: string;
+    readonly mark: string;
+    readonly problems: readonly ("too_close_to_ceiling" | "too_far_below_ceiling" | "too_close_to_wall" | "listing_not_stated" | "no_ceiling_over_it" | "sloped_ceiling" | "no_single_outline")[];
+  }[];
+}
+export type DetectionSense = "smoke" | "co";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
