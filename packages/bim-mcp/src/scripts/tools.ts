@@ -2169,6 +2169,9 @@ async function checkedRender(
     stillAllowed: async original => !!original && await canReplayLanding(helpers, extra, target, original) === true,
     work: async () => {
       pinApplyAccess(access);
+      // The shared ledger has its own call context. Preserve the original question sources even
+      // when a later poll can only read a partial list and asks for the same picture.
+      if (run.slice.branchQuestions) pinApplyLines(quotedLines(run.slice.branchQuestions.questions, run.branch ?? MAIN_LINE_ID));
       let receipt: RenderReceipt;
       try {
         receipt = { files: await write() };
