@@ -31,6 +31,8 @@ Beside it:
 - [matrix.csv](matrix.csv): every comparison, one row each, with the reference,
   both numbers, the tolerance and what it leaves out. `matrix.mts` writes it.
 - [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change.
+- [SWAY.md](SWAY.md): what tracking the wall's lean (B2) changed, and a draft input
+  for a B2 the engineer enters. Not built.
 - [S400-20-WALLS.md](S400-20-WALLS.md): which force each part of an S400-20 wall
   has to hold, and which walls its rule fits.
 - [EXTERNAL-PROGRAMS.md](EXTERNAL-PROGRAMS.md): the outside projects looked at,

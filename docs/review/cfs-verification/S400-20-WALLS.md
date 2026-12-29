@@ -86,6 +86,7 @@ story leaning (B2). The program has B1 only, in both editions. B2 needs the
 story's whole gravity load and stiffness, which aren't inputs.
 
 It matters where a chord bends: straps on one face, or the frame of a tall wall.
+[What that changed, and the input drafted for it](SWAY.md).
 Those walls now read "not checked" for the chords' moments and stay incomplete,
 **under 2015 as well**, sheathed walls excepted, since nothing here bends their
 chords. No number moved. The rest of the lean's effect, more shear and more
