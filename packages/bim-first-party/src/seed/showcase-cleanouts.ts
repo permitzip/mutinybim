@@ -20,9 +20,9 @@ export const CLEANOUT_TUB = "p112-bt";
 export const CLEANOUT_MANHOLE = "p112-mh";
 /** The cleanouts the proposer put in: at the tub drain's bend and at the sewer junction. */
 export const CLEANOUT_ID_PREFIX = "p112-co";
+export const CLEANOUT_TRIM_SYSTEM = "sys-p112-cutback";
 /** The demo's systems: hide them on the building's own risers. */
-const TRIM_SYSTEM = "sys-p112-cutback";
-export const CLEANOUT_SYSTEMS: readonly string[] = [CLEANOUT_SANITARY_SYSTEM, CLEANOUT_VENT_SYSTEM, TRIM_SYSTEM];
+export const CLEANOUT_SYSTEMS: readonly string[] = [CLEANOUT_SANITARY_SYSTEM, CLEANOUT_VENT_SYSTEM, CLEANOUT_TRIM_SYSTEM];
 
 const SANITARY = { id: CLEANOUT_SANITARY_SYSTEM, kind: "sanitary" as const, name: "Sanitary (cleanouts)" };
 const VENT = { id: CLEANOUT_VENT_SYSTEM, kind: "vent" as const, name: "Vent (cleanouts)" };
@@ -113,7 +113,7 @@ export function showcaseCleanoutProposal(model: ModelState): readonly Command[] 
 export function showcaseCutbackRun(): Command {
   return { type: "route_run", idPrefix: "p112-trim", domain: "pipe", levelId: "L1",
     size: { shape: "pipe", nominalMm: 4 * IN, material: "cast_iron" },
-    system: { id: TRIM_SYSTEM, name: "Cleanout cutback", kind: "sanitary" },
+    system: { id: CLEANOUT_TRIM_SYSTEM, name: "Cleanout cutback", kind: "sanitary" },
     points: [pt(10, 1), pt(26, 1)], elevationMm: DRAIN_MM, slopeInPerFt: 0.125, flow: "against_points", capEnd: true };
 }
 
