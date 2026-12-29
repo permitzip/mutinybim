@@ -2874,8 +2874,9 @@ export default defineScript({
     expect(result.steps).toBe(0);
     expect(result.model.revision).toBe(0);
     expect(result.report).toEqual([
-      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)", "+1 ea of 26 24 00 to demolish (old switchboard)"] }) },
-      { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_890_000, currency: "USD" }, noPrice: [] }) },
+      { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)", "+1 ea of 26 24 00 to demolish (old switchboard)", "+60 ft of pipe"] }) },
+      // The GC rates cold-water pipe only: 40 ft × $34 more, and the sanitary share is named.
+      { label: "GC bid", value: expect.objectContaining({ coverage: "partial", total: { minor: 24_026_000, currency: "USD" }, noPrice: ["+20 ft of pipe (Sanitary)"] }) },
     ]);
   }, 120_000);
 
@@ -3010,6 +3011,7 @@ export default defineScript({
     expect(text).toContain("Revision 1 — accepted (lead reviewer, sample-design-team)");
     expect(text).toContain("Revision 2 — awaiting-response (lead reviewer, sample-design-team)");
     expect(text).toContain("History: revision 1 accepted on 2026-03-03 — earlier-revision");
+    expect(text).toContain("History: revision 2 accepted on 2026-03-11 — delegate-not-checked");
   }, 120_000);
 
   it("wall-junctions CLI reports plan coverage and its repair, then a wall clear under an off-centre gable ridge", async () => {
