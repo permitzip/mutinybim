@@ -11816,6 +11816,94 @@ export default defineScript({
 });
 ```
 
+## A schedule written as a CSV file
+
+Writes an equipment schedule as CSV with documents.scheduleCsv: a heading line with the unit in brackets for a quantity, one line per row in the schedule's order, RFC 4180 quoting, UTF-8 with no byte-order mark, and formula text made inert. It reads the file straight back through documents.previewScheduleCsv by mark, checks that no value changes, then asks the host for the file with documents.exportModel(ctx, { format: "csv", scope: { view } }). On Showcase it writes sheet G-467's schedule (G-475 prints the file); on a new model it places four markers first.
+
+Run it: `npm run example -- schedule-csv-export`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-csv-export.ts`](../../packages/bim-script/examples/schedule-csv-export.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A schedule's rows as a CSV file, and the same file read back (#2307, #2320).
+ *
+ * documents.scheduleCsv gives the text the `csv` export target writes: a
+ * heading line from the schedule's columns, with the unit in brackets for a
+ * quantity, then one line per row in the schedule's order. Values with a
+ * comma, quote or line break are quoted (RFC 4180). The file is UTF-8 with no
+ * byte-order mark. Quantities are plain numbers in the heading's unit. A text
+ * value a spreadsheet would run as a formula (=, +, -, @) gets a leading
+ * apostrophe and is listed in `protectedCells`.
+ *
+ * With `{ key: "mark" }` it also gives `fill`, the map that reads the file back
+ * through documents.previewScheduleCsv. Read straight back, every line matches
+ * its row by mark and no value changes, which this script checks before it asks
+ * the host to write the file with documents.exportModel.
+ *
+ * On Showcase it writes sheet G-467's schedule (G-475 prints the same file).
+ * On a new model it first places four markers and their schedule.
+ * Run it: `npm run example -- schedule-csv-export --showcase`.
+ */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const SHOWCASE_SCHEDULE = "view-sched-g467-csv-fill";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Write the equipment schedule as a CSV file, after checking it reads back unchanged." });
+    let schedule = SHOWCASE_SCHEDULE;
+    if (!ctx.model.find(SHOWCASE_SCHEDULE)) {
+      // A new model: four proof markers with a run length and a note, listed by mark.
+      const marker = parts.part("CSV export equipment marker", { type: "CSV equipment marker", category: "generic" });
+      marker.box({ length: units.mm(600), width: units.mm(600), height: units.mm(200) });
+      marker.instanceParam("run_length", { label: "Run length", kind: "length", min: 0 });
+      marker.instanceParam("supplier_note", { label: "Supplier note", kind: "text" });
+      const typeId = "example.csv-export.marker";
+      ctx.edit({ type: "save_part_types", label: "CSV equipment marker", types: [{ typeId, definition: marker.build() }] });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      const rows: readonly (readonly [string, number | null, string])[] = [
+        ["CSV-1", 2_500, "Checked, on site"],
+        ["CSV-2", null, "Length to follow"],
+        ["CSV-3", 2_438.4, 'Marked "hold"'],
+        ["CSV-4", 3_000, "From supplier list"],
+      ];
+      rows.forEach(([mark, length, note], i) => equipment.place(ctx, {
+        id: mark.toLowerCase(), level, type: typeId, at: { x: units.mm(3_000 + i * 3_000), y: units.mm(3_000) }, mark,
+        // Stored values take plain millimetres for a length.
+        values: { supplier_note: note, ...(length === null ? {} : { run_length: length }) },
+      }));
+      schedule = documents.schedule(ctx, {
+        id: "sched-csv-export-markers", name: "Equipment From The Supplier's CSV",
+        classes: ["gen.generic_model"], columns: ["mark", "run_length", "supplier_note"], sort: ["mark"],
+        filters: [{ path: "type_name", op: "equals", value: "CSV equipment marker" }],
+      });
+    }
+    const file = documents.scheduleCsv(ctx, schedule, { key: "mark" });
+    ctx.report("Headings", file.columns.map((c) => c.csv));
+    ctx.report("CSV", file.text);
+    if (file.protectedCells.length) ctx.report("Formula text made inert", file.protectedCells);
+
+    // Read the file straight back, matched by mark: nothing should change.
+    if (!file.fill) throw new Error("documents.scheduleCsv gives fill when a key is named.");
+    const check = documents.previewScheduleCsv(ctx, schedule, { csv: file.text, ...file.fill });
+    const changed = check.lines.flatMap((line) => line.cells
+      .filter((c) => c.status === "applies" && (typeof c.priorValue === "number" && typeof c.value === "number" ? Math.abs(c.value - c.priorValue) > 1e-9 * Math.max(1, Math.abs(c.priorValue)) : c.value !== c.priorValue))
+      .map((c) => `line ${line.line} ${line.key}: ${c.column}`));
+    const unmatched = check.lines.filter((l) => l.status !== "ready" && l.status !== "nothing_to_apply").map((l) => `line ${l.line}: ${l.status}`);
+    ctx.report("Read back", { lines: check.lines.length, counts: check.counts, changed, unmatched });
+    if (changed.length || unmatched.length) {
+      ctx.label("The CSV does not read back unchanged, so no file was written");
+      return;
+    }
+    documents.exportModel(ctx, { format: "csv", scope: { view: schedule }, fileName: "equipment-schedule.csv", label: "Equipment schedule (CSV)" });
+    ctx.label(`${file.rows} schedule rows written as CSV; read back by mark, nothing changes`);
+  },
+});
+```
+
 ## Live drawing index by discipline
 
 A cover sheet with a live list of the model's sheets, in the order the set prints (`set_order`), under a heading for each discipline. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.
@@ -22903,28 +22991,38 @@ export default defineScript({
 
 ## Supply two track heads through their rail
 
-Circuit one powered rail and report the 100 VA contributed by two mounted heads.
+Circuit one powered rail, check the two heads still contribute 100 VA, and optionally render their glowing lenses at dusk.
 
 Run it: `npm run example -- track-supply`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/track-supply.ts`](../../packages/bim-script/examples/track-supply.ts).
 
 ```ts
 /** Two 50 VA track heads share one powered rail. See Showcase E-102. */
-import { building, defineScript, electrical, equipment, parts, units } from "@permitzip/bim-script";
+import { building, defineScript, electrical, equipment, parts, rendering, units } from "@permitzip/bim-script";
 
 const at = (x: number) => ({ x: units.mm(x), y: units.mm(-15000) });
 
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog"] },
-  parameters: {},
-  run(ctx) {
+  parameters: { still: { type: "boolean", label: "Render the track heads at dusk", default: false } },
+  run(ctx, { still }) {
     ctx.note({ publicNote: "Circuit a sample track rail with two heads supplied through their host." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const panel = equipment.place(ctx, { level, id: "sample-panel", type: "builtin:panelboard-125-208-1ph@3", at: at(-24000), mark: "LP-TRACK" });
+    // These render settings affect the lens alone. Only the power connector contributes VA.
+    const lens = rendering.defineMaterial(ctx, {
+      id: "project.track_lens", name: "Warm opal lens", color: "#fff4e6", roughness: 0.2,
+      emissive: "#ffb46b", emissiveIntensity: 2.4,
+    });
     const types = [true, false].map((rail) => {
       const fixture = parts.part("Sample track", { type: rail ? "Powered rail" : "Spot head", category: "lighting_fixture" });
-      if (rail) fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
-      fixture.box({ length: units.mm(rail ? 1800 : 100), width: units.mm(rail ? 40 : 100), height: units.mm(rail ? 40 : 120) });
+      if (rail) {
+        fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
+        fixture.box({ length: units.mm(1800), width: units.mm(40), height: units.mm(40) });
+      } else {
+        fixture.box({ length: units.mm(100), width: units.mm(100), height: units.mm(118) }, { id: "housing", base: units.mm(2) });
+        fixture.box({ length: units.mm(88), width: units.mm(88), height: units.mm(2) }, { id: "lens", material: lens });
+      }
       fixture.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 });
       return { typeId: rail ? "sample.rail" : "sample.head", definition: fixture.build() };
     });
@@ -22938,6 +23036,11 @@ export default defineScript({
     electrical.supplyFromHost(ctx, heads);
     const loads = ctx.read<{ links: { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-TRACK" });
     ctx.report("Track circuit", loads.links.find(link => link.linkId === "sample-track"));
+    if (still) ctx.report("Dusk still", rendering.renderStill(ctx, {
+      eye: [units.mm(-20650), units.mm(-16600), units.mm(1400)],
+      target: [units.mm(-20000), units.mm(-15000), units.mm(2440)],
+      fovDeg: 40, width: 640, height: 360, samples: 8, lighting: "dusk", fileName: "track-heads.png",
+    }));
   },
 });
 ```
@@ -48839,7 +48942,8 @@ export default defineScript({
     const roofLevel = building.level(ctx, { name: "Pavilion Roof", elevation: ft(12) });
     // A site pad around the pavilion, so the walls stand on something and cast shadows onto it.
     building.floor(ctx, { level, points: [at(-30, -40), at(70, -40), at(70, 50), at(-30, 50)], thickness: inch(6) });
-    const walls = building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 24), at(0, 24)], closed: true, thickness: inch(8), height: ft(12) });
+    // A built-in finish gives both the still and the flythrough brick courses at the same scale.
+    const walls = building.walls(ctx, { level, material: "architecture.brick_red", points: [at(0, 0), at(40, 0), at(40, 24), at(0, 24)], closed: true, thickness: inch(8), height: ft(12) });
     building.door(ctx, { wall: walls.element(1), along: ft(20), width: inch(72), height: inch(84) });
     for (const along of [6, 12, 28, 34]) building.window(ctx, { wall: walls.element(1), along: ft(along), width: inch(48), height: inch(60), sill: ft(3), glazingMaterial: "architecture.clear_glazing" });
     building.roof(ctx, { level: roofLevel, points: [at(-3, -3), at(43, -3), at(43, 27), at(-3, 27)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.3, thickness: inch(10) });

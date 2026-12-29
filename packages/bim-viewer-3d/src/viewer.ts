@@ -5412,6 +5412,11 @@ export class ModelViewer3D {
   private solidMesh(solid: Solid, material: THREE.Material): THREE.Mesh {
     const mesh = new THREE.Mesh(this.surface(solid), material);
     ensureBoxUVs(mesh.geometry);
+    const view = this.lastAuthored?.view, el = view?.elements[solid.elementId];
+    if (view && el) {
+      const uv = resolveElementMaterialUvTransform(view, el);
+      if (!isIdentityMaterialUvTransform(uv)) applyMaterialUvTransform(mesh.geometry, uv);
+    }
     placeSolid(mesh, solid);
     return mesh;
   }
