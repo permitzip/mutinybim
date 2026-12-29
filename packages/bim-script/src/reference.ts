@@ -5914,6 +5914,15 @@ type FirePerformance =
 type RecordedFirePerformance =
   | { readonly kind: "resistance"; readonly duration: HandoffValue<"time">; readonly criteria: string }
   | Extract<FirePerformance, { kind: "reaction_to_fire" }>;
+/** One reference measurement as stored on its linked PDF page (documents.referenceMeasurement). */
+export interface ReferenceMeasurementReading {
+  readonly id: string; readonly label: string; readonly kind: "count" | "length" | "area";
+  /** For an area with deductions, the outlines' area less them. */
+  readonly quantity: Measure;
+  readonly gross: Measure | null; readonly deducted: Measure | null;
+  readonly outlines: number; readonly deductions: number;
+  readonly review: "pending" | "accepted" | "omitted"; readonly reviewNote: string | null;
+}
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
   readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
@@ -10048,6 +10057,27 @@ export type VehicleSteerWitnessCheck =
   | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
       readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
   | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
+type FlexPaveBox = readonly [readonly [number, number], readonly [number, number]];
+type FlexMeasureBox = readonly [readonly [Measure, Measure], readonly [Measure, Measure]];
+type FlexPaveBase = {
+  readonly obstacles: readonly FlexMeasureBox[];
+  readonly folds: number;
+  readonly layer: Measure;
+  readonly foldReach: Measure;
+  readonly deployed: Measure;
+  readonly halfDepth: Measure;
+  readonly allowance: Measure;
+  readonly heightLimit: Measure;
+  readonly maxDepth: number;
+};
+/** Caller-declared guided blind or pleated shade, in a typed 2D section. */
+export type FlexPaveInput = FlexPaveBase & (
+  | { readonly kind: "blind"; readonly driver: FlexPaveBox }
+  | { readonly kind: "shade"; readonly driver: FlexMeasureBox }
+);
+export type FlexPaveCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: "certified" | "height-violation" | "rail-order" | "outer-overlap" | "interval-limit" | "invalid-input" }
+  | { readonly ok: false; readonly reason: "shape" | "stale" | "proof" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
@@ -10336,6 +10366,40 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBefo
   closest: { obstacleId: string; piece: string; gapMm: number } | null;
   halt: { reason: "invalid-input" | "steering-lock"; segment: number | null; detail: string } | null;
   assumes: string;
+}
+/** checks.clearanceEvidence input (#2316). */
+export interface ClearanceEvidenceSpec {
+  readonly first: string;
+  readonly second: string;
+  /** Between services (default 1 in.). */
+  readonly softClearance?: Measure;
+  /** To architecture and structure (default 2 in.). */
+  readonly structureClearance?: Measure;
+}
+/** How one body of the pair was measured. */
+export interface ClearanceEvidenceBody {
+  readonly id: string;
+  readonly name: string;
+  readonly role: "structure" | "service" | null;
+  /** exact | sampled (round or oval on 12 corners on its curve) | mesh | envelope (round its lofts) | box (box only) | unread | none (no body). */
+  readonly read: "exact" | "sampled" | "mesh" | "envelope" | "box" | "unread" | "none";
+  /** With sampled: how far its real surface can stand outside the corners. */
+  readonly facet?: Measure;
+}
+/** The numbers behind one pair's clearance. It tests nothing: compare least with clearance. */
+export interface ClearanceEvidence {
+  readonly status: "measured" | "broad_phase_only" | "unread" | "unsupported";
+  readonly first: ClearanceEvidenceBody;
+  readonly second: ClearanceEvidenceBody;
+  /** The clearance the soft clash check holds this pair to; null when not measured. */
+  readonly clearance: Measure | null;
+  /** measured: on the solids, the most the real gap can be. broad_phase_only: between boxes or envelopes, the least it can be. */
+  readonly gap?: Measure;
+  /** measured: the least the real gap can be; equal to gap when both bodies are exact. */
+  readonly least?: Measure;
+  /** measured: how deep the solids overlap, when they do. */
+  readonly overlap?: Measure;
+  readonly note: string;
 }
 export interface ClashReport {
   /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
@@ -15225,6 +15289,75 @@ export interface RoadSpec {
   /** Change the strips of a road with this id. Default false: an existing road is refused. */
   readonly replace?: boolean;
 }
+
+export type PoolFeatureKind = "steps" | "bench" | "ledge";
+export type PoolPartUse = "floor_finish" | "wall_finish" | "feature" | "coping" | "deck";
+
+/** Steps, a bench or a ledge standing off one straight side, for civil.pool. */
+export interface PoolFeatureSpec {
+  readonly kind: PoolFeatureKind;
+  readonly name: string;
+  /** 0 runs from the outline's first point to its second. A rectangle's sides are 0 bottom, 1 right, 2 top, 3 left. */
+  readonly side: number;
+  /** From where the straight part of that side starts. Default 0. */
+  readonly from?: Measure;
+  /** Along the side. */
+  readonly length: Measure;
+  /** Outward from the side. Each is a flat top, this deep under water, and deeper than the one before. */
+  readonly treads: readonly { readonly run: Measure; readonly depth: Measure }[];
+  readonly material?: string;
+}
+
+/** One pool, for civil.pool. */
+export interface PoolSpec {
+  readonly name: string;
+  readonly id?: string;
+  readonly level: string;
+  /** Give this or outline. at is the lower left corner of the water. */
+  readonly rectangle?: { readonly at: PlanPoint; readonly length: Measure; readonly width: Measure };
+  /** The water's edge, corner by corner. A corner with a radius is rounded by a tangent curve. */
+  readonly outline?: readonly (PlanPoint & { readonly radius?: Measure })[];
+  /** Top of the coping above the level. Default 0. */
+  readonly copingTop?: Measure;
+  /** From the top of the coping down to the water. */
+  readonly waterBelow: Measure;
+  /** Water depth of a level floor. Give this or floor. */
+  readonly depth?: Measure;
+  /** Water depths along a line from one point toward another. The floor is straight between them, and they must reach both ends of the pool. */
+  readonly floor?: { readonly from: PlanPoint; readonly toward: PlanPoint; readonly depths: readonly { readonly along: Measure; readonly depth: Measure }[] };
+  readonly features?: readonly PoolFeatureSpec[];
+  /** The interior finish. The outline and depths are to its face. */
+  readonly finish?: { readonly thickness: Measure; readonly floorMaterial?: string; readonly wallMaterial?: string };
+  /** overhang is how far it reaches over the water. Default 0. */
+  readonly coping?: { readonly width: Measure; readonly thickness: Measure; readonly overhang?: Measure; readonly material?: string };
+  /** Give a width out from the coping, or the deck's own outline. */
+  readonly deck?: { readonly thickness: Measure; readonly width?: Measure; readonly outline?: readonly PlanPoint[]; readonly material?: string };
+  /** Change the pool with this id. Default false: an existing pool is refused. */
+  readonly replace?: boolean;
+}
+
+export interface PoolReport {
+  readonly poolId: string; readonly name: string; readonly levelId: string;
+  /** Heights above project zero. Null when its level is gone. */
+  readonly copingTopElevationMm: number | null; readonly waterElevationMm: number | null; readonly deepestFloorElevationMm: number | null;
+  readonly shallowestMm: number; readonly deepestMm: number;
+  readonly waterAreaM2: number; readonly waterVolumeM3: number; readonly perimeterM: number;
+  /** The floor along the depth line. fall is the drop for a run of 1, below zero when it rises. */
+  readonly floor: readonly { readonly fromMm: number | null; readonly toMm: number | null; readonly fromDepthMm: number; readonly toDepthMm: number; readonly fall: number; readonly planAreaM2: number }[];
+  readonly parts: readonly {
+    readonly elementId: string; readonly name: string; readonly part: PoolPartUse;
+    readonly materialId: string | null; readonly materialName: string | null;
+    readonly areaM2: number; readonly volumeM3: number; readonly lengthM: number | null;
+  }[];
+  /** What finish covers inside the pool: each face once. */
+  readonly interiorM2: { readonly floor: number; readonly walls: number; readonly stepTops: number; readonly stepFaces: number; readonly total: number };
+  readonly steps: readonly { readonly name: string; readonly kind: PoolFeatureKind; readonly risers: readonly { readonly from: string; readonly minMm: number; readonly maxMm: number }[] }[];
+  readonly problems: readonly { readonly problem: "no_level" | "part_missing" | "no_finish" | "no_material" | "unknown_material"; readonly elementIds: readonly string[]; readonly message: string }[];
+  readonly notChecked: readonly string[];
+}
+
+/** civil.poolReport: a pool's id. */
+export interface PoolReportSpec { readonly pool: string }
 
 /** civil.roadReport: a road's id, and stations to cut a section at. */
 export interface RoadReportSpec {
