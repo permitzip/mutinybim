@@ -160,6 +160,39 @@ describe("@permitzip/bim-script routing teardown helpers and vertical bottom-fac
     expect(validateModel(m)).toEqual([]);
   });
 
+  it("refuses a typo before it can remove a takeoff", () => {
+    const spec = { from: "old-s1", keepTakeof: true };
+    expect(() => routes.removeBranch({} as Parameters<typeof routes.removeBranch>[0], spec)).toThrow(/keepTakeof.*keepTakeoff/);
+  });
+
+  it.each(["cap", "cascade", "leave"] as const)("reports only ports left open on surviving trunks (%s)", async (mode) => {
+    const m = runCmds(baseModel(), [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }]);
+    let removed: ReturnType<typeof routes.removeBranch> | undefined;
+    const script = defineScript({
+      kind: "route", reads: { levels: true, kinds: ["run_segment", "run_fitting"] }, parameters: {},
+      run(ctx) {
+        const pipe = { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw", kind: "domestic_cold_water" }, height: units.ft(9) } as const;
+        const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+        const main = routes.along(ctx, { ...pipe, id: "main", points: [at(0, 0), at(20, 0)] });
+        const old = routes.branch(ctx, { ...pipe, id: "old", trunk: main.segment(1), points: [at(10, 0), at(10, 12)] });
+        routes.branch(ctx, { ...pipe, id: "nested", trunk: old.segment(1), points: [at(10, 6), at(14, 6)] });
+        removed = routes.removeBranch(ctx, { from: old, keepTakeoff: true, ...(mode === "cascade" ? { policy: "cascade" } : { openEnds: mode }) });
+      },
+    });
+    const r = await runScript(script, { slice: { ...sliceModel(m, script.manifest.reads), features: Object.values(PROTOCOL_FEATURES) }, values: {}, scriptHash: "nested-takeoff" });
+    if (r.kind !== "edits") throw new Error(JSON.stringify(r));
+    const after = runCmds(m, r.batches);
+    const tee = after.elements[(after.elements["main-s1"] as RunSegment).branches[0]!] as RunFitting;
+    expect(removed?.takeoffIds).toEqual([tee.id]);
+    expect(removed?.removedIds).toContain("nested-s1");
+    expect(Object.keys(after.elements).filter((id) => id.startsWith("nested-"))).toEqual([]);
+    expect(removed?.openPorts).toEqual(mode === "leave" ? [{ elementId: tee.id, port: tee.ports[0]!.id }] : []);
+    const link = tee.ports[0]!.link;
+    if (mode === "leave") expect(link).toBeUndefined();
+    else expect(after.elements[link!.elementId]).toMatchObject({ fittingType: "cap" });
+    expect(validateModel(after)).toEqual([]);
+  });
+
   it("routes.deleteRun strips a run by prefix and routes.branch supports omitted points on vertical bottom-face drops", async () => {
     let m = runCmds(baseModel(), [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }]);
 

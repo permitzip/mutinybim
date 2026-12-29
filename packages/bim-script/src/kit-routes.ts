@@ -23,6 +23,7 @@ import {
   supportAnchorPoints,
   unitSystemOf,
   reviewRouteSelection,
+  runEndIsOpen,
   reviewPipeBody,
   measureRunEnds,
   routeFittingSlotsFor,
@@ -1218,6 +1219,8 @@ export const routes = {
       readonly keepTakeoff?: boolean;
     },
   ): BranchCollection & { readonly removedIds: readonly ElementId[]; readonly openPorts: readonly { readonly elementId: ElementId; readonly port: string }[] } {
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ from: true, includeSubBranches: true, policy: true, openEnds: true, keepTakeoff: true }), "routes.removeBranch");
+    if (spec.keepTakeoff !== undefined && typeof spec.keepTakeoff !== "boolean") throw new ScriptRunError("routes.removeBranch: keepTakeoff must be true or false.");
     const seed =
       typeof spec.from === "string"
         ? asElementId(spec.from)
@@ -1225,7 +1228,7 @@ export const routes = {
           ? asElementId(spec.from.segment(1))
           : { partId: asElementId(typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id), connectorId: spec.from.connector };
     const collected = onWorking(ctx, "routes.removeBranch", (m) =>
-      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true }),
+      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true, keepTakeoffs: spec.keepTakeoff ?? false }),
     );
     if (collected.elementIds.length === 0) {
       throw new ScriptRunError(
@@ -1235,7 +1238,7 @@ export const routes = {
     const kept = new Set<ElementId>(spec.keepTakeoff ? collected.takeoffIds : []);
     const removedIds = collected.elementIds.filter((id) => !kept.has(id));
     const going = new Set<string>(removedIds);
-    const openPorts = onWorking(ctx, "routes.removeBranch", (m) =>
+    const cutPorts = kept.size === 0 ? [] : onWorking(ctx, "routes.removeBranch", (m) =>
       [...kept].flatMap((elementId) => {
         const el = m.elements[elementId];
         return el?.kind === "run_fitting" ? el.ports.filter((p) => p.link && going.has(p.link.elementId)).map((p) => ({ elementId, port: p.id })) : [];
@@ -1243,6 +1246,7 @@ export const routes = {
     );
     if (removedIds.length === 0) throw new ScriptRunError("routes.removeBranch found only the takeoff there, and `keepTakeoff` keeps it, so there is nothing to remove.");
     ctx.edit({ type: "delete_elements", ids: [...removedIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}), ...(spec.keepTakeoff ? { takeoffs: "keep" as const } : {}) });
+    const openPorts = cutPorts.length === 0 ? [] : onWorking(ctx, "routes.removeBranch", (m) => cutPorts.filter((port) => runEndIsOpen(m.elements, port)));
     return { ...collected, elementIds: removedIds, fittingIds: collected.fittingIds.filter((id) => !kept.has(id)), removedIds, openPorts };
   },
 

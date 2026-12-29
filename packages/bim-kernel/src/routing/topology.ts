@@ -220,7 +220,7 @@ export type BranchSeed =
 export function collectBranchElements(
   elements: Elements,
   seed: BranchSeed,
-  options: { readonly includeSubBranches?: boolean } = {},
+  options: { readonly includeSubBranches?: boolean; readonly keepTakeoffs?: boolean } = {},
 ): BranchCollection {
   const includeSubBranches = options.includeSubBranches ?? true;
   const startIds: ElementId[] = [];
@@ -276,6 +276,9 @@ export function collectBranchElements(
       if (isBranchTakeoff(el) && el.host) {
         takeoffIds.push(id);
         trunkSet.add(el.host.segmentId);
+        // A kept double fitting can still feed the opposite branch. Cross it
+        // only when taking the whole fitting or its host out.
+        if (options.keepTakeoffs && !visited.has(el.host.segmentId) && !startIds.includes(id)) continue;
       }
       for (const [, link] of linksOf(el)) {
         const target = elements[link.elementId];
@@ -296,7 +299,10 @@ export function collectBranchElements(
     elementIds: [...segmentIds, ...fittingIds],
     segmentIds,
     fittingIds,
-    takeoffIds,
+    takeoffIds: takeoffIds.filter((id) => {
+      const el = elements[id];
+      return el?.kind === "run_fitting" && el.host && trunkSet.has(el.host.segmentId);
+    }),
     trunkIds: [...trunkSet],
     freedParts: [...freedMap.values()],
   };

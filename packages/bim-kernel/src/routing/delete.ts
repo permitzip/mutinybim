@@ -79,9 +79,9 @@ export function planRunDelete(reader: TrackedReader, removed: ReadonlySet<Elemen
 }
 
 /** A takeoff (not a valve or another item in line) hosted on a run that isn't going. */
-export function staysOnTrunk(el: BimElement | undefined, elements: Readonly<Record<string, BimElement>>, removed: ReadonlySet<string>): boolean {
+function staysOnTrunk(el: BimElement | undefined, reader: TrackedReader, removed: ReadonlySet<string>): boolean {
   if (el?.kind !== "run_fitting" || !el.host || !isBranchTakeoff(el)) return false;
-  const host = elements[el.host.segmentId];
+  const host = reader.get(el.host.segmentId);
   return host?.kind === "run_segment" && !removed.has(host.id);
 }
 
@@ -103,7 +103,7 @@ export function expandOrphanedFittings(
   const cutNeighbors = cuts.map((c) => c.keep.elementId);
   const { elements } = reader.model;
   const orphaned = findOrphanedFittingsAfterDelete(elements, removed, cutNeighbors);
-  const pruned = keepTakeoffs ? orphaned.filter((id) => !staysOnTrunk(elements[id], elements, removed)) : orphaned;
+  const pruned = keepTakeoffs ? orphaned.filter((id) => !staysOnTrunk(elements[id], reader, removed)) : orphaned;
   for (const id of pruned) {
     reader.get(id);
     removed.add(id);
