@@ -2031,6 +2031,7 @@ describe("createShowcaseDemoModel", () => {
       "P-135",
       "P-140",
       "P-146",
+      "P-147",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2927,6 +2928,11 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["ONE RING", "100 psig", "20 SCFM", "35 SCFM", drawingCaps("idle"), drawingCaps("p146-air")]) expect(printed).toContain(text);
         expect(JSON.stringify(model.elements["note-p146"])).toContain("plumbing.compressedAirLoop on system p146-air");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p146")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-147") {
+        // A few runs, the parts on them and one note: a sparse sheet on purpose.
+        const labels = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+        expect(labels).toEqual(expect.arrayContaining(["CW", "HW", "HWR", "BFP-9", "PB-9", "OS-1", "DN-1"]));
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-140") {
         // Native synthetic off-grid spokes: the plan labels are measured from saved segments.

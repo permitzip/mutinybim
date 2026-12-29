@@ -45,10 +45,12 @@ async function signUp(name: string): Promise<{ cookie: string; id: string }> {
 }
 
 test("only managers and owners of an organization with a share may represent it", () => {
-  const team = { id: "org", name: "Company", owner: "A", size: 3 };
+  const team = { id: "org", name: "Company", owner: "A", size: 3, rights: [] };
   expect(canRepresent({ ...team, role: "owner", grant: "view" })).toBe(true);
   expect(canRepresent({ ...team, role: "manager", grant: "edit" })).toBe(true);
   expect(canRepresent({ ...team, role: "member", grant: "edit" })).toBe(false);
+  expect(canRepresent({ ...team, role: "member", rights: ["admin"], grant: "edit" })).toBe(false);
+  expect(canRepresent({ ...team, role: "member", rights: ["share"], grant: "view" })).toBe(false);
   expect(canRepresent({ ...team, role: "owner", grant: null })).toBe(false);
 });
 
