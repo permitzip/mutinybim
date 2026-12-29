@@ -330,3 +330,41 @@ describe("on a view", () => {
     expect(commandSchema.safeParse(set({ ...dinner, items: [] })).success).toBe(false);
   });
 });
+
+describe("aimed throws", () => {
+  const toss = { target: "x4000", radiusMm: 115, openingMm: 229, heightMm: 2440,
+    speedMmPerSec: 7100, releaseMm: 1700, bounce: 0.7, edgeMm: 10, returnSeconds: 3 };
+  const game: WalkGame = {
+    version: 1, title: "Practice",
+    bindings: { parts: { ball: "ball" }, places: places(0, 4000, 9000) },
+    roles: [{ id: "me", name: "Player", start: "x0" }],
+    items: [{ part: "ball", name: "Ball", at: "x0", toss }],
+    objectives: [{ kind: "reach", role: "me", id: "exit", at: "x9000", label: "Exit" }],
+    rules: [
+      { id: "hit", when: [{ kind: "through", part: "ball" }], do: [{ kind: "count", counter: "score", by: 2 }] },
+      { id: "miss", when: [{ kind: "miss", part: "ball" }], do: [{ kind: "count", counter: "score", by: -1 }] },
+    ],
+  };
+  it.each([1, 10, 180])("counts only a descent through the opening, at %i steps", (n) => {
+    const play = playOf(game, { people: ["me"] });
+    play.step(0, feet("me", 0));
+    expect(play.toss("me", "ball", 0, 59)).toBe(false);
+    expect(play.pickUp("me", "ball")).toBe(true);
+    expect(play.toss("me", "ball", NaN, 59)).toBe(false);
+    expect(play.toss("me", "ball", 0, 59)).toBe(true);
+    expect(play.pickUp("me", "ball")).toBe(false);
+    expect(play.status().score).toBe(0);
+    for (let i = 0; i < n; i++) play.step(3.01 / n, feet("me", 0));
+    expect(play.status().score).toBe(2);
+    expect(play.pickUp("me", "ball")).toBe(true);
+    expect(play.toss("me", "ball", 30, 59)).toBe(true);
+    play.step(3.1, feet("me", 0));
+    expect(play.status().score).toBe(1);
+    expect(play.itemAt("ball")).toEqual(at(0));
+  });
+  it("rejects unknown targets, impossible openings and unbounded speeds", () => {
+    for (const bad of [{ target: "missing" }, { radiusMm: 230 }, { speedMmPerSec: Infinity }]) {
+      expect(walkGameSchema.safeParse({ ...game, items: [{ part: "ball", name: "Ball", toss: { ...toss, ...bad } }] }).success).toBe(false);
+    }
+  });
+});

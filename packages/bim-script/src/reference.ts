@@ -9509,6 +9509,8 @@ export type GameWhen =
   /** A counter came into the range. \`score\` is one. */
   | { readonly kind: "counter"; readonly counter: string; readonly atLeast?: number; readonly atMost?: number }
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "through"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "miss"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
   | { readonly kind: "done"; readonly objective: string }
   /** \`role\` (left out: anyone playing) came \`within\` this of the role \`other\`. Default 1.2 m. \`sees\`: and \`other\` can see them. Again only once they have parted. */
@@ -9602,6 +9604,23 @@ export interface GameRoleSpec {
   readonly away?: boolean;
 }
 export interface GameItemSpec {
+  /** Aim with the camera and use the carried item to throw. All distances are lengths. */
+  readonly toss?: {
+    readonly target: GameAt;
+    readonly radius: Measure;
+    readonly release: Measure;
+    /** Additional launch angle above the line of sight, allowing a player to see the target. */
+    readonly loftDeg?: number;
+    readonly speedPerSecond: Measure;
+    readonly height: Measure;
+    /** Clear radius of the horizontal opening. */
+    readonly opening: Measure;
+    readonly edge?: Measure;
+    readonly bounce?: number;
+    readonly returnSeconds?: number;
+    /** Vertical rebound surface behind the opening. Direction from target, east = 0, north = 90. */
+    readonly board?: { readonly directionDeg: number; readonly distance: Measure; readonly width: Measure; readonly bottom: Measure; readonly top: Measure };
+  };
   readonly part: GamePart;
   /** What people read. Default: the part's mark. */
   readonly name?: string;

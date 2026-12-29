@@ -449,6 +449,12 @@ export class WalkGameRun {
     if (stood) return stood.prompt;
     const down = holding && (() => this.prompt(holding, "Set down", this.thing(holding.partId).center));
     if (down && play.wantedHere(seat)) return down();
+    if (holding && (this.pose?.pitch ?? 0) > LOOKING_DOWN_RAD && play.canToss(seat, holding.partId)) {
+      const direction = camera.getWorldDirection(this.spare);
+      const pitch = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1)));
+      return { ...this.prompt(holding, "Throw", this.thing(holding.partId).center), interactionId: "toss",
+        text: "Throw · " + holding.name + " · " + Math.round(pitch) + "°" };
+    }
     const seen = (item: ReachedItem) => this.aimed(item, camera) !== null;
     const near = play.reachable(seat, seen);
     const more = near && this.aimed(near, camera);
@@ -495,6 +501,12 @@ export class WalkGameRun {
     // Too heavy for anyone, too short, or no room for its foot: they found it by trying.
     if (spot ? spot.leaning.problems.length > 0 : prompt.idle && play.tooMuch(seat, ({ partId }) => partId === prompt.partId)?.refusal.alone) this.round.tried(prompt.partId, undefined, now);
     if (prompt.idle) return null;
+    if (prompt.interactionId === "toss" && this.camera) {
+      const aim = this.camera.getWorldDirection(this.spare);
+      const heading = THREE.MathUtils.radToDeg(Math.atan2(-aim.z, aim.x));
+      const pitch = THREE.MathUtils.radToDeg(Math.atan2(aim.y, Math.hypot(aim.x, aim.z)));
+      return this.round.toss(prompt.partId, at, heading, pitch, now) ? { prompt, state: 0, local: true } : null;
+    }
     const stands = spot?.stands;
     if (stands) return this.round.leanIt(prompt.partId, at, stands, now) ? { prompt, state: 0, local: true } : null;
     if (play.allCarriedBy(seat).some(({ partId }) => partId === prompt.partId)) return this.round.putDown(prompt.partId, at, now) ? { prompt, state: 0, local: true } : null;

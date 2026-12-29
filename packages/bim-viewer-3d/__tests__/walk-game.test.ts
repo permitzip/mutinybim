@@ -710,3 +710,29 @@ it("goes on when someone changes the game or the building: an NPC is added, a pl
   expect(last().status).toMatchObject({ phase: "complete", score: 15 });
   walk.stop();
 });
+
+it("uses the actual view pitch and heading when throwing a carried item", () => {
+  const practice: WalkGame = {
+    ...game, roles: [{ id: "server", name: "Server", start: "counter" }],
+    bindings: { ...game.bindings, places: { ...game.bindings.places, goal: at(7000, 2800) } },
+    objectives: [{ id: "exit", kind: "reach", role: "server", label: "Exit", at: "table" }],
+    rules: [{ id: "scoreIt", when: [{ kind: "through", part: "plate" }], do: [{ kind: "count", counter: "score", by: 2 }] }],
+    items: [{ part: "plate", name: "Ball", at: "counter", toss: { target: "goal", heightMm: 2440, openingMm: 229,
+      radiusMm: 115, edgeMm: 10, loftDeg: 48, speedMmPerSec: 7100, releaseMm: 1700, bounce: 0.7, returnSeconds: 3 } }],
+  };
+  const { run, stand, tick, last } = walkIn([7, 1.65, 1.2], [6.9, 1.2, 0], practice);
+  run.begin("server");
+  stand([7, 1.65, 1.2], [6.9, 1.2, 0]);
+  tick(0.1);
+  expect(run.facing()?.action).toBe("Pick up");
+  run.use();
+  stand([7, 1.65, 1.2], [7, 0, 0.2]);
+  tick(0.1);
+  expect(run.facing()?.action).toBe("Set down");
+  stand([7, 1.65, 1.2], [7, 1.65 + Math.tan(11 * Math.PI / 180), 0.2]);
+  tick(0.1);
+  expect(run.facing()?.action).toBe("Throw");
+  run.use();
+  tick(1.6);
+  expect(last().status.score).toBe(2);
+});
