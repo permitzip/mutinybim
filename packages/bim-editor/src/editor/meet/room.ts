@@ -1,5 +1,5 @@
 import { voiceCertificate } from '@permitzip/bim-meetings/certificate'
-import { connections, type Mesh } from '@permitzip/bim-meetings/mesh'
+import { connections, hasTurn, type Mesh, type VoiceFailure } from '@permitzip/bim-meetings/mesh'
 import { watchTalking } from '@permitzip/bim-meetings/talking'
 import { canLockVoice, voiceLock, type VoiceLock } from '@permitzip/bim-meetings/voice-lock'
 import { IN_FULL, type VoicePlace } from '@permitzip/bim-meetings/voice-stage'
@@ -16,9 +16,11 @@ const RELAY_AGAIN_MS = 5 * 60_000
 /** Several connections' worth of notes, for the second it takes the relay to answer. */
 const EARLY_NOTES = 200
 
-// Discovery (STUN) cannot carry a relay-only connection.
-function hasTurn(servers: RTCIceServer[]): boolean {
-  return servers.some(({ urls }) => [urls].flat().some((url) => /^turns?:/i.test(url)))
+const VOICE_HINTS: Partial<Record<VoiceFailure, string>> = {
+  encryption: "This browser couldn't start encrypted voice. Update the browser and rejoin.",
+  signaling: 'No voice setup message arrived from the other browser. Ask that person to retry voice or rejoin.',
+  negotiation: "This browser couldn't set up the voice connection. Retry voice or update both browsers.",
+  relay: 'This browser found no relay address. Try another network or ask the host to check TURN access.',
 }
 
 export interface Relay {
@@ -295,9 +297,9 @@ export class MeetRoom {
   }
 
   private takeNote({ from, data }: Extract<MeetingEvent, { kind: 'signal' }>): void {
-    this.mesh?.receive({ sender: from, payload: data }).catch((err: unknown) => {
-      // The connection times out and retries by itself.
-      console.warn('[meeting] a connection note could not be used:', err instanceof Error ? err.message : err)
+    this.mesh?.receive({ sender: from, payload: data }).catch(() => {
+      // The connection times out and retries by itself. Browser errors can contain private addresses.
+      console.warn('[meeting] a connection note could not be used.')
     })
   }
 
@@ -356,7 +358,11 @@ export class MeetRoom {
     const { mesh, state } = this
     if (!mesh || !state) return {}
     const failed = people.filter((p) => p.id !== state.you && (mesh.state(p.id) === 'failed' || (this.relayProblem && this.waits(p)))).map((p) => p.id)
-    if (!failed.length) return { failed, voiceHint: null, ...(state.notice === this.warned ? { notice: null } : {}) }
+    const [first] = failed
+    if (first === undefined) return { failed, voiceHint: null, ...(state.notice === this.warned ? { notice: null } : {}) }
+    const cause = mesh.failure(first)
+    const guidance = cause && VOICE_HINTS[cause]
+    if (guidance) return { failed, voiceHint: guidance }
     const voiceHint = this.relayProblem
       ? 'Voice relay settings are unavailable. Retry voice or use chat.'
       : hasTurn(this.relay)

@@ -1,5 +1,5 @@
 import type { MeetingAct, MeetingEvent, MeetingPerson } from '@permitzip/bim-sync/meetings'
-import type { MeshCallbacks } from '@permitzip/bim-meetings/mesh'
+import type { MeshCallbacks, VoiceFailure } from '@permitzip/bim-meetings/mesh'
 
 const mockTalk: { report?: (talking: boolean) => void; stopped: number } = { stopped: 0 }
 jest.mock('@permitzip/bim-meetings/talking', () => ({
@@ -22,6 +22,7 @@ class MockMesh {
   silence = (id: string, on: boolean) => { this.silenced.set(id, on) }
   setIceServers = (next: unknown) => { this.ice = next }
   retry = jest.fn(() => 1)
+  failure = jest.fn((): VoiceFailure | null => null)
   receive = jest.fn(() => Promise.resolve())
   microphone = () => this.mic
   muted = () => this.mic === null
@@ -36,6 +37,7 @@ class MockMesh {
   close = () => { this.closed = true }
 }
 jest.mock('@permitzip/bim-meetings/mesh', () => ({
+  hasTurn: jest.requireActual<typeof import('@permitzip/bim-meetings/mesh')>('@permitzip/bim-meetings/mesh').hasTurn,
   connections: (...args: ConstructorParameters<typeof MockMesh>) => new MockMesh(...args),
 }))
 
@@ -410,4 +412,21 @@ test('an empty or discovery-only refresh never downgrades an existing guest rela
   expect(mesh.ice).toEqual(turn.iceServers)
   expect(mesh.relayed).toEqual(['g'])
   expect(room.snapshot()?.direct).toBe(false)
+})
+
+test.each([
+  ['signaling', /No voice setup message/],
+  ['relay', /no relay address/],
+  ['encryption', /encrypted voice/],
+  ['negotiation', /update both browsers/],
+  ['network', /Wi-Fi/],
+] as const)('voice guidance reports the observed %s stage even when someone is muted', async (cause, expected) => {
+  const { room, mesh } = await joined()
+  room.receive(entered('a', [person('a', { muted: false }), person('b')]))
+  mesh().failed = ['b']
+  mesh().failure.mockReturnValue(cause)
+  mesh().callbacks.state()
+  expect(room.snapshot()?.voiceHint).toMatch(expected)
+  room.receive({ kind: 'gone', id: 'b' })
+  expect(room.snapshot()?.voiceHint).toBeNull()
 })
