@@ -13,6 +13,7 @@ import { INSTALL_STATUS_KEY_SHEET } from "./install-status-key";
 import { BID_PACKAGES_SHEET } from "./bid-packages";
 import { STAGE_MEMBERSHIP_SHEET } from "./stage-membership";
 import { INSTALL_SEQUENCE_SHEET } from "./install-sequence";
+import { REFERENCE_AREA_SHEET } from "./reference-area";
 import { GATE_COMPARISON_SHEET } from "./gate-comparison";
 
 /**
@@ -101,6 +102,7 @@ const KERNEL_CALC_SHEETS: ReadonlyMap<string, CalcSheetTemplateRow> = new Map([
   [BID_PACKAGES_SHEET.id, BID_PACKAGES_SHEET],
   [INSTALL_SEQUENCE_SHEET.id, INSTALL_SEQUENCE_SHEET],
   [STAGE_MEMBERSHIP_SHEET.id, STAGE_MEMBERSHIP_SHEET],
+  [REFERENCE_AREA_SHEET.id, REFERENCE_AREA_SHEET],
   [GATE_COMPARISON_SHEET.id, GATE_COMPARISON_SHEET],
 ]);
 

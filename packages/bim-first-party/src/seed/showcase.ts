@@ -235,6 +235,7 @@ import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
 import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
+import { showcaseReferenceAreaPlate } from "./showcase-reference-area";
 import { showcaseLoadBasisTable } from "./showcase-load-basis";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
@@ -554,6 +555,7 @@ import { showcaseFloorCoverageSheet } from "./showcase-floor-coverage";
 import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
+import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
 import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
 import { showcaseOptionReviewSheet } from "./showcase-option-review-sheet";
@@ -9074,6 +9076,8 @@ function buildShowcase(modelId: string): ModelState {
 
   m = showcaseAssetBasisPlate(m, runCmds);
   m = showcaseFireEvidencePlate(m, runCmds);
+  // G-929: an area recorded on a linked PDF page as two outlines less a shaft (#2344).
+  m = showcaseReferenceAreaPlate(m, runCmds);
   // G-942's second table (#2348): the electrical load basis for receptacle R-04, a pump with an unlinked schedule pin and an excluded future line.
   m = runCmds(m, showcaseLoadBasisTable(m));
   m = runCmds(m, [
@@ -10030,6 +10034,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDesignOptionsSheet());
   // G-977: a design value report, a live block reading what two recorded decisions changed each time it is drawn.
   m = runCmds(m, showcaseDesignValueSheet());
+  // S-701 (#2318): ASCE 7-22 equivalent lateral force base shear, a live block whose site and table values carry their sources.
+  m = runCmds(m, showcaseSeismicBaseShearSheet());
   // M-330: two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.

@@ -3577,7 +3577,7 @@ export default defineScript({
   },
   {
     name: "ctx.calcs",
-    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018). Each has an id, a title, whether it reads the model, and `references`: how many reference cases check it against a value worked out some other way, by kind (`published` worked example, `hand` calculation, `other_tool`), or `{ count: 0, kinds: {} }` when none yet. Tell the person which it is. A reference case shows agreement on one input, not that the calc is right everywhere. Example `calc-reference-cases`.",
+    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018), seismic base shear (ASCE 7-22 equivalent lateral force). Each has an id, a title, whether it reads the model, and `references`: how many reference cases check it against a value worked out some other way, by kind (`published` worked example, `hand` calculation, `other_tool`), or `{ count: 0, kinds: {} }` when none yet. Tell the person which it is. A reference case shows agreement on one input, not that the calc is right everywhere. Example `calc-reference-cases`.",
     signature: "calcs(): readonly { id: string; title: string; domain: string; summary: string; readsModel: boolean; references: { count: number; kinds: { published?: number; hand?: number; other_tool?: number } } }[]",
     example: layout(`    const duct = ctx.calcs().find((c) => c.id === "mech.duct_friction");\n    if (!duct) throw new Error("No duct friction calc here.");\n    ctx.label(duct.references.count > 0 ? \`\${duct.title}: \${duct.references.count} reference cases\` : \`\${duct.title}: no reference case yet\`);\n    building.level(ctx, { name: "Roof", elevation: units.ft(30) });`),
     topics: ["calculation", "calcs", "list calculations", "engineering calc", "code calc", "reference case", "checked against", "hand check", "worked example", "verified calc", "calc references"],
@@ -4283,10 +4283,25 @@ export default defineScript({
   },
   {
     name: "documents.recordReferenceMeasurement",
-    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff.",
-    signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points: { x: number; y: number }[] }): string",
+    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net.",
+    signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string",
     example: layout(`${REFERENCE_PDF}\n    documents.recordReferenceMeasurement(ctx, measurement);`),
-    topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement"],
+    topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement", "area deductions", "deduct a shaft", "area with holes", "net area"],
+  },
+  {
+    name: "documents.referenceMeasurement",
+    summary: "Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out. Null when the page has no measurement by that id. Put the page's id in reads.ids.",
+    signature: "referenceMeasurement(ctx: ScriptContext, underlayId: string, measurementId: string): ReferenceMeasurementReading | null",
+    example: layout(`${REFERENCE_PDF}
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    const id = documents.recordReferenceMeasurement(ctx, {
+      ...measurement, kind: "area", label: "Floor less a shaft", points: undefined,
+      outlines: [rect(20, 20, 120, 80), rect(140, 20, 220, 80)], deductions: [rect(40, 40, 60, 60)],
+    });
+    const row = documents.referenceMeasurement(ctx, underlayId, id);
+    ctx.report("Area", { gross: row?.gross, deducted: row?.deducted, net: row?.quantity });`),
+    topics: ["PDF", "takeoff", "reference measurement", "area deductions", "net area", "gross area", "read back measurement", "G-929"],
+    searchPhrases: ["area less a shaft from a pdf", "net floor area with holes from a drawing", "subtract a courtyard from a measured area"],
   },
   {
     name: "documents.reviewReferenceMeasurement",
@@ -4660,6 +4675,13 @@ export default defineScript({
     signature: "vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>",
     example: kitExampleSource("check-vehicle-steer"),
     topics: ["vehicle steer", "crab steering", "articulated", "differential drive", "Mecanum", "turning circle", "swept path", "checks.vehicleSteer", "replay"],
+  },
+  {
+    name: "checks.blindShade",
+    summary: "Check a declared guided blind or pleated shade over two driver ranges in a 2D section. Use typed length measures for dimensions, projected obstacles and shade rail heights; normalized to millimetres (for example units.mm(52)). Blind drivers are fold count and tan(tilt/2) between 0 and 1; shade drivers are the top and bottom rail heights, down positive. met checks the full declared box; short witnesses a height or rail-order limit. Outer-envelope overlap is not proof of material contact and can only remain not_proven. No model read, forces, skew, fabric stretch or actual contact claim. Pass { witness } to replay the strict SHA384-bound flex receipt against the current declaration without a new solve.",
+    signature: "blindShade(input: FlexPaveInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: FlexPaveCheck }>",
+    example: kitExampleSource("check-blind-shade"),
+    topics: ["blind", "pleated shade", "fold", "height limit", "outer envelope", "checks.blindShade"],
   },
   {
     name: "checks.heldTrack",
@@ -6042,6 +6064,13 @@ export default defineScript({
       'clashReport(ctx: ScriptContext, spec?: ClashCheckSpec & { compare?: boolean; detail?: "summary" | "compact" | "full"; offset?: number }): ClashReport',
     example: route(`${DUCTS}\n    const report = checks.clashReport(ctx, { scope: "touched", compare: true, types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });\n    ctx.report("clashes", report);`, "{ all: true }"),
     topics: ["ceiling-no-opening", "ceiling-riser-opening", "part through ceiling", "ceiling opening size", "ladder through ceiling", "ceiling penetration", "duct-ceiling-clearance", "duct through ceiling", "sloped ceiling clearance", "next page of findings", "more than 100 findings", "offset", "next_offset", "id prefix", "no-host", "device above the ceiling", "sensor without a ceiling", "light without a ceiling", "hosting", "diffuser without a ceiling", "air terminal host", "duct-tap-overhang", "takeoff overhang", "tap rim", "equipment-air-clearance-missing", "missing clearance", "equipment screen", "condenser clearance", "clash", "clash report", "duplicate footprint", "coincident elements", "duplicate pipe", "nearby family", "not checked", "not_checked", "open end", "connector-open-end", "connectors", "linked ifc", "linked clash", "ifc clash", "coordination", "bim_run_script", "clearance", "summary", "wall junction", "vertical roof clearance", "wall base", "wall top", "slab underside", "slab attachment", "onlyRules", "named rules", "venting check", "code check", "min_severity", "minSeverity", "severity", "clash scope", "scope changed", "touched", "type edit", "placed parts", "structure", "structural clash", "member clash", "beam through column", "precast", "bearing length", "seat", "double tee", "ledge", "unsupported beam end", "beam end on nothing", "cantilever", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported", "beam pocket"],
+  },
+  {
+    name: "checks.clearanceEvidence",
+    summary: "Why a soft clash passed or failed: the numbers behind one pair, read the way clash-soft reads it. Give two element ids (two ducts, a duct and a slab or beam). `status` is `measured` (on both bodies' solids), `broad_phase_only` (a body is known only by its box, or by an envelope round its lofts, so `gap` is to that: the real gap is at least that), `unread` (a body's solid could not be worked out: not clear) or `unsupported` (the check does not compare the pair: the same element, pieces joined end to end, phases that never stand together, an analytical stand-in, or an element with no body). Each body says how it was read: `exact`, `sampled` (a round or oval section on 12 corners on its curve, with `facet`, how far the curve can stand outside them), `mesh`, `envelope`, `box`, `unread` or `none`, and whether it is a service or structure. `clearance` is the one the check holds the pair to (1 in. between services, 2 in. to structure; set softClearance or structureClearance, as a length like units.in(1), to read another). `gap` is measured on the solids, the most the real gap can be, and `least` the least it can be: equal for exact bodies, less for round ones. `overlap` is the depth where the solids overlap. A sloped floor is measured on its own plane, exactly, and a slab cut into pieces as one slab. Numbers are at full precision: round them only to print. It tests nothing and changes nothing: compare `least` with `clearance`. Needs reads: { all: true }. On the Showcase, G-465 prints the same read for two ducts live (field clearance.evidence).",
+    signature: "clearanceEvidence(ctx: ScriptContext, spec: ClearanceEvidenceSpec): ClearanceEvidence",
+    example: kitExampleSource("clearance-evidence"),
+    topics: ["clearance evidence", "why did the clash pass", "why a soft clash", "soft clash", "clearance", "gap", "least gap", "round duct", "12-sided", "facet", "exact", "broad phase", "box only", "unread body", "not measured", "sloped slab", "duct and slab", "G-465"],
   },
   {
     name: "checks.partInventory",

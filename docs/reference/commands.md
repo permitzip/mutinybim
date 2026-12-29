@@ -1613,7 +1613,9 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - expectedMmPerUnit: number
 - kind: "count"|"length"|"area"
 - pageSize: { x: number; y: number }
-- points: { x: number; y: number }[]
+- points?: { x: number; y: number }[]
+- outlines?: { x: number; y: number }[][]
+- deductions?: { x: number; y: number }[][]
 
 ## redraw_spaces_in_region
 

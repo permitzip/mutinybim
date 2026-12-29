@@ -1874,6 +1874,7 @@ describe("createShowcaseDemoModel", () => {
       "G-926",
       "G-927",
       "G-928",
+      "G-929",
       "G-930",
       "G-931",
       "G-932",
@@ -2109,6 +2110,7 @@ describe("createShowcaseDemoModel", () => {
       "S-656",
       "S-657",
       "S-660",
+      "S-701",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2247,6 +2249,22 @@ describe("createShowcaseDemoModel", () => {
         // One part down and raised: its hoses follow both of its bodies.
         const svg = sceneToSvg(scene);
         for (const mark of ["ARM-1", "ARM-2", "FOX-1"]) expect(svg).toContain(mark);
+        // The print renderer deliberately substitutes NBSP for note spaces.
+        // Match text within this exact note, not unrelated SVG attributes or geometry.
+        const note = svg.match(/<g\s[^>]*data-note-id="note-g449-blind-shade"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+        const printed = Array.from(note.matchAll(/<text\s[^>]*>([\s\S]*?)<\/text>/g), m => (m[1] ?? "").replace(/\u00a0/g, " ")).join("\n");
+        for (const text of [
+          "RECORDED 2D BLIND AND SHADE CHECKS", "SPACE MEETS: MET (CERTIFIED).",
+          "40 mm INTERIOR: SHORT (HEIGHT-VIOLATION).", "40 mm END ONLY: MET (CERTIFIED).",
+          "OUTER ENVELOPE ONLY: NOT PROVEN (OUTER-OVERLAP).", "PLEATED SHADE MEETS: MET (CERTIFIED).",
+          "CROSSED RAILS: SHORT (RAIL-ORDER).",
+        ]) expect(printed).toContain(text);
+        const proof = sheetProof(model, sh.id, { projectName: "MutinyBIM Showcase" });
+        expect(proof.findings).toEqual([]);
+        expect(proof.counts).toEqual({
+          collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0,
+          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0,
+        });
         const arm = model.elements["showcase-skins-arm-up"];
         const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
         const [hoses] = type?.kind === "part_type" ? partDrawnSkins(type.definition) : [];
@@ -3162,6 +3180,13 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["Preserved", "Changed", "Unread", "Not carried"]) expect(printed).toContain(drawingCaps(text));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g934-ifc-import-checks")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-929") {
+        // The linked floor plate page and the handoff row of its area less the shaft (showcase-reference-area.test.ts).
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        for (const text of ["REFERENCE AREA FROM THE PAGE", "200.00 m²", "6.00 m²", "194.00 m²", "SHAFT"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g929-reference-area")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-942") {
         // The linked fire basis page and the fire evidence table, read on the saved model (showcase-fire-evidence.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3178,6 +3203,12 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["3 FINDINGS", "2 CHANGED", "NO FINDINGS", "1 CHANGED"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g947-risk-changes")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "S-701") {
+        // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

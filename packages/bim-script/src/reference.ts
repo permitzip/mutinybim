@@ -5914,6 +5914,15 @@ type FirePerformance =
 type RecordedFirePerformance =
   | { readonly kind: "resistance"; readonly duration: HandoffValue<"time">; readonly criteria: string }
   | Extract<FirePerformance, { kind: "reaction_to_fire" }>;
+/** One reference measurement as stored on its linked PDF page (documents.referenceMeasurement). */
+export interface ReferenceMeasurementReading {
+  readonly id: string; readonly label: string; readonly kind: "count" | "length" | "area";
+  /** For an area with deductions, the outlines' area less them. */
+  readonly quantity: Measure;
+  readonly gross: Measure | null; readonly deducted: Measure | null;
+  readonly outlines: number; readonly deductions: number;
+  readonly review: "pending" | "accepted" | "omitted"; readonly reviewNote: string | null;
+}
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
   readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
@@ -10048,6 +10057,27 @@ export type VehicleSteerWitnessCheck =
   | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
       readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
   | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
+type FlexPaveBox = readonly [readonly [number, number], readonly [number, number]];
+type FlexMeasureBox = readonly [readonly [Measure, Measure], readonly [Measure, Measure]];
+type FlexPaveBase = {
+  readonly obstacles: readonly FlexMeasureBox[];
+  readonly folds: number;
+  readonly layer: Measure;
+  readonly foldReach: Measure;
+  readonly deployed: Measure;
+  readonly halfDepth: Measure;
+  readonly allowance: Measure;
+  readonly heightLimit: Measure;
+  readonly maxDepth: number;
+};
+/** Caller-declared guided blind or pleated shade, in a typed 2D section. */
+export type FlexPaveInput = FlexPaveBase & (
+  | { readonly kind: "blind"; readonly driver: FlexPaveBox }
+  | { readonly kind: "shade"; readonly driver: FlexMeasureBox }
+);
+export type FlexPaveCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: "certified" | "height-violation" | "rail-order" | "outer-overlap" | "interval-limit" | "invalid-input" }
+  | { readonly ok: false; readonly reason: "shape" | "stale" | "proof" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
@@ -10336,6 +10366,40 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBefo
   closest: { obstacleId: string; piece: string; gapMm: number } | null;
   halt: { reason: "invalid-input" | "steering-lock"; segment: number | null; detail: string } | null;
   assumes: string;
+}
+/** checks.clearanceEvidence input (#2316). */
+export interface ClearanceEvidenceSpec {
+  readonly first: string;
+  readonly second: string;
+  /** Between services (default 1 in.). */
+  readonly softClearance?: Measure;
+  /** To architecture and structure (default 2 in.). */
+  readonly structureClearance?: Measure;
+}
+/** How one body of the pair was measured. */
+export interface ClearanceEvidenceBody {
+  readonly id: string;
+  readonly name: string;
+  readonly role: "structure" | "service" | null;
+  /** exact | sampled (round or oval on 12 corners on its curve) | mesh | envelope (round its lofts) | box (box only) | unread | none (no body). */
+  readonly read: "exact" | "sampled" | "mesh" | "envelope" | "box" | "unread" | "none";
+  /** With sampled: how far its real surface can stand outside the corners. */
+  readonly facet?: Measure;
+}
+/** The numbers behind one pair's clearance. It tests nothing: compare least with clearance. */
+export interface ClearanceEvidence {
+  readonly status: "measured" | "broad_phase_only" | "unread" | "unsupported";
+  readonly first: ClearanceEvidenceBody;
+  readonly second: ClearanceEvidenceBody;
+  /** The clearance the soft clash check holds this pair to; null when not measured. */
+  readonly clearance: Measure | null;
+  /** measured: on the solids, the most the real gap can be. broad_phase_only: between boxes or envelopes, the least it can be. */
+  readonly gap?: Measure;
+  /** measured: the least the real gap can be; equal to gap when both bodies are exact. */
+  readonly least?: Measure;
+  /** measured: how deep the solids overlap, when they do. */
+  readonly overlap?: Measure;
+  readonly note: string;
 }
 export interface ClashReport {
   /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */

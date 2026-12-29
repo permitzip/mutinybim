@@ -14163,6 +14163,43 @@ export default defineScript({
 });
 ```
 
+## Check the space a guided blind and pleated shade take up
+
+Replays the six declared G-449 section checks: a full-travel pass, an interior height shortfall even though the terminal fold meets, an outer-envelope overlap that is not proven contact, a pleated shade pass, and crossed rails. Uses typed lengths and independent receipts; reads no model geometry and changes nothing.
+
+Run it: `npm run example -- check-blind-shade`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-blind-shade.ts`](../../packages/bim-script/examples/check-blind-shade.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Declared blind section: fit, height shortfall and outer-envelope overlap. No model edits. */
+import { checks, defineScript, units, type FlexPaveInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a proposed blind with a lower height limit and a projected obstacle." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const mm = units.mm;
+    const blind: FlexPaveInput = { kind: "blind", driver: [[0, 8], [0, 1]], obstacles: [[[mm(100), mm(120)], [mm(0), mm(200)]]],
+      folds: 8, layer: mm(4), foldReach: mm(22), deployed: mm(200), halfDepth: mm(16), allowance: mm(1), heightLimit: mm(52), maxDepth: 4 };
+    const shade: FlexPaveInput = { kind: "shade", driver: [[mm(15), mm(22)], [mm(120), mm(130)]], obstacles: [[[mm(50), mm(70)], [mm(0), mm(200)]]],
+      folds: 1, layer: mm(0), foldReach: mm(0), deployed: mm(0), halfDepth: mm(12), allowance: mm(2), heightLimit: mm(130), maxDepth: 4 };
+    const cases: readonly [string, FlexPaveInput][] = [
+      ["Space meets", blind], ["40 mm interior", { ...blind, heightLimit: mm(40) }],
+      ["40 mm end only", { ...blind, driver: [[8,8],[0,1]], heightLimit: mm(40) }],
+      ["Outer envelope only", { ...blind, obstacles: [[[mm(0), mm(3)], [mm(0), mm(3)]]] }], ["Pleated shade meets", shade],
+      ["Crossed rails", { ...shade, driver: [[mm(15),mm(22)],[mm(5),mm(10)]] }],
+    ];
+    for (const [label, input] of cases) {
+      const { witness } = await checks.blindShade(input);
+      const { check } = await checks.blindShade(input, { witness });
+      ctx.report(label, check.ok ? { verdict: check.verdict, stop: check.stop } : { rejected: check.reason });
+    }
+  },
+});
+```
+
 ## Check a spring return and its crank pin
 
 On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.
@@ -23106,6 +23143,69 @@ export default defineScript({
 });
 ```
 
+## Why a soft clash passed or failed
+
+Draws a 20 x 12 in. supply duct with a 12 in. round return-air duct beside its bottom corner and a rectangular return-air duct beside its other side, each with a real gap of 22 mm, inside the 1 in. clearance. Runs the soft clash check, then checks.clearanceEvidence on each pair: how each body was measured, the clearance, the gap on the solids and the least the real gap can be. The round pair's corners clear 1 in. and its least gap does not; the rectangular pair is exact. Set gap_mm to 30 and both pass.
+
+Run it: `npm run example -- clearance-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/clearance-evidence.ts`](../../packages/bim-script/examples/clearance-evidence.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why a soft clash passed or failed: the numbers behind one pair.
+ *
+ * checks.clashes says whether a pair is too close. checks.clearanceEvidence
+ * says why, the way the soft clash check reads the pair: how each body was
+ * measured (exact, or a round section on 12 corners on its curve and how far
+ * the curve can stand outside them), the clearance the check holds the pair
+ * to, the gap measured on the solids and the least the real gap can be. It
+ * tests nothing and changes nothing.
+ *
+ * This draws a 20 x 12 in. supply duct, a 12 in. round return-air duct beside
+ * its bottom corner with a real gap of `gap_mm` (22 mm by default, inside the
+ * 1 in. clearance between services), and a rectangular return-air duct the
+ * same distance off its other side. The round pair is reported though its
+ * corners clear 1 in.: its least gap is inside. The rectangular pair is exact.
+ * Set `gap_mm` to 30 and both pass.
+ *
+ * Run it: `npm run example -- clearance-evidence`. On the Showcase, sheet
+ * G-465 prints the same read for two ducts, live.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+/** A point in mm from a corner well away from anything else on the model. */
+const at = (x: number, y: number) => ({ x: mm(-121_920 + x), y: mm(-91_440 + y) });
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: { gap_mm: { type: "number", label: "Real gap from each return duct to the supply duct, mm", default: 22, min: 5, max: 60 } },
+  notes: { publicNote: "Draw two return ducts just inside the clearance of a supply duct and read why the soft clash check reports each." },
+  run(ctx, { gap_mm }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const supply = { width: 20 * 25.4, height: 12 * 25.4, centre: 8 * 304.8 };
+    const round = 12 * 25.4;
+    // The round duct's centre stands off the supply duct's bottom corner by the same across and down.
+    const off = (gap_mm + round / 2) / Math.SQRT2;
+    const run = (id: string, kind: string, size: ReturnType<typeof routes.rect>, y: number, z: number) =>
+      routes.along(ctx, { level, domain: "duct", size, system: { id, kind, name: id }, height: mm(z), points: [{ ...at(0, y), height: mm(z) }, { ...at(16 * 304.8, y), height: mm(z) }] });
+    const sa = run("Evidence example supply", "supply_air", routes.rect(mm(supply.width), mm(supply.height)), 0, supply.centre);
+    const roundRa = run("Evidence example round return", "return_air", routes.round(mm(round)), supply.width / 2 + off, supply.centre - supply.height / 2 - off);
+    const rectRa = run("Evidence example rect return", "return_air", routes.rect(mm(8 * 25.4), mm(supply.height)), -(supply.width / 2 + gap_mm + 4 * 25.4), supply.centre);
+
+    const soft = checks.clashes(ctx, { types: ["soft"], ids: [sa.segment(1)], involving: true, scope: "all" });
+    ctx.report("Soft clash check", soft.length ? soft.map((f) => f.message) : "No finding");
+    const roundPair = checks.clearanceEvidence(ctx, { first: roundRa.segment(1), second: sa.segment(1) });
+    const rect = checks.clearanceEvidence(ctx, { first: rectRa.segment(1), second: sa.segment(1) });
+    ctx.report("Why: round return and supply", roundPair);
+    ctx.report("Why: rectangular return and supply", rect);
+    const verdict = (e: typeof rect) => e.status !== "measured" ? e.status : e.least && e.clearance && e.least.value < e.clearance.value ? "inside the clearance" : "clear";
+    ctx.label(`At ${gap_mm} mm: round pair ${verdict(roundPair)}, rectangular pair ${verdict(rect)}`);
+  },
+});
+```
+
 ## Duct bank and conduit
 
 A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.
@@ -24844,6 +24944,59 @@ export default defineScript({
       ],
     };
     ctx.report("Declared source paths to saved load", electrical.comparePowerVariants(ctx, spec));
+  },
+});
+```
+
+## An area from a PDF page, less a shaft (G-929)
+
+Records the Showcase's synthetic Level 2 floor plate page as one area: two wings as outlines and the shaft as a deduction. Reports the gross, deducted and net areas. The measurement stays pending and the model's quantities are unchanged.
+
+Run it: `npm run example -- reference-area-deductions --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/reference-area-deductions.ts`](../../packages/bim-script/examples/reference-area-deductions.ts).
+
+```ts
+/**
+ * An area taken from a linked PDF page in pieces, less its holes (Showcase sheet G-929). The synthetic floor plate
+ * page on Level 2 has two wings and a shaft. One measurement records both wings as outlines and the shaft as a
+ * deduction; the kernel measures it and keeps the gross and deducted areas beside the net. It stays pending until a
+ * person reviews it, and it never changes the model's own quantities. On a model without that page, the script links
+ * the same synthetic page to the first level first.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["underlay-g929-floor-plate"] },
+  parameters: {},
+  run(ctx) {
+    // The page's saved digest and its calibrated scale (one page unit is 100 mm). Points are page units from the lower left.
+    const digest = "sha256:" + "7d3a".repeat(16);
+    let underlayId = "underlay-g929-floor-plate";
+    if (ctx.model.find(underlayId)?.kind !== "drawing_underlay") {
+      const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      underlayId = ctx.id("floor-plate");
+      ctx.edit({
+        type: "place_underlay", underlayId, levelId, opacityPct: 0,
+        source: { format: "pdf", provider: "example.synthetic", ref: "floor-plate", name: "Synthetic floor plate", page: 1, sourceDigest: digest },
+      });
+      ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 8 }, b: { x: 120, y: 8 }, distanceMm: 10_000 } });
+    }
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    ctx.label("Measure the floor plate from the linked page, less the shaft");
+    ctx.note({ publicNote: "Recorded the floor plate area from the linked page, less the shaft, for review." });
+    const id = documents.recordReferenceMeasurement(ctx, {
+      underlayId, expectedDigest: digest, expectedMmPerUnit: 100, pageSize: { x: 300, y: 160 },
+      kind: "area", label: "Floor plate less the shaft (script)",
+      outlines: [rect(20, 20, 140, 120), rect(160, 20, 260, 100)],
+      deductions: [rect(40, 40, 60, 70)],
+    });
+    const row = documents.referenceMeasurement(ctx, underlayId, id);
+    if (!row) throw new Error("The measurement was not recorded.");
+    const m2 = (m: typeof row.quantity | null) => m ? Math.round(units.in_(m, "m2") * 100) / 100 : null;
+    ctx.report("Floor plate from the page", {
+      outlines: row.outlines, deductions: row.deductions,
+      grossM2: m2(row.gross), deductedM2: m2(row.deducted), netM2: m2(row.quantity), review: row.review,
+    });
   },
 });
 ```
@@ -43259,6 +43412,87 @@ export default defineScript({
     ctx.report("By domain", [...byDomain].sort(([a], [b]) => a.localeCompare(b)).map(([domain, row]) => ({ domain, ...row })));
     const manning = calcs.find((c) => c.id === "civil.manning_full_capacity");
     if (manning) ctx.report("Storm pipe capacity", manning.references.count > 0 ? `${manning.title}: ${manning.references.count} reference case(s)` : `${manning.title}: none yet`);
+  },
+});
+```
+
+## Seismic base shear (ASCE 7-22 equivalent lateral force)
+
+Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: the period, Cs and the limit that sets it, and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).
+
+Run it: `npm run example -- seismic-base-shear`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/seismic-base-shear.ts`](../../packages/bim-script/examples/seismic-base-shear.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Seismic base shear by the equivalent lateral force procedure of ASCE 7-22
+ * §12.8, with `ctx.calc`, then the same calc as a live block on a new sheet.
+ *
+ * Every number from a hazard report or a code table goes in with its source
+ * (`{ value, source }`); the calc builds none in and refuses a value without
+ * one. These values are synthetic: put in the project's own, and compare the
+ * result with a hand calculation from the same inputs. The calc carries three
+ * hand-worked reference cases (`ctx.calcs()` counts them). Without S1 the S1
+ * floor (Eq. 12.8-6) reads "not checked", never zero.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- seismic-base-shear`.
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const SITE = "Synthetic site value (use the project's hazard report)";
+const site = (value: number) => ({ value, source: SITE });
+const table = (value: number, where: string) => ({ value, source: `${where} (example value)` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-791", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Seismic base shear on a new sheet");
+    ctx.note({ publicNote: "Work the ASCE 7-22 equivalent lateral force base shear for a synthetic frame and print it on a new sheet as a live block." });
+    // A 100 ft steel moment frame, W = 6,000 kip. Ta = Ct·hn^x.
+    const inputs = {
+      sds_g: site(1.0), sd1_g: site(0.6), s1_g: site(0.5), tl_s: site(8),
+      r: table(8, "ASCE 7-22 Table 12.2-1, steel special moment frame"),
+      ie: table(1.0, "ASCE 7-22 Table 1.5-2, Risk Category II"),
+      ct: table(0.028, "ASCE 7-22 Table 12.8-2, steel moment-resisting frame"),
+      x: table(0.8, "ASCE 7-22 Table 12.8-2, steel moment-resisting frame"),
+      hn_ft: 100,
+      w_kip: 6000,
+    };
+    const res = ctx.calc({ calc: "struct.asce7_seismic_base_shear", inputs });
+    if (!res.ok) throw new Error(res.reason);
+    const shown = (key: string) => {
+      const v = res.run.values.find((x) => x.key === key);
+      if (!v) return "missing";
+      return v.value === null ? "not checked" : `${v.value}${v.unit && v.unit !== "ratio" ? ` ${v.unit}` : ""}`;
+    };
+    const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_base_shear")?.references.count ?? 0;
+    ctx.report("Seismic base shear (ASCE 7-22 §12.8)", {
+      t: shown("t"),
+      cs: shown("cs"),
+      cs_governs: shown("cs_governs"),
+      base_shear: shown("base_shear"),
+      s1_floor: shown("cs_min_s1"),
+      reference_cases: checked,
+      warnings: res.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    // Leave S1 out: its floor is not checked, and the run says so.
+    const { s1_g: _s1, ...withoutS1 } = inputs;
+    const noS1 = ctx.calc({ calc: "struct.asce7_seismic_base_shear", inputs: withoutS1 });
+    if (!noS1.ok) throw new Error(noS1.reason);
+    ctx.report("Without S1", noS1.run.issues.filter((i) => i.severity === "warning").map((i) => i.message));
+
+    // The same inputs as a live block: flat options, each value's source beside it as <key>_source.
+    const flat: Record<string, string | number> = { mark: "Synthetic 100 ft frame", hn_ft: inputs.hn_ft, w_kip: inputs.w_kip };
+    for (const key of ["sds_g", "sd1_g", "s1_g", "tl_s", "r", "ie", "ct", "x"] as const) {
+      flat[key] = inputs[key].value;
+      flat[`${key}_source`] = inputs[key].source;
+    }
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SEISMIC BASE SHEAR (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_base_shear", { x: units.mm(40), y: units.mm(30) }, { title: "SEISMIC BASE SHEAR (SYNTHETIC CASE)", options: flat });
   },
 });
 ```
