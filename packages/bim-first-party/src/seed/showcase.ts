@@ -286,6 +286,7 @@ import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
+import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
 import { showcaseStructuralReinforcement } from "./showcase-structural-reinforcement";
@@ -9336,6 +9337,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFinishSchedule());
   // P-134: the building's own hot water return, followed.
   m = runCmds(m, showcaseHotWaterLoop());
+  m = runCmds(m, airRing());
+  m = runCmds(m, airRingSheet(m));
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.
@@ -11049,6 +11052,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWetNetwork("fp604"));
   m = runCmds(m, [showcaseWetMarker(m)]);
   m = runCmds(m, showcaseWetSheet(m, "fp604"));
+  m = runCmds(m, showcaseWetNetwork("fp607"));
+  m = runCmds(m, showcaseWetSheet(m, "fp607"));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
