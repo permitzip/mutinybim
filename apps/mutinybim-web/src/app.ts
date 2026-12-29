@@ -1337,8 +1337,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!editor) throw new Refusal(404, NO_FILE);
       const data = JSON.stringify({ title: item.title, company: item.company, drawings: !!item.file }).replace(/</g, "\\u003c");
       const ancestors = preview ? "'none'" : "https: 'self'";
+      // Match VisualAssetManager's pinned Draco and KTX2 paths without permitting arbitrary remote assets.
+      const decoders = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/ https://unpkg.com/three@0.187.0/examples/jsm/libs/basis/";
       return html(res, 200, editorHtml(item.title, data, "system"), { ...headers,
-        "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors " + ancestors,
+        "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: " + decoders + "; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors " + ancestors,
         "permissions-policy": "camera=(), microphone=(), geolocation=()",
       });
     }
