@@ -107,6 +107,9 @@ export interface ExportMaterial {
    * Absent at 1 or below.
    */
   readonly emissiveStrength?: number;
+  /** Optical properties of the resolved finish, used by presentation renders. */
+  readonly ior?: number;
+  readonly transmission?: number;
   /** The material id a Realistic view draws in its place, at its real size. Written to a glTF file as `extras.finish`. */
   readonly finish?: string;
 }
@@ -937,6 +940,7 @@ function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface, m
     doubleSided: surface.group === "translucent",
     alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
     ...(mat ? emissionOf(mat) : {}),
+    ...(mat?.transmission !== undefined ? { transmission: clamp01(mat.transmission, 0), ior: mat.ior ?? 1.5 } : {}),
   };
 }
 
