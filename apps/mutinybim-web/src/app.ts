@@ -3454,6 +3454,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),
+    ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc && uploads ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     runAnalyses: thermalAnalysisRunner,
     ...(figures ? { figures } : {}),

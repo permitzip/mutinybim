@@ -1639,3 +1639,45 @@ The owner can let people without an account walk, play and talk in a building. I
 - **Taking someone out.** Removing a guest from the meeting puts them out of the building too, and the link lets nobody else in. Copy a new one to invite more people. Guests type their own names and nobody checks them, so they always say "guest". Never use one to approve anything.
 - **Voice.** It is encrypted as it is for members ([CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md#exception-project-meeting-voice)). With a relay ([Meetings](#meetings)), a guest and the people they talk to never learn each other's internet address. Without one, voice connects browsers directly, and the pages say so.
 - **Where they start.** The 3D view the owner has open, else a view with the ID `guest-start` (`rendering.walkthroughPreset` can make one), else the 3D model as everyone opens it. A link tied to a view stops sending copies if the view disappears, becomes private or loses its template. Choose a shared 3D view and open a new link. While a link is open, copying it from a plan or a sheet gives the same link. Copying it from another 3D view is refused, so nobody shares one view and sends another: end the link first.
+
+### Share a PDF through hosted MCP
+
+On hosts with file uploads enabled, call `bim_script_reference({topic:"pdf-upload"})`.
+The built-in script runs only on native Main with write access. Files are shared
+across branches. Attach evidence to the appropriate branch in a separate model edit.
+The script sandbox has no access to storage, URLs, local paths or authorization headers.
+
+For example, pass the G-019 fixture `packages/bim-script/examples/fixtures/g19-synthetic-drawing.pdf`
+as a Node Buffer to this client helper. Here `call` returns the parsed JSON tool response.
+
+```js
+async function previewPdf(call, model_id, name, bytes) {
+  const script = { key: "host.pdf-upload", version: "1" };
+  const target = { model_id, branch: "main", script };
+  const check = await call("bim_check_output", target);
+  if (!check.ok) throw Error(check.message);
+  const size = 2 * 1024 ** 2;
+  let next = {};
+  for (let i = 0; i < bytes.length; i += size) {
+    const values = { name, totalBytes: String(bytes.length), ...next };
+    const encoded = bytes.subarray(i, i + size).toString("base64");
+    encoded.match(/.{1,400}/g).forEach((part, j) => { values["part" + j] = part; });
+    const result = await call("bim_run_script", { ...target, values });
+    if (result.status !== "receiving") return result;
+    next = { upload: result.upload, offset: result.offset };
+  }
+  throw Error("Incomplete upload");
+}
+```
+
+Show the file name, size, SHA-384 digest and shared destination. On approval,
+pass `preview.apply_with.args` unchanged to `bim_apply_output`. The host checks
+access again, verifies the stored bytes, then commits the file. Use the resulting
+`assetRef` and `digest` for PDF page evidence. A preview does not edit the model.
+
+Each request carries up to 2 MiB, split into 400-character base64 values. The
+total limit is 32 MiB. Finish one incomplete transfer per person within ten
+minutes and approve the preview within 30 minutes. Transfers are in memory,
+bound to the same session, grant and model. Start again after a host restart.
+Use the browser's Files page for larger PDFs. File extension and header/trailer
+checks do not certify that a PDF is safe or that its contents are correct.
