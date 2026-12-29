@@ -175,6 +175,12 @@ export function profileCovers(outer: readonly Vec2[], inner: readonly Vec2[]): b
   }));
 }
 
+/** Inscribed bore in host stations and heights above the host base, in mm. */
+export function openingBore(el: Opening, elements: Elements): { center: Vec2; radiusMm: number } | undefined {
+  if (!roundOpening(el, elements) || el.width <= 0 || el.height <= 0) return undefined;
+  return { center: { x: el.offset, y: effectiveSillMm(el, elements) + el.height / 2 }, radiusMm: Math.min(el.width, el.height) / 2 };
+}
+
 /** Effective extensions of the cut. A round bore ignores stored rectangular extensions, including on moves. */
 export function openingCutOf(el: OpeningSource, elements: Elements = {}): OpeningCut {
   const v = el.values;
@@ -211,6 +217,18 @@ export function openingHoleSpan(el: Opening, elements: Elements, size: { readonl
   return { a: at - w / 2 - cut.start, b: at + w / 2 + cut.end, lo: lo - cut.below, hi: lo + (size.height ?? el.height) + cut.above };
 }
 
+// A jamb (or head and sill) computed from different inch dimensions can differ by a few
+// floating-point steps. Scale the roundoff allowance to each axis, without rounding the cut.
+function spansOverlap(a: number, b: number, c: number, d: number): boolean {
+  const depth = Math.min(b, d) - Math.max(a, c);
+  return depth > 4 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+}
+
+/** Two wall cuts can share an edge. Only their interiors must stay clear. */
+export function openingHolesOverlap(left: ReturnType<typeof openingHoleSpan>, right: ReturnType<typeof openingHoleSpan>): boolean {
+  return spansOverlap(left.a, left.b, right.a, right.b) && spansOverlap(left.lo, left.hi, right.lo, right.hi);
+}
+
 /**
  * Why the hole around an opening doesn't fit its wall, or null: it can't run past either end of the wall or below
  * the wall's base. `len` is the wall's length.
@@ -232,9 +250,9 @@ export const OPENING_VOID_ROW: HostVoidRow = {
     const w = Math.max(0, el.width);
     const h = Math.max(0, el.height);
     if (w === 0 || h === 0) return null;
-    if (roundOpening(el, elements)) {
-      const sill = effectiveSillMm(el, elements);
-      const profile = roundBore({ x: el.offset, y: sill + h / 2 }, Math.min(w, h));
+    const bore = openingBore(el, elements);
+    if (bore) {
+      const profile = roundBore(bore.center, 2 * bore.radiusMm);
       return { elementId: el.id, hostId: host.id, profile, role: "open" };
     }
     // The hole can reach past the opening on each side (a frame or fitting gap the file draws).
