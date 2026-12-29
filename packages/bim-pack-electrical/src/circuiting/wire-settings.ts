@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { necEdition, parseConductorSize, sizeIndex } from "@permitzip/bim-calc";
-import { elementsOfKind, isDeterminationRecord, linkAdapterId, recordSlots, serviceLinkName, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { determinationSlot, elementsOfKind, isDeterminationRecord, linkAdapterId, recordSlots, serviceLinkName, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { distributionOf } from "../connections/systems";
 import type { MinimumConductors } from "../connections/rules";
@@ -39,11 +39,12 @@ function current(elements: Elements) {
   return null;
 }
 
-const cache = new WeakMap<Elements, BranchWireSettings>();
-export function readBranchWireSettings(elements: Elements): BranchWireSettings {
+const cache = new WeakMap<Elements, { readonly settings: BranchWireSettings; readonly readId: string }>();
+function wireDecision(elements: Elements) {
   const cached = cache.get(elements);
   if (cached) return cached;
-  const raw = current(elements)?.determination.value;
+  const decision = current(elements);
+  const raw = decision?.determination.value;
   let settings = DEFAULT_BRANCH_WIRE_SETTINGS;
   if (typeof raw === "string") {
     try {
@@ -52,8 +53,18 @@ export function readBranchWireSettings(elements: Elements): BranchWireSettings {
       // A malformed imported decision cannot lower the minimum or break a sheet.
     }
   }
-  if (recordSlots(elements)) cache.set(elements, settings);
-  return settings;
+  const result = { settings, readId: decision?.id ?? determinationSlot("model", key) };
+  if (recordSlots(elements)) cache.set(elements, result);
+  return result;
+}
+
+export function readBranchWireSettings(elements: Elements): BranchWireSettings {
+  return wireDecision(elements).settings;
+}
+
+/** Name the record a calculated quantity depends on, even before the first decision. */
+export function branchWireReadId(elements: Elements, rating: number | undefined): string | undefined {
+  return supported(rating) ? wireDecision(elements).readId : undefined;
 }
 
 export function branchWireSettingsCommand(elements: Elements, settings: BranchWireSettings, meta: {
@@ -116,9 +127,10 @@ export function reviewBranchWire(model: ModelState, link: ServiceLink): WireRevi
   if (!supported(ratingA) || (set && (set.material !== "cu" || set.sets !== 1))) return null;
   const settings = readBranchWireSettings(elements);
   const baseline = settings.copper[ratingA];
-  const actual = set?.phaseSize ?? baseline;
+  const stated = set?.phaseSize ?? baseline;
+  const size = parseConductorSize(stated);
+  const actual = size ?? stated;
   const issues: string[] = [];
-  const size = parseConductorSize(actual);
   if (!size) issues.push("Check unrecognized conductor size.");
   else if (actual !== baseline) issues.push(larger(actual, baseline) !== actual
     ? "Below project minimum. Check breaker protection and ampacity."

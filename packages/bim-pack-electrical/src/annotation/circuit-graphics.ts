@@ -1,3 +1,5 @@
+import { parseConductorSize, sizeLabel } from "@permitzip/bim-calc";
+import { electricalLinkDesign } from "../catalog/feeder-types";
 import { readBranchWireSettings, DEFAULT_BRANCH_WIRE_SETTINGS } from "../circuiting/wire-settings";
 import {
   drawingCaps,
@@ -1460,13 +1462,15 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
         }
         const viaMatch = desc.match(/\bVIA\s+(?:TIME\s*CLOCK|CONTACTOR|RELAY|PHOTOCELL|EM\s*TRANSFER|UPS)\b/);
         if (viaMatch) tags.push(viaMatch[0]);
-        const rating = l.electrical?.ratingA;
+        const design = electricalLinkDesign(l);
+        const rating = design?.ratingA;
         if (settings.style === "chamfered" && (rating === 15 || rating === 20 || rating === 30)) {
-          const cond = l.electrical?.conductors;
-          const size = cond?.phaseSize ?? readBranchWireSettings(model.elements).copper[rating];
+          const cond = design?.conductors;
+          const stated = cond?.phaseSize ?? readBranchWireSettings(model.elements).copper[rating];
+          const size = parseConductorSize(stated);
           const material = cond?.material ?? "cu";
           if (size !== DEFAULT_BRANCH_WIRE_SETTINGS.copper[rating] || material !== "cu") {
-            tags.push(`#${size} ${material.toUpperCase()}`);
+            tags.push(`${size ? sizeLabel(size) : stated} ${material.toUpperCase()}`);
           }
         }
         if (tags.length > 0) parts.push(`(${tags.join(", ")})`);

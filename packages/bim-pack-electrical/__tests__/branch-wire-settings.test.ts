@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DEFAULT_LINT_CONFIG, LintEngine, activeLintRules } from "@permitzip/bim-lint";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { fieldText, measureElement, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { elementsOfKind, fieldText, measureElement, takeoffElementLines, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { deriveCircuitGraphics } from "../src/annotation/circuit-graphics";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import {
   branchWireSettingsCommand, branchWireSettingsSchema, DEFAULT_BRANCH_WIRE_SETTINGS,
@@ -92,4 +93,50 @@ test("native checks warn on changed project rules and long runs without creating
     material: "cu", sets: 1, phaseSize: "8", groundSize: "8", neutralSize: "8",
   } } });
   expect(findings(b)).toMatchObject([{ elementIds: ["branch"], message: expect.stringContaining("#8 Cu") }]);
+});
+
+test("a warm takeoff follows the first wire decision, its replacement and undo", () => {
+  const b = sample();
+  const group = () => takeoffElementLines(b.head.elements, "branch").find(line => line.measure.key === "qto.conductor_length")?.sizeGroup;
+  expect(group()).toBe("#12 CU");
+  save(b, "first", "10");
+  expect(group()).toBe("#10 CU");
+  save(b, "second", "8");
+  expect(group()).toBe("#8 CU");
+  withUpgradePolicy(() => true, () => b.ok({ type: "undo", revision: b.head.revision }));
+  expect(group()).toBe("#10 CU");
+});
+
+test.each(["#12", "12 AWG"])("the equivalent explicit size %s is not a departure", phaseSize => {
+  const b = sample();
+  b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: {
+    material: "cu", sets: 1, phaseSize, groundSize: "12", neutralSize: "12",
+  } } });
+  expect(reviewBranchWires(b.head)).toMatchObject([{ actual: "12", issues: [] }]);
+  expect(size(b)).toBe("2#12, #12 G");
+  expect(measureElement(b.head.elements, b.el("branch"))?.sizeGroup).toBe("#12 CU");
+  expect(b.el("branch")).toMatchObject({ electrical: { conductors: { phaseSize } } });
+});
+
+test("the electrical adapter's current breaker and run drive takeoff and plan labels", () => {
+  const b = sample();
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
+    design: { electrical: { ratingA: 15, lengthFt: 50 } } }));
+  save(b, "first", "10");
+  expect(size(b)).toBe("2#14, #14 G");
+  const takeoff = measureElement(b.head.elements, b.el("branch"));
+  expect(takeoff?.sizeGroup).toBe("#14 CU");
+  expect(takeoff?.values["qto.length"]).toBeCloseTo(15.24);
+  b.ok({ type: "create_view", viewId: "v", name: "Power", viewType: "floor_plan",
+    crop: { min: { x: -12000, y: -8000 }, max: { x: 12000, y: 12000 } },
+    props: { level: "Level 1", scale: 48, discipline: "electrical", circuitGraphics: { style: "chamfered" } } });
+  const v = b.el("v");
+  if (v.kind !== "view") throw new Error("missing view");
+  const shown = new Map(elementsOfKind(b.head.elements, "part").map(p => [p.id, p]));
+  const label = () => deriveCircuitGraphics(b.head, v, shown, 48).find(g => g.homeRun?.memberId === "outlet")?.homeRun?.label;
+  expect(label()).toBeDefined();
+  expect(label()).not.toContain("#10");
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
+    design: { electrical: { ratingA: 20, lengthFt: 50 } } }));
+  expect(label()).toContain("#10 CU");
 });
