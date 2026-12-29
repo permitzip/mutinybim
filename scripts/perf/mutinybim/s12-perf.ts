@@ -73,7 +73,7 @@ const sheet = (id: string): CalcSheetSpec => ({
 });
 
 function stats(ms: number[]) {
-  return { p50: round(percentile(ms, 50) ?? 0), p95: round(percentile(ms, 95) ?? 0) };
+  return { p50: round(percentile(ms, 0.5) ?? 0), p95: round(percentile(ms, 0.95) ?? 0) };
 }
 
 function recompute(n: number) {
