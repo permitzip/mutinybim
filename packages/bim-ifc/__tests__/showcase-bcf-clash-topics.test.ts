@@ -70,7 +70,11 @@ describe("Showcase G-984: hard clashes as BCF 3.0 topics", () => {
     }
     const text = textOf(print(model));
     // A narrow column wraps a GUID over two lines.
-    expect(text.replace(/\s+/g, "")).toContain(bcfFindingTopicGuidIn(ns, p.findings[0]!.id).toUpperCase());
+    const joined = text.replace(/\s+/g, "");
+    expect(joined).toContain(bcfFindingTopicGuidIn(ns, p.findings[0]!.id).toUpperCase());
+    for (const finding of p.findings) {
+      for (const id of finding.elements) expect(joined).toContain(preferredIfcGlobalId(model.elements[id]!, ns));
+    }
     expect(text).not.toMatch(/NaN|undefined/i);
   });
 

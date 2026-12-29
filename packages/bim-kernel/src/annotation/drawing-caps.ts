@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * What a drawing prints in capitals, and what it can't. Two things keep the
+ * What a drawing prints in capitals, and what it can't. Three things keep the
  * case they were typed in:
  *
  * - Greek letters and the micro sign, which are symbols on a drawing (and the
  *   PDF's standard fonts have no capital for the micro sign).
+ * - IFC GlobalIds. They identify objects in BCF and IFC files and are case-sensitive.
  * - Unit symbols and abbreviations, metric and imperial: mm, kPa, ft, in., lb.
  *   The case can be part of the quantity (30 mA is not 30 MA), and one rule for
  *   all of them is one a reader can learn.
@@ -14,17 +15,28 @@
  */
 
 import { unitSymbolRanges } from "@permitzip/bim-units";
+import { isIfcGuid } from "../ifc-ids";
 export { unitSymbolRanges };
+
+function preservedRanges(text: string): readonly (readonly [number, number])[] {
+  const units = unitSymbolRanges(text);
+  if (text.length < 22) return units;
+  // Check complete tokens so a longer reference cannot protect a 22-character prefix.
+  const ids = [...text.matchAll(/[0-9A-Za-z_$]{22,}/g)]
+    .filter((match) => isIfcGuid(match[0]))
+    .map((match) => [match.index, match.index + match[0].length] as const);
+  return ids.length ? [...units, ...ids].sort((a, b) => a[0] - b[0]) : units;
+}
 
 /** Each character of `text` (by code point) as a drawing prints it. One can print as two: `ß` is `SS`. */
 export function drawnCharacters(text: string): string[] {
-  const units = unitSymbolRanges(text);
+  const ranges = preservedRanges(text);
   const out: string[] = [];
   let at = 0;
   let k = 0;
   for (const ch of text) {
-    while ((units[k]?.[1] ?? Infinity) <= at) k++;
-    out.push(at >= (units[k]?.[0] ?? Infinity) ? ch : ch.toUpperCase());
+    while ((ranges[k]?.[1] ?? Infinity) <= at) k++;
+    out.push(at >= (ranges[k]?.[0] ?? Infinity) ? ch : ch.toUpperCase());
     at += ch.length;
   }
   return out;

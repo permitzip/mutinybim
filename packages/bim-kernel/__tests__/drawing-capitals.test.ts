@@ -22,6 +22,15 @@ function sheet() {
 }
 
 describe("capitals on drawings", () => {
+  it("keeps case-sensitive IFC GlobalIds intact alongside ordinary drawing labels and units", () => {
+    const id = "2O2Fr$t4X7Zf8NOew3FLOH";
+    const text = `wall-1 (${id}), 25 mm`;
+    const printed = `WALL-1 (${id}), 25 mm`;
+    expect(drawingCaps(text)).toBe(printed);
+    expect(words(sceneToSvg(sceneOf(text)))).toEqual([printed]);
+    expect(drawingCaps(`${id}x`)).toBe(`${id}x`.toUpperCase());
+  });
+
   it("prints capitals unless the project turns them off", () => {
     const m = sheet();
     const read = () => words(sceneToSvg(buildSheetSceneFor(m.head, "s", { projectName: "Riverside clinic" }))).join(" ");
