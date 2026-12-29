@@ -303,28 +303,53 @@ export interface WallDeviation {
   readonly p95Mm: number | null;
   /** Points further from the faces than the tolerance. */
   readonly beyondTolerance: number;
-  /** within: the largest distance is within the tolerance; beyond: it isn't; no_points: no scan points near it. */
+  /** within: the largest distance is within the tolerance; beyond: it isn't; no_points: no scan points near it. Says nothing of the unmeasured lengths. */
   readonly status: "within" | "beyond" | "no_points";
+  /** The wall's length that points measured, mm: its length less every unmeasured part. */
+  readonly measuredMm: number;
+  /** Lengths along the wall, from its start, longer than `gapMm` with no counted point at any height on either face, mm. */
+  readonly unmeasured: readonly { readonly fromMm: number; readonly toMm: number }[];
+  /** Faces with a counted point: 1 where the scan saw one side only. */
+  readonly facesSeen: 0 | 1 | 2;
+}
+
+/** The stretches of `lengthMm` further than `gapMm` between neighbouring stations, the wall's two ends included. */
+function unmeasuredLengths(stations: readonly number[], lengthMm: number, gapMm: number): { fromMm: number; toMm: number }[] {
+  const out: { fromMm: number; toMm: number }[] = [];
+  let from = 0;
+  for (const at of [...[...stations].sort((a, b) => a - b), lengthMm]) {
+    if (at - from > gapMm) out.push({ fromMm: round(from), toMm: round(at) });
+    from = at;
+  }
+  return out;
 }
 
 /**
  * Distance from each wall's nearer face to the scan points round it. A point counts for the wall whose face it is
  * nearest, within `searchMm` of the face, between the wall's base and top less `edgeMm` (so floor and ceiling points
  * don't count). Distances are rounded to 0.1 mm.
+ *
+ * A length over `gapMm` with no counted point is given as unmeasured, never as agreeing. The points can't tell why:
+ * something stood in front, the scanner didn't reach, an opening, or the wall isn't there.
  */
-export function scanWallDeviation(points: readonly number[], walls: readonly DeviationWall[], toleranceMm: number, options: { readonly searchMm?: number; readonly edgeMm?: number } = {}): WallDeviation[] {
+export function scanWallDeviation(points: readonly number[], walls: readonly DeviationWall[], toleranceMm: number, options: { readonly searchMm?: number; readonly edgeMm?: number; readonly gapMm?: number } = {}): WallDeviation[] {
   const search = options.searchMm ?? 150;
   const edge = options.edgeMm ?? 100;
+  const gap = options.gapMm ?? 250;
   const frames = walls.map((w) => {
     const dx = w.end.x - w.start.x; const dy = w.end.y - w.start.y;
     const len = Math.hypot(dx, dy) || 1;
     return { w, ux: dx / len, uy: dy / len, len };
   });
   const hits: number[][] = walls.map(() => []);
+  const stations: number[][] = walls.map(() => []);
+  const sides = walls.map(() => new Set<boolean>());
   for (let i = 0; i + 2 < points.length; i += 3) {
     const x = (points[i] ?? 0); const y = (points[i + 1] ?? 0); const z = (points[i + 2] ?? 0);
     let bestWall = -1;
     let bestD = Infinity;
+    let bestT = 0;
+    let bestLeft = false;
     frames.forEach((f, k) => {
       if (z < f.w.baseMm + edge || z > f.w.topMm - edge) return;
       const px = x - f.w.start.x; const py = y - f.w.start.y;
@@ -334,22 +359,34 @@ export function scanWallDeviation(points: readonly number[], walls: readonly Dev
         const span = wallProfileAt(f.w.profile, t);
         if (z < span.baseMm + edge || z > span.topMm - edge) return;
       }
-      const off = Math.abs(px * -f.uy + py * f.ux);
-      const d = Math.abs(off - f.w.thicknessMm / 2);
+      const across = px * -f.uy + py * f.ux;
+      const d = Math.abs(Math.abs(across) - f.w.thicknessMm / 2);
       if (d > search) return;
-      if (d < bestD) { bestD = d; bestWall = k; }
+      if (d < bestD) { bestD = d; bestWall = k; bestT = t; bestLeft = across >= 0; }
     });
-    if (bestWall >= 0) hits[bestWall]?.push(bestD);
+    if (bestWall >= 0) {
+      hits[bestWall]?.push(bestD);
+      stations[bestWall]?.push(bestT);
+      sides[bestWall]?.add(bestLeft);
+    }
   }
   return walls.map((w, k) => {
     const d = (hits[k] ?? []).sort((a, b) => a - b);
-    if (!d.length) return { wallId: w.id, pointCount: 0, meanMm: null, maxMm: null, p95Mm: null, beyondTolerance: 0, status: "no_points" as const };
+    const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
+    const unmeasured = unmeasuredLengths(stations[k] ?? [], len, gap);
+    const seen = sides[k]?.size ?? 0;
+    const covered = {
+      measuredMm: d.length ? round(len - unmeasured.reduce((s, u) => s + u.toMm - u.fromMm, 0)) : 0,
+      unmeasured: d.length ? unmeasured : [{ fromMm: 0, toMm: round(len) }],
+      facesSeen: seen === 2 ? 2 as const : seen === 1 ? 1 as const : 0 as const,
+    };
+    if (!d.length) return { wallId: w.id, pointCount: 0, meanMm: null, maxMm: null, p95Mm: null, beyondTolerance: 0, status: "no_points" as const, ...covered };
     const mean = d.reduce((s, v) => s + v, 0) / d.length;
     const max = (d[d.length - 1] ?? 0);
     const p95 = (d[Math.min(d.length - 1, Math.ceil(0.95 * d.length) - 1)] ?? 0);
     return {
       wallId: w.id, pointCount: d.length, meanMm: round(mean, 1), maxMm: round(max, 1), p95Mm: round(p95, 1),
-      beyondTolerance: d.filter((v) => v > toleranceMm).length, status: max <= toleranceMm ? "within" as const : "beyond" as const,
+      beyondTolerance: d.filter((v) => v > toleranceMm).length, status: max <= toleranceMm ? "within" as const : "beyond" as const, ...covered,
     };
   });
 }

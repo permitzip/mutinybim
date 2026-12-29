@@ -219,6 +219,39 @@ describe("deviation from the scan", () => {
     expect(straight!.maxMm).toBeLessThan(10);
     expect(bowed).toMatchObject({ wallId: "bowed", status: "beyond" });
     expect(bowed!.maxMm).toBeGreaterThan(14);
-    expect(nowhere).toEqual({ wallId: "nowhere", pointCount: 0, meanMm: null, maxMm: null, p95Mm: null, beyondTolerance: 0, status: "no_points" });
+    expect(nowhere).toEqual({ wallId: "nowhere", pointCount: 0, meanMm: null, maxMm: null, p95Mm: null, beyondTolerance: 0, status: "no_points", measuredMm: 0, unmeasured: [{ fromMm: 0, toMm: 4000 }], facesSeen: 0 });
+    expect(straight).toMatchObject({ measuredMm: 4000, unmeasured: [], facesSeen: 2 });
+  });
+
+  // #238: a sliver of matching points must not read as a wall the scan agrees with.
+  describe("lengths the scan didn't measure", () => {
+    const placed = { id: "w", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, thicknessMm: 200, baseMm: 0, topMm: 2700 };
+    const at = (from: number, to: number, y = 100) => Array.from({ length: Math.round((to - from) / 50) + 1 }, (_, i) => [from + 50 * i, y, 1200]).flat();
+    const check = (points: number[], wall = placed, gapMm?: number) => scanWallDeviation(points, [wall], 10, gapMm === undefined ? {} : { gapMm })[0];
+
+    it("lists what is past the end of a partial scan, from the wall's start", () => {
+      expect(check(at(0, 400))).toMatchObject({ status: "within", measuredMm: 400, unmeasured: [{ fromMm: 400, toMm: 4000 }], facesSeen: 1 });
+      const reversed = { ...placed, start: placed.end, end: placed.start };
+      expect(check(at(0, 400), reversed)).toMatchObject({ measuredMm: 400, unmeasured: [{ fromMm: 0, toMm: 3600 }] });
+    });
+
+    it("lists a hidden middle and both hidden ends", () => {
+      expect(check([...at(500, 1500), ...at(2500, 3500)])).toMatchObject({ measuredMm: 2000,
+        unmeasured: [{ fromMm: 0, toMm: 500 }, { fromMm: 1500, toMm: 2500 }, { fromMm: 3500, toMm: 4000 }] });
+    });
+
+    it("counts a length seen from either side, at any height", () => {
+      expect(check([...at(0, 2000), ...at(2000, 4000, -100)])).toMatchObject({ unmeasured: [], measuredMm: 4000, facesSeen: 2 });
+    });
+
+    it("takes a gap of exactly the limit as measured and a longer one as not", () => {
+      const points = [...at(0, 1000), ...at(1250, 4000)];
+      expect(check(points)).toMatchObject({ unmeasured: [] });
+      expect(check(points, placed, 249)).toMatchObject({ unmeasured: [{ fromMm: 1000, toMm: 1250 }] });
+    });
+
+    it("leaves the distances and the status as they were", () => {
+      expect(check(at(0, 400, 130))).toMatchObject({ status: "beyond", pointCount: 9, meanMm: 30, maxMm: 30, beyondTolerance: 9 });
+    });
   });
 });

@@ -2417,15 +2417,15 @@ export default defineScript({
 
 ## building.scanDeviation
 
-How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points. Reads walls as they stand in the run, so walls the script just placed count. A read: nothing is stored.
+How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points. The status covers only what the scan measured, so each wall also gives `measuredMm`, `unmeasured` (each length from its start, over `gap`, default 250 mm, with no point at any height on either face) and `facesSeen` (1 when the scan saw one side). `partlyMeasured` counts walls with an unmeasured length. The points can't say why a length is unmeasured: it can be hidden, out of reach, an opening or not there. Reads walls as they stand in the run, so walls the script just placed count. A read: nothing is stored.
 
 ```ts
 scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 ```
 
-Topics: point cloud, deviation, as-built, tolerance, scan to model, flatness, verify walls
+Topics: point cloud, deviation, occlusion, unmeasured, scan coverage, as-built, tolerance, scan to model, flatness, verify walls
 
-Search phrases: compare walls to the scan, how far is the wall from the point cloud, scan deviation report
+Search phrases: compare walls to the scan, how far is the wall from the point cloud, scan deviation report, which parts of the wall did the scan miss
 
 <details><summary>Example script</summary>
 
@@ -2438,7 +2438,7 @@ export default defineScript({
   run(ctx) {
     const cut = building.scanSlice(ctx, { link: "showcase-scan", level: "Level 1", at: units.m(1.2), thickness: units.mm(100) });
     const walls = building.fitWalls(ctx, cut).filter((c) => c.thickness).map((c, i) => building.wall(ctx, { id: "scan-wall-" + (i + 1), level: "Level 1", from: c.from, to: c.to, thickness: c.thickness!, height: units.m(2.7) }));
-    ctx.report("Deviation", building.scanDeviation(ctx, { link: "showcase-scan", walls, tolerance: units.mm(10) }).walls);
+    ctx.report("Deviation", building.scanDeviation(ctx, { link: "showcase-scan", walls, tolerance: units.mm(10), gap: units.mm(300) }).walls);
   },
 });
 ```

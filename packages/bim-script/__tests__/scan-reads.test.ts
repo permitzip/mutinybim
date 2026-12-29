@@ -72,3 +72,22 @@ it("says which links there are when a script names one that isn't linked", async
     building.scanSlice(ctx, { link: "nope", at: units.m(1) });
   })).rejects.toThrow(/No linked point cloud "nope". This run has showcase-scan/);
 });
+
+it("says which part of a wall the scan didn't measure, and refuses a gap finer than the sample", async () => {
+  const spec = { link: "showcase-scan", tolerance: units.mm(10) };
+  const { output } = await run({ levels: true, pointClouds: true }, (ctx) => {
+    // The south wall, carried 2 m past the scanned room's corner.
+    const wall = building.wall(ctx, { id: "long", level: "Level 1", from: { x: units.m(-60), y: units.m(92) }, to: { x: units.m(-52), y: units.m(92) }, thickness: units.mm(200), height: units.m(2.7) });
+    ctx.report("deviation", building.scanDeviation(ctx, { ...spec, walls: [wall] }));
+  });
+  const report = (output as { report?: { value: unknown }[] }).report?.[0]?.value as { partlyMeasured: number; gapMm: number; walls: { unmeasured: { fromMm: number; toMm: number }[]; measuredMm: number }[] };
+  expect(report).toMatchObject({ partlyMeasured: 1, gapMm: 250 });
+  expect(report.walls[0]?.unmeasured).toHaveLength(1);
+  expect(report.walls[0]?.unmeasured[0]?.toMm).toBe(8000);
+  expect(report.walls[0]?.unmeasured[0]?.fromMm).toBeGreaterThan(5800);
+  expect(report.walls[0]?.unmeasured[0]?.fromMm).toBeLessThan(6150);
+  await expect(run({ levels: true, pointClouds: true }, (ctx) => {
+    const wall = building.wall(ctx, { id: "w", level: "Level 1", from: { x: units.m(-60), y: units.m(92) }, to: { x: units.m(-54), y: units.m(92) }, thickness: units.mm(200), height: units.m(2.7) });
+    building.scanDeviation(ctx, { ...spec, walls: [wall], gap: units.mm(1) });
+  })).rejects.toThrow(/Gap is at least \S.* for this scan: its sample has a point about every/);
+});
