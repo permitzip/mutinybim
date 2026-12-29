@@ -359,6 +359,18 @@ test("someone who can only view is refused every change to a branch, and their p
       made.push(answer.branch);
     }
     const [roof, garden] = made as [typeof made[0], typeof made[0]];
+    // A link to Main omits branch. A damaged link must not pick Main or the first copy.
+    const headers = { cookie: cookies[1] };
+    const info = `${base}/api/projects/${modelId}/building-model`;
+    expect(await (await fetch(info, { headers })).json()).toMatchObject({ authority: { modelId } });
+    expect(await (await fetch(`${info}?branch=${roof.branchId}`, { headers })).json()).toMatchObject({ authority: { modelId: roof.modelId } });
+    for (const query of ["branch=", "branch=%20", `branch=&branch=${roof.branchId}`, `branch=${roof.branchId}&branch=${garden.branchId}`]) {
+      const page = await fetch(`${base}/m/${modelId}?view=plan&${query}`, { headers });
+      const authority = await fetch(`${info}?${query}`, { headers });
+      expect([page.status, authority.status]).toEqual([400, 400]);
+      expect(await page.text()).not.toContain('id="mutinybim-page"');
+      expect(await authority.json()).not.toHaveProperty("authority");
+    }
     const before = JSON.stringify(await owner.request({ type: "branch_list" }));
     const heads = () => Promise.all([modelId, roof.modelId, garden.modelId].map(async (id) => (await connect(0, id)).revision()));
     const revisions = await heads();
@@ -434,6 +446,26 @@ test("hosted private options are editable by the creator without granting upward
     const info = `${base}/api/projects/${baseId}/building-model?branch=${branchId}`;
     expect((await fetch(info, { headers: { cookie: designOwner } })).status).toBe(404);
     expect((await fetch(info, { headers: { cookie: copyAuthor } })).status).toBe(200);
+    // Even the owner of Main may not know the private copy or its drawing number.
+    const setting = process.env.MUTINYBIM_WEB_OPENING_SHEET;
+    try {
+      process.env.MUTINYBIM_WEB_OPENING_SHEET = `${baseId}:${branchId}:PRIVATE-01`;
+      for (const cookie of [designOwner, copyAuthor]) {
+        const page = await (await fetch(`${base}/models`, { headers: { cookie } })).text();
+        expect(page.includes(branchId) || page.includes("PRIVATE-01")).toBe(false);
+        const href = `/m/${baseId}?opening=1`;
+        expect(page.match(new RegExp(`href="/m/${baseId}\\?opening=1"`, "g"))).toHaveLength(2);
+        expect(page).toContain(`href="/m/${baseId}?view=plan">Open Main`);
+        const opened = await fetch(base + href, { headers: { cookie }, redirect: "manual" });
+        expect(opened.status).toBe(303);
+        expect(opened.headers.get("location")).toBe(cookie === copyAuthor
+          ? `/m/${baseId}?branch=${branchId}&view=sheet&sheet=PRIVATE-01`
+          : `/m/${baseId}?view=plan`);
+      }
+    } finally {
+      if (setting === undefined) delete process.env.MUTINYBIM_WEB_OPENING_SHEET;
+      else process.env.MUTINYBIM_WEB_OPENING_SHEET = setting;
+    }
     expect((await fetch(`${base}/api/thermal/epjson?model=${modelId}`, { headers: { cookie: designOwner } })).status).toBe(404);
     expect(await app!.models.filesCanPublishFrom(modelId)).toBe(false);
     if (ordinary.type === "branch_saved") expect(await app!.models.filesCanPublishFrom(ordinary.branch.modelId)).toBe(true);

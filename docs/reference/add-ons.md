@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 151 |
+| Built-in part types | 160 |
 | Calculation sheets | 2 |
 | Calculations | 13 |
 | Catalog record types | 5 |
@@ -39,12 +39,12 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 23 |
+| Lint rules | 24 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 29 |
+| Pack reads | 31 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -69,7 +69,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 121 |
+| Built-in part types | 133 |
 | Calculation sheets | 10 |
 | Calculations | 16 |
 | Catalog record types | 2 |
@@ -88,13 +88,13 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 43 |
+| Lint rules | 45 |
 | Load sections | 3 |
 | Materials | 18 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
-| Pack reads | 8 |
+| Pack reads | 9 |
 | Parameter sets | 1 |
 | Pipe products | 16 |
 | Pipe run checks | 2 |
@@ -185,7 +185,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | Disciplines | 3 |
 | Form schedules | 1 |
 | Linked model categories in plans | 1 |
-| Pack reads | 3 |
+| Pack reads | 4 |
 | Service inline codes | 2 |
 | Services | 2 |
 
@@ -237,7 +237,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 28 |
 | Bodies by class | 26 |
 | Built-in part types | 83 |
-| Calculation sheets | 32 |
+| Calculation sheets | 34 |
 | Calculations | 50 |
 | Catalog record types | 1 |
 | Commands | 6 |
@@ -284,7 +284,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 11 |
+| Calculation sheets | 12 |
 | Calculations | 17 |
 | Commands | 14 |
 | Element classes | 56 |
@@ -296,7 +296,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 29 |
+| Pack reads | 31 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |

@@ -1,5 +1,5 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { partMountState, isReadonlyArray, elementsOfKind, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -11,6 +11,8 @@ import type { PlacedPart } from "./kit-building";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { reviewEquipmentSupply } from "./kit-equipment-supply";
 export type { EquipmentSupplyReview, EquipmentSupplySpec } from "./kit-equipment-supply";
+import { placeConduitBox as placeConduitBoxImpl, type PlacedConduitBox, type PlaceConduitBoxSpec } from "./kit-run-parts";
+export type { PlacedConduitBox, PlaceConduitBoxSpec } from "./kit-run-parts";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
@@ -556,6 +558,7 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
+  readonly conduitType: "emt" | "fmc";
   readonly conductors: number;
   readonly areaIn2: number;
   readonly allowedIn2: number;
@@ -578,6 +581,30 @@ export type ConduitReview = {
     readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
   });
 });
+
+/** Project copper wire sizes in AWG by breaker rating in amps, and branch voltage drop target in percent. */
+export interface BranchWireSettings {
+  readonly copper: { readonly 15: string; readonly 20: string; readonly 30: string };
+  readonly dropPct: number;
+}
+
+export interface BranchWireDecision {
+  readonly decidedBy: string;
+  /** ISO timestamp with time zone. */
+  readonly decidedAt: string;
+  readonly reasoning: string;
+}
+
+export interface BranchWireReview {
+  readonly linkId: string;
+  readonly name: string;
+  readonly ratingA: number;
+  readonly baseline: string;
+  readonly actual: string;
+  /** Estimated voltage drop in percent, or null when unavailable. */
+  readonly dropPct: number | null;
+  readonly issues: readonly string[];
+}
 
 export interface BranchWireResult {
   readonly edition: string;
@@ -623,6 +650,9 @@ function checkCostRows<T extends object>(rows: readonly T[], keys: ReadonlySet<s
   }
 }
 
+const BRANCH_WIRE_SETTINGS_KEYS = knownOptionKeys<BranchWireSettings>({ copper: true, dropPct: true });
+const BRANCH_COPPER_KEYS = knownOptionKeys<BranchWireSettings["copper"]>({ 15: true, 20: true, 30: true });
+const BRANCH_WIRE_DECISION_KEYS = knownOptionKeys<BranchWireDecision>({ decidedBy: true, decidedAt: true, reasoning: true });
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
 
 export const electrical = {
@@ -630,6 +660,37 @@ export const electrical = {
   racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition {
     assertKnownOptions(spec, spec.kind === "sweep" ? SWEEP_OPTIONS : BODY_OPTIONS, "electrical.racewayProduct");
     return ctx.read<PartTypeDefinition>("electrical.raceway_product", spec);
+  },
+  /** Read the project's starting wire sizes before circuiting. */
+  branchWireSettings(ctx: ScriptContext): BranchWireSettings {
+    return ctx.read<BranchWireSettings>("electrical.branch_wire_settings");
+  },
+
+  /** Record the project defaults without rewriting manual conductor sets. */
+  setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void {
+    assertKnownOptions(settings, BRANCH_WIRE_SETTINGS_KEYS, "electrical.setBranchWireSettings");
+    if (settings.copper) assertKnownOptions(settings.copper, BRANCH_COPPER_KEYS, "electrical.setBranchWireSettings.copper");
+    assertKnownOptions(decision, BRANCH_WIRE_DECISION_KEYS, "electrical.setBranchWireSettings.decision");
+    const { command } = ctx.read<{ command: Command }>("electrical.branch_wire_settings", {
+      plan: { id: ctx.id("branch-wire-settings"), settings, decision },
+    });
+    ctx.edit(command);
+  },
+
+  /** Check the working copy against project sizes and voltage drop before applying edits. */
+  reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[] {
+    return ctx.read<readonly BranchWireReview[]>("electrical.branch_wire_review");
+  },
+
+  /**
+   * Puts a pull or junction box on a straight conduit already drawn. The run ends at one hub and carries on from
+   * the opposite one, so its bends count from zero again past the box (360° between pull points). The other two
+   * hubs are free to start runs from: conduit has no tee, and a run that splits, splits here. Refused where the
+   * box doesn't fit the piece, covers a branch, or has no hub the conduit's size. Box fill, angle pulls and
+   * support aren't checked.
+   */
+  placeConduitBox(ctx: ScriptContext, spec: PlaceConduitBoxSpec): PlacedConduitBox {
+    return placeConduitBoxImpl(ctx, spec);
   },
   /** Override a single-set branch for voltage drop, keeping its breaker and material. */
   setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult {
